@@ -448,6 +448,17 @@ Casos de referência com realimentação negativa, na convenção $Z=P+N$ acima.
 
 A F9 deve conferir as raízes analíticas, a orientação das voltas e a estabilidade da contagem ao refinar o contorno, incluindo a indentação.
 
+**Polos sobre o círculo unitário no Nyquist discreto.** Percorrer $|z|=1$ no sentido anti-horário, com o domínio instável exterior à direita. Ao alcançar um polo na fronteira, desviar pela porção de uma pequena circunferência centrada no polo que passa por fora de $|z|=1$. Retomar o círculo no ponto de interseção seguinte. O desvio exclui o polo da região usada em $P$. Evitar duplicar a indentação se o polo coincidir com a junção dos ramos. Desenhar em pontilhado a imagem $L(z)$ de cada desvio e verificar a contagem com raios menores e amostragem refinada, conservando os desvios separados. Indicar recortes visuais e manter a contagem no contorno completo. Se houver um polo fechado sobre a fronteira ou se o desvio não puder ser resolvido, sinalizar essa condição sem declarar estabilidade assintótica.
+
+| Malha aberta discreta | Oráculo independente para realimentação negativa |
+| --- | --- |
+| $L(z)=k/(z-1)$, $k=1/2$ | Uma indentação em $z=1$. O polo fechado é $z=1/2$. Esperar $P=N=Z=0$. |
+| $L(z)=k/(z-1)$, $k=5/2$ | Uma indentação em $z=1$. O polo fechado é $z=-3/2$. Esperar $P=0$, $N=1$ (horário), $Z=1$. |
+| $L(z)=k/(z-1)$, $k=2$ | Uma indentação em $z=1$. O polo fechado é $z=-1$ e $L(-1)=-1$. A contagem em torno de $-1$ fica indefinida, com indicação de fronteira. |
+| $L(z)=-1/[2(z^2+1)]$ | Duas indentações em $z=\pm j$. Os polos fechados são $z=\pm j/\sqrt{2}$. Esperar $P=N=Z=0$. |
+
+A F9 deve executar esses casos no motor e em navegador real, incluindo o confronto com as raízes analíticas e a correspondência dos trechos pontilhados com o contorno usado para contar as voltas.
+
 A F8 coordena a entrega deste WorkPackage. A F3 implementa o cálculo no motor científico, a F1 expõe o resultado no RPC canônico e a F9 audita a geometria, a contagem e a UI em navegador real. O traçado e a verificação devem consumir o mesmo resultado do motor.
 
 ### 9.3 Aba 4 — Frequência MIMO: Exibição Explícita do Controlador Sintetizado na Tela

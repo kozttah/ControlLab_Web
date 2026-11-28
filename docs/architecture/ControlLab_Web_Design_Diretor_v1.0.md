@@ -431,6 +431,16 @@ Em bancadas com múltiplos gráficos científicos (especialmente **Aba 1 — Ide
 - **Contagem e estabilidade.** Para realimentação negativa, adotar $N$ positivo para voltas horárias em torno de $-1$, $P$ polos de malha aberta no domínio instável e $Z=P+N$ polos de malha fechada nesse domínio, com multiplicidades. Exibir contagem orientada, $P$, $Z$ e conclusão no domínio validado. Uma passagem pelo ponto crítico ou uma fronteira que o motor ainda não consiga tratar deve render diagnóstico inconclusivo para a contagem. Não inferir estabilidade interna de modos ocultos por cancelamento polo-zero apenas com a curva.
 - **Regressões independentes.** Em tempo contínuo, $L(s)=k/(s-1)$ dá $P=1$ nos dois casos. Para $k=2$, o polo fechado é $-1$ e $N=-1$. Para $k=1/2$, o polo fechado é $+1/2$ e $N=0$. Em tempo discreto, $L(z)=k/(z-1{,}2)$ testa o mesmo contraste com $k=0{,}6$ e $k=0{,}1$. Incluir também casos com $P=N=0$ e passagem pelo ponto crítico ($k=1$ no exemplo contínuo).
 
+**Polos de malha aberta na fronteira.** A indentação no plano $s$ é obrigatória no escopo contínuo quando há polos no eixo imaginário. Para a convenção desta seção, desviar pelo semiplano direito, excluindo o polo da região contada em $P$. Para cada polo sobre a fronteira, traçar a imagem $L(s)$ da pequena semicircunferência com linha pontilhada e legenda própria, distinta do fechamento de alta frequência. Tratar também pares conjugados. Verificar a contagem com refinamento da amostragem da indentação e redução do raio, mantendo os desvios separados. A escala de visualização pode recortar imagens de grande módulo desde que o recorte seja indicado e a contagem use o contorno completo. Exibir diagnóstico inconclusivo se o desvio não puder ser resolvido numericamente. Se o contorno cruza $-1$, indicar possível polo de malha fechada na fronteira e não declarar estabilidade assintótica.
+
+Casos de referência com realimentação negativa, na convenção $Z=P+N$ acima.
+
+| Malha aberta | Referência independente para a F9 |
+| --- | --- |
+| Integrador $L(s)=k/s$, $k>0$ | Uma indentação em $s=0$. O polo fechado é $-k$. Esperar $P=N=Z=0$. |
+| Par ressonante $L(s)=k(s+a)/(s^2+\omega_0^2)$, $k,a,\omega_0>0$ | Indentações em $s=\pm j\omega_0$. O polinômio fechado $s^2+ks+\omega_0^2+ka$ é Hurwitz. Esperar $P=N=Z=0$. |
+| Ressonador puro $L(s)=k/(s^2+\omega_0^2)$, $k,\omega_0>0$ | Os polos fechados ficam em $s=\pm j\sqrt{\omega_0^2+k}$, onde a imagem passa por $-1$. Verificar a indicação de fronteira, sem conclusão de estabilidade assintótica. |
+
 A F8 coordena a entrega deste WorkPackage. A F3 implementa o cálculo no motor científico, a F1 expõe o resultado no RPC canônico e a F9 audita a geometria, a contagem e a UI em navegador real. O traçado e a verificação devem consumir o mesmo resultado do motor.
 
 ### 9.3 Aba 4 — Frequência MIMO: Exibição Explícita do Controlador Sintetizado na Tela

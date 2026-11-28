@@ -7560,7 +7560,9 @@
         "No motor científico (F3) e na exposição RPC (F1), calcular a imagem do contorno de Nyquist completo no domínio suportado. No contínuo, incluir trechos ausentes do eixo imaginário e o semicírculo de raio finito no semiplano direito ou seu limite analítico justificado. No discreto, completar a imagem de |z|=1 com ω em [-π/Ts, π/Ts], incluindo DC e a frequência de Nyquist. Indicar com linha pontilhada os trechos que completam a visualização e identificar sua origem e aproximação.",
         "Para realimentação negativa, mostrar voltas orientadas em torno de -1, os polos instáveis de malha aberta P e os de malha fechada Z inferidos pelo critério. Adotar N positivo no sentido horário, com o domínio instável à direita no percurso do contorno, e Z=P+N. A análise em torno de -1 é aplicável à realimentação negativa.",
         "Verificar a contagem com refinamento do contorno e da amostragem e detectar proximidade ao ponto crítico. Se a contagem não puder ser estabelecida com segurança (por exemplo, singularidade na fronteira sem indentação validada, passagem por -1 ou fechamento sem convergência), exibir estado inconclusivo e motivo. Não usar um segmento arbitrário para inferir voltas.",
-        "A F9 deve confrontar N, P e Z com casos independentes de polos conhecidos, incluindo plantas instáveis em malha aberta estabilizadas e não estabilizadas (contínuo e discreto), passagem pelo ponto crítico e estabilidade em malha aberta sem voltas. Verificar em navegador real que o trecho pontilhado e o resultado da contagem correspondem ao mesmo contorno."
+        "A F9 deve confrontar N, P e Z com casos independentes de polos conhecidos, incluindo plantas instáveis em malha aberta estabilizadas e não estabilizadas (contínuo e discreto), passagem pelo ponto crítico e estabilidade em malha aberta sem voltas. Verificar em navegador real que o trecho pontilhado e o resultado da contagem correspondem ao mesmo contorno.",
+        "Implementar e exibir, com traço pontilhado próprio, a imagem dos desvios no semiplano direito para polos de malha aberta sobre o eixo imaginário, incluindo polo na origem e par ressonante. Verificar estabilidade da contagem ao reduzir o raio e refinar a amostragem, distinguir a indentação do arco de alta frequência e indicar recortes visuais sem descartá-los da contagem.",
+        "Testar na F9 o integrador k/s e o par ressonante k(s+a)/(s²+ω₀²) estabilizados em malha fechada, com P=N=Z=0 na convenção adotada. Testar também o ressonador puro k/(s²+ω₀²), cujo contorno passa por -1 e cujos polos fechados ficam na fronteira. Confrontar o traçado e as conclusões em navegador com os polos analíticos."
       ],
       "supporting_fronts": [
         "f3-frequency",
@@ -7639,7 +7641,8 @@
         "Validar por oráculo independente o mapeamento discreto z = exp(s*Ts) das regiões de 2ª ordem (espirais ζ, arcos ωn·Ts e raio espectral) e a coerência geométrica das anotações de MG/MF e distância até -1 no Nyquist. Verificar também a distinção entre o plano de resposta do Nyquist e o plano z dos polos conforme a correção da Seção 9.2.1",
         "Validar por oráculo independente o treinamento ANFIS multi-saída com n_mfs heterogêneo por entrada",
         "Validar em navegador real (Playwright) o layout de gráficos largos, clique no Nyquist com vetor até -1, RLocus discreto centrado em |z|=1, exibição explícita de K∞ na Aba 4, renomeação da Aba 5 e fluxo CSV->ANFIS multi-I/O",
-        "Validar a imagem do contorno de Nyquist e os números N, P e Z em exemplos contínuos e discretos independentes, incluindo resultados inconclusivos conforme a Seção 9.2.1."
+        "Validar a imagem do contorno de Nyquist e os números N, P e Z em exemplos contínuos e discretos independentes, incluindo resultados inconclusivos conforme a Seção 9.2.1.",
+        "Auditar em navegador a imagem das indentações do Nyquist para integrador e par ressonante, incluindo o caso com polos fechados na fronteira descrito na Seção 9.2.1."
       ]
     }
   ],

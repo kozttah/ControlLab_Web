@@ -441,6 +441,13 @@ Casos de referência com realimentação negativa, na convenção $Z=P+N$ acima.
 | Par ressonante $L(s)=k(s+a)/(s^2+\omega_0^2)$, $k,a,\omega_0>0$ | Indentações em $s=\pm j\omega_0$. O polinômio fechado $s^2+ks+\omega_0^2+ka$ é Hurwitz. Esperar $P=N=Z=0$. |
 | Ressonador puro $L(s)=k/(s^2+\omega_0^2)$, $k,\omega_0>0$ | Os polos fechados ficam em $s=\pm j\sqrt{\omega_0^2+k}$, onde a imagem passa por $-1$. Verificar a indicação de fronteira, sem conclusão de estabilidade assintótica. |
 
+**Integrador com zero de fase não mínima e contagem não nula.** Usar $L(s)=k(1-s)/(s(s+1))$, com zero em $s=+1$, polo em $s=-1$ e indentação do polo na origem. O polinômio característico para realimentação negativa é $s^2+(1-k)s+k$.
+
+- Para $k=2$, os polos de malha fechada são $(1\pm j\sqrt{7})/2$. O contorno deve dar duas voltas horárias em torno de $-1$, com $P=0$, $N=2$ e $Z=2$.
+- Para $k=1/2$, o polinômio é Hurwitz e a contagem esperada é $P=N=Z=0$. O zero em $+1$ permanece nos dois casos, o que permite testar a mudança de contagem com o ganho.
+
+A F9 deve conferir as raízes analíticas, a orientação das voltas e a estabilidade da contagem ao refinar o contorno, incluindo a indentação.
+
 A F8 coordena a entrega deste WorkPackage. A F3 implementa o cálculo no motor científico, a F1 expõe o resultado no RPC canônico e a F9 audita a geometria, a contagem e a UI em navegador real. O traçado e a verificação devem consumir o mesmo resultado do motor.
 
 ### 9.3 Aba 4 — Frequência MIMO: Exibição Explícita do Controlador Sintetizado na Tela

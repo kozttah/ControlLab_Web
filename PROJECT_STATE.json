@@ -7562,7 +7562,8 @@
         "Verificar a contagem com refinamento do contorno e da amostragem e detectar proximidade ao ponto crítico. Se a contagem não puder ser estabelecida com segurança (por exemplo, singularidade na fronteira sem indentação validada, passagem por -1 ou fechamento sem convergência), exibir estado inconclusivo e motivo. Não usar um segmento arbitrário para inferir voltas.",
         "A F9 deve confrontar N, P e Z com casos independentes de polos conhecidos, incluindo plantas instáveis em malha aberta estabilizadas e não estabilizadas (contínuo e discreto), passagem pelo ponto crítico e estabilidade em malha aberta sem voltas. Verificar em navegador real que o trecho pontilhado e o resultado da contagem correspondem ao mesmo contorno.",
         "Implementar e exibir, com traço pontilhado próprio, a imagem dos desvios no semiplano direito para polos de malha aberta sobre o eixo imaginário, incluindo polo na origem e par ressonante. Verificar estabilidade da contagem ao reduzir o raio e refinar a amostragem, distinguir a indentação do arco de alta frequência e indicar recortes visuais sem descartá-los da contagem.",
-        "Testar na F9 o integrador k/s e o par ressonante k(s+a)/(s²+ω₀²) estabilizados em malha fechada, com P=N=Z=0 na convenção adotada. Testar também o ressonador puro k/(s²+ω₀²), cujo contorno passa por -1 e cujos polos fechados ficam na fronteira. Confrontar o traçado e as conclusões em navegador com os polos analíticos."
+        "Testar na F9 o integrador k/s e o par ressonante k(s+a)/(s²+ω₀²) estabilizados em malha fechada, com P=N=Z=0 na convenção adotada. Testar também o ressonador puro k/(s²+ω₀²), cujo contorno passa por -1 e cujos polos fechados ficam na fronteira. Confrontar o traçado e as conclusões em navegador com os polos analíticos.",
+        "Validar o caso contínuo não mínimo L(s)=k(1−s)/[s(s+1)] com indentação na origem e o mesmo zero em s=+1. Para k=2, verificar duas voltas horárias em torno de −1 e P=0, N=2, Z=2. Para k=1/2, verificar P=N=Z=0. Confrontar com as raízes analíticas de s²+(1−k)s+k, manter a contagem sob refinamento e verificar em navegador a indentação e a contagem exibida."
       ],
       "supporting_fronts": [
         "f3-frequency",
@@ -7642,7 +7643,8 @@
         "Validar por oráculo independente o treinamento ANFIS multi-saída com n_mfs heterogêneo por entrada",
         "Validar em navegador real (Playwright) o layout de gráficos largos, clique no Nyquist com vetor até -1, RLocus discreto centrado em |z|=1, exibição explícita de K∞ na Aba 4, renomeação da Aba 5 e fluxo CSV->ANFIS multi-I/O",
         "Validar a imagem do contorno de Nyquist e os números N, P e Z em exemplos contínuos e discretos independentes, incluindo resultados inconclusivos conforme a Seção 9.2.1.",
-        "Auditar em navegador a imagem das indentações do Nyquist para integrador e par ressonante, incluindo o caso com polos fechados na fronteira descrito na Seção 9.2.1."
+        "Auditar em navegador a imagem das indentações do Nyquist para integrador e par ressonante, incluindo o caso com polos fechados na fronteira descrito na Seção 9.2.1.",
+        "Confrontar a contagem do caso de fase não mínima da Seção 9.2.1 com o polinômio característico, incluindo as duas voltas horárias para k=2 e nenhuma volta para k=1/2."
       ]
     }
   ],

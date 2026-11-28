@@ -7524,6 +7524,38 @@
       "acceptance_scope": "f8_mimo_hinf_controller_explicit_display_and_fullwidth_chart_stages_tabs_1_3_4_7"
     },
     {
+      "wp_id": "WP-UX11-04B-F8-SISO-NYQUIST-RLOCUS-DISCRETE",
+      "front": "f8-ui-charts",
+      "phase": "Phase11-UX-Ergonomics-And-MultiIO",
+      "title": "F8: Corrigir a referência do círculo unitário nos gráficos SISO discretos",
+      "allowed_paths": [
+        "web/charts/scientific_chart.ts",
+        "web/features/views/siso_view.ts",
+        "tests/unit/f8/"
+      ],
+      "dependencies": [
+        "WP-UX11-03-F8-SISO-CHARTS-NYQUIST-DISCRETE-RLOCUS"
+      ],
+      "requirement_ids": [
+        "R-07",
+        "R-26"
+      ],
+      "normative_tests": [
+        "T-FR-01",
+        "T-FR-02",
+        "T-UI-01"
+      ],
+      "acceptance_cmd": "npm --prefix web run typecheck && node scripts/run_web_tests.mjs --scope f8 && npm --prefix web run build",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_Design_Diretor_v1.0.md#921-correção-do-círculo-unitário-nos-gráficos-siso",
+      "acceptance_requirements": [
+        "Remover do Nyquist SISO o círculo unitário completo como guia visual em ambos os domínios e manter o mesmo padrão de apresentação para contínuo e discreto, com a curva complexa, eixos, ponto crítico, datatip e anotações de margem quando disponíveis.",
+        "Representar a resposta discreta no plano da imagem L(e^{jωTs}), com ω em rad/s e limite π/Ts. Preservar o arco de margem de fase no cruzamento de ganho |L|=1 quando disponível.",
+        "Manter |z|=1 no Lugar das Raízes discreto como fronteira de estabilidade, centralizado e com escala geométrica 1:1. Preservar as referências do plano s no Lugar das Raízes contínuo e as marcações existentes do mapa polo-zero discreto.",
+        "Cobrir Nyquist contínuo e discreto e Lugar das Raízes contínuo e discreto em testes de regressão. A F9 deve verificar a distinção entre os planos em navegador real e confirmar a preservação do datatip e das margens aplicáveis."
+      ]
+    },
+    {
       "wp_id": "WP-UX11-05-F8-FUZZY-ANFIS-MULTIIO-UI",
       "front": "f8-ui-charts",
       "phase": "Phase11-UX-Ergonomics-And-MultiIO",
@@ -7571,6 +7603,7 @@
       ],
       "dependencies": [
         "WP-UX11-04-F8-MIMO-CONTROLLER-DISPLAY-AND-LAYOUT",
+        "WP-UX11-04B-F8-SISO-NYQUIST-RLOCUS-DISCRETE",
         "WP-UX11-05-F8-FUZZY-ANFIS-MULTIIO-UI"
       ],
       "requirement_ids": [
@@ -7591,7 +7624,7 @@
       "status": "PENDING",
       "origin_ref": "docs/architecture/ControlLab_Web_Design_Diretor_v1.0.md#9.6",
       "acceptance_requirements": [
-        "Validar por oráculo independente o mapeamento discreto z = exp(s*Ts) das regiões de 2ª ordem (espirais ζ, arcos ωn·Ts e raio espectral) e a coerência geométrica das anotações de MG/MF e distância até -1 no Nyquist",
+        "Validar por oráculo independente o mapeamento discreto z = exp(s*Ts) das regiões de 2ª ordem (espirais ζ, arcos ωn·Ts e raio espectral) e a coerência geométrica das anotações de MG/MF e distância até -1 no Nyquist. Verificar também a distinção entre o plano de resposta do Nyquist e o plano z dos polos conforme a correção da Seção 9.2.1",
         "Validar por oráculo independente o treinamento ANFIS multi-saída com n_mfs heterogêneo por entrada",
         "Validar em navegador real (Playwright) o layout de gráficos largos, clique no Nyquist com vetor até -1, RLocus discreto centrado em |z|=1, exibição explícita de K∞ na Aba 4, renomeação da Aba 5 e fluxo CSV->ANFIS multi-I/O"
       ]

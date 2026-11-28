@@ -407,7 +407,7 @@ Em bancadas com múltiplos gráficos científicos (especialmente **Aba 1 — Ide
 2. **Diagrama de Nyquist interativo enriquecido:**
    - **Vetor de distância até o ponto crítico $(-1, 0)$:** Ao clicar sobre qualquer ponto $L(j\omega_0)$ da curva de Nyquist, desenhar sobre o gráfico o **segmento/vetor ligando $(-1, 0)$ a $L(j\omega_0)$** e exibir no datatip a distância euclidiana $d = |L(j\omega_0) + 1|$, a sensibilidade pontual $|S(j\omega_0)| = 1/d$ e a frequência $\omega_0$.
    - **Anotações visuais das margens de estabilidade diretamente no diagrama:**
-     - **Margem de Fase (MF):** desenhar o círculo unitário $|L| = 1$, destacar o ponto de cruzamento de ganho $L(j\omega_{gc})$ e traçar o **arco angular** entre o eixo real negativo ($-180^\circ$) e $L(j\omega_{gc})$, indicando visualmente quanto o diagrama pode girar em fase antes de atingir $(-1, 0)$.
+     - **Margem de Fase (MF):** manter o arco de margem no cruzamento $|L| = 1$, destacar o ponto de cruzamento de ganho $L(j\omega_{gc})$ e traçar o **arco angular** entre o eixo real negativo ($-180^\circ$) e $L(j\omega_{gc})$, indicando visualmente quanto o diagrama pode girar em fase antes de atingir $(-1, 0)$.
      - **Margem de Ganho (MG):** destacar o ponto de cruzamento de fase $L(j\omega_{pc}) = (-1/K_{gm}, 0)$ e traçar o **segmento sobre o eixo real negativo** até $(-1, 0)$ com rótulo do fator multiplicativo de ganho (e valor em dB) admissível antes do cruzamento com $(-1, 0)$.
 3. **Lugar das Raízes no domínio discreto (`dt !== null`):**
    - **Círculo unitário $|z| = 1$ sempre visível e centralizado:** Diferente do plano $s$ contínuo (que prioriza o semi-plano esquerdo $\text{Re}(s) \le 0$), quando a planta ou compensador for discreto o gráfico **deve centralizar a origem e o círculo de raio unitário $|z| = 1$** com **razão de aspecto 1:1** (sem distorção elíptica), expandindo os limites simetricamente apenas se houver polos/zeros fora do disco unitário.
@@ -416,6 +416,13 @@ Em bancadas com múltiplos gráficos científicos (especialmente **Aba 1 — Ide
      - **Frequência natural constante ($\omega_n = \text{const}$, $\omega_n T_s \le \pi$):** arcos $z(\zeta) = \exp(-\zeta \omega_n T_s \pm j\omega_n T_s \sqrt{1-\zeta^2})$ para $\zeta \in [0, 1]$;
      - **Tempo de acomodação ($T_{\text{set}} \approx 4/\sigma_0$):** círculo concêntrico de raio espectral constante $|z| = e^{-\sigma_0 T_s}$.
      - Todas as regiões preservam obrigatoriamente o selo `[Heurístico]` e o aviso de verificação pela simulação temporal.
+
+#### 9.2.1 Correção do círculo unitário nos gráficos SISO
+
+**Registro de 28/11/2026.** A redação inicial da Seção 9.2 pedia um círculo completo como guia de margem no Nyquist. A implementação de SISO o desenha por meio de `data-nyquist-annotation="unit-circle"`. Esse guia pode ser confundido com a fronteira de estabilidade dos polos discretos. O pacote de correção é `WP-UX11-04B-F8-SISO-NYQUIST-RLOCUS-DISCRETE`.
+
+- **Lugar das Raízes discreto.** Os eixos representam polos no plano $z$. Mostrar $|z|=1$ como fronteira de estabilidade, com a origem centralizada e a mesma escala geométrica nos dois eixos.
+- **Nyquist contínuo e discreto.** Usar o mesmo padrão visual no plano da resposta complexa, com $L(j\omega)$ em tempo contínuo e $L(e^{j\omega T_s})$ em tempo discreto. Remover o círculo completo dos dois modos. No discreto, $\omega$ continua em rad/s e a frequência de Nyquist é $\pi/T_s$. Preservar o ponto crítico, a inspeção de pontos e as anotações das margens disponíveis. O arco de margem de fase pode usar o cruzamento de ganho $|L|=1$.
 
 ### 9.3 Aba 4 — Frequência MIMO: Exibição Explícita do Controlador Sintetizado na Tela
 - Assim como o desacoplador de malha já exibe sua matriz de funções de transferência diretamente na interface (`formatDecouplerTransferMatrixHtml`), o resultado da síntese robusta **$\mathcal{H}_\infty$** (e demais controladores sintetizados na Aba 4) **deve ser escrito explicitamente na tela** em painel dedicado (matrizes de espaço de estados $A_k, B_k, C_k, D_k$ formatadas com precisão configurável, dimensões/polos do controlador e forma de transferência quando compacta, com ação de cópia), mantendo em paralelo o botão de registro no **Workspace Dock**.
@@ -447,6 +454,7 @@ Em bancadas com múltiplos gráficos científicos (especialmente **Aba 1 — Ide
 2. `WP-UX11-02-F7-FUZZY-ANFIS-CSV-BRIDGE` (**F7**): contrato RPC em `pyodide_worker.py` e `mock_worker.ts` para `fuzzy.fit_anfis` multi-I/O (`n_mfs` por entrada, `output_names`) e `fuzzy.evaluate_surface` em fatias 2D de sistemas $N \times M$.
 3. `WP-UX11-03-F8-SISO-CHARTS-NYQUIST-DISCRETE-RLOCUS` (**F8**): layout de gráficos largos na Aba 2, Nyquist com vetor até $(-1, 0)$ e margens MG/MF desenhadas, e Lugar das Raízes / Mapa Polo-Zero discreto centrado no círculo unitário com regiões de 2ª ordem corretas no plano $z$.
 4. `WP-UX11-04-F8-MIMO-CONTROLLER-DISPLAY-AND-LAYOUT` (**F8**): exibição explícita na tela do controlador $K_\infty$ na Aba 4, harmonização de palco de gráficos amplo nas Abas 1, 3, 4 e 7, e exibição matricial limpa dos ganhos/variáveis recuperadas na Aba 7.
-5. `WP-UX11-05-F8-FUZZY-ANFIS-MULTIIO-UI` (**F8**): renomeação da Aba 5 para `5. Controle Fuzzy e ANFIS`, editor Fuzzy $N \times M$ livre e fluxo ANFIS completo via CSV (mapeamento livre de colunas $X$/$Y$ e `n_mfs` por entrada).
-6. `WP-UX11-06-F9-PHASE11-UX-MULTIIO-AUDIT` (**F9**): oráculos matemáticos do plano $z$ discreto e ANFIS multi-saída, além de suíte E2E Playwright cobrindo todas as melhorias da Fase 11.
+5. `WP-UX11-04B-F8-SISO-NYQUIST-RLOCUS-DISCRETE` (**F8**): correção do círculo unitário no Lugar das Raízes discreto e padronização do Nyquist contínuo/discreto conforme a Seção 9.2.1.
+6. `WP-UX11-05-F8-FUZZY-ANFIS-MULTIIO-UI` (**F8**): renomeação da Aba 5 para `5. Controle Fuzzy e ANFIS`, editor Fuzzy $N \times M$ livre e fluxo ANFIS completo via CSV (mapeamento livre de colunas $X$/$Y$ e `n_mfs` por entrada).
+7. `WP-UX11-06-F9-PHASE11-UX-MULTIIO-AUDIT` (**F9**): oráculos matemáticos do plano $z$ discreto e ANFIS multi-saída, além de suíte E2E Playwright cobrindo todas as melhorias da Fase 11.
 

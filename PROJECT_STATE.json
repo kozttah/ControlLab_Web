@@ -31,7 +31,7 @@
       "2026-11-25": 5,
       "2026-11-26": 7,
       "2026-11-27": 1,
-      "2026-11-28": 3
+      "2026-11-28": 4
     }
   },
   "audit_reference": {
@@ -7530,6 +7530,7 @@
       "title": "F8: Corrigir os planos dos gráficos SISO e exibir o contorno e o critério de Nyquist",
       "allowed_paths": [
         "web/charts/scientific_chart.ts",
+        "web/features/siso_workspace.ts",
         "web/features/views/siso_view.ts",
         "tests/unit/f8/",
         "control_lab/frequency/siso/",
@@ -7550,7 +7551,7 @@
         "T-UI-01"
       ],
       "acceptance_cmd": "python3 -m pytest tests/unit/f3/ tests/unit/f1/ && npm --prefix web run typecheck && node scripts/run_web_tests.mjs --scope f8 && npm --prefix web run build",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/ControlLab_Web_Design_Diretor_v1.0.md#921-correção-do-círculo-unitário-nos-gráficos-siso",
       "acceptance_requirements": [
         "Remover do Nyquist SISO o círculo unitário completo como guia visual em ambos os domínios e manter o mesmo padrão de apresentação para contínuo e discreto, com a curva complexa, eixos, ponto crítico, datatip e anotações de margem quando disponíveis.",
@@ -7570,7 +7571,10 @@
       "supporting_fronts": [
         "f3-frequency",
         "f1-core-io"
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-UX11-04B-F8-SISO-NYQUIST-RLOCUS-DISCRETE.md",
+      "acceptance_scope": "siso_nyquist_closed_contour_boundary_indents_oriented_winding_and_discrete_root_locus_chromium_firefox"
     },
     {
       "wp_id": "WP-UX11-05-F8-FUZZY-ANFIS-MULTIIO-UI",

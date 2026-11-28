@@ -9,6 +9,7 @@ from .design import (
     design_pid,
 )
 from .margins import stability_margins
+from .nyquist import nyquist_contour_siso
 from .response import bode, eval_response, nyquist_siso, step_response_siso
 from .root_locus import root_locus
 
@@ -21,6 +22,7 @@ __all__ = [
     "design_lead_lag",
     "design_pid",
     "eval_response",
+    "nyquist_contour_siso",
     "nyquist_siso",
     "root_locus",
     "stability_margins",

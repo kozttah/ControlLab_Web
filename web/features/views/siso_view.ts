@@ -23,6 +23,8 @@ import {
 import type { ControlLabShell } from "../../app/shell.ts";
 import { formatDockObjectSummary } from "../../app/workspace_dock.ts";
 import {
+  NYQUIST_SEGMENT_DASHES,
+  NYQUIST_SEGMENT_LABELS,
   buildAccessibleChartTable,
   inspectBodeAtSvgPoint,
   inspectNyquistAtSvgPoint,
@@ -52,6 +54,54 @@ function setElHidden(el: Element | null | undefined, hidden: boolean): void {
   if (!el) return;
   if (hidden) el.setAttribute("hidden", "true");
   else el.removeAttribute("hidden");
+}
+
+export function renderNyquistCriterionHtml(model: NyquistChartModel, decimals: number): string {
+  const contour = model.contour;
+  if (!contour) {
+    const message = model.chart_id === "siso-nyquist-preview"
+      ? "A prévia mostra a faixa selecionada. A análise do contorno é feita ao confirmar."
+      : "Contorno completo indisponível. A curva exibe a resposta na faixa selecionada.";
+    return `<p id="siso-nyquist-criterion" data-nyquist-conclusion="inconclusive">${message}</p>`;
+  }
+
+  const critical = contour.critical_point.real === 1 ? "+1" : "-1";
+  const signedN = contour.n === null ? "—" : contour.n > 0 ? `+${contour.n}, sentido horário`
+    : contour.n < 0 ? `${contour.n}, sentido anti-horário` : "0";
+  const conclusion = {
+    stable: "Estável no modelo de malha analisado.",
+    unstable: "Instável no modelo de malha analisado.",
+    inconclusive: "Análise inconclusiva.",
+  }[contour.conclusion];
+  const legend = [...new Set(contour.segments.map((segment) => segment.kind))].map((kind) =>
+    `<li><svg aria-hidden="true" width="36" height="10"><line x1="0" y1="5" x2="32" y2="5" stroke="currentColor" stroke-width="2" stroke-dasharray="${NYQUIST_SEGMENT_DASHES[kind]}" /></svg> ${NYQUIST_SEGMENT_LABELS[kind]}</li>`,
+  ).join("");
+  const limit = model.dt !== null
+    ? `<p>Frequência de Nyquist π/Tₛ = ${escapeHtml(formatNumericDisplay(Math.PI / model.dt, decimals))} rad/s.</p>`
+    : "";
+  return [
+    `<div id="siso-nyquist-criterion" data-nyquist-conclusion="${contour.conclusion}" data-p="${contour.p ?? ""}" data-n="${contour.n ?? ""}" data-z="${contour.z ?? ""}">`,
+    `<p><strong>Critério de Nyquist</strong> · ${conclusion}</p>`,
+    `<p><strong>P = ${contour.p ?? "—"}</strong> (polos de malha aberta no domínio instável) · <strong>N = ${signedN}</strong> (voltas em torno de ${critical}, horário positivo) · <strong>Z = ${contour.z ?? "—"}</strong> (polos de malha fechada no domínio instável, Z = P + N)</p>`,
+    contour.reason ? `<p data-nyquist-reason="${escapeHtml(contour.reason_code ?? "")}">${escapeHtml(contour.reason)}</p>` : "",
+    model.delay_representation === "pade" ? `<p>Critério aplicado ao modelo com atraso aproximado por Padé.</p>` : "",
+    limit,
+    legend ? `<ul aria-label="Legenda do contorno de Nyquist">${legend}</ul>` : "",
+    `</div>`,
+  ].join("");
+}
+
+function closedLoopStatus(
+  chart: NyquistChartModel | null,
+  marginsStable: boolean | null | undefined,
+  feedbackSign: "negative" | "positive",
+): boolean | null {
+  if (chart?.feedback_sign && chart.feedback_sign !== feedbackSign) return null;
+  if (chart?.contour) {
+    if (chart.contour.conclusion === "inconclusive") return null;
+    return chart.contour.conclusion === "stable";
+  }
+  return feedbackSign === "negative" ? marginsStable ?? null : null;
 }
 
 function renderSisoExportBarHtml(slotId: string, label: string): string {
@@ -246,7 +296,8 @@ export function renderSisoViewHtml(): string {
     renderSisoExportBarHtml("siso-bode-chart-slot", "Bode"),
     `</div>`,
     `<div class="chart-card">`,
-    `<div id="siso-nyquist-chart-slot" class="chart-container chart-interactive-slot" title="Clique sobre a curva de Nyquist para inspecionar ω, L(jω), distância até -1 e sensibilidade |S(jω)|"></div>`,
+    `<div id="siso-nyquist-chart-slot" class="chart-container chart-interactive-slot" title="Clique sobre a curva de Nyquist para inspecionar a frequência, a distância ao ponto crítico e a sensibilidade"></div>`,
+    `<div id="siso-nyquist-criterion-slot" aria-live="polite"></div>`,
     `<div id="siso-nyquist-datatip" class="chart-datatip-bar" aria-live="polite" hidden></div>`,
     renderSisoExportBarHtml("siso-nyquist-chart-slot", "Nyquist"),
     `</div>`,
@@ -355,6 +406,7 @@ export class SisoView {
   private readonly bodeChartSlotEl: HTMLElement | null;
   private readonly bodeDatatipEl: HTMLElement | null;
   private readonly nyquistChartSlotEl: HTMLElement | null;
+  private readonly nyquistCriterionSlotEl: HTMLElement | null;
   private readonly nyquistDatatipEl: HTMLElement | null;
   private readonly rlChartSlotEl: HTMLElement | null;
   private readonly rlDatatipEl: HTMLElement | null;
@@ -430,6 +482,7 @@ export class SisoView {
     this.bodeChartSlotEl = this.container.querySelector<HTMLElement>("#siso-bode-chart-slot");
     this.bodeDatatipEl = this.container.querySelector<HTMLElement>("#siso-bode-datatip");
     this.nyquistChartSlotEl = this.container.querySelector<HTMLElement>("#siso-nyquist-chart-slot");
+    this.nyquistCriterionSlotEl = this.container.querySelector<HTMLElement>("#siso-nyquist-criterion-slot");
     this.nyquistDatatipEl = this.container.querySelector<HTMLElement>("#siso-nyquist-datatip");
     this.rlChartSlotEl = this.container.querySelector<HTMLElement>("#siso-rl-chart-slot");
     this.rlDatatipEl = this.container.querySelector<HTMLElement>("#siso-rl-datatip");
@@ -897,11 +950,12 @@ export class SisoView {
           ? "∞"
           : "—";
 
+    const stable = closedLoopStatus(sisoWorkspace.getNyquistChartModel(), margins?.closed_loop_stable, fbSign);
     const stablePill = !margins
       ? `<span class="badge badge-sufficient">Malha Fechada: Aguardando</span>`
-      : margins.closed_loop_stable === true
+      : stable === true
         ? `<span class="badge badge-exact">Malha Fechada: Estável</span>`
-        : margins.closed_loop_stable === false
+        : stable === false
           ? `<span class="badge badge-experimental">Malha Fechada: Instável</span>`
           : `<span class="badge badge-approximate">Malha Fechada: Indeterminada</span>`;
 
@@ -1143,12 +1197,16 @@ export class SisoView {
         const t = this.selectedNyquistTip;
         const imSign = t.im >= 0 ? "+" : "-";
         const imAbs = formatNumericDisplay(Math.abs(t.im), decimals);
-        const distStr = formatNumericDisplay(t.distance_to_minus_one, decimals);
+        const critical = model.contour?.critical_point.real ?? (model.feedback_sign === "positive" ? 1 : -1);
+        const criticalLabel = critical === 1 ? "+1" : "-1";
+        const sign = critical === 1 ? "−" : "+";
+        const response = model.dt === null ? "L(jω)" : "L(exp(jωTₛ))";
+        const distStr = formatNumericDisplay(t.distance_to_critical_point, decimals);
         const sensStr = Number.isFinite(t.sensitivity_mag)
           ? formatNumericDisplay(t.sensitivity_mag, decimals)
           : "∞";
         this.nyquistDatatipEl.innerHTML = [
-          `<span class="datatip-readout"><strong>Datatip Nyquist:</strong> ω = <code>${escapeHtml(formatNumericDisplay(t.omega, decimals))}</code> rad/s | L(jω) = <code>${escapeHtml(formatNumericDisplay(t.re, decimals))} ${imSign} j·${escapeHtml(imAbs)}</code> | Distância até -1: <code>d = |L + 1| = ${escapeHtml(distStr)}</code> | Sensibilidade pontual: <code>|S(jω)| = 1/d = ${escapeHtml(sensStr)}</code></span>`,
+          `<span class="datatip-readout"><strong>Datatip Nyquist</strong> · ω = <code>${escapeHtml(formatNumericDisplay(t.omega, decimals))}</code> rad/s · ${response} = <code>${escapeHtml(formatNumericDisplay(t.re, decimals))} ${imSign} j·${escapeHtml(imAbs)}</code> · Distância até ${criticalLabel} <code>d = |L ${sign} 1| = ${escapeHtml(distStr)}</code> · Sensibilidade pontual <code>|S| = 1/d = ${escapeHtml(sensStr)}</code></span>`,
           `<button type="button" id="btn-siso-nyquist-clear-tip" class="touch-control btn-secondary btn-small" data-action="siso-clear-nyquist-tip">Limpar</button>`,
         ].join("");
         setElHidden(this.nyquistDatatipEl, false);
@@ -1294,10 +1352,12 @@ export class SisoView {
         const wgcStr = fmtM(margins.critical_omega_gc, "rad/s");
         const wpcStr = fmtM(margins.critical_omega_pc, "rad/s");
         const dmStr = fmtM(margins.critical_delay_margin_sec, "s");
+        const feedbackSign = sisoWorkspace.getFeedbackSign();
+        const stable = closedLoopStatus(nyquistChart, margins.closed_loop_stable, feedbackSign);
         const clStableStr =
-          margins.closed_loop_stable === true
+          stable === true
             ? `<span data-cl-status="stable">Estável em Malha Fechada</span>`
-            : margins.closed_loop_stable === false
+            : stable === false
               ? `<strong data-cl-status="unstable">INSTÁVEL em Malha Fechada</strong>`
               : "Indeterminado";
 
@@ -1306,7 +1366,8 @@ export class SisoView {
           : "";
 
         this.diagnosticsPanelEl.innerHTML = [
-          `<p><strong>Margens de Estabilidade:</strong> MF=<code>${pmStr}</code> (em ω_gc=<code>${wgcStr}</code>) | MG=<code>${gmStr}</code> (em ω_pc=<code>${wpcStr}</code>) | Margem de atraso=<code>${dmStr}</code> | ${clStableStr}</p>`,
+          `<p><strong>Margens de estabilidade${feedbackSign === "positive" ? " (referência de realimentação negativa)" : ""}</strong> · MF=<code>${pmStr}</code> (em ω_gc=<code>${wgcStr}</code>) | MG=<code>${gmStr}</code> (em ω_pc=<code>${wpcStr}</code>) | Margem de atraso=<code>${dmStr}</code></p>`,
+          `<p>${clStableStr}</p>`,
           multipleCrossingWarn,
         ].join("");
       }
@@ -1323,6 +1384,9 @@ export class SisoView {
     }
 
     this.renderNyquistSlotAndTip();
+    if (this.nyquistCriterionSlotEl) {
+      this.nyquistCriterionSlotEl.innerHTML = nyquistChart ? renderNyquistCriterionHtml(nyquistChart, decimals) : "";
+    }
     if (this.nyquistTableSlotEl) {
       if (nyquistChart) {
         const table = buildAccessibleChartTable(nyquistChart, decimals);

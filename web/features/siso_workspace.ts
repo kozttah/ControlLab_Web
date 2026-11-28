@@ -50,6 +50,7 @@ import {
   type BodeChartModel,
   type FrequencyCrossingMarker,
   type NyquistChartModel,
+  type NyquistContour,
   type RootLocusChartModel,
   type TimeResponseChartModel,
 } from "../charts/scientific_chart.ts";
@@ -174,6 +175,26 @@ function extractComplexPair(val: unknown): ComplexVectorPair | null {
   const imag = Array.isArray(obj.imag) ? (obj.imag as unknown[]).map(Number) : [];
   if (real.length === 0 && imag.length === 0) return null;
   return { real, imag };
+}
+
+function extractNyquistContour(value: unknown): NyquistContour | null {
+  if (!value || typeof value !== "object") return null;
+  const contour = value as Partial<NyquistContour>;
+  if (
+    (contour.critical_point?.real !== -1 && contour.critical_point?.real !== 1) ||
+    !Array.isArray(contour.segments) ||
+    (contour.conclusion !== "stable" && contour.conclusion !== "unstable" && contour.conclusion !== "inconclusive")
+  ) return null;
+  return {
+    critical_point: contour.critical_point,
+    segments: contour.segments,
+    conclusion: contour.conclusion,
+    p: Number.isInteger(contour.p) ? contour.p ?? null : null,
+    n: Number.isInteger(contour.n) ? contour.n ?? null : null,
+    z: Number.isInteger(contour.z) ? contour.z ?? null : null,
+    reason: typeof contour.reason === "string" ? contour.reason : null,
+    reason_code: typeof contour.reason_code === "string" ? contour.reason_code : undefined,
+  };
 }
 
 function trimLeadingZerosDesc(coeffs: readonly number[]): number[] {
@@ -786,6 +807,7 @@ export class SisoWorkspace {
   }> {
     const { ref, object } = this.resolveActivePlant();
     const isPreview = options?.previewOnly === true;
+    const feedbackSign = this.feedback_sign;
 
     const rawDt = object.value.dt;
     const activeDt = typeof rawDt === "number" && Number.isFinite(rawDt) && rawDt > 0 ? rawDt : null;
@@ -834,6 +856,8 @@ export class SisoWorkspace {
           delay,
           use_pade: usePade,
           pade_order: padeOrder,
+          include_nyquist_contour: !isPreview,
+          feedback_sign: feedbackSign,
         },
         options: {},
         timeout_policy: { hard_timeout_ms: 10000 },
@@ -989,6 +1013,8 @@ export class SisoWorkspace {
         re,
         im,
         delay_representation: delayRep,
+        contour: extractNyquistContour(evalData.nyquist_contour),
+        feedback_sign: feedbackSign,
       });
 
       const closedLoopPoles: ComplexVectorPair | null = extractComplexPair(marginsData.closed_loop_poles);

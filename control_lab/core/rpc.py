@@ -12,6 +12,7 @@ from __future__ import annotations
 import inspect
 import re
 from collections.abc import Mapping
+from dataclasses import replace
 from typing import Any
 
 import numpy as np
@@ -1500,6 +1501,62 @@ def _handle_statespace_sim_discretize(req: dict[str, Any], store: Any) -> dict[s
     )
 
 
+def _attach_nyquist_contour(
+    response: Result,
+    plant: Any,
+    *,
+    delay: float,
+    use_pade: bool,
+    pade_order: int,
+    feedback_sign: str,
+) -> Result:
+    from control_lab.frequency.siso.nyquist import nyquist_contour_siso
+
+    data = response.data
+    if data is None:
+        return response
+    try:
+        omega = _coerce_array(data["omega"], name="omega", ndim=1)
+        contour = nyquist_contour_siso(
+            plant,
+            w_min=float(omega[0]),
+            w_max=float(omega[-1]),
+            n_points=max(2, len(omega)),
+            delay=delay,
+            use_pade=use_pade,
+            pade_order=pade_order,
+            feedback_sign=feedback_sign,
+        )
+        contour_data = contour.data
+        if contour_data is not None:
+            contour_data.update(
+                status=contour.status,
+                diagnostics=contour.diagnostics,
+                provenance=contour.provenance.to_dict(),
+            )
+            return replace(response, data={**data, "nyquist_contour": contour_data})
+        reason = contour.error.message if contour.error else "O contorno de Nyquist não pôde ser calculado."
+    except (ControlLabError, ArithmeticError, ValueError) as exc:
+        reason = f"O contorno de Nyquist não pôde ser calculado: {exc}"
+
+    fallback = {
+        "segments": [],
+        "critical_point": {"real": 1 if feedback_sign == "positive" else -1, "imag": 0},
+        "p": None,
+        "n": None,
+        "z": None,
+        "conclusion": "inconclusive",
+        "status": "inconclusive",
+        "diagnostics": {},
+        "provenance": build_provenance(
+            "frequency.siso.nyquist_contour_siso", model_revision=getattr(plant, "revision", None)
+        ).to_dict(),
+        "reason_code": "CONTOUR_UNAVAILABLE",
+        "reason": reason,
+    }
+    return replace(response, data={**data, "nyquist_contour": fallback})
+
+
 def _handle_frequency(req: dict[str, Any], store: Any) -> dict[str, Any]:
     from control_lab.frequency import (
         bode,
@@ -1546,6 +1603,18 @@ def _handle_frequency(req: dict[str, Any], store: Any) -> dict[str, Any]:
             raise_on_error=False,
             **w_kwargs,
         )
+        if (
+            op == "frequency.eval_response"
+            and _pick_param(payload, options, "include_nyquist_contour", False) is True
+        ):
+            res = _attach_nyquist_contour(
+                res,
+                plant_obj,
+                delay=delay,
+                use_pade=use_pade,
+                pade_order=pade_order,
+                feedback_sign=_pick_param(payload, options, "feedback_sign", "negative"),
+            )
     elif op == "frequency.root_locus":
         gains = _coerce_array(payload["gains"], name="gains", ndim=1) if payload.get("gains") is not None else None
         extra: dict[str, Any] = {

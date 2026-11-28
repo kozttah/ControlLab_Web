@@ -17,9 +17,9 @@ import {
   renderPoleZeroSvg,
   renderRootLocusSvg,
 } from "../../../web/charts/scientific_chart.ts";
-import { renderSisoViewHtml } from "../../../web/features/views/siso_view.ts";
+import { renderNyquistCriterionHtml, renderSisoViewHtml } from "../../../web/features/views/siso_view.ts";
 
-test("WP-UX11-03: Nyquist SVG renderiza círculo unitário, MG, MF e vetor de distância até (-1,0) com d e |S(jω)| exatos", () => {
+test("Nyquist preserva MG, MF e vetor de distância ao ponto crítico sem círculo completo", () => {
   const model = buildNyquistChartModel({
     model_revision: 1,
     project_revision: 1,
@@ -37,9 +37,9 @@ test("WP-UX11-03: Nyquist SVG renderiza círculo unitário, MG, MF e vetor de di
     },
   });
 
-  // 1. Sem ponto selecionado: contém círculo unitário, MF e MG, sem distance-vector
+  // Sem ponto selecionado: contém MF e MG, sem círculo completo ou vetor de distância.
   const baseSvg = renderNyquistSvg(model, { decimals: 3 });
-  assert.ok(baseSvg.includes('data-nyquist-annotation="unit-circle"'), "Deve desenhar círculo unitário |L(jω)|=1");
+  assert.doesNotMatch(baseSvg, /unit-circle|<ellipse/);
   assert.ok(baseSvg.includes('data-nyquist-annotation="phase-margin"'), "Deve desenhar arco de Margem de Fase");
   assert.ok(baseSvg.includes('data-nyquist-annotation="gain-margin"'), "Deve desenhar segmento de Margem de Ganho");
   assert.ok(baseSvg.includes("MF = "), "Deve rotular Margem de Fase");
@@ -51,7 +51,7 @@ test("WP-UX11-03: Nyquist SVG renderiza círculo unitário, MG, MF e vetor de di
   assert.ok(tipProbe !== null);
   const expectedD = Math.hypot(tipProbe.re + 1, tipProbe.im);
   const expectedS = 1 / expectedD;
-  assert.ok(Math.abs(tipProbe.distance_to_minus_one - expectedD) < 1e-12);
+  assert.ok(Math.abs(tipProbe.distance_to_critical_point - expectedD) < 1e-12);
   assert.ok(Math.abs(tipProbe.sensitivity_mag - expectedS) < 1e-12);
 
   // 3. Renderização com ponto selecionado inclui vetor de distância até (-1, 0)
@@ -63,6 +63,88 @@ test("WP-UX11-03: Nyquist SVG renderiza círculo unitário, MG, MF e vetor de di
   assert.ok(selectedSvg.includes('data-nyquist-annotation="distance-vector"'));
   assert.ok(selectedSvg.includes(`data-distance="${expectedD.toFixed(6)}"`));
   assert.ok(selectedSvg.includes("d = "), "Deve rotular distância d próximo ao ponto médio do vetor");
+});
+
+test("Nyquist desenha a geometria retornada pelo motor e recorta somente a visualização", () => {
+  const model = buildNyquistChartModel({
+    dt: null,
+    model_revision: 1,
+    project_revision: 1,
+    provenance: null,
+    omega: [1, 2],
+    re: [-1, 0],
+    im: [1, 0],
+    contour: {
+      critical_point: { real: -1, imag: 0 },
+      p: 0,
+      n: 2,
+      z: 2,
+      conclusion: "unstable",
+      reason: null,
+      segments: [
+        { kind: "frequency", real: [-1, 0], imag: [1, 0], omega: [-2, -1] },
+        { kind: "low_frequency", real: [0, 1], imag: [0, 0], omega: [-1, -0.01] },
+        { kind: "indentation", real: [1, 1e6, 1], imag: [0, 1e6, 0], omega: null },
+        { kind: "frequency", real: [1, 0], imag: [0, -1], omega: [1, 2] },
+        { kind: "high_frequency", real: [0, 0.1], imag: [-1, 0], omega: [2, 100] },
+        { kind: "outer_arc", real: [0.1, -0.3, -1], imag: [0, 0.7, 1], omega: null },
+      ],
+    },
+  });
+  const svg = renderNyquistSvg(model);
+  assert.equal(svg.match(/data-nyquist-segment="frequency"/g)?.length, 2);
+  assert.match(svg, /<path d="M[^" ]+ L[^" ]+ L[^" ]+"[^>]+stroke-dasharray="6 3" data-nyquist-segment="outer_arc"/);
+  assert.match(svg, /stroke-dasharray="8 3 2 3" data-nyquist-segment="indentation"/);
+  assert.match(svg, /stroke-dasharray="2 4" data-nyquist-segment="low_frequency"/);
+  assert.match(svg, /stroke-dasharray="2 4" data-nyquist-segment="high_frequency"/);
+  assert.match(svg, /clip-path="url\(#nyquist-clip-/);
+  assert.match(svg, /data-nyquist-clipped="true"/);
+  assert.match(svg, /data-nyquist-clipping-note/);
+  assert.doesNotMatch(svg, /unit-circle|<ellipse/);
+
+  const criterion = renderNyquistCriterionHtml(model, 3);
+  assert.match(criterion, /data-nyquist-conclusion="unstable" data-p="0" data-n="2" data-z="2"/);
+  assert.match(criterion, /N = \+2, sentido horário/);
+  assert.match(criterion, /Fechamento pelo arco de grande raio/);
+  assert.match(criterion, /Desvio de polo na fronteira/);
+});
+
+test("Nyquist discreto usa o plano da resposta e conserva o diagnóstico inconclusivo", () => {
+  const model = buildNyquistChartModel({
+    dt: 0.1,
+    model_revision: 1,
+    project_revision: 1,
+    provenance: null,
+    feedback_sign: "positive",
+    omega: [1],
+    re: [0.2],
+    im: [0.1],
+    margins: { phase_margin_deg: 30, gain_margin: 2 },
+    contour: {
+      segments: [],
+      critical_point: { real: 1, imag: 0 },
+      p: 1,
+      n: null,
+      z: null,
+      conclusion: "inconclusive",
+      reason: "Polo sobre |z| = 1.",
+      reason_code: "closed_loop_boundary",
+    },
+  });
+  const svg = renderNyquistSvg(model);
+  assert.match(svg, /Re L\(exp\(jωTₛ\)\)/);
+  assert.match(svg, /Im L\(exp\(jωTₛ\)\)/);
+  assert.match(svg, /data-critical-point="plus-one"/);
+  assert.doesNotMatch(svg, /unit-circle|<ellipse|data-nyquist-annotation="(phase|gain)-margin"/);
+  const tip = inspectNyquistAtSvgPoint(model, 350, 200);
+  assert.equal(tip?.distance_to_critical_point, Math.hypot(0.2 - 1, 0.1));
+
+  const criterion = renderNyquistCriterionHtml(model, 3);
+  assert.match(criterion, /data-nyquist-conclusion="inconclusive" data-p="1" data-n="" data-z=""/);
+  assert.match(criterion, /π\/Tₛ = 31[.,]416 rad\/s/);
+  assert.match(criterion, /data-nyquist-reason="closed_loop_boundary"/);
+  assert.match(criterion, /Polo sobre \|z\| = 1/);
+  assert.doesNotMatch(criterion, /Estável no modelo/);
 });
 
 test("WP-UX11-03: Root Locus e Mapa Polo-Zero discretos (dt = 0.1) centralizam círculo unitário |z|=1 com aspecto 1:1 (rx === ry)", () => {

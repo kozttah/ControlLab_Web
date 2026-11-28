@@ -216,6 +216,42 @@ export interface NyquistStabilityMarginsMetadata {
   w_pc?: number | null;
 }
 
+export interface NyquistContourSegment {
+  kind: "frequency" | "low_frequency" | "high_frequency" | "outer_arc" | "indentation";
+  real: readonly number[];
+  imag: readonly number[];
+  omega: readonly number[] | null;
+  pole_real?: number;
+  pole_imag?: number;
+}
+
+export interface NyquistContour {
+  segments: readonly NyquistContourSegment[];
+  critical_point: { real: number; imag: number };
+  p: number | null;
+  n: number | null;
+  z: number | null;
+  conclusion: "stable" | "unstable" | "inconclusive";
+  reason: string | null;
+  reason_code?: string;
+}
+
+export const NYQUIST_SEGMENT_LABELS: Record<NyquistContourSegment["kind"], string> = {
+  frequency: "Faixa de frequências selecionada",
+  low_frequency: "Complemento de baixa frequência",
+  high_frequency: "Complemento de alta frequência",
+  outer_arc: "Fechamento pelo arco de grande raio finito",
+  indentation: "Desvio de polo na fronteira",
+};
+
+export const NYQUIST_SEGMENT_DASHES: Record<NyquistContourSegment["kind"], string> = {
+  frequency: "none",
+  low_frequency: "2 4",
+  high_frequency: "2 4",
+  outer_arc: "6 3",
+  indentation: "8 3 2 3",
+};
+
 export interface NyquistChartModel extends ChartCommonMetadata {
   kind: "nyquist";
   dt: number | null;
@@ -224,6 +260,8 @@ export interface NyquistChartModel extends ChartCommonMetadata {
   im: readonly number[];
   delay_representation: "none" | "exact" | "pade";
   margins?: NyquistStabilityMarginsMetadata | null;
+  contour?: NyquistContour | null;
+  feedback_sign?: "negative" | "positive";
 }
 
 export interface RootLocusChartModel extends ChartCommonMetadata {
@@ -530,7 +568,10 @@ export function buildNyquistChartModel(input: {
   im: readonly number[];
   delay_representation?: "none" | "exact" | "pade";
   margins?: NyquistStabilityMarginsMetadata | null;
+  contour?: NyquistContour | null;
+  feedback_sign?: "negative" | "positive";
 }): NyquistChartModel {
+  const response = input.dt === null ? "L(jω)" : "L(exp(jωTₛ))";
   return {
     kind: "nyquist",
     chart_id: input.chart_id ?? "siso-nyquist-chart",
@@ -540,8 +581,8 @@ export function buildNyquistChartModel(input: {
     provenance: input.provenance,
     series_semantics: input.series_semantics ?? "numeric_verified",
     units: {
-      x_axis: "Parte Real Re G(jω)",
-      y_axis: "Parte Imaginária Im G(jω)",
+      x_axis: `Parte Real Re ${response}`,
+      y_axis: `Parte Imaginária Im ${response}`,
     },
     theme_mode: input.theme_mode ?? "standard_aa",
     dt: input.dt,
@@ -550,6 +591,8 @@ export function buildNyquistChartModel(input: {
     im: [...input.im],
     delay_representation: input.delay_representation ?? "none",
     margins: input.margins ? { ...input.margins } : undefined,
+    contour: input.contour ?? null,
+    feedback_sign: input.feedback_sign ?? "negative",
   };
 }
 
@@ -743,7 +786,7 @@ export interface NyquistDatatipInspection {
   im: number;
   pxX: number;
   pxY: number;
-  distance_to_minus_one: number;
+  distance_to_critical_point: number;
   sensitivity_mag: number;
 }
 
@@ -1062,6 +1105,20 @@ function normalizeOverlayForDomain(
   return ov;
 }
 
+function nyquistCriticalReal(model: NyquistChartModel): number {
+  return model.contour?.critical_point.real ?? (model.feedback_sign === "positive" ? 1 : -1);
+}
+
+function nyquistDatatipSeries(model: NyquistChartModel) {
+  const frequency = model.contour?.segments.filter((segment) => segment.kind === "frequency" && segment.omega !== null);
+  if (!frequency?.length) return model;
+  return {
+    re: frequency.flatMap((segment) => segment.real),
+    im: frequency.flatMap((segment) => segment.imag),
+    omega: frequency.flatMap((segment) => segment.omega ?? []),
+  };
+}
+
 function computeNyquistGeometry(
   model: NyquistChartModel,
   options?: { widthPx?: number; heightPx?: number },
@@ -1075,8 +1132,21 @@ function computeNyquistGeometry(
   const plotW = widthPx - padLeft - padRight;
   const plotH = heightPx - padTop - padBottom;
 
-  const allRe = [-1, 0, 1, ...model.re.filter(Number.isFinite)];
-  const allIm = [-1, 0, 1, ...model.im.filter(Number.isFinite)];
+  // Supplemental segments share the viewport of the regular frequency trace.
+  // In particular, the image of an indentation can grow as its radius tends to zero.
+  const magnitudes = model.re.map((real, i) => Math.hypot(real, model.im[i]));
+  const hasIndentations = model.contour?.segments.some((segment) => segment.kind === "indentation");
+  const ordered = hasIndentations ? magnitudes.filter(Number.isFinite).sort((a, b) => a - b) : [];
+  const limit = ordered.length >= 10 ? Math.max(2, 2 * ordered[Math.floor(0.9 * (ordered.length - 1))]) : Infinity;
+  const allRe = [-1, 0, 1];
+  const allIm = [-1, 0, 1];
+  magnitudes.forEach((magnitude, i) => {
+    if (Number.isFinite(magnitude) && magnitude <= limit) {
+      allRe.push(model.re[i]);
+      allIm.push(model.im[i]);
+      if (model.contour?.segments.length) allIm.push(-model.im[i]);
+    }
+  });
   const xBounds = computeSafeAxisBounds(allRe, 0.15);
   const yBounds = computeSafeAxisBounds(allIm, 0.15);
 
@@ -1108,7 +1178,8 @@ export function inspectNyquistAtSvgPoint(
   options?: { widthPx?: number; heightPx?: number },
 ): NyquistDatatipInspection | null {
   if (!Number.isFinite(svgX) || !Number.isFinite(svgY)) return null;
-  const count = Math.min(model.omega.length, model.re.length, model.im.length);
+  const { re, im, omega } = nyquistDatatipSeries(model);
+  const count = Math.min(omega.length, re.length, im.length);
   if (count === 0) return null;
 
   const geom = computeNyquistGeometry(model, options);
@@ -1118,12 +1189,13 @@ export function inspectNyquistAtSvgPoint(
   let bestPxY = 0;
 
   for (let i = 0; i < count; i += 1) {
-    const r = model.re[i];
-    const im = model.im[i];
-    const w = model.omega[i];
-    if (!Number.isFinite(r) || !Number.isFinite(im) || !Number.isFinite(w)) continue;
+    const r = re[i];
+    const j = im[i];
+    const w = omega[i];
+    if (!Number.isFinite(r) || !Number.isFinite(j) || !Number.isFinite(w)) continue;
+    if (r < geom.xBounds.min || r > geom.xBounds.max || j < geom.yBounds.min || j > geom.yBounds.max) continue;
     const pxX = geom.toPxX(r);
-    const pxY = geom.toPxY(im);
+    const pxY = geom.toPxY(j);
     const d2 = (pxX - svgX) ** 2 + (pxY - svgY) ** 2;
     if (d2 < bestDist2) {
       bestDist2 = d2;
@@ -1134,19 +1206,19 @@ export function inspectNyquistAtSvgPoint(
   }
 
   if (bestIdx < 0) return null;
-  const bestRe = model.re[bestIdx];
-  const bestIm = model.im[bestIdx];
-  const distToMinusOne = Math.hypot(bestRe + 1, bestIm);
+  const bestRe = re[bestIdx];
+  const bestIm = im[bestIdx];
+  const distance = Math.hypot(bestRe - nyquistCriticalReal(model), bestIm);
   const sensitivityMag =
-    distToMinusOne > 1e-12 ? 1 / distToMinusOne : Number.POSITIVE_INFINITY;
+    distance > 1e-12 ? 1 / distance : Number.POSITIVE_INFINITY;
   return {
     sampleIndex: bestIdx,
-    omega: model.omega[bestIdx],
+    omega: omega[bestIdx],
     re: bestRe,
     im: bestIm,
     pxX: bestPxX,
     pxY: bestPxY,
-    distance_to_minus_one: distToMinusOne,
+    distance_to_critical_point: distance,
     sensitivity_mag: sensitivityMag,
   };
 }
@@ -1167,30 +1239,48 @@ export function renderNyquistSvg(
   const geom = computeNyquistGeometry(model, options);
   const { widthPx, heightPx, padLeft, padTop, plotW, plotH, toPxX, toPxY } = geom;
 
-  const pts: string[] = [];
-  const n = Math.min(model.re.length, model.im.length);
-  for (let i = 0; i < n; i += 1) {
-    if (Number.isFinite(model.re[i]) && Number.isFinite(model.im[i])) {
-      pts.push(`${toPxX(model.re[i]).toFixed(1)},${toPxY(model.im[i]).toFixed(1)}`);
+  const segments = model.contour?.segments.length
+    ? model.contour.segments
+    : [{ kind: "frequency", real: model.re, imag: model.im, omega: model.omega }] satisfies NyquistContourSegment[];
+  let clipped = false;
+  const segmentSvg = segments.map(({ kind, real, imag }) => {
+    const commands: string[] = [];
+    let pendingMove = true;
+    for (let i = 0; i < Math.min(real.length, imag.length); i += 1) {
+      if (!Number.isFinite(real[i]) || !Number.isFinite(imag[i])) {
+        pendingMove = true;
+        continue;
+      }
+      const x = toPxX(real[i]);
+      const y = toPxY(imag[i]);
+      if (!Number.isFinite(x) || !Number.isFinite(y)) {
+        clipped = true;
+        pendingMove = true;
+        continue;
+      }
+      clipped ||= x < padLeft || x > padLeft + plotW || y < padTop || y > padTop + plotH;
+      commands.push(`${pendingMove ? "M" : "L"}${x.toFixed(2)},${y.toFixed(2)}`);
+      pendingMove = false;
     }
-  }
-
-  const critX = toPxX(-1);
+    const stroke = kind === "indentation" ? theme.chartOpenLoop : theme.chartClosedLoop;
+    return `<path d="${commands.join(" ")}" fill="none" stroke="${stroke}" stroke-width="2" stroke-dasharray="${NYQUIST_SEGMENT_DASHES[kind]}" data-nyquist-segment="${kind}"><title>${NYQUIST_SEGMENT_LABELS[kind]}</title></path>`;
+  }).join("");
+  const clipId = `nyquist-clip-${model.chart_id.replace(/[^\w-]/g, "-")}`;
+  const criticalReal = nyquistCriticalReal(model);
+  const criticalText = criticalReal === 1 ? "+1" : "-1";
+  const criticalPointName = criticalReal === 1 ? "plus-one" : "minus-one";
+  const response = model.dt === null ? "L(jω)" : "L(exp(jωTₛ))";
+  const critX = toPxX(criticalReal);
   const critY = toPxY(0);
   const zeroX = toPxX(0);
   const zeroY = toPxY(0);
 
-  // 1. Círculo unitário |L(jω)| = 1
-  const unitRx = Math.abs(toPxX(1) - zeroX);
-  const unitRy = Math.abs(toPxY(1) - zeroY);
-  const unitCircleSvg = `<ellipse cx="${zeroX.toFixed(2)}" cy="${zeroY.toFixed(2)}" rx="${unitRx.toFixed(2)}" ry="${unitRy.toFixed(2)}" fill="none" stroke="${theme.chartAxis}" stroke-dasharray="4 4" stroke-width="1.2" opacity="0.65" data-nyquist-annotation="unit-circle" aria-label="Círculo unitário |L(jω)| = 1"><title>Círculo unitário |L(jω)| = 1</title></ellipse>`;
-
-  // 2. Anotações visuais de Margem de Fase (MF) e Margem de Ganho (MG)
+  // As margens RPC são calculadas com referência à realimentação negativa.
   const margins = options?.margins ?? model.margins ?? null;
   let phaseMarginSvg = "";
   let gainMarginSvg = "";
 
-  if (margins) {
+  if (margins && criticalReal === -1) {
     const pmDeg = margins.phase_margin_deg;
     if (typeof pmDeg === "number" && Number.isFinite(pmDeg)) {
       const pmRad = (pmDeg * Math.PI) / 180;
@@ -1221,7 +1311,7 @@ export function renderNyquistSvg(
         `<g data-nyquist-annotation="phase-margin">`,
         `<path d="${arcCmds.join(" ")}" fill="none" stroke="${theme.chartOverlayExact}" stroke-width="2.4"><title>${escapeHtml(pmLabel + wgcInfo)}</title></path>`,
         `<line x1="${zeroX.toFixed(1)}" y1="${zeroY.toFixed(1)}" x2="${gcPxX.toFixed(1)}" y2="${gcPxY.toFixed(1)}" stroke="${theme.chartOverlayExact}" stroke-dasharray="3 2" stroke-width="1.2" opacity="0.85" />`,
-        `<circle cx="${gcPxX.toFixed(1)}" cy="${gcPxY.toFixed(1)}" r="4.5" fill="${theme.chartOverlayExact}" stroke="${theme.surface}" stroke-width="1.5"><title>Cruzamento de ganho |L(jω_gc)| = 1 | ${escapeHtml(pmLabel + wgcInfo)}</title></circle>`,
+        `<circle cx="${gcPxX.toFixed(1)}" cy="${gcPxY.toFixed(1)}" r="4.5" fill="${theme.chartOverlayExact}" stroke="${theme.surface}" stroke-width="1.5"><title>Cruzamento de ganho |L| = 1 | ${escapeHtml(pmLabel + wgcInfo)}</title></circle>`,
         `<text x="${lblX.toFixed(1)}" y="${lblY.toFixed(1)}" font-size="10.5" font-weight="bold" fill="${theme.chartOverlayExact}" text-anchor="middle">${escapeHtml(pmLabel)}</text>`,
         `</g>`,
       ].join("");
@@ -1269,23 +1359,24 @@ export function renderNyquistSvg(
     }
   }
 
-  // 3. Datatip interativo com vetor de distância até (-1, j0)
+  // Datatip interativo com vetor de distância até o ponto crítico.
   let datatipSvg = "";
   const selIdx = options?.selectedSampleIndex;
+  const { re: tipRe, im: tipIm, omega: tipOmega } = nyquistDatatipSeries(model);
   if (
     typeof selIdx === "number" &&
     Number.isInteger(selIdx) &&
     selIdx >= 0 &&
-    selIdx < model.re.length &&
-    selIdx < model.im.length
+    selIdx < tipRe.length &&
+    selIdx < tipIm.length
   ) {
-    const r = model.re[selIdx];
-    const im = model.im[selIdx];
-    const w = model.omega[selIdx] ?? 0;
+    const r = tipRe[selIdx];
+    const im = tipIm[selIdx];
+    const w = tipOmega[selIdx] ?? 0;
     if (Number.isFinite(r) && Number.isFinite(im)) {
       const dx = toPxX(r);
       const dy = toPxY(im);
-      const dist = Math.hypot(r + 1, im);
+      const dist = Math.hypot(r - criticalReal, im);
       const sens = dist > 1e-12 ? 1 / dist : Number.POSITIVE_INFINITY;
       const midX = (critX + dx) / 2;
       const midY = (critY + dy) / 2 - 7;
@@ -1294,37 +1385,39 @@ export function renderNyquistSvg(
       datatipSvg = [
         `<g data-layer="datatip" data-sample-index="${selIdx}">`,
         `<g data-nyquist-annotation="distance-vector" data-distance="${dist.toFixed(6)}" data-sensitivity="${Number.isFinite(sens) ? sens.toFixed(6) : "Infinity"}">`,
-        `<line x1="${critX.toFixed(1)}" y1="${critY.toFixed(1)}" x2="${dx.toFixed(1)}" y2="${dy.toFixed(1)}" stroke="${theme.accent}" stroke-width="2" stroke-dasharray="5 3"><title>Distância até (-1, j0): d = ${escapeHtml(formatNumericDisplay(dist, decimals))} | |S(jω)| = ${escapeHtml(sensStr)}</title></line>`,
+        `<line x1="${critX.toFixed(1)}" y1="${critY.toFixed(1)}" x2="${dx.toFixed(1)}" y2="${dy.toFixed(1)}" stroke="${theme.accent}" stroke-width="2" stroke-dasharray="5 3"><title>Distância até (${criticalText}, j0): d = ${escapeHtml(formatNumericDisplay(dist, decimals))} | |S| = ${escapeHtml(sensStr)}</title></line>`,
         `<text x="${midX.toFixed(1)}" y="${midY.toFixed(1)}" font-size="10.5" font-weight="bold" fill="${theme.accent}" text-anchor="middle">${escapeHtml(distLabel)}</text>`,
         `</g>`,
-        `<circle cx="${dx.toFixed(1)}" cy="${dy.toFixed(1)}" r="5.5" fill="${theme.accent}" stroke="${theme.surface}" stroke-width="2"><title>ω=${formatNumericDisplay(w, decimals)} rad/s | L(jω)=${formatNumericDisplay(r, decimals)} ${im >= 0 ? "+" : "-"} j${formatNumericDisplay(Math.abs(im), decimals)} | d=${formatNumericDisplay(dist, decimals)} | |S|=${sensStr}</title></circle>`,
+        `<circle cx="${dx.toFixed(1)}" cy="${dy.toFixed(1)}" r="5.5" fill="${theme.accent}" stroke="${theme.surface}" stroke-width="2"><title>ω=${formatNumericDisplay(w, decimals)} rad/s | ${response}=${formatNumericDisplay(r, decimals)} ${im >= 0 ? "+" : "-"} j${formatNumericDisplay(Math.abs(im), decimals)} | d=${formatNumericDisplay(dist, decimals)} | |S|=${sensStr}</title></circle>`,
         `</g>`,
       ].join("");
     }
   }
 
-  const desc = `Diagrama de Nyquist de ${model.title}. Círculo unitário |L(jω)|=1 e ponto crítico (-1, j0) destacados. Atraso: ${model.delay_representation}.`;
+  const clippingNote = "Trechos fora da escala foram recortados apenas na visualização.";
+  const desc = `Plano da resposta ${response}. Ponto crítico (${criticalText}, j0). Trechos do contorno: ${[...new Set(segments.map((segment) => NYQUIST_SEGMENT_LABELS[segment.kind]))].join(", ")}. ${clipped ? clippingNote : ""}`;
 
   return [
-    `<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${escapeHtml(model.title)}" class="scientific-chart-svg nyquist-chart" viewBox="0 0 ${widthPx} ${heightPx}" width="${widthPx}" height="${heightPx}" data-chart-id="${escapeHtml(model.chart_id)}">`,
+    `<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${escapeHtml(model.title)}" class="scientific-chart-svg nyquist-chart" viewBox="0 0 ${widthPx} ${heightPx}" width="${widthPx}" height="${heightPx}" data-chart-id="${escapeHtml(model.chart_id)}" data-nyquist-clipped="${clipped}">`,
     `<title>${escapeHtml(model.title)}</title>`,
     `<desc>${escapeHtml(desc)}</desc>`,
     `<rect x="0" y="0" width="${widthPx}" height="${heightPx}" fill="${theme.surface}" />`,
+    `<defs><clipPath id="${clipId}"><rect x="${padLeft}" y="${padTop}" width="${plotW}" height="${plotH}" /></clipPath></defs>`,
     `<rect x="${padLeft}" y="${padTop}" width="${plotW}" height="${plotH}" fill="none" stroke="${theme.chartGrid}" stroke-width="1" />`,
     `<line x1="${padLeft}" y1="${zeroY.toFixed(1)}" x2="${padLeft + plotW}" y2="${zeroY.toFixed(1)}" stroke="${theme.chartGrid}" stroke-width="1" />`,
     `<line x1="${zeroX.toFixed(1)}" y1="${padTop}" x2="${zeroX.toFixed(1)}" y2="${padTop + plotH}" stroke="${theme.chartGrid}" stroke-width="1" />`,
-    unitCircleSvg,
-    `<polyline fill="none" stroke="${theme.chartClosedLoop}" stroke-width="2" points="${pts.join(" ")}" data-layer="nyquist-curve" />`,
+    `<g clip-path="url(#${clipId})" data-layer="nyquist-curve">${segmentSvg}</g>`,
     phaseMarginSvg,
     gainMarginSvg,
-    `<g data-critical-point="minus-one">`,
+    `<g data-critical-point="${criticalPointName}">`,
     `<circle cx="${critX.toFixed(1)}" cy="${critY.toFixed(1)}" r="5" fill="${theme.chartOverlayHeuristic}" stroke="#fff" stroke-width="1.5" />`,
-    `<text x="${(critX - 6).toFixed(1)}" y="${(critY - 8).toFixed(1)}" font-size="11" font-weight="bold" fill="${theme.chartOverlayHeuristic}" text-anchor="end">(-1, j0)</text>`,
+    `<text x="${(critX + (criticalReal < 0 ? 6 : -6)).toFixed(1)}" y="${(critY - 8).toFixed(1)}" font-size="11" font-weight="bold" fill="${theme.chartOverlayHeuristic}" text-anchor="${criticalReal < 0 ? "start" : "end"}">(${criticalText}, j0)</text>`,
     `</g>`,
     datatipSvg,
     `<text x="${padLeft}" y="20" font-size="13" font-weight="bold" fill="${theme.textPrimary}">${escapeHtml(formatChartHeadingTitle(model.title, model.series_semantics))}</text>`,
-    `<text x="16" y="${(padTop + plotH / 2).toFixed(1)}" transform="rotate(-90 16 ${(padTop + plotH / 2).toFixed(1)})" text-anchor="middle" font-size="11" fill="${theme.textSecondary}">Im G(jω)</text>`,
-    `<text x="${(padLeft + plotW / 2).toFixed(1)}" y="${heightPx - 10}" text-anchor="middle" font-size="11" fill="${theme.textSecondary}">Re G(jω)</text>`,
+    `<text x="16" y="${(padTop + plotH / 2).toFixed(1)}" transform="rotate(-90 16 ${(padTop + plotH / 2).toFixed(1)})" text-anchor="middle" font-size="11" fill="${theme.textSecondary}">Im ${response}</text>`,
+    clipped ? `<text data-nyquist-clipping-note x="${padLeft}" y="${heightPx - 28}" font-size="11" fill="${theme.textSecondary}">${clippingNote}</text>` : "",
+    `<text x="${(padLeft + plotW / 2).toFixed(1)}" y="${heightPx - 10}" text-anchor="middle" font-size="11" fill="${theme.textSecondary}">Re ${response}</text>`,
     `</svg>`,
   ].join("");
 }
@@ -3017,9 +3110,11 @@ export function buildAccessibleChartTable(
         rows.push([fmt(chart.omega[i]), fmt(chart.mag_db[i]), fmt(chart.phase_deg[i])]);
       }
     } else if (chart.kind === "nyquist") {
-      headers = ["ω [rad/s]", "Re G(jω)", "Im G(jω)"];
-      for (let i = 0; i < chart.omega.length; i += 1) {
-        rows.push([fmt(chart.omega[i]), fmt(chart.re[i]), fmt(chart.im[i])]);
+      const response = chart.dt === null ? "L(jω)" : "L(exp(jωTₛ))";
+      headers = ["ω [rad/s]", `Re ${response}`, `Im ${response}`];
+      const { omega, re, im } = nyquistDatatipSeries(chart);
+      for (let i = 0; i < omega.length; i += 1) {
+        rows.push([fmt(omega[i]), fmt(re[i]), fmt(im[i])]);
       }
     } else {
       headers = ["Ganho K"];

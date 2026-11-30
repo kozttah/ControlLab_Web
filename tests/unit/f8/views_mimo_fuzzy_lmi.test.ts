@@ -43,6 +43,8 @@ import {
 } from "../../../web/bridge/client.ts";
 import type { PortableProjectSnapshot } from "../../../web/storage/indexeddb_store.ts";
 import { mountControlLabApp } from "../../../web/app/main.ts";
+import { ControlLabShell } from "../../../web/app/shell.ts";
+import { FuzzyView, renderFuzzyViewHtml } from "../../../web/features/views/fuzzy_view.ts";
 import {
   LMI_DSL_TEMPLATES,
   parseLmiDsl,
@@ -807,6 +809,56 @@ test("WP-UX-REFACTOR-03: FuzzyView (MF editor, regras 2D, superfície, ponto e r
   assert.ok(root.querySelector("#fuzzy-coverage-status")!.textContent.includes("9 regras"));
 
   app.destroy();
+});
+
+test("T-FZ-01: matriz exclusiva para 2 entradas edita cada consequente da mesma regra", () => {
+  const client = new PythonMimoFuzzyLmiClient();
+  const shell = new ControlLabShell({ client, project_id: "regras-multiio", initialTab: "fuzzy_ts" });
+  const doc = new FakeDocument();
+  const root = doc.createElement("div");
+  root.innerHTML = renderFuzzyViewHtml();
+  const view = new FuzzyView({ shell, client, container: root as unknown as HTMLElement });
+  view.render();
+
+  root.querySelector("#fuzzy-add-output")!.dispatchEvent("click");
+  root.querySelector("#btn-fuzzy-add-term")!.dispatchEvent("click");
+  const container = root.querySelector("#fuzzy-rules-matrix")!;
+  const matrix = '[aria-label="Matriz de regras 2D"]';
+  const table = '[aria-label="Construtor de regras"]';
+  assert.equal(container.querySelectorAll("table").length, 1);
+  assert.ok(container.querySelector(matrix));
+  assert.equal(container.querySelector(table), null);
+  assert.ok(root.querySelector("#btn-fuzzy-add-rule")!.hasAttribute("hidden"));
+
+  const edit = (output: string, term: string) => {
+    const control = container.querySelector<FakeElement>(
+      `select[data-rule-t0="Z"][data-rule-t1="Z"][data-matrix-output="${output}"]`,
+    )!;
+    assert.ok(control);
+    control.value = term;
+    container.dispatchEvent("change", { target: control });
+  };
+  const central = () => view.getSystemDraft().rules.find(rule =>
+    rule.antecedents.erro === "Z" && rule.antecedents.derivada === "Z");
+  edit("controle", "PM");
+  edit("y2", "T2");
+  assert.deepEqual(central()?.consequents, { controle: "PM", y2: "T2" });
+  edit("controle", "");
+  assert.deepEqual(central()?.consequents, { y2: "T2" });
+  edit("y2", "");
+  assert.equal(central(), undefined);
+  edit("y2", "T2");
+  edit("controle", "Z");
+  assert.deepEqual(central()?.consequents, { y2: "T2", controle: "Z" });
+
+  root.querySelector("#fuzzy-add-input")!.dispatchEvent("click");
+  assert.equal(container.querySelectorAll("table").length, 1);
+  assert.ok(container.querySelector(table));
+  assert.equal(container.querySelector(matrix), null);
+  assert.equal(root.querySelector("#btn-fuzzy-add-rule")!.hasAttribute("hidden"), false);
+  root.querySelector("#fuzzy-remove-var")!.dispatchEvent("click");
+  assert.ok(container.querySelector(matrix));
+  assert.deepEqual(central()?.consequents, { y2: "T2", controle: "Z" });
 });
 
 test("WP-UX-REFACTOR-03: LmiView (editor Monaco, salvar/carregar, exportação CVXPY/YALMIP pré-solução, solve/verify 5D e espectro)", async () => {

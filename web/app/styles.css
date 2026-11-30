@@ -1954,6 +1954,27 @@ textarea {
   text-align: center;
 }
 
+.fuzzy-rule-consequents {
+  display: grid;
+  grid-template-columns: minmax(max-content, 1fr) minmax(4rem, auto);
+  align-items: center;
+  gap: 0.25rem 0.4rem;
+}
+
+.fuzzy-rule-consequents label {
+  text-align: start;
+}
+
+.fuzzy-rule-consequents button {
+  grid-column: 1 / -1;
+  justify-self: center;
+}
+
+.fuzzy-rule-consequents + strong {
+  display: inline-block;
+  margin-block-start: 0.5rem;
+}
+
 #fuzzy-anfis-card,
 .fuzzy-anfis-card {
   min-width: 0;
@@ -1964,24 +1985,102 @@ textarea {
   gap: 0.65rem;
 }
 
-.fuzzy-anfis-controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.45rem 0.65rem;
+.fuzzy-anfis-step {
+  display: grid;
+  gap: 0.65rem;
   min-width: 0;
-  max-width: 100%;
+  padding-block: 0.7rem;
+  border-top: 1px solid var(--border-subtle);
 }
 
-#fuzzy-anfis-preview,
-#fuzzy-anfis-columns {
+.fuzzy-anfis-step[hidden],
+.fuzzy-anfis-premise[hidden] {
+  display: none;
+}
+
+.fuzzy-anfis-step h5,
+.fuzzy-anfis-step .tool-field,
+#fuzzy-anfis-capacity,
+#fuzzy-anfis-results-stale {
+  margin: 0;
+}
+
+.fuzzy-anfis-fields,
+.fuzzy-anfis-premise {
+  display: grid;
+  gap: 0.55rem 0.75rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+}
+
+.fuzzy-anfis-fields > *,
+.fuzzy-anfis-premise > * {
+  min-width: 0;
+}
+
+#fuzzy-anfis-preview {
   min-width: 0;
   max-width: 100%;
   overflow-x: auto;
 }
 
-#fuzzy-anfis-columns select {
-  max-width: 100%;
+#fuzzy-anfis-preview th,
+#fuzzy-anfis-preview td {
+  padding: 0.35rem 0.55rem;
+}
+
+#fuzzy-anfis-preview caption {
+  text-align: start;
+  margin-bottom: 0.35rem;
+}
+
+#fuzzy-anfis-columns {
+  min-width: 0;
+  container-type: inline-size;
+}
+
+.fuzzy-anfis-column-list {
+  display: grid;
+  gap: 0.45rem;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.fuzzy-anfis-column-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.4rem 0.6rem;
+  align-items: start;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+}
+
+.fuzzy-anfis-column-row > strong {
+  align-self: center;
+}
+
+.fuzzy-anfis-column-row > .fuzzy-anfis-premise {
+  grid-column: 1 / -1;
+}
+
+@container (min-width: 35rem) {
+  .fuzzy-anfis-column-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2fr);
+  }
+
+  .fuzzy-anfis-column-row > .fuzzy-anfis-premise {
+    grid-column: auto;
+  }
+}
+
+#fuzzy-anfis-columns input[aria-invalid="true"] {
+  border-color: var(--error-fg);
+}
+
+#btn-fuzzy-train-anfis {
+  justify-self: start;
 }
 
 .fuzzy-anfis-dataset {

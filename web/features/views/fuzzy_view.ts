@@ -213,6 +213,27 @@ interface AnfisTable {
 
 type AnfisRole = "x" | "y" | "omit";
 
+interface AnfisInputSelection {
+  index: number;
+  count: number;
+  family: string;
+  field: HTMLInputElement | null;
+}
+
+// Keep this UI preflight aligned with control_lab/fuzzy/anfis.py.
+const ANFIS_MIN_MFS = 2;
+const ANFIS_MAX_MFS = 10;
+const ANFIS_MAX_RULES = 512;
+
+function anfisTrainSampleCount(rows: number, split: number): number {
+  if (rows < 6 || split === 0) return rows;
+  const requested = rows * split;
+  const lower = Math.floor(requested);
+  // Python round() resolves exact ties to the even integer.
+  const validation = requested - lower === 0.5 ? lower + lower % 2 : Math.round(requested);
+  return rows - Math.max(1, validation);
+}
+
 function invalidAnfis(message: string): never {
   throw new ControlLabBridgeError("VALIDATION_ERROR", message);
 }
@@ -321,12 +342,14 @@ function workspaceAnfisTable(dataset: Record<string, unknown>): { table: AnfisTa
 }
 
 export interface AnfisTrainingSummary {
+  configurationRevision: number;
   trainRmse: number;
   valRmse: number;
   bestEpoch: number;
   epochsExecuted: number;
   trainHistory: number[];
   valHistory: number[];
+  warnings: string[];
 }
 
 function renderFuzzyExportBarHtml(slotId: string, label: string): string {
@@ -597,7 +620,7 @@ export function renderFuzzyViewHtml(): string {
     `</div>`,
     `<div class="subcard fuzzy-rules-panel">`,
     `<div class="fuzzy-rules-head panel-actions">`,
-    `<h4>Matriz de Regras Fuzzy</h4>`,
+    `<h4 id="fuzzy-rules-heading">Regras Fuzzy</h4>`,
     `<span id="fuzzy-coverage-status" class="badge badge-stable"></span>`,
     `<button type="button" id="btn-fuzzy-add-rule" class="touch-control btn-secondary btn-small" data-action="fuzzy-add-rule">+ Regra</button>`,
     `<button type="button" id="btn-fuzzy-clear-rules" class="touch-control btn-secondary btn-small" data-action="fuzzy-clear-rules">Limpar Regras</button>`,
@@ -605,42 +628,43 @@ export function renderFuzzyViewHtml(): string {
     `<div id="fuzzy-rules-matrix" class="fuzzy-rules-matrix-wrap"></div>`,
     `</div>`,
     `<div id="fuzzy-anfis-card" class="subcard fuzzy-anfis-card">`,
-    `<h4>Treinamento Neuro-Fuzzy ANFIS</h4>`,
-    `<p class="dock-item-summary">Ajuste híbrido (QR/SVD nos consequentes TS + gradiente descendente nas premissas) com carregamento automático do sistema treinado na bancada.</p>`,
-    `<div class="panel-actions fuzzy-anfis-controls">`,
-    `<label for="fuzzy-anfis-preset">Preset</label>`,
-    `<select id="fuzzy-anfis-preset" class="touch-control" aria-label="Preset de dataset ANFIS">`,
-    `<option value="sin_linear" selected>y = sin(x1) + 0.5·x2 (20 pts)</option>`,
-    `<option value="quadratic">y = 0.2·x1² - 0.3·x2 (20 pts)</option>`,
-    `</select>`,
-    `<label for="fuzzy-anfis-nmfs">MFs por entrada (padrão)</label>`,
-    `<select id="fuzzy-anfis-nmfs" class="touch-control" aria-label="Número de funções de pertinência por entrada">`,
-    `<option value="2" selected>2</option>`,
-    `<option value="3">3</option>`,
-    `</select>`,
-    `<label for="fuzzy-anfis-mftype">Família de MF (padrão)</label>`,
-    `<select id="fuzzy-anfis-mftype" class="touch-control" aria-label="Tipo de função de pertinência ANFIS">`,
-    `<option value="gaussian" selected>Gaussiana</option>`,
-    `<option value="bell">Sino Generalizado (Bell)</option>`,
-    `</select>`,
-    `<label for="fuzzy-anfis-validation">Fração para validação</label><input id="fuzzy-anfis-validation" type="number" min="0" max="0.79" step="0.01" value="0.2" class="touch-control" />`,
-    `<label for="fuzzy-anfis-epochs">Épocas</label>`,
-    `<input type="number" id="fuzzy-anfis-epochs" class="touch-control id-param-input" min="1" max="500" step="1" value="25" aria-label="Número máximo de épocas ANFIS" />`,
-    `<label for="fuzzy-anfis-lr">Taxa (lr)</label>`,
-    `<input type="number" id="fuzzy-anfis-lr" class="touch-control id-param-input" min="0.0001" max="1" step="0.005" value="0.02" aria-label="Taxa de aprendizado ANFIS" />`,
-    `<button type="button" id="btn-fuzzy-train-anfis" class="touch-control btn-primary" data-action="fuzzy-train-anfis">Treinar ANFIS</button>`,
+    `<h4>Treinamento ANFIS</h4>`,
+    `<section class="fuzzy-anfis-step" aria-labelledby="fuzzy-anfis-source-heading">`,
+    `<h5 id="fuzzy-anfis-source-heading">Dados de treinamento</h5>`,
+    `<div class="fuzzy-anfis-fields">`,
+    `<label for="fuzzy-anfis-preset" class="tool-field">Exemplo`,
+    `<select id="fuzzy-anfis-preset" class="touch-control">`,
+    `<option value="">Selecionar exemplo</option>`,
+    `<option value="sin_linear" selected>y = sin(x1) + 0.5·x2 (20 amostras)</option>`,
+    `<option value="quadratic">y = 0.2·x1² - 0.3·x2 (20 amostras)</option>`,
+    `</select></label>`,
+    `<label for="fuzzy-anfis-workspace" class="tool-field">Dataset do Workspace<select id="fuzzy-anfis-workspace" class="touch-control"></select></label>`,
+    `<label for="fuzzy-anfis-file" class="tool-field">Arquivo CSV<input type="file" accept=".csv,text/csv" id="fuzzy-anfis-file" class="touch-control" /></label>`,
     `</div>`,
-    `<div class="tool-field">`,
-    `<label for="fuzzy-anfis-workspace">Reutilizar Dataset do Workspace</label><select id="fuzzy-anfis-workspace" class="touch-control"></select>`,
-    `<label for="fuzzy-anfis-file">Carregar arquivo CSV</label><input type="file" accept=".csv,text/csv" id="fuzzy-anfis-file" class="touch-control" />`,
-    `<label for="fuzzy-anfis-dataset">Dados de treinamento (cole CSV ou matriz JSON)</label>`,
-    `<textarea id="fuzzy-anfis-dataset" class="touch-control fuzzy-anfis-dataset" rows="4" aria-label="Dataset para treinamento ANFIS">${escapeHtml(DEFAULT_ANFIS_DATASET_JSON)}</textarea>`,
+    `<label for="fuzzy-anfis-dataset" class="tool-field">Colar ou editar CSV ou matriz JSON`,
+    `<textarea id="fuzzy-anfis-dataset" class="touch-control fuzzy-anfis-dataset" rows="4">${escapeHtml(DEFAULT_ANFIS_DATASET_JSON)}</textarea></label>`,
+    `<div id="fuzzy-anfis-preview" aria-live="polite"></div>`,
+    `</section>`,
+    `<section class="fuzzy-anfis-step" id="fuzzy-anfis-mapping" aria-labelledby="fuzzy-anfis-columns-heading">`,
+    `<h5 id="fuzzy-anfis-columns-heading">Colunas e pertinências</h5>`,
+    `<div id="fuzzy-anfis-columns"></div>`,
+    `</section>`,
+    `<section class="fuzzy-anfis-step" aria-labelledby="fuzzy-anfis-options-heading">`,
+    `<h5 id="fuzzy-anfis-options-heading">Configurações do treino</h5>`,
+    `<div class="fuzzy-anfis-fields">`,
+    `<label for="fuzzy-anfis-validation" class="tool-field">Fração para validação<input id="fuzzy-anfis-validation" type="number" min="0" max="0.79" step="0.01" value="0.2" class="touch-control" /></label>`,
+    `<label for="fuzzy-anfis-epochs" class="tool-field">Épocas<input type="number" id="fuzzy-anfis-epochs" class="touch-control" min="1" max="500" step="1" value="25" /></label>`,
+    `<label for="fuzzy-anfis-lr" class="tool-field">Taxa de aprendizado<input type="number" id="fuzzy-anfis-lr" class="touch-control" min="0" max="1" step="any" value="0.02" /></label>`,
     `</div>`,
-    `<div id="fuzzy-anfis-preview" aria-live="polite"></div><div id="fuzzy-anfis-columns"></div>`,
-    `<div id="fuzzy-anfis-results" class="fuzzy-anfis-results" aria-live="polite">`,
-    `<div id="fuzzy-anfis-metrics" class="fuzzy-anfis-metrics"><p>Configure os parâmetros e clique em <strong>Treinar ANFIS</strong>.</p></div>`,
+    `<p id="fuzzy-anfis-capacity" role="status"></p>`,
+    `<button type="button" id="btn-fuzzy-train-anfis" class="touch-control btn-primary" data-action="fuzzy-train-anfis" aria-describedby="fuzzy-anfis-capacity">Treinar ANFIS</button>`,
+    `</section>`,
+    `<section id="fuzzy-anfis-results" class="fuzzy-anfis-step fuzzy-anfis-results" aria-live="polite" aria-labelledby="fuzzy-anfis-results-heading" hidden>`,
+    `<h5 id="fuzzy-anfis-results-heading">Último treinamento</h5>`,
+    `<p id="fuzzy-anfis-results-stale" hidden>A configuração foi alterada desde este treino.</p>`,
+    `<div id="fuzzy-anfis-metrics" class="fuzzy-anfis-metrics"></div>`,
     `<div id="fuzzy-anfis-rmse-chart" class="chart-container fuzzy-anfis-rmse-chart"></div>`,
-    `</div>`,
+    `</section>`,
     `</div>`,
     `<details class="subcard fuzzy-fml-details">`,
     `<summary>Editor / Intercâmbio FML XML (IEEE 1855-2016)</summary>`,
@@ -687,8 +711,8 @@ export class FuzzyView {
   private anfisTable: AnfisTable | null = null;
   private anfisDatasetKeys = "";
   private readonly anfisDatasetEl: HTMLTextAreaElement | null;
-  private readonly anfisNmfsEl: HTMLSelectElement | null;
-  private readonly anfisMftypeEl: HTMLSelectElement | null;
+  private anfisConfigurationRevision = 0;
+  private anfisTraining = false;
   private readonly anfisEpochsEl: HTMLInputElement | null;
   private readonly anfisLrEl: HTMLInputElement | null;
   private readonly anfisMetricsEl: HTMLElement | null;
@@ -725,8 +749,6 @@ export class FuzzyView {
     this.fmlFileInputEl = this.container.querySelector<HTMLInputElement>("#fuzzy-fml-file-input");
     this.anfisPresetEl = this.container.querySelector<HTMLSelectElement>("#fuzzy-anfis-preset");
     this.anfisDatasetEl = this.container.querySelector<HTMLTextAreaElement>("#fuzzy-anfis-dataset");
-    this.anfisNmfsEl = this.container.querySelector<HTMLSelectElement>("#fuzzy-anfis-nmfs");
-    this.anfisMftypeEl = this.container.querySelector<HTMLSelectElement>("#fuzzy-anfis-mftype");
     this.anfisEpochsEl = this.container.querySelector<HTMLInputElement>("#fuzzy-anfis-epochs");
     this.anfisLrEl = this.container.querySelector<HTMLInputElement>("#fuzzy-anfis-lr");
     this.anfisMetricsEl = this.container.querySelector<HTMLElement>("#fuzzy-anfis-metrics");
@@ -840,6 +862,7 @@ export class FuzzyView {
     const workspace = this.container.querySelector<HTMLSelectElement>("#fuzzy-anfis-workspace");
     const upload = this.container.querySelector<HTMLInputElement>("#fuzzy-anfis-file");
     this.anfisDatasetEl?.addEventListener("input", () => {
+      if (this.anfisPresetEl) this.anfisPresetEl.value = "";
       if (workspace) workspace.value = "";
       if (upload) upload.value = "";
       this.previewAnfisText();
@@ -851,6 +874,7 @@ export class FuzzyView {
         const { table, roles } = workspaceAnfisTable(dataset.value);
         if (table.rows.length < 4) invalidAnfis("ANFIS requer pelo menos 4 amostras.");
         this.anfisDatasetEl.value = JSON.stringify(table.rows);
+        if (this.anfisPresetEl) this.anfisPresetEl.value = "";
         if (upload) upload.value = "";
         this.showAnfisTable(table, roles);
       } catch (error) {
@@ -866,19 +890,24 @@ export class FuzzyView {
         const text = await file.text();
         if (upload.files?.[0] !== file) return;
         this.anfisDatasetEl.value = text;
+        if (this.anfisPresetEl) this.anfisPresetEl.value = "";
         if (workspace) workspace.value = "";
         this.previewAnfisText();
       } catch (error) { this.shell.presentError(error); }
     });
     this.anfisPresetEl?.addEventListener("change", () => {
-      const mode = this.anfisPresetEl?.value === "quadratic" ? "quadratic" : "sin_linear";
-      if (this.anfisDatasetEl) {
+      const mode = this.anfisPresetEl?.value;
+      if (this.anfisDatasetEl && (mode === "quadratic" || mode === "sin_linear")) {
         this.anfisDatasetEl.value = JSON.stringify(buildDefaultAnfisRows(mode));
         if (workspace) workspace.value = "";
         if (upload) upload.value = "";
         this.previewAnfisText();
       }
     });
+
+    for (const field of ["#fuzzy-anfis-validation", "#fuzzy-anfis-epochs", "#fuzzy-anfis-lr"]) {
+      this.container.querySelector(field)?.addEventListener("input", () => this.updateAnfisConfiguration());
+    }
 
     this.container
       .querySelector<HTMLElement>('[data-action="fuzzy-train-anfis"]')
@@ -993,28 +1022,35 @@ export class FuzzyView {
       }
       const t0 = target.getAttribute("data-rule-t0");
       const t1 = target.getAttribute("data-rule-t1");
-      if (!t0 || !t1) return;
+      const outName = target.getAttribute("data-matrix-output");
+      if (!outName || this.draft.input_variables.length !== 2) return;
       const in0 = this.draft.input_variables[0]?.name;
       const in1 = this.draft.input_variables[1]?.name;
-      const outName = this.draft.output_variables[0]?.name;
-      if (!in0 || !in1 || !outName) return;
+      const output = this.draft.output_variables.find(variable => variable.name === outName);
+      if (!in0 || !in1 || !output) return;
 
-      this.invalidateSurface();
       const chosen = target.value;
-      const idx = this.draft.rules.findIndex(
-        (r) => r.antecedents[in0] === t0 && r.antecedents[in1] === t1,
-      );
-      if (chosen === "") {
-        if (idx >= 0) this.draft.rules.splice(idx, 1);
-      } else if (idx >= 0) {
-        this.draft.rules[idx].consequents[outName] = chosen;
+      const existing = target.getAttribute("data-matrix-rule-index");
+      const index = existing === null ? -1 : Number(existing);
+      const rule = this.draft.rules[index];
+      if (chosen && !output.terms.some(term => term.name === chosen)) return;
+      if (rule) {
+        if (chosen) {
+          rule.consequents[outName] = chosen;
+        } else {
+          delete rule.consequents[outName];
+          if (Object.keys(rule.consequents).length === 0) this.draft.rules.splice(index, 1);
+        }
       } else {
-        const rule = newRule(this.draft);
-        rule.antecedents = { [in0]: t0, [in1]: t1 };
-        rule.consequents[outName] = chosen;
-        this.draft.rules.push(rule);
+        if (!t0 || !t1 || !chosen || existing !== null) return;
+        const created = newRule(this.draft);
+        created.antecedents = { [in0]: t0, [in1]: t1 };
+        created.consequents = { [outName]: chosen };
+        this.draft.rules.push(created);
       }
+      this.invalidateSurface();
       this.renderRulesSection();
+      if (target.id) this.rulesMatrixEl?.querySelector<HTMLElement>(`#${target.id}`)?.focus();
     });
   }
 
@@ -1426,24 +1462,37 @@ export class FuzzyView {
     const { names, rows } = table;
     this.anfisTable = table;
     this.anfisSource = this.anfisDatasetEl?.value ?? "";
-    preview.innerHTML = `<table><caption>Prévia de ${Math.min(5, rows.length)} de ${rows.length} amostras</caption><thead><tr>${names.map(name => `<th scope="col">${escapeHtml(name)}</th>`).join("")}</tr></thead><tbody>${rows.slice(0, 5).map(row => `<tr>${row.map(value => `<td>${value}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
-    columns.innerHTML = names.map((name, i) => {
+    preview.innerHTML = `<table class="accessible-data-table"><caption>Prévia de ${Math.min(5, rows.length)} de ${rows.length} amostras</caption><thead><tr>${names.map(name => `<th scope="col">${escapeHtml(name)}</th>`).join("")}</tr></thead><tbody>${rows.slice(0, 5).map(row => `<tr>${row.map(value => `<td>${value}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+    const rowsHtml = names.map((name, i) => {
       const role = defaultRoles?.[i] ?? (i === names.length - 1 ? "y" : "x");
+      const label = escapeHtml(name);
       const choices = [["x", "Entrada (X)"], ["y", "Saída (Y)"], ["omit", "Ignorar"]];
       return [
-        `<fieldset><legend>${escapeHtml(name)}</legend>`,
-        `<label for="anfis-role-${i}">Usar como</label><select id="anfis-role-${i}" class="touch-control">`,
-        ...choices.map(([key,label]) => `<option value="${key}"${role === key ? " selected" : ""}>${label}</option>`),
-        `</select><span id="anfis-premise-${i}"${role !== "x" ? " hidden" : ""}>`,
-        `<label for="anfis-count-${i}">Quantidade de MFs</label><select id="anfis-count-${i}" class="touch-control"><option value="">Padrão</option>`,
-        ...Array.from({length: 9}, (_, n) => `<option value="${n + 2}">${n + 2}</option>`),
-        `</select><label for="anfis-family-${i}">Família</label><select id="anfis-family-${i}" class="touch-control"><option value="">Padrão</option><option value="gaussian">Gaussiana</option><option value="bell">Sino</option></select></span></fieldset>`,
+        `<li class="fuzzy-anfis-column-row"><strong>${label}</strong>`,
+        `<label for="anfis-role-${i}" class="tool-field">Uso`,
+        `<select id="anfis-role-${i}" class="touch-control" aria-label="Papel de ${label}">`,
+        ...choices.map(([key, option]) => `<option value="${key}"${role === key ? " selected" : ""}>${option}</option>`),
+        `</select></label><div id="anfis-premise-${i}" class="fuzzy-anfis-premise"${role !== "x" ? " hidden" : ""}>`,
+        `<label for="anfis-count-${i}" class="tool-field">Pertinências`,
+        `<input id="anfis-count-${i}" class="touch-control" type="number" min="${ANFIS_MIN_MFS}" max="${ANFIS_MAX_MFS}" step="1" value="${ANFIS_MIN_MFS}" aria-label="Quantidade de pertinências em ${label}" aria-describedby="anfis-limit-${i}" />`,
+        `<small id="anfis-limit-${i}"></small></label>`,
+        `<label for="anfis-family-${i}" class="tool-field">Família`,
+        `<select id="anfis-family-${i}" class="touch-control" aria-label="Família de pertinência em ${label}"><option value="gaussian">Gaussiana</option><option value="bell">Sino</option></select>`,
+        `</label></div></li>`,
       ].join("");
     }).join("");
+    columns.innerHTML = `<ul class="fuzzy-anfis-column-list">${rowsHtml}</ul>`;
     names.forEach((_, i) => {
       const role = columns.querySelector<HTMLSelectElement>(`#anfis-role-${i}`);
-      role?.addEventListener("change", () => setElHidden(columns.querySelector(`#anfis-premise-${i}`), role.value !== "x"));
+      role?.addEventListener("change", () => {
+        setElHidden(columns.querySelector(`#anfis-premise-${i}`), role.value !== "x");
+        this.updateAnfisConfiguration();
+      });
+      columns.querySelector(`#anfis-count-${i}`)?.addEventListener("input", () => this.updateAnfisConfiguration());
+      columns.querySelector(`#anfis-family-${i}`)?.addEventListener("change", () => this.updateAnfisConfiguration());
     });
+    setElHidden(this.container.querySelector("#fuzzy-anfis-mapping"), false);
+    this.updateAnfisConfiguration();
   }
 
   private previewAnfisText(): void {
@@ -1455,6 +1504,8 @@ export class FuzzyView {
       const columns = this.container.querySelector<HTMLElement>("#fuzzy-anfis-columns");
       if (preview) preview.textContent = error instanceof Error ? error.message : String(error);
       if (columns) columns.innerHTML = "";
+      setElHidden(this.container.querySelector("#fuzzy-anfis-mapping"), true);
+      this.updateAnfisConfiguration();
     }
   }
 
@@ -1473,46 +1524,117 @@ export class FuzzyView {
     }
   }
 
+  private updateAnfisConfiguration(): void {
+    this.anfisConfigurationRevision++;
+    this.renderAnfisResultState();
+    this.renderAnfisCapacity();
+  }
+
+  private renderAnfisCapacity(): void {
+    const status = this.container.querySelector<HTMLElement>("#fuzzy-anfis-capacity");
+    const button = this.container.querySelector<HTMLButtonElement>("#btn-fuzzy-train-anfis");
+    if (!status || !button) return;
+    let message = "";
+    let valid = false;
+    try {
+      const { rules, consequentColumns, trainRows } = this.readAnfisConfiguration();
+      message = `${rules} regras · ${consequentColumns} colunas no ajuste dos consequentes · ${trainRows} amostras de treino.`;
+      valid = true;
+    } catch (error) {
+      message = error instanceof Error ? error.message : String(error);
+    }
+    status.className = valid ? "" : "field-error";
+    if (status.textContent !== message) status.textContent = message;
+    button.disabled = !valid || this.anfisTraining;
+    button.textContent = this.anfisTraining ? "Treinando ANFIS…" : "Treinar ANFIS";
+  }
+
+  private readAnfisConfiguration() {
+    const table = this.anfisTable;
+    if (!table) return invalidAnfis("Carregue dados válidos para configurar o treino.");
+    const inputs: AnfisInputSelection[] = [];
+    const outputs: number[] = [];
+    table.names.forEach((_, index) => {
+      const role = this.container.querySelector<HTMLSelectElement>(`#anfis-role-${index}`)?.value
+        || (index === table.names.length - 1 ? "y" : "x");
+      if (role === "y") outputs.push(index);
+      if (role !== "x") return;
+      const field = this.container.querySelector<HTMLInputElement>(`#anfis-count-${index}`);
+      const family = this.container.querySelector<HTMLSelectElement>(`#anfis-family-${index}`)?.value || "gaussian";
+      inputs.push({ index, count: field ? Number(field.value) : ANFIS_MIN_MFS, family, field });
+    });
+    const rawSplit = this.container.querySelector<HTMLInputElement>("#fuzzy-anfis-validation")?.value ?? "0.2";
+    const validationSplit = rawSplit.trim() ? Number(rawSplit) : NaN;
+    const validSplit = validationSplit >= 0 && validationSplit < 0.8;
+    const trainRows = validSplit ? anfisTrainSampleCount(table.rows.length, validationSplit) : table.rows.length;
+    const coefficientsPerRule = inputs.length + 1;
+    const maxDataRules = Math.floor(trainRows / coefficientsPerRule);
+    const maxRules = Math.min(ANFIS_MAX_RULES, maxDataRules);
+    const validCount = (count: number) => Number.isInteger(count) && count >= ANFIS_MIN_MFS && count <= ANFIS_MAX_MFS;
+    const suggestedCounts = inputs.map(({ count }) => validCount(count) ? count : ANFIS_MIN_MFS);
+
+    for (const [i, { index, count, field }] of inputs.entries()) {
+      const otherRules = suggestedCounts.reduce((product, value, j) => j === i ? product : product * value, 1);
+      const max = Math.min(ANFIS_MAX_MFS, Math.floor(maxRules / otherRules));
+      if (field) {
+        field.max = String(max);
+        field.setAttribute("aria-invalid", String(!validCount(count) || count > max));
+      }
+      const hint = this.container.querySelector<HTMLElement>(`#anfis-limit-${index}`);
+      if (hint) hint.textContent = max >= ANFIS_MIN_MFS ? `Máx. ${max} com a configuração atual` : "Sem valor viável";
+    }
+
+    if (!inputs.length || !outputs.length) invalidAnfis("Selecione ao menos uma coluna de entrada e uma de saída.");
+    if (!validSplit) invalidAnfis("A fração para validação deve ser maior ou igual a 0 e menor que 0,8.");
+    const minRules = ANFIS_MIN_MFS ** inputs.length;
+    if (minRules > ANFIS_MAX_RULES) {
+      invalidAnfis(`Com ${inputs.length} entradas, mesmo ${ANFIS_MIN_MFS} pertinências por entrada excedem o limite de ${ANFIS_MAX_RULES} regras. Reduza o número de entradas.`);
+    }
+    if (minRules > maxDataRules) {
+      invalidAnfis(`Mesmo com ${ANFIS_MIN_MFS} pertinências por entrada, o ajuste precisa de ${minRules * coefficientsPerRule} amostras de treino, e há ${trainRows}. Reduza as entradas ou disponibilize mais dados de treino.`);
+    }
+    if (inputs.some(({ count }) => !validCount(count))) {
+      invalidAnfis(`Digite um inteiro de ${ANFIS_MIN_MFS} a ${ANFIS_MAX_MFS} em cada entrada.`);
+    }
+    const rules = suggestedCounts.reduce((product, count) => product * count, 1);
+    if (rules > ANFIS_MAX_RULES) {
+      invalidAnfis(`A configuração gera ${rules} regras. O limite é ${ANFIS_MAX_RULES}. Reduza as pertinências ou as entradas.`);
+    }
+    const consequentColumns = rules * coefficientsPerRule;
+    if (consequentColumns > trainRows) {
+      invalidAnfis(`O ajuste dos consequentes tem ${consequentColumns} colunas para ${trainRows} amostras de treino. Reduza as pertinências ou disponibilize mais dados de treino.`);
+    }
+    const maxEpochs = Number(this.anfisEpochsEl?.value ?? 25);
+    if (!Number.isInteger(maxEpochs) || maxEpochs < 1 || maxEpochs > 500) invalidAnfis("Digite um número inteiro de épocas entre 1 e 500.");
+    const learningRate = Number(this.anfisLrEl?.value ?? 0.02);
+    if (!(learningRate > 0 && learningRate <= 1)) invalidAnfis("A taxa de aprendizado deve ser maior que 0 e menor ou igual a 1.");
+    return { table, inputs, outputs, maxEpochs, learningRate, validationSplit, rules, consequentColumns, trainRows };
+  }
+
   public async trainAnfis(): Promise<void> {
+    if (this.anfisTraining) return;
     try {
       const raw = this.anfisDatasetEl?.value ?? "";
       if (!this.anfisTable || raw !== this.anfisSource) this.showAnfisTable(parseAnfisTable(raw));
-      const table = this.anfisTable;
-      if (!table) return invalidAnfis("Informe o Dataset de treinamento.");
-      const inputs: number[] = [];
-      const outputs: number[] = [];
-      const counts: number[] = [];
-      const families: string[] = [];
-      const choice = (id: string) => this.container.querySelector<HTMLSelectElement>(id)?.value;
-      table.names.forEach((_, i) => {
-        const role = choice(`#anfis-role-${i}`) || (i === table.names.length - 1 ? "y" : "x");
-        if (role === "y") outputs.push(i);
-        if (role !== "x") return;
-        inputs.push(i);
-        const count = Number(choice(`#anfis-count-${i}`) || this.anfisNmfsEl?.value || 2);
-        if (!Number.isInteger(count) || count < 2 || count > 10) invalidAnfis("Use de 2 a 10 MFs por entrada.");
-        counts.push(count);
-        families.push(choice(`#anfis-family-${i}`) || this.anfisMftypeEl?.value || "gaussian");
-      });
-      if (!inputs.length || !outputs.length) invalidAnfis("Selecione ao menos uma coluna de entrada e uma de saída.");
-      const maxEpochs = Number(this.anfisEpochsEl?.value ?? 25);
-      if (!Number.isInteger(maxEpochs) || maxEpochs < 1) invalidAnfis("Número de épocas deve ser inteiro >= 1.");
-      const learningRate = Number(this.anfisLrEl?.value ?? 0.02);
-      if (!Number.isFinite(learningRate) || learningRate <= 0) invalidAnfis("Taxa de aprendizado deve ser > 0.");
-      const validationSplit = Number(choice("#fuzzy-anfis-validation") ?? 0.2);
-      if (!(validationSplit >= 0 && validationSplit < 0.8)) invalidAnfis("Fração para validação deve estar em [0, 0.8).");
+      const { table, inputs, outputs, maxEpochs, learningRate, validationSplit } = this.readAnfisConfiguration();
+      const counts = inputs.map(({ count }) => count);
+      const families = inputs.map(({ family }) => family);
+      const revision = this.anfisConfigurationRevision;
+      this.anfisTraining = true;
+      this.renderAnfisCapacity();
       const resp = await this.executeRpc("fuzzy.fit_anfis", {
-        X: table.rows.map(row => inputs.map(i => row[i])),
+        X: table.rows.map(row => inputs.map(({ index }) => row[index])),
         y: outputs.length === 1 ? table.rows.map(row => row[outputs[0]]) : table.rows.map(row => outputs.map(i => row[i])),
         n_mfs: counts.every(n => n === counts[0]) ? counts[0] : counts,
         mf_type: families.every(name => name === families[0]) ? families[0] : families,
         max_epochs: maxEpochs,
         learning_rate: learningRate,
         validation_split: validationSplit,
-        input_names: inputs.map(i => table.names[i]),
+        input_names: inputs.map(({ index }) => table.names[index]),
         output_name: table.names[outputs[0]],
         output_names: outputs.map(i => table.names[i]),
       });
+      if (revision !== this.anfisConfigurationRevision) return;
       if (resp.status === "failure" || !resp.result) {
         throw new ControlLabBridgeError(
           resp.error?.code ?? "INTERNAL_ERROR",
@@ -1541,12 +1663,14 @@ export class FuzzyView {
       );
 
       this.anfisSummary = {
+        configurationRevision: revision,
         trainRmse,
         valRmse,
         bestEpoch,
         epochsExecuted,
         trainHistory,
         valHistory,
+        warnings: resp.warnings.map(warning => typeof warning === "string" ? warning : warning.message),
       };
 
       const trainedSys = isPlainObject(res.fuzzy_system)
@@ -1577,6 +1701,9 @@ export class FuzzyView {
       this.onRequestRender?.();
     } catch (err: unknown) {
       this.shell.presentError(err);
+    } finally {
+      this.anfisTraining = false;
+      this.renderAnfisCapacity();
     }
   }
 
@@ -1788,9 +1915,11 @@ export class FuzzyView {
   }
 
   private renderRulesSection(): void {
-    const in0 = this.draft.input_variables[0];
-    const in1 = this.draft.input_variables[1];
-    const out0 = this.draft.output_variables[0];
+    const inputs = this.draft.input_variables;
+    const matrix = inputs.length === 2;
+    const heading = this.container.querySelector<HTMLElement>("#fuzzy-rules-heading");
+    if (heading) heading.textContent = matrix ? "Matriz de Regras Fuzzy" : "Tabela de Regras Fuzzy";
+    setElHidden(this.container.querySelector("#btn-fuzzy-add-rule"), matrix);
 
     if (this.coverageStatusEl) {
       const expectedGridCount = this.draft.input_variables.reduce((count, v) => count * v.terms.length, 1);
@@ -1801,8 +1930,19 @@ export class FuzzyView {
       this.coverageStatusEl.textContent = `${this.draft.rules.length} regras | ${fullCoverage ? "Cobertura 100%" : "Cobertura parcial"}`;
     }
 
-    if (!this.rulesMatrixEl || !in0 || !out0) return;
+    if (!this.rulesMatrixEl) return;
 
+    this.rulesMatrixEl.innerHTML = matrix ? this.renderRuleMatrix(inputs[0], inputs[1]) : this.renderRuleTable();
+    for (const button of Array.from(this.rulesMatrixEl.querySelectorAll<HTMLElement>("[data-remove-rule]"))) {
+      button.addEventListener("click", () => {
+        this.invalidateSurface();
+        this.draft.rules.splice(Number(button.getAttribute("data-remove-rule")), 1);
+        this.renderRulesSection();
+      });
+    }
+  }
+
+  private renderRuleTable(): string {
     const columns = [
       ...this.draft.input_variables.map(v => ({ v, role: "input" as const, label: "SE" })),
       ...this.draft.output_variables.map(v => ({ v, role: "output" as const, label: "ENTÃO" })),
@@ -1816,46 +1956,76 @@ export class FuzzyView {
       }).join("");
       return `<tr><th scope="row">${escapeHtml(rule.name)}</th>${cells}<td><button type="button" class="touch-control" data-remove-rule="${index}" aria-label="Excluir regra ${escapeHtml(rule.name)}">Excluir</button></td></tr>`;
     }).join("");
-    const table = `<table class="accessible-data-table" aria-label="Construtor de regras"><thead><tr><th>Regra</th>${headers}<th>Ação</th></tr></thead><tbody>${rows}</tbody></table>`;
-    this.rulesMatrixEl.innerHTML = this.draft.input_variables.length === 2 && in1
-      ? this.renderRuleMatrix(in0, in1, out0) + table : table;
-    for (const button of Array.from(this.rulesMatrixEl.querySelectorAll<HTMLElement>("[data-remove-rule]"))) {
-      button.addEventListener("click", () => {
-        this.invalidateSurface();
-        this.draft.rules.splice(Number(button.getAttribute("data-remove-rule")), 1);
-        this.renderRulesSection();
-      });
-    }
+    return `<table class="accessible-data-table" aria-label="Construtor de regras"><thead><tr><th>Regra</th>${headers}<th>Ação</th></tr></thead><tbody>${rows}</tbody></table>`;
   }
 
-  private renderRuleMatrix(in0: FuzzyVariableSpec, in1: FuzzyVariableSpec, out0: FuzzyVariableSpec): string {
+  private renderMatrixConsequents(
+    cellId: string,
+    description: string,
+    terms: [string, string],
+    index?: number,
+  ): string {
+    const rule = index === undefined ? undefined : this.draft.rules[index];
+    const indexAttr = index === undefined ? "" : ` data-matrix-rule-index="${index}"`;
+    const premiseAttrs = `data-rule-t0="${escapeHtml(terms[0])}" data-rule-t1="${escapeHtml(terms[1])}"`;
+    const controls = this.draft.output_variables.map((output, column) => {
+      const id = `fuzzy-consequent-${cellId}-${column}`;
+      const selected = rule?.consequents[output.name];
+      const options = output.terms.map(term =>
+        `<option value="${escapeHtml(term.name)}"${term.name === selected ? " selected" : ""}>${escapeHtml(term.name)}</option>`);
+      return `<label for="${id}">${escapeHtml(output.name)}</label><select id="${id}" class="touch-control" ${premiseAttrs} data-matrix-output="${escapeHtml(output.name)}"${indexAttr} aria-label="${escapeHtml(output.name)} · ${escapeHtml(description)}"><option value="">—</option>${options.join("")}</select>`;
+    });
+    if (rule) controls.push(`<button type="button" class="touch-control btn-secondary btn-small" data-remove-rule="${index}" aria-label="Excluir ${escapeHtml(description)}">Excluir</button>`);
+    return `<div class="fuzzy-rule-consequents">${controls.join("")}</div>`;
+  }
+
+  private renderRuleMatrix(in0: FuzzyVariableSpec, in1: FuzzyVariableSpec): string {
     const headCols = in1.terms
       .map((t1) => `<th scope="col">${escapeHtml(in1.name)}: ${escapeHtml(t1.name)}</th>`)
       .join("");
 
+    const cellRules = new Map<string, number[]>();
+    const partialRules: number[] = [];
+    this.draft.rules.forEach((rule, index) => {
+      const t0 = rule.antecedents[in0.name];
+      const t1 = rule.antecedents[in1.name];
+      if (t0 === undefined || t1 === undefined) {
+        partialRules.push(index);
+        return;
+      }
+      const key = JSON.stringify([t0, t1]);
+      const indices = cellRules.get(key) ?? [];
+      indices.push(index);
+      cellRules.set(key, indices);
+    });
+
     const bodyRows = in0.terms
-      .map((t0) => {
+      .map((t0, row) => {
         const cells = in1.terms
-          .map((t1) => {
-            const matched = this.draft.rules.find(
-              (r) => r.antecedents[in0.name] === t0.name && r.antecedents[in1.name] === t1.name,
-            );
-            const curOut = matched?.consequents[out0.name] ?? "";
-            const opts = [
-              `<option value="">—</option>`,
-              ...out0.terms.map(
-                (ot) =>
-                  `<option value="${escapeHtml(ot.name)}"${ot.name === curOut ? " selected" : ""}>${escapeHtml(ot.name)}</option>`,
-              ),
-            ].join("");
-            return `<td><select class="touch-control" data-rule-t0="${escapeHtml(t0.name)}" data-rule-t1="${escapeHtml(t1.name)}" aria-label="Regra ${escapeHtml(in0.name)}=${escapeHtml(t0.name)} e ${escapeHtml(in1.name)}=${escapeHtml(t1.name)}">${opts}</select></td>`;
+          .map((t1, column) => {
+            const indices = cellRules.get(JSON.stringify([t0.name, t1.name])) ?? [undefined];
+            const premise = `${in0.name}=${t0.name}, ${in1.name}=${t1.name}`;
+            const consequents = indices.map((index, slot) => {
+              const rule = index === undefined ? undefined : this.draft.rules[index];
+              const description = rule ? `${rule.name} · ${premise}` : premise;
+              const name = rule && indices.length > 1 ? `<strong>${escapeHtml(rule.name)}</strong>` : "";
+              return name + this.renderMatrixConsequents(`${row}-${column}-${slot}`, description, [t0.name, t1.name], index);
+            }).join("");
+            return `<td>${consequents}</td>`;
           })
           .join("");
         return `<tr><th scope="row">${escapeHtml(in0.name)}: ${escapeHtml(t0.name)}</th>${cells}</tr>`;
       })
       .join("");
 
-    return `<table class="accessible-data-table fuzzy-rule-table" aria-label="Matriz de regras 2D"><caption>Saída ${escapeHtml(out0.name)}</caption><thead><tr><th scope="col">${escapeHtml(in0.name)} \\ ${escapeHtml(in1.name)}</th>${headCols}</tr></thead><tbody>${bodyRows}</tbody></table>`;
+    const extraRows = partialRules.map(index => {
+      const rule = this.draft.rules[index];
+      const t0 = rule.antecedents[in0.name];
+      const t1 = rule.antecedents[in1.name];
+      const description = `${rule.name} · ${t0 ?? "Qualquer " + in0.name}, ${t1 ?? "Qualquer " + in1.name}`;
+      return `<tr><th scope="row">${escapeHtml(description)}</th><td colspan="${in1.terms.length}">${this.renderMatrixConsequents(`partial-${index}`, description, [t0 ?? "", t1 ?? ""], index)}</td></tr>`;
+    }).join("");
+    return `<table class="accessible-data-table fuzzy-rule-table" aria-label="Matriz de regras 2D"><thead><tr><th scope="col">${escapeHtml(in0.name)} \\ ${escapeHtml(in1.name)}</th>${headCols}</tr></thead><tbody>${bodyRows}${extraRows}</tbody></table>`;
   }
 
   private numericInput(selector: string, variable: FuzzyVariableSpec): number {
@@ -1944,15 +2114,20 @@ export class FuzzyView {
     }
   }
 
+  private renderAnfisResultState(): void {
+    setElHidden(this.container.querySelector("#fuzzy-anfis-results"), !this.anfisSummary);
+    setElHidden(this.container.querySelector("#fuzzy-anfis-results-stale"),
+      this.anfisSummary?.configurationRevision === this.anfisConfigurationRevision);
+  }
+
   private renderAnfisSection(): void {
     this.refreshAnfisSources();
     if (!this.anfisTable && this.anfisDatasetEl?.value) this.previewAnfisText();
     if (!this.anfisMetricsEl || !this.anfisRmseChartEl) return;
-    if (!this.anfisSummary) {
-      return;
-    }
+    this.renderAnfisResultState();
+    if (!this.anfisSummary) return;
     const decimals = this.shell.getDisplayDecimals();
-    const { trainRmse, valRmse, bestEpoch, epochsExecuted, trainHistory, valHistory } =
+    const { trainRmse, valRmse, bestEpoch, epochsExecuted, trainHistory, valHistory, warnings } =
       this.anfisSummary;
 
     this.anfisMetricsEl.innerHTML = [
@@ -1961,6 +2136,7 @@ export class FuzzyView {
       `<span class="badge badge-stable">val_rmse: <strong>${escapeHtml(formatNumericDisplay(valRmse, decimals))}</strong></span>`,
       `<span class="badge">best_epoch: <strong>${bestEpoch}</strong> / ${epochsExecuted}</span>`,
       `</div>`,
+      ...warnings.map(message => `<p class="warning-callout">${escapeHtml(message)}</p>`),
     ].join("");
 
     const allVals = [...trainHistory, ...valHistory].filter((v) => Number.isFinite(v));

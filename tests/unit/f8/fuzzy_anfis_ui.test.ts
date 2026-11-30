@@ -3,7 +3,7 @@
  *
  * Verificam:
  * 1. Presença de `#fuzzy-anfis-card`, dataset pré-populado (20 pts `y = sin(x1) + 0.5*x2`),
- *    controles (`#fuzzy-anfis-nmfs`, `#fuzzy-anfis-mftype`, `#fuzzy-anfis-epochs`,
+ *    controles por entrada (`#anfis-count-0`, `#anfis-family-0`) e de treino (`#fuzzy-anfis-epochs`,
  *    `#fuzzy-anfis-lr`, `#btn-fuzzy-train-anfis`) e área `#fuzzy-anfis-results`.
  * 2. Parser `parseAnfisDataset` (JSON e CSV, validação de linhas/colunas/finitude).
  * 3. Execução ponta a ponta com `control_lab.fuzzy.fit_anfis` (CPython real) para
@@ -548,8 +548,12 @@ test("WP-ROADMAP-ANFIS-TAB5: card ANFIS na Aba 5 treina via fuzzy.fit_anfis, ren
   assert.equal(parsedDefault.X.length, 20, "Dataset padrão deve ter 20 amostras");
   assert.equal(parsedDefault.X[0].length, 2, "Dataset padrão deve ter 2 entradas");
 
-  const nmfsEl = root.querySelector<FakeElement>("#fuzzy-anfis-nmfs")!;
-  const mftypeEl = root.querySelector<FakeElement>("#fuzzy-anfis-mftype")!;
+  const nmfsEl = root.querySelector<FakeElement>("#anfis-count-0")!;
+  const mftypeEl = root.querySelector<FakeElement>("#anfis-family-0")!;
+  assert.equal(nmfsEl.tagName, "INPUT");
+  assert.equal(nmfsEl.getAttribute("type"), "number");
+  assert.equal(root.querySelector("#fuzzy-anfis-nmfs"), null);
+  assert.equal(root.querySelector("#fuzzy-anfis-mftype"), null);
   const epochsEl = root.querySelector<FakeElement>("#fuzzy-anfis-epochs")!;
   const lrEl = root.querySelector<FakeElement>("#fuzzy-anfis-lr")!;
   const trainBtn = root.querySelector<FakeElement>("#btn-fuzzy-train-anfis")!;
@@ -596,13 +600,14 @@ test("WP-ROADMAP-ANFIS-TAB5: card ANFIS na Aba 5 treina via fuzzy.fit_anfis, ren
     "Superfície do FuzzySystem treinado via ANFIS deve ser renderizada",
   );
 
-  // Treina também com bell e 3 MFs
+  // Mantém 18 linhas para os 18 coeficientes dos consequentes de 6 regras.
+  root.querySelector<FakeElement>("#fuzzy-anfis-validation")!.value = "0.1";
   nmfsEl.value = "3";
   mftypeEl.value = "bell";
   epochsEl.value = "5";
   trainBtn.dispatchEvent("click");
   await new Promise((r) => setTimeout(r, 400));
-  assert.ok(root.querySelector<FakeElement>("#fuzzy-coverage-status")!.textContent.includes("9 regras"));
+  assert.ok(root.querySelector<FakeElement>("#fuzzy-coverage-status")!.textContent.includes("6 regras"));
 
   app.destroy();
 });
@@ -740,6 +745,9 @@ test("T-ANFIS-01 e T-UI-01: CSV colado ou carregado, X/Y livres e MFs independen
   at("anfis-count-4").value = "3";
   at("anfis-family-4").value = "bell";
   at("fuzzy-anfis-validation").value = "0.25";
+  at("fuzzy-anfis-validation").dispatchEvent("input");
+  assert.equal(at("anfis-count-4").max, "3");
+  assert.match(at("fuzzy-anfis-capacity").textContent, /18 colunas.*18 amostras/);
   at("fuzzy-anfis-epochs").value = "2";
   await view.trainAnfis();
   const request = client.executedRequests.find(r => r.operation === "fuzzy.fit_anfis")!;
@@ -753,8 +761,23 @@ test("T-ANFIS-01 e T-UI-01: CSV colado ou carregado, X/Y livres e MFs independen
   const trained = shell.getTypedWorkspace().listRegisteredObjects(["FuzzySystem"])[0];
   assert.deepEqual((trained.value.output_variables as { name: string }[]).map(v => v.name), ["y, A", "Y_B"]);
   assert.equal((trained.value.rules as unknown[]).length, 6);
+  assert.ok(at("fuzzy-anfis-results-stale").hasAttribute("hidden"));
 
   const requests = client.executedRequests.length;
+  at("anfis-count-4").value = "4";
+  at("anfis-count-4").dispatchEvent("input");
+  assert.equal(at("btn-fuzzy-train-anfis").disabled, true);
+  assert.ok(!at("fuzzy-anfis-results-stale").hasAttribute("hidden"));
+  assert.equal(at("anfis-count-4").getAttribute("aria-invalid"), "true");
+  assert.match(at("fuzzy-anfis-capacity").textContent, /24 colunas para 18 amostras/);
+  await view.trainAnfis();
+  assert.equal(client.executedRequests.length, requests);
+
+  at("anfis-role-2").value = "x";
+  at("anfis-role-2").dispatchEvent("change");
+  assert.match(at("fuzzy-anfis-capacity").textContent, /Mesmo com 2 pertinências.*32 amostras/);
+  assert.equal(at("anfis-count-4").value, "4");
+  assert.equal(at("anfis-family-4").value, "bell");
   for (let i = 0; i < 5; i++) at(`anfis-role-${i}`).value = "x";
   await view.trainAnfis();
   assert.equal(client.executedRequests.length, requests);
@@ -765,6 +788,80 @@ test("T-ANFIS-01 e T-UI-01: CSV colado ou carregado, X/Y livres e MFs independen
     await view.trainAnfis();
     assert.equal(client.executedRequests.length, requests);
   }
+});
+
+test("T-ANFIS-01: preflight considera arredondamento, limites da grade e posto do ajuste", async () => {
+  const client = new PythonAnfisClient();
+  const shell = new ControlLabShell({ client, project_id: "limites-anfis", initialTab: "fuzzy_ts" });
+  const container = new FakeDocument().body;
+  container.innerHTML = renderFuzzyViewHtml();
+  const view = new FuzzyView({ shell, client, container: container as unknown as HTMLElement });
+  const at = (id: string) => container.querySelector<FakeElement>("#" + id)!;
+  const update = (id: string, value: string) => {
+    at(id).value = value;
+    at(id).dispatchEvent("input");
+  };
+
+  // 24 × 0,1875 = 4,5. O motor reserva 4 amostras e usa 20 para ajuste.
+  update("fuzzy-anfis-dataset", JSON.stringify(Array.from({ length: 24 }, (_, k) => [k, 2 * k])));
+  update("fuzzy-anfis-validation", "0.1875");
+  update("anfis-count-0", "10");
+  assert.match(at("fuzzy-anfis-capacity").textContent, /20 colunas.*20 amostras/);
+  assert.equal(at("btn-fuzzy-train-anfis").disabled, false);
+  update("anfis-count-0", "2.5");
+  assert.match(at("fuzzy-anfis-capacity").textContent, /Digite um inteiro/);
+  assert.equal(at("btn-fuzzy-train-anfis").disabled, true);
+  await view.trainAnfis();
+  assert.equal(client.executedRequests.length, 0);
+
+  update("fuzzy-anfis-dataset", JSON.stringify(Array.from({ length: 3000 }, (_, k) => [k, k % 7, k % 13, k])));
+  update("fuzzy-anfis-validation", "0");
+  update("anfis-count-0", "10");
+  update("anfis-count-1", "10");
+  assert.equal(at("anfis-count-2").max, "5");
+  update("anfis-count-2", "6");
+  assert.match(at("fuzzy-anfis-capacity").textContent, /600 regras.*512/);
+  assert.equal(at("btn-fuzzy-train-anfis").disabled, true);
+  await view.trainAnfis();
+  assert.equal(client.executedRequests.length, 0);
+
+  // Há linhas suficientes, mas a segunda entrada é combinação linear da primeira.
+  update("fuzzy-anfis-dataset", JSON.stringify(Array.from({ length: 24 }, (_, k) => [k, 2 * k, 3 * k])));
+  update("fuzzy-anfis-epochs", "1");
+  assert.equal(at("btn-fuzzy-train-anfis").disabled, false);
+  await view.trainAnfis();
+  assert.match(at("fuzzy-anfis-metrics").innerHTML, /posto deficiente.*SVD/);
+});
+
+test("T-ANFIS-01: editar a configuração invalida um treino em curso", async () => {
+  const client = new PythonAnfisClient();
+  const execute = client.execute.bind(client);
+  let releaseResponse!: () => void;
+  const pendingResponse = new Promise<void>(resolve => { releaseResponse = resolve; });
+  client.execute = async (request, options) => {
+    const response = await execute(request, options);
+    await pendingResponse;
+    return response;
+  };
+  const shell = new ControlLabShell({ client, project_id: "anfis-em-curso", initialTab: "fuzzy_ts" });
+  const container = new FakeDocument().body;
+  container.innerHTML = renderFuzzyViewHtml();
+  const view = new FuzzyView({ shell, client, container: container as unknown as HTMLElement });
+  view.render();
+  const at = (id: string) => container.querySelector<FakeElement>("#" + id)!;
+  const epochs = at("fuzzy-anfis-epochs");
+  epochs.value = "1";
+  epochs.dispatchEvent("input");
+  const training = view.trainAnfis();
+  assert.equal(at("btn-fuzzy-train-anfis").disabled, true);
+  epochs.value = "2";
+  epochs.dispatchEvent("input");
+  releaseResponse();
+  await training;
+
+  assert.ok(at("fuzzy-anfis-results").hasAttribute("hidden"));
+  assert.equal(at("btn-fuzzy-train-anfis").disabled, false);
+  assert.deepEqual(shell.getTypedWorkspace().listRegisteredObjects(["FuzzySystem"]), []);
 });
 
 test("T-ANFIS-01: Dataset do Workspace reutiliza canais e revisão, com tempo inicialmente ignorado", async () => {

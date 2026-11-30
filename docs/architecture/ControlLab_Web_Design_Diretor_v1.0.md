@@ -468,12 +468,13 @@ A F8 coordena a entrega deste WorkPackage. A F3 implementa o cálculo no motor c
 1. **Renomeação da Aba 5:** Como a derivação de modelos Takagi–Sugeno a partir de plantas qLPV possui agora a bancada dedicada **Aba 6 (`6. Obtenção de Modelos TS (Setor, TPMT & FEMT)`)**, a Aba 5 passa a chamar-se oficialmente **`5. Controle Fuzzy e ANFIS`** (`shortLabel: "Fuzzy & ANFIS"`), preservando internamente o seletor de inferência especialista **Mamdani** e **Sugeno (ordem 0/1)**.
 2. **Definição livre de $N$ entradas e $M$ saídas no Modelo Fuzzy:**
    - Remover a limitação fixa de 2 entradas e 1 saída na UI: permitir ao usuário **adicionar/remover variáveis de entrada ($N \ge 1$) e de saída ($M \ge 1$)**, editar nome, universo $[u_{\min}, u_{\max}]$ e quantidade/tipo de funções de pertinência por variável;
-   - **Base de regras adaptativa:** manter a matriz 2D ergonômica quando $N = 2$ e oferecer um construtor tabular estruturado `SE (x₁ é T₁) E ... ENTÃO (y₁ é S₁, ...)` para qualquer $N \ge 1, M \ge 1$;
+   - **Base de regras adaptativa:** exibir a matriz 2D quando $N = 2$, com edição dos consequentes das $M$ saídas em cada célula. Para $N \ne 2$, exibir o construtor tabular estruturado `SE (x₁ é T₁) E ... ENTÃO (y₁ é S₁, ...)`;
    - **Superfície de controle configurável:** quando $N > 2$ ou $M > 1$, exibir seletores para o par de eixos $(x_a, x_b)$, valores fixos das demais entradas e variável de saída $y_k$ plotada.
 3. **ANFIS com importação livre de CSV, mapeamento de colunas e MFs por entrada:**
    - Permitir upload/colagem de arquivo **`.csv`** (ou reutilização de `Dataset` do Workspace) com número arbitrário de colunas $C$;
    - Exibir pré-visualização tabular das colunas detectadas para o usuário marcar livremente **quais colunas são Entradas ($X$)** e **quais colunas são Saídas ($Y$)** (incluindo múltiplas saídas, com suporte no motor `control_lab/fuzzy/anfis.py`);
-   - Permitir configurar **independentemente o número de funções de pertinência (`n_mfs[j]`) e tipo de MF** (`gaussian`, `bell`, etc.) para **cada entrada selecionada**, além de razão treino/validação, épocas e taxa de aprendizado.
+   - Organizar o treinamento em um fluxo de dados, mapeamento e configuração. Para cada entrada selecionada, oferecer um campo numérico inteiro para `n_mfs[j]` e um seletor de família de pertinência. Os ajustes de validação, épocas e taxa de aprendizado ficam junto à ação de treinar.
+   - Validar antes do RPC o intervalo de pertinências aceito pelo motor, o produto $R$ das contagens de pertinência e o tamanho da regressão dos consequentes. Para o Sugeno de primeira ordem, exigir pelo menos $R(N+1)$ amostras no conjunto de treino, após a divisão efetiva. As $M$ saídas compartilham a mesma matriz regressora. A interface informa o limite em função dos dados e exibe o diagnóstico do motor se o posto numérico ainda for insuficiente.
 
 ### 9.5 Reavaliação de Consistência nas Abas 1, 3, 6 e 7
 | Aba | Diagnóstico da Reavaliação | Melhorias Registradas para a Fase 11 |

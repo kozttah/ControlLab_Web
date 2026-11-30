@@ -42,3 +42,17 @@ Para o ANFIS, a F9 carregou pela UI um arquivo com 81 amostras sobre uma malha u
 - **Revisor independente**: `f9-integration-qa`
 - **Commit SHA auditado**: `114044136926444cbecae21ecef566b08a08d956` (base da árvore candidata identificada pelo manifesto e pelo diff acima)
 - **Data (UTC)**: 2026-11-30T02:37:28Z
+
+## 6. Revisão pós-aceite da matriz de regras e do ANFIS
+
+A revisão testa a matriz como única representação para duas entradas, incluindo duas saídas editáveis na célula central. A inferência Sugeno com as duas entradas nulas devolveu −10 e 0,75, conforme os dois consequentes configurados. A sequência de dimensões 2→3→2→1 verificou a troca entre matriz e tabela. A interface mantém os recursos de edição para cada representação.
+
+Um CSV com 81 amostras e duas leis afins independentes reproduziu as saídas −0,61 e 0,99 fora da malha de treinamento. O ensaio digitou as contagens, constatou o bloqueio de um ajuste com 300 colunas e 65 amostras de treino e retomou o treinamento com seis regras e 18 colunas. A prévia e os campos de configuração ficaram legíveis a 390 px. O mapa de colunas permaneceu dentro da largura disponível sem rolagem lateral.
+
+Um Dataset do Workspace com 13 amostras e fração de validação 0,5 produziu sete amostras de treino e seis de validação. Isso verifica a paridade com o arredondamento do motor no empate. Com entrada constante, o total de amostras sustentava o tamanho do problema, e o motor detectou posto deficiente e a interface apresentou o diagnóstico. O painel identificou o resultado anterior como desatualizado até a conclusão do novo ajuste.
+
+- Playwright em Chromium 158.0.8127.0 com Pyodide real, três testes aprovados em `tests/e2e/test_fuzzy_post_acceptance.py`.
+- TypeScript, suíte web com 193 testes e build com 42 ativos verificados.
+- CPython F5 com 153 testes. As sete fixtures ouro, 11 schemas e quatro exemplos foram verificados.
+- Base auditada `b26b12d554db1ee1c2f7c1599b087cfdd8de953e`. SHA-256 do manifesto `dba3427ea0da330da03ae9e0add141136efad3069d525ed1e3edaaab64b37f18`. SHA-256 do diff F8 `5a6ef9adb708a7adb4694bacdc325a6e790222e92bdeecb557d746c44d8e96f0`. SHA-256 da regressão Playwright `32b0e24ac13ca2eaa21f55b03a4a2b98caafbc6946492b23e60c960004e1b600`.
+- Parecer F9 da revisão `accepted`, em 2026-11-30T12:02:38Z.

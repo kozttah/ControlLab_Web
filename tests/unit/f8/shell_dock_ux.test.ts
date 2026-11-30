@@ -980,7 +980,7 @@ test("WP-PHASE6-01-F8-UX-HYGIENE-P0P1: cabeçalhos limpos, badge espaçado, Work
   // 7. Aba 5 ANFIS heading free of raw RPC op name
   const anfisCard = root.querySelector<FakeElement>("#fuzzy-anfis-card")!;
   const anfisH4 = anfisCard.querySelector<FakeElement>("h4")!;
-  assert.equal(anfisH4.textContent, "Treinamento Neuro-Fuzzy ANFIS");
+  assert.equal(anfisH4.textContent, "Treinamento ANFIS");
 
   // 8. Aba 6 LMI headings, checkboxes without .touch-control, and certificate tokens preserved
   app.shell.switchTab("optimization_lmi");

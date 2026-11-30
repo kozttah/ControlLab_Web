@@ -1897,7 +1897,7 @@ textarea {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
-/* Aba 5: Bancada Fuzzy / TS */
+/* Aba 5: Controle Fuzzy e ANFIS */
 .fuzzy-main-grid,
 .fuzzy-workbench-grid {
   display: grid;
@@ -1970,6 +1970,17 @@ textarea {
   align-items: center;
   gap: 0.45rem 0.65rem;
   min-width: 0;
+  max-width: 100%;
+}
+
+#fuzzy-anfis-preview,
+#fuzzy-anfis-columns {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+#fuzzy-anfis-columns select {
   max-width: 100%;
 }
 

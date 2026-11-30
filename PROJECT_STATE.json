@@ -31,7 +31,8 @@
       "2026-11-25": 5,
       "2026-11-26": 7,
       "2026-11-27": 1,
-      "2026-11-28": 4
+      "2026-11-28": 4,
+      "2026-11-30": 1
     }
   },
   "audit_reference": {
@@ -7603,13 +7604,16 @@
         "T-UI-01"
       ],
       "acceptance_cmd": "npm --prefix web run typecheck && PATH=\"/home/antigravity/.venv/bin:$PATH\" node scripts/run_web_tests.mjs --scope f8 && npm --prefix web run build",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/ControlLab_Web_Design_Diretor_v1.0.md#9.4",
       "acceptance_requirements": [
         "Renomear oficialmente a Aba 5 em tool_descriptor.ts e referências da interface para '5. Controle Fuzzy e ANFIS' (shortLabel: 'Fuzzy & ANFIS'), preservando o seletor interno Mamdani/Sugeno",
         "Permitir adicionar e remover livremente variáveis de entrada (N>=1) e de saída (M>=1) no editor Fuzzy, com matriz 2D de regras para N=2, construtor tabular estruturado SE...ENTÃO para N!=2 ou M>1 e seletor de fatia 2D + saída alvo na superfície de controle",
         "Adicionar no painel ANFIS importação/colagem de arquivo .csv (ou Dataset do Workspace) com pré-visualização de colunas, escolha livre de colunas de entrada (X) e saída (Y, multi-saída) e configuração individual de número e tipo de pertinências por entrada"
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-UX11-05-F8-FUZZY-ANFIS-MULTIIO-UI.md",
+      "acceptance_scope": "fuzzy_editor_nxm_and_anfis_csv_multiio_browser_chromium"
     },
     {
       "wp_id": "WP-UX11-06-F9-PHASE11-UX-MULTIIO-AUDIT",

@@ -873,7 +873,7 @@ test("WP-PHASE6-01-F8-UX-HYGIENE-P0P1: cabeçalhos limpos, badge espaçado, Work
     ["siso_frequency", "2. Frequência SISO"],
     ["statespace", "3. Espaço de Estados"],
     ["mimo_frequency", "4. Frequência MIMO"],
-    ["fuzzy_ts", "5. Controle Fuzzy, TS e ANFIS"],
+    ["fuzzy_ts", "5. Controle Fuzzy e ANFIS"],
     ["ts_modeling", "6. Obtenção de Modelos TS (Setor, TPMT & FEMT)"],
     ["optimization_lmi", "7. LMIs, SDPs e Síntese Robusta"],
   ];

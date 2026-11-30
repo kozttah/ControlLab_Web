@@ -62,8 +62,8 @@ export const PROJECT_TAB_METADATA: Record<
   },
   fuzzy_ts: {
     id: "fuzzy_ts",
-    label: "5. Controle Fuzzy, TS e ANFIS",
-    shortLabel: "Fuzzy / TS",
+    label: "5. Controle Fuzzy e ANFIS",
+    shortLabel: "Fuzzy & ANFIS",
     ownerFront: "F5",
   },
   ts_modeling: {

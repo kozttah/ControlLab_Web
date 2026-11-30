@@ -1,5 +1,5 @@
 /**
- * Bancada da Aba 5 — Controle Fuzzy, Takagi-Sugeno e FML (IEEE 1855-2016)
+ * Bancada da Aba 5 — Controle Fuzzy e ANFIS
  * seguindo CL-UX-DIR-001 v1.0.0 Seção 4.5 (`WP-UX-REFACTOR-03-MIMO-FUZZY-LMI`)
  * e inspirada em `docs/references/legacy_fuzzy_lab/`.
  *
@@ -62,6 +62,7 @@ export interface FuzzyTermSpec {
   type?: string;
   params: number[];
   coefficients?: number[];
+  bias_last?: boolean;
 }
 
 export interface FuzzyVariableSpec {
@@ -93,6 +94,96 @@ export interface CanonicalFuzzySystemDraft {
   provenance: Record<string, unknown>;
 }
 
+
+type VariableRole = "input" | "output";
+
+function variables(model: CanonicalFuzzySystemDraft, role: VariableRole): FuzzyVariableSpec[] {
+  return role === "input" ? model.input_variables : model.output_variables;
+}
+
+function uniqueName(prefix: string, existing: { name: string }[], start = existing.length + 1): string {
+  const names = new Set(existing.map(item => item.name));
+  let i = start;
+  while (names.has(prefix + i)) i++;
+  return prefix + i;
+}
+
+// Preserve the affine mapping on the slice where the added/removed input is zero.
+function resizeLinearTerms(model: CanonicalFuzzySystemDraft, index: number, adding: boolean): void {
+  const oldCount = model.input_variables.length;
+  for (const output of model.output_variables) {
+    for (const term of output.terms) {
+      if ((term.type ?? term.mf) !== "linear") continue;
+      let slopes: number[];
+      let bias = 0;
+      const biasFirst = term.bias_last === false;
+      if (term.params.length === 1) {
+        slopes = Array(oldCount).fill(0);
+        bias = term.params[0];
+      } else if (term.params.length === oldCount) {
+        slopes = [...term.params];
+      } else {
+        slopes = biasFirst ? term.params.slice(1) : term.params.slice(0, -1);
+        bias = biasFirst ? term.params[0] : term.params[oldCount];
+      }
+      if (adding) slopes.splice(index, 0, 0);
+      else slopes.splice(index, 1);
+      term.params = biasFirst ? [bias, ...slopes] : [...slopes, bias];
+      term.coefficients = [...term.params];
+    }
+  }
+}
+
+function addVariable(model: CanonicalFuzzySystemDraft, role: VariableRole): string {
+  const vars = variables(model, role);
+  const name = uniqueName(role === "input" ? "x" : "y", [...model.input_variables, ...model.output_variables], vars.length + 1);
+  const term = role === "output" && model.inference_type === "ts"
+    ? { name: "T1", type: "constant", params: [0], coefficients: [0] }
+    : { name: "T1", mf: "trapezoidal", params: [-1, -1, 1, 1] };
+  if (role === "input") resizeLinearTerms(model, vars.length, true);
+  vars.push({ name, universe: [-1, 1], terms: [term] });
+  for (const rule of model.rules) {
+    (role === "input" ? rule.antecedents : rule.consequents)[name] = term.name;
+  }
+  return name;
+}
+
+function removeVariable(model: CanonicalFuzzySystemDraft, role: VariableRole, name: string): string {
+  const vars = variables(model, role);
+  const index = vars.findIndex(v => v.name === name);
+  if (index < 0 || vars.length <= 1) return name;
+  if (role === "input") resizeLinearTerms(model, index, false);
+  vars.splice(index, 1);
+  for (const rule of model.rules) delete (role === "input" ? rule.antecedents : rule.consequents)[name];
+  return vars[Math.min(index, vars.length - 1)].name;
+}
+
+function editVariable(model: CanonicalFuzzySystemDraft, role: VariableRole, oldName: string, name: string, lo: number, hi: number): void {
+  const variable = variables(model, role).find(v => v.name === oldName);
+  if (!variable) throw new Error("Variável desconhecida.");
+  if (!name.trim() || Object.hasOwn(Object.prototype, name) || name === "prototype"
+    || [...model.input_variables, ...model.output_variables].some(v => v !== variable && v.name === name)) {
+    throw new Error("Informe um nome único e válido para a variável.");
+  }
+  if (!Number.isFinite(lo) || !Number.isFinite(hi) || lo >= hi) throw new Error("O mínimo do universo deve ser menor que o máximo e ambos devem ser finitos.");
+  variable.universe = [lo, hi];
+  if (name === oldName) return;
+  variable.name = name;
+  for (const rule of model.rules) {
+    const terms = role === "input" ? rule.antecedents : rule.consequents;
+    if (Object.hasOwn(terms, oldName)) {
+      terms[name] = terms[oldName];
+      delete terms[oldName];
+    }
+  }
+}
+
+function newRule(model: CanonicalFuzzySystemDraft): FuzzyRuleSpec {
+  const defaults = (vars: FuzzyVariableSpec[]) => Object.fromEntries(vars.map(v => [v.name, v.terms[0].name]));
+  return { name: uniqueName("R", model.rules), connector: "and", antecedents: defaults(model.input_variables),
+    consequents: defaults(model.output_variables), weight: 1 };
+}
+
 function setElHidden(el: Element | null | undefined, hidden: boolean): void {
   if (!el) return;
   if (hidden) el.setAttribute("hidden", "true");
@@ -115,91 +206,118 @@ function buildDefaultAnfisRows(mode: "sin_linear" | "quadratic" = "sin_linear"):
 
 const DEFAULT_ANFIS_DATASET_JSON = JSON.stringify(buildDefaultAnfisRows("sin_linear"));
 
-export function parseAnfisDataset(rawText: string): { X: number[][]; y: number[] } {
-  const trimmed = rawText.trim();
-  if (trimmed.length === 0) {
-    throw new ControlLabBridgeError(
-      "VALIDATION_ERROR",
-      "Informe um conjunto de dados ANFIS com pelo menos 4 amostras [[x1, x2, y], ...].",
-    );
-  }
+interface AnfisTable {
+  names: string[];
+  rows: number[][];
+}
 
-  let rows: number[][] = [];
-  if (trimmed.startsWith("[")) {
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(trimmed);
-    } catch {
-      throw new ControlLabBridgeError(
-        "VALIDATION_ERROR",
-        "JSON do dataset ANFIS inválido. Use matriz [[x1, x2, y], ...].",
-      );
+type AnfisRole = "x" | "y" | "omit";
+
+function invalidAnfis(message: string): never {
+  throw new ControlLabBridgeError("VALIDATION_ERROR", message);
+}
+
+function anfisCsvRecords(text: string): string[][] {
+  const firstLine = text.split(/\r?\n/, 1)[0].replace(/"(?:[^"]|"")*"/g, "");
+  const delimiter = [",", ";", "\t"].find(token => firstLine.includes(token));
+  if (!delimiter) return text.split(/\r?\n/).filter(line => line.trim()).map(line => line.trim().split(/\s+/));
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = "";
+  let quoted = false;
+  let endQuote = false;
+  for (let i = 0; i <= text.length; i++) {
+    const char = text[i];
+    if (quoted) {
+      if (char === undefined) return invalidAnfis("Campo CSV com aspas sem fechamento.");
+      if (char !== '"') cell += char;
+      else if (text[i + 1] === '"') { cell += '"'; i++; }
+      else { quoted = false; endQuote = true; }
+    } else if (char === delimiter) {
+      row.push(cell.trim());
+      cell = "";
+      endQuote = false;
+    } else if (char === undefined || char === "\n" || char === "\r") {
+      row.push(cell.trim());
+      if (row.length > 1 || row[0]) rows.push(row);
+      row = [];
+      cell = "";
+      endQuote = false;
+      if (char === "\r" && text[i + 1] === "\n") i++;
+    } else if (char === '"' && !cell.trim() && !endQuote) {
+      quoted = true;
+      cell = "";
+    } else if (char === '"' || (endQuote && char.trim())) {
+      return invalidAnfis("Aspas inválidas em um campo CSV.");
+    } else {
+      cell += char;
     }
-    if (!Array.isArray(parsed)) {
-      throw new ControlLabBridgeError(
-        "VALIDATION_ERROR",
-        "Dataset JSON deve ser uma lista de linhas [[x1, x2, y], ...].",
-      );
-    }
-    rows = parsed.map((row, idx) => {
-      if (!Array.isArray(row) || row.length < 2) {
-        throw new ControlLabBridgeError(
-          "VALIDATION_ERROR",
-          `Linha ${idx + 1} do dataset deve ter ao menos 1 entrada e 1 saída.`,
-        );
-      }
-      return row.map((v) => {
-        const num = Number(v);
-        if (!Number.isFinite(num)) {
-          throw new ControlLabBridgeError(
-            "VALIDATION_ERROR",
-            `Valor não numérico na linha ${idx + 1} do dataset ANFIS.`,
-          );
-        }
-        return num;
-      });
-    });
+  }
+  return rows;
+}
+
+function parseAnfisTable(raw: string): AnfisTable {
+  const text = raw.trim();
+  let records: unknown[];
+  let names: string[] | undefined;
+  if (text.startsWith("[")) {
+    try { records = JSON.parse(text); }
+    catch { return invalidAnfis("JSON do dataset ANFIS inválido."); }
   } else {
-    const lines = trimmed
-      .split(/\r?\n/)
-      .map((l) => l.trim())
-      .filter((l) => l.length > 0);
-    for (let i = 0; i < lines.length; i += 1) {
-      const parts = lines[i].split(/[\s,;]+/).filter((p) => p.length > 0);
-      const nums = parts.map((p) => Number(p));
-      if (i === 0 && nums.some((n) => !Number.isFinite(n))) {
-        // Optional CSV header row
-        continue;
+    const cells = anfisCsvRecords(text);
+    if (cells[0]?.every(cell => cell && !Number.isFinite(Number(cell)))) names = cells.shift();
+    records = cells;
+  }
+  if (!Array.isArray(records) || records.length < 4) {
+    return invalidAnfis("ANFIS requer pelo menos 4 amostras para treino/validação.");
+  }
+  const width = names?.length ?? (Array.isArray(records[0]) ? records[0].length : 0);
+  if (width < 2) return invalidAnfis("Informe ao menos uma entrada e uma saída.");
+  const rows = records.map((row, index) => {
+    if (!Array.isArray(row) || row.length !== width) {
+      return invalidAnfis(`Linha ${index + 1} deve conter ${width} colunas.`);
+    }
+    return row.map(value => {
+      if ((typeof value !== "number" && typeof value !== "string") || value === "" || !Number.isFinite(Number(value))) {
+        return invalidAnfis(`Valor não numérico na linha ${index + 1} do dataset ANFIS.`);
       }
-      if (nums.length < 2 || nums.some((n) => !Number.isFinite(n))) {
-        throw new ControlLabBridgeError(
-          "VALIDATION_ERROR",
-          `Linha CSV ${i + 1} inválida: informe valores numéricos separados por vírgula.`,
-        );
-      }
-      rows.push(nums);
+      return Number(value);
+    });
+  });
+  names ??= Array.from({ length: width }, (_, i) => i === width - 1 ? "y" : `x${i + 1}`);
+  if (new Set(names).size !== width) return invalidAnfis("Os nomes das colunas devem ser únicos.");
+  return { names, rows };
+}
+
+export function parseAnfisDataset(rawText: string): { X: number[][]; y: number[] } {
+  const { rows } = parseAnfisTable(rawText);
+  return { X: rows.map(row => row.slice(0, -1)), y: rows.map(row => row[row.length - 1]) };
+}
+
+function workspaceAnfisTable(dataset: Record<string, unknown>): { table: AnfisTable; roles: AnfisRole[] } {
+  const { t, u, y } = dataset;
+  if (!isPlainObject(t) || !Array.isArray(t.data) || !isPlainObject(u) || !isPlainObject(y)) {
+    return invalidAnfis("O Dataset deve fornecer as séries t, u e y.");
+  }
+  const rows = t.data.map(value => [Number(value)]);
+  const names = ["t"];
+  const roles: AnfisRole[] = ["omit"];
+  for (const [block, labels, role] of [[u, dataset.input_names, "x"], [y, dataset.output_names, "y"]] as const) {
+    const width = Array.isArray(block.shape) ? Number(block.shape[1] ?? 1) : 0;
+    const data = block.data;
+    if (!Number.isInteger(width) || width < 1 || !Array.isArray(data) || data.length !== width * rows.length) {
+      return invalidAnfis("Dimensões das séries incompatíveis com o Dataset.");
+    }
+    for (let j = 0; j < width; j++) {
+      const base = String(Array.isArray(labels) && labels[j] || `${role}${j + 1}`);
+      let name = base;
+      for (let n = 2; names.includes(name); n++) name = `${base}_${n}`;
+      names.push(name);
+      roles.push(role);
+      rows.forEach((row, index) => row.push(Number(data[index * width + j])));
     }
   }
-
-  if (rows.length < 4) {
-    throw new ControlLabBridgeError(
-      "VALIDATION_ERROR",
-      "ANFIS requer pelo menos 4 amostras para treino/validação.",
-    );
-  }
-  const colCount = rows[0].length;
-  for (let i = 1; i < rows.length; i += 1) {
-    if (rows[i].length !== colCount) {
-      throw new ControlLabBridgeError(
-        "VALIDATION_ERROR",
-        `Linha ${i + 1} possui ${rows[i].length} colunas, esperado ${colCount}.`,
-      );
-    }
-  }
-
-  const X = rows.map((r) => r.slice(0, colCount - 1));
-  const y = rows.map((r) => r[colCount - 1]);
-  return { X, y };
+  return { table: { names, rows }, roles };
 }
 
 export interface AnfisTrainingSummary {
@@ -425,8 +543,8 @@ function evalVisualMembership(mfType: string, params: readonly number[], x: numb
 
 export function renderFuzzyViewHtml(): string {
   return [
-    `<section id="fuzzy-workspace-panel" class="panel-card workspace-section" aria-label="Controle Fuzzy e Takagi-Sugeno" hidden>`,
-    `<h3>Controle Fuzzy, Takagi-Sugeno e FML (IEEE 1855-2016)</h3>`,
+    `<section id="fuzzy-workspace-panel" class="panel-card workspace-section" aria-label="Controle Fuzzy e ANFIS" hidden>`,
+    `<h3>Controle Fuzzy e ANFIS</h3>`,
     `<div id="fuzzy-scientific-banner" class="warning-callout" role="note">`,
     `<strong>Aproximador Estático Fuzzy vs. Modelo Dinâmico TS:</strong> Um objeto <code>FuzzySystem</code> (Mamdani ou TS) mapeia entradas instantâneas em saídas de controle e <strong>não</strong> equivale a um <code>TSStateSpace</code> dinâmico com vértices (A_i, B_i) para síntese LMI/PDC.`,
     `</div>`,
@@ -452,6 +570,8 @@ export function renderFuzzyViewHtml(): string {
     `<span id="fuzzy-var-universe" class="dock-item-summary"></span>`,
     `<button type="button" id="btn-fuzzy-add-term" class="touch-control btn-secondary btn-small" data-action="fuzzy-add-term">+ Novo Termo</button>`,
     `</div>`,
+    `<div class="panel-actions"><button type="button" id="fuzzy-add-input" class="touch-control">+ Entrada</button><button type="button" id="fuzzy-add-output" class="touch-control">+ Saída</button><button type="button" id="fuzzy-remove-var" class="touch-control">Excluir variável selecionada</button></div>`,
+    `<div class="panel-actions"><label>Nome <input id="fuzzy-var-name" class="touch-control"></label><label>Mínimo <input type="number" step="any" id="fuzzy-var-lo" class="touch-control"></label><label>Máximo <input type="number" step="any" id="fuzzy-var-hi" class="touch-control"></label><button type="button" id="fuzzy-apply-var" class="touch-control">Aplicar variável</button></div>`,
     `<div id="fuzzy-mf-svg" class="fuzzy-mf-svg-slot chart-container" aria-label="Gráfico das funções de pertinência"></div>`,
     `<div id="fuzzy-mf-params-list" class="fuzzy-mf-params-list"></div>`,
     `</div>`,
@@ -462,14 +582,12 @@ export function renderFuzzyViewHtml(): string {
     `<input type="number" id="fuzzy-surface-n-points" class="touch-control id-param-input" min="5" max="60" step="5" value="15" aria-label="Resolução da superfície fuzzy" />`,
     `<button type="button" id="btn-fuzzy-eval-surface" class="touch-control btn-primary" data-action="fuzzy-eval-surface">Calcular Superfície Fuzzy</button>`,
     `</div>`,
+    `<div id="fuzzy-slice-controls" class="panel-actions"></div>`,
     `<div id="fuzzy-surface-chart-slot" class="chart-container"></div>`,
     renderFuzzyExportBarHtml("fuzzy-surface-chart-slot", "Superfície de Controle Fuzzy"),
     `<div class="fuzzy-point-eval subcard">`,
     `<div class="panel-actions" id="fuzzy-point-inputs-row">`,
-    `<label for="fuzzy-point-x0">Entrada 1</label>`,
-    `<input type="number" id="fuzzy-point-x0" class="touch-control id-param-input" step="0.5" value="2.5" aria-label="Valor de entrada 1" />`,
-    `<label for="fuzzy-point-x1">Entrada 2</label>`,
-    `<input type="number" id="fuzzy-point-x1" class="touch-control id-param-input" step="0.5" value="-1.0" aria-label="Valor de entrada 2" />`,
+    `<span id="fuzzy-point-fields" class="panel-actions"></span>`,
     `<button type="button" id="btn-fuzzy-eval-point" class="touch-control btn-secondary" data-action="fuzzy-eval-point">Avaliar Ponto</button>`,
     `</div>`,
     `<div id="fuzzy-point-result" aria-live="polite"><p>Informe os valores e clique em <strong>Avaliar Ponto</strong>.</p></div>`,
@@ -495,16 +613,17 @@ export function renderFuzzyViewHtml(): string {
     `<option value="sin_linear" selected>y = sin(x1) + 0.5·x2 (20 pts)</option>`,
     `<option value="quadratic">y = 0.2·x1² - 0.3·x2 (20 pts)</option>`,
     `</select>`,
-    `<label for="fuzzy-anfis-nmfs">MFs / entrada</label>`,
+    `<label for="fuzzy-anfis-nmfs">MFs por entrada (padrão)</label>`,
     `<select id="fuzzy-anfis-nmfs" class="touch-control" aria-label="Número de funções de pertinência por entrada">`,
     `<option value="2" selected>2</option>`,
     `<option value="3">3</option>`,
     `</select>`,
-    `<label for="fuzzy-anfis-mftype">Tipo de MF</label>`,
+    `<label for="fuzzy-anfis-mftype">Família de MF (padrão)</label>`,
     `<select id="fuzzy-anfis-mftype" class="touch-control" aria-label="Tipo de função de pertinência ANFIS">`,
     `<option value="gaussian" selected>Gaussiana</option>`,
     `<option value="bell">Sino Generalizado (Bell)</option>`,
     `</select>`,
+    `<label for="fuzzy-anfis-validation">Fração para validação</label><input id="fuzzy-anfis-validation" type="number" min="0" max="0.79" step="0.01" value="0.2" class="touch-control" />`,
     `<label for="fuzzy-anfis-epochs">Épocas</label>`,
     `<input type="number" id="fuzzy-anfis-epochs" class="touch-control id-param-input" min="1" max="500" step="1" value="25" aria-label="Número máximo de épocas ANFIS" />`,
     `<label for="fuzzy-anfis-lr">Taxa (lr)</label>`,
@@ -512,9 +631,12 @@ export function renderFuzzyViewHtml(): string {
     `<button type="button" id="btn-fuzzy-train-anfis" class="touch-control btn-primary" data-action="fuzzy-train-anfis">Treinar ANFIS</button>`,
     `</div>`,
     `<div class="tool-field">`,
-    `<label for="fuzzy-anfis-dataset">Dataset <code>[[x1, x2, y], ...]</code> (JSON ou CSV)</label>`,
+    `<label for="fuzzy-anfis-workspace">Reutilizar Dataset do Workspace</label><select id="fuzzy-anfis-workspace" class="touch-control"></select>`,
+    `<label for="fuzzy-anfis-file">Carregar arquivo CSV</label><input type="file" accept=".csv,text/csv" id="fuzzy-anfis-file" class="touch-control" />`,
+    `<label for="fuzzy-anfis-dataset">Dados de treinamento (cole CSV ou matriz JSON)</label>`,
     `<textarea id="fuzzy-anfis-dataset" class="touch-control fuzzy-anfis-dataset" rows="4" aria-label="Dataset para treinamento ANFIS">${escapeHtml(DEFAULT_ANFIS_DATASET_JSON)}</textarea>`,
     `</div>`,
+    `<div id="fuzzy-anfis-preview" aria-live="polite"></div><div id="fuzzy-anfis-columns"></div>`,
     `<div id="fuzzy-anfis-results" class="fuzzy-anfis-results" aria-live="polite">`,
     `<div id="fuzzy-anfis-metrics" class="fuzzy-anfis-metrics"><p>Configure os parâmetros e clique em <strong>Treinar ANFIS</strong>.</p></div>`,
     `<div id="fuzzy-anfis-rmse-chart" class="chart-container fuzzy-anfis-rmse-chart"></div>`,
@@ -555,12 +677,15 @@ export class FuzzyView {
   private readonly surfaceNPointsEl: HTMLInputElement | null;
   private readonly surfaceChartSlotEl: HTMLElement | null;
   private readonly surfaceTableSlotEl: HTMLElement | null;
-  private readonly pointX0El: HTMLInputElement | null;
-  private readonly pointX1El: HTMLInputElement | null;
+  private sliceSignature = "";
+  private surfaceRequest = 0;
   private readonly pointResultEl: HTMLElement | null;
   private readonly fmlXmlEl: HTMLTextAreaElement | null;
   private readonly fmlFileInputEl: HTMLInputElement | null;
   private readonly anfisPresetEl: HTMLSelectElement | null;
+  private anfisSource = "";
+  private anfisTable: AnfisTable | null = null;
+  private anfisDatasetKeys = "";
   private readonly anfisDatasetEl: HTMLTextAreaElement | null;
   private readonly anfisNmfsEl: HTMLSelectElement | null;
   private readonly anfisMftypeEl: HTMLSelectElement | null;
@@ -595,8 +720,6 @@ export class FuzzyView {
     this.surfaceNPointsEl = this.container.querySelector<HTMLInputElement>("#fuzzy-surface-n-points");
     this.surfaceChartSlotEl = this.container.querySelector<HTMLElement>("#fuzzy-surface-chart-slot");
     this.surfaceTableSlotEl = this.container.querySelector<HTMLElement>("#fuzzy-surface-table-slot");
-    this.pointX0El = this.container.querySelector<HTMLInputElement>("#fuzzy-point-x0");
-    this.pointX1El = this.container.querySelector<HTMLInputElement>("#fuzzy-point-x1");
     this.pointResultEl = this.container.querySelector<HTMLElement>("#fuzzy-point-result");
     this.fmlXmlEl = this.container.querySelector<HTMLTextAreaElement>("#fuzzy-fml-xml");
     this.fmlFileInputEl = this.container.querySelector<HTMLInputElement>("#fuzzy-fml-file-input");
@@ -613,6 +736,31 @@ export class FuzzyView {
   }
 
   private bindEvents(): void {
+    for (const role of ["input", "output"] as const) {
+      this.container.querySelector(`#fuzzy-add-${role}`)?.addEventListener("click", () => {
+        this.selectedVarName = addVariable(this.draft, role);
+        this.refreshDimensions();
+      });
+    }
+    this.container.querySelector("#fuzzy-remove-var")?.addEventListener("click", () => {
+      const v = this.findSelectedVariable();
+      if (!v) return;
+      this.selectedVarName = removeVariable(this.draft, v.role, v.name);
+      this.refreshDimensions();
+    });
+    this.container.querySelector("#fuzzy-apply-var")?.addEventListener("click", () => {
+      const v = this.findSelectedVariable();
+      if (!v) return;
+      const field = (key: string) => this.container.querySelector<HTMLInputElement>(`#fuzzy-var-${key}`)?.value.trim() ?? "";
+      try {
+        const name = field("name");
+        editVariable(this.draft, v.role, v.name, name, Number.parseFloat(field("lo")), Number.parseFloat(field("hi")));
+        this.selectedVarName = name;
+        this.refreshDimensions();
+      } catch (err) {
+        this.shell.presentError(new ControlLabBridgeError("VALIDATION_ERROR", err instanceof Error ? err.message : String(err)));
+      }
+    });
     this.inferenceSelectEl?.addEventListener("change", () => {
       const nextType = this.inferenceSelectEl?.value === "ts" ? "ts" : "mamdani";
       this.switchInferenceType(nextType);
@@ -689,10 +837,46 @@ export class FuzzyView {
         void this.exportPathSimScript(ev.currentTarget as HTMLElement | null);
       });
 
+    const workspace = this.container.querySelector<HTMLSelectElement>("#fuzzy-anfis-workspace");
+    const upload = this.container.querySelector<HTMLInputElement>("#fuzzy-anfis-file");
+    this.anfisDatasetEl?.addEventListener("input", () => {
+      if (workspace) workspace.value = "";
+      if (upload) upload.value = "";
+      this.previewAnfisText();
+    });
+    workspace?.addEventListener("change", () => {
+      const dataset = this.shell.getTypedWorkspace().listRegisteredObjects(["Dataset"]).find(obj => obj.key === workspace.value);
+      if (!dataset || !this.anfisDatasetEl) return;
+      try {
+        const { table, roles } = workspaceAnfisTable(dataset.value);
+        if (table.rows.length < 4) invalidAnfis("ANFIS requer pelo menos 4 amostras.");
+        this.anfisDatasetEl.value = JSON.stringify(table.rows);
+        if (upload) upload.value = "";
+        this.showAnfisTable(table, roles);
+      } catch (error) {
+        this.anfisDatasetEl.value = "";
+        this.previewAnfisText();
+        this.shell.presentError(error);
+      }
+    });
+    upload?.addEventListener("change", async () => {
+      const file = upload.files?.[0];
+      if (!file || !this.anfisDatasetEl) return;
+      try {
+        const text = await file.text();
+        if (upload.files?.[0] !== file) return;
+        this.anfisDatasetEl.value = text;
+        if (workspace) workspace.value = "";
+        this.previewAnfisText();
+      } catch (error) { this.shell.presentError(error); }
+    });
     this.anfisPresetEl?.addEventListener("change", () => {
       const mode = this.anfisPresetEl?.value === "quadratic" ? "quadratic" : "sin_linear";
       if (this.anfisDatasetEl) {
         this.anfisDatasetEl.value = JSON.stringify(buildDefaultAnfisRows(mode));
+        if (workspace) workspace.value = "";
+        if (upload) upload.value = "";
+        this.previewAnfisText();
       }
     });
 
@@ -726,6 +910,7 @@ export class FuzzyView {
       const selectedVar = this.findSelectedVariable();
       if (!selectedVar || !selectedVar.terms[termIdx]) return;
 
+      this.invalidateSurface();
       if (mfTypeAttr === "true") {
         const nextMf = (target as HTMLSelectElement).value;
         const term = selectedVar.terms[termIdx];
@@ -734,7 +919,7 @@ export class FuzzyView {
         if (selectedVar.role === "output" && this.draft.inference_type === "ts") {
           term.type = nextMf === "linear" ? "linear" : "constant";
           delete term.mf;
-          term.params = nextMf === "linear" ? [0.5, 0.2, 0] : [0];
+          term.params = nextMf === "linear" ? [...this.draft.input_variables.map(() => 0), 0] : [0];
           term.coefficients = [...term.params];
         } else {
           term.mf = nextMf;
@@ -796,6 +981,16 @@ export class FuzzyView {
     this.rulesMatrixEl?.addEventListener("change", (ev: Event) => {
       const target = ev.target as HTMLSelectElement | null;
       if (!target) return;
+      const row = target.getAttribute("data-rule-row");
+      const key = target.getAttribute("data-rule-variable");
+      if (row !== null && key !== null) {
+        const rule = this.draft.rules[Number(row)];
+        const side = target.getAttribute("data-rule-side") === "input" ? "antecedents" : "consequents";
+        if (rule) rule[side][key] = target.value;
+        this.invalidateSurface();
+        this.renderRulesSection();
+        return;
+      }
       const t0 = target.getAttribute("data-rule-t0");
       const t1 = target.getAttribute("data-rule-t1");
       if (!t0 || !t1) return;
@@ -804,6 +999,7 @@ export class FuzzyView {
       const outName = this.draft.output_variables[0]?.name;
       if (!in0 || !in1 || !outName) return;
 
+      this.invalidateSurface();
       const chosen = target.value;
       const idx = this.draft.rules.findIndex(
         (r) => r.antecedents[in0] === t0 && r.antecedents[in1] === t1,
@@ -813,13 +1009,10 @@ export class FuzzyView {
       } else if (idx >= 0) {
         this.draft.rules[idx].consequents[outName] = chosen;
       } else {
-        this.draft.rules.push({
-          name: `R${this.draft.rules.length + 1}`,
-          connector: "and",
-          antecedents: { [in0]: t0, [in1]: t1 },
-          consequents: { [outName]: chosen },
-          weight: 1.0,
-        });
+        const rule = newRule(this.draft);
+        rule.antecedents = { [in0]: t0, [in1]: t1 };
+        rule.consequents[outName] = chosen;
+        this.draft.rules.push(rule);
       }
       this.renderRulesSection();
     });
@@ -833,17 +1026,18 @@ export class FuzzyView {
     | (FuzzyVariableSpec & { role: "input" | "output" })
     | null {
     for (const v of this.draft.input_variables) {
-      if (v.name === this.selectedVarName) return Object.assign(v, { role: "input" as const });
+      if (v.name === this.selectedVarName) return { ...v, role: "input" };
     }
     for (const v of this.draft.output_variables) {
-      if (v.name === this.selectedVarName) return Object.assign(v, { role: "output" as const });
+      if (v.name === this.selectedVarName) return { ...v, role: "output" };
     }
     const first = this.draft.input_variables[0];
-    return first ? Object.assign(first, { role: "input" as const }) : null;
+    return first ? { ...first, role: "input" } : null;
   }
 
   private switchInferenceType(nextType: "mamdani" | "ts"): void {
     if (this.draft.inference_type === nextType) return;
+    this.invalidateSurface();
     this.draft.inference_type = nextType;
     if (nextType === "ts") {
       this.draft.operators = { and: "prod", or: "probor", defuzzification: "wtaver" };
@@ -883,11 +1077,11 @@ export class FuzzyView {
   private addTermToSelectedVar(): void {
     const selectedVar = this.findSelectedVariable();
     if (!selectedVar) return;
-    const idx = selectedVar.terms.length + 1;
     const [lo, hi] = selectedVar.universe;
     const mid = 0.5 * (lo + hi);
     const span = (hi - lo) * 0.2;
-    const name = `T${idx}`;
+    this.invalidateSurface();
+    const name = uniqueName("T", selectedVar.terms);
     if (selectedVar.role === "output" && this.draft.inference_type === "ts") {
       selectedVar.terms.push({ name, type: "constant", params: [mid], coefficients: [mid] });
     } else {
@@ -903,7 +1097,8 @@ export class FuzzyView {
 
   public removeTermFromSelectedVar(termIdx: number): void {
     const selectedVar = this.findSelectedVariable();
-    if (!selectedVar || termIdx < 0 || termIdx >= selectedVar.terms.length) return;
+    if (!selectedVar || selectedVar.terms.length <= 1 || termIdx < 0 || termIdx >= selectedVar.terms.length) return;
+    this.invalidateSurface();
     const [removed] = selectedVar.terms.splice(termIdx, 1);
     if (removed) {
       const varName = selectedVar.name;
@@ -919,6 +1114,7 @@ export class FuzzyView {
   }
 
   public clearRules(): void {
+    this.invalidateSurface();
     this.draft.rules = [];
     this.renderRulesSection();
     this.shell.getAnnouncer().announce("Regras fuzzy limpas.", "polite", "status");
@@ -933,7 +1129,7 @@ export class FuzzyView {
     }
     this.draft = buildBlankFuzzySystemDto(this.draft.inference_type);
     this.selectedVarName = this.draft.input_variables[0]?.name ?? "x1";
-    this.surfaceModel = null;
+    this.invalidateSurface();
     this.mfParamError = null;
     this.render();
     this.onRequestRender?.();
@@ -943,7 +1139,7 @@ export class FuzzyView {
   public resetStarter(): void {
     this.draft = buildStarterFuzzySystemDto(this.draft.inference_type);
     this.selectedVarName = this.draft.input_variables[0]?.name ?? "erro";
-    this.surfaceModel = null;
+    this.invalidateSurface();
     this.mfParamError = null;
     this.render();
     this.onRequestRender?.();
@@ -951,19 +1147,8 @@ export class FuzzyView {
   }
 
   private addRuleFallback(): void {
-    const outVar = this.draft.output_variables[0];
-    if (!outVar || outVar.terms.length === 0) return;
-    const antecedents: Record<string, string> = {};
-    for (const iv of this.draft.input_variables) {
-      if (iv.terms[0]) antecedents[iv.name] = iv.terms[0].name;
-    }
-    this.draft.rules.push({
-      name: `R${this.draft.rules.length + 1}`,
-      connector: "and",
-      antecedents,
-      consequents: { [outVar.name]: outVar.terms[0].name },
-      weight: 1.0,
-    });
+    this.invalidateSurface();
+    this.draft.rules.push(newRule(this.draft));
     this.renderRulesSection();
   }
 
@@ -1017,10 +1202,25 @@ export class FuzzyView {
           "Resolução da grade deve ser inteiro entre 2 e 200.",
         );
       }
+      const { axes: inputAxes, output } = this.sliceSelection();
+      const fixed: Record<string, number> = {};
+      for (const [i, variable] of this.draft.input_variables.entries()) {
+        if (!inputAxes.includes(variable.name)) {
+          fixed[variable.name] = this.numericInput(`#fuzzy-fixed-${i}`, variable);
+          if (fixed[variable.name] < variable.universe[0] || fixed[variable.name] > variable.universe[1]) {
+            throw new ControlLabBridgeError("VALIDATION_ERROR", `Valor fixo de '${variable.name}' fora do universo.`);
+          }
+        }
+      }
+      const request = ++this.surfaceRequest;
       const resp = await this.executeRpc("fuzzy.evaluate_surface", {
         system: this.draft,
         n_points: nPoints,
+        input_axes: inputAxes,
+        fixed_inputs: fixed,
+        output_name: output,
       });
+      if (request !== this.surfaceRequest) return;
       if (resp.status === "failure" || !resp.result) {
         throw new ControlLabBridgeError(
           resp.error?.code ?? "INTERNAL_ERROR",
@@ -1031,7 +1231,7 @@ export class FuzzyView {
       const axes = Array.isArray(res.axes) ? (res.axes as string[]) : [];
       const grids = isPlainObject(res.grids) ? (res.grids as Record<string, number[]>) : {};
       const surfaces = isPlainObject(res.surfaces) ? (res.surfaces as Record<string, unknown>) : {};
-      const outName = this.draft.output_variables[0]?.name ?? Object.keys(surfaces)[0] ?? "controle";
+      const outName = output;
       const x0Grid = Array.isArray(grids[axes[0]]) ? grids[axes[0]] : [];
       const x1Grid = axes.length >= 2 && Array.isArray(grids[axes[1]]) ? grids[axes[1]] : null;
       const rawSurface = surfaces[outName];
@@ -1065,16 +1265,8 @@ export class FuzzyView {
 
   public async evaluatePoint(): Promise<void> {
     try {
-      const in0 = this.draft.input_variables[0];
-      const in1 = this.draft.input_variables[1];
-      const inputsMap: Record<string, number> = {};
-      if (in0) inputsMap[in0.name] = Number(this.pointX0El?.value ?? 0);
-      if (in1) inputsMap[in1.name] = Number(this.pointX1El?.value ?? 0);
-      for (const [k, v] of Object.entries(inputsMap)) {
-        if (!Number.isFinite(v)) {
-          throw new ControlLabBridgeError("VALIDATION_ERROR", `Entrada '${k}' deve ser finita.`);
-        }
-      }
+      const inputsMap = Object.fromEntries(this.draft.input_variables.map((variable, i) =>
+        [variable.name, this.numericInput(`#fuzzy-point-x${i}`, variable)]));
       const resp = await this.executeRpc("fuzzy.evaluate", {
         system: this.draft,
         inputs: inputsMap,
@@ -1210,6 +1402,7 @@ export class FuzzyView {
       if (!isPlainObject(sys)) {
         throw new ControlLabBridgeError("VALIDATION_ERROR", "Resposta FML não retornou FuzzySystem.");
       }
+      this.invalidateSurface();
       this.draft = structuredClone(sys) as unknown as CanonicalFuzzySystemDraft;
       this.selectedVarName = this.draft.input_variables[0]?.name ?? "erro";
       await this.shell.getTypedWorkspace().registerTypedObject(this.draft, {
@@ -1226,34 +1419,99 @@ export class FuzzyView {
     }
   }
 
+  private showAnfisTable(table: AnfisTable, defaultRoles?: AnfisRole[]): void {
+    const preview = this.container.querySelector<HTMLElement>("#fuzzy-anfis-preview");
+    const columns = this.container.querySelector<HTMLElement>("#fuzzy-anfis-columns");
+    if (!preview || !columns) return;
+    const { names, rows } = table;
+    this.anfisTable = table;
+    this.anfisSource = this.anfisDatasetEl?.value ?? "";
+    preview.innerHTML = `<table><caption>Prévia de ${Math.min(5, rows.length)} de ${rows.length} amostras</caption><thead><tr>${names.map(name => `<th scope="col">${escapeHtml(name)}</th>`).join("")}</tr></thead><tbody>${rows.slice(0, 5).map(row => `<tr>${row.map(value => `<td>${value}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+    columns.innerHTML = names.map((name, i) => {
+      const role = defaultRoles?.[i] ?? (i === names.length - 1 ? "y" : "x");
+      const choices = [["x", "Entrada (X)"], ["y", "Saída (Y)"], ["omit", "Ignorar"]];
+      return [
+        `<fieldset><legend>${escapeHtml(name)}</legend>`,
+        `<label for="anfis-role-${i}">Usar como</label><select id="anfis-role-${i}" class="touch-control">`,
+        ...choices.map(([key,label]) => `<option value="${key}"${role === key ? " selected" : ""}>${label}</option>`),
+        `</select><span id="anfis-premise-${i}"${role !== "x" ? " hidden" : ""}>`,
+        `<label for="anfis-count-${i}">Quantidade de MFs</label><select id="anfis-count-${i}" class="touch-control"><option value="">Padrão</option>`,
+        ...Array.from({length: 9}, (_, n) => `<option value="${n + 2}">${n + 2}</option>`),
+        `</select><label for="anfis-family-${i}">Família</label><select id="anfis-family-${i}" class="touch-control"><option value="">Padrão</option><option value="gaussian">Gaussiana</option><option value="bell">Sino</option></select></span></fieldset>`,
+      ].join("");
+    }).join("");
+    names.forEach((_, i) => {
+      const role = columns.querySelector<HTMLSelectElement>(`#anfis-role-${i}`);
+      role?.addEventListener("change", () => setElHidden(columns.querySelector(`#anfis-premise-${i}`), role.value !== "x"));
+    });
+  }
+
+  private previewAnfisText(): void {
+    try {
+      this.showAnfisTable(parseAnfisTable(this.anfisDatasetEl?.value ?? ""));
+    } catch (error) {
+      this.anfisTable = null;
+      const preview = this.container.querySelector<HTMLElement>("#fuzzy-anfis-preview");
+      const columns = this.container.querySelector<HTMLElement>("#fuzzy-anfis-columns");
+      if (preview) preview.textContent = error instanceof Error ? error.message : String(error);
+      if (columns) columns.innerHTML = "";
+    }
+  }
+
+  private refreshAnfisSources(): void {
+    const select = this.container.querySelector<HTMLSelectElement>("#fuzzy-anfis-workspace");
+    if (!select) return;
+    const objects = this.shell.getTypedWorkspace().listRegisteredObjects(["Dataset"]);
+    const keys = JSON.stringify(objects.map(object => object.key));
+    if (keys !== this.anfisDatasetKeys) {
+      const selected = select.value;
+      select.innerHTML = '<option value="">Selecionar Dataset</option>' + objects.map(object =>
+        `<option value="${escapeHtml(object.key)}">${escapeHtml(object.id)} · revisão ${object.revision}</option>`
+      ).join("");
+      if (objects.some(object => object.key === selected)) select.value = selected;
+      this.anfisDatasetKeys = keys;
+    }
+  }
+
   public async trainAnfis(): Promise<void> {
     try {
-      const { X, y } = parseAnfisDataset(this.anfisDatasetEl?.value ?? "");
-      const nMfs = Math.round(Number(this.anfisNmfsEl?.value ?? 2));
-      if (!Number.isInteger(nMfs) || nMfs < 2 || nMfs > 10) {
-        throw new ControlLabBridgeError("VALIDATION_ERROR", "Número de MFs por entrada deve ser entre 2 e 10.");
-      }
-      const mfType = this.anfisMftypeEl?.value === "bell" ? "bell" : "gaussian";
-      const maxEpochs = Math.round(Number(this.anfisEpochsEl?.value ?? 25));
-      if (!Number.isInteger(maxEpochs) || maxEpochs < 1) {
-        throw new ControlLabBridgeError("VALIDATION_ERROR", "Número de épocas deve ser inteiro >= 1.");
-      }
+      const raw = this.anfisDatasetEl?.value ?? "";
+      if (!this.anfisTable || raw !== this.anfisSource) this.showAnfisTable(parseAnfisTable(raw));
+      const table = this.anfisTable;
+      if (!table) return invalidAnfis("Informe o Dataset de treinamento.");
+      const inputs: number[] = [];
+      const outputs: number[] = [];
+      const counts: number[] = [];
+      const families: string[] = [];
+      const choice = (id: string) => this.container.querySelector<HTMLSelectElement>(id)?.value;
+      table.names.forEach((_, i) => {
+        const role = choice(`#anfis-role-${i}`) || (i === table.names.length - 1 ? "y" : "x");
+        if (role === "y") outputs.push(i);
+        if (role !== "x") return;
+        inputs.push(i);
+        const count = Number(choice(`#anfis-count-${i}`) || this.anfisNmfsEl?.value || 2);
+        if (!Number.isInteger(count) || count < 2 || count > 10) invalidAnfis("Use de 2 a 10 MFs por entrada.");
+        counts.push(count);
+        families.push(choice(`#anfis-family-${i}`) || this.anfisMftypeEl?.value || "gaussian");
+      });
+      if (!inputs.length || !outputs.length) invalidAnfis("Selecione ao menos uma coluna de entrada e uma de saída.");
+      const maxEpochs = Number(this.anfisEpochsEl?.value ?? 25);
+      if (!Number.isInteger(maxEpochs) || maxEpochs < 1) invalidAnfis("Número de épocas deve ser inteiro >= 1.");
       const learningRate = Number(this.anfisLrEl?.value ?? 0.02);
-      if (!Number.isFinite(learningRate) || learningRate <= 0) {
-        throw new ControlLabBridgeError("VALIDATION_ERROR", "Taxa de aprendizado deve ser > 0.");
-      }
-
-      const nIn = X[0]?.length ?? 2;
-      const inputNames = Array.from({ length: nIn }, (_, idx) => `x${idx + 1}`);
+      if (!Number.isFinite(learningRate) || learningRate <= 0) invalidAnfis("Taxa de aprendizado deve ser > 0.");
+      const validationSplit = Number(choice("#fuzzy-anfis-validation") ?? 0.2);
+      if (!(validationSplit >= 0 && validationSplit < 0.8)) invalidAnfis("Fração para validação deve estar em [0, 0.8).");
       const resp = await this.executeRpc("fuzzy.fit_anfis", {
-        X,
-        y,
-        n_mfs: nMfs,
-        mf_type: mfType,
+        X: table.rows.map(row => inputs.map(i => row[i])),
+        y: outputs.length === 1 ? table.rows.map(row => row[outputs[0]]) : table.rows.map(row => outputs.map(i => row[i])),
+        n_mfs: counts.every(n => n === counts[0]) ? counts[0] : counts,
+        mf_type: families.every(name => name === families[0]) ? families[0] : families,
         max_epochs: maxEpochs,
         learning_rate: learningRate,
-        input_names: inputNames,
-        output_name: "y",
+        validation_split: validationSplit,
+        input_names: inputs.map(i => table.names[i]),
+        output_name: table.names[outputs[0]],
+        output_names: outputs.map(i => table.names[i]),
       });
       if (resp.status === "failure" || !resp.result) {
         throw new ControlLabBridgeError(
@@ -1300,16 +1558,8 @@ export class FuzzyView {
       if (trainedSys && Array.isArray(trainedSys.input_variables)) {
         this.draft = structuredClone(trainedSys) as unknown as CanonicalFuzzySystemDraft;
         this.selectedVarName = this.draft.input_variables[0]?.name ?? "x1";
-        this.surfaceModel = null;
+        this.invalidateSurface();
         this.mfParamError = null;
-        const in0 = this.draft.input_variables[0];
-        const in1 = this.draft.input_variables[1];
-        if (this.pointX0El && in0) {
-          this.pointX0El.value = String(Number((0.5 * (in0.universe[0] + in0.universe[1])).toFixed(3)));
-        }
-        if (this.pointX1El && in1) {
-          this.pointX1El.value = String(Number((0.5 * (in1.universe[0] + in1.universe[1])).toFixed(3)));
-        }
         await this.shell.getTypedWorkspace().registerTypedObject(this.draft, {
           selectRole: "fuzzySystem",
           source: "manual",
@@ -1428,6 +1678,20 @@ export class FuzzyView {
     ].join("");
   }
 
+  private linearLabels(term: FuzzyTermSpec): string[] {
+    const slopes = this.draft.input_variables.map(v => `p(${v.name})`);
+    if (term.params.length === 1) return ["p₀"];
+    if (term.params.length === slopes.length) return slopes;
+    return term.bias_last === false ? ["p₀", ...slopes] : [...slopes, "p₀"];
+  }
+
+  private refreshDimensions(): void {
+    this.invalidateSurface();
+    this.mfParamError = null;
+    if (this.pointResultEl) this.pointResultEl.textContent = "";
+    this.render();
+  }
+
   private renderMfSection(): void {
     const allVars = [
       ...this.draft.input_variables.map((v) => ({ name: v.name, role: "Entrada" })),
@@ -1442,6 +1706,14 @@ export class FuzzyView {
         .join("");
     }
     const selectedVar = this.findSelectedVariable();
+    if (selectedVar) {
+      for (const [id, value] of [["name", selectedVar.name], ["lo", selectedVar.universe[0]], ["hi", selectedVar.universe[1]]]) {
+        const field = this.container.querySelector<HTMLInputElement>(`#fuzzy-var-${id}`);
+        if (field) field.value = String(value);
+      }
+      const remove = this.container.querySelector<HTMLButtonElement>("#fuzzy-remove-var");
+      if (remove) remove.disabled = this.draft[selectedVar.role === "input" ? "input_variables" : "output_variables"].length <= 1;
+    }
     if (this.varUniverseEl && selectedVar) {
       this.varUniverseEl.textContent = `Universo: [${selectedVar.universe[0]}, ${selectedVar.universe[1]}]`;
     }
@@ -1475,7 +1747,7 @@ export class FuzzyView {
                 : curType === "constant"
                   ? ["c₀"]
                   : curType === "linear"
-                    ? ["p₁", "p₂", "p₀"]
+                    ? this.linearLabels(term)
                     : ["a", "b", "c", "d"];
 
           const paramInputs = term.params
@@ -1490,7 +1762,7 @@ export class FuzzyView {
             `<strong class="fuzzy-term-name">${escapeHtml(term.name)}</strong>`,
             `<select class="touch-control" data-fuzzy-term-idx="${tIdx}" data-fuzzy-mf-select="true" aria-label="Tipo de pertinência para ${escapeHtml(term.name)}">${typeOptions}</select>`,
             `<div class="fuzzy-param-inputs">${paramInputs}</div>`,
-            `<button type="button" class="touch-control btn-secondary btn-small" data-action="fuzzy-remove-term" data-term-idx="${tIdx}" aria-label="Excluir termo ${escapeHtml(term.name)}" title="Excluir termo">×</button>`,
+            `<button type="button" class="touch-control btn-secondary btn-small" data-action="fuzzy-remove-term"${selectedVar.terms.length === 1 ? " disabled" : ""} data-term-idx="${tIdx}" aria-label="Excluir termo ${escapeHtml(term.name)}" title="Excluir termo">×</button>`,
             `</div>`,
           ].join("");
         })
@@ -1521,26 +1793,42 @@ export class FuzzyView {
     const out0 = this.draft.output_variables[0];
 
     if (this.coverageStatusEl) {
-      const expectedGridCount =
-        in0 && in1 ? in0.terms.length * in1.terms.length : this.draft.rules.length;
-      const fullCoverage = this.draft.rules.length >= expectedGridCount && expectedGridCount > 0;
+      const expectedGridCount = this.draft.input_variables.reduce((count, v) => count * v.terms.length, 1);
+      const combinations = new Set(this.draft.rules
+        .filter(rule => this.draft.input_variables.every(v => v.terms.some(t => t.name === rule.antecedents[v.name])))
+        .map(rule => JSON.stringify(this.draft.input_variables.map(v => rule.antecedents[v.name]))));
+      const fullCoverage = combinations.size === expectedGridCount;
       this.coverageStatusEl.textContent = `${this.draft.rules.length} regras | ${fullCoverage ? "Cobertura 100%" : "Cobertura parcial"}`;
     }
 
     if (!this.rulesMatrixEl || !in0 || !out0) return;
 
-    if (!in1) {
-      // 1D rules list fallback
-      const rows = this.draft.rules
-        .map(
-          (r) =>
-            `<tr><td>${escapeHtml(r.name)}</td><td>${escapeHtml(JSON.stringify(r.antecedents))}</td><td>${escapeHtml(JSON.stringify(r.consequents))}</td></tr>`,
-        )
-        .join("");
-      this.rulesMatrixEl.innerHTML = `<table class="accessible-data-table"><thead><tr><th>Regra</th><th>Antecedente</th><th>Consequente</th></tr></thead><tbody>${rows}</tbody></table>`;
-      return;
+    const columns = [
+      ...this.draft.input_variables.map(v => ({ v, role: "input" as const, label: "SE" })),
+      ...this.draft.output_variables.map(v => ({ v, role: "output" as const, label: "ENTÃO" })),
+    ];
+    const headers = columns.map(({v, label}) => `<th scope="col">${label} ${escapeHtml(v.name)}</th>`).join("");
+    const rows = this.draft.rules.map((rule, index) => {
+      const cells = columns.map(({v, role}) => {
+        const selected = (role === "input" ? rule.antecedents : rule.consequents)[v.name];
+        const options = v.terms.map(t => `<option value="${escapeHtml(t.name)}"${t.name === selected ? " selected" : ""}>${escapeHtml(t.name)}</option>`).join("");
+        return `<td><select class="touch-control" aria-label="${escapeHtml(rule.name)}: ${escapeHtml(v.name)}" data-rule-row="${index}" data-rule-side="${role}" data-rule-variable="${escapeHtml(v.name)}">${selected === undefined ? '<option selected disabled>—</option>' : ''}${options}</select></td>`;
+      }).join("");
+      return `<tr><th scope="row">${escapeHtml(rule.name)}</th>${cells}<td><button type="button" class="touch-control" data-remove-rule="${index}" aria-label="Excluir regra ${escapeHtml(rule.name)}">Excluir</button></td></tr>`;
+    }).join("");
+    const table = `<table class="accessible-data-table" aria-label="Construtor de regras"><thead><tr><th>Regra</th>${headers}<th>Ação</th></tr></thead><tbody>${rows}</tbody></table>`;
+    this.rulesMatrixEl.innerHTML = this.draft.input_variables.length === 2 && in1
+      ? this.renderRuleMatrix(in0, in1, out0) + table : table;
+    for (const button of Array.from(this.rulesMatrixEl.querySelectorAll<HTMLElement>("[data-remove-rule]"))) {
+      button.addEventListener("click", () => {
+        this.invalidateSurface();
+        this.draft.rules.splice(Number(button.getAttribute("data-remove-rule")), 1);
+        this.renderRulesSection();
+      });
     }
+  }
 
+  private renderRuleMatrix(in0: FuzzyVariableSpec, in1: FuzzyVariableSpec, out0: FuzzyVariableSpec): string {
     const headCols = in1.terms
       .map((t1) => `<th scope="col">${escapeHtml(in1.name)}: ${escapeHtml(t1.name)}</th>`)
       .join("");
@@ -1567,7 +1855,70 @@ export class FuzzyView {
       })
       .join("");
 
-    this.rulesMatrixEl.innerHTML = `<table class="accessible-data-table fuzzy-rule-table" aria-label="Matriz de regras 2D"><thead><tr><th scope="col">${escapeHtml(in0.name)} \\ ${escapeHtml(in1.name)}</th>${headCols}</tr></thead><tbody>${bodyRows}</tbody></table>`;
+    return `<table class="accessible-data-table fuzzy-rule-table" aria-label="Matriz de regras 2D"><caption>Saída ${escapeHtml(out0.name)}</caption><thead><tr><th scope="col">${escapeHtml(in0.name)} \\ ${escapeHtml(in1.name)}</th>${headCols}</tr></thead><tbody>${bodyRows}</tbody></table>`;
+  }
+
+  private numericInput(selector: string, variable: FuzzyVariableSpec): number {
+    const raw = this.container.querySelector<HTMLInputElement>(selector)?.value.trim();
+    const value = raw === undefined ? (variable.universe[0] + variable.universe[1]) / 2 : Number.parseFloat(raw);
+    if (!Number.isFinite(value)) throw new ControlLabBridgeError("VALIDATION_ERROR", `Valor de '${variable.name}' deve ser finito.`);
+    return value;
+  }
+
+  private sliceSelection(): { axes: string[]; output: string } {
+    const inputs = this.draft.input_variables;
+    const select = (id: string) => this.container.querySelector<HTMLSelectElement>(id)?.value;
+    const x = select("#fuzzy-axis-x") || inputs[0].name;
+    const y = inputs.length > 1 ? select("#fuzzy-axis-y") || inputs[1].name : null;
+    return { axes: y ? [x, y] : [x], output: select("#fuzzy-surface-output") || this.draft.output_variables[0].name };
+  }
+
+  private invalidateSurface(): void {
+    this.surfaceRequest++;
+    this.surfaceModel = null;
+    this.renderSurfaceSection();
+  }
+
+  private renderEvaluationFields(): void {
+    const inputs = this.draft.input_variables;
+    const outputs = this.draft.output_variables;
+    const signature = JSON.stringify([inputs.map(v => [v.name, v.universe]), outputs.map(v => v.name)]);
+    if (this.sliceSignature === signature) return;
+    this.sliceSignature = signature;
+    this.invalidateSurface();
+    const points = this.container.querySelector<HTMLElement>("#fuzzy-point-fields");
+    if (points) points.innerHTML = inputs.map((v, i) => {
+      const value = v.name === "erro" ? 2.5 : v.name === "derivada" ? -1 : (v.universe[0] + v.universe[1]) / 2;
+      return `<label>${escapeHtml(v.name)} <input type="number" id="fuzzy-point-x${i}" class="touch-control id-param-input" step="any" value="${value}"></label>`;
+    }).join("");
+    const controls = this.container.querySelector<HTMLElement>("#fuzzy-slice-controls");
+    if (!controls) return;
+    const options = (vars: FuzzyVariableSpec[], index: number) => vars.map((v, i) =>
+      `<option value="${escapeHtml(v.name)}"${i === index ? " selected" : ""}>${escapeHtml(v.name)}</option>`).join("");
+    controls.innerHTML = [
+      `<label>Eixo X <select id="fuzzy-axis-x" class="touch-control">${options(inputs, 0)}</select></label>`,
+      inputs.length > 1 ? `<label>Eixo Y <select id="fuzzy-axis-y" class="touch-control">${options(inputs, 1)}</select></label>` : "",
+      `<label>Saída <select id="fuzzy-surface-output" class="touch-control">${options(outputs, 0)}</select></label>`,
+      ...inputs.map((v, i) => `<label id="fuzzy-fixed-label-${i}">${escapeHtml(v.name)} fixo <input id="fuzzy-fixed-${i}" class="touch-control" type="number" step="any" min="${v.universe[0]}" max="${v.universe[1]}" value="${(v.universe[0] + v.universe[1]) / 2}"></label>`),
+    ].join("");
+    const x = controls.querySelector<HTMLSelectElement>("#fuzzy-axis-x");
+    const y = controls.querySelector<HTMLSelectElement>("#fuzzy-axis-y");
+    const out = controls.querySelector<HTMLSelectElement>("#fuzzy-surface-output");
+    if (x) x.value = inputs[0].name;
+    if (y) y.value = inputs[1].name;
+    if (out) out.value = outputs[0].name;
+    const updateAxes = (edited?: HTMLSelectElement): void => {
+      if (x && y && x.value === y.value) {
+        const other = edited === y ? x : y;
+        other.value = inputs.find(v => v.name !== edited?.value)!.name;
+      }
+      const { axes } = this.sliceSelection();
+      inputs.forEach((v, i) => setElHidden(controls.querySelector(`#fuzzy-fixed-label-${i}`), axes.includes(v.name)));
+      this.invalidateSurface();
+    };
+    for (const field of [x, y, out]) field?.addEventListener("change", () => updateAxes(field));
+    inputs.forEach((_, i) => controls.querySelector(`#fuzzy-fixed-${i}`)?.addEventListener("input", () => this.invalidateSurface()));
+    updateAxes();
   }
 
   private renderSurfaceSection(): void {
@@ -1594,6 +1945,8 @@ export class FuzzyView {
   }
 
   private renderAnfisSection(): void {
+    this.refreshAnfisSources();
+    if (!this.anfisTable && this.anfisDatasetEl?.value) this.previewAnfisText();
     if (!this.anfisMetricsEl || !this.anfisRmseChartEl) return;
     if (!this.anfisSummary) {
       return;
@@ -1677,6 +2030,7 @@ export class FuzzyView {
     }
     this.renderMfSection();
     this.renderRulesSection();
+    this.renderEvaluationFields();
     this.renderSurfaceSection();
     this.renderAnfisSection();
   }

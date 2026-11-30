@@ -709,3 +709,187 @@ test("WP-PHASE7-03-F8-FUZZY-PATHSIM-EXPORT: #btn-fuzzy-export-pathsim exporta sc
 
   app.destroy();
 });
+
+test("T-ANFIS-01 e T-UI-01: CSV colado ou carregado, X/Y livres e MFs independentes", async () => {
+  const client = new PythonAnfisClient();
+  await client.init();
+  const shell = new ControlLabShell({ client, project_id: "multiio-csv", initialTab: "fuzzy_ts" });
+  const container = new FakeDocument().body;
+  container.innerHTML = renderFuzzyViewHtml();
+  const view = new FuzzyView({ shell, client, container: container as unknown as HTMLElement });
+  view.render();
+  const at = (id: string) => container.querySelector<FakeElement>("#" + id)!;
+  const rows = Array.from({ length: 24 }, (_, k) => [k, k % 3, k + 1, 1 - k, k % 5]);
+  const csv = ['"y, A",X_B,id,Y_B,X_A', ...rows.map(row => row.join(","))].join("\r\n");
+  const textarea = at("fuzzy-anfis-dataset");
+  textarea.value = csv;
+  textarea.dispatchEvent("input");
+  assert.match(at("fuzzy-anfis-preview").innerHTML, /y, A/);
+  assert.match(at("fuzzy-anfis-preview").textContent, /5 de 24/);
+  const upload = Object.assign(at("fuzzy-anfis-file"), { files: [new File([csv], "ensaio.csv")] });
+  textarea.value = "";
+  upload.dispatchEvent("change");
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(textarea.value, csv);
+  for (const [index, role] of ["y", "x", "omit", "y", "x"].entries()) {
+    at(`anfis-role-${index}`).value = role;
+    at(`anfis-role-${index}`).dispatchEvent("change");
+  }
+  assert.ok(at("anfis-premise-0").hasAttribute("hidden"));
+  assert.ok(!at("anfis-premise-4").hasAttribute("hidden"));
+  at("anfis-count-4").value = "3";
+  at("anfis-family-4").value = "bell";
+  at("fuzzy-anfis-validation").value = "0.25";
+  at("fuzzy-anfis-epochs").value = "2";
+  await view.trainAnfis();
+  const request = client.executedRequests.find(r => r.operation === "fuzzy.fit_anfis")!;
+  assert.deepEqual(request.payload.X, rows.map(r => [r[1], r[4]]));
+  assert.deepEqual(request.payload.y, rows.map(r => [r[0], r[3]]));
+  assert.deepEqual(request.payload.n_mfs, [2, 3]);
+  assert.deepEqual(request.payload.mf_type, ["gaussian", "bell"]);
+  assert.deepEqual(request.payload.input_names, ["X_B", "X_A"]);
+  assert.deepEqual(request.payload.output_names, ["y, A", "Y_B"]);
+  assert.equal(request.payload.validation_split, 0.25);
+  const trained = shell.getTypedWorkspace().listRegisteredObjects(["FuzzySystem"])[0];
+  assert.deepEqual((trained.value.output_variables as { name: string }[]).map(v => v.name), ["y, A", "Y_B"]);
+  assert.equal((trained.value.rules as unknown[]).length, 6);
+
+  const requests = client.executedRequests.length;
+  for (let i = 0; i < 5; i++) at(`anfis-role-${i}`).value = "x";
+  await view.trainAnfis();
+  assert.equal(client.executedRequests.length, requests);
+  for (const invalid of ["a,a\n1,2\n2,3\n3,4\n4,5", "a,b\n1,2\n3,\n5,6\n2,3", '"unclosed,b\n1,2\n2,3\n3,4\n4,5']) {
+    textarea.value = invalid;
+    textarea.dispatchEvent("input");
+    assert.equal(at("fuzzy-anfis-columns").innerHTML, "");
+    await view.trainAnfis();
+    assert.equal(client.executedRequests.length, requests);
+  }
+});
+
+test("T-ANFIS-01: Dataset do Workspace reutiliza canais e revisão, com tempo inicialmente ignorado", async () => {
+  const client = new PythonAnfisClient();
+  await client.init();
+  const shell = new ControlLabShell({ client, project_id: "workspace-anfis", initialTab: "fuzzy_ts" });
+  const workspace = shell.getTypedWorkspace();
+  const n = 16;
+  const times = Array.from({ length: n }, (_, i) => i);
+  const tensor = (shape: number[], data: number[]) => ({ dtype: "float64", order: "C", shape, data });
+  await workspace.registerTypedObject({
+    schema_version: "1.0.0", kind: "Dataset", revision: 1, id: "ensaio", provenance: {}, units: { time: "s", inputs: ["N"], outputs: ["m", "m/s"] },
+    t: tensor([n], times), u: tensor([n, 1], times.map(v => 2 * v)),
+    y: tensor([n, 2], times.flatMap(v => [v + 2, v * v])),
+    input_names: ["força"], output_names: ["posição", "velocidade"], dt: 1,
+  });
+  const container = new FakeDocument().body;
+  container.innerHTML = renderFuzzyViewHtml();
+  const view = new FuzzyView({ client, shell, container: container as unknown as HTMLElement });
+  view.render();
+  const at = (id: string) => container.querySelector<FakeElement>("#" + id)!;
+  const source = at("fuzzy-anfis-workspace");
+  assert.match(source.innerHTML, /ensaio/);
+  source.value = workspace.listRegisteredObjects(["Dataset"])[0].key;
+  source.dispatchEvent("change");
+  assert.deepEqual([0, 1, 2, 3].map(i => at(`anfis-role-${i}`).value), ["omit", "x", "y", "y"]);
+  await view.trainAnfis();
+  const payload = client.executedRequests.find(r => r.operation === "fuzzy.fit_anfis")!.payload;
+  assert.deepEqual(payload.input_names, ["força"]);
+  assert.deepEqual(payload.output_names, ["posição", "velocidade"]);
+  assert.deepEqual(payload.X, times.map(v => [2 * v]));
+  assert.deepEqual(payload.y, times.map(v => [v + 2, v * v]));
+});
+
+test("T-FZ-01 / T-UI-01: editor 3×2, regra estruturada, fatia RPC e retorno a 1×1", async () => {
+  const client = new PythonAnfisClient();
+  const shell = new ControlLabShell({ client, project_id: "editor-multiio", initialTab: "fuzzy_ts" });
+  const doc = new FakeDocument();
+  const root = doc.createElement("div");
+  root.innerHTML = renderFuzzyViewHtml();
+  const view = new FuzzyView({ shell, client, container: root as unknown as HTMLElement });
+  view.render();
+  const field = (selector: string) => {
+    const el = root.querySelector<FakeElement>(selector);
+    assert.ok(el, selector);
+    return el;
+  };
+  const select = (id: string, value: string) => {
+    const el = field(id);
+    el.value = value;
+    el.dispatchEvent("change");
+  };
+  field("#fuzzy-add-output").dispatchEvent("click");
+  assert.ok(field("#fuzzy-rules-matrix").innerHTML.includes("Matriz de regras 2D"));
+  field("#fuzzy-add-input").dispatchEvent("click");
+  field("#fuzzy-var-name").value = "carga";
+  field("#fuzzy-var-lo").value = "-2";
+  field("#fuzzy-var-hi").value = "2";
+  field("#fuzzy-apply-var").dispatchEvent("click");
+  const model = view.getSystemDraft();
+  assert.deepEqual(model.input_variables[2].universe, [-2, 2]);
+  assert.ok(model.rules.every(r => r.antecedents.carga === "T1" && r.consequents.y2 === "T1"));
+  assert.ok(!field("#fuzzy-rules-matrix").innerHTML.includes("Matriz de regras 2D"));
+  field("#btn-fuzzy-add-rule").dispatchEvent("click");
+  const term = field('select[data-rule-row="9"][data-rule-variable="erro"]');
+  term.value = "P";
+  field("#fuzzy-rules-matrix").dispatchEvent("change", { target: term });
+  assert.equal(view.getSystemDraft().rules[9].antecedents.erro, "P");
+  field('[data-remove-rule="9"]').dispatchEvent("click");
+  select("#fuzzy-axis-x", "carga");
+  select("#fuzzy-surface-output", "y2");
+  field("#fuzzy-fixed-0").value = "1.25";
+  field("#fuzzy-surface-n-points").value = "3";
+  await view.evaluateSurface();
+  const req = client.executedRequests.at(-1)!;
+  assert.deepEqual(req.payload.input_axes, ["carga", "derivada"]);
+  assert.deepEqual(req.payload.fixed_inputs, { erro: 1.25 });
+  assert.equal(req.payload.output_name, "y2");
+  assert.ok(field("#fuzzy-surface-chart-slot").innerHTML.includes("y2"));
+  const pending = view.evaluateSurface();
+  field("#btn-fuzzy-add-rule").dispatchEvent("click");
+  await pending;
+  assert.equal(field("#fuzzy-surface-chart-slot").innerHTML, "");
+  field('[data-remove-rule="9"]').dispatchEvent("click");
+  field("#fuzzy-point-x2").value = "0.75";
+  await view.evaluatePoint();
+  assert.deepEqual(client.executedRequests.at(-1)!.payload.inputs, { erro: 2.5, derivada: -1, carga: 0.75 });
+  assert.ok(field("#fuzzy-point-result").textContent.includes("y2"));
+  field("#fuzzy-remove-var").dispatchEvent("click");
+  select("#fuzzy-var-select", "derivada");
+  field("#fuzzy-remove-var").dispatchEvent("click");
+  assert.equal(field("#fuzzy-remove-var").disabled, true);
+  select("#fuzzy-var-select", "y2");
+  field("#fuzzy-remove-var").dispatchEvent("click");
+  assert.equal(field("#fuzzy-remove-var").disabled, true);
+  assert.equal(root.querySelector("#fuzzy-axis-y"), null);
+  assert.ok(view.getSystemDraft().rules.every(r =>
+    Object.keys(r.antecedents).length === 1 && Object.keys(r.consequents).length === 1));
+  await view.evaluateSurface();
+  assert.deepEqual(client.executedRequests.at(-1)!.payload.input_axes, ["erro"]);
+  assert.ok(field("#fuzzy-surface-chart-slot").innerHTML.includes("fuzzy-surface-chart"));
+});
+
+test("T-FZ-01: ampliar ou reduzir entradas TS preserva coeficientes afins e referências", () => {
+  const client = new PythonAnfisClient();
+  const shell = new ControlLabShell({ client, project_id: "editor-ts", initialTab: "fuzzy_ts" });
+  const root = new FakeDocument().createElement("div");
+  root.innerHTML = renderFuzzyViewHtml();
+  const view = new FuzzyView({ shell, client, container: root as unknown as HTMLElement });
+  view.render();
+  const field = (id: string) => root.querySelector<FakeElement>(id)!;
+  field("#fuzzy-inference-type").value = "ts";
+  field("#fuzzy-inference-type").dispatchEvent("change");
+  view.resetStarter();
+  const linear = () => view.getSystemDraft().output_variables[0].terms.find(term => term.type === "linear")!;
+  assert.deepEqual(linear().params, [0.6, 0.4, 0]);
+  field("#fuzzy-add-input").dispatchEvent("click");
+  assert.deepEqual(linear().params, [0.6, 0.4, 0, 0]);
+  field("#fuzzy-var-name").value = "erro";
+  field("#fuzzy-apply-var").dispatchEvent("click");
+  assert.equal(view.getSystemDraft().input_variables[2].name, "x3");
+  field("#fuzzy-var-select").value = "erro";
+  field("#fuzzy-var-select").dispatchEvent("change");
+  field("#fuzzy-remove-var").dispatchEvent("click");
+  assert.deepEqual(linear().params, [0.4, 0, 0]);
+  assert.deepEqual(linear().coefficients, linear().params);
+  assert.ok(view.getSystemDraft().rules.every(rule => !("erro" in rule.antecedents)));
+});

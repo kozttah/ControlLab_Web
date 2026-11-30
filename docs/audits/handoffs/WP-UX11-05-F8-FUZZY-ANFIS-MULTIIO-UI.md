@@ -56,3 +56,11 @@ Um Dataset do Workspace com 13 amostras e fração de validação 0,5 produziu s
 - CPython F5 com 153 testes. As sete fixtures ouro, 11 schemas e quatro exemplos foram verificados.
 - Base auditada `b26b12d554db1ee1c2f7c1599b087cfdd8de953e`. SHA-256 do manifesto `dba3427ea0da330da03ae9e0add141136efad3069d525ed1e3edaaab64b37f18`. SHA-256 do diff F8 `5a6ef9adb708a7adb4694bacdc325a6e790222e92bdeecb557d746c44d8e96f0`. SHA-256 da regressão Playwright `32b0e24ac13ca2eaa21f55b03a4a2b98caafbc6946492b23e60c960004e1b600`.
 - Parecer F9 da revisão `accepted`, em 2026-11-30T12:02:38Z.
+
+## 7. Revisão pós-aceite da importação FML
+
+A regressão Playwright confirma que o botão **Importar FML** aciona o seletor nativo por teclado e por clique. Encerrar a seleção sem arquivo não envia RPC de importação nem exibe alerta. Escolher o mesmo arquivo `.fml` duas vezes carrega o modelo e restaura as nove regras em ambas as tentativas. A regressão F8 confirma a importação do conteúdo colado pela ação **Importar texto FML**.
+
+- Chromium 158.0.8127.0 com Pyodide real, quatro testes aprovados em `tests/e2e/test_fuzzy_post_acceptance.py` e três regressões históricas no mesmo build. Suíte web com 193 testes, build com 42 ativos e governança com 137 pacotes aceitos. Os 11 schemas, as sete fixtures ouro e os quatro exemplos foram verificados.
+- Base auditada `dfb2398b5f188fe25cf7bbf7508713712195fb7e`. SHA-256 do manifesto `d7b1d6521a0390af36f01902b9e33ad78339d505a62da261ba49e1b6c6d8e33d`. SHA-256 do diff F8 `2f6843329faf48e70f096da22d5be36fada39c2888508ee74b541f13b9b6511d`. SHA-256 da regressão Playwright `33d68bf20e3c874cf9050291f055aa4f4c800e9ace54e8c2f171d6ef2da307a2`.
+- Parecer F9 da revisão `accepted`, em 2026-11-30T17:54:41Z.

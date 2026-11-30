@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import pytest
+from playwright.sync_api import expect
 
 from scripts.browser_harness import browser_harness
 from scripts.gatecd_browser import mount_ui
@@ -185,3 +186,47 @@ def test_anfis_workspace_sample_count_respects_python_round(browser_harness):
         "Matriz regressora de consequentes tem posto deficiente", exact=False
     ).wait_for()
     assert not stale.is_visible()
+
+
+
+def test_import_fml_opens_native_picker_and_restores_model(browser_harness):
+    page = open_fuzzy(browser_harness, "fuzzy-fml-picker-correction")
+    button = page.get_by_role("button", name="Importar FML", exact=True)
+    coverage = page.locator("#fuzzy-coverage-status")
+    expect(page.locator("#fuzzy-fml-xml")).to_have_value("")
+
+    with page.expect_file_chooser() as cancelled:
+        button.press("Enter")
+    cancelled.value.set_files([])
+    assert last_call(page, "fuzzy.import_fml") is None
+    expect(page.locator('#controllab-error-slot [role="alert"]')).to_be_hidden()
+    expect(coverage).to_contain_text("9 regras")
+
+    page.locator("#btn-fuzzy-export-fml").click()
+    modal = page.locator("#controllab-export-modal")
+    expect(modal).to_be_visible()
+    xml = page.locator("#fuzzy-fml-xml").input_value()
+    assert "<fuzzySystem" in xml
+    page.locator("#export-modal-close").click()
+    expect(modal).to_be_hidden()
+    file = {"name": "controlador.fml", "mimeType": "application/xml", "buffer": xml.encode("utf-8")}
+
+    for completed_imports in (1, 2):
+        page.locator("#btn-fuzzy-clear-rules").click()
+        expect(coverage).to_contain_text("0 regras")
+        with page.expect_file_chooser() as chooser:
+            button.click()
+        chooser.value.set_files(file)
+        expect(coverage).to_contain_text("9 regras")
+        page.wait_for_function(
+            """count => fuzzyAuditCalls.filter(call =>
+                call.request.operation === "fuzzy.import_fml" && call.response !== undefined
+            ).length === count""",
+            arg=completed_imports,
+        )
+        result = last_call(page, "fuzzy.import_fml")
+        assert result["request"]["payload"]["xml_content"] == xml.strip()
+        assert result["response"]["status"] == "success"
+        assert len(result["response"]["result"]["fuzzy_system"]["rules"]) == 9
+
+    browser_harness.record("fuzzy-fml-picker-correction", {"imports": 2, "restored_rules": 9})

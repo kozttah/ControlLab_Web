@@ -581,7 +581,8 @@ export function renderFuzzyViewHtml(): string {
     `<button type="button" id="btn-fuzzy-clear-system" class="touch-control btn-secondary" data-action="fuzzy-clear-system">Limpar / Novo Sistema</button>`,
     `<button type="button" id="btn-fuzzy-reset-starter" class="touch-control btn-secondary" data-action="fuzzy-reset-starter">Restaurar Exemplo PD</button>`,
     `<button type="button" id="btn-fuzzy-export-fml" class="touch-control btn-secondary" data-action="fuzzy-export-fml">Exportar FML (IEEE 1855-2016)</button>`,
-    `<button type="button" id="btn-fuzzy-import-fml" class="touch-control btn-secondary" data-action="fuzzy-import-fml">Importar FML (XML)</button>`,
+    `<button type="button" id="btn-fuzzy-import-fml" class="touch-control btn-secondary" data-action="fuzzy-import-fml">Importar FML</button>`,
+    `<input type="file" id="fuzzy-fml-file-input" accept=".fml,.xml" hidden />`,
     `<button type="button" id="btn-fuzzy-export-pathsim" class="touch-control btn-secondary" data-action="fuzzy-export-pathsim">Exportar Script PathSim (.py)</button>`,
     `</div>`,
     `<div class="fuzzy-main-grid fuzzy-workbench-grid">`,
@@ -667,12 +668,12 @@ export function renderFuzzyViewHtml(): string {
     `</section>`,
     `</div>`,
     `<details class="subcard fuzzy-fml-details">`,
-    `<summary>Editor / Intercâmbio FML XML (IEEE 1855-2016)</summary>`,
+    `<summary>Intercâmbio de texto FML</summary>`,
     `<div class="tool-field">`,
-    `<label for="fuzzy-fml-xml">Conteúdo XML FML (importação passiva anti-XXE)</label>`,
-    `<textarea id="fuzzy-fml-xml" class="touch-control" rows="5" aria-label="Conteúdo XML FML"></textarea>`,
+    `<label for="fuzzy-fml-xml">Conteúdo FML</label>`,
+    `<textarea id="fuzzy-fml-xml" class="touch-control" rows="5"></textarea>`,
     `<div class="panel-actions">`,
-    `<input type="file" id="fuzzy-fml-file-input" accept=".fml,.xml" class="touch-control" aria-label="Carregar arquivo FML XML" />`,
+    `<button type="button" class="touch-control btn-secondary" data-action="fuzzy-import-fml-text">Importar texto FML</button>`,
     `</div>`,
     `</div>`,
     `</details>`,
@@ -848,7 +849,13 @@ export class FuzzyView {
       });
 
     this.container
-      .querySelector<HTMLElement>('[data-action="fuzzy-import-fml"]')
+      .querySelector<HTMLButtonElement>('[data-action="fuzzy-import-fml"]')
+      ?.addEventListener("click", () => {
+        this.fmlFileInputEl?.click();
+      });
+
+    this.container
+      .querySelector<HTMLButtonElement>('[data-action="fuzzy-import-fml-text"]')
       ?.addEventListener("click", () => {
         void this.importFml();
       });
@@ -915,17 +922,18 @@ export class FuzzyView {
         void this.trainAnfis();
       });
 
-    this.fmlFileInputEl?.addEventListener("change", () => {
-      const files = (this.fmlFileInputEl as unknown as { files?: FileList })?.files;
-      const file = files?.[0];
-      if (!file || typeof file.text !== "function") return;
-      void file
-        .text()
-        .then((txt) => {
-          if (this.fmlXmlEl) this.fmlXmlEl.value = txt;
-          return this.importFml();
-        })
-        .catch((err: unknown) => this.shell.presentError(err));
+    const fmlFileInput = this.fmlFileInputEl;
+    fmlFileInput?.addEventListener("change", async () => {
+      const file = fmlFileInput.files?.[0];
+      if (!file) return;
+      fmlFileInput.value = "";
+      try {
+        const content = await file.text();
+        if (this.fmlXmlEl) this.fmlXmlEl.value = content;
+        await this.importFml(content);
+      } catch (err: unknown) {
+        this.shell.presentError(err);
+      }
     });
 
     const handleParamEdit = (ev: Event): void => {
@@ -1416,13 +1424,13 @@ export class FuzzyView {
     }
   }
 
-  public async importFml(): Promise<void> {
+  public async importFml(content?: string): Promise<void> {
     try {
-      const xml = this.fmlXmlEl?.value?.trim() ?? "";
+      const xml = (content ?? this.fmlXmlEl?.value ?? "").trim();
       if (xml.length === 0) {
         throw new ControlLabBridgeError(
           "VALIDATION_ERROR",
-          "Cole um documento XML FML (IEEE 1855-2016) no campo de intercâmbio ou selecione um arquivo .fml.",
+          content === undefined ? "Cole o conteúdo FML no campo de intercâmbio." : "O arquivo FML está vazio.",
         );
       }
       const resp = await this.executeRpc("fuzzy.import_fml", {
@@ -1431,7 +1439,7 @@ export class FuzzyView {
       if (resp.status === "failure" || !resp.result) {
         throw new ControlLabBridgeError(
           resp.error?.code ?? "VALIDATION_ERROR",
-          resp.error?.message ?? "Falha ao importar FML XML.",
+          resp.error?.message ?? "Falha ao importar FML.",
         );
       }
       const sys = (resp.result as Record<string, unknown>).fuzzy_system;

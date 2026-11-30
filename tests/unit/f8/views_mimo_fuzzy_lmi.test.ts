@@ -804,7 +804,10 @@ test("WP-UX-REFACTOR-03: FuzzyView (MF editor, regras 2D, superfície, ponto e r
   );
   root.querySelector("#export-modal-close")!.dispatchEvent("click");
 
-  root.querySelector('[data-action="fuzzy-import-fml"]')!.dispatchEvent("click");
+  assert.equal(root.querySelector("#btn-fuzzy-import-fml")!.textContent.trim(), "Importar FML");
+  root.querySelector("#btn-fuzzy-clear-rules")!.dispatchEvent("click");
+  assert.ok(root.querySelector("#fuzzy-coverage-status")!.textContent.includes("0 regras"));
+  root.querySelector('[data-action="fuzzy-import-fml-text"]')!.dispatchEvent("click");
   await new Promise((r) => setTimeout(r, 150));
   assert.ok(root.querySelector("#fuzzy-coverage-status")!.textContent.includes("9 regras"));
 

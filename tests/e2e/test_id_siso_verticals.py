@@ -103,6 +103,16 @@ def test_identification_vertical_dom_dataset_to_arx_and_subspace(browser_harness
     assert resid_chart.locator('[data-bound="95-upper"]').count() >= 1
     assert resid_chart.locator('[data-bound="99-upper"]').count() >= 1
 
+    sizes = page.locator(".ident-workbench-stack").evaluate(
+        """stack => {
+            const controls = stack.querySelector(".ident-controls-bar").getBoundingClientRect();
+            const grid = stack.querySelector(".ident-charts-grid").getBoundingClientRect();
+            return {available: stack.clientWidth, charts: grid.width, controlsEnd: controls.bottom, chartsStart: grid.top};
+        }"""
+    )
+    assert sizes["available"] > 0 and sizes["charts"] == pytest.approx(sizes["available"], abs=2)
+    assert sizes["controlsEnd"] <= sizes["chartsStart"] + 1
+
     # Accessible data tables (WCAG 2.2 AA)
     page.locator("#id-response-table-slot").locator("xpath=..").locator("summary").click()
     assert page.locator("#id-response-table-slot table.accessible-data-table").count() == 1

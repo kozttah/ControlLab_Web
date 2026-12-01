@@ -175,6 +175,12 @@ def test_nyquist_margins_datatip_and_distinct_root_locus_planes(siso_page):
         assert tip.is_visible()
         assert "rad/s" in tip.inner_text()
         distance = svg.locator('[data-nyquist-annotation="distance-vector"]')
+        vector = distance.locator("line")
+        critical = svg.locator('[data-critical-point="minus-one"] circle')
+        picked = svg.locator('[data-layer="datatip"] circle')
+        for axis in ("x", "y"):
+            assert float(vector.get_attribute(f"{axis}1")) == pytest.approx(float(critical.get_attribute(f"c{axis}")))
+            assert float(vector.get_attribute(f"{axis}2")) == pytest.approx(float(picked.get_attribute(f"c{axis}")))
         sample = int(svg.locator('[data-layer="datatip"]').get_attribute("data-sample-index"))
         values = [
             (r, i)

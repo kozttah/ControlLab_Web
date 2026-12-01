@@ -25,6 +25,23 @@ ALL_TAB_IDS = [
 ]
 
 
+def assert_chart_stage_width(page, selector):
+    # Exclude the dock, scrollbars and padding from the available width.
+    sizes = page.locator(selector).evaluate(
+        """(stage) => {
+            const parent = stage.parentElement;
+            const css = getComputedStyle(parent);
+            return {
+                stage: stage.getBoundingClientRect().width,
+                available: parent.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight),
+            };
+        }"""
+    )
+    assert sizes["available"] > 0
+    assert abs(sizes["stage"] - sizes["available"]) <= 2, (selector, sizes)
+    return sizes
+
+
 def test_ux_3zone_shell_dock_guided_modal_and_inspector_r27(browser_harness):
     """Test 1: 3-zone shell, Workspace Dock, R-27 Inspector Drawer, Semantic Dictionary, and '+ Novo' modal."""
     page = mount_ui(browser_harness, "e2e-ux-3zone-dock", {"width": 1280, "height": 800})
@@ -615,6 +632,8 @@ def test_ux_workbench_mockup_fidelity_topbar_and_2col_grids(browser_harness):
 
     assert btn_export_pvm.is_enabled()
     assert btn_export_ctrlab.is_enabled()
+    page.locator("#controllab-charts-panel #time-chart-slot svg").wait_for(state="visible")
+    ss_chart_width = assert_chart_stage_width(page, "#controllab-charts-panel")
 
     # 2. Tab 2 (siso_frequency): #siso-advanced-params-details is present and .siso-charts-grid renders a 2-column grid at 1280x800 after clicking #btn-siso-eval-all
     page.locator('button[data-tab-id="siso_frequency"]').click()
@@ -678,6 +697,10 @@ def test_ux_workbench_mockup_fidelity_topbar_and_2col_grids(browser_harness):
     assert siso_grid_metrics["display"] == "grid"
     assert siso_grid_metrics["nyquistLeft"] > siso_grid_metrics["bodeLeft"]
     assert siso_grid_metrics["stepLeft"] > siso_grid_metrics["rlLeft"]
+    siso_grid_metrics["widths"] = assert_chart_stage_width(page, ".siso-charts-grid")
+    controls = page.locator(".siso-controls-bar").bounding_box()
+    stage = page.locator(".siso-results-stage").bounding_box()
+    assert controls and stage and controls["y"] + controls["height"] <= stage["y"] + 1
 
     # 3. Tab 4 (mimo_frequency): .mimo-workbench-grid renders Singular Values card and RGA heatmap card side-by-side at 1280x800
     page.locator('button[data-tab-id="mimo_frequency"]').click()
@@ -698,6 +721,7 @@ def test_ux_workbench_mockup_fidelity_topbar_and_2col_grids(browser_harness):
     )
     assert mimo_grid_metrics["display"] == "grid"
     assert mimo_grid_metrics["rgaLeft"] > mimo_grid_metrics["sigmaLeft"]
+    mimo_grid_metrics["widths"] = assert_chart_stage_width(page, ".mimo-workbench-grid")
 
     # 4. Tab 5 (fuzzy_ts): .fuzzy-workbench-grid renders Membership Function card and Surface card side-by-side at 1280x800
     page.locator('button[data-tab-id="fuzzy_ts"]').click()
@@ -746,6 +770,7 @@ def test_ux_workbench_mockup_fidelity_topbar_and_2col_grids(browser_harness):
     assert lmi_grid_metrics["mathLeft"] > lmi_grid_metrics["editorLeft"]
     assert lmi_grid_metrics["resultsDisplay"] == "grid"
     assert lmi_grid_metrics["specLeft"] > lmi_grid_metrics["certLeft"]
+    lmi_grid_metrics["widths"] = assert_chart_stage_width(page, ".lmi-results-split")
 
     # 6. Zero horizontal overflow across all 6 tabs at 1280x800 and 390x844
     overflow_metrics = {}
@@ -768,6 +793,7 @@ def test_ux_workbench_mockup_fidelity_topbar_and_2col_grids(browser_harness):
     browser_harness.record(
         "e2e-ux-workbench-mockup-fidelity",
         {
+            "ss_chart_width": ss_chart_width,
             "siso_grid_metrics": siso_grid_metrics,
             "mimo_grid_metrics": mimo_grid_metrics,
             "fuzzy_grid_metrics": fuzzy_grid_metrics,
@@ -1089,6 +1115,20 @@ def test_ux_phase2_lqg_observer_mimo_decoupler_and_hinf(browser_harness):
     page.locator('[data-action="mimo-analyze"]').click()
     page.locator("#mimo-sigma-chart-slot svg").wait_for(state="visible", timeout=30000)
 
+    # Observe the controller produced by the worker before the user registers it.
+    page.evaluate(
+        """() => {
+            globalThis.hinfControllerResult = null;
+            const execute = app.client.execute.bind(app.client);
+            app.client.execute = async (request, options) => {
+                const response = await execute(request, options);
+                if (request.operation === "mimo.design_hinf") {
+                    globalThis.hinfControllerResult = response.result?.controller;
+                }
+                return response;
+            };
+        }"""
+    )
     page.locator("#btn-mimo-design-hinf").click()
     page.wait_for_function(
         """() => {
@@ -1102,6 +1142,46 @@ def test_ux_phase2_lqg_observer_mimo_decoupler_and_hinf(browser_harness):
     assert "n_states=" in hinf_summary_text
     hinf_svg = page.locator("#mimo-hinf-chart-slot svg")
     hinf_svg.wait_for(state="visible", timeout=30000)
+
+    controller = page.evaluate("() => hinfControllerResult")
+    assert controller["kind"] in ("StateSpace", "DynamicController")
+    is_registered = "id => app.shell.getTypedWorkspace().listRegisteredObjects().some(o => o.id === id)"
+    assert not page.evaluate(is_registered, controller["id"])
+    display = page.locator("#mimo-hinf-controller-display")
+    assert display.is_visible()
+    assert display.locator("h5").text_content() == "Controlador Sintetizado K∞ (Espaço de Estados)"
+    decimals = int(page.locator("#decimals-select").input_value())
+    matrix_shapes = {}
+    matrices = controller["matrices"] if controller["kind"] == "StateSpace" else controller
+    suffix = "" if controller["kind"] == "StateSpace" else "c"
+    for name in "ABCD":
+        matrix = matrices[f"{name}{suffix}"]
+        rows, columns = matrix["shape"]
+        matrix_shapes[f"{name}_k"] = [rows, columns]
+        table = display.get_by_role("table", name=f"Matriz {name}_k do controlador K∞ ({rows} por {columns})")
+        assert table.is_visible()
+        dom_rows = table.locator("tr").all()
+        assert len(dom_rows) == rows
+        for i, row in enumerate(dom_rows):
+            cells = row.locator("td").all_text_contents()
+            assert len(cells) == columns
+            for j, shown in enumerate(cells):
+                index = i + j * rows if matrix["order"] == "F" else i * columns + j
+                expected = matrix["data"][index]
+                assert abs(float(shown) - expected) <= 0.5 * 10**-decimals + 1e-12
+    assert display.get_by_role("button", name="Copiar Matrizes K∞").is_visible()
+    page.locator("#btn-mimo-register-hinf").click()
+    page.wait_for_function(is_registered, arg=controller["id"])
+    registered = page.evaluate(
+        "id => app.shell.getTypedWorkspace().listRegisteredObjects().find(o => o.id === id)",
+        controller["id"],
+    )
+    assert registered["kind"] == controller["kind"]
+    assert registered["source"] == "manual"
+    registered_value = registered["value"]
+    registered_matrices = registered_value["matrices"] if not suffix else registered_value
+    for name in "ABCD":
+        assert registered_matrices[f"{name}{suffix}"] == matrices[f"{name}{suffix}"]
 
     # 3. Zero horizontal overflow at 1280x800 and 390x844 on Tab 3 and Tab 4
     overflow_phase2 = {}
@@ -1127,6 +1207,7 @@ def test_ux_phase2_lqg_observer_mimo_decoupler_and_hinf(browser_harness):
             "obs_summary": obs_summary_text,
             "decoupler_summary": decoupler_text,
             "hinf_summary": hinf_summary_text,
+            "hinf_matrix_shapes": matrix_shapes,
             "overflow_phase2": overflow_phase2,
         },
     )

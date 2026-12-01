@@ -32,7 +32,8 @@
       "2026-11-26": 7,
       "2026-11-27": 1,
       "2026-11-28": 4,
-      "2026-11-30": 1
+      "2026-11-30": 1,
+      "2026-12-01": 1
     }
   },
   "audit_reference": {
@@ -7646,7 +7647,7 @@
         "T-UI-01"
       ],
       "acceptance_cmd": "PATH=\"/home/antigravity/.venv/bin:$PATH\" pytest tests/oracles/ tests/e2e/ -q && PATH=\"/home/antigravity/.venv/bin:$PATH\" python3 scripts/project_governance.py",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/ControlLab_Web_Design_Diretor_v1.0.md#9.6",
       "acceptance_requirements": [
         "Validar por oráculo independente o mapeamento discreto z = exp(s*Ts) das regiões de 2ª ordem (espirais ζ, arcos ωn·Ts e raio espectral) e a coerência geométrica das anotações de MG/MF e distância até -1 no Nyquist. Verificar também a distinção entre o plano de resposta do Nyquist e o plano z dos polos conforme a correção da Seção 9.2.1",
@@ -7656,7 +7657,10 @@
         "Auditar em navegador a imagem das indentações do Nyquist para integrador e par ressonante, incluindo o caso com polos fechados na fronteira descrito na Seção 9.2.1.",
         "Confrontar a contagem do caso de fase não mínima da Seção 9.2.1 com o polinômio característico, incluindo as duas voltas horárias para k=2 e nenhuma volta para k=1/2.",
         "Auditar a geometria, orientação, contagens e conclusão do Nyquist discreto com polos em z=1 e z=±j e o caso de malha fechada na fronteira da Seção 9.2.1, confrontando em navegador com os polos analíticos."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-UX11-06-F9-PHASE11-UX-MULTIIO-AUDIT.md",
+      "acceptance_scope": "phase11_ux_multiio_independent_oracles_full_chromium_e2e_and_focused_firefox"
     }
   ],
   "audit_history": [

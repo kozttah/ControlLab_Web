@@ -12,6 +12,7 @@ def open_fuzzy(harness, project):
     page = mount_ui(harness, project, {"width": 1280, "height": 800})
     page.locator('button[data-tab-id="fuzzy_ts"]').click()
     page.locator("#fuzzy-workspace-panel").wait_for(state="visible")
+    expect(page.locator("#controllab-tab-heading")).to_have_text("5. Controle Fuzzy e ANFIS")
     page.evaluate("""() => {
         globalThis.fuzzyAuditCalls = [];
         const execute = app.client.execute.bind(app.client);

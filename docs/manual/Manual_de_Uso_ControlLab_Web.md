@@ -1,6 +1,6 @@
 # Manual de Uso Ilustrado — ControlLab Web
 
-**Edição de dezembro de 2026 · Fase 11 · versão beta**
+**Edição de dezembro de 2026 · Fase 12 · versão beta**
 
 Bem-vindo ao **ControlLab Web**, uma bancada científica integrada de modelagem, identificação, análise clássica/multivariável, controle nebuloso Takagi–Sugeno e síntese convexa via Desigualdades Matriciais Lineares (**LMIs / SDPs**) que executa **100% localmente no navegador** sobre **WebAssembly (`Pyodide`)**, sem necessidade de instalar Python ou servidores externos na máquina do usuário.
 
@@ -14,7 +14,7 @@ Bem-vindo ao **ControlLab Web**, uma bancada científica integrada de modelagem,
 | --- | --- |
 | Projetar a partir de dados | Comece na **Aba 1**, registre um modelo validado no **Workspace** e abra a análise na **Aba 2**, na **Aba 3** ou na **Aba 4**. |
 | Comparar inferência fuzzy com ajuste por dados | Na **Aba 5**, edite as regras, avalie a superfície de controle e treine um ANFIS a partir de um CSV com uma ou mais saídas. |
-| Controlar uma planta não linear | Derive o modelo TS na **Aba 6**, projete o PDC na **Aba 7** e simule o script exportado no **PathSim**. Para malhas lineares ou com saturação compatível, use o arquivo **.pvm** no **PathView**. |
+| Controlar uma planta não linear | Derive o modelo TS na **Aba 6**, projete o PDC na **Aba 7** e escolha o [diagrama setorial no PathView](#9-regulação-tspdc-setorial-no-pathview) ou o script **PathSim** para as outras receitas compatíveis. |
 
 ---
 
@@ -191,7 +191,7 @@ Na **Aba 7**:
 ### Passo 7.4 — Exportar e Simular a Malha Fechada Não Linear `TS + PDC` no `PathSim 0.31.0`
 
 > [!IMPORTANT]
-> **Simulação externa TS/PDC.** Nesta edição o fluxo disponível usa o script PathSim. O R-21 exige que o ControlLab trate código de arquivos como texto durante a importação. A [revisão da ADR-013](../architecture/ADR-013-pvm-nonlinear-boundary-and-pathsim-export.md) permite gerar um perfil `.pvm` TS/PDC com callback de template fixo para execução explícita no PathView. A [Fase 12](../architecture/Phase12-TS-PDC-PathView.md) acompanha os ensaios exigidos para disponibilizar o perfil.
+> Para o exemplo FEMT desta seção, use o script PathSim. O [ensaio setorial da seção 9](#9-regulação-tspdc-setorial-no-pathview) usa o perfil experimental `.pvm` da Aba 7.
 
 1. Ainda na **Aba 7**, clique em **`Exportar Simulação PathSim (.py)`** (`#btn-lmi-export-pathsim`).
 2. O modal exibe o script completo gerado em modo passivo (`code_executed=false`), contendo os vértices $(A_r, B_r)$, os ganhos sintetizados $K_r$, o avaliador baricêntrico exato `default_h_fn(x, t)` da malha de Delaunay e a simulação `PathSim 0.31.0` com bloco `ODE` + integrador `RKCK54` + `Scope`. Clique em **`Baixar arquivo`**.
@@ -238,12 +238,82 @@ Para todas as malhas em espaço de estados contínuas ou discretas síncronas co
 
 ---
 
-## 9. Resumo de Formatos de Exportação e Interoperabilidade Científica
+## 9. Regulação TS/PDC setorial no PathView
+
+Neste ensaio de bancada, o ângulo de um pêndulo amortecido parte de **0,35 rad** com velocidade inicial nula. A Aba 6 obtém o modelo TS por setor, a Aba 7 sintetiza o PDC e gera o `.pvm`. A simulação é iniciada pelo usuário no **PathView 0.21.0**, com **PathSim 0.31.0**.
+
+**Materiais:** [projeto ControlLab (.ctrlab)](./assets/pendulo_pdc_setor.ctrlab) · [diagrama simulado (.pvm)](./assets/pendulo_pdc_setor.pvm) · [trajetórias de referência (.csv)](./assets/pendulo_pdc_setor_referencia.csv).
+
+### Montar e sintetizar na bancada
+
+1. Abra a **Aba 6 — Obtenção de Modelos TS**. Selecione **Pêndulo Mecânico Amortecido 2D (2 est. • sinc_rad & cos)** e a **Via 1: Setor**. Clique em **Validar & Gerar Modelo TS**. As premissas $z_1=\operatorname{sinc}(x_1)=\sin(x_1)/x_1$ e $z_2=\cos(x_1)$ são calculadas a partir do ângulo. A primeira vale 1 em $x_1=0$. Dois intervalos setoriais geram **quatro regras**.
+2. Clique em **Registrar e Abrir em LMIs →**. Na **Aba 7**, confirme a planta **ts-pendulum-2d**. Se você começou pelo projeto de exemplo, abra o `.ctrlab` pela barra superior e selecione essa planta na Aba 7. Resolva e registre novamente o controlador para confirmar a síntese da sessão.
+3. Em **Template**, selecione **Takagi-Sugeno PDC Relaxado**, clique em **Resolver LMI** e confira o diagnóstico de viabilidade e as quatro matrizes $K_i$. Clique em **Registrar Controlador no Workspace**. A exportação fica associada às revisões exatas do modelo e do controlador que aparecem na área de exportação.
+
+![A Aba 6 com o preset do pêndulo, a via Setor e os botões para gerar e registrar o modelo.](./assets/19_ts_setor_pendulo.png)
+
+### Gerar, inspecionar e baixar o arquivo
+
+1. Na Aba 7, expanda **Exportar regulação TS/PDC para PathView (.pvm) · Experimental**. Digite **`0.35 0`** em **Condição inicial**, **`2`** em **Duração (s)** e **`0.002`** em **Passo fixo (s)**. A condição deve seguir a ordem **x1, x2**, com ponto decimal e valores separados por espaço.
+2. Clique em **Gerar prévia do .pvm**. O diálogo apresenta o Python gerado. Confira a condição inicial, a convenção de sinal e a função `pdc_rhs`. Clique em **Baixar arquivo**. O ControlLab exibe e trata o código como texto, inclusive ao reabrir um arquivo. A execução é iniciada no PathView.
+3. A condição inicial deve estar dentro do domínio do pêndulo: $x_1\in[-1,1]$ rad e $x_2\in[-2{,}5,2{,}5]$ rad/s. Se editar a planta, a síntese ou o cenário, confirme o controlador da revisão aplicável e gere uma nova prévia.
+
+![Painel experimental da Aba 7 com a planta e o PDC confirmados, condição inicial, duração e passo fixo do ensaio.](./assets/20_tab7_exportacao_setorial.png)
+
+![Diálogo de prévia textual do Python da regulação TS/PDC, com o comando Baixar arquivo e a indicação de execução externa.](./assets/21_tab7_previa_python_pdc.png)
+
+### Abrir e simular no PathView
+
+Em um ambiente Python local, instale as versões verificadas e abra o editor:
+
+```bash
+python -m pip install "pathview==0.21.0" "pathsim==0.31.0"
+pathview serve --host 127.0.0.1
+```
+
+1. Na tela inicial, clique em **New**. No editor, use **Open/Import** para selecionar o arquivo baixado ou o diagrama de exemplo. O bloco **ODE** integra os estados, **Function** calcula a atuação e a saída, e **Scope** reúne `x: x1`, `x: x2`, `u: u1` e `y: y1`.
+2. Para conferir o que será executado, use **View Python Code**. Ao pressionar **Run**, o PathView executa o Python do diagrama no seu ambiente local. Use arquivos de origem conhecida e revise o código antes de executar.
+3. Abra **Results** e selecione **pdc_scope** para ver as trajetórias. Use **Pin Previews** para manter a miniatura no diagrama. Observe que a saída $y_1=x_1$ coincide com o ângulo e que a velocidade se torna negativa no início do movimento.
+4. Para amostrar em uma grade regular no editor, abra **Simulation**, confira **Duration = 2.0** e **Time Step = 0.002**, e escolha **RK4** na coluna **Fixed** antes de executar novamente. No PathView 0.21.0, a opção **RKCK54** do editor usa passo adaptativo, mesmo quando o arquivo foi gerado com passo fixo.
+
+![Arquivo do pêndulo setorial aberto no PathView 0.21.0, com os blocos ODE, Function e Scope e a prévia das trajetórias.](./assets/22_pathview_pendulo_setor.png)
+
+### Conferir as trajetórias e interpretar o sinal
+
+No arquivo de exemplo, `feedback_sign` é **positive**. A lei é $u_1=+\big(\sum_j h_j(x)K_j\big)x$, com os ganhos recuperados pela DSL. No intervalo de 2 s, ambos os estados permanecem no domínio e $x_1$ muda de sinal perto do fim do transitório. Para conferir a atuação, compare $u_1(0)\approx1{,}741$ com o valor mostrado pelo Scope.
+
+| Tempo (s) | Ângulo $x_1$ (rad) | Velocidade $x_2$ (rad/s) | Atuação $u_1$ | Saída $y_1$ (rad) |
+| ---: | ---: | ---: | ---: | ---: |
+| 0,0 | 0,35000 | 0,00000 | 1,74066 | 0,35000 |
+| 0,5 | 0,25152 | −0,29398 | 1,84014 | 0,25152 |
+| 1,0 | 0,11368 | −0,23093 | 1,02399 | 0,11368 |
+| 1,5 | 0,02903 | −0,11063 | 0,36221 | 0,02903 |
+| 2,0 | −0,00428 | −0,03138 | 0,03970 | −0,00428 |
+
+O conversor oficial do PathView gerou o programa executado pelo PathSim com RKCK54 em passo fixo e **1.001 amostras**, incluindo $t=0$. Para reproduzir essa integração, execute `pathview convert pendulo_pdc_setor.pvm -o pendulo_pdc_setor.py` e, no programa gerado, use `sim.run(duration=2.0, adaptive=False)`. A referência usa SciPy/DOP853 para integrar diretamente as equações do pêndulo, com o mesmo controlador e os pesos setoriais avaliados separadamente. O maior erro absoluto nos quatro canais foi **$8{,}1\times10^{-11}$**, abaixo do limite de **$10^{-6}$** do ensaio. A tabela corresponde ao arquivo fornecido. Após uma nova síntese, use os ganhos do seu arquivo para repetir a comparação.
+
+![Estados, atuação e saída no PathSim e na referência SciPy sobrepostos ao longo dos dois segundos de simulação.](./assets/23_pendulo_pdc_trajetorias.png)
+
+### Escolher a exportação de acordo com o modelo
+
+| Caso | Caminho |
+| --- | --- |
+| TS contínuo, receita de setor, premissas medidas calculadas a partir dos estados e regulação autônoma | Prévia e `.pvm` na Aba 7. |
+| TPMT, FEMT ou outra receita TS/PDC compatível com o exportador de scripts | **Exportar Simulação PathSim (.py)** na Aba 7. |
+| Premissas externas, tempo discreto, observadores, saturação ou referência externa no caso TS/PDC | Fora do perfil `.pvm` desta fase. Confira a mensagem da bancada e a compatibilidade do cenário com o script PathSim. |
+| Politopo incerto com premissas indisponíveis | Um PDC sem estimador explícito é bloqueado pela ADR-006. |
+
+[Plano e critérios da Fase 12](../architecture/Phase12-TS-PDC-PathView.md) · [Política de interoperabilidade e R-21](../architecture/ADR-013-pvm-nonlinear-boundary-and-pathsim-export.md) · [Projeto oficial PathView](https://github.com/pathsim/pathview).
+
+---
+
+## 10. Resumo de Formatos de Exportação e Interoperabilidade Científica
 
 | Formato / Botão | Onde Encontrar | Finalidade Prática |
 | :--- | :--- | :--- |
 | **Projeto `.ctrlab` (ZIP)** | Barra Superior (`Abrir .ctrlab` / `Salvar .ctrlab`) | Salva e restaura todo o estado da bancada (modelos, controladores, datasets, receitas TS e condições LMI) com manifesto SHA-256. |
 | **Diagrama `.pvm` (`PathView 0.21.0`)** | Barra Superior (`Exportar .pvm`) e Aba 3 | Importação visual direta (`Open/Import`) e simulação interativa de malhas lineares/saturadas (`StateSpace` + LQR / LQG / SISO / $\mathcal{H}_\infty$) no PathView. |
+| **Regulação TS/PDC (.pvm)** | Aba 7, painel de exportação experimental | Regulação contínua com receita setorial, premissas endógenas e controlador registrado. Prévia passiva no ControlLab e execução explícita no PathView. |
 | **Simulação `PathSim 0.31.0` (`.py`)** | Aba 7 (`Exportar Simulação PathSim (.py)`) e Aba 5 | Simulação autossuficiente em malha fechada de sistemas não lineares **Takagi–Sugeno + PDC** (Setor, TPMT e FEMT Delaunay) e **Fuzzy Mamdani/TS**. |
 | **Scripts de Derivação TS (`.py` / `.m`)** | Aba 6 (`Exportar Script Python` / `Exportar Script MATLAB`) | Reproduz offline (em NumPy/SciPy ou MATLAB) exatamente os mesmos vértices $(A_r, B_r, C_r, D_r)$ da derivação Setor, TPMT ou FEMT, inclusive para malhas densas acima do teto do navegador. |
 | **Scripts de Otimização LMI (`.py` / `.m` / `.lmi`)** | Aba 7 (`Exportar CVXPY (.py)` / `Exportar YALMIP (.m)` / `Exportar .lmi`) | Permite auditar ou resolver problemas SDP de grande porte offline em solvers externos como **MOSEK**, **Clarabel**, **SeDuMi** ou **SDPT3**. |

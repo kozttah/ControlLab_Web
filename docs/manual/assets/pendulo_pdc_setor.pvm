@@ -1,0 +1,197 @@
+{
+  "codeContext": {
+    "code": "import numpy as np\nPDC_A = np.array([[[0.0, 1.0], [-9.81, -0.55]], [[0.0, 1.0], [-9.81, -0.48104534588022096]], [[0.0, 1.0], [-8.254830360965466, -0.55]], [[0.0, 1.0], [-8.254830360965466, -0.48104534588022096]]], dtype=np.float64)\nPDC_B = np.array([[[0.0], [1.2]], [[0.0], [1.108060461173628]], [[0.0], [1.2]], [[0.0], [1.108060461173628]]], dtype=np.float64)\nPDC_C = np.array([[[1.0, 0.0]], [[1.0, 0.0]], [[1.0, 0.0]], [[1.0, 0.0]]], dtype=np.float64)\nPDC_D = np.array([[[0.0]], [[0.0]], [[0.0]], [[0.0]]], dtype=np.float64)\nPDC_K = np.array([[[5.038221025567583, -1.951739842255484]], [[5.59238611757713, -2.3809554281030945]], [[4.009390365239316, -1.902958719467665]], [[4.1908104824970245, -1.9524453565900446]]], dtype=np.float64)\nPDC_BOUNDS = np.array([[-1.0, 1.0], [-2.5, 2.5]], dtype=np.float64)\nPDC_X0 = np.array([0.35, 0.0], dtype=np.float64)\nPDC_SIGN = 1\nPDC_LABELS = ['x: x1', 'x: x2', 'u: u1', 'y: y1']\ndef sinc_rad(u):\n    if abs(u) < 1e-4:\n        u2 = u * u\n        return 1.0 - u2 / 6.0 + u2 * u2 / 120.0\n    return np.sin(u) / u\n\n\ndef cos1m_div_u(u):\n    if abs(u) < 1e-4:\n        u2 = u * u\n        return u * (0.5 - u2 / 24.0 + u2 * u2 / 720.0)\n    return (1.0 - np.cos(u)) / u\n\n\ndef _real_power(base, exponent):\n    return float(np.float_power(base, exponent))\n\n_LO = np.array([0.8414709848078965, 0.5403023058681398])\n_HI = np.array([1.0, 1.0])\n_BITS = np.array([[0, 0], [0, 1], [1, 0], [1, 1]], dtype=int)\n\ndef premise_weights(point):\n    point = np.asarray(point, dtype=float)\n    margin = 32 * np.finfo(float).eps * np.maximum(1, np.maximum(abs(_LO), abs(_HI)))\n    if not np.all(np.isfinite(point)) or np.any(point < _LO - margin) or np.any(point > _HI + margin):\n        raise ValueError('Premissas fora do dom\u00ednio da receita setorial TS/PDC.')\n    ratio = (point - _LO) / (_HI - _LO)\n    h = np.where(_BITS == 0, ratio, 1.0 - ratio).prod(axis=1)\n    total = h.sum()\n    if not np.all(np.isfinite(h)) or total <= 1e-12 or np.any(h / total < -1e-9):\n        raise ValueError('Premises do not give convex weights in the model domain.')\n    return h / total\n\nREQUIRED_EXTERNAL_PREMISES = []\n\ndef default_h_fn(x, t=0.0, external_premises=None):\n    external_values = []\n    for name in REQUIRED_EXTERNAL_PREMISES:\n        if external_premises is None or name not in external_premises:\n            raise ValueError(f'Supply external premise {name!r} as a constant or a function of time.')\n        signal = external_premises[name]\n        external_values.append(float(signal(t) if callable(signal) else signal))\n    x = np.asarray(x, dtype=float)\n    return premise_weights([sinc_rad(x[0]), np.cos(x[0])])\n\ndef _pdc_values(x):\n    if not np.all(np.isfinite(x)) or np.any(x < PDC_BOUNDS[:, 0]) or np.any(x > PDC_BOUNDS[:, 1]):\n        raise ValueError(\"Estado fora do dom\u00ednio declarado da receita TS/PDC.\")\n    h = default_h_fn(x)\n    u = PDC_SIGN * (np.tensordot(h, PDC_K, axes=1) @ x)\n    return h, u\n\n\ndef pdc_rhs(x, _input, _time):\n    h, u = _pdc_values(x)\n    return h @ (PDC_A @ x + PDC_B @ u)\n\n\ndef pdc_signals(*state):\n    x = np.asarray(state, dtype=float)\n    h, u = _pdc_values(x)\n    y = h @ (PDC_C @ x + PDC_D @ u)\n    return np.concatenate((u, y))\n"
+  },
+  "events": [],
+  "graph": {
+    "connections": [
+      {
+        "id": "pdc_ode_0_pdc_observables_0",
+        "sourceNodeId": "pdc_ode",
+        "sourcePortIndex": 0,
+        "targetNodeId": "pdc_observables",
+        "targetPortIndex": 0
+      },
+      {
+        "id": "pdc_ode_1_pdc_observables_1",
+        "sourceNodeId": "pdc_ode",
+        "sourcePortIndex": 1,
+        "targetNodeId": "pdc_observables",
+        "targetPortIndex": 1
+      },
+      {
+        "id": "pdc_ode_0_pdc_scope_0",
+        "sourceNodeId": "pdc_ode",
+        "sourcePortIndex": 0,
+        "targetNodeId": "pdc_scope",
+        "targetPortIndex": 0
+      },
+      {
+        "id": "pdc_ode_1_pdc_scope_1",
+        "sourceNodeId": "pdc_ode",
+        "sourcePortIndex": 1,
+        "targetNodeId": "pdc_scope",
+        "targetPortIndex": 1
+      },
+      {
+        "id": "pdc_observables_0_pdc_scope_2",
+        "sourceNodeId": "pdc_observables",
+        "sourcePortIndex": 0,
+        "targetNodeId": "pdc_scope",
+        "targetPortIndex": 2
+      },
+      {
+        "id": "pdc_observables_1_pdc_scope_3",
+        "sourceNodeId": "pdc_observables",
+        "sourcePortIndex": 1,
+        "targetNodeId": "pdc_scope",
+        "targetPortIndex": 3
+      }
+    ],
+    "nodes": [
+      {
+        "id": "pdc_ode",
+        "inputs": [],
+        "name": "pdc_ode",
+        "outputs": [
+          {
+            "direction": "output",
+            "index": 0,
+            "name": "x1",
+            "nodeId": "pdc_ode"
+          },
+          {
+            "direction": "output",
+            "index": 1,
+            "name": "x2",
+            "nodeId": "pdc_ode"
+          }
+        ],
+        "params": {
+          "func": "pdc_rhs",
+          "initial_value": "PDC_X0"
+        },
+        "position": {
+          "x": 80,
+          "y": 80
+        },
+        "type": "ODE"
+      },
+      {
+        "id": "pdc_observables",
+        "inputs": [
+          {
+            "direction": "input",
+            "index": 0,
+            "name": "x1",
+            "nodeId": "pdc_observables"
+          },
+          {
+            "direction": "input",
+            "index": 1,
+            "name": "x2",
+            "nodeId": "pdc_observables"
+          }
+        ],
+        "name": "pdc_observables",
+        "outputs": [
+          {
+            "direction": "output",
+            "index": 0,
+            "name": "u: u1",
+            "nodeId": "pdc_observables"
+          },
+          {
+            "direction": "output",
+            "index": 1,
+            "name": "y: y1",
+            "nodeId": "pdc_observables"
+          }
+        ],
+        "params": {
+          "func": "pdc_signals"
+        },
+        "position": {
+          "x": 360,
+          "y": 220
+        },
+        "type": "Function"
+      },
+      {
+        "id": "pdc_scope",
+        "inputs": [
+          {
+            "direction": "input",
+            "index": 0,
+            "name": "x: x1",
+            "nodeId": "pdc_scope"
+          },
+          {
+            "direction": "input",
+            "index": 1,
+            "name": "x: x2",
+            "nodeId": "pdc_scope"
+          },
+          {
+            "direction": "input",
+            "index": 2,
+            "name": "u: u1",
+            "nodeId": "pdc_scope"
+          },
+          {
+            "direction": "input",
+            "index": 3,
+            "name": "y: y1",
+            "nodeId": "pdc_scope"
+          }
+        ],
+        "name": "pdc_scope",
+        "outputs": [],
+        "params": {
+          "labels": "PDC_LABELS"
+        },
+        "position": {
+          "x": 640,
+          "y": 80
+        },
+        "type": "Scope"
+      }
+    ]
+  },
+  "metadata": {
+    "adapter_profile": "controllab.pathview.ts_pdc.v1",
+    "controller_ref": {
+      "id": "pdc-ts-pendulum-2d",
+      "revision": 1
+    },
+    "created": "2026-11-13T00:00:00Z",
+    "external_pathview_verified": false,
+    "feedback_sign": "positive",
+    "generator": "ControlLab Web",
+    "interconnection_kind": "ts_pdc",
+    "modified": "2026-11-13T00:00:00Z",
+    "name": "TS/PDC ts-pendulum-2d",
+    "pathsim_target_version": "0.31.0",
+    "pathview_target_commit": "4afdcc461ed63aa4231930170d20774428d51e8d",
+    "pathview_target_version": "0.21.0",
+    "plant_ref": {
+      "id": "ts-pendulum-2d",
+      "revision": 1
+    },
+    "requires_explicit_user_execution": true
+  },
+  "simulationSettings": {
+    "adaptive": false,
+    "atol": "1e-06",
+    "dt": "0.002",
+    "dt_max": "",
+    "dt_min": "",
+    "duration": "2.0",
+    "ftol": "1e-09",
+    "ghostTraces": 0,
+    "plotResults": true,
+    "rtol": "0.0001",
+    "solver": "RKCK54"
+  },
+  "version": "1.0.0"
+}

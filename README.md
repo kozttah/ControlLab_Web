@@ -18,7 +18,7 @@ A especificação normativa é o [Documento Diretor CL-DIR-001](./ControlLab_Web
 
 ## Testar no navegador
 
-**[Abrir ControlLab Web — versão beta](https://kozttah.github.io/ControlLab_Web/)** · **[Manual de Uso (Markdown)](./docs/manual/Manual_de_Uso_ControlLab_Web.md)** · **[Manual de Uso (PDF Diagramado)](./docs/manual/Manual_de_Uso_ControlLab_Web.pdf)**
+**[Abrir ControlLab Web — versão beta](https://kozttah.github.io/ControlLab_Web/)** · **[Manual de Uso (Markdown)](./docs/manual/Manual_de_Uso_ControlLab_Web.md)** · **[Manual de Uso (PDF Diagramado)](./docs/manual/Manual_de_Uso_ControlLab_Web.pdf)** · **[Roteiro TS/PDC no PathView](./docs/manual/Manual_de_Uso_ControlLab_Web.md#9-regulação-tspdc-setorial-no-pathview)**
 
 O endereço permite utilizar todas as sete bancadas da plataforma sem instalar Python ou Node.js. Na primeira abertura, o navegador precisa baixar e inicializar o motor Pyodide e seus pacotes; esse carregamento pode demorar alguns segundos. Aguarde o indicador **Motor: ready** antes de confirmar um cálculo. Todo o processamento ocorre no próprio dispositivo e os projetos ficam no armazenamento local do navegador; exporte o arquivo `.ctrlab` para guardar ou transferir seu workspace completo (incluindo sistemas lineares, politópicos, Takagi-Sugeno, datasets e condições LMI).
 

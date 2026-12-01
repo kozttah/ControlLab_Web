@@ -12,6 +12,7 @@ Abra o laboratório e aguarde **Motor: ready**. O Workspace reúne os modelos, o
 | Síntese robusta MIMO | Sintetize e inspecione as quatro matrizes de $K_\infty$. Registre o controlador no Workspace para reutilizá-lo. | [Roteiro de síntese](./manual/Manual_de_Uso_ControlLab_Web.md#ler-o-controlador-sintetizado) |
 | ANFIS com duas saídas | Mapeie colunas do CSV, escolha pertinências por entrada e compare o erro de treino e validação. | [Roteiro ANFIS](./manual/Manual_de_Uso_ControlLab_Web.md#treinar-anfis-com-duas-saídas-a-partir-de-csv) · [CSV de exemplo](./manual/assets/anfis_multi_saida.csv) |
 | Modelagem TS e controle PDC | Derive o modelo na Aba 6, projete na Aba 7 e simule a malha fechada no PathSim. | [Roteiro ilustrado](./manual/Manual_de_Uso_ControlLab_Web.md#passo-71--definir-a-planta-qlpv-e-comparar-as-3-vias-na-aba-6-6-obtenção-de-modelos-ts) |
+| Regulação TS/PDC setorial | Reproduza o pêndulo amortecido, inspecione o Python e compare estados, atuação e saída no PathView. | [Roteiro da Fase 12](./manual/Manual_de_Uso_ControlLab_Web.md#9-regulação-tspdc-setorial-no-pathview) · [Projeto](./manual/assets/pendulo_pdc_setor.ctrlab) · [Diagrama](./manual/assets/pendulo_pdc_setor.pvm) |
 
 ## Documentos diretores
 

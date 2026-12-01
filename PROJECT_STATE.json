@@ -33,7 +33,7 @@
       "2026-11-27": 1,
       "2026-11-28": 4,
       "2026-11-30": 1,
-      "2026-12-01": 4
+      "2026-12-01": 5
     }
   },
   "audit_reference": {
@@ -7799,17 +7799,15 @@
         "T-PDC-PVM-05"
       ],
       "acceptance_cmd": "git diff --check && python scripts/project_governance.py",
-      "status": "BLOCKED_BY_GATE",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/Phase12-TS-PDC-PathView.md",
       "acceptance_requirements": [
         "Atualizar Markdown, PDF A4 e Wiki com as versões, o cenário auditado, capturas reais e resultados de referência.",
         "Distinguir a geração do arquivo no navegador e a execução iniciada pelo usuário no PathView."
       ],
-      "f9_review": "blocked_by_gate",
+      "f9_review": "accepted",
       "handoff_ref": "docs/audits/handoffs/WP-PDC12-04-F8-PDC-PATHVIEW-GUIDE.md",
-      "external_blockers": [
-        "Publicação no Wiki do GitHub pendente de autenticação com permissão de edição."
-      ]
+      "acceptance_scope": "phase12_sector_pendulum_reproducible_example_updated_markdown_a4_pdf_and_published_wiki_verified"
     },
     {
       "wp_id": "WP-PDC12-05-F9-PDC-EXPORT-AUDIT",

@@ -5,7 +5,7 @@
 [![CI](https://github.com/kozttah/ControlLab_Web/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/kozttah/ControlLab_Web/actions/workflows/ci.yml)
 [![Especificação](https://img.shields.io/badge/Documento_Diretor-CL--DIR--001_v1.0.0-0f172a)](./ControlLab_Web_Documento_Diretor_v1.0.md)
 [![UX & Design](https://img.shields.io/badge/Design_Diretor-CL--UX--DIR--001_+_ADR--014-1d4ed8)](./docs/architecture/ControlLab_Web_Design_Diretor_v1.0.md)
-[![Status](https://img.shields.io/badge/Produto-Beta_(138%2F138_WPs)-d97706)](./PROJECT_STATE.json)
+[![Status](https://img.shields.io/badge/Produto-Beta-d97706)](./PROJECT_STATE.json)
 [![Manual](https://img.shields.io/badge/Manual_de_Uso-Ilustrado_(MD)-0284c7)](./docs/manual/Manual_de_Uso_ControlLab_Web.md)
 [![Manual PDF](https://img.shields.io/badge/Manual_de_Uso-PDF_Diagramado-dc2626)](./docs/manual/Manual_de_Uso_ControlLab_Web.pdf)
 [![Licença](https://img.shields.io/badge/Licen%C3%A7a-MIT-059669)](./LICENSE)
@@ -26,7 +26,7 @@ A versão publicada é destinada a uso e validação em estágio beta, preservan
 
 ## Estado atual
 
-**Referência em 01/12/2026.** Os **138 WorkPackages** registrados estão aprovados pela F9, incluindo os sete da Fase 11. O produto está em estágio **beta**, com o domínio de cada capacidade descrito nos respectivos pareceres.
+**Referência em 01/12/2026.** A Fase 11 foi encerrada. A Fase 12 começou com a qualificação do bloco ODE no PathView para a exportação TS/PDC. O produto está em estágio **beta**, com o domínio de cada capacidade descrito nos respectivos pareceres.
 
 | Gate / Marco | Resultado | Capacidade verificada |
 | --- | --- | --- |
@@ -38,6 +38,7 @@ A versão publicada é destinada a uso e validação em estágio beta, preservan
 | **Fase 9 (`ADR-015`)** | `ACCEPTED_BY_F9` | Solver SDP Nativo v2.0 (6 ciclos): `F_k_packed` *zero-copy*, cone LP 1D, workspace *in-place*, HSDE + Gondzio + estagnação `1b'`, Fujisawa F1/F2 + isometria `svec` (`F2`/`F3_blas`), fusão simétrica DSL + `recover` na Aba 6, decomposição cordal, Schur esparso `splu` e Gram cônico esparso `A_cone_csc` — envelope recalibrado **`1.792 / 3.072` variáveis** (`n=28` em `0.77s`, `n=56` denso em `8.20s`, `n=72` esparso em `7.71s` no Chromium Wasm). |
 | **Fase 10** | `ACCEPTED_BY_F9` | Bancada de obtenção de modelos TS na Aba 6 e fluxo TS/PDC com LMIs na Aba 7. |
 | **Fase 11** | `ACCEPTED_BY_F9` | Contorno de Nyquist e plano z, apresentação do controlador H∞, ergonomia dos gráficos e Fuzzy/ANFIS multi-I/O. [Parecer F9](./docs/audits/handoffs/WP-UX11-06-F9-PHASE11-UX-MULTIIO-AUDIT.md). |
+| **Fase 12** | Em andamento | Perfil de exportação TS/PDC para o PathView, auditoria de interoperabilidade e roteiro didático. [Plano e critérios de aceite](./docs/architecture/Phase12-TS-PDC-PathView.md). |
 
 Como registro histórico da Fase 9, a [execução CI #45083984167](https://github.com/kozttah/ControlLab_Web/actions/runs/45083984167) concluiu **todos os 9 jobs (A–H)** com sucesso:
 
@@ -100,7 +101,7 @@ A API didática em `control_lab/experimental/sdp_educational/` permanece isolada
 
 ## Interoperabilidade PathView / PathSim e limites auditados
 
-- **`.pvm` passivo (PathView `0.21.0`):** exporta plantas `StateSpace`, realimentação de estados (`StateFeedbackController`), saturação de atuador e controladores dinâmicos contínuos/discretos (`DynamicController`, incluindo controladores MIMO $\mathcal{H}_\infty$), mantendo estritamente a passividade exigida por `R-21` ([ADR-013](./docs/architecture/ADR-013-pvm-nonlinear-boundary-and-pathsim-export.md)).
+- **Perfil `.pvm` linear (PathView `0.21.0`):** exporta plantas `StateSpace`, realimentação de estados (`StateFeedbackController`), saturação de atuador e controladores dinâmicos contínuos/discretos (`DynamicController`, incluindo controladores MIMO $\mathcal{H}_\infty$), com geração controlada de código e importação passiva conforme `R-21` ([ADR-013](./docs/architecture/ADR-013-pvm-nonlinear-boundary-and-pathsim-export.md)).
 - **Scripts Python PathSim `0.31.0`:** exportação determinística e passiva (`io.export_pathsim_script` / botão na Aba 5) para simulação offline de `FuzzySystem` (Mamdani/TS) e `TSStateSpace(kind="ts_measured") + PDCController`, auditada contra `scipy.integrate.solve_ivp` (`erro < 1e-4`). O bloqueio de segurança `ADR-006` para `polytopic_uncertain + PDCController` (`HYPOTHESIS_VIOLATED`) é preservado integralmente.
 - **Limites conhecidos da versão beta:** eventos externos e simulação multirate estão fora do domínio homologado; a validação YALMIP é estrutural/sintática (sem execução MATLAB no CI); as medições de desempenho usam o ambiente de container (`DEC-OPEN-03`); e os testes de acessibilidade/60 FPS verificam as jornadas auditadas sem constituir certificação externa formal completa.
 
@@ -112,7 +113,7 @@ A API didática em `control_lab/experimental/sdp_educational/` permanece isolada
 | **ADR-010** | Solver SDP primal-dual nativo escalável no Pyodide (envelope calibrado `1792 / 3072`), auditoria 5D e exportações offline CVXPY/YALMIP. | [`ADR-010`](./docs/architecture/ADR-010-native-sdp-and-offline-exports.md) |
 | **ADR-011** | Licença MIT para código/documentação originais do ControlLab Web, preservando licenças de terceiros. | [`ADR-011`](./docs/architecture/ADR-011-mit-license-and-third-party-notices.md) |
 | **ADR-012** | Promoção da subclasse contínua regular $\mathcal{H}_\infty$ DGKF 2-Riccati a estável com certificado Hamiltoniano exato e oráculo BRL Clarabel. | [`ADR-012`](./docs/architecture/ADR-012-hinf-riccati-stable-subclass.md) |
-| **ADR-013** | Fronteira linear/saturação do `.pvm` (PathView `0.21.0`) e exportação determinística de scripts PathSim `0.31.0` para Fuzzy e TS+PDC. | [`ADR-013`](./docs/architecture/ADR-013-pvm-nonlinear-boundary-and-pathsim-export.md) |
+| **ADR-013** | Importação passiva, geração controlada de código e perfis de exportação PathView/PathSim. A Fase 12 qualifica o perfil TS/PDC para PathView. | [`ADR-013`](./docs/architecture/ADR-013-pvm-nonlinear-boundary-and-pathsim-export.md) |
 | **ADR-014** | Arquitetura **Workspace-First**: definição centralizada de sistemas (TF, SS/Generalizada, Politópico e TS sem limites artificiais) no Workspace Dock. | [`ADR-014`](./docs/architecture/ADR-014-workspace-centralized-system-definition.md) |
 | **ADR-015** | Solver SDP Nativo v2.0 (Fase 9): `F_k_packed` *zero-copy*, LP 1D, Gram esparso `A_cone_csc`, HSDE + Gondzio, Fujisawa F1/F2, fusão simétrica DSL, decomposição cordal e Schur esparso `splu`. | [`ADR-015`](./docs/architecture/ADR-015-native-sdp-v2-memory-hsde-sparsity-roadmap.md) |
 

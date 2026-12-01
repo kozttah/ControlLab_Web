@@ -191,8 +191,7 @@ Na **Aba 7**:
 ### Passo 7.4 — Exportar e Simular a Malha Fechada Não Linear `TS + PDC` no `PathSim 0.31.0`
 
 > [!IMPORTANT]
-> **Por que malhas lineares usam `.pvm` (PathView) e malhas não lineares `TS + PDC` usam script `.py` (PathSim)? (`ADR-013` / `R-21`)**
-> Por segurança estrita (`R-21`), o formato JSON `.pvm` do PathView é mantido **100% passivo e declarativo** (restrito aos blocos oficiais lineares e de saturação do PathView `0.21.0`, sem embutir funções Python executáveis arbitrárias em `codeContext`). Como a malha fechada **Takagi–Sugeno + PDC** avalia a cada passo de integração a interpolação não linear $h_r(x(t))$ (de Setor, TPMT ou coordenadas baricêntricas de Delaunay na FEMT) e o ganho escalonado $u(t) = \sum_{r=1}^{N_r} h_r(x(t)) K_r x(t)$, o ControlLab Web exporta um **script Python autossuficiente para o `PathSim 0.31.0`** (o mesmo motor numérico oficial por trás do PathView!).
+> **Simulação externa TS/PDC.** Nesta edição o fluxo disponível usa o script PathSim. O R-21 exige que o ControlLab trate código de arquivos como texto durante a importação. A [revisão da ADR-013](../architecture/ADR-013-pvm-nonlinear-boundary-and-pathsim-export.md) permite gerar um perfil `.pvm` TS/PDC com callback de template fixo para execução explícita no PathView. A [Fase 12](../architecture/Phase12-TS-PDC-PathView.md) acompanha os ensaios exigidos para disponibilizar o perfil.
 
 1. Ainda na **Aba 7**, clique em **`Exportar Simulação PathSim (.py)`** (`#btn-lmi-export-pathsim`).
 2. O modal exibe o script completo gerado em modo passivo (`code_executed=false`), contendo os vértices $(A_r, B_r)$, os ganhos sintetizados $K_r$, o avaliador baricêntrico exato `default_h_fn(x, t)` da malha de Delaunay e a simulação `PathSim 0.31.0` com bloco `ODE` + integrador `RKCK54` + `Scope`. Clique em **`Baixar arquivo`**.

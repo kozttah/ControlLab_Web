@@ -33,7 +33,7 @@
       "2026-11-27": 1,
       "2026-11-28": 4,
       "2026-11-30": 1,
-      "2026-12-01": 1
+      "2026-12-01": 2
     }
   },
   "audit_reference": {
@@ -7661,6 +7661,179 @@
       "f9_review": "accepted",
       "handoff_ref": "docs/audits/handoffs/WP-UX11-06-F9-PHASE11-UX-MULTIIO-AUDIT.md",
       "acceptance_scope": "phase11_ux_multiio_independent_oracles_full_chromium_e2e_and_focused_firefox"
+    },
+    {
+      "wp_id": "WP-PDC12-01-F9-PATHVIEW-ODE-PROBE",
+      "front": "f9-integration-qa",
+      "phase": "Phase12-TS-PDC-PathView",
+      "title": "Qualificar ODE/Scope no PathView para regulação TS/PDC",
+      "allowed_paths": [
+        "tests/e2e/test_phase12_pathview_pdc_prototype.py",
+        "docs/audits/handoffs/WP-PDC12-01-F9-PATHVIEW-ODE-PROBE.md",
+        "PROJECT_STATE.json"
+      ],
+      "dependencies": [
+        "WP-UX11-06-F9-PHASE11-UX-MULTIIO-AUDIT"
+      ],
+      "requirement_ids": [
+        "R-20",
+        "R-23"
+      ],
+      "normative_tests": [
+        "T-PDC-PVM-01"
+      ],
+      "acceptance_cmd": "python -m pytest tests/e2e/test_phase12_pathview_pdc_prototype.py -qs",
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/Phase12-TS-PDC-PathView.md",
+      "acceptance_requirements": [
+        "Converter o .pvm do caso fixo no PathView oficial e comparar duas trajetórias com SciPy para os dois sinais de realimentação."
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-PDC12-01-F9-PATHVIEW-ODE-PROBE.md",
+      "acceptance_scope": "fixed_ode_scope_prototype_official_pathview_pathsim_scipy_both_feedback_signs"
+    },
+    {
+      "wp_id": "WP-PDC12-02-F1-PVM-EXPORT-RPC",
+      "front": "f1-core-io",
+      "phase": "Phase12-TS-PDC-PathView",
+      "title": "Implementar a exportação opt-in TS/PDC e expor o artefato tipado por RPC",
+      "allowed_paths": [
+        "control_lab/io/",
+        "control_lab/core/",
+        "tests/unit/f1/",
+        "PROJECT_STATE.json"
+      ],
+      "dependencies": [
+        "WP-PDC12-01-F9-PATHVIEW-ODE-PROBE"
+      ],
+      "requirement_ids": [
+        "R-02",
+        "R-04",
+        "R-05",
+        "R-20",
+        "R-21",
+        "R-27"
+      ],
+      "normative_tests": [
+        "T-PDC-PVM-02",
+        "T-PDC-PVM-03"
+      ],
+      "acceptance_cmd": "python -m pytest tests/unit/f1/test_phase12_pdc_pvm_export.py tests/unit/f1/test_io_ctrlab_and_pvm.py -q",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/Phase12-TS-PDC-PathView.md",
+      "acceptance_requirements": [
+        "Exportar primeiro a receita de setor contínua com premissas endógenas, controlador confirmado e cenário de regulação.",
+        "Validar tipos, versões e revisão do modelo, convenção de sinal, domínio e rejeição explícita de entradas fora do escopo.",
+        "Preservar importação passiva, perfil linear, exportação PathSim e bloqueio ADR-006. Auditar TPMT/FEMT antes de anunciar suporte."
+      ],
+      "supporting_fronts": [
+        "f7-worker-bridge"
+      ]
+    },
+    {
+      "wp_id": "WP-PDC12-03-F8-PDC-EXPORT-UI",
+      "front": "f8-ui-charts",
+      "phase": "Phase12-TS-PDC-PathView",
+      "title": "Expor a prévia e o download TS/PDC para PathView na Aba 7",
+      "allowed_paths": [
+        "web/features/",
+        "web/app/",
+        "tests/unit/f8/",
+        "PROJECT_STATE.json"
+      ],
+      "dependencies": [
+        "WP-PDC12-02-F1-PVM-EXPORT-RPC"
+      ],
+      "requirement_ids": [
+        "R-20",
+        "R-21",
+        "R-26",
+        "R-27"
+      ],
+      "normative_tests": [
+        "T-UI-01",
+        "T-PDC-PVM-04"
+      ],
+      "acceptance_cmd": "npm --prefix web run typecheck && node scripts/run_web_tests.mjs --scope f8",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/Phase12-TS-PDC-PathView.md",
+      "acceptance_requirements": [
+        "Disponibilizar uma ação explícita para o controlador confirmado, identificar a execução externa e mostrar o Python gerado.",
+        "Verificar ação por teclado, download, mensagens de diagnóstico e caminho PathSim existente."
+      ]
+    },
+    {
+      "wp_id": "WP-PDC12-04-F8-PDC-PATHVIEW-GUIDE",
+      "front": "f8-ui-charts",
+      "phase": "Phase12-TS-PDC-PathView",
+      "title": "Publicar o roteiro ilustrado de exportação e simulação TS/PDC no PathView",
+      "allowed_paths": [
+        "docs/manual/",
+        "docs/README.md",
+        "README.md",
+        "PROJECT_STATE.json"
+      ],
+      "dependencies": [
+        "WP-PDC12-03-F8-PDC-EXPORT-UI"
+      ],
+      "requirement_ids": [
+        "R-20",
+        "R-21",
+        "R-27"
+      ],
+      "normative_tests": [
+        "T-PDC-PVM-05"
+      ],
+      "acceptance_cmd": "git diff --check && python scripts/project_governance.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/Phase12-TS-PDC-PathView.md",
+      "acceptance_requirements": [
+        "Atualizar Markdown, PDF A4 e Wiki com as versões, o cenário auditado, capturas reais e resultados de referência.",
+        "Distinguir a geração do arquivo no navegador e a execução iniciada pelo usuário no PathView."
+      ]
+    },
+    {
+      "wp_id": "WP-PDC12-05-F9-PDC-EXPORT-AUDIT",
+      "front": "f9-integration-qa",
+      "phase": "Phase12-TS-PDC-PathView",
+      "title": "Auditar passividade, download, abertura e trajetórias do TS/PDC de produção",
+      "allowed_paths": [
+        "tests/e2e/",
+        "tests/security/",
+        "tests/oracles/",
+        "docs/audits/handoffs/",
+        "scripts/",
+        ".github/workflows/",
+        "PROJECT_STATE.json"
+      ],
+      "dependencies": [
+        "WP-PDC12-02-F1-PVM-EXPORT-RPC",
+        "WP-PDC12-03-F8-PDC-EXPORT-UI",
+        "WP-PDC12-04-F8-PDC-PATHVIEW-GUIDE"
+      ],
+      "requirement_ids": [
+        "R-02",
+        "R-05",
+        "R-20",
+        "R-21",
+        "R-23",
+        "R-26",
+        "R-27"
+      ],
+      "normative_tests": [
+        "T-PDC-PVM-02",
+        "T-PDC-PVM-03",
+        "T-PDC-PVM-04",
+        "T-PDC-PVM-05"
+      ],
+      "acceptance_cmd": "python -m pytest tests/e2e/test_phase12_pdc_pathview_export.py tests/security/ -q && python scripts/project_governance.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/Phase12-TS-PDC-PathView.md",
+      "acceptance_requirements": [
+        "Baixar um arquivo real da Aba 7, abrir no PathView oficial e executar um caso auditado para cada receita anunciada.",
+        "Confrontar estados, atuação e saída com oráculos independentes e publicar erros, versões e condições iniciais.",
+        "Verificar regressões de importação passiva no navegador e em CPython e conferir os manuais e a navegação."
+      ]
     }
   ],
   "audit_history": [
@@ -7738,13 +7911,15 @@
       "status": "ACCEPTED",
       "authority": "project_coordinator",
       "decision_date": "2026-11-22",
-      "decision": "Keep passive .pvm (PathView 0.21.0) strictly linear/saturation-only (including StateSpace, StateFeedbackController, and continuous/discrete DynamicController including MIMO Hinf) to preserve R-21, and officially serve FuzzySystem and TSStateSpace+PDCController via deterministic passive PathSim 0.31.0 script generation (generate_pathsim_script, io.export_pathsim_script, Tab 5 button) while preserving ADR-006 polytopic_uncertain+PDC block",
+      "decision": "Require passive import and file processing in ControlLab. Allow opt-in deterministic TS/PDC PVM export for explicit execution in pinned PathView under Phase 12 acceptance. Retain the supported linear PVM profile, PathSim script export and ADR-006.",
       "resolves": [
         "DEC-OPEN-07"
       ],
-      "scope": "pathview_0210_passive_pvm_boundary_and_pathsim_0310_offline_script_export",
+      "scope": "passive_import_controlled_external_codegen_and_ts_pdc_pathview_phase12",
       "evidence_ref": "docs/architecture/ADR-013-pvm-nonlinear-boundary-and-pathsim-export.md",
-      "review_ref": "docs/audits/handoffs/WP-PHASE7-04-F9-DEC-OPEN-06-07-AUDIT.md"
+      "review_ref": "docs/audits/handoffs/WP-PHASE7-04-F9-DEC-OPEN-06-07-AUDIT.md",
+      "revision_date": "2026-12-01",
+      "revision_ref": "docs/architecture/Phase12-TS-PDC-PathView.md"
     },
     "ADR-014": {
       "status": "ACCEPTED",

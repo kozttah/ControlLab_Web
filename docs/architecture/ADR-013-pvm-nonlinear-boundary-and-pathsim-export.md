@@ -1,8 +1,22 @@
-# ADR-013 — Fronteira passiva do formato `.pvm` e exportação oficial de scripts PathSim `0.31.0` para modelos não lineares/fuzzy
+# ADR-013 — Geração controlada de código, importação passiva e interoperabilidade PathView/PathSim
 
-Data: 2026-11-22. Decisão do coordenador e auditoria independente F9: consolidar a fronteira verificada entre exportação nativa passiva `.pvm` (PathView `0.21.0`) e geração determinística passiva de scripts executáveis **PathSim `0.31.0`** para `FuzzySystem` e `TSStateSpace + PDCController`, preservando integralmente o requisito de segurança `R-21` e o bloqueio de `ADR-006`. Estado: aceito. Esta ADR resolve integralmente `DEC-OPEN-07` (`CL-DIR-001` Seção 17).
+**Decisão original** — 2026-11-22. **Revisão** — 2026-12-01, abertura da Fase 12.
 
-## Decisão em duas partes (validada em PathView `0.21.0` + PathSim `0.31.0`)
+## Fronteira do requisito R-21
+
+O ControlLab valida e interpreta os dados aceitos do arquivo, preservando seu conteúdo executável como texto. A importação, a reabertura de projetos e a simulação interna no navegador ou no CPython do ControlLab nunca avaliam código, expressões Python ou callbacks que chegaram em um arquivo. A extensão do arquivo, um hash e os metadados do autor não são autorizações de execução.
+
+Na exportação, o ControlLab pode gerar código para execução explícita em outro aplicativo. O exportador serializa matrizes, ganhos, condições iniciais e descritores em formatos tipados. O código executável vem de templates versionados, com operações e bibliotecas definidas pelo gerador. O caminho linear já usa `codeContext.code` para declarações numéricas. A revisão autoriza estender esse princípio ao callback do controlador TS/PDC no PathView. Os indicadores `code_executed=false` e `requires_explicit_user_execution=true` dizem respeito a essa geração e ao acionamento separado da execução pelo usuário.
+
+## Escopo auditado e extensão prevista
+
+O perfil `.pvm` linear/saturação continua sendo o perfil padrão. O script PathSim segue como opção suportada para Fuzzy e TS/PDC com premissas disponíveis. A Fase 12 define um perfil TS/PDC explícito para o PathView 0.21.0 com PathSim 0.31.0. A UI deve apresentar a prévia do código e indicar o runtime externo antes do download.
+
+O perfil TS/PDC usa a dinâmica da malha fechada num bloco ODE oficial e a exibirá em Scope. A aceitação depende do arquivo baixado pela via de produção, da abertura na interface oficial do PathView, da execução iniciada pelo usuário e da equivalência da trajetória com um oráculo independente. O [plano da Fase 12](./Phase12-TS-PDC-PathView.md) delimita as receitas, as hipóteses e os testes.
+
+A ADR-006 continua aplicável. Um politopo incerto sem premissas disponíveis ao controlador não habilita a lei PDC dependente de $h_i(x)$, seja em PathView ou em PathSim. A importação passiva também se aplica aos arquivos gerados pelo novo perfil.
+
+## Evidência do aceite original
 
 A inspeção do registro oficial fixado do PathView `0.21.0` e ensaios reais ponta a ponta em `tests/unit/f1/test_dec_open_07_pathsim.py` estabelecem uma fronteira clara e definitiva:
 
@@ -16,22 +30,10 @@ A exportação `.pvm` (`control_lab.io.make_pvm` / `export_pvm` / RPC `io.export
 
 A cadeia completa `make_pvm` → `pathview.converter.generate_python` (PathView `0.21.0` sem modificações) → simulação em PathSim `0.31.0` foi validada para controlador dinâmico MIMO $H_\infty$ contra integração independente `scipy.integrate.solve_ivp` (`DOP853`, `rtol=1e-10`, `atol=1e-12`) com erro máximo `< 1e-4`.
 
-### 2. Exclusão de sistemas não lineares/fuzzy do `.pvm` passivo e exportação oficial PathSim `0.31.0`
-
-`FuzzySystem` (Mamdani e Takagi-Sugeno, saída simples ou múltipla), `TSStateSpace` e `PDCController` permanecem **explicitamente fora** do `.pvm` nativo (`UnsupportedModelError` em `make_pvm`, preservando a chave `unsupported_pending_dec_open_07` em `PATHVIEW_BLOCK_REGISTRY` com referência `dec_open_07_decision: "ADR-013"`).
-
-**Justificativa de segurança (`R-21`)**: incorporar regras fuzzy, funções de pertinência arbitrárias ou interpolação não linear $h_i(x)$ dentro de um arquivo `.pvm` exigiria embutir expressões/código Python executável em `codeContext` ou parâmetros dinâmicos, violando a regra inegociável de que arquivos importados (`.pvm` / `.ctrlab`) são estritamente passivos (`code_executed=False`) e jamais executam código Python embutido.
-
-Em substituição, a via oficial para simulação externa desses modelos passa a ser o gerador determinístico e passivo de scripts **PathSim `0.31.0`**:
+### Script externo PathSim 0.31.0
 
 - **API Python**: `control_lab.io.generate_pathsim_script(plant, controller=None, scenario=None)` (`control_lab/io/pvm.py`) retorna `Result` com `code_executed=False` e `requires_explicit_user_execution=True`, produzindo código Python autossuficiente (zero dependência de `control_lab` no script gerado):
   - Para `TSStateSpace(kind="ts_measured")` (+ `PDCController` opcional): gera `ts_pdc_rhs` e `run_pathsim_simulation` sobre `pathsim.blocks.ODE` + `RKCK54` + `Scope`, validado em PathSim `0.31.0` real contra `scipy.integrate.solve_ivp` (`max_err < 1e-4`).
-  - Para `FuzzySystem` (Mamdani e TS): gera avaliador NumPy puro completo (`eval_fuzzy_point`) e `run_pathsim_simulation` sobre `Source` + `Function` + `Scope`, validado em PathSim `0.31.0` real contra `control_lab.fuzzy.evaluate` (`max_err < 1e-4` em Mamdani/TS e `< 1e-10` em multi-saída).
+  - Para `FuzzySystem` (Mamdani e TS): gera avaliador NumPy completo (`eval_fuzzy_point`) e `run_pathsim_simulation` sobre `Source` + `Function` + `Scope`, validado em PathSim `0.31.0` real contra `control_lab.fuzzy.evaluate` (`max_err < 1e-4` em Mamdani/TS e `< 1e-10` em multi-saída).
 - **Contrato RPC**: `io.export_pathsim_script` registrado em `control_lab/core/rpc.py` (`SUPPORTED_OPERATIONS` e `core.capabilities`), validado contra `rpc_response.schema.json`, aceitando modelos inline ou por referência no store, sempre emitindo `code_executed=False`, `requires_explicit_user_execution=True` e `media_type="text/x-python"`.
 - **Interface Web (Aba 5 — Fuzzy)**: botão `#btn-fuzzy-export-pathsim` (`web/features/views/fuzzy_view.ts`) conectado a `io.export_pathsim_script`, abrindo o modal passivo `#controllab-export-modal` com aviso explícito de execução manual (`ADR-013`) e download do arquivo `.py`.
-
-## Invariantes de segurança e bloqueios preservados
-
-1. **`R-21` preservado integralmente**: nenhum script gerado é executado durante a exportação ou importação no navegador ou no backend (`code_executed=False`, `requires_explicit_user_execution=True`).
-2. **`ADR-006` preservado integralmente**: a combinação `TSStateSpace(kind="polytopic_uncertain") + PDCController` continua estritamente bloqueada com `HYPOTHESIS_VIOLATED` tanto em `make_pvm` quanto em `generate_pathsim_script` e `io.export_pathsim_script`, pois premissas incertas não medidas não podem ser escalonadas por lei PDC dependente de $h_i(x)$.
-3. **Sem modificação de contratos ouro**: os schemas em `contracts/schemas/` e fixtures ouro em `contracts/fixtures/` permanecem inalterados e íntegros.

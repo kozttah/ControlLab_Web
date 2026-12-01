@@ -450,7 +450,7 @@ A especificação oficial `.pvm` v1.0.0 exige `version`, `metadata`, `graph.node
 
 **Sinais e porta de referência**: exportar `feedback_sign`, sinal de Adder e mapa `u_ff` com dimensão m. Para LQR, a lei típica é `u=−Kx + N r_y`; para LMI PDC `u=Σ h_i K_i x` (ou negativa quando declarada). Uma malha com realimentação de estados deve disponibilizar explicitamente x e não apenas y quando `C≠I`. Para LQG, exportar observador/controller dinâmico completo, nunca substituí-lo por um ganho estático.
 
-**Blocos customizados e segurança**: parâmetros de blocos podem ser expressões Python e `codeContext.code` executa no PathView; por isso o ControlLab gera **apenas código derivado determinístico** para matrizes/funções suportadas e oferece preview textual, sem jamais importar e executar `codeContext.code` recebido de terceiros. Exportações de controles Fuzzy/PDC dependem da disponibilidade real dos blocos e callbacks aceitos na versão-alvo; senão gerar script CPython/PathSim ou mensagem transparente de limitação.
+**Blocos customizados e segurança.** O PathView pode avaliar parâmetros Python e o campo `codeContext.code` durante a simulação no runtime externo. O ControlLab trata código e expressões recebidos em arquivos como dados, mesmo quando o arquivo se declara gerado pelo ControlLab. Para os perfis de exportação suportados, o ControlLab gera código determinístico a partir de templates fixos e dados tipados, com prévia textual e execução externa explícita. A interoperabilidade de cada perfil depende dos blocos e callbacks aceitos na versão-alvo e do parecer F9.
 
 ## 9.4. FML e modelos fuzzy
 
@@ -769,7 +769,7 @@ Aplicar SemVer separadamente a `control_lab`, contrato RPC, schema `.ctrlab` e U
 | R-18 | UI responsiva com preview transitório | F8/F7 | Arraste/commit e regressão de FPS |
 | R-19 | Projeto `.ctrlab` reproduzível | F1/F7 | Round-trip, versionamento e hashes |
 | R-20 | Exportação `.pvm` compatível PathView | F1/F9 | G-0D com abertura e trajetória |
-| R-21 | Importação passiva e controle de código | F1/F7/F9 | Sem `eval/exec` de arquivos importados |
+| R-21 | Importação passiva no ControlLab e geração controlada de código para execução externa | F1/F7/F9 | Sem avaliação de código ou expressões de arquivos no ControlLab. Exportações executáveis por template determinístico, dados tipados e execução externa explícita. |
 | R-22 | Privacidade, CSP, recursos fixos e offline | F7/F9 | Testes de rede e supply chain |
 | R-23 | Testes científicos independentes de autoria | F9 | Oráculo de pacote distinto/analítico |
 | R-24 | Ownership de diretórios e governança multiagente | F9 | CODEOWNERS, ADR e CI de contratos |
@@ -1011,10 +1011,10 @@ A decisão do coordenador registrada em `docs/architecture/ADR-011-mit-license-a
 
 # Adendo normativo — ADR-012 e ADR-013 (DEC-OPEN-06 e DEC-OPEN-07)
 
-As decisões registradas em `docs/architecture/ADR-012-hinf-riccati-stable-subclass.md` e `docs/architecture/ADR-013-pvm-nonlinear-boundary-and-pathsim-export.md` encerram integralmente `DEC-OPEN-06` e `DEC-OPEN-07` (Seção 17):
+As decisões registradas em `docs/architecture/ADR-012-hinf-riccati-stable-subclass.md` e `docs/architecture/ADR-013-pvm-nonlinear-boundary-and-pathsim-export.md` registram o aceite histórico de `DEC-OPEN-06` e `DEC-OPEN-07` (Seção 17). A revisão da ADR-013 estende o escopo para a Fase 12.
 
 - **ADR-012 (`DEC-OPEN-06`)**: promove à maturidade `stable` exclusivamente a subclasse `continuous_regular_dgkf_mixed_sensitivity` em `design_hinf_mixed_sensitivity` — sistemas LTI contínuos (`dt=None`), quadrados ($p = m \ge 1$), estabilizáveis/detectáveis, com filtros $W_S, W_U, W_T$ Hurwitz e $D_{12}/D_{21}$ de posto completo — sob emissão obrigatória dos resíduos relativos de Riccati (`< 1e-8`), margem de acoplamento $\gamma^2 - \rho(X_\infty Y_\infty) > 0$, verificação Hamiltoniana exata do Lema Real Limitado (Bruinsma-Steinbuch 1990) em todo $\omega \in [0, \infty)$ e oráculo independente Clarabel BRL (`tests/oracles/test_hinf_dgkf_oracle.py`). Síntese $H_\infty$ discreta, plantas não quadradas, problemas singulares e plantas generalizadas arbitrárias permanecem fora dessa subclasse e são direcionados à Aba 6 (LMI/SDP, `ADR-010`).
-- **ADR-013 (`DEC-OPEN-07`)**: delimita a fronteira verificada em PathView `0.21.0` + PathSim `0.31.0`: (i) o formato passivo `.pvm` cobre `StateSpace`, `StateFeedbackController` e `DynamicController` (contínuo/discreto, incluindo compensadores SISO, LQG e controladores dinâmicos MIMO $H_\infty$ validados ponta a ponta com erro `< 1e-4`); (ii) `FuzzySystem` e `TSStateSpace + PDCController` permanecem excluídos do `.pvm` passivo para preservar `R-21` (zero código Python executável em importações) e passam a ser oficialmente atendidos pela geração determinística passiva de scripts PathSim `0.31.0` (`generate_pathsim_script`, RPC `io.export_pathsim_script` e botão `#btn-fuzzy-export-pathsim` na Aba 5, com `code_executed=False` e `requires_explicit_user_execution=True`), mantendo o bloqueio de `polytopic_uncertain + PDC` (`ADR-006`).
+- **ADR-013 (DEC-OPEN-07)** — Registra o escopo auditado dos diagramas lineares com saturação e dos scripts PathSim para Fuzzy e TS/PDC. A revisão de 01/12/2026 autoriza desenvolver um perfil TS/PDC para execução no PathView. O R-21 exige passividade na importação e no processamento de arquivos pelo ControlLab. A exportação determinística pode conter código gerado para execução externa explícita. O bloqueio científico da ADR-006 segue aplicável.
 
 # Adendo normativo — Revisão de Interface e Multi-I/O (`CL-UX-DIR-001 v1.1.0` — Fase 11)
 
@@ -1025,3 +1025,6 @@ A revisão `v1.1.0` do Documento Diretor de Design (`docs/architecture/ControlLa
 - **Exibição explícita do controlador sintetizado na Aba 4 (MIMO)** (realização $(A_k, B_k, C_k, D_k)$ do controlador $K_\infty$ diretamente na tela, em paridade com o desacoplador, além do Workspace Dock);
 - **Renomeação da Aba 5 para `5. Controle Fuzzy e ANFIS`** (desambiguada da Aba 6 `6. Obtenção de Modelos TS`), com **editor Fuzzy $N$ entradas $\times$ $M$ saídas livre** e **ANFIS via importação CSV** (seleção livre de colunas de entrada/saída, suporte multi-saída em `control_lab/fuzzy/anfis.py` e número de funções de pertinência configurável por entrada).
 
+# Adendo normativo — Exportação TS/PDC para PathView (Fase 12)
+
+A [revisão da ADR-013](https://github.com/kozttah/ControlLab_Web/blob/main/docs/architecture/ADR-013-pvm-nonlinear-boundary-and-pathsim-export.md) e o [plano da Fase 12](https://github.com/kozttah/ControlLab_Web/blob/main/docs/architecture/Phase12-TS-PDC-PathView.md) definem o perfil TS/PDC com execução explícita no PathView e os critérios T-PDC-PVM-01 a T-PDC-PVM-05. A F9 mantém o aceite do perfil linear e condiciona a disponibilização do novo perfil à evidência de produção para as hipóteses, versões e receitas declaradas. A cópia em `docs/` preserva o mesmo texto normativo.

@@ -1,31 +1,20 @@
 # Manual de Uso Ilustrado — ControlLab Web
 
+**Edição online · Fase 11 · versão beta**
+
 Bem-vindo ao **ControlLab Web**, uma bancada científica integrada de modelagem, identificação, análise clássica/multivariável, controle nebuloso Takagi–Sugeno e síntese convexa via Desigualdades Matriciais Lineares (**LMIs / SDPs**) que executa **100% localmente no navegador** sobre **WebAssembly (`Pyodide`)**, sem necessidade de instalar Python ou servidores externos na máquina do usuário.
 
-> **Versão para impressão e compartilhamento:** baixe também a edição editorial em **[PDF Diagramado A4 (`Manual_de_Uso_ControlLab_Web.pdf`)](./Manual_de_Uso_ControlLab_Web.pdf)**.
+> Para impressão, o [PDF A4 da edição anterior](./Manual_de_Uso_ControlLab_Web.pdf) continua disponível. Use esta edição online para os procedimentos da Fase 11.
 
 ---
 
-## Sumário Rápido da Jornada de Engenharia
+## Percursos de laboratório
 
-```mermaid
-flowchart LR
-    DOCK["Workspace Dock\n(Fonte Única de Objetos)"]
-    T1["1. Identificação\nARX / OE / MOESP / N4SID"]
-    T2["2. Frequência SISO\nBode / Nyquist / Lugar das Raízes"]
-    T3["3. Espaço de Estados\nPBH / LQR / Kalman / LQG"]
-    T4["4. Frequência MIMO\nσ(G,S,T) / RGA / H∞ DGKF"]
-    T5["5. Fuzzy, TS & ANFIS\nMamdani / TS / IEEE 1855 FML"]
-    T6["6. Obtenção de Modelos TS\nSetor (2ⁿ) / TPMT / FEMT Delaunay"]
-    T7["7. LMIs, SDPs & Robustez\nDSL forall / PDC / Certificação 5D"]
-    PV["PathView 0.21.0 (.pvm)\n& PathSim 0.31.0 (.py)"]
-
-    T1 -- "Promover modelo" --> DOCK
-    T6 -- "Registrar TSStateSpace" --> DOCK
-    DOCK --> T2 & T3 & T4 & T5 & T7
-    T3 & T4 -- "Exportar .pvm" --> PV
-    T5 & T7 -- "Exportar Script PathSim (.py)" --> PV
-```
+| Objetivo | Percurso |
+| --- | --- |
+| Projetar a partir de dados | Comece na Aba 1, registre um modelo validado no Workspace e abra a análise na Aba 2, na Aba 3 ou na Aba 4. |
+| Comparar inferência fuzzy com ajuste por dados | Na Aba 5, edite as regras, avalie a superfície de controle e treine um ANFIS a partir de um CSV. |
+| Controlar uma planta não linear | Derive o modelo TS na Aba 6, projete o PDC na Aba 7 e simule o script exportado no PathSim. |
 
 ---
 
@@ -60,15 +49,22 @@ A **Aba 1 (`1. Identificação de Sistemas`)** conduz a modelagem orientada a da
 
 ---
 
-## 3. Aba 2 — Controle Clássico SISO no Domínio da Frequência
+## 3. Aba 2 — Frequência SISO e critério de Nyquist
 
-Na **Aba 2 (`2. Frequência SISO`)**, você projeta compensadores dinâmicos $C(s)$ ou discretos $C(z)$ (por polinômios `num/den` ou polos/zeros/ganho `ZPK`), ajusta o ganho com pré-visualização instantânea e confirmação exata no motor Python, avalia atraso de transporte exato $e^{-j\omega\tau}$ vs. aproximação de Padé e inspeciona quatro visões sincronizadas com *datatips* clicáveis:
-- **Diagrama de Bode** (magnitude e fase com **Margem de Ganho**, **Margem de Fase** e **Margem de Atraso**);
-- **Diagrama de Nyquist** com destaque do ponto crítico $(-1, j0)$;
-- **Lugar das Raízes (*Root Locus*)**;
-- **Resposta ao Degrau em Malha Fechada**.
+Selecione uma planta contínua ou discreta no **Workspace**. Na Aba 2, configure o compensador $C(s)$ ou $C(z)$ por numerador e denominador ou por polos, zeros e ganho. **Atualizar 4 Gráficos SISO (Bode / Nyquist / LR / Degrau)** reúne Bode, Nyquist, Lugar das Raízes e resposta ao degrau. Em **Avaliar Bode / Nyquist / Margens**, ajuste a faixa de frequência e consulte as margens disponíveis.
 
-![Aba 2 — Projeto SISO mostrando sintonia de compensador, margens de estabilidade e os 4 gráficos sincronizados: Bode, Nyquist, Lugar das Raízes e Degrau](./assets/04_tab2_siso_frequency.png)
+- **Nyquist.** Os eixos representam a resposta de malha aberta $L(j\omega)$ ou $L(e^{j\omega T_s})$. A linha contínua percorre a faixa exibida. Os trechos pontilhados completam o contorno e a legenda distingue as indentações para desviar de polos na fronteira. Em tempo discreto, os extremos da volta completa, $\omega=\pm\pi/T_s$, correspondem ao mesmo ponto da fronteira, $z=-1$.
+- **Inspeção.** Clique sobre a curva para ler a frequência em rad/s, a distância até $-1$ e o módulo da sensibilidade $1/|1+L|$ naquele ponto.
+- **Contagem.** Em realimentação negativa, $P$ conta os polos instáveis de malha aberta, $N$ conta as voltas líquidas em torno de $-1$ com sentido horário positivo e $Z=P+N$ conta os polos instáveis de malha fechada. Uma passagem pelo ponto crítico torna a contagem inconclusiva. Leia o motivo indicado no cartão, especialmente em casos de fronteira, atraso exato ou cancelamento.
+- **Lugar das Raízes.** O gráfico discreto mostra o círculo unitário centrado e com a mesma escala nos dois eixos do plano $z$. As regiões de segunda ordem são guias heurísticos. Confirme a resposta no tempo depois de escolher o ganho.
+
+### Ensaio contínuo com duas voltas horárias
+
+Crie uma função de transferência contínua no Workspace com numerador $[-2,\,2]$ e denominador $[1,\,1,\,0]$. Com compensador e ganho unitários, a malha tem $L(s)=2(1-s)/(s(s+1))$. Calcule os gráficos e procure a indentação do polo na origem. O polinômio de malha fechada é $s^2-s+2$. Seus dois polos estão no semiplano direito, em concordância com $P=0$, $N=2$, $Z=2$. A contagem usa o contorno completo, inclusive quando a bancada indica recorte visual.
+
+### Ensaio discreto com polo de malha aberta na fronteira
+
+Crie uma função discreta com numerador $[0.5]$, denominador $[1,\,-1]$ e $T_s=0.2$ s. Use compensador e ganho unitários. A imagem de Nyquist de $L(z)=0.5/(z-1)$ tem um desvio no polo $z=1$ e o diagnóstico indica $P=N=Z=0$. Em **Parâmetros do Lugar das Raízes**, ajuste **K máx** para 3 e clique em **Avaliar Lugar das Raízes**. O polo de malha fechada para ganho unitário, $z=0.5$, fica no interior do círculo unitário.
 
 ---
 
@@ -93,17 +89,35 @@ Para sistemas com múltiplas entradas e múltiplas saídas, a **Aba 4 (`4. Frequ
 
 ![Aba 4 — Análise MIMO 2x2 exibindo valores singulares de G, S e T, picos de sensibilidade e matriz RGA com pareamento recomendado](./assets/06_tab4_mimo_hinf.png)
 
+### Ler o controlador sintetizado
+
+1. Clique em **Carregar Planta MIMO 2×2 (Exemplo)**. Examine os valores singulares e a RGA da planta.
+2. Clique em **Sintetizar Controlador H∞ (Planta Generalizada P)**. Confira o $\gamma$ atingido e os diagnósticos de síntese.
+3. No cartão **Controlador Sintetizado K∞ (Espaço de Estados)**, leia $A_k,B_k,C_k,D_k$, dimensões e polos exibidos. Ajuste as casas decimais na barra superior e use **Copiar Matrizes K∞** para copiar os valores.
+4. Clique em **Registrar Controlador K∞ no Workspace** para reutilizar o objeto em outra operação ou selecioná-lo para exportação compatível ao PathView.
+
 ---
 
-## 6. Aba 5 — Controle Fuzzy (Mamdani & TS), ANFIS e IEEE 1855-2016 FML
+## 6. Aba 5 — Controle Fuzzy e ANFIS
 
-A **Aba 5 (`5. Controle Fuzzy, TS e ANFIS`)** cobre sistemas de inferência nebulosa:
-- Edição visual e paramétrica de **Funções de Pertinência** (`triangular`, `trapezoidal`, `gaussiana`, `bell`, consequentes constantes/lineares);
-- Editor de **Base de Regras** e geração da **Superfície de Controle 3D / Mapa de Calor** + avaliação pontual;
-- **Ajuste Híbrido `ANFIS`** orientado a dados;
-- Intercâmbio completo no padrão internacional **IEEE 1855-2016 (`FML` XML)** e botão **`Exportar Script PathSim (.py)`**.
+### Editar e inspecionar um sistema fuzzy
 
-![Aba 5 — Sistema Fuzzy com editor de funções de pertinência, superfície de controle, intercâmbio IEEE 1855-2016 FML e exportação PathSim](./assets/07_tab5_fuzzy_anfis.png)
+Selecione **Mamdani** ou **Takagi–Sugeno**. Use **+ Entrada** e **+ Saída** para montar o sistema e defina o universo e os termos de cada variável.
+
+- **Duas entradas.** Na **Matriz de regras 2D**, linhas e colunas representam os termos das duas entradas. Em cada célula, selecione um consequente para cada saída.
+- **Uma entrada ou três ou mais entradas.** Use o **Construtor de regras** em tabela. Edite os antecedentes **SE** e os consequentes **ENTÃO** de todas as saídas.
+- **Superfície e ponto.** Escolha a saída e os eixos da fatia 2D, fixe as demais entradas quando existirem e clique em **Calcular Superfície Fuzzy**. Use **Avaliar Ponto** para conferir os valores de saída em uma condição específica.
+
+### Treinar ANFIS com duas saídas a partir de CSV
+
+1. Em **Treinamento ANFIS**, selecione [anfis_multi_saida.csv](./assets/anfis_multi_saida.csv) em **Arquivo CSV**. Você também pode colar um CSV ou selecionar um **Dataset do Workspace**.
+2. Em **Colunas e pertinências**, marque **Entrada (X)** para x1 e x2, **Saída (Y)** para ya e yb, e **Ignorar** para a coluna de nome ignorar. A ordem das colunas no arquivo pode intercalar entradas e saídas.
+3. Digite **3** pertinências do tipo **Sino** para x2 e **2** do tipo **Gaussiana** para x1. Use **0,2** como fração de validação e **3** épocas. Das 81 linhas, 16 ficam para validação e 65 para treino. A grade tem $3\times 2=6$ regras e $6(2+1)=18$ colunas no regressor de consequentes afins. A bancada limita a capacidade conforme as amostras e a configuração. O resultado também informa se há deficiência de posto.
+4. Clique em **Treinar ANFIS** e compare o RMSE agregado de treino e validação, além do histórico por época. Use **Avaliar Ponto** para conferir os valores de cada saída. Neste exemplo, $y_a=2x_1-x_2$ e $y_b=x_1+3x_2$. Para $x_1=-0.12$ e $x_2=0.37$, os valores de referência são $-0.61$ e $0.99$.
+
+### Importar e exportar FML
+
+Clique em **Importar FML** para abrir o seletor de arquivos. Escolha um arquivo FML de extensão .fml ou .xml no perfil **IEEE 1855-2016** suportado. Depois da leitura, confira as variáveis, os termos e a base de regras. Use **Exportar FML** para guardar o modelo ou **Exportar Script PathSim (.py)** para o fluxo de simulação compatível.
 
 ---
 
@@ -151,7 +165,8 @@ Na **Aba 7**:
 2. Em **Template**, escolha **`Takagi-Sugeno PDC Relaxado (∀ i, ∀ j > i v2.0)`** e clique em **`Sincronizar Diretiva system na DSL`**. O compilador simbólico interpreta as macros `M(i, j)` e os quantificadores `forall i` e `forall i, j where j > i`, expandindo automaticamente os **7 blocos LMI** sem usar `eval`.
 3. Clique em **`Resolver LMI`**. O solver **Primal-Dual HSDE nativo** resolve o SDP diretamente no navegador em milissegundos, audita a solução em **5 dimensões independentes** (resíduos primal/dual, *gap*, autovalor mínimo $\lambda_{\min} > 0$ nos blocos originais não escalonados e condicionamento) e recupera automaticamente os ganhos de realimentação de cada regra:
    $$K_1, \; K_2, \; \dots, \; K_{N_r} \qquad \text{via} \quad K_i = Y_i Q^{-1}.$$
-4. Clique em **`Registrar Controlador no Workspace`** para salvar o objeto canônico **`PDCController`** (`pdc-ts-coupled-2d#r1`) no `Workspace Dock`.
+4. Confira as matrizes recuperadas, o espectro e o diagnóstico de viabilidade no cartão de resultados.
+5. Clique em **`Registrar Controlador no Workspace`** para salvar o objeto canônico **`PDCController`** (`pdc-ts-coupled-2d#r1`) no `Workspace Dock`.
 
 ![Aba 7 — Modelo TS (3 regras FEMT) selecionado com selo verde de partição simplicial verificada e DSL v2.0 do PDC Relaxado](./assets/11_tab7_lmi_pdc_editor.png)
 

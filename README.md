@@ -5,18 +5,20 @@
 [![CI](https://github.com/kozttah/ControlLab_Web/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/kozttah/ControlLab_Web/actions/workflows/ci.yml)
 [![Especificação](https://img.shields.io/badge/Documento_Diretor-CL--DIR--001_v1.0.0-0f172a)](./ControlLab_Web_Documento_Diretor_v1.0.md)
 [![UX & Design](https://img.shields.io/badge/Design_Diretor-CL--UX--DIR--001_+_ADR--014-1d4ed8)](./docs/architecture/ControlLab_Web_Design_Diretor_v1.0.md)
-[![Status](https://img.shields.io/badge/Produto-Beta_(131%2F131_WPs)-d97706)](./PROJECT_STATE.json)
+[![Status](https://img.shields.io/badge/Produto-Beta_(138%2F138_WPs)-d97706)](./PROJECT_STATE.json)
 [![Manual](https://img.shields.io/badge/Manual_de_Uso-Ilustrado_(MD)-0284c7)](./docs/manual/Manual_de_Uso_ControlLab_Web.md)
-[![Manual PDF](https://img.shields.io/badge/Manual_de_Uso-PDF_Diagramado-dc2626)](./docs/manual/Manual_de_Uso_ControlLab_Web.pdf)
+[![Manual PDF](https://img.shields.io/badge/Manual_de_Uso-PDF_da_edicao_anterior-dc2626)](./docs/manual/Manual_de_Uso_ControlLab_Web.pdf)
 [![Licença](https://img.shields.io/badge/Licen%C3%A7a-MIT-059669)](./LICENSE)
 
 O ControlLab Web reúne um motor científico em `NumPy`/`SciPy`, modelos canônicos, diagnósticos numéricos, modelagem Takagi–Sugeno (Setor, TPMT e FEMT Simplicial), síntese baseada em LMIs/SDP e arquivos portáteis para ensino, pesquisa e engenharia de controle. O cálculo no navegador é executado em um Web Worker Pyodide, sem backend científico remoto obrigatório. O mesmo pacote `control_lab` pode ser utilizado diretamente em CPython local.
 
-A especificação normativa é o [Documento Diretor CL-DIR-001](./ControlLab_Web_Documento_Diretor_v1.0.md), complementado pelas [decisões de arquitetura (`ADR-009` a `ADR-015`)](./docs/architecture/), pelo [Documento Diretor de Design e UX (`CL-UX-DIR-001`)](./docs/architecture/ControlLab_Web_Design_Diretor_v1.0.md), pelo [Documento Diretor de Modelagem TS/qLPV (`CL-TS-MOD-DIR-001 v1.3.0`)](./docs/architecture/ControlLab_Web_Modelagem_TS_qLPV_Diretor_v1.0.md) e pelo [Documento Diretor da DSL de LMIs (`CL-LMI-DSL-DIR-001`)](./docs/architecture/ControlLab_Web_LMI_DSL_Design_Diretor_v1.0.md). Para um guia prático passo a passo com capturas de tela reais (incluindo importação `.pvm` no PathView e simulação `TS + PDC` no PathSim), consulte o **[Manual de Uso Ilustrado (Markdown)](./docs/manual/Manual_de_Uso_ControlLab_Web.md)** ou baixe o **[Manual em PDF Diagramado (A4)](./docs/manual/Manual_de_Uso_ControlLab_Web.pdf)**. O [PROJECT_STATE.json](./PROJECT_STATE.json) registra os gates, os WorkPackages e seus pareceres independentes de aceite.
+A especificação normativa é o [Documento Diretor CL-DIR-001](./ControlLab_Web_Documento_Diretor_v1.0.md), complementado pelas [decisões de arquitetura (`ADR-009` a `ADR-015`)](./docs/architecture/), pelo [Documento Diretor de Design e UX (`CL-UX-DIR-001`)](./docs/architecture/ControlLab_Web_Design_Diretor_v1.0.md), pelo [Documento Diretor de Modelagem TS/qLPV (`CL-TS-MOD-DIR-001 v1.3.0`)](./docs/architecture/ControlLab_Web_Modelagem_TS_qLPV_Diretor_v1.0.md) e pelo [Documento Diretor da DSL de LMIs (`CL-LMI-DSL-DIR-001`)](./docs/architecture/ControlLab_Web_LMI_DSL_Design_Diretor_v1.0.md). Para um guia prático passo a passo com capturas de tela reais (incluindo importação `.pvm` no PathView e simulação `TS + PDC` no PathSim), consulte o **[Manual de Uso Ilustrado (Markdown)](./docs/manual/Manual_de_Uso_ControlLab_Web.md)** ou baixe o **[PDF A4 da edição anterior](./docs/manual/Manual_de_Uso_ControlLab_Web.pdf)**. O [PROJECT_STATE.json](./PROJECT_STATE.json) registra os gates, os WorkPackages e seus pareceres independentes de aceite.
+
+**[Índice da documentação e dos roteiros de laboratório](./docs/README.md)**
 
 ## Testar no navegador
 
-**[Abrir ControlLab Web — versão beta](https://kozttah.github.io/ControlLab_Web/)** · **[Manual de Uso (Markdown)](./docs/manual/Manual_de_Uso_ControlLab_Web.md)** · **[Manual de Uso (PDF Diagramado)](./docs/manual/Manual_de_Uso_ControlLab_Web.pdf)**
+**[Abrir ControlLab Web — versão beta](https://kozttah.github.io/ControlLab_Web/)** · **[Manual de Uso (Markdown)](./docs/manual/Manual_de_Uso_ControlLab_Web.md)** · **[PDF A4 da edição anterior](./docs/manual/Manual_de_Uso_ControlLab_Web.pdf)**
 
 O endereço permite utilizar todas as sete bancadas da plataforma sem instalar Python ou Node.js. Na primeira abertura, o navegador precisa baixar e inicializar o motor Pyodide e seus pacotes; esse carregamento pode demorar alguns segundos. Aguarde o indicador **Motor: ready** antes de confirmar um cálculo. Todo o processamento ocorre no próprio dispositivo e os projetos ficam no armazenamento local do navegador; exporte o arquivo `.ctrlab` para guardar ou transferir seu workspace completo (incluindo sistemas lineares, politópicos, Takagi-Sugeno, datasets e condições LMI).
 
@@ -24,7 +26,7 @@ A versão publicada é destinada a uso e validação em estágio beta, preservan
 
 ## Estado atual
 
-**Referência em 24/11/2026:** **120 de 120 WorkPackages aprovados pela auditoria independente F9 (`ACCEPTED_BY_F9`, 0 pendentes)**, cobrindo os quatro gates da Fase 0 e as Fases 1–9 (incluindo os 6 ciclos da arquitetura **Native SDP v2.0 — `ADR-015`**, com vetorização simétrica `svec`, salvaguarda de estagnação `1b'` e `BROWSER_ENVELOPE` recalibrado para `1.792 / 3.072` variáveis). O produto mantém explicitamente o selo **beta**: a aprovação dos WorkPackages valida cada capacidade dentro do domínio auditado, sem declarar certificação integral para casos fora das hipóteses documentadas.
+**Referência em 01/12/2026.** Os **138 WorkPackages** estão aprovados pela F9, incluindo os sete da Fase 11. O produto está em estágio **beta**, com o domínio de cada capacidade descrito nos pareceres.
 
 | Gate / Marco | Resultado | Capacidade verificada |
 | --- | --- | --- |
@@ -34,8 +36,10 @@ A versão publicada é destinada a uso e validação em estágio beta, preservan
 | **G-0D** | `ACCEPTED_BY_F9` | Round-trip `.ctrlab`, exportação `.pvm` passiva (estático/dinâmico/saturação) e scripts PathSim `0.31.0`, validados em PathView `0.21.0` / PathSim `0.31.0`. |
 | **Fases 1–8** | `ACCEPTED_BY_F9` | 6 bancadas completas, arquitetura **Workspace-First (`ADR-014`)**, DSL LMI v2.0 direta + observadores TS não medidos, ANFIS, $\mathcal{H}_\infty$ DGKF estável (`ADR-012`) e scripts PathSim (`ADR-013`). |
 | **Fase 9 (`ADR-015`)** | `ACCEPTED_BY_F9` | Solver SDP Nativo v2.0 (6 ciclos): `F_k_packed` *zero-copy*, cone LP 1D, workspace *in-place*, HSDE + Gondzio + estagnação `1b'`, Fujisawa F1/F2 + isometria `svec` (`F2`/`F3_blas`), fusão simétrica DSL + `recover` na Aba 6, decomposição cordal, Schur esparso `splu` e Gram cônico esparso `A_cone_csc` — envelope recalibrado **`1.792 / 3.072` variáveis** (`n=28` em `0.77s`, `n=56` denso em `8.20s`, `n=72` esparso em `7.71s` no Chromium Wasm). |
+| **Fase 10** | `ACCEPTED_BY_F9` | Bancada de modelagem TS na Aba 6 e fluxo TS/PDC com LMIs na Aba 7. |
+| **Fase 11** | `ACCEPTED_BY_F9` | Nyquist, plano z, exibição do controlador H∞, ergonomia de gráficos e Fuzzy/ANFIS multi-I/O. [Parecer F9](./docs/audits/handoffs/WP-UX11-06-F9-PHASE11-UX-MULTIIO-AUDIT.md). |
 
-A [execução CI dessa referência (#45083984167)](https://github.com/kozttah/ControlLab_Web/actions/runs/45083984167) concluiu **todos os 9 jobs (A–H)** com sucesso:
+Como registro histórico da Fase 9, a [execução CI #45083984167](https://github.com/kozttah/ControlLab_Web/actions/runs/45083984167) concluiu **todos os 9 jobs (A–H)** com sucesso:
 
 - **A — Python static:** `ruff`, `mypy`, `pip check` e sanidade do pacote `control_lab`.
 - **B — CPython math (`core_no_sdp`):** **569 testes aprovados, 0 skips** (ambiente enxuto `requirements-core.lock`, sem `clarabel`, `cvxpy`, `pathview` ou `pathsim`).
@@ -51,7 +55,7 @@ A [execução CI dessa referência (#45083984167)](https://github.com/kozttah/Co
 
 Evidências detalhadas estão nos [handoffs F9](./docs/audits/handoffs/), no [relatório dos gates da Fase 0](./docs/audits/RELATORIO_STATUS_GATES_FASE0.md) e no [fechamento CI](./docs/audits/CI_RECONCILIATION_2026-11-17.md). Relatórios de auditorias anteriores são preservados como histórico.
 
-## Arquitetura da bancada — Workspace-First (`ADR-014`) e 6 abas
+## As sete bancadas — Workspace-First (`ADR-014`)
 
 ![Arquitetura modular](./controllab_v1_assets/arquitetura_v1.png)
 
@@ -64,16 +68,17 @@ A interface segue a diretriz **Workspace-First** formalizada na [ADR-014](./docs
   - **Sistema Takagi-Sugeno (`ts`)** com número **ilimitado** de regras, editor de premissas `[z_min, z_max]` com classificação **Medida / Não Medida** e funções de ponderação analíticas `h_i(z)` com validação convexa em tempo real ($\sum h_i(z) = 1$, $h_i(z) \ge 0$, sem `eval`), registrando `ts_measured` ou `ts_partially_observed`;
   - **Séries Temporais CSV (`csv`)** com particionamento treino/holdout;
   - **Exemplos prontos** (Integrador Duplo, Massa-Mola-Amortecedor, 1ª Ordem, Planta MIMO 2×2, Dataset PRBS, Politópico 2 Vértices e TS com Premissa Não Medida) e persistência integral em `.ctrlab`.
-- **Abas de projeto focadas em parâmetros de projeto:** cada uma das 6 abas seleciona um sistema já definido no Workspace (com atalhos diretos **Editar Sistema no Workspace…** e **+ Novo Sistema**) e concentra exclusivamente os parâmetros de síntese e análise daquela disciplina:
+- **Abas de projeto focadas em parâmetros de projeto:** as abas que consomem modelos ou dados permitem selecioná-los no Workspace (com atalhos diretos **Editar Sistema no Workspace…** e **+ Novo Sistema**) e concentra exclusivamente os parâmetros de síntese e análise daquela disciplina:
 
 | Aba | Bancada e fluxo integrado no navegador | Núcleo científico (`control_lab`) |
 | --- | --- | --- |
 | **1. Identificação** | Upload/seleção de CSV, particionamento treino/holdout, comparação de estruturas, gráficos de validação/resíduos (ACF/CCF, FIT) e registro/reutilização do modelo no Workspace (`core.reuse_model`). | ARX, OE, Subespaços (MOESP/N4SID), pré-processamento, excitação persistente (PE) e diagnóstico de resíduos. |
-| **2. Frequência SISO** | Diagrama de Bode, Lugar das Raízes, resposta ao degrau com *datatips*, margens de estabilidade, projeto de compensadores (Lead, Lag, PID) com Fast-Preview (`R-23`) e commit autoritativo. | Resposta em frequência, margens, *root locus*, discretização e síntese SISO. |
+| **2. Frequência SISO** | Bode, Nyquist com contorno e contagem orientada, Lugar das Raízes, resposta ao degrau com *datatips*, margens de estabilidade, projeto de compensadores (Lead, Lag, PID) com Fast-Preview (`R-23`) e commit autoritativo. | Resposta em frequência, margens, *root locus*, discretização e síntese SISO. |
 | **3. Espaço de Estados** | Cartões de KPIs e badges PBH, edição de pesos `Q, R, x0` com slider interativo (`R-23`), atalho para edição da planta no Workspace, observadores/Kalman (LQG), simulação temporal e exportação `.pvm`. | PBH/posto, Lyapunov/Sylvester, CARE/DARE, LQR, observadores, Kalman/LQG e simulação LTI. |
 | **4. Frequência MIMO** | Valores singulares ($\bar{\sigma}, \underline{\sigma}$), matriz RGA, curvas de sensibilidade ($S, T, KS$), pesos $W_S, W_U, W_T$ e síntese $\mathcal{H}_\infty$ com exportação `.pvm` de `DynamicController`. | RGA, valores singulares, sensibilidades MIMO e subclasse estável $\mathcal{H}_\infty$ DGKF 2-Riccati com certificado Hamiltoniano exato ([ADR-012](./docs/architecture/ADR-012-hinf-riccati-stable-subclass.md)). |
-| **5. Fuzzy, TS & ANFIS** | Editor visual de funções de pertinência e regras Mamdani/TS, superfície de controle, treinamento **ANFIS** interativo, importação/exportação FML (`IEEE 1855-2016`, perfil suportado) e exportação de script **PathSim `0.31.0`** ([ADR-013](./docs/architecture/ADR-013-pvm-nonlinear-boundary-and-pathsim-export.md)). | Inferência Mamdani/TS, parser/exporter FML, ANFIS e semântica tipada TS/PDC (`ADR-006`). |
-| **6. LMIs & SDPs** | Seleção de sistema do Workspace (LTI, Generalizada, Politópico ou TS), conjuntos de índices DSL, gerador de observadores TS para premissas não medidas (`dA[k]`, `dC[k]`), editor **DSL v2.0** estilo Monaco com leitura matemática interpretada, fusão simétrica automática ($\Upsilon_{ij} + \Upsilon_{ji} \prec 0$), exibição genérica de variáveis recuperadas (`recover`), alerta BMI, tabela de progresso de iterações + botão **Cancelar**, **Certificado de Auditoria 5D**, espectro de autovalores e exportação **CVXPY (`.py`) / YALMIP (`.m`)**. | Compilador direto para SDP empacotado *zero-copy* (`F_k_packed`), solver primal-dual nativo v2.0 (HSDE + Gondzio + F1/F2 + Cordal + `splu`), verificador espectral independente 5D e templates de controle robusto/TS. |
+| **5. Controle Fuzzy e ANFIS** | Editor visual de funções de pertinência e regras Mamdani/TS, superfície de controle, treinamento **ANFIS** multi-saída por CSV com pertinências por entrada, importação/exportação FML (`IEEE 1855-2016`, perfil suportado) e exportação de script **PathSim `0.31.0`** ([ADR-013](./docs/architecture/ADR-013-pvm-nonlinear-boundary-and-pathsim-export.md)). | Inferência Mamdani/TS, parser/exporter FML, ANFIS e semântica tipada TS/PDC (`ADR-006`). |
+| **6. Obtenção de Modelos TS** | Derivação de uma planta LPV/qLPV, comparação das três vias e registro do modelo TS no Workspace. | Não linearidade de setor, TPMT e FEMT simplicial. |
+| **7. LMIs, SDPs e Síntese Robusta** | Seleção de sistema do Workspace (LTI, Generalizada, Politópico ou TS), conjuntos de índices DSL, gerador de observadores TS para premissas não medidas (`dA[k]`, `dC[k]`), editor **DSL v2.0** estilo Monaco com leitura matemática interpretada, fusão simétrica automática ($\Upsilon_{ij} + \Upsilon_{ji} \prec 0$), exibição genérica de variáveis recuperadas (`recover`), alerta BMI, tabela de progresso de iterações + botão **Cancelar**, **Certificado de Auditoria 5D**, espectro de autovalores e exportação **CVXPY (`.py`) / YALMIP (`.m`)**. | Compilador direto para SDP empacotado *zero-copy* (`F_k_packed`), solver primal-dual nativo v2.0 (HSDE + Gondzio + F1/F2 + Cordal + `splu`), verificador espectral independente 5D e templates de controle robusto/TS. |
 
 ## Solver SDP nativo escalável no navegador (`ADR-010` & `ADR-015`)
 
@@ -175,7 +180,7 @@ O [AGENTS.md](./AGENTS.md) define o protocolo de orquestração e o [CODEOWNERS]
 | **F5** | Controle Fuzzy, IEEE 1855 FML, TS e ANFIS | `control_lab/fuzzy/` |
 | **F6** | Otimização, LMIs/SDP nativo escalável e solver educacional | `control_lab/optimization/`, `control_lab/experimental/sdp_educational/` |
 | **F7** | Runtime Web, protocolo RPC, Pyodide Worker e IndexedDB | `web/bridge/`, `web/worker/`, `web/storage/` |
-| **F8** | Interface TypeScript (Workspace-First, 6 abas, DSL v2.0, gráficos) | `web/app/`, `web/features/`, `web/charts/` |
+| **F8** | Interface TypeScript (Workspace-First, sete abas, DSL v2.0, gráficos) | `web/app/`, `web/features/`, `web/charts/` |
 | **F9** | Contratos finais, fixtures ouro, oráculos, E2E/Wasm, CI e auditoria | `contracts/`, `scripts/`, `tests/oracles/`, `tests/wasm/`, `tests/e2e/`, `docs/` |
 
 Consulte também [`pyproject.toml`](./pyproject.toml), [`web/package.json`](./web/package.json) e [`docs/legal/DEPENDENCIES.md`](./docs/legal/DEPENDENCIES.md). Contribuições devem respeitar isolamento de frentes, tipos e revisões canônicas, convenção de sinal, verificação independente no motor Python e o checklist de 10 itens do Apêndice E.

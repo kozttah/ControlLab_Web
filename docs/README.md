@@ -1,6 +1,6 @@
 # Documentação do ControlLab Web
 
-[Abrir o laboratório](https://kozttah.github.io/ControlLab_Web/) · [Manual de uso ilustrado](./manual/Manual_de_Uso_ControlLab_Web.md) · [PDF A4 da edição anterior](./manual/Manual_de_Uso_ControlLab_Web.pdf)
+[Abrir o laboratório](https://kozttah.github.io/ControlLab_Web/) · [Manual de uso ilustrado](./manual/Manual_de_Uso_ControlLab_Web.md) · [Manual em PDF A4](./manual/Manual_de_Uso_ControlLab_Web.pdf)
 
 ## Manual didático
 
@@ -17,13 +17,13 @@ Abra o laboratório e aguarde **Motor: ready**. O Workspace reúne os modelos, o
 
 | Documento | Versão | O que estabelece |
 | --- | --- | --- |
-| [CL-DIR-001](../ControlLab_Web_Documento_Diretor_v1.0.md) | 1.0.0 | Requisitos, contratos científicos, responsabilidades F1–F9, gates e critérios de aceite. |
+| [CL-DIR-001](../ControlLab_Web_Documento_Diretor_v1.0.md) | 1.0.0 | Requisitos do produto, contratos científicos, responsabilidades F1–F9, gates e critérios de aceite. |
 | [CL-UX-DIR-001](./architecture/ControlLab_Web_Design_Diretor_v1.0.md) | 1.1.0 | Arquitetura da interface, Workspace, acessibilidade e revisão das sete bancadas na Fase 11. |
 | [CL-TS-MOD-DIR-001](./architecture/ControlLab_Web_Modelagem_TS_qLPV_Diretor_v1.0.md) | 1.3.0 | Derivação de modelos Takagi–Sugeno a partir de plantas LPV/qLPV por setor, TPMT e FEMT. |
 | [CL-LMI-DSL-DIR-001](./architecture/ControlLab_Web_LMI_DSL_Design_Diretor_v1.0.md) | 1.0.0 | Bancada de LMIs, gramática DSL v2.0, compilação, recuperação de variáveis e integração com o Workspace. |
 
-As [decisões de arquitetura (ADR-009 a ADR-015)](./architecture/) registram a governança, o solver SDP, a licença, a síntese H∞, a interoperabilidade e o Workspace. O [AGENTS.md](../AGENTS.md) e o [CODEOWNERS](../CODEOWNERS) descrevem a execução e as responsabilidades das frentes.
+As [decisões de arquitetura (ADR-009 a ADR-015)](./architecture/) documentam a governança, o solver SDP, a licença, a síntese H∞, a interoperabilidade e o Workspace. O [AGENTS.md](../AGENTS.md) e o [CODEOWNERS](../CODEOWNERS) descrevem a execução e as responsabilidades das frentes.
 
 ## Estado e evidências
 
-O [PROJECT_STATE.json](../PROJECT_STATE.json) registra o estado dos gates e dos WorkPackages. O [parecer de encerramento da Fase 11](./audits/handoffs/WP-UX11-06-F9-PHASE11-UX-MULTIIO-AUDIT.md) reúne os critérios e os ensaios reproduzíveis.
+O [PROJECT_STATE.json](../PROJECT_STATE.json) registra o estado dos gates e dos WorkPackages. O [parecer de encerramento da Fase 11](./audits/handoffs/WP-UX11-06-F9-PHASE11-UX-MULTIIO-AUDIT.md) reúne os critérios auditados e os ensaios reproduzíveis.

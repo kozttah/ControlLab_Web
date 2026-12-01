@@ -1,10 +1,10 @@
 # Manual de Uso Ilustrado — ControlLab Web
 
-**Edição online · Fase 11 · versão beta**
+**Edição de dezembro de 2026 · Fase 11 · versão beta**
 
 Bem-vindo ao **ControlLab Web**, uma bancada científica integrada de modelagem, identificação, análise clássica/multivariável, controle nebuloso Takagi–Sugeno e síntese convexa via Desigualdades Matriciais Lineares (**LMIs / SDPs**) que executa **100% localmente no navegador** sobre **WebAssembly (`Pyodide`)**, sem necessidade de instalar Python ou servidores externos na máquina do usuário.
 
-> Para impressão, o [PDF A4 da edição anterior](./Manual_de_Uso_ControlLab_Web.pdf) continua disponível. Use esta edição online para os procedimentos da Fase 11.
+> **Versão para impressão e compartilhamento:** baixe também a edição editorial em **[PDF Diagramado A4 (`Manual_de_Uso_ControlLab_Web.pdf`)](./Manual_de_Uso_ControlLab_Web.pdf)**.
 
 ---
 
@@ -12,9 +12,9 @@ Bem-vindo ao **ControlLab Web**, uma bancada científica integrada de modelagem,
 
 | Objetivo | Percurso |
 | --- | --- |
-| Projetar a partir de dados | Comece na Aba 1, registre um modelo validado no Workspace e abra a análise na Aba 2, na Aba 3 ou na Aba 4. |
-| Comparar inferência fuzzy com ajuste por dados | Na Aba 5, edite as regras, avalie a superfície de controle e treine um ANFIS a partir de um CSV. |
-| Controlar uma planta não linear | Derive o modelo TS na Aba 6, projete o PDC na Aba 7 e simule o script exportado no PathSim. |
+| Projetar a partir de dados | Comece na **Aba 1**, registre um modelo validado no **Workspace** e abra a análise na **Aba 2**, na **Aba 3** ou na **Aba 4**. |
+| Comparar inferência fuzzy com ajuste por dados | Na **Aba 5**, edite as regras, avalie a superfície de controle e treine um ANFIS a partir de um CSV com uma ou mais saídas. |
+| Controlar uma planta não linear | Derive o modelo TS na **Aba 6**, projete o PDC na **Aba 7** e simule o script exportado no **PathSim**. Para malhas lineares ou com saturação compatível, use o arquivo **.pvm** no **PathView**. |
 
 ---
 
@@ -53,18 +53,24 @@ A **Aba 1 (`1. Identificação de Sistemas`)** conduz a modelagem orientada a da
 
 Selecione uma planta contínua ou discreta no **Workspace**. Na Aba 2, configure o compensador $C(s)$ ou $C(z)$ por numerador e denominador ou por polos, zeros e ganho. **Atualizar 4 Gráficos SISO (Bode / Nyquist / LR / Degrau)** reúne Bode, Nyquist, Lugar das Raízes e resposta ao degrau. Em **Avaliar Bode / Nyquist / Margens**, ajuste a faixa de frequência e consulte as margens disponíveis.
 
-- **Nyquist.** Os eixos representam a resposta de malha aberta $L(j\omega)$ ou $L(e^{j\omega T_s})$. A linha contínua percorre a faixa exibida. Os trechos pontilhados completam o contorno e a legenda distingue as indentações para desviar de polos na fronteira. Em tempo discreto, os extremos da volta completa, $\omega=\pm\pi/T_s$, correspondem ao mesmo ponto da fronteira, $z=-1$.
-- **Inspeção.** Clique sobre a curva para ler a frequência em rad/s, a distância até $-1$ e o módulo da sensibilidade $1/|1+L|$ naquele ponto.
-- **Contagem.** Em realimentação negativa, $P$ conta os polos instáveis de malha aberta, $N$ conta as voltas líquidas em torno de $-1$ com sentido horário positivo e $Z=P+N$ conta os polos instáveis de malha fechada. Uma passagem pelo ponto crítico torna a contagem inconclusiva. Leia o motivo indicado no cartão, especialmente em casos de fronteira, atraso exato ou cancelamento.
-- **Lugar das Raízes.** O gráfico discreto mostra o círculo unitário centrado e com a mesma escala nos dois eixos do plano $z$. As regiões de segunda ordem são guias heurísticos. Confirme a resposta no tempo depois de escolher o ganho.
+- **Nyquist.** Os eixos mostram a resposta de malha aberta $L(j\omega)$ ou $L(e^{j\omega T_s})$, em rad/s. A linha contínua percorre a faixa exibida. Os trechos pontilhados completam o contorno e a legenda identifica as indentações para desviar de polos na fronteira. Em tempo discreto, a volta completa termina em $\omega=\pi/T_s$, no mesmo ponto do plano $z$ em que começa $(z=-1)$.
+- **Inspeção.** Clique sobre a curva para ler a frequência, a distância até $-1$ e o módulo da sensibilidade $1/|1+L|$ naquele ponto. Quando disponíveis, o gráfico anota as margens de ganho e fase.
+- **Contagem.** Em realimentação negativa, $P$ conta os polos instáveis de malha aberta, $N$ conta as voltas líquidas em torno de $-1$ com sentido horário positivo e $Z=P+N$ conta os polos instáveis de malha fechada. Uma passagem pelo ponto crítico torna a contagem inconclusiva. Leia o motivo indicado no cartão de diagnóstico, especialmente em casos de fronteira, atraso exato ou cancelamento.
+- **Lugar das Raízes.** O gráfico discreto mostra o círculo unitário, centrado e com a mesma escala nos dois eixos do plano $z$. As regiões de segunda ordem são guias heurísticos. Confirme a resposta no tempo depois de escolher o ganho.
 
 ### Ensaio contínuo com duas voltas horárias
 
-Crie uma função de transferência contínua no Workspace com numerador $[-2,\,2]$ e denominador $[1,\,1,\,0]$. Com compensador e ganho unitários, a malha tem $L(s)=2(1-s)/(s(s+1))$. Calcule os gráficos e procure a indentação do polo na origem. O polinômio de malha fechada é $s^2-s+2$. Seus dois polos estão no semiplano direito, em concordância com $P=0$, $N=2$, $Z=2$. A contagem usa o contorno completo, inclusive quando a bancada indica recorte visual.
+Crie uma função de transferência contínua no Workspace com numerador $[-2,\,2]$ e denominador $[1,\,1,\,0]$. Com compensador e ganho unitários, a malha tem $L(s)=2(1-s)/(s(s+1))$. Calcule os gráficos e procure a indentação do polo na origem. O polinômio de malha fechada é $s^2-s+2$. Seus dois polos estão no semiplano direito, em concordância com $P=0$, $N=2$, $Z=2$. Se o traçado indicar recorte visual, a contagem exibida ainda usa o contorno completo.
+
+![Quatro gráficos SISO para o integrador com zero de fase não mínima. O cartão Nyquist indica duas voltas horárias e dois polos instáveis de malha fechada.](./assets/04_tab2_siso_frequency.png)
 
 ### Ensaio discreto com polo de malha aberta na fronteira
 
-Crie uma função discreta com numerador $[0.5]$, denominador $[1,\,-1]$ e $T_s=0.2$ s. Use compensador e ganho unitários. A imagem de Nyquist de $L(z)=0.5/(z-1)$ tem um desvio no polo $z=1$ e o diagnóstico indica $P=N=Z=0$. Em **Parâmetros do Lugar das Raízes**, ajuste **K máx** para 3 e clique em **Avaliar Lugar das Raízes**. O polo de malha fechada para ganho unitário, $z=0.5$, fica no interior do círculo unitário.
+Crie uma função discreta com numerador $[0.5]$ e denominador $[1,\,-1]$, em ordem decrescente de $z$, e use $T_s=0.2$ s. Use compensador e ganho unitários. A imagem de Nyquist de $L(z)=0.5/(z-1)$ tem um desvio no polo $z=1$ e o diagnóstico indica $P=N=Z=0$. Em **Parâmetros do Lugar das Raízes**, ajuste **K máx** para 3 e clique em **Avaliar Lugar das Raízes**. O círculo unitário permite conferir que o polo de malha fechada $z=0.5$ fica no interior do disco.
+
+![Nyquist discreto com indentação, trechos que completam o contorno e cartão de inspeção do ponto clicado.](./assets/04a_tab2_nyquist_discreto.png)
+
+![Lugar das Raízes do mesmo ensaio. O círculo unitário delimita o disco de estabilidade no plano z.](./assets/04b_tab2_lugar_raizes_discreto.png)
 
 ---
 
@@ -87,14 +93,16 @@ Para sistemas com múltiplas entradas e múltiplas saídas, a **Aba 4 (`4. Frequ
 - **Matriz de Ganho Relativo (`RGA`, $\Lambda(G(j\omega))$)** interativa por frequência com sugestão automática de pareamento entrada-saída;
 - **Desacopladores Estáticos/Dinâmicos** e **Síntese Robusta Mista $\mathcal{H}_\infty$ (`DGKF` 2-Riccati — `ADR-012`)** certificada pelo teste Hamiltoniano exato de Bruinsma–Steinbuch.
 
-![Aba 4 — Análise MIMO 2x2 exibindo valores singulares de G, S e T, picos de sensibilidade e matriz RGA com pareamento recomendado](./assets/06_tab4_mimo_hinf.png)
+![Análise MIMO da planta de destilação 2×2, com valores singulares e matriz RGA no mesmo painel de resultados.](./assets/06_tab4_mimo_hinf.png)
 
 ### Ler o controlador sintetizado
 
 1. Clique em **Carregar Planta MIMO 2×2 (Exemplo)**. Examine os valores singulares e a RGA da planta.
-2. Clique em **Sintetizar Controlador H∞ (Planta Generalizada P)**. Confira o $\gamma$ atingido e os diagnósticos de síntese.
-3. No cartão **Controlador Sintetizado K∞ (Espaço de Estados)**, leia $A_k,B_k,C_k,D_k$, dimensões e polos exibidos. Ajuste as casas decimais na barra superior e use **Copiar Matrizes K∞** para copiar os valores.
-4. Clique em **Registrar Controlador K∞ no Workspace** para reutilizar o objeto em outra operação ou selecioná-lo para exportação compatível ao PathView.
+2. Nas opções de síntese robusta, escolha **Sintetizar Controlador H∞ (Planta Generalizada P)**. Confira o $\gamma$ atingido e os diagnósticos do problema de síntese.
+3. No cartão **Controlador Sintetizado K∞ (Espaço de Estados)**, leia $A_k,B_k,C_k,D_k$, dimensões e polos exibidos. Use o seletor de casas decimais da barra superior para ajustar a leitura e **Copiar Matrizes K∞** para copiar os valores.
+4. Clique em **Registrar Controlador K∞ no Workspace** para reutilizar o objeto em outra operação ou selecionar o controlador na exportação compatível para o PathView.
+
+![As quatro matrizes de espaço de estados do controlador K∞, apresentadas antes do registro manual no Workspace.](./assets/06a_tab4_matrizes_k_infinito.png)
 
 ---
 
@@ -102,22 +110,30 @@ Para sistemas com múltiplas entradas e múltiplas saídas, a **Aba 4 (`4. Frequ
 
 ### Editar e inspecionar um sistema fuzzy
 
-Selecione **Mamdani** ou **Takagi–Sugeno**. Use **+ Entrada** e **+ Saída** para montar o sistema e defina o universo e os termos de cada variável.
+Selecione **Mamdani** ou **Takagi–Sugeno**. Use **+ Entrada** e **+ Saída** para montar o sistema e depois defina o universo, as funções de pertinência e os termos de cada variável. No Sugeno, os consequentes podem ser constantes ou lineares.
 
-- **Duas entradas.** Na **Matriz de regras 2D**, linhas e colunas representam os termos das duas entradas. Em cada célula, selecione um consequente para cada saída.
-- **Uma entrada ou três ou mais entradas.** Use o **Construtor de regras** em tabela. Edite os antecedentes **SE** e os consequentes **ENTÃO** de todas as saídas.
+- **Duas entradas.** A bancada mostra a **Matriz de regras 2D**. Linhas e colunas representam os termos das duas entradas. Em cada célula, selecione um consequente para cada saída.
+- **Uma entrada ou três ou mais entradas.** A bancada mostra o **Construtor de regras** em tabela. Edite os antecedentes **SE** e os consequentes **ENTÃO** de todas as saídas.
 - **Superfície e ponto.** Escolha a saída e os eixos da fatia 2D, fixe as demais entradas quando existirem e clique em **Calcular Superfície Fuzzy**. Use **Avaliar Ponto** para conferir os valores de saída em uma condição específica.
+
+![Matriz de regras com duas entradas e dois seletores de consequente em cada célula ativa.](./assets/07_tab5_fuzzy_anfis.png)
+
+![Construtor em tabela após a adição de uma terceira entrada, com antecedentes e consequentes em colunas.](./assets/07a_tab5_tabela_regras.png)
 
 ### Treinar ANFIS com duas saídas a partir de CSV
 
 1. Em **Treinamento ANFIS**, selecione [anfis_multi_saida.csv](./assets/anfis_multi_saida.csv) em **Arquivo CSV**. Você também pode colar um CSV ou selecionar um **Dataset do Workspace**.
-2. Em **Colunas e pertinências**, marque **Entrada (X)** para x1 e x2, **Saída (Y)** para ya e yb, e **Ignorar** para a coluna de nome ignorar. A ordem das colunas no arquivo pode intercalar entradas e saídas.
-3. Digite **3** pertinências do tipo **Sino** para x2 e **2** do tipo **Gaussiana** para x1. Use **0,2** como fração de validação e **3** épocas. Das 81 linhas, 16 ficam para validação e 65 para treino. A grade tem $3\times 2=6$ regras e $6(2+1)=18$ colunas no regressor de consequentes afins. A bancada limita a capacidade conforme as amostras e a configuração. O resultado também informa se há deficiência de posto.
-4. Clique em **Treinar ANFIS** e compare o RMSE agregado de treino e validação, além do histórico por época. Use **Avaliar Ponto** para conferir os valores de cada saída. Neste exemplo, $y_a=2x_1-x_2$ e $y_b=x_1+3x_2$. Para $x_1=-0.12$ e $x_2=0.37$, os valores de referência são $-0.61$ e $0.99$.
+2. Em **Colunas e pertinências**, marque **Entrada (X)** para `x1` e `x2`, **Saída (Y)** para `ya` e `yb`, e **Ignorar** para a coluna auxiliar `ignorar`. A ordem das colunas no arquivo pode intercalar entradas e saídas.
+3. Digite **3** pertinências do tipo **Sino** para `x2` e **2** do tipo **Gaussiana** para `x1`. Use **0,2** como fração de validação e **3** épocas. Com 81 linhas, esse exemplo reserva 16 para validação e deixa 65 para treino. A grade tem $3\times2=6$ regras e $6(2+1)=18$ colunas no regressor de consequentes afins. A bancada limita a capacidade conforme as amostras e a configuração. A suficiência de linhas é condição necessária e o resultado também informa se há deficiência de posto.
+4. Clique em **Treinar ANFIS** e compare os valores agregados de RMSE de treino e validação e o histórico por época. Use **Avaliar Ponto** para conferir os valores individuais de cada saída. Neste exemplo, o exemplo foi gerado por $y_a=2x_1-x_2$ e $y_b=x_1+3x_2$. Para $x_1=-0.12$ e $x_2=0.37$, os valores de referência são $-0.61$ e $0.99$.
+
+![Mapeamento intercalado das duas entradas, das duas saídas e da coluna ignorada, com famílias e contagens diferentes por entrada.](./assets/07b_tab5_anfis_mapeamento_csv.png)
+
+![Resultado do treino ANFIS com os erros agregados de treino e validação e seu histórico por época.](./assets/07c_tab5_anfis_resultado.png)
 
 ### Importar e exportar FML
 
-Clique em **Importar FML** para abrir o seletor de arquivos. Escolha um arquivo FML de extensão .fml ou .xml no perfil **IEEE 1855-2016** suportado. Depois da leitura, confira as variáveis, os termos e a base de regras. Use **Exportar FML** para guardar o modelo ou **Exportar Script PathSim (.py)** para o fluxo de simulação compatível.
+Clique em **Importar FML** para abrir o seletor de arquivos e escolha o seu arquivo `.fml` ou `.xml` em FML **IEEE 1855-2016**, no perfil suportado. Depois da leitura, confira as variáveis, os termos e a base de regras no editor. Use **Exportar FML** para guardar o modelo ou **Exportar Script PathSim (.py)** para o fluxo de simulação compatível.
 
 ---
 
@@ -165,7 +181,7 @@ Na **Aba 7**:
 2. Em **Template**, escolha **`Takagi-Sugeno PDC Relaxado (∀ i, ∀ j > i v2.0)`** e clique em **`Sincronizar Diretiva system na DSL`**. O compilador simbólico interpreta as macros `M(i, j)` e os quantificadores `forall i` e `forall i, j where j > i`, expandindo automaticamente os **7 blocos LMI** sem usar `eval`.
 3. Clique em **`Resolver LMI`**. O solver **Primal-Dual HSDE nativo** resolve o SDP diretamente no navegador em milissegundos, audita a solução em **5 dimensões independentes** (resíduos primal/dual, *gap*, autovalor mínimo $\lambda_{\min} > 0$ nos blocos originais não escalonados e condicionamento) e recupera automaticamente os ganhos de realimentação de cada regra:
    $$K_1, \; K_2, \; \dots, \; K_{N_r} \qquad \text{via} \quad K_i = Y_i Q^{-1}.$$
-4. Confira as matrizes recuperadas, o espectro e o diagnóstico de viabilidade no cartão de resultados.
+4. Confira as matrizes recuperadas no cartão de resultados. Use o espectro e o diagnóstico de viabilidade antes de registrar o controlador.
 5. Clique em **`Registrar Controlador no Workspace`** para salvar o objeto canônico **`PDCController`** (`pdc-ts-coupled-2d#r1`) no `Workspace Dock`.
 
 ![Aba 7 — Modelo TS (3 regras FEMT) selecionado com selo verde de partição simplicial verificada e DSL v2.0 do PDC Relaxado](./assets/11_tab7_lmi_pdc_editor.png)

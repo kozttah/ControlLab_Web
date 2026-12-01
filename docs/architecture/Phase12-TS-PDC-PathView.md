@@ -29,4 +29,10 @@ A [revisão do ADR-013](ADR-013-pvm-nonlinear-boundary-and-pathsim-export.md) au
 | WP-PDC12-04-F8-PDC-PATHVIEW-GUIDE | F8 | Roteiro didático, manual ilustrado Markdown/PDF e entrada de navegação no Wiki, com o estudo de caso da fase. |
 | WP-PDC12-05-F9-PDC-EXPORT-AUDIT | F9 | Oráculos independentes e E2E de todo o fluxo, incluindo a interface oficial do PathView, regressões, auditoria da documentação e parecer de fechamento. |
 
-O [estado do projeto](../../PROJECT_STATE.json) registra dependências, comandos de aceite e pareceres. A evidência inicial qualifica o conversor e a execução externa para o protótipo. A validação do arquivo produzido pela interface faz parte do fechamento da fase.
+## Encerramento F9
+
+O fluxo da Aba 7 ao botão **Run** do PathView oficial foi aceito em 01/12/2026 para regulação TS/PDC contínua por setor, com premissas medidas calculáveis a partir do estado e controlador confirmado na revisão da planta. As trajetórias de estado, atuação e saída foram comparadas com referências independentes para os dois sinais de realimentação. O [parecer de encerramento](../audits/handoffs/WP-PDC12-05-F9-PDC-EXPORT-AUDIT.md) reúne versões, tolerância, erros e regressões.
+
+A opção conserva a identificação experimental na bancada beta. As receitas TPMT e FEMT compatíveis seguem o fluxo de scripts PathSim. O [roteiro ilustrado](../manual/Manual_de_Uso_ControlLab_Web.md#9-regulação-tspdc-setorial-no-pathview) explica a fronteira de execução e a configuração do passo fixo no editor.
+
+O [estado do projeto](../../PROJECT_STATE.json) registra dependências, comandos de aceite e pareceres.

@@ -33,7 +33,7 @@
       "2026-11-27": 1,
       "2026-11-28": 4,
       "2026-11-30": 1,
-      "2026-12-01": 5
+      "2026-12-01": 6
     }
   },
   "audit_reference": {
@@ -7821,7 +7821,9 @@
         "docs/audits/handoffs/",
         "scripts/",
         ".github/workflows/",
-        "PROJECT_STATE.json"
+        "PROJECT_STATE.json",
+        "docs/architecture/Phase12-TS-PDC-PathView.md",
+        "README.md"
       ],
       "dependencies": [
         "WP-PDC12-02-F1-PVM-EXPORT-RPC",
@@ -7844,13 +7846,16 @@
         "T-PDC-PVM-05"
       ],
       "acceptance_cmd": "python -m pytest tests/e2e/test_phase12_pdc_pathview_export.py tests/security/ -q && python scripts/project_governance.py",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/Phase12-TS-PDC-PathView.md",
       "acceptance_requirements": [
         "Baixar um arquivo real da Aba 7, abrir no PathView oficial e executar um caso auditado para cada receita anunciada.",
         "Confrontar estados, atuação e saída com oráculos independentes e publicar erros, versões e condições iniciais.",
         "Verificar regressões de importação passiva no navegador e em CPython e conferir os manuais e a navegação."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-PDC12-05-F9-PDC-EXPORT-AUDIT.md",
+      "acceptance_scope": "continuous_sector_ts_pdc_explicit_pathview_ui_fixed_step_both_feedback_signs_and_passive_import"
     }
   ],
   "audit_history": [

@@ -85,7 +85,7 @@ def dispatch_file(operation: str, payload: dict[str, Any], project_id: str,
         file_data = {"bytes_base64": data["zip_base64"], "size_bytes": data["size_bytes"],
                      "sha256": data["sha256"], "media_type": "application/zip"}
     elif operation == "io.export_pvm":
-        _fields(payload, {"plant"}, {"plant", "controller", "scenario", "name", "target_spec_version"})
+        _fields(payload, {"plant"}, {"plant", "controller", "scenario", "name", "target_spec_version", "runtime_profile"})
         if not isinstance(payload["plant"], dict):
             raise ValidationError("plant deve ser um modelo canônico.")
         if "scenario" in payload and not isinstance(payload["scenario"], dict):
@@ -101,6 +101,7 @@ def dispatch_file(operation: str, payload: dict[str, Any], project_id: str,
             scenario=payload.get("scenario"),
             name=payload.get("name"),
             target_spec_version=payload.get("target_spec_version", "1.0.0"),
+            runtime_profile=payload.get("runtime_profile", "official"),
         )
         if result.data is None:
             return result

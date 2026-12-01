@@ -170,12 +170,21 @@ def _weight_expressions(model: TSStateSpace) -> tuple[list[str], list[str], list
     return setup, body, sources
 
 
-def emit_python_membership(model: TSStateSpace) -> list[str]:
+def emit_python_membership(model: TSStateSpace, *, check_sector_domain: bool = False) -> list[str]:
     """Generate a NumPy evaluator using the same nodes and ordering as the derived model."""
     setup, body, sources = _weight_expressions(model)
     state_names = list(model.state_names)
     names = {name: f"x[{i}]" for i, name in enumerate(state_names)}
     expressions = [parse_expression(source) for _, source in sources]
+    domain_check = (
+        [
+            "    margin = 32 * np.finfo(float).eps * np.maximum(1, np.maximum(abs(_LO), abs(_HI)))",
+            "    if not np.all(np.isfinite(point)) or np.any(point < _LO - margin) or np.any(point > _HI + margin):",
+            "        raise ValueError('Premissas fora do domínio da receita setorial TS/PDC.')",
+        ]
+        if check_sector_domain
+        else []
+    )
     missing = sorted({var for expr in expressions for var in expr.active_variables} - names.keys())
     names.update({name: f"external_values[{i}]" for i, name in enumerate(missing)})
     lines = [
@@ -184,6 +193,7 @@ def emit_python_membership(model: TSStateSpace) -> list[str]:
         "",
         "def premise_weights(point):",
         "    point = np.asarray(point, dtype=float)",
+        *domain_check,
         *body,
         "    total = h.sum()",
         "    if not np.all(np.isfinite(h)) or total <= 1e-12 or np.any(h / total < -1e-9):",

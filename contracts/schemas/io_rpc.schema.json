@@ -13,13 +13,37 @@
   ],
   "$defs": {
     "PvmExport": {
+      "oneOf": [{"$ref": "#/$defs/PvmLinearExport"}, {"$ref": "#/$defs/PvmTsPdcExport"}]
+    },
+    "PvmLinearExport": {
       "type": "object", "required": ["plant"], "additionalProperties": false,
       "properties": {
         "plant": {"$ref": "state_space.schema.json"},
         "controller": {"oneOf": [{"$ref": "controller.schema.json"}, {"type": "null"}]},
         "scenario": {"type": "object"}, "name": {"type": "string", "minLength": 1},
+        "target_spec_version": {"const": "1.0.0"}, "runtime_profile": {"const": "official"}
+      }
+    },
+    "PvmTsPdcExport": {
+      "type": "object", "required": ["runtime_profile", "scenario"], "additionalProperties": false,
+      "allOf": [
+        {"oneOf": [{"required": ["plant"]}, {"required": ["plant_ref"]}]},
+        {"oneOf": [{"required": ["controller"]}, {"required": ["controller_ref"]}]}
+      ],
+      "properties": {
+        "runtime_profile": {"const": "ts_pdc"},
+        "plant": {"$ref": "ts_state_space.schema.json", "properties": {"kind": {"const": "ts_measured"}, "dt": {"type": "null"}}},
+        "plant_ref": {"$ref": "#/$defs/PvmExportRef"},
+        "controller": {"$ref": "controller.schema.json#/$defs/PDCController", "properties": {"dt": {"type": "null"}}},
+        "controller_ref": {"$ref": "#/$defs/PvmExportRef"},
+        "scenario": {"type": "object", "oneOf": [{"required": ["initial_state"]}, {"required": ["x0"]}]},
+        "name": {"type": "string", "minLength": 1},
         "target_spec_version": {"const": "1.0.0"}
       }
+    },
+    "PvmExportRef": {
+      "type": "object", "additionalProperties": false, "required": ["id", "revision"],
+      "properties": {"id": {"type": "string", "minLength": 1}, "revision": {"type": "integer", "minimum": 0}}
     },
     "CtrlabExport": {
       "type": "object", "required": ["project"], "additionalProperties": false,

@@ -33,6 +33,12 @@ const PLANT_OPERATIONS = new Set([
 ]);
 
 function sources(operation: string, payload: Record<string, unknown>): readonly SourceGroup[] {
+  if (operation === "io.export_pvm" && payload.runtime_profile === "ts_pdc") {
+    return [
+      { target: "plant", inline: ["plant"], refs: ["plant_ref"], kinds: ["ts_measured"] },
+      { target: "controller", inline: ["controller"], refs: ["controller_ref"], kinds: ["PDCController"] },
+    ];
+  }
   if (operation === "core.reuse_model") {
     return [{ target: "model", inline: ["model"], refs: ["model_ref"], kinds: REUSABLE }];
   }

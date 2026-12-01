@@ -51,6 +51,7 @@ from control_lab.diagnostics import (
     NumericalInconclusiveError,
     Provenance,
     Result,
+    ResourceLimitError,
     SchemaUnsupportedError,
     UnsupportedModelError,
     ValidationError,
@@ -60,6 +61,7 @@ from control_lab.diagnostics import (
     strict_json_dumps,
     strict_json_loads,
 )
+from control_lab.fuzzy.symbolic_qlpv import evaluate_scalar, parse_expression
 from control_lab.io.ts_derivation import DERIVED_REPRESENTATIONS, emit_python_membership
 from control_lab.statespace.simulation import simulate_lti
 from control_lab.io.pvm_official import (
@@ -69,6 +71,8 @@ from control_lab.io.pvm_official import (
 PATHVIEW_SPEC_VERSION: str = "1.0.0"
 DEFAULT_PVM_TIMESTAMP: str = "2026-11-13T00:00:00Z"
 DEFAULT_MAX_PVM_BYTES: int = 32 * 1024 * 1024
+TS_PDC_RUNTIME_PROFILE = "ts_pdc"
+_TS_PDC_ADAPTER_PROFILE = "controllab.pathview.ts_pdc.v1"
 
 _PVM_ROOT_KEYS = frozenset(
     {"version", "metadata", "graph", "events", "codeContext", "simulationSettings"}
@@ -100,7 +104,10 @@ PATHVIEW_BLOCK_REGISTRY: dict[str, Any] = {
     "pathview_version": "0.21.0",
     "pathview_commit": PATHVIEW_COMMIT,
     "adapter_version": "controllab.pathview.scalar.v1",
-    "adapter_profiles": ["controllab.pathview.scalar.v1", "controllab.pathview.clocked.v2"],
+    "adapter_profiles": [
+        "controllab.pathview.scalar.v1", "controllab.pathview.clocked.v2", _TS_PDC_ADAPTER_PROFILE,
+    ],
+    "opt_in_runtime_profiles": [TS_PDC_RUNTIME_PROFILE],
     "supported_external_domains": ["continuous", "discrete_single_rate"],
     "discrete_external_status": "single_rate_synchronous_vector_register",
     "external_pathview_verified": False,
@@ -314,7 +321,7 @@ def _validate_sim_number_or_str(
 
 
 def _build_simulation_settings(
-    plant: StateSpace,
+    plant: StateSpace | TSStateSpace,
     scenario: Mapping[str, Any] | None,
 ) -> dict[str, Any]:
     sc = dict(scenario) if scenario is not None else {}
@@ -596,6 +603,267 @@ def validate_pvm_structure(
     return clean
 
 
+_TS_PDC_CALLBACKS = """\
+def _pdc_values(x):
+    if not np.all(np.isfinite(x)) or np.any(x < PDC_BOUNDS[:, 0]) or np.any(x > PDC_BOUNDS[:, 1]):
+        raise ValueError("Estado fora do domínio declarado da receita TS/PDC.")
+    h = default_h_fn(x)
+    u = PDC_SIGN * (np.tensordot(h, PDC_K, axes=1) @ x)
+    return h, u
+
+
+def pdc_rhs(x, _input, _time):
+    h, u = _pdc_values(x)
+    return h @ (PDC_A @ x + PDC_B @ u)
+
+
+def pdc_signals(*state):
+    x = np.asarray(state, dtype=float)
+    h, u = _pdc_values(x)
+    y = h @ (PDC_C @ x + PDC_D @ u)
+    return np.concatenate((u, y))
+"""
+
+
+def _validate_pdc_sector_recipe(plant: TSStateSpace, x0: list[float]) -> np.ndarray:
+    """Check the recorded sector domain and correspondence of the rules to the vertices."""
+    spec = plant.membership_spec
+    if spec["version"] != PATHVIEW_SPEC_VERSION:
+        raise SchemaUnsupportedError(
+            "A receita setorial TS/PDC exige membership_spec.version='1.0.0'."
+        )
+    names = spec["premise_variables"]
+    premises = spec.get("sector_premises")
+    if (
+        not isinstance(premises, list)
+        or not all(isinstance(p, Mapping) for p in premises)
+        or [p.get("name") for p in premises] != names
+        or len(set(names)) != len(names)
+        or not spec["sum_to_one_domain"]
+    ):
+        raise ValidationError(
+            "Receita setorial deve declarar premissas ordenadas e partição de unidade."
+        )
+
+    domain = plant.domain
+    state_bounds = domain.get("state_bounds", domain["bounds"])
+    if not isinstance(state_bounds, Mapping) or not set(plant.state_names) <= state_bounds.keys():
+        raise ValidationError("A receita setorial deve declarar limites para cada estado.")
+    bounds = _coerce_numeric_input(
+        [state_bounds[n] for n in plant.state_names], ndim=2, name="domain.state_bounds"
+    )
+    if bounds.shape != (plant.n_states, 2) or np.any(bounds[:, 0] >= bounds[:, 1]):
+        raise ValidationError(
+            "Cada estado requer um intervalo de operação finito e não degenerado."
+        )
+    if np.any(x0 < bounds[:, 0]) or np.any(x0 > bounds[:, 1]):
+        raise HypothesisViolatedError(
+            "Condição inicial fora do domínio de estados da receita TS/PDC."
+        )
+
+    env = dict(zip(plant.state_names, x0))
+    for premise in premises:
+        expression = parse_expression(premise.get("expression"))
+        if (
+            premise.get("measured") is not True
+            or not set(expression.active_variables) <= env.keys()
+        ):
+            raise UnsupportedModelError(
+                "O perfil TS/PDC exige premissas medidas dependentes apenas dos estados."
+            )
+        lo, hi = premise.get("min"), premise.get("max")
+        if not _is_real_number(lo) or not _is_real_number(hi):
+            raise ValidationError("A receita setorial requer limites finitos para cada premissa.")
+        span = float(hi) - float(lo)
+        if not math.isfinite(span) or span <= 1e-12:
+            raise ValidationError("Intervalo inválido para uma premissa da receita setorial.")
+        value = evaluate_scalar(expression, env)
+        margin = 32 * np.finfo(float).eps * max(1, abs(lo), abs(hi))
+        if value < lo - margin or value > hi + margin:
+            raise HypothesisViolatedError(
+                "Condição inicial produz premissas fora do domínio setorial."
+            )
+
+    functions = spec.get("functions", [])
+    vertices = plant.vertices
+    if len(functions) != len(vertices) or len(vertices) != 2 ** len(premises):
+        raise ValidationError("A receita setorial exige uma regra para cada canto e vértice.")
+    observed = set()
+    for function, vertex in zip(functions, vertices):
+        bits = function.get("bits") if isinstance(function, Mapping) else None
+        if (
+            not isinstance(bits, list)
+            or len(bits) != len(premises)
+            or any(type(b) is not int or b not in (0, 1) for b in bits)
+            or function.get("vertex_id") != vertex["vertex_id"]
+            or tuple(bits) in observed
+        ):
+            raise ValidationError(
+                "Cantos da receita setorial devem corresponder aos vértices na ordem declarada."
+            )
+        observed.add(tuple(bits))
+    return bounds
+
+
+def _make_ts_pdc_pvm(plant, controller, scenario, created_at, modified_at, name) -> dict[str, Any]:
+    if not isinstance(plant, TSStateSpace) or not isinstance(controller, PDCController):
+        raise UnsupportedModelError("runtime_profile='ts_pdc' exige TSStateSpace e PDCController.")
+    controller.validate_against_ts_model(plant)
+    if plant.kind != "ts_measured" or plant.dt is not None:
+        raise UnsupportedModelError(
+            "O perfil TS/PDC do PathView exige modelo contínuo com premissas medidas."
+        )
+    if plant.membership_spec.get("representation_kind") != "sector_nonlinearity":
+        raise UnsupportedModelError(
+            "O perfil TS/PDC do PathView aceita a receita de setor. Use o script PathSim para outras receitas."
+        )
+    if (
+        controller.state_coordinates is not None
+        and controller.state_coordinates != plant.state_names
+    ):
+        raise HypothesisViolatedError(
+            "As coordenadas do controlador devem coincidir com a ordem dos estados do modelo."
+        )
+
+    if not isinstance(scenario, Mapping):
+        raise ValidationError(
+            "A exportação TS/PDC exige um cenário com condição inicial explícita."
+        )
+    sc = ensure_json_finite(dict(scenario), path="$.scenario")
+    unsupported = set(sc) - (
+        _SIM_SETTINGS_REQUIRED_KEYS
+        | {
+            "x0",
+            "initial_state",
+            "sign_convention",
+            "simulationSettings",
+            "created_at",
+            "modified_at",
+        }
+    )
+    if unsupported:
+        raise UnsupportedModelError(
+            f"Campos fora da regulação autônoma TS/PDC: {sorted(unsupported)}.",
+            next_step="Use um cenário de regulação ou o script PathSim quando compatível.",
+        )
+    initial_keys = {"x0", "initial_state"} & sc.keys()
+    if len(initial_keys) != 1 or sc[next(iter(initial_keys))] is None:
+        raise ValidationError(
+            "Informe exatamente uma condição inicial explícita (initial_state ou x0)."
+        )
+    sign = controller.feedback_sign
+    if sc.get("sign_convention", sign) != sign:
+        raise ValidationError(
+            "A convenção do cenário deve coincidir com feedback_sign do controlador."
+        )
+
+    override = sc.get("simulationSettings", {})
+    if not isinstance(override, Mapping) or set(override) - _SIM_SETTINGS_REQUIRED_KEYS:
+        raise ValidationError(
+            "simulationSettings TS/PDC deve conter apenas configurações do integrador."
+        )
+    settings = _build_simulation_settings(plant, sc)
+    for key in ("duration", "dt", "atol", "rtol", "ftol", "dt_min", "dt_max"):
+        if settings[key] != "":
+            settings[key] = repr(float(settings[key]))
+    x0 = _resolve_initial_state(sc, plant.n_states)
+    bounds = _validate_pdc_sector_recipe(plant, x0)
+
+    created = validate_non_empty_str(
+        created_at if created_at is not None else sc.get("created_at", DEFAULT_PVM_TIMESTAMP),
+        field_name="created_at",
+    )
+    modified = validate_non_empty_str(
+        modified_at if modified_at is not None else sc.get("modified_at", created),
+        field_name="modified_at",
+    )
+    label = validate_non_empty_str(
+        name if name is not None else f"TS/PDC {plant.id}", field_name="name"
+    )
+    vertices = plant.vertices
+    arrays = {
+        **{f"PDC_{key}": np.stack([v[key] for v in vertices]) for key in ("A", "B", "C", "D")},
+        "PDC_K": np.stack(controller.K_i),
+        "PDC_BOUNDS": bounds,
+        "PDC_X0": np.asarray(x0),
+    }
+    states = list(plant.state_names)
+    signals = [f"u: {n}" for n in plant.input_names] + [f"y: {n}" for n in plant.output_names]
+    labels = [f"x: {n}" for n in states] + signals
+    code = [
+        "import numpy as np",
+        *(_format_np_array_code(key, values) for key, values in arrays.items()),
+        f"PDC_SIGN = {-1 if sign == 'negative' else 1}",
+        f"PDC_LABELS = {labels!r}",
+        *emit_python_membership(plant, check_sector_domain=True),
+        _TS_PDC_CALLBACKS,
+    ]
+
+    def node(nid, kind, x, y, inputs, outputs, params):
+        return {
+            "id": nid,
+            "type": kind,
+            "name": nid,
+            "position": {"x": x, "y": y},
+            "inputs": [_port(nid, "input", i, s) for i, s in enumerate(inputs)],
+            "outputs": [_port(nid, "output", i, s) for i, s in enumerate(outputs)],
+            "params": params,
+        }
+
+    def connection(source, src, target, dst):
+        return {
+            "id": f"{source}_{src}_{target}_{dst}",
+            "sourceNodeId": source,
+            "sourcePortIndex": src,
+            "targetNodeId": target,
+            "targetPortIndex": dst,
+        }
+
+    graph = {
+        "nodes": [
+            node(
+                "pdc_ode", "ODE", 80, 80, (), states, {"func": "pdc_rhs", "initial_value": "PDC_X0"}
+            ),
+            node("pdc_observables", "Function", 360, 220, states, signals, {"func": "pdc_signals"}),
+            node("pdc_scope", "Scope", 640, 80, labels, (), {"labels": "PDC_LABELS"}),
+        ],
+        "connections": [
+            *(connection("pdc_ode", i, "pdc_observables", i) for i in range(len(states))),
+            *(connection("pdc_ode", i, "pdc_scope", i) for i in range(len(states))),
+            *(
+                connection("pdc_observables", i, "pdc_scope", len(states) + i)
+                for i in range(len(signals))
+            ),
+        ],
+    }
+    return validate_pvm_structure(
+        {
+            "version": PATHVIEW_SPEC_VERSION,
+            "metadata": {
+                "created": created,
+                "modified": modified,
+                "name": label,
+                "generator": "ControlLab Web",
+                "adapter_profile": _TS_PDC_ADAPTER_PROFILE,
+                "pathview_target_version": "0.21.0",
+                "pathview_target_commit": PATHVIEW_COMMIT,
+                "pathsim_target_version": "0.31.0",
+                "external_pathview_verified": False,
+                "requires_explicit_user_execution": True,
+                "interconnection_kind": "ts_pdc",
+                "feedback_sign": sign,
+                "plant_ref": {"id": plant.id, "revision": plant.revision},
+                "controller_ref": {"id": controller.id, "revision": controller.revision},
+            },
+            "graph": graph,
+            "events": [],
+            "codeContext": {"code": "\n".join(code)},
+            "simulationSettings": settings,
+        },
+        require_known_blocks=True,
+    )
+
+
 def make_pvm(
     plant: Any,
     controller: Any = None,
@@ -613,7 +881,9 @@ def make_pvm(
 
     ``runtime_profile="legacy_numeric"`` is a migration/testing facility for the
     passive numerical evaluator, not an external PathView export. The public
-    ``export_pvm`` always uses the official default. Single-rate discrete
+    ``export_pvm`` uses the official linear profile by default. Pass
+    ``runtime_profile="ts_pdc"`` for the opt-in continuous TS/PDC profile.
+    Single-rate discrete
     systems use one shared SampleHold register and explicit component state
     transitions, preserving synchronous updates without an upstream fork.
     """
@@ -656,13 +926,32 @@ def make_pvm(
                 next_step="Use target_spec_version='1.0.0'.",
             )
 
+        if runtime_profile == TS_PDC_RUNTIME_PROFILE:
+            pvm = _make_ts_pdc_pvm(plant, controller, scenario, created_at, modified_at, name)
+            if not return_result:
+                return pvm
+            assumptions["requires_explicit_user_execution"] = True
+            diagnostics.update(
+                runtime_profile=TS_PDC_RUNTIME_PROFILE,
+                adapter_profile=_TS_PDC_ADAPTER_PROFILE,
+                interconnection_kind="ts_pdc",
+                feedback_sign=controller.feedback_sign,
+                pathview_target_version="0.21.0",
+                pathsim_target_version="0.31.0",
+                code_executed=False,
+            )
+            return Result(
+                status="warning", data={"pvm": pvm}, assumptions=assumptions,
+                diagnostics=diagnostics, provenance=prov, warnings=tuple(warnings_out), error=None,
+            )
+
         if isinstance(plant, (TSStateSpace, FuzzySystem)) or isinstance(
             controller, (PDCController, FuzzySystem)
         ):
             raise UnsupportedModelError(
                 message=(
-                    "Exportação nativa .pvm para PDCController, TSStateSpace ou FuzzySystem ainda "
-                    "não está disponível pois depende da validação real de blocos no PathView (DEC-OPEN-07)."
+                    "O perfil padrão .pvm cobre modelos lineares. Para TS/PDC setorial, "
+                    "selecione explicitamente runtime_profile='ts_pdc' (ADR-013 / DEC-OPEN-07)."
                 ),
                 parameters={
                     "plant_type": type(plant).__name__,
@@ -715,7 +1004,7 @@ def make_pvm(
             )
 
         if not isinstance(runtime_profile, str) or runtime_profile not in {"official", "legacy_numeric"}:
-            raise ValidationError("runtime_profile must be 'official' or 'legacy_numeric'.")
+            raise ValidationError("runtime_profile must be 'official', 'legacy_numeric', or 'ts_pdc'.")
         if runtime_profile == "legacy_numeric":
             warnings_out = [WarningItem(
                 code="LEGACY_NUMERIC_PVM_ONLY",
@@ -1324,8 +1613,14 @@ def export_pvm(
     modified_at: str | None = None,
     name: str | None = None,
     raise_on_error: bool = False,
+    runtime_profile: str = "official",
 ) -> Result:
-    """Exporta `.pvm` v1.0.0 encapsulado em `Result` (opcionalmente gravando em disco)."""
+    """Exporta `.pvm` v1.0.0 no perfil externo solicitado (opcionalmente gravando em disco)."""
+    if runtime_profile == "legacy_numeric":
+        error = ValidationError("runtime_profile='legacy_numeric' é exclusivo do avaliador interno.")
+        if raise_on_error:
+            raise error
+        return Result(status="failure", error=error.to_typed_error())
     res = make_pvm(
         plant,
         controller=controller,
@@ -1336,13 +1631,23 @@ def export_pvm(
         name=name,
         return_result=True,
         raise_on_error=raise_on_error,
+        runtime_profile=runtime_profile,
     )
     if res.status == "failure" or res.data is None:
         return res
 
     pvm_dict = res.data["pvm"]
     pvm_json = strict_json_dumps(pvm_dict, indent=2, sort_keys=True) + "\n"
-    sha256 = hashlib.sha256(pvm_json.encode("utf-8")).hexdigest()
+    raw = pvm_json.encode("utf-8")
+    if runtime_profile == TS_PDC_RUNTIME_PROFILE and len(raw) > DEFAULT_MAX_PVM_BYTES:
+        error = ResourceLimitError(f"Arquivo .pvm TS/PDC excede {DEFAULT_MAX_PVM_BYTES} bytes.")
+        if raise_on_error:
+            raise error
+        return Result(
+            status="failure", error=error.to_typed_error(), assumptions=res.assumptions,
+            diagnostics=res.diagnostics, provenance=res.provenance,
+        )
+    sha256 = hashlib.sha256(raw).hexdigest()
     data_out: dict[str, Any] = {
         "pvm": pvm_dict,
         "pvm_json": pvm_json,
@@ -2526,7 +2831,7 @@ def _emit_ts_pdc_pathsim_script(
 
     lines: list[str] = [
         f"# TSStateSpace kind={plant.kind!r}, dt={plant.dt!r}, vertices={n_vertices}",
-        "# Decision ref: DEC-OPEN-07 -> ADR-013 (passive .pvm remains linear/saturation-only; PathSim script is official runtime export).",
+        "# Decision ref: DEC-OPEN-07 -> ADR-013 (deterministic PathSim script for explicit external execution).",
         f"dt = {plant.dt!r}",
         f"DEFAULT_DURATION = {float(duration)!r}",
         f"DEFAULT_DT = {float(dt_sim)!r}",

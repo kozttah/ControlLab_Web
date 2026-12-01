@@ -2408,7 +2408,36 @@ def _handle_optimization(req: dict[str, Any], store: Any) -> dict[str, Any]:
 def _handle_file(req: dict[str, Any], store: Any) -> dict[str, Any]:
     from control_lab.io.rpc import dispatch_file
 
-    result = dispatch_file(req["operation"], req["payload"], req["project_id"], req["project_revision"])
+    payload = req["payload"]
+    if req["operation"] == "io.export_pvm":
+        from control_lab.io.pvm import TS_PDC_RUNTIME_PROFILE
+
+        if payload.get("runtime_profile") == TS_PDC_RUNTIME_PROFILE:
+            payload = dict(payload)
+            for field, expected in (("plant", TSStateSpace), ("controller", PDCController)):
+                ref_key = f"{field}_ref"
+                if ref_key not in payload:
+                    continue
+                if field in payload:
+                    raise ValidationError(f"Informe {field} ou {ref_key}, sem duplicar a seleção.")
+                ref = payload[ref_key]
+                obj_id, revision = _parse_ref(ref, field_name=ref_key)
+                if set(ref) != {"id", "revision"}:
+                    raise ValidationError(f"{ref_key} deve conter somente id e revision.")
+                obj = _resolve_from_store_or_inline(
+                    payload,
+                    inline_keys=(),
+                    ref_keys=(ref_key,),
+                    store=store,
+                    project_id=req["project_id"],
+                )
+                if not isinstance(obj, expected) or (obj.id, obj.revision) != (obj_id, revision):
+                    raise ValidationError(
+                        f"{ref_key} deve identificar a revisão exata de {expected.__name__}."
+                    )
+                payload[field] = obj.to_dict()
+                del payload[ref_key]
+    result = dispatch_file(req["operation"], payload, req["project_id"], req["project_revision"])
     return _result_to_rpc_response(
         result, request_id=req["request_id"], project_id=req["project_id"],
         project_revision=req["project_revision"], fallback_algorithm=req["operation"],

@@ -33,7 +33,7 @@
       "2026-11-27": 1,
       "2026-11-28": 4,
       "2026-11-30": 1,
-      "2026-12-01": 2
+      "2026-12-01": 3
     }
   },
   "audit_reference": {
@@ -7701,7 +7701,12 @@
         "control_lab/io/",
         "control_lab/core/",
         "tests/unit/f1/",
-        "PROJECT_STATE.json"
+        "PROJECT_STATE.json",
+        "contracts/schemas/io_rpc.schema.json",
+        "web/worker/payload_references.ts",
+        "tests/unit/f7/model_references.test.ts",
+        "tests/e2e/test_phase12_pdc_pvm_rpc.py",
+        "docs/audits/handoffs/WP-PDC12-02-F1-PVM-EXPORT-RPC.md"
       ],
       "dependencies": [
         "WP-PDC12-01-F9-PATHVIEW-ODE-PROBE"
@@ -7719,7 +7724,7 @@
         "T-PDC-PVM-03"
       ],
       "acceptance_cmd": "python -m pytest tests/unit/f1/test_phase12_pdc_pvm_export.py tests/unit/f1/test_io_ctrlab_and_pvm.py -q",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/Phase12-TS-PDC-PathView.md",
       "acceptance_requirements": [
         "Exportar primeiro a receita de setor contínua com premissas endógenas, controlador confirmado e cenário de regulação.",
@@ -7728,7 +7733,10 @@
       ],
       "supporting_fronts": [
         "f7-worker-bridge"
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-PDC12-02-F1-PVM-EXPORT-RPC.md",
+      "acceptance_scope": "continuous_endogenous_sector_ts_pdc_pvm_rpc_pyodide_and_external_pathview_converter_passive_reimport"
     },
     {
       "wp_id": "WP-PDC12-03-F8-PDC-EXPORT-UI",

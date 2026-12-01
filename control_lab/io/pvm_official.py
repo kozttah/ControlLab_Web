@@ -26,6 +26,7 @@ PATHVIEW_COMMIT = "4afdcc461ed63aa4231930170d20774428d51e8d"
 OFFICIAL_PARAMS = {
     "Source": ["func"],
     "Function": ["func"],
+    "ODE": ["func", "initial_value", "jac"],
     "StateSpace": [
         "A",
         "B",

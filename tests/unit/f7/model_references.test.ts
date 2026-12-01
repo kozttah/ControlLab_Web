@@ -131,6 +131,24 @@ test("F7-REF existing plant aliases preserve independent parameters and canonica
   assert.deepEqual(resolve("io.export_pvm", { plant_ref: { id: "model", revision: 0 } }, store), { plant: dto() });
 });
 
+test("F7-REF TS/PDC export resolves both exact revisions only for the explicit profile", () => {
+  const store = populated();
+  const plant = dto("ts", 2, "ts_measured");
+  const controller = dto("pdc", 3, "PDCController");
+  store.put(project, "ts", 2, plant);
+  store.put(project, "pdc", 3, controller);
+  const payload = {
+    runtime_profile: "ts_pdc", plant_ref: { id: "ts", revision: 2 },
+    controller_ref: { id: "pdc", revision: 3 }, scenario: { initial_state: [0.25] },
+  };
+  assert.deepEqual(resolve("io.export_pvm", payload, store), {
+    runtime_profile: "ts_pdc", plant, controller, scenario: payload.scenario,
+  });
+  rejected(() => resolve("io.export_pvm", { ...payload, controller }, store));
+  rejected(() => resolve("io.export_pvm", { ...payload, controller_ref: { id: "pdc", revision: 2 } }, store));
+  rejected(() => resolve("io.export_pvm", { ...payload, runtime_profile: "official" }, store), "UNSUPPORTED_MODEL");
+});
+
 test("F7-REF preserves explicit legacy consumers: interconnection, fuzzy and SDP templates", () => {
   const store = populated();
   const fuzzy = dto("fuzzy", 0, "FuzzySystem");

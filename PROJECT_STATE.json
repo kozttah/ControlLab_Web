@@ -33,7 +33,7 @@
       "2026-11-27": 1,
       "2026-11-28": 4,
       "2026-11-30": 1,
-      "2026-12-01": 3
+      "2026-12-01": 4
     }
   },
   "audit_reference": {
@@ -7747,7 +7747,9 @@
         "web/features/",
         "web/app/",
         "tests/unit/f8/",
-        "PROJECT_STATE.json"
+        "PROJECT_STATE.json",
+        "tests/e2e/test_phase12_pdc_pvm_ui.py",
+        "docs/audits/handoffs/WP-PDC12-03-F8-PDC-EXPORT-UI.md"
       ],
       "dependencies": [
         "WP-PDC12-02-F1-PVM-EXPORT-RPC"
@@ -7763,12 +7765,15 @@
         "T-PDC-PVM-04"
       ],
       "acceptance_cmd": "npm --prefix web run typecheck && node scripts/run_web_tests.mjs --scope f8",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/Phase12-TS-PDC-PathView.md",
       "acceptance_requirements": [
         "Disponibilizar uma ação explícita para o controlador confirmado, identificar a execução externa e mostrar o Python gerado.",
         "Verificar ação por teclado, download, mensagens de diagnóstico e caminho PathSim existente."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-PDC12-03-F8-PDC-EXPORT-UI.md",
+      "acceptance_scope": "experimental_sector_ts_pdc_tab7_preview_keyboard_download_exact_revisions_chromium_firefox"
     },
     {
       "wp_id": "WP-PDC12-04-F8-PDC-PATHVIEW-GUIDE",

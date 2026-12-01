@@ -2113,6 +2113,24 @@ textarea {
 }
 
 /* Aba 6: Bancada LMI / SDP (Editor estilo Monaco + Leitura Matemática + Certificado 5D) */
+.lmi-pathview-scenario {
+  align-items: flex-end;
+}
+
+.lmi-pathview-scenario label {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.lmi-pathview-scenario input {
+  width: 8rem;
+  max-width: 100%;
+}
+
+#lmi-pathview-x0 {
+  width: 14rem;
+}
+
 .lmi-toolbar {
   padding: 0.55rem 0.7rem;
   margin: 0.45rem 0 0.6rem 0;

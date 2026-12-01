@@ -115,6 +115,8 @@ export interface StatespaceExportModalRequest {
   content: string;
   bytes?: Uint8Array;
   offlineDesign?: boolean;
+  description?: string;
+  assertDownloadAllowed?: () => void;
   projectRevision?: number;
   projectId?: string;
   requestId?: string;

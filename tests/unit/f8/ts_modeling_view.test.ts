@@ -917,6 +917,10 @@ test("WP-TSMOD-06: Fluxo E2E Aba 6 (Modelo TS FEMT) -> Aba 7 (LMI PDC / LTI) -> 
     "Painel de ganhos recuperados deve confirmar registro no Workspace",
   );
 
+  const pathViewBtn = root.querySelector<FakeElement>("#btn-lmi-export-pathview")!;
+  assert.equal(pathViewBtn.disabled, true, "Receita FEMT não habilita o perfil setorial .pvm");
+  assert.match(root.querySelector<FakeElement>("#lmi-pathview-status")!.textContent, /receita de setor.*PathSim/);
+
   // 4. Exportar Simulação PathSim (.py) pelo botão da Aba 7
   exportPathSimBtn.click();
   await flushAsync(80);

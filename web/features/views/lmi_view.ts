@@ -1,5 +1,5 @@
 /**
- * Bancada da Aba 6 — LMIs, SDPs e Síntese Robusta
+ * Bancada da Aba 7 — LMIs, SDPs e Síntese Robusta
  * seguindo CL-LMI-DSL-DIR-001 v1.0.0, CL-UX-DIR-001 v1.0.0 Seção 4.6, ADR-010 e ADR-014
  * (`WP-UX-REFACTOR-03-MIMO-FUZZY-LMI` + `WP-PHASE8-01-F8-WORKSPACE-SYSTEM-EDITOR`).
  *
@@ -82,13 +82,9 @@ import {
   type TsConvexityValidationResult,
 } from "./lmi_ts_mf_eval.ts";
 
-export interface LmiExportModalPayload {
-  title: string;
-  filename: string;
-  mimeType: string;
-  content: string;
-  offlineDesign?: boolean;
-}
+import { parseNumericVectorInput, type StatespaceExportModalRequest } from "./statespace_view.ts";
+
+export type LmiExportModalPayload = StatespaceExportModalRequest;
 
 export interface LmiViewOptions {
   shell: ControlLabShell;
@@ -171,6 +167,7 @@ type LastSolveProblemSource =
   | { kind: "compiled"; parsed: LmiDslParseResult; compileCtx: LmiCompileContext };
 
 interface LastSolveContext {
+  projectId: string;
   systemRefKey: string;
   dsl: string;
 }
@@ -497,6 +494,18 @@ export function renderLmiViewHtml(): string {
     `</div>`,
     `</div>`,
 
+    `<details id="lmi-pathview-pdc-export" class="subcard" hidden>`,
+    `<summary>Exportar regulação TS/PDC para PathView (.pvm) · Experimental</summary>`,
+    `<p id="lmi-pathview-status" role="status"></p>`,
+    `<div class="panel-actions lmi-pathview-scenario">`,
+    `<label>Condição inicial <input id="lmi-pathview-x0" class="touch-control" type="text" aria-describedby="lmi-pathview-state-order" /></label>`,
+    `<label>Duração (s) <input id="lmi-pathview-duration" class="touch-control" type="number" step="any" value="5" /></label>`,
+    `<label>Passo fixo (s) <input id="lmi-pathview-step" class="touch-control" type="number" step="any" value="0.01" /></label>`,
+    `</div>`,
+    `<p id="lmi-pathview-state-order"></p>`,
+    `<button type="button" id="btn-lmi-export-pathview" class="touch-control btn-secondary" aria-describedby="lmi-pathview-status" disabled aria-disabled="true">Gerar prévia do .pvm</button>`,
+    `</details>`,
+
     `<div id="lmi-system-characterization-card" class="subcard lmi-sys-card" aria-label="Caracterização do Sistema e Conjuntos de Índices">`,
     `<div class="lmi-sys-head">`,
     `<h4>Caracterização do Sistema &amp; Conjuntos de Índices</h4>`,
@@ -618,6 +627,16 @@ export class LmiView {
   private readonly cancelSolveBtnEl: HTMLButtonElement | null;
   private readonly registerControllerBtnEl: HTMLButtonElement | null;
   private readonly exportPathSimBtnEl: HTMLButtonElement | null;
+  private readonly pathViewPanelEl: HTMLElement | null;
+  private readonly pathViewStatusEl: HTMLElement | null;
+  private readonly pathViewStateOrderEl: HTMLElement | null;
+  private readonly pathViewX0El: HTMLInputElement | null;
+  private readonly pathViewDurationEl: HTMLInputElement | null;
+  private readonly pathViewStepEl: HTMLInputElement | null;
+  private readonly pathViewExportBtnEl: HTMLButtonElement | null;
+  private pathViewPlantKey = "";
+  private exportingPathView = false;
+  private registeringController = false;
   private readonly spectrumChartSlotEl: HTMLElement | null;
   private readonly spectrumTableSlotEl: HTMLElement | null;
 
@@ -689,6 +708,13 @@ export class LmiView {
     this.cancelSolveBtnEl = this.container.querySelector<HTMLButtonElement>("#btn-lmi-cancel-solve");
     this.registerControllerBtnEl = this.container.querySelector<HTMLButtonElement>("#btn-lmi-register-controller");
     this.exportPathSimBtnEl = this.container.querySelector<HTMLButtonElement>("#btn-lmi-export-pathsim");
+    this.pathViewPanelEl = this.container.querySelector("#lmi-pathview-pdc-export");
+    this.pathViewStatusEl = this.container.querySelector("#lmi-pathview-status");
+    this.pathViewStateOrderEl = this.container.querySelector("#lmi-pathview-state-order");
+    this.pathViewX0El = this.container.querySelector("#lmi-pathview-x0");
+    this.pathViewDurationEl = this.container.querySelector("#lmi-pathview-duration");
+    this.pathViewStepEl = this.container.querySelector("#lmi-pathview-step");
+    this.pathViewExportBtnEl = this.container.querySelector("#btn-lmi-export-pathview");
     this.spectrumChartSlotEl = this.container.querySelector<HTMLElement>("#lmi-spectrum-chart-slot");
     this.spectrumTableSlotEl = this.container.querySelector<HTMLElement>("#lmi-spectrum-table-slot");
 
@@ -1011,6 +1037,9 @@ export class LmiView {
 
   public importState(raw: unknown): void {
     if (!isPlainObject(raw)) return;
+    this.lastSolveContext = null;
+    this.lastRegisteredController = null;
+    this.lastRegisteredControllerContext = null;
 
     if (typeof raw.selectedSystemRefKey === "string") {
       this.selectedSystemRefKey = raw.selectedSystemRefKey;
@@ -1339,6 +1368,10 @@ export class LmiView {
       void this.registerSynthesizedController();
     });
 
+    this.pathViewExportBtnEl?.addEventListener("click", (ev) => {
+      void this.previewPathViewPdc(ev.currentTarget as HTMLElement | null);
+    });
+
     this.exportPathSimBtnEl?.addEventListener("click", (ev) => {
       void this.exportPathSimSimulation(ev.currentTarget as HTMLElement | null);
     });
@@ -1615,6 +1648,7 @@ export class LmiView {
     operation: string,
     resp: RpcResponse,
     problemSource: LastSolveProblemSource,
+    solveContext?: LastSolveContext,
   ): void {
     const res = (isPlainObject(resp.result) ? resp.result : {}) as Record<string, unknown>;
     const diag = (isPlainObject(resp.diagnostics) ? resp.diagnostics : {}) as Record<string, unknown>;
@@ -1746,11 +1780,8 @@ export class LmiView {
       : [...this.liveIterations];
 
     this.lastSolveProblemSource = problemSource;
-    if (operation === "optimization.solve") {
-      this.lastSolveContext = {
-        systemRefKey: this.getSelectedSystemDescriptor().refKey,
-        dsl: this.currentDsl,
-      };
+    if (solveContext) {
+      this.lastSolveContext = solveContext;
       this.lastRegisteredController = null;
       this.lastRegisteredControllerContext = null;
     }
@@ -1792,6 +1823,7 @@ export class LmiView {
     const reqId = this.activeSolveRequestId;
     if (!reqId) return;
     this.activeSolveRequestId = null;
+    this.updateControllerActionButtons();
     setElHidden(this.cancelSolveBtnEl, true);
     if (this.progressStatusEl) {
       this.progressStatusEl.textContent = "Resolução cancelada pelo usuário.";
@@ -1805,7 +1837,13 @@ export class LmiView {
 
   public async solveLmi(): Promise<void> {
     const requestId = `lmi-${generateUuid()}`;
+    const solveContext = {
+      projectId: this.shell.getLqrWorkspace().getProjectId(),
+      systemRefKey: this.resolveSelectedWorkspaceObject().key,
+      dsl: this.codeEditorEl?.value ?? this.currentDsl,
+    };
     this.activeSolveRequestId = requestId;
+    this.updateControllerActionButtons();
     setElHidden(this.cancelSolveBtnEl, false);
     this.liveIterations = [];
     this.renderProgressRows([], "Resolvendo LMI no motor nativo...");
@@ -1837,7 +1875,10 @@ export class LmiView {
           resp.error?.message ?? "Falha ao resolver LMI.",
         );
       }
-      this.ingestOptimizationResponse("optimization.solve", resp, problemSource);
+      if (!this.matchesSolveContext(solveContext)) {
+        throw new ControlLabBridgeError("CANCELLED", "O sistema ou a condição LMI mudou durante a resolução. Resolva novamente.");
+      }
+      this.ingestOptimizationResponse("optimization.solve", resp, problemSource, solveContext);
       this.shell
         .getAnnouncer()
         .announce(
@@ -1860,6 +1901,7 @@ export class LmiView {
       }
       setElHidden(this.cancelSolveBtnEl, true);
       unsubscribeProgress?.();
+      this.updateControllerActionButtons();
     }
   }
 
@@ -1871,6 +1913,7 @@ export class LmiView {
           "Resolva o problema LMI antes de auditar o certificado primal/dual.",
         );
       }
+      const auditedSolve = this.lastSolve;
       const problemSource = this.lastSolveProblemSource ?? this.prepareProblemSource();
       const basePayload = this.materializePayloadFromSource(problemSource);
       const verifyPayload: Record<string, unknown> = {
@@ -1884,6 +1927,9 @@ export class LmiView {
           resp.error?.code ?? "INTERNAL_ERROR",
           resp.error?.message ?? "Falha ao auditar certificado SDP.",
         );
+      }
+      if (this.lastSolve !== auditedSolve || this.activeSolveRequestId !== null) {
+        throw new ControlLabBridgeError("CANCELLED", "Uma nova síntese iniciou durante a auditoria.");
       }
       this.ingestOptimizationResponse("optimization.verify", resp, problemSource);
       this.shell
@@ -1956,17 +2002,19 @@ export class LmiView {
     }
   }
 
+  private matchesSolveContext(context: LastSolveContext): boolean {
+    return context.projectId === this.shell.getLqrWorkspace().getProjectId() &&
+      context.systemRefKey === this.resolveSelectedWorkspaceObject().key &&
+      context.dsl === (this.codeEditorEl?.value ?? this.currentDsl);
+  }
+
   public extractSynthesizedControllerGains(): SynthesizedControllerExtraction | null {
     const s = this.lastSolve;
     const ctx = this.lastSolveContext;
-    if (!s || !ctx) return null;
-
-    const activeDsl = this.codeEditorEl ? this.codeEditorEl.value : this.currentDsl;
-    if (activeDsl !== ctx.dsl) return null;
+    if (!s || !ctx || !this.matchesSolveContext(ctx)) return null;
 
     const selectedObj = this.resolveSelectedWorkspaceObject();
     const desc = this.getSelectedSystemDescriptor();
-    if (desc.refKey !== ctx.systemRefKey) return null;
 
     if (!this.parsed.valid || this.parsed.bilinearWarnings.length > 0) return null;
 
@@ -2194,21 +2242,8 @@ export class LmiView {
   }
 
   public getLastRegisteredController(): Record<string, unknown> | null {
-    if (
-      !this.lastRegisteredController ||
-      !this.lastRegisteredControllerContext ||
-      !this.lastSolveContext ||
-      this.lastRegisteredControllerContext.systemRefKey !== this.lastSolveContext.systemRefKey ||
-      this.lastRegisteredControllerContext.dsl !== this.lastSolveContext.dsl
-    ) {
-      return null;
-    }
-    const activeDsl = this.codeEditorEl ? this.codeEditorEl.value : this.currentDsl;
-    const desc = this.getSelectedSystemDescriptor();
-    if (
-      activeDsl !== this.lastRegisteredControllerContext.dsl ||
-      desc.refKey !== this.lastRegisteredControllerContext.systemRefKey
-    ) {
+    const context = this.lastRegisteredControllerContext;
+    if (!context || context !== this.lastSolveContext || !this.matchesSolveContext(context)) {
       return null;
     }
     return structuredClone(this.lastRegisteredController);
@@ -2216,19 +2251,31 @@ export class LmiView {
 
   private updateControllerActionButtons(): void {
     const extracted = this.extractSynthesizedControllerGains();
-    setButtonDisabled(this.registerControllerBtnEl, extracted === null);
+    setButtonDisabled(
+      this.registerControllerBtnEl,
+      extracted === null || this.activeSolveRequestId !== null || this.registeringController,
+    );
     setButtonDisabled(
       this.exportPathSimBtnEl,
       extracted === null || !extracted.canExportPathSim,
     );
+    this.updatePathViewExport();
   }
 
   public async registerSynthesizedController(): Promise<Record<string, unknown> | null> {
-    try {
-      const extracted = this.extractSynthesizedControllerGains();
-      if (!extracted) {
-        return null;
+    if (this.registeringController || this.activeSolveRequestId !== null) return null;
+    const context = this.lastSolveContext;
+    const extracted = this.extractSynthesizedControllerGains();
+    if (!extracted || !context) return null;
+    const assertCurrent = (): void => {
+      if (this.activeSolveRequestId !== null || context !== this.lastSolveContext ||
+          !this.matchesSolveContext(context)) {
+        throw new ControlLabBridgeError("CANCELLED", "A síntese mudou durante o registro do controlador.");
       }
+    };
+    this.registeringController = true;
+    this.updateControllerActionButtons();
+    try {
       const typed = this.shell.getTypedWorkspace();
       const lqr = this.shell.getLqrWorkspace();
       const projectId = lqr.getProjectId();
@@ -2255,6 +2302,7 @@ export class LmiView {
         }
       }
 
+      assertCurrent();
       const nextRev = Math.max(1, maxRev + 1);
       const ctrlDto: Record<string, unknown> = {
         ...structuredClone(extracted.controller),
@@ -2290,6 +2338,7 @@ export class LmiView {
         }
       }
 
+      assertCurrent();
       const ctrlKind = String(ctrlDto.kind);
       if (isTypedObjectKind(ctrlKind)) {
         await typed.registerTypedObject(ctrlDto, { source: "manual" });
@@ -2300,6 +2349,7 @@ export class LmiView {
         persistToIndexedDB: true,
       });
 
+      assertCurrent();
       if (extracted.systemKind === "StateSpace") {
         const plantRef = { id: desc.id, revision: desc.revision };
         if (typed.getSelectableObject(plantRef)) {
@@ -2308,9 +2358,7 @@ export class LmiView {
       }
 
       this.lastRegisteredController = structuredClone(ctrlDto);
-      this.lastRegisteredControllerContext = this.lastSolveContext
-        ? { ...this.lastSolveContext }
-        : null;
+      this.lastRegisteredControllerContext = context;
 
       this.shell
         .getAnnouncer()
@@ -2325,6 +2373,135 @@ export class LmiView {
     } catch (err: unknown) {
       this.shell.presentError(err);
       return null;
+    } finally {
+      this.registeringController = false;
+      this.updateControllerActionButtons();
+    }
+  }
+
+  private pathViewScopeIssue(plant: RegisteredTypedObject): string | null {
+    if (plant.kind !== "ts_measured" || plant.value.dt !== null) {
+      return "O PathView requer um modelo TS contínuo com premissas medidas.";
+    }
+    const spec = plant.value.membership_spec;
+    if (!isPlainObject(spec) || spec.representation_kind !== "sector_nonlinearity") {
+      return "O PathView requer uma receita de setor. Para outras receitas compatíveis, use o script PathSim.";
+    }
+    return null;
+  }
+
+  private confirmedPathViewController(): Record<string, unknown> | null {
+    if (this.activeSolveRequestId !== null || this.registeringController ||
+        this.shell.getEngineState() !== "ready" || this.shell.getLqrWorkspace().isFileImportPending()) {
+      return null;
+    }
+    const controller = this.getLastRegisteredController();
+    return controller?.kind === "PDCController" && this.extractSynthesizedControllerGains()
+      ? controller
+      : null;
+  }
+
+  private updatePathViewExport(): void {
+    if (!this.pathViewPanelEl) return;
+    const plant = this.resolveSelectedWorkspaceObject();
+    const show = plant.kind === "ts_measured" || plant.kind === "ts_partially_observed";
+    setElHidden(this.pathViewPanelEl, !show);
+    if (plant.key !== this.pathViewPlantKey) {
+      this.pathViewPlantKey = plant.key;
+      if (this.pathViewX0El) this.pathViewX0El.value = "";
+    }
+    if (!show) return;
+    const scopeIssue = this.pathViewScopeIssue(plant);
+    const controller = scopeIssue ? null : this.confirmedPathViewController();
+    setButtonDisabled(this.pathViewExportBtnEl, !controller || this.exportingPathView);
+    if (this.pathViewStatusEl) {
+      const message = scopeIssue ??
+        (this.exportingPathView
+          ? "Gerando arquivo no motor…"
+          : controller
+            ? `Controlador ${controller.id}#r${controller.revision} confirmado para ${plant.id}#r${plant.revision}.`
+            : "Resolva a LMI e registre o controlador no Workspace para habilitar a prévia.");
+      if (this.pathViewStatusEl.textContent !== message) this.pathViewStatusEl.textContent = message;
+    }
+    if (this.pathViewStateOrderEl) {
+      const names = Array.isArray(plant.value.state_names) ? plant.value.state_names.join(", ") : "";
+      this.pathViewStateOrderEl.textContent =
+        `Ordem dos estados: ${names}. Use ponto decimal e separe os valores por espaços.`;
+    }
+    for (const input of [this.pathViewX0El, this.pathViewDurationEl, this.pathViewStepEl]) {
+      if (input) input.disabled = Boolean(scopeIssue);
+    }
+  }
+
+  public async previewPathViewPdc(trigger: HTMLElement | null = null): Promise<void> {
+    if (this.exportingPathView) return;
+    const plant = this.resolveSelectedWorkspaceObject();
+    const controller = this.confirmedPathViewController();
+    const scopeIssue = this.pathViewScopeIssue(plant);
+    try {
+      if (scopeIssue || !controller) {
+        throw new ControlLabBridgeError("VALIDATION_ERROR",
+          scopeIssue ?? "Registre o controlador PDC da síntese atual antes de exportar.");
+      }
+      const fields = [this.pathViewX0El, this.pathViewDurationEl, this.pathViewStepEl];
+      const values = fields.map((field) => field?.value ?? "");
+      const [rawX0, rawDuration, rawStep] = values;
+      if (!rawX0.replace(/[\[\]\s]/g, "")) {
+        throw new ControlLabBridgeError("VALIDATION_ERROR", "Informe a condição inicial para a regulação TS/PDC.");
+      }
+      if (/[,;]/.test(rawX0)) {
+        throw new ControlLabBridgeError("VALIDATION_ERROR",
+          "Use ponto decimal e separe os valores da condição inicial por espaços.");
+      }
+      const n = this.getSelectedSystemDescriptor().n;
+      const initialState = parseNumericVectorInput(rawX0, n, "condição inicial");
+      const duration = Number(rawDuration);
+      const dt = Number(rawStep);
+      if (!Number.isFinite(duration) || !Number.isFinite(dt) || dt <= 0 || duration < dt) {
+        throw new ControlLabBridgeError("VALIDATION_ERROR",
+          "Informe duração e passo finitos, com 0 < passo ≤ duração.");
+      }
+
+      const controllerId = String(controller.id);
+      const controllerRevision = Number(controller.revision);
+      const solveContext = this.lastSolveContext;
+      const assertCurrent = (): void => {
+        const confirmed = this.confirmedPathViewController();
+        if (this.shell.getActiveTab() !== "optimization_lmi" || this.lastSolveContext !== solveContext ||
+            confirmed?.id !== controllerId || confirmed.revision !== controllerRevision ||
+            fields.some((field, index) => field?.value !== values[index])) {
+          throw new ControlLabBridgeError("CANCELLED",
+            "A planta, o controlador ou o cenário mudou. Gere uma nova prévia do .pvm.");
+        }
+      };
+      this.exportingPathView = true;
+      this.updatePathViewExport();
+      const file = await this.shell.exportTsPdcPvm(
+        { id: plant.id, revision: plant.revision },
+        { id: controllerId, revision: controllerRevision },
+        { initial_state: initialState, duration, dt, adaptive: false },
+      );
+      assertCurrent();
+      const pvm: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(file.bytes));
+      if (!isPlainObject(pvm) || !isPlainObject(pvm.codeContext) || typeof pvm.codeContext.code !== "string") {
+        throw new ControlLabBridgeError("VALIDATION_ERROR", "O arquivo TS/PDC retornado não contém a prévia Python.");
+      }
+      const safeId = plant.id.replace(/[^A-Za-z0-9_-]+/g, "_") || "plant";
+      this.onOpenExportModal?.({
+        title: "Prévia Python da regulação TS/PDC",
+        description: "Baixe o .pvm e inicie a simulação no PathView 0.21.0 com PathSim 0.31.0. O ControlLab Web apenas exibe este código.",
+        filename: `controllab_${safeId}_pdc_r${controllerRevision}.pvm`,
+        mimeType: file.media_type,
+        content: pvm.codeContext.code,
+        bytes: file.bytes,
+        offlineDesign: true,
+        assertDownloadAllowed: assertCurrent,
+      }, trigger);
+    } catch (err: unknown) {
+      this.shell.presentError(err);
+    } finally {
+      this.exportingPathView = false;
+      this.updatePathViewExport();
     }
   }
 

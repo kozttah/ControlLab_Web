@@ -60,6 +60,7 @@ import {
   encodeObjectRefKey,
   isTypedObjectKind,
   TypedObjectWorkspace,
+  type CanonicalObjectRef,
 } from "../features/typed_workspace.ts";
 import {
   IdentificationWorkspace,
@@ -799,7 +800,10 @@ export class ControlLabShell {
     }, { commitOnSuccess: false });
     if (response.status !== "success" && response.status !== "warning") {
       throw new ControlLabBridgeError(response.error?.code ?? "VALIDATION_ERROR",
-        response.error?.message ?? "Operação de arquivo sem resultado válido.");
+        response.error?.message ?? "Operação de arquivo sem resultado válido.", {
+          parameters: response.error?.parameters,
+          next_step: response.error?.next_step,
+        });
     }
     return response;
   }
@@ -973,6 +977,26 @@ export class ControlLabShell {
         "CANCELLED", "A configuração PVM mudou. Gere novamente o arquivo antes de baixar.",
       );
     }
+  }
+
+  public async exportTsPdcPvm(
+    plantRef: CanonicalObjectRef,
+    controllerRef: CanonicalObjectRef,
+    scenario: { initial_state: number[]; duration: number; dt: number; adaptive: boolean },
+  ): Promise<NativeFileExport> {
+    const projectId = this.lqr.getProjectId();
+    const context = {
+      project_id: projectId,
+      project_revision: Math.max(this.lqr.getProjectRevision(), this.client.getCommittedRevision(projectId)),
+    };
+    const response = await this.fileRequest("io.export_pvm", {
+      runtime_profile: "ts_pdc", plant_ref: plantRef, controller_ref: controllerRef, scenario,
+    }, context);
+    if (response.assumptions?.code_executed !== false ||
+        response.assumptions?.requires_explicit_user_execution !== true) {
+      throw new ControlLabBridgeError("VALIDATION_ERROR", "A resposta não identifica uma exportação TS/PDC para execução externa.");
+    }
+    return this.decodeNativeFile(response, { ...context, request_id: response.request_id }, "pvm");
   }
 
   public exportPvm(): Promise<NativeFileExport> {

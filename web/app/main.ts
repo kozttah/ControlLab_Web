@@ -390,6 +390,7 @@ export function mountControlLabApp(
     `<button type="button" id="export-modal-close" class="touch-control btn-secondary">Fechar</button>`,
     `</div>`,
     `</div>`,
+    `<p id="export-modal-description" hidden></p>`,
     `<pre id="export-modal-content" class="modal-pre"></pre>`,
     `</section>`,
     renderNewObjectModalHtml(),
@@ -438,6 +439,7 @@ export function mountControlLabApp(
 
   const modalEl = container.querySelector<HTMLElement>("#controllab-export-modal");
   const modalTitleEl = container.querySelector<HTMLElement>("#export-modal-title");
+  const modalDescriptionEl = container.querySelector<HTMLElement>("#export-modal-description");
   const modalContentEl = container.querySelector<HTMLElement>("#export-modal-content");
   const modalCloseBtnEl = container.querySelector<HTMLElement>("#export-modal-close");
   const modalCopyBtnEl = container.querySelector<HTMLElement>("#export-modal-copy");
@@ -457,6 +459,16 @@ export function mountControlLabApp(
       shell.openModal("modal-export", "btn-export-pvm");
     }
     if (modalTitleEl) modalTitleEl.textContent = payload.title;
+    if (modalDescriptionEl) {
+      modalDescriptionEl.textContent = payload.description ?? "";
+      if (payload.description) {
+        modalDescriptionEl.removeAttribute("hidden");
+        modalEl?.setAttribute("aria-describedby", "export-modal-description");
+      } else {
+        modalDescriptionEl.setAttribute("hidden", "true");
+        modalEl?.removeAttribute("aria-describedby");
+      }
+    }
     if (modalContentEl) modalContentEl.textContent = payload.content;
     if (payload.offlineDesign) modalCopyBtnEl?.removeAttribute("hidden");
     else modalCopyBtnEl?.setAttribute("hidden", "true");
@@ -467,6 +479,7 @@ export function mountControlLabApp(
   };
 
   const closeExportModal = (): void => {
+    lastExportPayload = null;
     if (shell.getOpenModalId() === "modal-export") {
       shell.closeModal("modal-export");
     }
@@ -1368,6 +1381,14 @@ export function mountControlLabApp(
   modalDownloadBtnEl?.addEventListener("click", () => {
     if (lastExportPayload && doc) {
       try {
+        if (lastExportPayload.assertDownloadAllowed) {
+          try {
+            lastExportPayload.assertDownloadAllowed();
+          } catch (error: unknown) {
+            closeExportModal();
+            throw error;
+          }
+        }
         if (lastExportPayload.pvmControllerKind === "dynamic") {
           shell.assertDynamicPvmExportAllowed(
             lastExportPayload.requestId,

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 from typing import Any, Sequence
 
 import numpy as np
@@ -31,7 +30,6 @@ from control_lab.diagnostics import (
 )
 
 from ._utils import (
-    DEFAULT_COND_WARN_THRESHOLD,
     DEFAULT_SYMMETRY_TOL,
     care_residual_rel,
     dare_residual_rel,
@@ -272,7 +270,7 @@ def design_lqi(
             )
 
         sign_str = _validate_feedback_sign(feedback_sign)
-        n, m, p = plant.n_states, plant.n_inputs, plant.n_outputs
+        n, _, p = plant.n_states, plant.n_inputs, plant.n_outputs
 
         if output_indices is None:
             idx_list = list(range(p))
@@ -1206,7 +1204,7 @@ def design_lqg(
             )
 
         sign_str = _validate_feedback_sign(feedback_sign)
-        n, m, p = plant.n_states, plant.n_inputs, plant.n_outputs
+        _, m, p = plant.n_states, plant.n_inputs, plant.n_outputs
         domain = "continuous" if plant.dt is None else "discrete"
 
         lqr_res = design_lqr(

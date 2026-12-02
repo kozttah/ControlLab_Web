@@ -9,7 +9,7 @@ import numpy as np
 import scipy.linalg
 
 from control_lab.core.models import StateSpace
-from control_lab.core.tensors import complex_to_pair, ensure_finite_float64, validate_sample_time
+from control_lab.core.tensors import complex_to_pair, ensure_finite_float64
 from control_lab.diagnostics import (
     ControlLabError,
     DimensionMismatchError,

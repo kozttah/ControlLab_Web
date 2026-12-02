@@ -34,7 +34,6 @@ from control_lab.core import (
     tensor_to_array,
 )
 from control_lab.diagnostics import (
-    DimensionMismatchError,
     HypothesisViolatedError,
     Result,
     UnsupportedModelError,
@@ -429,7 +428,6 @@ def test_dare_discrete_lqr_and_bellman_cost(
     assert res_dare.diagnostics["symmetry_error"] <= 1e-14
     assert res_dare.diagnostics["spectral_radius_closed_loop"] < 1.0
 
-    P_d = tensor_to_array(res_dare.data["P"])  # type: ignore[index]
     K_d = tensor_to_array(res_dare.data["K"])  # type: ignore[index]
     cost_d = float(res_dare.data["optimal_cost"])  # type: ignore[index]
 
@@ -732,7 +730,8 @@ def test_simulate_lti_timestamps_preservation_and_method_parity(
     plant = StateSpace([[-2.0]], [[1.0]], [[3.0]], [[0.5]], dt=None)
     # Grade propositalmente NÃO uniforme (Seção 5.1: timestamps originais preservados!)
     t_nonuniform = np.array([0.0, 0.03, 0.09, 0.15, 0.25, 0.4, 0.7, 1.1, 1.6, 2.0])
-    u_fn = lambda tau: np.sin(tau)
+    def u_fn(tau: float) -> float:
+        return float(np.sin(tau))
 
     sim_ivp = simulate_lti(plant, t_nonuniform, u=u_fn, x0=[1.0], method="dop853", rtol=1e-11, atol=1e-13)
     assert sim_ivp.status == "success"

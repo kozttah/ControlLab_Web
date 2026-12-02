@@ -19,7 +19,6 @@ from control_lab.diagnostics import (
     ControlLabError,
     DimensionMismatchError,
     HypothesisViolatedError,
-    NumericalInconclusiveError,
     UnsupportedModelError,
     ValidationError,
     WarningItem,
@@ -283,35 +282,38 @@ def resolve_state_space_inputs(
     B_arr: np.ndarray | None = None
     m = 0
     if B is not None:
-        B_arr = ensure_finite_float64(B, ndim=2, name="B")
-        if B_arr.shape[0] != n:
+        B_val: np.ndarray = ensure_finite_float64(B, ndim=2, name="B")
+        if B_val.shape[0] != n:
             raise DimensionMismatchError(
-                message=f"Dimensão incompatível entre A {A_arr.shape} e B {B_arr.shape}: linhas de B devem ser {n}.",
-                parameters={"A_shape": list(A_arr.shape), "B_shape": list(B_arr.shape)},
+                message=f"Dimensão incompatível entre A {A_arr.shape} e B {B_val.shape}: linhas de B devem ser {n}.",
+                parameters={"A_shape": list(A_arr.shape), "B_shape": list(B_val.shape)},
             )
-        m = B_arr.shape[1]
+        m = B_val.shape[1]
+        B_arr = B_val
 
     C_arr: np.ndarray | None = None
     p = 0
     if C is not None:
-        C_arr = ensure_finite_float64(C, ndim=2, name="C")
-        if C_arr.shape[1] != n:
+        C_val: np.ndarray = ensure_finite_float64(C, ndim=2, name="C")
+        if C_val.shape[1] != n:
             raise DimensionMismatchError(
-                message=f"Dimensão incompatível entre A {A_arr.shape} e C {C_arr.shape}: colunas de C devem ser {n}.",
-                parameters={"A_shape": list(A_arr.shape), "C_shape": list(C_arr.shape)},
+                message=f"Dimensão incompatível entre A {A_arr.shape} e C {C_val.shape}: colunas de C devem ser {n}.",
+                parameters={"A_shape": list(A_arr.shape), "C_shape": list(C_val.shape)},
             )
-        p = C_arr.shape[0]
+        p = C_val.shape[0]
+        C_arr = C_val
 
     D_arr: np.ndarray | None = None
     if D is not None:
         if B_arr is None or C_arr is None:
             raise ValidationError("Matriz D só pode ser fornecida junto com B e C.")
-        D_arr = ensure_finite_float64(D, ndim=2, name="D")
-        if D_arr.shape != (p, m):
+        D_val: np.ndarray = ensure_finite_float64(D, ndim=2, name="D")
+        if D_val.shape != (p, m):
             raise DimensionMismatchError(
-                message=f"Matriz D tem shape {D_arr.shape}, esperado ({p}, {m}).",
-                parameters={"D_shape": list(D_arr.shape), "expected_shape": [p, m]},
+                message=f"Matriz D tem shape {D_val.shape}, esperado ({p}, {m}).",
+                parameters={"D_shape": list(D_val.shape), "expected_shape": [p, m]},
             )
+        D_arr = D_val
 
     return {
         "plant": None,
@@ -381,7 +383,7 @@ def pbh_analysis_core(
     resolved_stab_tol = stab_tol if stab_tol is not None else max(DEFAULT_STAB_TOL, 1e-12 * norm_A)
     eigs = sort_complex_eigs(np.linalg.eigvals(A))
     eye_n = np.eye(n, dtype=np.complex128)
-    A_c = A.astype(np.complex128)
+    A_c: np.ndarray = A.astype(np.complex128)
 
     warnings_out: list[WarningItem] = []
     near_boundary_modes: list[complex] = []
@@ -400,7 +402,7 @@ def pbh_analysis_core(
     }
 
     if B is not None:
-        B_c = B.astype(np.complex128)
+        B_c: np.ndarray = B.astype(np.complex128)
         m = B.shape[1]
         if m == 0:
             unstable_modes = [complex(lam) for lam in eigs if _is_unstable_mode(lam, dt=dt, stab_tol=resolved_stab_tol)]
@@ -464,7 +466,7 @@ def pbh_analysis_core(
             )
 
     if C is not None:
-        C_c = C.astype(np.complex128)
+        C_c: np.ndarray = C.astype(np.complex128)
         p = C.shape[0]
         if p == 0:
             unstable_modes = [complex(lam) for lam in eigs if _is_unstable_mode(lam, dt=dt, stab_tol=resolved_stab_tol)]

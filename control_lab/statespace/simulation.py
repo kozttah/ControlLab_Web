@@ -67,7 +67,7 @@ def discretize_zoh(
 
         n, m, p = plant.n_states, plant.n_inputs, plant.n_outputs
         if n == 0:
-            A_d = np.zeros((0, 0), dtype=np.float64)
+            A_d: np.ndarray = np.zeros((0, 0), dtype=np.float64)
             B_d = np.zeros((0, m), dtype=np.float64)
             bottom_err = 0.0
             eigs_d = np.array([], dtype=np.complex128)
@@ -247,8 +247,9 @@ def simulate_lti(
         elif callable(u):
             if plant.dt is not None:
                 raise ValidationError("Entrada u callable só é suportada em simulação contínua; forneça array (N, m) no discreto.")
-            u_callable = u
-            u_arr = np.vstack([_eval_callable_input(u_callable, float(tk), m) for tk in t_arr])
+            u_fn: Callable[[float], Any] = u
+            u_callable = u_fn
+            u_arr = np.vstack([_eval_callable_input(u_fn, float(tk), m) for tk in t_arr])
         else:
             u_raw = ensure_finite_float64(u, name="u")
             if u_raw.ndim == 1:

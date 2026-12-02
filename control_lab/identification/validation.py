@@ -28,7 +28,6 @@ from control_lab.core.tensors import array_to_tensor, complex_to_pair, ensure_fi
 from control_lab.diagnostics import (
     DimensionMismatchError,
     HypothesisViolatedError,
-    Provenance,
     Result,
     UnsupportedModelError,
     ValidationError,
@@ -462,6 +461,7 @@ def _run_arx_or_oe_recurrence(
             "Previsão de 1 passo à frente ('one_step_prediction') para modelo ARX requer a saída medida y."
         )
 
+    past_source: np.ndarray = y_meas if (use_measured_past and y_meas is not None) else y_hat
     start_k = max_lag if (y_meas is not None and max_lag < n_samples) else 0
     for k in range(start_k, n_samples):
         for i in range(p):
@@ -469,7 +469,7 @@ def _run_arx_or_oe_recurrence(
             a_i = a_coeffs[i]
             for r_idx, a_r in enumerate(a_i, start=1):
                 if k - r_idx >= 0:
-                    past_y = y_meas[k - r_idx, i] if use_measured_past else y_hat[k - r_idx, i]
+                    past_y = past_source[k - r_idx, i]
                     acc -= a_r * float(past_y)
             for j in range(m):
                 b_ij = b_full[i][j]
@@ -508,7 +508,6 @@ def _run_subspace_recurrence(
         n_obs = min(n_samples, max(n * 3, 10))
         obs_rows: list[np.ndarray] = []
         rhs_rows: list[np.ndarray] = []
-        CA_k = C.copy()
         A_pows = [np.eye(n, dtype=np.float64)]
         for _ in range(1, n_obs):
             A_pows.append(A_pows[-1] @ A)
@@ -1085,9 +1084,16 @@ def publish_identified_model(
         else:
             raise UnsupportedModelError(f"Modelo interno não suportado para publicação: {type(inner).__name__}.")
 
+        published_dt = (
+            tf_obj.dt
+            if tf_obj is not None
+            else (ss_obj.dt if ss_obj is not None else None)
+        )
+        if published_dt is None:
+            raise ValidationError("Modelo identificado publicado requer passo de amostragem discreto dt.")
         assumptions = {
             "discrete_time": True,
-            "dt": float(tf_obj.dt if tf_obj is not None else ss_obj.dt),  # type: ignore[arg-type]
+            "dt": float(published_dt),
             "interoperable_with_siso_mimo_and_statespace": True,
         }
         diagnostics = {

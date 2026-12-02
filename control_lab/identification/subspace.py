@@ -14,7 +14,6 @@ Escopo normativo (CL-DIR-001 Seção 5.1, Seção 5.2, Seção 13.6 e Fase F4 Se
 
 from __future__ import annotations
 
-import math
 from typing import Any, Mapping
 
 import numpy as np

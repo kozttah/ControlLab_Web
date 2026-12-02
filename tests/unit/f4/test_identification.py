@@ -22,25 +22,20 @@ import math
 
 import numpy as np
 import pytest
-import scipy.signal
 
-from control_lab.core import Dataset, IdentifiedModel, StateSpace, TransferFunction, tensor_to_array
-from control_lab.diagnostics import DimensionMismatchError, HypothesisViolatedError, ValidationError
+from control_lab.core import Dataset, StateSpace, TransferFunction, tensor_to_array
+from control_lab.diagnostics import HypothesisViolatedError
 from control_lab.frequency import bode, root_locus
 from control_lab.identification import (
-    analyze_residuals,
     check_persistence_of_excitation,
     compute_fit_percent,
-    compute_information_criteria,
     fit_arx,
     fit_oe,
     fit_subspace,
     generate_prbs,
-    predict,
     preprocess_dataset,
     publish_identified_model,
     select_arx_order,
-    simulate,
     split_dataset,
     validate_model,
 )

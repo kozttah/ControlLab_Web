@@ -22,7 +22,6 @@ from control_lab.core.tensors import array_to_tensor, ensure_finite_float64, ten
 from control_lab.diagnostics import (
     ControlLabError,
     DimensionMismatchError,
-    HypothesisViolatedError,
     Provenance,
     Result,
     ValidationError,
@@ -250,7 +249,7 @@ def generate_prbs(
             init_bits[0] = 1
 
     state = list(init_bits)
-    base_bits = np.empty(n_base, dtype=np.int64)
+    base_bits: np.ndarray = np.empty(n_base, dtype=np.int64)
     for k in range(n_base):
         out_bit = state[-1]
         base_bits[k] = out_bit

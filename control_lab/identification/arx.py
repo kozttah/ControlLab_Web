@@ -14,15 +14,13 @@ Escopo normativo (CL-DIR-001 Seção 5.1, Seção 5.2, Seção 10.2, Seção 10.
 
 from __future__ import annotations
 
-import copy
-import math
 from typing import Any, Mapping, Sequence
 
 import numpy as np
 import scipy.linalg
 
 from control_lab.core.models import Dataset, IdentifiedModel, TransferFunction
-from control_lab.core.tensors import array_to_tensor, complex_to_pair, tensor_to_array
+from control_lab.core.tensors import array_to_tensor, complex_to_pair
 from control_lab.diagnostics import (
     DimensionMismatchError,
     HypothesisViolatedError,
@@ -44,8 +42,6 @@ from .validation import (
     analyze_residuals,
     compute_fit_percent,
     compute_information_criteria,
-    predict,
-    simulate,
 )
 
 

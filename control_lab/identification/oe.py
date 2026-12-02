@@ -12,7 +12,6 @@ Escopo normativo (CL-DIR-001 Seção 5.1, Seção 5.2, Seção 13.6):
 
 from __future__ import annotations
 
-import math
 from typing import Any, Mapping, Sequence
 
 import numpy as np

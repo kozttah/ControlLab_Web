@@ -34,7 +34,7 @@
       "2026-11-28": 4,
       "2026-11-30": 1,
       "2026-12-01": 6,
-      "2026-12-02": 3
+      "2026-12-02": 4
     }
   },
   "audit_reference": {
@@ -7975,11 +7975,14 @@
         "T-HYG-02"
       ],
       "acceptance_cmd": "ruff check control_lab/identification tests/unit/f4 && mypy control_lab/identification && pytest tests/unit/f4/ -q",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/Phase13-Code-Hygiene-And-Static-Quality.md",
       "acceptance_requirements": [
         "Eliminar todos os erros de ruff e mypy em control_lab/identification/ e tests/unit/f4/ sem alterar estimadores ARX/OE/MOESP/N4SID."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-HYG13-04-F4-ID-STATIC-HYGIENE.md",
+      "acceptance_scope": "f4_identification_and_unit_tests_zero_ruff_zero_mypy_no_regressions"
     },
     {
       "wp_id": "WP-HYG13-05-F5-FUZZY-STATIC-HYGIENE",

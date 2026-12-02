@@ -22,7 +22,6 @@ from scipy.stats import qmc
 
 from control_lab.diagnostics import (
     DimensionMismatchError,
-    HypothesisViolatedError,
     ValidationError,
     WarningItem,
 )
@@ -1295,12 +1294,12 @@ def find_global_extrema(
                     bounds=box_bounds,
                     options={"ftol": 1e-15, "gtol": 1e-12, "maxiter": 200},
                 )
-                x_opt = np.clip(np.asarray(res.x, dtype=np.float64), lo_arr, hi_arr)
-                f_opt = _scalar_obj(x_opt, 1.0)
+                x_opt_vec = np.clip(np.asarray(res.x, dtype=np.float64), lo_arr, hi_arr)
+                f_opt = _scalar_obj(x_opt_vec, 1.0)
                 if not res.success:
                     res_p = minimize(
                         _scalar_obj,
-                        x0=x_opt,
+                        x0=x_opt_vec,
                         args=(sign,),
                         method="Powell",
                         bounds=box_bounds,
@@ -1309,14 +1308,14 @@ def find_global_extrema(
                     xp = np.clip(np.asarray(res_p.x, dtype=np.float64), lo_arr, hi_arr)
                     fp = _scalar_obj(xp, 1.0)
                     if (sign > 0 and fp < f_opt) or (sign < 0 and fp > f_opt):
-                        x_opt, f_opt = xp, fp
+                        x_opt_vec, f_opt = xp, fp
 
                 if sign > 0 and f_opt < best_min_val:
                     best_min_val = f_opt
-                    best_min_pt = x_opt
+                    best_min_pt = x_opt_vec
                 elif sign < 0 and f_opt > best_max_val:
                     best_max_val = f_opt
-                    best_max_pt = x_opt
+                    best_max_pt = x_opt_vec
 
     # Combina garantia analítica da Aritmética Intervalar (SUE) com o polimento
     method = "hybrid_stage2_stage3"
@@ -1444,7 +1443,6 @@ def verify_matrix_multilinearity(
     """
     allowed_set = set(premise_names)
     p_names = list(premise_names)
-    nn = len(p_names)
 
     # 1. Parse de todas as entradas e checagem de isolamento de variáveis
     parsed_mats: dict[str, list[list[ParsedExpression]]] = {}
@@ -1533,10 +1531,10 @@ def verify_matrix_multilinearity(
             for mat_name, p_rows in parsed_mats.items():
                 n_r = len(p_rows)
                 n_c = len(p_rows[0])
-                M_lo = np.empty((n_r, n_c), dtype=np.float64)
-                M_hi = np.empty((n_r, n_c), dtype=np.float64)
-                M_mid = np.empty((n_r, n_c), dtype=np.float64)
-                M_qtr = np.empty((n_r, n_c), dtype=np.float64)
+                M_lo: np.ndarray = np.empty((n_r, n_c), dtype=np.float64)
+                M_hi: np.ndarray = np.empty((n_r, n_c), dtype=np.float64)
+                M_mid: np.ndarray = np.empty((n_r, n_c), dtype=np.float64)
+                M_qtr: np.ndarray = np.empty((n_r, n_c), dtype=np.float64)
 
                 for i in range(n_r):
                     for j in range(n_c):

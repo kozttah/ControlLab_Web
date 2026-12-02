@@ -232,7 +232,7 @@ def _centered_mode_basis(
 ) -> tuple[np.ndarray, np.ndarray, int]:
     """Calcula base ortonormal modal centrada `U_aug = [u0, U_perp]` com `u0 = 1/sqrt(G_d)`."""
     g_d = int(unfolded.shape[0])
-    u0 = np.full((g_d, 1), 1.0 / math.sqrt(float(g_d)), dtype=np.float64)
+    u0: np.ndarray = np.full((g_d, 1), 1.0 / math.sqrt(float(g_d)), dtype=np.float64)
     centered = unfolded - np.mean(unfolded, axis=0, keepdims=True)
     Ua, s, _ = scipy_linalg.svd(centered, full_matrices=False)
     s_arr = np.asarray(s, dtype=np.float64)
@@ -389,9 +389,9 @@ def hooi_sampled_func(
         for d in range(n_param_modes):
             # Contração sequencial Y^(d) = S^D x_{l != d} (U^(l))^T sem produto de Kronecker
             Y = arr
-            for l in range(n_param_modes):
-                if l != d:
-                    Y = mode_product(Y, U_list[l].T, l)
+            for m_idx in range(n_param_modes):
+                if m_idx != d:
+                    Y = mode_product(Y, U_list[m_idx].T, m_idx)
             Y_d = unfold_mode(Y, d)
             if center_modes:
                 U_new, _, _ = _centered_mode_basis(
@@ -715,7 +715,7 @@ def rno_ino_matrix(
 
     if r == 1:
         W = np.ones((g_len, 1), dtype=np.float64)
-        T_total = np.ones((1, 1), dtype=np.float64)
+        T_total: np.ndarray = np.ones((1, 1), dtype=np.float64)
     elif r == 2:
         W, T_total = _rno_ino_2col(U_arr)
     else:
@@ -949,7 +949,7 @@ def cno_matrix(
 
     if r == 1:
         W = np.ones((g_len, 1), dtype=np.float64)
-        T_final = np.ones((1, 1), dtype=np.float64)
+        T_final: np.ndarray = np.ones((1, 1), dtype=np.float64)
     elif r == 2:
         W, T_final = _rno_ino_2col(U_arr)
     else:
@@ -1299,7 +1299,7 @@ def _build_ast_varying_mask(
     """Constrói máscara booleana `(M1, M2)` indicando entradas com variáveis ativas na AST."""
     m1 = n + p_out + nz
     m2 = n + m + nw
-    mask = np.zeros((m1, m2), dtype=bool)
+    mask: np.ndarray = np.zeros((m1, m2), dtype=bool)
 
     def _fill(block: list[list[ParsedExpression]], r0: int, c0: int) -> None:
         for i, row in enumerate(block):
@@ -1664,15 +1664,15 @@ def derive_ts_tpmt(
         W_list: list[np.ndarray] = []
         hull_diagnostics: list[dict[str, Any]] = []
 
+        projection_operators: list[list[list[float]]] = []
         if n_varying_entries == 0:
-            U_list_pre = [
+            U_list_pre: list[np.ndarray] = [
                 np.full((g_sizes[d], 1), 1.0 / math.sqrt(float(g_sizes[d])), dtype=np.float64)
                 for d in range(d_len)
             ]
-            singular_values = [np.zeros(0, dtype=np.float64) for _ in range(d_len)]
+            singular_values: list[np.ndarray] = [np.zeros(0, dtype=np.float64) for _ in range(d_len)]
             truncation_bound = 0.0
-            core_var = np.zeros((*([1] * d_len), 0), dtype=np.float64)
-            projection_operators: list[list[list[float]]] = []
+            core_var: np.ndarray = np.zeros((*([1] * d_len), 0), dtype=np.float64)
             for d in range(d_len):
                 g_d = orig_grids[d]
                 if resolved_resample is not None:
@@ -1737,7 +1737,6 @@ def derive_ts_tpmt(
                 }
 
             # 3. Reamostragem 1D opcional pós-SVD + Pré-condicionamento RMS + Fecho Convexo (ZERO inv)
-            projection_operators: list[list[list[float]]] = []
             for d in range(d_len):
                 g_d = orig_grids[d]
                 U_work = U_list_pre[d]

@@ -110,7 +110,7 @@ def _eval_symbolic_matrix_scalar(
 ) -> np.ndarray:
     n_r = len(parsed_mat)
     n_c = len(parsed_mat[0])
-    out = np.empty((n_r, n_c), dtype=np.float64)
+    out: np.ndarray = np.empty((n_r, n_c), dtype=np.float64)
     for i in range(n_r):
         for j in range(n_c):
             out[i, j] = evaluate_scalar(parsed_mat[i][j], env)
@@ -125,7 +125,7 @@ def _eval_symbolic_matrix_batch(
     """Retorna array (n_pts, n_r, n_c) com avaliação vetorizada da matriz simbólica."""
     n_r = len(parsed_mat)
     n_c = len(parsed_mat[0])
-    out = np.empty((n_pts, n_r, n_c), dtype=np.float64)
+    out: np.ndarray = np.empty((n_pts, n_r, n_c), dtype=np.float64)
     for i in range(n_r):
         for j in range(n_c):
             vals = evaluate_vectorized(parsed_mat[i][j], env_vec)
@@ -418,7 +418,7 @@ def _run_offgrid_fidelity_audit(
 
     # Calcula pesos h_r(z(xi)) com shape (n_pts, n_rules)
     n_rules = len(rule_bits)
-    H = np.ones((n_pts, n_rules), dtype=np.float64)
+    H: np.ndarray = np.ones((n_pts, n_rules), dtype=np.float64)
     for r_idx, bits in enumerate(rule_bits):
         for k, b in enumerate(bits):
             H[:, r_idx] *= w0_list[k] if b == 0 else w1_list[k]

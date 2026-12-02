@@ -289,7 +289,7 @@ def build_dmvt_nonlinearity_spec(
             max_sector_vertices=max_sector_vertices,
         )
     else:
-        zero_dc = np.zeros((n_outputs, n_states), dtype=np.float64)
+        zero_dc: np.ndarray = np.zeros((n_outputs, n_states), dtype=np.float64)
         zero_dc.setflags(write=False)
         delta_c_verts = (zero_dc,)
 
@@ -332,7 +332,7 @@ def build_gradient_factorization_spec(
     )
 
     if delta_C_vertices is None:
-        zero_dc = np.zeros((n_outputs, n_states), dtype=np.float64)
+        zero_dc: np.ndarray = np.zeros((n_outputs, n_states), dtype=np.float64)
         zero_dc.setflags(write=False)
         dc_list: tuple[np.ndarray, ...] = (zero_dc,)
     else:
@@ -511,8 +511,8 @@ def simulate_ts_unmeasured_observer(
         psi_x = _eval_nonlinearity(output_nonlinearity_fn, out_nl_arity, x_cur, u_val, p)
         psi_xh = _eval_nonlinearity(output_nonlinearity_fn, out_nl_arity, xh_cur, u_val, p)
 
-        bu_plant = np.zeros(n, dtype=np.float64)
-        bu_obs = np.zeros(n, dtype=np.float64)
+        bu_plant: np.ndarray = np.zeros(n, dtype=np.float64)
+        bu_obs: np.ndarray = np.zeros(n, dtype=np.float64)
         if b_list is not None and u_val is not None:
             B_plant = sum(w_plant[i] * b_list[i] for i in range(r))
             B_obs = sum(w_obs[i] * b_list[i] for i in range(r))

@@ -468,7 +468,11 @@ def evaluate(
                     mu2 = t2_map[cons[n2]][None, :]
                     conj_cons = apply_t_norm(mu1, mu2, and_method)
                     imp_val = apply_t_norm(w_arr[r_idx], conj_cons, imp_method)
-                    agg_2d = imp_val if r_idx == 0 else apply_s_norm(agg_2d, imp_val, agg_method)
+                    agg_2d = (
+                        np.asarray(imp_val, dtype=np.float64)
+                        if r_idx == 0
+                        else np.asarray(apply_s_norm(agg_2d, imp_val, agg_method), dtype=np.float64)
+                    )
 
                 mass_2d = float(np.sum(agg_2d))
                 if mass_2d <= _EPS or zero_activation:

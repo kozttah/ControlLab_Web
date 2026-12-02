@@ -129,7 +129,7 @@ def femt_svd_decompose(
     varying_mask = np.max(np.abs(delta_full), axis=0) > 1e-14 * (1.0 + np.abs(mean_full))
     m_var = int(np.sum(varying_mask))
 
-    u0 = np.full((n_nodes, 1), 1.0 / math.sqrt(float(n_nodes)), dtype=np.float64)
+    u0: np.ndarray = np.full((n_nodes, 1), 1.0 / math.sqrt(float(n_nodes)), dtype=np.float64)
 
     if m_var == 0:
         if rank is not None:
@@ -270,7 +270,7 @@ def evaluate_femt_kuhn_delaunay(
     n_pts = pts.shape[0]
 
     # Strides em ordem C (indexing='ij')
-    strides = np.empty(d_len, dtype=np.int64)
+    strides: np.ndarray = np.empty(d_len, dtype=np.int64)
     acc = 1
     for d in range(d_len - 1, -1, -1):
         strides[d] = acc
@@ -458,11 +458,12 @@ def evaluate_femt_delaunay(
     # Caso D >= 2: Delaunay explícita
     simp_arr: np.ndarray | None = None
     if simplices is not None:
-        simp_arr = np.asarray(simplices, dtype=np.int64)
-        if simp_arr.ndim != 2 or simp_arr.shape[1] != d_len + 1 or simp_arr.shape[0] < 1:
+        simp_arr_val: np.ndarray = np.asarray(simplices, dtype=np.int64)
+        if simp_arr_val.ndim != 2 or simp_arr_val.shape[1] != d_len + 1 or simp_arr_val.shape[0] < 1:
             raise DimensionMismatchError(
-                f"simplices deve ter shape (N_e >= 1, {d_len + 1}), recebido {simp_arr.shape}."
+                f"simplices deve ter shape (N_e >= 1, {d_len + 1}), recebido {simp_arr_val.shape}."
             )
+        simp_arr = simp_arr_val
 
     tri = delaunay_tri
     if tri is None:
@@ -563,7 +564,7 @@ def _build_ast_varying_mask(
     """Constrói máscara booleana `(M1, M2)` indicando entradas com variáveis ativas na AST."""
     m1 = n + p_out + nz
     m2 = n + m + nw
-    mask = np.zeros((m1, m2), dtype=bool)
+    mask: np.ndarray = np.zeros((m1, m2), dtype=bool)
 
     def _fill(block: list[list[ParsedExpression]], r0: int, c0: int) -> None:
         for i, row in enumerate(block):
@@ -921,11 +922,11 @@ def derive_ts_femt(
 
         svd_res = femt_svd_decompose(S_batch_grid, tol=svd_tol, rank=rank)
         U_raw = svd_res.U_raw
-        C_raw = svd_res.C_raw
+        C_svd = svd_res.C_raw
 
         # 3. Construção do Fecho Convexo Sem Coluna Extra no Subespaço Variante (ZERO linalg.inv)
         if n_varying_entries == 0:
-            W_nodal = np.ones((total_nodes, 1), dtype=np.float64)
+            W_nodal: np.ndarray = np.ones((total_nodes, 1), dtype=np.float64)
             C_final = S_const_flat[None, :].copy()
             hull_diag: dict[str, Any] = {
                 "hull_type": norm_hull,
@@ -947,7 +948,7 @@ def derive_ts_femt(
         else:
             mean_var = mean_full[varying_mask]
             U_delta = U_raw[:, 1:]
-            C_delta_var = C_raw[1:, varying_mask]
+            C_delta_var = C_svd[1:, varying_mask]
 
             # Pré-condicionamento RMS invariante a N_g
             scale = math.sqrt(float(total_nodes))

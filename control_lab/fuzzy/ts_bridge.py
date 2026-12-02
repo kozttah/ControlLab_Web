@@ -7,7 +7,6 @@ from typing import Any, Mapping, Sequence
 import numpy as np
 
 from control_lab.core.controllers import (
-    ALLOWED_PDC_TS_KINDS,
     PDCController,
     StateFeedbackController,
 )

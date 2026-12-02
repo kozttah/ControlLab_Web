@@ -54,7 +54,8 @@ def _failure(root: ET.Element) -> None:
 def test_fml_invalid_parameters_are_not_silently_repaired(shape, params):
     root = ET.fromstring(VALID_TS)
     term = root.find(".//fuzzyTerm")
-    term.clear(); term.set("name", "Low")
+    term.clear()
+    term.set("name", "Low")
     ET.SubElement(term, shape, {f"param{i+1}": str(value) for i, value in enumerate(params)})
     _failure(root)
 
@@ -96,7 +97,9 @@ def test_fml_unsupported_structure_is_not_flattened_or_discarded(mutation):
     elif mutation == "two_rulebases":
         ET.SubElement(root, "tskRuleBase")
     elif mutation == "nested_group":
-        ant = root.find(".//antecedent"); clauses = list(ant); ant.clear()
+        ant = root.find(".//antecedent")
+        clauses = list(ant)
+        ant.clear()
         group = ET.SubElement(ant, "or")
         group.extend(clauses)
     elif mutation == "duplicate_clause":

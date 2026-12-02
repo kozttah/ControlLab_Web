@@ -13,7 +13,6 @@ Cobre:
 from __future__ import annotations
 
 import json
-from importlib.util import find_spec
 from pathlib import Path
 from typing import Any
 
@@ -39,7 +38,7 @@ from control_lab.core import (
     interconnect,
     tensor_to_array,
 )
-from control_lab.diagnostics import Result, ValidationError, strict_json_loads
+from control_lab.diagnostics import ValidationError, strict_json_loads
 
 ROOT = Path(__file__).resolve().parents[3]
 SCHEMAS_DIR = ROOT / "contracts" / "schemas"

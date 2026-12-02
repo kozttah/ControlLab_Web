@@ -113,7 +113,9 @@ def test_subspace_identified_state_space_reuse_preserves_transfer_not_coordinate
     source = StateSpace.from_dict(identified["model"])
     reused = StateSpace.from_dict(response["result"]["model"])
     for z in (1 + 0.5j, -1 + 0.5j):
-        H = lambda ss: ss.C @ np.linalg.solve(z * np.eye(ss.n_states) - ss.A, ss.B) + ss.D
+        def H(ss: StateSpace) -> np.ndarray:
+            return ss.C @ np.linalg.solve(z * np.eye(ss.n_states) - ss.A, ss.B) + ss.D
+
         np.testing.assert_allclose(H(reused), H(source), rtol=0, atol=1e-14)
     assert source.id != reused.id and reused.dt == source.dt
     assert response["result"]["derivation"]["representation_changed"] is False

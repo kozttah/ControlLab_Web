@@ -19,7 +19,7 @@ from typing import Any
 
 import numpy as np
 import pytest
-from jsonschema import Draft202012Validator, ValidationError as JsonSchemaValidationError
+from jsonschema import Draft202012Validator
 from referencing import Registry, Resource
 
 from control_lab.core import (

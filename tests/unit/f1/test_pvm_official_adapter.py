@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 
 from control_lab.core import DynamicController, StateFeedbackController, StateSpace
-from control_lab.diagnostics import ControlLabError, UnsupportedModelError
+from control_lab.diagnostics import ControlLabError
 from control_lab.io import extract_lti_from_pvm, import_pvm, make_pvm
 from control_lab.io.pvm_official import restore_numeric_projection
 

@@ -6,7 +6,7 @@ import copy
 import json
 import math
 from dataclasses import dataclass
-from typing import Any, Mapping
+from typing import Any, Literal, Mapping
 
 import numpy as np
 
@@ -67,7 +67,7 @@ def ensure_json_finite(value: Any, *, path: str = "$", _seen: set[int] | None = 
                     message=f"Array complexo contém NaN ou Inf em {path}",
                     parameters={"path": path},
                 )
-            order = "F" if (value.flags.f_contiguous and not value.flags.c_contiguous) else "C"
+            order: Literal["F", "C"] = "F" if (value.flags.f_contiguous and not value.flags.c_contiguous) else "C"
             if value.ndim == 0:
                 return {
                     "real": [float(value.real.item())],
@@ -81,7 +81,7 @@ def ensure_json_finite(value: Any, *, path: str = "$", _seen: set[int] | None = 
                 "imag": [float(v) for v in value.imag.ravel(order=order).tolist()],
             }
         if np.issubdtype(value.dtype, np.bool_):
-            arr_int = value.astype(np.int64)
+            arr_int: np.ndarray[Any, Any] = value.astype(np.int64)
             order = "F" if (value.flags.f_contiguous and not value.flags.c_contiguous) else "C"
             if value.ndim == 0:
                 return bool(value.item())

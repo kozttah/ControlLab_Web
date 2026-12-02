@@ -24,8 +24,7 @@ import copy
 import hashlib
 import math
 from pathlib import Path
-import re
-from typing import Any, Callable, Mapping, Sequence
+from typing import Any, Callable, Literal, Mapping, Sequence, overload
 
 import numpy as np
 import scipy.integrate
@@ -263,6 +262,7 @@ def _resolve_reference_signal_spec(
         if "names" in ref_cfg and ref_cfg["names"] is not None:
             names = [str(x) for x in ref_cfg["names"]]
 
+    val_vec: np.ndarray
     if raw_val is None:
         val_vec = np.zeros((dim,), dtype=np.float64) if sig_type == "zero" else np.ones((dim,), dtype=np.float64)
     elif _is_real_number(raw_val):
@@ -862,6 +862,54 @@ def _make_ts_pdc_pvm(plant, controller, scenario, created_at, modified_at, name)
         },
         require_known_blocks=True,
     )
+
+
+@overload
+def make_pvm(
+    plant: Any,
+    controller: Any = None,
+    scenario: Mapping[str, Any] | None = None,
+    target_spec_version: str = "1.0.0",
+    *,
+    created_at: str | None = None,
+    modified_at: str | None = None,
+    name: str | None = None,
+    return_result: Literal[False] = False,
+    raise_on_error: bool = False,
+    runtime_profile: str = "official",
+) -> dict[str, Any]: ...
+
+
+@overload
+def make_pvm(
+    plant: Any,
+    controller: Any = None,
+    scenario: Mapping[str, Any] | None = None,
+    target_spec_version: str = "1.0.0",
+    *,
+    created_at: str | None = None,
+    modified_at: str | None = None,
+    name: str | None = None,
+    return_result: Literal[True],
+    raise_on_error: bool = False,
+    runtime_profile: str = "official",
+) -> Result: ...
+
+
+@overload
+def make_pvm(
+    plant: Any,
+    controller: Any = None,
+    scenario: Mapping[str, Any] | None = None,
+    target_spec_version: str = "1.0.0",
+    *,
+    created_at: str | None = None,
+    modified_at: str | None = None,
+    name: str | None = None,
+    return_result: bool = False,
+    raise_on_error: bool = False,
+    runtime_profile: str = "official",
+) -> dict[str, Any] | Result: ...
 
 
 def make_pvm(
@@ -2191,11 +2239,11 @@ class _CompiledPVMNetwork:
 
         # Montar matrizes globais de acoplamento:
         # w_all = L_ww w_all + L_wx x_aug + L_wr r + nl_sat_override
-        self.L_ww = np.zeros((self.n_signals, self.n_signals), dtype=np.float64)
-        self.L_wx = np.zeros((self.n_signals, self.n_states_total), dtype=np.float64)
-        self.L_wr = np.zeros((self.n_signals, self.n_ref_total), dtype=np.float64)
-        self.A_state = np.zeros((self.n_states_total, self.n_states_total), dtype=np.float64)
-        self.B_sig = np.zeros((self.n_states_total, self.n_signals), dtype=np.float64)
+        self.L_ww: np.ndarray = np.zeros((self.n_signals, self.n_signals), dtype=np.float64)
+        self.L_wx: np.ndarray = np.zeros((self.n_signals, self.n_states_total), dtype=np.float64)
+        self.L_wr: np.ndarray = np.zeros((self.n_signals, self.n_ref_total), dtype=np.float64)
+        self.A_state: np.ndarray = np.zeros((self.n_states_total, self.n_states_total), dtype=np.float64)
+        self.B_sig: np.ndarray = np.zeros((self.n_states_total, self.n_signals), dtype=np.float64)
 
         for nid in self.node_order:
             node = self.nodes_by_id[nid]
@@ -2349,7 +2397,7 @@ class _CompiledPVMNetwork:
 
     def build_nonlinear_evaluator(self) -> Callable[[np.ndarray, np.ndarray], tuple[np.ndarray, np.ndarray, np.ndarray]]:
         """Constrói avaliador (x_next_or_dot, y, w_all) com blocos Saturation ativos."""
-        sat_mask = np.zeros((self.n_signals,), dtype=bool)
+        sat_mask: np.ndarray = np.zeros((self.n_signals,), dtype=bool)
         sat_mins: list[np.ndarray] = []
         sat_maxs: list[np.ndarray] = []
         sat_out_indices: list[int] = []
@@ -2478,7 +2526,7 @@ class _CompiledPVMNetwork:
                 w_sat = _solve_sat_loop(u_base)
 
             w_lin = W_lx @ x_vec + W_lr @ r_vec + W_ls @ w_sat
-            w_all = np.zeros((self.n_signals,), dtype=np.float64)
+            w_all: np.ndarray = np.zeros((self.n_signals,), dtype=np.float64)
             w_all[lin_idx] = w_lin
             w_all[sat_out_idx] = w_sat
             x_rhs = self.A_state @ x_vec + self.B_sig @ w_all
@@ -2612,10 +2660,11 @@ def simulate_pvm_graph(
         elif callable(r):
             if compiled.dt is not None:
                 raise ValidationError("Entrada r callable só é suportada em sistema contínuo.")
+            r_fn = r
             r_callable = r
 
             def _eval_r(tau: float) -> np.ndarray:
-                raw_r = r_callable(float(tau))
+                raw_r = r_fn(float(tau))
                 if m_ref == 1 and _is_real_number(raw_r):
                     return np.array([float(raw_r)], dtype=np.float64)
                 arr_r = ensure_finite_float64(raw_r, name="r(t)")

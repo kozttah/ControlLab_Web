@@ -42,6 +42,7 @@ def _check_nested_no_bad_scalars(obj: Any, *, allow_bool: bool = False) -> None:
         if np.issubdtype(obj.dtype, np.complexfloating):
             raise ValidationError("Valores complexos não são permitidos em matriz/vetor float64.")
         if obj.dtype == object:
+            item: Any
             for item in obj.flat:
                 _check_nested_no_bad_scalars(item, allow_bool=allow_bool)
         return

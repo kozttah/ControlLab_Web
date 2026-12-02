@@ -656,7 +656,7 @@ class TransferFunction(_ImmutableModelBase):
                     max_deg = max(max_deg, deg)
                     nz = np.abs(poly[poly != 0.0])
                     if nz.size > 0:
-                        ratio = float(np.max(nz) / np.min(nz))
+                        ratio = float(np.max(nz)) / float(np.min(nz))
                         max_ratio = max(max_ratio, ratio)
                     if is_den and poly.size > 1:
                         lead = abs(float(poly[0] if self._poly_order == "descending" else poly[-1]))
@@ -766,8 +766,8 @@ class TransferFunction(_ImmutableModelBase):
             num_asc = self._num[i][j] if self._poly_order == "ascending" else self._num[i][j][::-1]
             den_asc = self._den[i][j] if self._poly_order == "ascending" else self._den[i][j][::-1]
             deg = max(num_asc.size, den_asc.size) - 1
-            num_z = np.zeros(deg + 1, dtype=np.float64)
-            den_z = np.zeros(deg + 1, dtype=np.float64)
+            num_z: np.ndarray = np.zeros(deg + 1, dtype=np.float64)
+            den_z: np.ndarray = np.zeros(deg + 1, dtype=np.float64)
             for idx, val in enumerate(num_asc):
                 num_z[deg - idx] = val
             for idx, val in enumerate(den_asc):
@@ -786,7 +786,7 @@ class TransferFunction(_ImmutableModelBase):
         A_blocks: list[np.ndarray] = []
         B_blocks: list[np.ndarray] = []
         C_blocks: list[np.ndarray] = []
-        D_mat = np.zeros((self._n_outputs, self._n_inputs), dtype=np.float64)
+        D_mat: np.ndarray = np.zeros((self._n_outputs, self._n_inputs), dtype=np.float64)
         extra_warnings: list[dict[str, Any]] = [w.to_dict() for w in self._warnings]
 
         for i in range(self._n_outputs):
@@ -1573,7 +1573,10 @@ class IdentifiedModel(_ImmutableModelBase):
         return self.with_revision(rev, **updates)
 
     def to_dict(self) -> dict[str, Any]:
-        model_payload = self._model.to_dict() if hasattr(self._model, "to_dict") else copy.deepcopy(self._model)
+        if isinstance(self._model, (StateSpace, TransferFunction, TSStateSpace)):
+            model_payload: dict[str, Any] = self._model.to_dict()
+        else:
+            model_payload = copy.deepcopy(self._model)
         payload: dict[str, Any] = {
             "schema_version": self._schema_version,
             "id": self._id,

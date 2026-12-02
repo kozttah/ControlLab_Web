@@ -13,14 +13,13 @@ import inspect
 import re
 from collections.abc import Mapping
 from dataclasses import replace
-from typing import Any
+from typing import Any, TypeGuard
 
 import numpy as np
 
 from control_lab.diagnostics import (
     ControlLabError,
     DimensionMismatchError,
-    NumericalInconclusiveError,
     Provenance,
     Result,
     SchemaUnsupportedError,
@@ -131,7 +130,7 @@ SUPPORTED_OPERATIONS: frozenset[str] = frozenset(
 )
 
 
-def _is_non_bool_int(val: Any) -> bool:
+def _is_non_bool_int(val: Any) -> TypeGuard[int]:
     return isinstance(val, int) and not isinstance(val, bool)
 
 
@@ -482,9 +481,9 @@ def _lookup_store(store: Any, project_id: str, obj_id: str, revision: int) -> An
         if not candidates and obj_id in store and store[obj_id] is not None:
             candidates.append(store[obj_id])
     elif hasattr(store, "get") and callable(store.get):
-        for args in ((project_id, obj_id, revision), (obj_id, revision), ((obj_id, revision),)):
+        for get_args in ((project_id, obj_id, revision), (obj_id, revision), ((obj_id, revision),)):
             try:
-                found = store.get(*args)
+                found = store.get(*get_args)
                 if found is not None:
                     candidates.append(found)
                     break
@@ -2263,11 +2262,11 @@ def _resolve_sdp_problem_from_payload(
         if t_key == "regional_pole_placement":
             plant_obj, mats = _resolve_plant_or_matrices(payload, store=store, project_id=project_id, require_B=True)
             radius = float(payload["radius"])
-            alpha = float(payload["alpha"]) if payload.get("alpha") is not None else None
+            alpha_opt: float | None = float(payload["alpha"]) if payload.get("alpha") is not None else None
             fb_sign = str(payload.get("feedback_sign", "positive"))
             if plant_obj is not None:
-                return regional_pole_placement_lmi(plant_obj, radius=radius, alpha=alpha, feedback_sign=fb_sign)
-            return regional_pole_placement_lmi(mats["A"], mats["B"], radius=radius, alpha=alpha, feedback_sign=fb_sign)
+                return regional_pole_placement_lmi(plant_obj, radius=radius, alpha=alpha_opt, feedback_sign=fb_sign)
+            return regional_pole_placement_lmi(mats["A"], mats["B"], radius=radius, alpha=alpha_opt, feedback_sign=fb_sign)
         if t_key == "hinf_brl":
             for k in ("A", "B1", "B2", "C1"):
                 if k not in payload:
@@ -2431,7 +2430,7 @@ def _handle_file(req: dict[str, Any], store: Any) -> dict[str, Any]:
                     store=store,
                     project_id=req["project_id"],
                 )
-                if not isinstance(obj, expected) or (obj.id, obj.revision) != (obj_id, revision):
+                if obj is None or not isinstance(obj, expected) or (obj.id, obj.revision) != (obj_id, revision):
                     raise ValidationError(
                         f"{ref_key} deve identificar a revisão exata de {expected.__name__}."
                     )

@@ -24,6 +24,7 @@ import json
 import math
 from pathlib import Path
 import stat
+from typing import Any
 import zipfile
 
 import numpy as np
@@ -45,7 +46,6 @@ from control_lab.core import (
     TransferFunction,
     dispatch,
     interconnect,
-    restore_model,
     serialize_model,
     tensor_to_array,
 )
@@ -64,7 +64,6 @@ from control_lab.io import (
     PATHVIEW_BLOCK_REGISTRY,
     PATHVIEW_SPEC_VERSION,
     dataset_to_csv,
-    export_ctrlab,
     export_ctrlab_bytes,
     export_pvm,
     extract_lti_from_pvm,

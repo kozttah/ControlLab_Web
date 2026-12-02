@@ -147,10 +147,10 @@ class TSClosedLoop(_ImmutableModelBase):
         n = self.n_states
         m_ref = self.n_inputs
         p = self.n_outputs
-        Acl = np.zeros((n, n), dtype=np.float64)
-        Ccl = np.zeros((p, n), dtype=np.float64)
-        Bcl = np.zeros((n, m_ref), dtype=np.float64)
-        Dcl = np.zeros((p, m_ref), dtype=np.float64)
+        Acl: np.ndarray = np.zeros((n, n), dtype=np.float64)
+        Ccl: np.ndarray = np.zeros((p, n), dtype=np.float64)
+        Bcl: np.ndarray = np.zeros((n, m_ref), dtype=np.float64)
+        Dcl: np.ndarray = np.zeros((p, m_ref), dtype=np.float64)
 
         for i in range(r):
             hi = float(h_arr[i])

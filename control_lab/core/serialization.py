@@ -7,7 +7,6 @@ from typing import Any, Mapping
 
 from control_lab.diagnostics import (
     Result,
-    SchemaUnsupportedError,
     UnsupportedModelError,
     ValidationError,
     ensure_json_finite,

@@ -123,13 +123,15 @@ class Provenance(Mapping[str, Any]):
             raise ValidationError("Provenance requer campos 'algorithm' e 'lib_versions'.")
         known = {"algorithm", "lib_versions", "seed", "tolerances", "model_revision", "timestamp"}
         extra = {k: v for k, v in data.items() if k not in known}
+        raw_tolerances = data.get("tolerances")
+        raw_timestamp = data.get("timestamp")
         return cls(
             algorithm=data["algorithm"],
             lib_versions=data["lib_versions"],
             seed=data.get("seed"),
-            tolerances=data.get("tolerances") if data.get("tolerances") is not None else {},
+            tolerances=raw_tolerances if raw_tolerances is not None else {},
             model_revision=data.get("model_revision"),
-            timestamp=data.get("timestamp") if data.get("timestamp") is not None else utc_now_iso(),
+            timestamp=raw_timestamp if raw_timestamp is not None else utc_now_iso(),
             extra=extra,
         )
 

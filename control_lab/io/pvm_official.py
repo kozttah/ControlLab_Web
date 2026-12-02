@@ -94,7 +94,8 @@ def _dimensions(node: dict) -> tuple[list[int], list[int]]:
 def _render_node(node: dict) -> tuple[list[dict], dict, dict]:
     nid, p, kind = node["id"], node["params"], node["type"]
     ins, outs = _dimensions(node)
-    input_map, output_map = {}, {}
+    input_map: dict[tuple[str, int, int], tuple[str, int]] = {}
+    output_map: dict[tuple[str, int, int], tuple[str, int]] = {}
     if kind == "Source":
         if p.get("signal_type") not in {"zero", "step", "constant"}:
             raise UnsupportedModelError(
@@ -183,7 +184,8 @@ def _render_node(node: dict) -> tuple[list[dict], dict, dict]:
         )
     else:
         raise UnsupportedModelError(f"Unsupported official projection for {kind}.")
-    input_ports, output_ports = [], []
+    input_ports: list[dict[str, Any]] = []
+    output_ports: list[dict[str, Any]] = []
     for direction, sizes, mapping, ports in [
         ("input", ins, input_map, input_ports),
         ("output", outs, output_map, output_ports),
@@ -223,7 +225,7 @@ def lower_to_official(legacy: dict) -> dict:
         nodes.extend(rendered)
         imap.update(inputs)
         omap.update(outputs)
-    connections = []
+    connections: list[dict[str, Any]] = []
     for conn in legacy["graph"]["connections"]:
         source, sp = conn["sourceNodeId"], conn["sourcePortIndex"]
         target, tp = conn["targetNodeId"], conn["targetPortIndex"]
@@ -265,7 +267,7 @@ def _restore_numeric_projection(official: dict) -> dict:
         return restore_clocked(official)
     if official.get("metadata", {}).get("adapter_profile") != PROFILE:
         return official
-    originals = {}
+    originals: dict[str, dict[str, Any]] = {}
     actual_nodes = official["graph"]["nodes"]
     for node in actual_nodes:
         extension = node.get("controlLab", {})
@@ -295,14 +297,14 @@ def _restore_numeric_projection(official: dict) -> dict:
                 raise ImportUntrustedCodeError(
                     f"Official node {actual['id']!r} does not match its passive numeric projection ({key})."
                 )
-    grouped = {}
+    grouped: dict[tuple[str, int, str, int], list[int]] = {}
     for conn in official["graph"]["connections"]:
         source = reverse_out.get((conn["sourceNodeId"], conn["sourcePortIndex"]))
         target = reverse_in.get((conn["targetNodeId"], conn["targetPortIndex"]))
         if source is None or target is None or source[2] != target[2]:
             raise ValidationError("Noncanonical scalar connection; cannot project passively.")
-        key = source[:2] + target[:2]
-        grouped.setdefault(key, []).append(source[2])
+        conn_key = source[:2] + target[:2]
+        grouped.setdefault(conn_key, []).append(source[2])
     connections = []
     for (sid, sp, tid, tp), components in grouped.items():
         outsize, insize = _dimensions(originals[sid])[1][sp], _dimensions(originals[tid])[0][tp]

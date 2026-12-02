@@ -66,6 +66,7 @@ def reuse_model(
             raise UnsupportedModelError(
                 "TSStateSpace não pode ser reduzido implicitamente a StateSpace LTI."
             )
+        output: StateSpace | TransferFunction | TSStateSpace
         if changed:
             # Derive warnings from coefficients, not arbitrary source metadata.
             conversion_input = inner.to_dict()

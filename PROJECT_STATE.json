@@ -33,7 +33,8 @@
       "2026-11-27": 1,
       "2026-11-28": 4,
       "2026-11-30": 1,
-      "2026-12-01": 6
+      "2026-12-01": 6,
+      "2026-12-02": 1
     }
   },
   "audit_reference": {
@@ -7882,12 +7883,15 @@
         "T-HYG-02"
       ],
       "acceptance_cmd": "ruff check control_lab/core control_lab/diagnostics control_lab/io tests/unit/f1 && mypy control_lab/core control_lab/diagnostics control_lab/io && pytest tests/unit/f1/ -q",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/Phase13-Code-Hygiene-And-Static-Quality.md",
       "acceptance_requirements": [
         "Eliminar todos os erros de ruff e mypy em control_lab/core/, control_lab/diagnostics/, control_lab/io/ e tests/unit/f1/ sem alterar semântica numérica ou contratos RPC.",
         "Preservar 100% de passagem nos testes unitários da F1 sem suprimir erros com # noqa ou # type: ignore genéricos."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-HYG13-01-F1-CORE-IO-STATIC-HYGIENE.md",
+      "acceptance_scope": "f1_core_diagnostics_io_unit_tests_zero_ruff_zero_mypy_no_regressions"
     },
     {
       "wp_id": "WP-HYG13-02-F2-STATESPACE-STATIC-HYGIENE",

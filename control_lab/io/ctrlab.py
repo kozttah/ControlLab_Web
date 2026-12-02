@@ -19,7 +19,7 @@ import copy
 import csv
 from datetime import datetime
 import hashlib
-import io
+from _io import BytesIO, StringIO
 import math
 from pathlib import Path
 import re
@@ -34,7 +34,6 @@ import numpy as np
 from control_lab.core.controllers import DynamicController, PDCController, StateFeedbackController
 from control_lab.core.models import (
     Dataset,
-    Experiment,
     FuzzySystem,
     IdentifiedModel,
     StateSpace,
@@ -377,7 +376,7 @@ def dataset_to_csv(
     if delimiter not in (",", "\t", ";"):
         raise ValidationError(f"Delimitador inválido: {delimiter!r}. Use ',', '\\t' ou ';'.")
 
-    buf = io.StringIO()
+    buf = StringIO()
     if include_metadata_comments:
         meta = {
             "id": dataset.id,
@@ -1074,7 +1073,7 @@ def _prepare_ctrlab_package(
         )
 
     zip_dt = _zip_datetime_from_iso(res_created_at)
-    buf = io.BytesIO()
+    buf = BytesIO()
     with zipfile.ZipFile(buf, mode="w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
         for arcname, payload in all_entries:
             zinfo = zipfile.ZipInfo(filename=arcname, date_time=zip_dt)
@@ -1186,7 +1185,7 @@ def _load_ctrlab_internal(
 
     archive_bytes = _read_archive_bytes(source, max_archive_bytes=max_archive_bytes)
     try:
-        zf = zipfile.ZipFile(io.BytesIO(archive_bytes), mode="r")
+        zf = zipfile.ZipFile(BytesIO(archive_bytes), mode="r")
     except (zipfile.BadZipFile, zlib.error, OSError, ValueError) as exc:
         raise ValidationError(f"Arquivo .ctrlab não é um ZIP válido: {exc}") from exc
 

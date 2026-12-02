@@ -30,3 +30,5 @@ As [decisões de arquitetura (ADR-009 a ADR-015)](./architecture/) documentam a 
 O [PROJECT_STATE.json](../PROJECT_STATE.json) registra o estado dos gates e dos WorkPackages. O [parecer de encerramento da Fase 11](./audits/handoffs/WP-UX11-06-F9-PHASE11-UX-MULTIIO-AUDIT.md) reúne os critérios auditados e os ensaios reproduzíveis.
 
 A [Fase 12](./architecture/Phase12-TS-PDC-PathView.md) registra o escopo e os ensaios da exportação TS/PDC para o PathView. A política vigente de geração de código e importação está na [ADR-013 revisada](./architecture/ADR-013-pvm-nonlinear-boundary-and-pathsim-export.md).
+
+Os próximos ciclos planejados estão documentados na [Fase 13 — Higiene Estática e Endurecimento Numérico](./architecture/Phase13-Code-Hygiene-And-Static-Quality.md) e na [Fase 14 — Expansão TS/PDC, Consolidação da Identificação e Ergonomia Didática](./architecture/Phase14-PDC-Expansion-Id-And-Didactic-UX.md).

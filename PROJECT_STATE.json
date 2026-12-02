@@ -7856,6 +7856,417 @@
       "f9_review": "accepted",
       "handoff_ref": "docs/audits/handoffs/WP-PDC12-05-F9-PDC-EXPORT-AUDIT.md",
       "acceptance_scope": "continuous_sector_ts_pdc_explicit_pathview_ui_fixed_step_both_feedback_signs_and_passive_import"
+    },
+    {
+      "wp_id": "WP-HYG13-01-F1-CORE-IO-STATIC-HYGIENE",
+      "front": "f1-core-io",
+      "phase": "Phase13-Code-Hygiene-And-Static-Quality",
+      "title": "Zerar alertas de ruff e mypy em control_lab/core, diagnostics, io e tests/unit/f1",
+      "allowed_paths": [
+        "control_lab/core/",
+        "control_lab/diagnostics/",
+        "control_lab/io/",
+        "tests/unit/f1/"
+      ],
+      "dependencies": [
+        "WP-PDC12-05-F9-PDC-EXPORT-AUDIT"
+      ],
+      "requirement_ids": [
+        "R-01",
+        "R-02",
+        "R-20",
+        "R-21"
+      ],
+      "normative_tests": [
+        "T-HYG-01",
+        "T-HYG-02"
+      ],
+      "acceptance_cmd": "ruff check control_lab/core control_lab/diagnostics control_lab/io tests/unit/f1 && mypy control_lab/core control_lab/diagnostics control_lab/io && pytest tests/unit/f1/ -q",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/Phase13-Code-Hygiene-And-Static-Quality.md",
+      "acceptance_requirements": [
+        "Eliminar todos os erros de ruff e mypy em control_lab/core/, control_lab/diagnostics/, control_lab/io/ e tests/unit/f1/ sem alterar semântica numérica ou contratos RPC.",
+        "Preservar 100% de passagem nos testes unitários da F1 sem suprimir erros com # noqa ou # type: ignore genéricos."
+      ]
+    },
+    {
+      "wp_id": "WP-HYG13-02-F2-STATESPACE-STATIC-HYGIENE",
+      "front": "f2-statespace",
+      "phase": "Phase13-Code-Hygiene-And-Static-Quality",
+      "title": "Zerar alertas de ruff e mypy em control_lab/statespace e tests/unit/f2",
+      "allowed_paths": [
+        "control_lab/statespace/",
+        "tests/unit/f2/"
+      ],
+      "dependencies": [
+        "WP-HYG13-01-F1-CORE-IO-STATIC-HYGIENE"
+      ],
+      "requirement_ids": [
+        "R-03"
+      ],
+      "normative_tests": [
+        "T-HYG-01",
+        "T-HYG-02"
+      ],
+      "acceptance_cmd": "ruff check control_lab/statespace tests/unit/f2 && mypy control_lab/statespace && pytest tests/unit/f2/ -q",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/Phase13-Code-Hygiene-And-Static-Quality.md",
+      "acceptance_requirements": [
+        "Eliminar todos os erros de ruff e mypy em control_lab/statespace/ e tests/unit/f2/ preservando estabilidade numérica e precisão de CARE/DARE/Lyapunov/PBH/LQR/LQG."
+      ]
+    },
+    {
+      "wp_id": "WP-HYG13-03-F3-FREQ-HYGIENE-AND-NYQUIST-DEDUP",
+      "front": "f3-frequency",
+      "phase": "Phase13-Code-Hygiene-And-Static-Quality",
+      "title": "Zerar ruff/mypy em control_lab/frequency e endurecer deduplicação de polos de fronteira no Nyquist",
+      "allowed_paths": [
+        "control_lab/frequency/siso/",
+        "control_lab/frequency/mimo/",
+        "tests/unit/f3/"
+      ],
+      "dependencies": [
+        "WP-HYG13-01-F1-CORE-IO-STATIC-HYGIENE"
+      ],
+      "requirement_ids": [
+        "R-04",
+        "R-08"
+      ],
+      "normative_tests": [
+        "T-HYG-01",
+        "T-HYG-02",
+        "T-HYG-03"
+      ],
+      "acceptance_cmd": "ruff check control_lab/frequency tests/unit/f3 && mypy control_lab/frequency && pytest tests/unit/f3/ -q",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/Phase13-Code-Hygiene-And-Static-Quality.md",
+      "acceptance_requirements": [
+        "Eliminar todos os erros de ruff e mypy em control_lab/frequency/ e tests/unit/f3/.",
+        "Substituir a deduplicação exata sorted(set(projected)) de polos de fronteira em nyquist.py por agrupamento por tolerância numérica, com testes unitários cobrindo polos quase coincidentes no eixo imaginário e no círculo unitário."
+      ]
+    },
+    {
+      "wp_id": "WP-HYG13-04-F4-ID-STATIC-HYGIENE",
+      "front": "f4-identification",
+      "phase": "Phase13-Code-Hygiene-And-Static-Quality",
+      "title": "Zerar alertas de ruff e mypy em control_lab/identification e tests/unit/f4",
+      "allowed_paths": [
+        "control_lab/identification/",
+        "tests/unit/f4/"
+      ],
+      "dependencies": [
+        "WP-HYG13-01-F1-CORE-IO-STATIC-HYGIENE"
+      ],
+      "requirement_ids": [
+        "R-09"
+      ],
+      "normative_tests": [
+        "T-HYG-01",
+        "T-HYG-02"
+      ],
+      "acceptance_cmd": "ruff check control_lab/identification tests/unit/f4 && mypy control_lab/identification && pytest tests/unit/f4/ -q",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/Phase13-Code-Hygiene-And-Static-Quality.md",
+      "acceptance_requirements": [
+        "Eliminar todos os erros de ruff e mypy em control_lab/identification/ e tests/unit/f4/ sem alterar estimadores ARX/OE/MOESP/N4SID."
+      ]
+    },
+    {
+      "wp_id": "WP-HYG13-05-F5-FUZZY-STATIC-HYGIENE",
+      "front": "f5-fuzzy-ts",
+      "phase": "Phase13-Code-Hygiene-And-Static-Quality",
+      "title": "Zerar alertas de ruff e mypy em control_lab/fuzzy e tests/unit/f5",
+      "allowed_paths": [
+        "control_lab/fuzzy/",
+        "tests/unit/f5/"
+      ],
+      "dependencies": [
+        "WP-HYG13-01-F1-CORE-IO-STATIC-HYGIENE"
+      ],
+      "requirement_ids": [
+        "R-05",
+        "R-10"
+      ],
+      "normative_tests": [
+        "T-HYG-01",
+        "T-HYG-02"
+      ],
+      "acceptance_cmd": "ruff check control_lab/fuzzy tests/unit/f5 && mypy control_lab/fuzzy && pytest tests/unit/f5/ -q",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/Phase13-Code-Hygiene-And-Static-Quality.md",
+      "acceptance_requirements": [
+        "Eliminar todos os erros de ruff e mypy em control_lab/fuzzy/ (incluindo femt.py, tpmt.py, symbolic_qlpv.py, ts_bridge.py) e tests/unit/f5/ preservando determinismo e paridade numérica."
+      ]
+    },
+    {
+      "wp_id": "WP-HYG13-06-F6-OPT-SDP-STATIC-HYGIENE",
+      "front": "f6-optimization-lmi",
+      "phase": "Phase13-Code-Hygiene-And-Static-Quality",
+      "title": "Zerar alertas de ruff e mypy em control_lab/optimization, experimental/sdp_educational e tests/unit/f6",
+      "allowed_paths": [
+        "control_lab/optimization/",
+        "control_lab/experimental/sdp_educational/",
+        "tests/unit/f6/"
+      ],
+      "dependencies": [
+        "WP-HYG13-01-F1-CORE-IO-STATIC-HYGIENE"
+      ],
+      "requirement_ids": [
+        "R-06",
+        "R-07",
+        "R-13"
+      ],
+      "normative_tests": [
+        "T-HYG-01",
+        "T-HYG-02"
+      ],
+      "acceptance_cmd": "ruff check control_lab/optimization control_lab/experimental/sdp_educational tests/unit/f6 && mypy control_lab/optimization control_lab/experimental/sdp_educational && pytest tests/unit/f6/ -q",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/Phase13-Code-Hygiene-And-Static-Quality.md",
+      "acceptance_requirements": [
+        "Eliminar todos os erros de ruff (incluindo native_core.py e sdp_educational/solver.py) e mypy em control_lab/optimization/, control_lab/experimental/sdp_educational/ e tests/unit/f6/ sem regressão de tolerâncias ou performance."
+      ]
+    },
+    {
+      "wp_id": "WP-HYG13-07-F9-TESTS-HYGIENE-AND-CI-ENFORCEMENT",
+      "front": "f9-integration-qa",
+      "phase": "Phase13-Code-Hygiene-And-Static-Quality",
+      "title": "Zerar ruff nos testes F9, ativar ruff e mypy obrigatórios no CI e encerrar a Fase 13",
+      "allowed_paths": [
+        "tests/oracles/",
+        "tests/metamorphic/",
+        "tests/wasm/",
+        "tests/e2e/",
+        "tests/performance/",
+        "tests/security/",
+        ".github/workflows/",
+        "pyproject.toml",
+        "scripts/",
+        "docs/audits/handoffs/",
+        "docs/architecture/Phase13-Code-Hygiene-And-Static-Quality.md",
+        "PROJECT_STATE.json"
+      ],
+      "dependencies": [
+        "WP-HYG13-02-F2-STATESPACE-STATIC-HYGIENE",
+        "WP-HYG13-03-F3-FREQ-HYGIENE-AND-NYQUIST-DEDUP",
+        "WP-HYG13-04-F4-ID-STATIC-HYGIENE",
+        "WP-HYG13-05-F5-FUZZY-STATIC-HYGIENE",
+        "WP-HYG13-06-F6-OPT-SDP-STATIC-HYGIENE"
+      ],
+      "requirement_ids": [
+        "R-22",
+        "R-23"
+      ],
+      "normative_tests": [
+        "T-HYG-01",
+        "T-HYG-02",
+        "T-HYG-03",
+        "T-HYG-04"
+      ],
+      "acceptance_cmd": "ruff check control_lab tests && mypy control_lab && pytest tests/oracles/ tests/security/ -q && python scripts/project_governance.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/Phase13-Code-Hygiene-And-Static-Quality.md",
+      "acceptance_requirements": [
+        "Zerar ruff check control_lab tests e mypy control_lab em toda a base.",
+        "Ativar ruff e mypy como checks bloqueantes em .github/workflows/ci.yml.",
+        "Validar não-regressão de oráculos, segurança e governança e emitir parecer de fechamento da Fase 13."
+      ]
+    },
+    {
+      "wp_id": "WP-PH14-01-F1-PDC-PVM-TPMT-FEMT-AND-TRACKING",
+      "front": "f1-core-io",
+      "phase": "Phase14-PDC-Expansion-Id-And-Didactic-UX",
+      "title": "Expandir exportação .pvm TS/PDC para receitas TPMT/FEMT, rastreamento de referência e tempo discreto",
+      "allowed_paths": [
+        "control_lab/io/",
+        "control_lab/core/rpc.py",
+        "tests/unit/f1/"
+      ],
+      "dependencies": [
+        "WP-HYG13-07-F9-TESTS-HYGIENE-AND-CI-ENFORCEMENT"
+      ],
+      "requirement_ids": [
+        "R-02",
+        "R-05",
+        "R-20",
+        "R-21"
+      ],
+      "normative_tests": [
+        "T-PH14-01"
+      ],
+      "acceptance_cmd": "ruff check control_lab/io control_lab/core/rpc.py tests/unit/f1 && mypy control_lab/io control_lab/core/rpc.py && pytest tests/unit/f1/ -q",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/Phase14-PDC-Expansion-Id-And-Didactic-UX.md",
+      "acceptance_requirements": [
+        "Suportar exportação .pvm determinística sob ADR-013 para receitas TPMT (interpolação de funções de pertinência) e FEMT (avaliação baricêntrica em triangulação Delaunay).",
+        "Suportar modo de rastreamento de referência constante/degrau explícito e TS/PDC em tempo discreto no perfil verificado do PathView 0.21.0 / PathSim 0.31.0.",
+        "Manter importação estritamente passiva, bloqueio da ADR-006 para politopo incerto e validação de revisão exata entre modelo e controlador."
+      ]
+    },
+    {
+      "wp_id": "WP-PH14-02-F4-IDENTIFICATION-HARDENING",
+      "front": "f4-identification",
+      "phase": "Phase14-PDC-Expansion-Id-And-Didactic-UX",
+      "title": "Endurecer estimadores e validação estatística de Identificação para promoção fora de beta",
+      "allowed_paths": [
+        "control_lab/identification/",
+        "tests/unit/f4/"
+      ],
+      "dependencies": [
+        "WP-HYG13-07-F9-TESTS-HYGIENE-AND-CI-ENFORCEMENT"
+      ],
+      "requirement_ids": [
+        "R-09"
+      ],
+      "normative_tests": [
+        "T-PH14-03"
+      ],
+      "acceptance_cmd": "ruff check control_lab/identification tests/unit/f4 && mypy control_lab/identification && pytest tests/unit/f4/ -q",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/Phase14-PDC-Expansion-Id-And-Didactic-UX.md",
+      "acceptance_requirements": [
+        "Adicionar critérios de seleção de ordem (AIC/BIC), diagnóstico de persistência de excitação e limites de confiança estatística para autocorrelação de resíduos e correlação cruzada entrada-resíduo.",
+        "Garantir separação treino/validação reproduzível e cobertura unitária completa para ARX, OE e MOESP/N4SID."
+      ]
+    },
+    {
+      "wp_id": "WP-PH14-03-F7-BRIDGE-EXAMPLES-AND-PDC-CONTRACTS",
+      "front": "f7-worker-bridge",
+      "phase": "Phase14-PDC-Expansion-Id-And-Didactic-UX",
+      "title": "Atualizar contratos RPC TypeScript para novos modos .pvm, diagnósticos de Identificação e galeria .ctrlab",
+      "allowed_paths": [
+        "web/bridge/",
+        "web/worker/",
+        "web/storage/",
+        "tests/unit/f7/"
+      ],
+      "dependencies": [
+        "WP-PH14-01-F1-PDC-PVM-TPMT-FEMT-AND-TRACKING",
+        "WP-PH14-02-F4-IDENTIFICATION-HARDENING"
+      ],
+      "requirement_ids": [
+        "R-20",
+        "R-21",
+        "R-23"
+      ],
+      "normative_tests": [
+        "T-PH14-01",
+        "T-PH14-04"
+      ],
+      "acceptance_cmd": "npm --prefix web run typecheck && node scripts/run_web_tests.mjs --scope f7",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/Phase14-PDC-Expansion-Id-And-Didactic-UX.md",
+      "acceptance_requirements": [
+        "Expor no protocolo RPC tipado os novos parâmetros de exportação .pvm (receitas TPMT/FEMT, referência/rastreamento, tempo discreto) e os novos diagnósticos estatísticos de Identificação.",
+        "Implementar loader passivo para projetos didáticos .ctrlab da galeria com validação de integridade e sem execução de código embutido."
+      ]
+    },
+    {
+      "wp_id": "WP-PH14-04-F8-PDC-UI-ID-PROMOTION-AND-DIDACTIC-UX",
+      "front": "f8-ui-charts",
+      "phase": "Phase14-PDC-Expansion-Id-And-Didactic-UX",
+      "title": "Expandir Aba 7 (.pvm TPMT/FEMT/rastreamento), promover Aba 1 fora de beta e adicionar Galeria + Relatório",
+      "allowed_paths": [
+        "web/app/",
+        "web/features/",
+        "web/charts/",
+        "tests/unit/f8/"
+      ],
+      "dependencies": [
+        "WP-PH14-03-F7-BRIDGE-EXAMPLES-AND-PDC-CONTRACTS"
+      ],
+      "requirement_ids": [
+        "R-09",
+        "R-23",
+        "R-26",
+        "R-27"
+      ],
+      "normative_tests": [
+        "T-UI-01",
+        "T-PH14-03",
+        "T-PH14-04"
+      ],
+      "acceptance_cmd": "npm --prefix web run typecheck && node scripts/run_web_tests.mjs --scope f8 && npm --prefix web run build",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/Phase14-PDC-Expansion-Id-And-Didactic-UX.md",
+      "acceptance_requirements": [
+        "Aba 7: habilitar seleção e prévia Python para exportação .pvm de TPMT, FEMT, rastreamento de referência e TS/PDC discreto mantendo rótulo de execução externa.",
+        "Aba 1: exibir AIC/BIC, persistência de excitação e bandas de confiança dos resíduos e remover marcador beta da bancada de Identificação.",
+        "Workspace Dock: adicionar Galeria de Exemplos Prontos (1 clique com confirmação não destrutiva) e ação Exportar Relatório da Sessão (HTML/PDF imprimível com escapeHtml)."
+      ]
+    },
+    {
+      "wp_id": "WP-PH14-05-F8-PHASE14-MANUAL-AND-EXAMPLES",
+      "front": "f8-ui-charts",
+      "phase": "Phase14-PDC-Expansion-Id-And-Didactic-UX",
+      "title": "Publicar projetos .ctrlab da galeria, roteiros da Fase 14 no manual Markdown/PDF e atualizar docs/README",
+      "allowed_paths": [
+        "docs/manual/",
+        "docs/README.md",
+        "web/public/",
+        "tests/unit/f8/"
+      ],
+      "dependencies": [
+        "WP-PH14-04-F8-PDC-UI-ID-PROMOTION-AND-DIDACTIC-UX"
+      ],
+      "requirement_ids": [
+        "R-20",
+        "R-27"
+      ],
+      "normative_tests": [
+        "T-PH14-05"
+      ],
+      "acceptance_cmd": "git diff --check && npm --prefix web run build && python scripts/project_governance.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/Phase14-PDC-Expansion-Id-And-Didactic-UX.md",
+      "acceptance_requirements": [
+        "Publicar os projetos .ctrlab didáticos da galeria (Pêndulo TS/PDC, MIMO H-infinito, ANFIS multi-saída, Identificação ARX/Subespaços) no bundle estático.",
+        "Atualizar Manual_de_Uso_ControlLab_Web.md, gerar Manual_de_Uso_ControlLab_Web.pdf atualizado e indexar os novos roteiros em docs/README.md."
+      ]
+    },
+    {
+      "wp_id": "WP-PH14-06-F9-PHASE14-ORACLES-E2E-AND-CLOSURE",
+      "front": "f9-integration-qa",
+      "phase": "Phase14-PDC-Expansion-Id-And-Didactic-UX",
+      "title": "Auditar oráculos PathView (TPMT/FEMT/rastreamento), Identificação, E2E da Galeria/Relatório e encerrar Fase 14",
+      "allowed_paths": [
+        "tests/oracles/",
+        "tests/e2e/",
+        "tests/security/",
+        "docs/audits/handoffs/",
+        "docs/architecture/Phase14-PDC-Expansion-Id-And-Didactic-UX.md",
+        "PROJECT_STATE.json",
+        "README.md"
+      ],
+      "dependencies": [
+        "WP-PH14-04-F8-PDC-UI-ID-PROMOTION-AND-DIDACTIC-UX",
+        "WP-PH14-05-F8-PHASE14-MANUAL-AND-EXAMPLES"
+      ],
+      "requirement_ids": [
+        "R-02",
+        "R-05",
+        "R-09",
+        "R-20",
+        "R-21",
+        "R-23",
+        "R-26",
+        "R-27"
+      ],
+      "normative_tests": [
+        "T-PH14-01",
+        "T-PH14-02",
+        "T-PH14-03",
+        "T-PH14-04",
+        "T-PH14-05"
+      ],
+      "acceptance_cmd": "pytest tests/oracles/ tests/security/ -q && python scripts/project_governance.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/Phase14-PDC-Expansion-Id-And-Didactic-UX.md",
+      "acceptance_requirements": [
+        "Validar trajetórias de TPMT, FEMT, rastreamento e TS/PDC discreto no PathView oficial 0.21.0 / PathSim 0.31.0 contra oráculo SciPy/DOP853 independente.",
+        "Validar oráculo independente de Identificação (ARX/OE/MOESP/N4SID + AIC/BIC + resíduos) e aprovar a remoção do status beta da Aba 1.",
+        "Executar suíte E2E Playwright para Galeria de Exemplos, Relatório da Sessão e regressões de passividade/XSS e emitir parecer de fechamento da Fase 14."
+      ]
     }
   ],
   "audit_history": [

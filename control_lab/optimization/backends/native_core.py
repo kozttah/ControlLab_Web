@@ -28,7 +28,6 @@ import numpy as np
 import scipy.linalg
 import scipy.sparse
 import scipy.sparse.linalg
-from control_lab.core.tensors import ensure_finite_float64
 from control_lab.diagnostics import CancelledError, ValidationError, WarningItem
 from ..modeling.canonical import CanonicalSDPProblem
 
@@ -493,7 +492,7 @@ class _InternalConeBlock:
             return self._F_cols
         if self._F_flat_csr is not None:
             return np.asarray(self._F_flat_csr.T.toarray(), dtype=np.float64)
-        out_cols = np.empty((self.dim * self.dim, self._active_keys.size), dtype=np.float64)
+        out_cols: np.ndarray = np.empty((self.dim * self.dim, self._active_keys.size), dtype=np.float64)
         for idx, j in enumerate(self._active_keys.tolist()):
             out_cols[:, idx] = self.F_terms[j].ravel()
         return out_cols
@@ -895,7 +894,7 @@ def _factor_symmetric_system(
 
         # Regularização diagonal adaptativa no espaço escalonado sem alocar eye(n)
         h_scale = max(1.0, float(np.max(np.abs(H_scaled))))
-        diag_idx = np.arange(n, dtype=np.intp)
+        diag_idx: np.ndarray = np.arange(n, dtype=np.intp)
         for reg_exp in (1e-13, 1e-11, 1e-9, 1e-7):
             np.copyto(H_work, H_scaled)
             H_work[diag_idx, diag_idx] += reg_exp * h_scale
@@ -1036,11 +1035,11 @@ def _project_dual_onto_subspace(
     if m_vars == 0:
         return [_sym(Z) for Z in Z_list]
 
-    adj = np.zeros((m_vars,), dtype=np.float64)
+    adj: np.ndarray = np.zeros((m_vars,), dtype=np.float64)
     for blk, Z_b in zip(blocks, Z_list, strict=True):
         ak = blk._active_keys
         if ak.size > 0:
-            act_buf = np.empty((ak.size,), dtype=np.float64)
+            act_buf: np.ndarray = np.empty((ak.size,), dtype=np.float64)
             blk.adjoint_active(Z_b, act_buf)
             adj[ak] += act_buf
     res = target_c - adj
@@ -1055,7 +1054,7 @@ def _project_dual_onto_subspace(
             W_list.append(_sym(Z_b) + 1e-6 * np.eye(Z_b.shape[0], dtype=np.float64))
 
     # Montar matriz de Gram G_{i,j} = sum_b tr(F_{b,i} W_b F_{b,j} W_b) reutilizando assemble_schur_block
-    G = np.zeros((m_vars, m_vars), dtype=np.float64)
+    G: np.ndarray = np.zeros((m_vars, m_vars), dtype=np.float64)
     for blk, W_b in zip(blocks, W_list, strict=True):
         ak = blk._active_keys
         n_act = int(ak.size)
@@ -1094,7 +1093,7 @@ def _project_dual_onto_subspace(
             dz_val = (w_val * w_val) * float(np.dot(f_row, y_corr[ak]))
             Z_cand = np.array([[float(Z_b[0, 0]) + dz_val]], dtype=np.float64)
         else:
-            lin_b = np.empty((blk.dim, blk.dim), dtype=np.float64)
+            lin_b: np.ndarray = np.empty((blk.dim, blk.dim), dtype=np.float64)
             blk.forward_active(y_corr[ak], lin_b)
             dZ = _sym(W_b @ lin_b @ W_b)
             Z_cand = _sym(Z_b + dZ)
@@ -1105,7 +1104,7 @@ def _project_dual_onto_subspace(
         Z_new.append(Z_cand)
 
     # Verificar que a projeção satisfaz estritamente a equação de subespaço
-    adj_new = np.zeros((m_vars,), dtype=np.float64)
+    adj_new: np.ndarray = np.zeros((m_vars,), dtype=np.float64)
     adj_scale = 1.0 + float(np.linalg.norm(target_c))
     for blk, Z_b in zip(blocks, Z_new, strict=True):
         ak = blk._active_keys
@@ -1154,7 +1153,7 @@ def _validate_strict_farkas_certificate(
 
     # Normalizar e checar novamente a equação adjunta e a contradição estrita após o clamping PSD
     Z_unit = [Zp / z_norm_sum for Zp in Z_psd]
-    adj = np.zeros((m_vars,), dtype=np.float64)
+    adj: np.ndarray = np.zeros((m_vars,), dtype=np.float64)
     adj_scale = 1e-12
     f_val = 0.0
     f_scale = 0.0
@@ -1389,6 +1388,7 @@ def _run_primal_dual_cone_loop(
                 blk = blocks[orig_i]
                 ak = blk._active_keys
                 if ak.size > 0:
+                    assert blk._F_cols is not None
                     lp_rows_parts.append(np.full((ak.size,), pos, dtype=np.int32))
                     lp_cols_parts.append(ak.astype(np.int32, copy=False))
                     lp_vals_parts.append(blk._F_cols[0, :])
@@ -1409,6 +1409,7 @@ def _run_primal_dual_cone_loop(
             for pos, orig_i in enumerate(lp_indices):
                 blk = blocks[orig_i]
                 if blk._active_keys.size > 0:
+                    assert blk._F_cols is not None
                     F_lp_dense[pos, blk._active_keys] = blk._F_cols[0, :]
             F_lp_scaled = np.empty((q_lp, m), dtype=np.float64)
 
@@ -1442,20 +1443,20 @@ def _run_primal_dual_cone_loop(
     # -----------------------------------------------------------------------
     # Pré-alocar workspace de Schur e vetores de direção (tamanho m)
     # -----------------------------------------------------------------------
-    H = np.empty((m, m), dtype=np.float64)
-    H_scaled_buf = np.empty((m, m), dtype=np.float64)
-    H_work_buf = np.empty((m, m), dtype=np.float64, order="F")
-    inv_d_buf = np.empty((m,), dtype=np.float64)
-    adj = np.empty((m,), dtype=np.float64)
-    r_d = np.empty((m,), dtype=np.float64)
-    rhs_aff = np.empty((m,), dtype=np.float64)
-    rhs_cor = np.empty((m,), dtype=np.float64)
-    dz_aff = np.empty((m,), dtype=np.float64)
-    dz = np.empty((m,), dtype=np.float64)
-    z_trial = np.empty((m,), dtype=np.float64)
-    rhs_scaled_buf = np.empty((m,), dtype=np.float64)
-    res_s_buf = np.empty((m,), dtype=np.float64)
-    m_scratch = np.empty((m,), dtype=np.float64)
+    H: np.ndarray = np.empty((m, m), dtype=np.float64)
+    H_scaled_buf: np.ndarray = np.empty((m, m), dtype=np.float64)
+    H_work_buf: np.ndarray = np.empty((m, m), dtype=np.float64, order="F")
+    inv_d_buf: np.ndarray = np.empty((m,), dtype=np.float64)
+    adj: np.ndarray = np.empty((m,), dtype=np.float64)
+    r_d: np.ndarray = np.empty((m,), dtype=np.float64)
+    rhs_aff: np.ndarray = np.empty((m,), dtype=np.float64)
+    rhs_cor: np.ndarray = np.empty((m,), dtype=np.float64)
+    dz_aff: np.ndarray = np.empty((m,), dtype=np.float64)
+    dz: np.ndarray = np.empty((m,), dtype=np.float64)
+    z_trial: np.ndarray = np.empty((m,), dtype=np.float64)
+    rhs_scaled_buf: np.ndarray = np.empty((m,), dtype=np.float64)
+    res_s_buf: np.ndarray = np.empty((m,), dtype=np.float64)
+    m_scratch: np.ndarray = np.empty((m,), dtype=np.float64)
 
     # -----------------------------------------------------------------------
     # Pré-alocar workspace por bloco PSD (dim >= 2)
@@ -1494,17 +1495,17 @@ def _run_primal_dual_cone_loop(
         dim = blk.dim
         n_act = int(blk._active_keys.size)
         eye_b = np.eye(dim, dtype=np.float64)
-        diag_b = np.arange(dim, dtype=np.intp)
+        diag_b: np.ndarray = np.arange(dim, dtype=np.intp)
         eye_psd.append(eye_b)
         diag_psd.append(diag_b)
 
-        S_b = np.empty((dim, dim), dtype=np.float64)
-        tmp1_b = np.empty((dim, dim), dtype=np.float64)
-        tmp2_b = np.empty((dim, dim), dtype=np.float64)
-        cho_s_work = np.empty((dim, dim), dtype=np.float64, order="F")
-        cho_s_trial = np.empty((dim, dim), dtype=np.float64, order="F")
-        cho_z_work = np.empty((dim, dim), dtype=np.float64, order="F")
-        cho_z_trial = np.empty((dim, dim), dtype=np.float64, order="F")
+        S_b: np.ndarray = np.empty((dim, dim), dtype=np.float64)
+        tmp1_b: np.ndarray = np.empty((dim, dim), dtype=np.float64)
+        tmp2_b: np.ndarray = np.empty((dim, dim), dtype=np.float64)
+        cho_s_work: np.ndarray = np.empty((dim, dim), dtype=np.float64, order="F")
+        cho_s_trial: np.ndarray = np.empty((dim, dim), dtype=np.float64, order="F")
+        cho_z_work: np.ndarray = np.empty((dim, dim), dtype=np.float64, order="F")
+        cho_z_trial: np.ndarray = np.empty((dim, dim), dtype=np.float64, order="F")
 
         blk.evaluate_into(z, S_b, tmp1_b)
         cho_s = _safe_cholesky_buf(S_b, cho_s_work)
@@ -2294,7 +2295,7 @@ def _run_primal_dual_cone_loop(
                 gondzio_attempted += 1
                 alpha_trial_p = min(1.0, alpha_p + max(0.08, 0.1 * (1.0 - alpha_p)))
                 alpha_trial_d = min(1.0, alpha_d + max(0.08, 0.1 * (1.0 - alpha_d)))
-                rhs_gon = np.zeros((m,), dtype=np.float64)
+                rhs_gon: np.ndarray = np.zeros((m,), dtype=np.float64)
                 has_pert = False
 
                 drc_lp_g: np.ndarray | None = None
@@ -2320,7 +2321,7 @@ def _run_primal_dual_cone_loop(
                 dM_psd_g: list[np.ndarray] = []
                 alpha_trial_psd = min(alpha_trial_p, alpha_trial_d)
                 for pos, blk in enumerate(psd_blocks):
-                    dM_b = np.empty((blk.dim, blk.dim), dtype=np.float64)
+                    dM_b: np.ndarray = np.empty((blk.dim, blk.dim), dtype=np.float64)
                     changed = _gondzio_psd_delta_M(
                         lam_psd[pos],
                         dS_tilde_aff_bufs[pos],
@@ -2375,20 +2376,22 @@ def _run_primal_dual_cone_loop(
                         assert F_lp_dense is not None
                         dds_lp = F_lp_dense @ ddz_g
                     ddz_lp = drc_lp_g / s_lp_safe - w_lp * dds_lp
-                    ds_lp_cand = ds_lp + dds_lp
-                    dz_lp_cand = dz_lp + ddz_lp
-                    if not np.all(np.isfinite(ds_lp_cand)):
+                    ds_lp_c: np.ndarray = ds_lp + dds_lp
+                    dz_lp_c: np.ndarray = dz_lp + ddz_lp
+                    ds_lp_cand = ds_lp_c
+                    dz_lp_cand = dz_lp_c
+                    if not np.all(np.isfinite(ds_lp_c)):
                         alpha_p_max_c = 0.0
                     else:
-                        neg_p_c = ds_lp_cand < -1e-15 * s_lp_safe
+                        neg_p_c = ds_lp_c < -1e-15 * s_lp_safe
                         if np.any(neg_p_c):
-                            alpha_p_max_c = min(alpha_p_max_c, float(np.min(-s_lp[neg_p_c] / ds_lp_cand[neg_p_c])))
-                    if not np.all(np.isfinite(dz_lp_cand)):
+                            alpha_p_max_c = min(alpha_p_max_c, float(np.min(-s_lp[neg_p_c] / ds_lp_c[neg_p_c])))
+                    if not np.all(np.isfinite(dz_lp_c)):
                         alpha_d_max_c = 0.0
                     else:
-                        neg_d_c = dz_lp_cand < -1e-15 * np.maximum(z_lp, 1e-30)
+                        neg_d_c = dz_lp_c < -1e-15 * np.maximum(z_lp, 1e-30)
                         if np.any(neg_d_c):
-                            alpha_d_max_c = min(alpha_d_max_c, float(np.min(-z_lp[neg_d_c] / dz_lp_cand[neg_d_c])))
+                            alpha_d_max_c = min(alpha_d_max_c, float(np.min(-z_lp[neg_d_c] / dz_lp_c[neg_d_c])))
 
                 ds_t_cands: list[np.ndarray] = []
                 dz_t_cands: list[np.ndarray] = []
@@ -2633,7 +2636,7 @@ def _run_primal_dual_cone_loop(
         dual_scale = 1.0 + c_norm
         for blk, Z_b in zip(blocks, Z_list, strict=True):
             if blk._active_keys.size > 0:
-                act_f = np.empty((blk._active_keys.size,), dtype=np.float64)
+                act_f: np.ndarray = np.empty((blk._active_keys.size,), dtype=np.float64)
                 blk.adjoint_active(Z_b, act_f)
                 adj[blk._active_keys] += act_f
                 dual_scale += blk._f_norm_sum * float(np.linalg.norm(Z_b, "fro"))
@@ -2682,7 +2685,6 @@ def _run_primal_dual_cone_loop(
         dz_lp,
         lp_vec_buf,
         lp_vec_buf2,
-        cols_bufs,
         W_psd_bufs,
         gram_bufs,
         S_psd_list,
@@ -2703,14 +2705,15 @@ def _run_primal_dual_cone_loop(
         M_cor_bufs,
         dZ_psd_bufs,
         tmp1_bufs,
-        tmp2_bufs,
-        tmp3_bufs,
         act_vec_bufs,
-        G_invT_psd,
         lam_psd,
         eye_psd,
         diag_psd,
     )
+    cols_bufs.clear()
+    tmp2_bufs.clear()
+    tmp3_bufs.clear()
+    G_invT_psd.clear()
 
     return {
         "solver_status": solver_status,
@@ -2829,6 +2832,7 @@ def _run_hsde_cone_loop(
                 blk = blocks[orig_i]
                 ak = blk._active_keys
                 if ak.size > 0:
+                    assert blk._F_cols is not None
                     lp_rows_parts.append(np.full((ak.size,), pos, dtype=np.int32))
                     lp_cols_parts.append(ak.astype(np.int32, copy=False))
                     lp_vals_parts.append(blk._F_cols[0, :])
@@ -2849,6 +2853,7 @@ def _run_hsde_cone_loop(
             for pos, orig_i in enumerate(lp_indices):
                 blk = blocks[orig_i]
                 if blk._active_keys.size > 0:
+                    assert blk._F_cols is not None
                     F_lp_dense[pos, blk._active_keys] = blk._F_cols[0, :]
             F_lp_scaled = np.empty((q_lp, m), dtype=np.float64)
 
@@ -2869,26 +2874,26 @@ def _run_hsde_cone_loop(
         lp_vec_buf2 = np.empty((q_lp,), dtype=np.float64)
 
     # Workspace de Schur e vetores de direção (tamanho m)
-    z = np.zeros((m,), dtype=np.float64)
+    z: np.ndarray = np.zeros((m,), dtype=np.float64)
     tau = 1.0
     kappa = 1.0
 
-    H = np.empty((m, m), dtype=np.float64)
-    H_scaled_buf = np.empty((m, m), dtype=np.float64)
-    H_work_buf = np.empty((m, m), dtype=np.float64, order="F")
-    inv_d_buf = np.empty((m,), dtype=np.float64)
-    adj = np.empty((m,), dtype=np.float64)
-    r_d = np.empty((m,), dtype=np.float64)
-    g0 = np.empty((m,), dtype=np.float64)
-    q_z = np.empty((m,), dtype=np.float64)
-    p_z = np.empty((m,), dtype=np.float64)
-    c_minus_g0 = np.empty((m,), dtype=np.float64)
-    rhs_buf = np.empty((m,), dtype=np.float64)
-    dz_aff = np.empty((m,), dtype=np.float64)
-    dz = np.empty((m,), dtype=np.float64)
-    rhs_scaled_buf = np.empty((m,), dtype=np.float64)
-    res_s_buf = np.empty((m,), dtype=np.float64)
-    m_scratch = np.empty((m,), dtype=np.float64)
+    H: np.ndarray = np.empty((m, m), dtype=np.float64)
+    H_scaled_buf: np.ndarray = np.empty((m, m), dtype=np.float64)
+    H_work_buf: np.ndarray = np.empty((m, m), dtype=np.float64, order="F")
+    inv_d_buf: np.ndarray = np.empty((m,), dtype=np.float64)
+    adj: np.ndarray = np.empty((m,), dtype=np.float64)
+    r_d: np.ndarray = np.empty((m,), dtype=np.float64)
+    g0: np.ndarray = np.empty((m,), dtype=np.float64)
+    q_z: np.ndarray = np.empty((m,), dtype=np.float64)
+    p_z: np.ndarray = np.empty((m,), dtype=np.float64)
+    c_minus_g0: np.ndarray = np.empty((m,), dtype=np.float64)
+    rhs_buf: np.ndarray = np.empty((m,), dtype=np.float64)
+    dz_aff: np.ndarray = np.empty((m,), dtype=np.float64)
+    dz: np.ndarray = np.empty((m,), dtype=np.float64)
+    rhs_scaled_buf: np.ndarray = np.empty((m,), dtype=np.float64)
+    res_s_buf: np.ndarray = np.empty((m,), dtype=np.float64)
+    m_scratch: np.ndarray = np.empty((m,), dtype=np.float64)
 
     # Workspace por bloco PSD (dim >= 2)
     eye_psd: list[np.ndarray] = []
@@ -2931,16 +2936,16 @@ def _run_hsde_cone_loop(
         dim = blk.dim
         n_act = int(blk._active_keys.size)
         eye_b = np.eye(dim, dtype=np.float64)
-        diag_b = np.arange(dim, dtype=np.intp)
+        diag_b: np.ndarray = np.arange(dim, dtype=np.intp)
         eye_psd.append(eye_b)
         diag_psd.append(diag_b)
 
         S_b = eye_b.copy()
         Z_b = eye_b.copy()
-        cho_s_work = np.empty((dim, dim), dtype=np.float64, order="F")
-        cho_s_trial = np.empty((dim, dim), dtype=np.float64, order="F")
-        cho_z_work = np.empty((dim, dim), dtype=np.float64, order="F")
-        cho_z_trial = np.empty((dim, dim), dtype=np.float64, order="F")
+        cho_s_work: np.ndarray = np.empty((dim, dim), dtype=np.float64, order="F")
+        cho_s_trial: np.ndarray = np.empty((dim, dim), dtype=np.float64, order="F")
+        cho_z_work: np.ndarray = np.empty((dim, dim), dtype=np.float64, order="F")
+        cho_z_trial: np.ndarray = np.empty((dim, dim), dtype=np.float64, order="F")
         cho_s = _safe_cholesky_buf(S_b, cho_s_work)
         cho_z = _safe_cholesky_buf(Z_b, cho_z_work)
         assert cho_s is not None and cho_z is not None
@@ -3238,10 +3243,10 @@ def _run_hsde_cone_loop(
                     if Z_strict is not None:
                         farkas_candidate = Z_strict
                         farkas_obj_s = float(sum(float(np.sum(b.F0 * Zb)) for b, Zb in zip(blocks, Z_strict, strict=True)))
-                        adj_s = np.zeros((m,), dtype=np.float64)
+                        adj_s: np.ndarray = np.zeros((m,), dtype=np.float64)
                         for b, Zb in zip(blocks, Z_strict, strict=True):
                             if b._active_keys.size > 0:
-                                act_s = np.empty((b._active_keys.size,), dtype=np.float64)
+                                act_s: np.ndarray = np.empty((b._active_keys.size,), dtype=np.float64)
                                 b.adjoint_active(Zb, act_s)
                                 adj_s[b._active_keys] += act_s
                         farkas_dual_res_rel = float(np.linalg.norm(adj_s) / max(1e-15, abs(farkas_obj_s)))
@@ -3380,7 +3385,7 @@ def _run_hsde_cone_loop(
                 mv_buf=rhs_buf,
             )
             if is_pure_feas:
-                uc_vec = np.zeros((m,), dtype=np.float64)
+                uc_vec: np.ndarray = np.zeros((m,), dtype=np.float64)
             else:
                 uc_vec = _solve_factored_symmetric(
                     fac_H,
@@ -3402,6 +3407,7 @@ def _run_hsde_cone_loop(
                 else:
                     assert F_lp_dense is not None
                     r_F0_lp = F0_lp - (F_lp_dense @ u0_vec)
+                assert r_F0_lp is not None
                 schur_00 += float(np.dot(r_F0_lp * r_F0_lp, w_lp))
 
             r_F0_psd: list[np.ndarray] = []
@@ -3928,7 +3934,7 @@ def _run_hsde_cone_loop(
         # Pós-processamento: desomogeneização e polimento dual
         z_out = z / max(tau, 1e-30)
         if solver_status == "optimal" and pure_feas_zero_dual:
-            Z_list = [np.zeros((b.dim, b.dim), dtype=np.float64) for b in blocks]
+            Z_list: list[np.ndarray] = [np.zeros((b.dim, b.dim), dtype=np.float64) for b in blocks]
             S_eval_final = [b.evaluate(z_out) for b in blocks]
         elif (
             best_opt_state is not None
@@ -3983,7 +3989,7 @@ def _run_hsde_cone_loop(
                 dual_scale_f = 1.0 + c_norm
                 for blk, Z_b in zip(blocks, Z_list, strict=True):
                     if blk._active_keys.size > 0:
-                        act_f = np.empty((blk._active_keys.size,), dtype=np.float64)
+                        act_f: np.ndarray = np.empty((blk._active_keys.size,), dtype=np.float64)
                         blk.adjoint_active(Z_b, act_f)
                         adj[blk._active_keys] += act_f
                         dual_scale_f += blk._f_norm_sum * float(np.linalg.norm(Z_b, "fro"))
@@ -4046,13 +4052,10 @@ def _run_hsde_cone_loop(
             F_lp_csc,
             F0_lp,
             f_lp_row_norms,
-            s_lp,
-            z_lp,
             s_lp_eval,
             s_lp_trial,
             z_lp_trial,
             rp_lp,
-            s_lp_safe,
             w_lp,
             ds_lp_aff,
             dz_lp_aff,
@@ -4061,11 +4064,9 @@ def _run_hsde_cone_loop(
             dz_lp,
             lp_vec_buf,
             lp_vec_buf2,
-            cols_bufs,
             W_psd_bufs,
             gram_bufs,
             S_psd_list,
-            Z_psd_list,
             S_eval_bufs,
             S_trial_bufs,
             Z_trial_bufs,
@@ -4086,16 +4087,21 @@ def _run_hsde_cone_loop(
             dM_gon_bufs,
             dS_psd_bufs,
             dZ_psd_bufs,
-            tmp1_bufs,
-            tmp2_bufs,
-            tmp3_bufs,
             act_vec_bufs,
             G_psd,
-            G_invT_psd,
-            lam_psd,
             eye_psd,
             diag_psd,
         )
+        s_lp = None
+        z_lp = None
+        s_lp_safe = None
+        cols_bufs.clear()
+        Z_psd_list.clear()
+        tmp1_bufs.clear()
+        tmp2_bufs.clear()
+        tmp3_bufs.clear()
+        G_invT_psd.clear()
+        lam_psd.clear()
 
 
 @dataclass(frozen=True)
@@ -4124,7 +4130,7 @@ class _BlockDecompositionPlan:
             ):
                 assembled.append(_sym(sub_duals[mapping[0][0]]))
             else:
-                Z_full = np.zeros((orig_dim, orig_dim), dtype=np.float64)
+                Z_full: np.ndarray = np.zeros((orig_dim, orig_dim), dtype=np.float64)
                 for sub_idx, verts in mapping:
                     Z_full[np.ix_(verts, verts)] = _sym(sub_duals[sub_idx])
                 assembled.append(_sym(Z_full))
@@ -4308,20 +4314,20 @@ def _chordal_clique_tree_and_merge(
     while True:
         best_gain: int | None = None
         best_c = -1
-        for c in range(1, L):
-            if not alive[c]:
+        for c_idx in range(1, L):
+            if not alive[c_idx]:
                 continue
-            p = parents[c]
+            p = parents[c_idx]
             if p < 0 or not alive[p]:
                 continue
-            sz_c = len(cliques[c])
+            sz_c = len(cliques[c_idx])
             sz_p = len(cliques[p])
-            union_sz = len(cliques[c] | cliques[p])
+            union_sz = len(cliques[c_idx] | cliques[p])
             delta_cube = union_sz ** 3 - (sz_c ** 3 + sz_p ** 3)
             if delta_cube <= 0 or (union_sz - sz_p) <= 1 or (union_sz - sz_c) <= 1:
                 if best_gain is None or delta_cube < best_gain:
                     best_gain = delta_cube
-                    best_c = c
+                    best_c = c_idx
         if best_c < 0:
             break
         p = parents[best_c]
@@ -4350,7 +4356,7 @@ def _chordal_psd_complete(
     na dimensão original satisfazendo Z[C_l, C_l] = Z_l para todo l = 0..L-1 via complemento
     de Schur sequencial (Vandenberghe & Andersen 2015, Section 10.2 / Algorithm 10.1).
     """
-    Z = np.zeros((dim, dim), dtype=np.float64)
+    Z: np.ndarray = np.zeros((dim, dim), dtype=np.float64)
     if not cliques:
         return Z
 
@@ -4660,14 +4666,14 @@ def _chordal_clique_decompose_psd_blocks(
                     aux_j = next_var_idx
                     next_var_idx += 1
 
-                    mat_c = np.zeros((dim_c, dim_c), dtype=np.float64)
+                    mat_c: np.ndarray = np.zeros((dim_c, dim_c), dtype=np.float64)
                     lcu, lcv = loc_c[u], loc_c[v]
                     mat_c[lcu, lcv] = 1.0
                     if lcu != lcv:
                         mat_c[lcv, lcu] = 1.0
                     clique_F_terms[c_idx][aux_j] = mat_c
 
-                    mat_p = np.zeros((dim_p, dim_p), dtype=np.float64)
+                    mat_p: np.ndarray = np.zeros((dim_p, dim_p), dtype=np.float64)
                     lpu, lpv = loc_p[u], loc_p[v]
                     mat_p[lpu, lpv] = -1.0
                     if lpu != lpv:
@@ -4749,14 +4755,14 @@ def _ruiz_equilibrate_blocks(
     - Garstka, Cannon & Goulart, IFAC 2020 (10.1016/j.ifacol.2020.12.1255)
     """
     n_blk = len(blocks)
-    e = np.ones((n_blk,), dtype=np.float64)
-    d = np.ones((m_y,), dtype=np.float64)
+    e: np.ndarray = np.ones((n_blk,), dtype=np.float64)
+    d: np.ndarray = np.ones((m_y,), dtype=np.float64)
 
     if n_blk == 0:
         return list(blocks), c_y.copy(), e, d
 
     f0_norms = np.array([float(np.linalg.norm(b.F0, "fro")) for b in blocks], dtype=np.float64)
-    M = np.zeros((n_blk, m_y), dtype=np.float64)
+    M: np.ndarray = np.zeros((n_blk, m_y), dtype=np.float64)
     for b_idx, b in enumerate(blocks):
         for j, fj in b.F_terms.items():
             M[b_idx, j] = float(np.linalg.norm(fj, "fro"))
@@ -4831,7 +4837,7 @@ class _SymbolicPreprocessPlan:
         """Reconstrói vetor primal completo x na dimensão original (zeros em colunas eliminadas/fundidas)."""
         if self.kept_vars.size == self.original_n_vars and not self.merged_duplicate_vars:
             return np.asarray(x_red, dtype=np.float64).copy()
-        x_full = np.zeros((self.original_n_vars,), dtype=np.float64)
+        x_full: np.ndarray = np.zeros((self.original_n_vars,), dtype=np.float64)
         if self.kept_vars.size > 0:
             x_full[self.kept_vars] = x_red
         return x_full
@@ -4847,7 +4853,7 @@ class _SymbolicPreprocessPlan:
 
     def free_recession_direction(self) -> np.ndarray:
         """Constrói direção recessiva unitária a partir de variáveis livres com custo não-nulo."""
-        d_free = np.zeros((self.original_n_vars,), dtype=np.float64)
+        d_free: np.ndarray = np.zeros((self.original_n_vars,), dtype=np.float64)
         for orig_k, ck in self.free_nonzero_cost_vars:
             d_free[orig_k] = -ck
         nrm = float(np.linalg.norm(d_free))
@@ -5100,12 +5106,12 @@ def solve_native_raw(
                     "schur_assembly_modes": zero_schur_modes,
                     "warnings": warnings_out,
                 }
-            U_eq = np.zeros((n_eq, 0), dtype=np.float64)
-            s_eq = np.zeros((0,), dtype=np.float64)
-            Vt_eq = np.zeros((0, 0), dtype=np.float64)
+            U_eq: np.ndarray = np.zeros((n_eq, 0), dtype=np.float64)
+            s_eq: np.ndarray = np.zeros((0,), dtype=np.float64)
+            Vt_eq: np.ndarray = np.zeros((0, 0), dtype=np.float64)
             rank_eq = 0
-            x_eq = np.zeros((0,), dtype=np.float64)
-            N_eq = np.zeros((0, 0), dtype=np.float64)
+            x_eq: np.ndarray = np.zeros((0,), dtype=np.float64)
+            N_eq: np.ndarray | None = np.zeros((0, 0), dtype=np.float64)
         else:
             U_eq, s_eq, Vt_eq = scipy.linalg.svd(E_mat, full_matrices=True, check_finite=True)
             s_max_eq = float(s_eq[0]) if s_eq.size > 0 else 0.0
@@ -5138,7 +5144,7 @@ def solve_native_raw(
                     "schur_assembly_modes": zero_schur_modes,
                     "warnings": warnings_out,
                 }
-            N_eq: np.ndarray | None = Vt_eq[rank_eq:, :].T  # (n_vars, n_vars - rank_eq)
+            N_eq = Vt_eq[rank_eq:, :].T  # (n_vars, n_vars - rank_eq)
     else:
         U_eq = np.zeros((0, 0), dtype=np.float64)
         s_eq = np.zeros((0,), dtype=np.float64)
@@ -5155,7 +5161,7 @@ def solve_native_raw(
         if n_eq == 0:
             return None
         diff = adj_full - rhs_c
-        nu = np.zeros((n_eq,), dtype=np.float64)
+        nu: np.ndarray = np.zeros((n_eq,), dtype=np.float64)
         for i in range(rank_eq):
             proj = float(np.dot(Vt_eq[i, :], diff)) / float(s_eq[i])
             nu = nu + proj * U_eq[:, i]
@@ -5192,6 +5198,7 @@ def solve_native_raw(
                 )
             )
     else:
+        assert N_eq is not None
         for blk, r_terms in zip(problem.blocks, red_psd_terms, strict=True):
             F0_y = blk.F0.copy()
             for k_r, fk in r_terms.items():
@@ -5202,7 +5209,7 @@ def solve_native_raw(
             F_terms_y = {}
             for j in range(m_y):
                 col_j = N_eq[:, j]
-                mat_j = np.zeros((blk.dim, blk.dim), dtype=np.float64)
+                mat_j: np.ndarray = np.zeros((blk.dim, blk.dim), dtype=np.float64)
                 for k_r, fk in r_terms.items():
                     vj = float(col_j[k_r])
                     if vj != 0.0:
@@ -5225,7 +5232,7 @@ def solve_native_raw(
         h_row = H_mat[i_idx, :]
         h_val = float(problem.h[i_idx]) if (n_eq == 0 or n_vars == 0) else float(problem.h[i_idx] - np.dot(h_row, x_eq))
         F0_ineq = np.array([[h_val]], dtype=np.float64)
-        h_y = -h_row if n_eq == 0 else (-(N_eq.T @ h_row) if m_y > 0 else np.zeros((0,), dtype=np.float64))
+        h_y = -h_row if N_eq is None else (-(N_eq.T @ h_row) if m_y > 0 else np.zeros((0,), dtype=np.float64))
         nz_cols = np.flatnonzero(np.abs(h_y) > 1e-15)
         F_terms_ineq: dict[int, np.ndarray] = {
             int(j): np.array([[float(h_y[j])]], dtype=np.float64) for j in nz_cols
@@ -5251,7 +5258,7 @@ def solve_native_raw(
         return dZ, d_ineq
 
     def _full_adjoint_x(Z_all: Sequence[np.ndarray], d_ineq: np.ndarray | None) -> np.ndarray:
-        adj_x = np.zeros((n_vars,), dtype=np.float64)
+        adj_x: np.ndarray = np.zeros((n_vars,), dtype=np.float64)
         for r_terms, Z_b in zip(red_psd_terms, Z_all[:n_psd], strict=True):
             for k, fk in r_terms.items():
                 adj_x[k] += float(np.sum(fk * Z_b))
@@ -5320,7 +5327,7 @@ def solve_native_raw(
                     factorizations_count=0,
                     schur_modes=_count_schur_modes(y_blocks),
                 )
-            Z_zero = [np.zeros((b.dim, b.dim), dtype=np.float64) for b in y_blocks]
+            Z_zero: list[np.ndarray] = [np.zeros((b.dim, b.dim), dtype=np.float64) for b in y_blocks]
             dZ, d_ineq = _split_duals(Z_zero)
             nu_opt = _recover_eq_dual(np.zeros((n_vars,), dtype=np.float64), c_orig)
             x_full_0 = pre_plan.reconstruct_x(x_eq)
@@ -5347,7 +5354,7 @@ def solve_native_raw(
         b_bad = int(np.argmin(min_eigs))
         evals, evecs = np.linalg.eigh(y_blocks[b_bad].F0)
         v_bad = evecs[:, 0:1]
-        Z_farkas_all = [np.zeros((b.dim, b.dim), dtype=np.float64) for b in y_blocks]
+        Z_farkas_all: list[np.ndarray] = [np.zeros((b.dim, b.dim), dtype=np.float64) for b in y_blocks]
         Z_farkas_all[b_bad] = v_bad @ v_bad.T
         fZ, f_ineq = _split_duals(Z_farkas_all)
         adj_f = _full_adjoint_x(Z_farkas_all, f_ineq)
@@ -5520,10 +5527,10 @@ def solve_native_raw(
 
     if use_sparse_col_scaling:
         col_inv = 1.0 / col_norms
-        Q_N = np.zeros((m_y_aug, 0), dtype=np.float64)
+        Q_N: np.ndarray = np.zeros((m_y_aug, 0), dtype=np.float64)
         m_z = m_y_aug
         c_z = col_inv * c_y_eq
-        c_null = np.zeros((0,), dtype=np.float64)
+        c_null: np.ndarray = np.zeros((0,), dtype=np.float64)
         z_blocks = [
             _InternalConeBlock(
                 name=b.name,
@@ -5623,7 +5630,7 @@ def solve_native_raw(
     # -----------------------------------------------------------------------
     # Passo 4: Warm-Start (Ding et al., arXiv:2312.11801), HSDE (ADR-015) ou Fase I
     # -----------------------------------------------------------------------
-    z0 = np.zeros((m_z,), dtype=np.float64)
+    z0: np.ndarray = np.zeros((m_z,), dtype=np.float64)
     warm_start_used = False
     if cfg.warm_start_x is not None:
         if len(cfg.warm_start_x) != n_vars_orig:
@@ -5875,9 +5882,9 @@ def solve_native_raw(
         )
 
         t_init = max(1.0, -init_min_eig + 1.0)
-        z_p1_init = np.zeros((m_z + 1,), dtype=np.float64)
+        z_p1_init: np.ndarray = np.zeros((m_z + 1,), dtype=np.float64)
         z_p1_init[m_z] = t_init
-        c_p1 = np.zeros((m_z + 1,), dtype=np.float64)
+        c_p1: np.ndarray = np.zeros((m_z + 1,), dtype=np.float64)
         c_p1[m_z] = 1.0
 
         stop_margin = None if is_pure_feasibility else cfg.strict_margin
@@ -6123,7 +6130,7 @@ def solve_native_raw(
 
     if p2_status == "dual_infeasible":
         d_z = p2_out["recession_candidate"]
-        d_x = pre_plan.reconstruct_x(_map_z_to_x_delta(d_z)) if d_z is not None else None
+        d_x_rec = pre_plan.reconstruct_x(_map_z_to_x_delta(d_z)) if d_z is not None else None
         return {
             "backend": "native_primal_dual",
             "maturity": "beta",
@@ -6138,7 +6145,7 @@ def solve_native_raw(
             "solve_time": float(time.perf_counter() - t_start),
             "objective": None,
             "feasible_x0": x_feas0,
-            "recession_direction": d_x,
+            "recession_direction": d_x_rec,
             "history": [h.to_dict() for h in all_history] if cfg.record_history else [],
             "iteration_log": iteration_log,
             "phase1_summary": phase1_summary,

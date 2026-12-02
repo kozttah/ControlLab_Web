@@ -33,7 +33,6 @@ from control_lab.optimization import (
     SDPBlock,
     compile,
     continuous_stabilization_lmi,
-    recover_controller,
     sdpvar,
     solve,
     trace,

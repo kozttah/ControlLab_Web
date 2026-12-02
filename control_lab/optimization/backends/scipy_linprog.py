@@ -91,7 +91,7 @@ class ScipyLinprogBackend(SDPBackend):
         for blk in problem.blocks:
             dim = blk.dim
             block_row_counts.append(dim)
-            A_b = np.zeros((dim, problem.n_vars), dtype=np.float64)
+            A_b: np.ndarray = np.zeros((dim, problem.n_vars), dtype=np.float64)
             for k, fk in blk.F_terms.items():
                 A_b[:, k] = -np.diag(fk)
             b_b = np.diag(blk.F0)

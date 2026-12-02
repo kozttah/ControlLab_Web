@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 import math
-from typing import Any, Mapping, Sequence
+from typing import Any, Iterable, Mapping, Sequence
 from types import MappingProxyType
 
 import numpy as np
@@ -235,7 +235,7 @@ class SDPBlock(_ImmutableCanonicalBase):
             if n_vars is None:
                 raise ValidationError("n_vars é obrigatório quando F_k é fornecido como Mapping esparso.")
             resolved_n_vars = int(n_vars)
-            items = F_k.items()
+            items: Iterable[tuple[int, Any]] = F_k.items()
         elif isinstance(F_k, Sequence) and not isinstance(F_k, (str, bytes)):
             resolved_n_vars = len(F_k) if n_vars is None else int(n_vars)
             if len(F_k) != resolved_n_vars:
@@ -418,7 +418,7 @@ class SDPBlock(_ImmutableCanonicalBase):
                     c_s = cols
                     v_s = vals
 
-                change = np.empty((nnz,), dtype=np.bool_)
+                change: np.ndarray = np.empty((nnz,), dtype=np.bool_)
                 change[0] = True
                 if nnz > 1:
                     np.not_equal(k_s[1:], k_s[:-1], out=change[1:])
@@ -465,7 +465,7 @@ class SDPBlock(_ImmutableCanonicalBase):
         if not isinstance(fk_sparse, Mapping):
             raise ValidationError("F_k_sparse deve ser Mapping {str(k): [[r, c, val], ...]}.")
 
-        F_terms_dict: dict[int, np.ndarray] = {}
+        F_terms_dict = {}
         for raw_k, triplets in fk_sparse.items():
             if isinstance(raw_k, bool):
                 raise ValidationError(f"Índice de variável inválido em F_k_sparse: {raw_k!r}.")
@@ -571,8 +571,8 @@ class CanonicalSDPProblem(_ImmutableCanonicalBase):
         self._blocks = tuple(parsed_blocks)
 
         if E is None and d is None:
-            E_arr = np.zeros((0, n_vars), dtype=np.float64)
-            d_arr = np.zeros((0,), dtype=np.float64)
+            E_arr: np.ndarray = np.zeros((0, n_vars), dtype=np.float64)
+            d_arr: np.ndarray = np.zeros((0,), dtype=np.float64)
         elif E is not None and d is not None:
             E_arr = ensure_finite_float64(E, ndim=2, name="E")
             if E_arr.shape[1] != n_vars:
@@ -582,8 +582,8 @@ class CanonicalSDPProblem(_ImmutableCanonicalBase):
             raise ValidationError("Matrizes E e d de igualdade devem ser fornecidas em par.")
 
         if H is None and h is None:
-            H_arr = np.zeros((0, n_vars), dtype=np.float64)
-            h_arr = np.zeros((0,), dtype=np.float64)
+            H_arr: np.ndarray = np.zeros((0, n_vars), dtype=np.float64)
+            h_arr: np.ndarray = np.zeros((0,), dtype=np.float64)
         elif H is not None and h is not None:
             H_arr = ensure_finite_float64(H, ndim=2, name="H")
             if H_arr.shape[1] != n_vars:
@@ -774,7 +774,7 @@ class CanonicalSDPProblem(_ImmutableCanonicalBase):
         symmetric = bool(meta["symmetric"])
         coords = meta["coords"]
         sl = x_vec[offset : offset + size]
-        mat = np.zeros((r, c_dim), dtype=np.float64)
+        mat: np.ndarray = np.zeros((r, c_dim), dtype=np.float64)
         for idx, (i, j) in enumerate(coords):
             val = float(sl[idx])
             mat[int(i), int(j)] = val
@@ -1057,6 +1057,7 @@ def compile(
     if objective is None:
         obj_expr = AffineExpr(np.zeros((1, 1), dtype=np.float64))
     elif _is_scalar_number(objective):
+        assert not isinstance(objective, AffineExpr)
         fobj = float(objective)
         if not math.isfinite(fobj):
             raise ValidationError(f"Objetivo constante não finito: {objective!r}.")
@@ -1146,7 +1147,7 @@ def compile(
 
     # Objetivo: sempre canonizado para minimização c^T x + c0
     sign_obj = 1.0 if sense == "minimize" else -1.0
-    c_vec = np.zeros((n_vars,), dtype=np.float64)
+    c_vec: np.ndarray = np.zeros((n_vars,), dtype=np.float64)
     c0_val = sign_obj * float(obj_expr.const[0, 0])
     for key, mat in obj_expr.terms.items():
         c_vec[key_to_global[key]] = sign_obj * float(mat[0, 0])
@@ -1198,7 +1199,7 @@ def compile(
         ename = con.name or f"eq_{e_idx}"
         for i in range(r):
             for j in range(c_dim):
-                row = np.zeros((n_vars,), dtype=np.float64)
+                row: np.ndarray = np.zeros((n_vars,), dtype=np.float64)
                 for key, mat in con.expr.terms.items():
                     val = float(mat[i, j])
                     if val != 0.0:

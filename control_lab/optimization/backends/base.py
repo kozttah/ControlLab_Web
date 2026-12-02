@@ -5,7 +5,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from typing import Any, Mapping
 
-from control_lab.diagnostics import ControlLabError, TypedError
+from control_lab.diagnostics import ControlLabError
 
 UNAVAILABLE_REASONS: tuple[str, ...] = (
     "unsupported_psd",

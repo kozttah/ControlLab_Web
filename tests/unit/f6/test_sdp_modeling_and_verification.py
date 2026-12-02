@@ -34,7 +34,6 @@ from control_lab.core import (
 from control_lab.diagnostics import (
     DimensionMismatchError,
     HypothesisViolatedError,
-    Result,
     UnsupportedModelError,
     ValidationError,
 )
@@ -43,11 +42,8 @@ from control_lab.optimization import (
     CERTIFICATE_STATUSES,
     CONTROLLER_VALIDITY_LEVELS,
     CanonicalSDPProblem,
-    ClarabelCvxpyBackend,
-    ClarabelDirectBackend,
     EducationalBarrierBackend,
     SOLVER_STATUSES,
-    ScipyLinprogBackend,
     UnavailableBackend,
     bmat,
     compile,

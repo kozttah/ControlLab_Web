@@ -24,7 +24,6 @@ from control_lab.core.models import StateSpace, TSStateSpace
 from control_lab.core.tensors import complex_to_pair, ensure_finite_float64, tensor_to_array
 from control_lab.diagnostics import (
     ControlLabError,
-    DimensionMismatchError,
     HypothesisViolatedError,
     NumericalInconclusiveError,
     Provenance,
@@ -45,7 +44,7 @@ def pack_variables_to_x(problem: CanonicalSDPProblem, var_values: Mapping[str, A
     """Empacota dicionário {var_name: matriz} no vetor canônico x usando variable_map."""
     if not isinstance(problem, CanonicalSDPProblem):
         raise ValidationError("problem deve ser CanonicalSDPProblem.")
-    x_vec = np.zeros((problem.n_vars,), dtype=np.float64)
+    x_vec: np.ndarray = np.zeros((problem.n_vars,), dtype=np.float64)
     vmap = problem.variable_map
     for vname, meta in vmap.items():
         if vname not in var_values:
@@ -307,7 +306,7 @@ def recover_controller(
 
             elif t_kind == "regional_pole_placement":
                 r_val = float(plan["radius"])
-                alpha_val = plan.get("alpha")
+                alpha_opt = plan.get("alpha")
                 M = A @ Q_sym + s * (B @ Y)
                 disk = np.block([[-r_val * Q_sym, M], [M.T, -r_val * Q_sym]])
                 disk = 0.5 * (disk + disk.T)
@@ -321,8 +320,8 @@ def recover_controller(
                             f"max|lambda|={max_abs_cl:.6f}, disk_max_eig={max_eig_disk:.3e}."
                         )
                     )
-                if alpha_val is not None:
-                    a_f = float(alpha_val)
+                if alpha_opt is not None:
+                    a_f = float(alpha_opt)
                     half = 0.5 * ((M + M.T + 2.0 * a_f * Q_sym) + (M + M.T + 2.0 * a_f * Q_sym).T)
                     max_eig_half = float(np.max(np.linalg.eigvalsh(half)))
                     diagnostics["halfplane_lmi_max_eigenvalue"] = max_eig_half
@@ -337,7 +336,7 @@ def recover_controller(
                 assumptions = {
                     "feedback_sign": sign_str,
                     "radius": r_val,
-                    "alpha": alpha_val,
+                    "alpha": alpha_opt,
                     "continuous_time": True,
                 }
 
@@ -536,7 +535,7 @@ def recover_controller(
             # Verificar estabilidade em amostras do simplex convexo (sem exigir A_i + s B_i K_j individual!)
             sample_weights: list[np.ndarray] = []
             for i in range(r):
-                w = np.zeros((r,), dtype=np.float64)
+                w: np.ndarray = np.zeros((r,), dtype=np.float64)
                 w[i] = 1.0
                 sample_weights.append(w)
             sample_weights.append(np.full((r,), 1.0 / r, dtype=np.float64))

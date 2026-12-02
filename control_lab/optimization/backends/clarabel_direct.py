@@ -60,7 +60,7 @@ def _build_clarabel_matrices(
 
     for blk in problem.blocks:
         tri_dim = svec_dim(blk.dim)
-        A_blk = np.zeros((tri_dim, n_vars), dtype=np.float64)
+        A_blk: np.ndarray = np.zeros((tri_dim, n_vars), dtype=np.float64)
         for k, fk in blk.F_terms.items():
             A_blk[:, k] = -svec(fk)
         b_blk = svec(blk.F0)
@@ -250,7 +250,7 @@ class ClarabelDirectBackend(SDPBackend):
             if x_finite:
                 out["recession_direction"] = x_arr
             # Checagem auxiliar q=0 para obter ponto factível x0 ou comprovar infactibilidade primal simultânea
-            zero_q = np.zeros((problem.n_vars,), dtype=np.float64)
+            zero_q: np.ndarray = np.zeros((problem.n_vars,), dtype=np.float64)
             sol0 = clb.DefaultSolver(P_mat, zero_q, A_mat, b_vec, cones, settings).solve()
             if sol0.status in (clb.SolverStatus.Solved, clb.SolverStatus.AlmostSolved) and sol0.x is not None:
                 x0_arr = np.asarray(sol0.x, dtype=np.float64)

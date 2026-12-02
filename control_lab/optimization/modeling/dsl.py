@@ -519,7 +519,7 @@ class SDPVar(AffineExpr):
             idx = 0
             for j in range(r):
                 for i in range(j + 1):
-                    B = np.zeros((r, r), dtype=np.float64)
+                    B: np.ndarray = np.zeros((r, r), dtype=np.float64)
                     if i == j:
                         B[i, j] = 1.0
                     else:
@@ -540,7 +540,7 @@ class SDPVar(AffineExpr):
 
         self._coords = tuple(coords)
         self._local_size = len(coords)
-        const0 = np.zeros((r, c), dtype=np.float64)
+        const0: np.ndarray = np.zeros((r, c), dtype=np.float64)
         super().__init__(const0, basis_terms, {vid: self})
 
     @property
@@ -566,7 +566,7 @@ class SDPVar(AffineExpr):
     def reconstruct(self, x_slice: Sequence[float] | np.ndarray) -> np.ndarray:
         """Reconstrói a matriz (r, c) a partir do segmento local de variáveis escalares."""
         vec = ensure_finite_float64(x_slice, ndim=1, shape=(self._local_size,), name=f"{self._name}.slice")
-        mat = np.zeros(self._var_shape, dtype=np.float64)
+        mat: np.ndarray = np.zeros(self._var_shape, dtype=np.float64)
         if self._symmetric:
             for idx, (i, j) in enumerate(self._coords):
                 val = float(vec[idx])

@@ -28,10 +28,7 @@ e toda solução passa pelo verificador independente em 5 dimensões (`verify()`
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-import math
-import time
-from typing import Any, Mapping, Sequence
+from typing import Any, Mapping
 
 import numpy as np
 import scipy.linalg
@@ -54,7 +51,9 @@ from control_lab.optimization.verification.verifier import DEFAULT_SDP_TOLERANCE
 
 
 from control_lab.optimization.backends.native_core import (
-    IterationRecord, NativeSolverConfig as EducationalSolverConfig, solve_native_raw,
+    IterationRecord as IterationRecord,
+    NativeSolverConfig as EducationalSolverConfig,
+    solve_native_raw,
 )
 
 

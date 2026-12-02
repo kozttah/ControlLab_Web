@@ -96,7 +96,7 @@ def svec(M: Any, *, sym_tol: float = DEFAULT_SYMMETRY_TOL, name: str = "M") -> n
 
     M_sym = 0.5 * (arr + arr.T)
     tri_len = svec_dim(n)
-    out = np.empty((tri_len,), dtype=np.float64)
+    out: np.ndarray = np.empty((tri_len,), dtype=np.float64)
     idx = 0
     for j in range(n):
         for i in range(j):
@@ -121,7 +121,7 @@ def smat(v: Any, n: int | None = None, *, name: str = "v") -> np.ndarray:
             )
         order = n
 
-    mat = np.zeros((order, order), dtype=np.float64)
+    mat: np.ndarray = np.zeros((order, order), dtype=np.float64)
     idx = 0
     for j in range(order):
         for i in range(j):
@@ -145,7 +145,7 @@ def symmetric_basis_matrices(n: int) -> tuple[np.ndarray, ...]:
     basis: list[np.ndarray] = []
     for j in range(n):
         for i in range(j + 1):
-            B = np.zeros((n, n), dtype=np.float64)
+            B: np.ndarray = np.zeros((n, n), dtype=np.float64)
             if i == j:
                 B[i, j] = 1.0
             else:

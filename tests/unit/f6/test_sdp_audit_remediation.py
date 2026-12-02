@@ -20,7 +20,6 @@ from control_lab.optimization import (
     CanonicalSDPProblem,
     EducationalBarrierBackend,
     ScipyLinprogBackend,
-    UnavailableBackend,
     get_backend,
     solve,
     verify,

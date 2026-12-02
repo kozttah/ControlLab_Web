@@ -312,7 +312,7 @@ def _audit_dual_optimality(
             reasons.append(f"Multiplicador dual_ineq negativo (min={lam_min:.3e}).")
 
     # Equação estacionária dual: sum_b <F_{b,k}, Z_b> - (E^T nu)_k - (H^T lam)_k == c_k
-    adj = np.zeros((problem.n_vars,), dtype=np.float64)
+    adj: np.ndarray = np.zeros((problem.n_vars,), dtype=np.float64)
     term_scale = 1.0 + float(np.linalg.norm(problem.c))
     for blk, Z_b in zip(problem.blocks, Z_sym_list, strict=True):
         z_norm = float(np.linalg.norm(Z_b, "fro"))
@@ -430,7 +430,7 @@ def _audit_farkas_infeasibility(
         }
 
     # Equação adjunta: sum_b <F_{b,k}, Z_b> - (E^T nu)_k - (H^T lam)_k == 0
-    adj = np.zeros((problem.n_vars,), dtype=np.float64)
+    adj: np.ndarray = np.zeros((problem.n_vars,), dtype=np.float64)
     adj_scale = 1e-12
     for blk, Z_b in zip(problem.blocks, Z_sym_list, strict=True):
         znorm = float(np.linalg.norm(Z_b, "fro"))

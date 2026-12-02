@@ -1,7 +1,5 @@
 """ADR-010 regressions, independent certificates and standalone offline scripts."""
 import ast
-import json
-from pathlib import Path
 
 import numpy as np
 import pytest

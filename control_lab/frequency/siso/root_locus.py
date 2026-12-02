@@ -8,7 +8,7 @@ from typing import Any
 import numpy as np
 import scipy.optimize
 
-from control_lab.core.tensors import complex_to_pair, ensure_finite_float64
+from control_lab.core.tensors import ensure_finite_float64
 from control_lab.diagnostics import (
     ControlLabError,
     Provenance,
@@ -204,7 +204,7 @@ def root_locus(
         rel_deg = n_poles - n_zeros
         asymptotes: dict[str, Any] | None = None
         if rel_deg > 0:
-            centroid = float((np.sum(np.real(open_poles)) - np.sum(np.real(open_zeros))) / rel_deg)
+            centroid = (float(np.sum(open_poles.real)) - float(np.sum(open_zeros.real))) / rel_deg
             if feedback_sign == "negative":
                 angles_deg = [float((180.0 * (2 * q + 1)) / rel_deg) for q in range(rel_deg)]
             else:

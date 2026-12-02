@@ -6,7 +6,6 @@ import math
 from typing import Any
 
 import numpy as np
-import scipy.linalg
 
 from control_lab.core.controllers import DynamicController, StateFeedbackController, _validate_feedback_sign
 from control_lab.core.models import StateSpace, TransferFunction
@@ -15,8 +14,6 @@ from control_lab.diagnostics import (
     ControlLabError,
     DimensionMismatchError,
     HypothesisViolatedError,
-    NumericalInconclusiveError,
-    Provenance,
     Result,
     UnsupportedModelError,
     ValidationError,

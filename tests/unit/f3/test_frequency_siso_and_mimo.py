@@ -18,7 +18,7 @@ import numpy as np
 import pytest
 import scipy.signal
 
-from control_lab.core import DynamicController, StateSpace, TransferFunction, interconnect, tensor_to_array
+from control_lab.core import DynamicController, StateSpace, TransferFunction, tensor_to_array
 from control_lab.diagnostics import DimensionMismatchError, ValidationError
 from control_lab.frequency import (
     REQUIREMENT_CLASSIFICATIONS,
@@ -28,9 +28,7 @@ from control_lab.frequency import (
     design_lead,
     design_lead_lag,
     design_pid,
-    eval_mimo_response,
     eval_response,
-    mimo,
     nyquist_generalized,
     nyquist_siso,
     rga,

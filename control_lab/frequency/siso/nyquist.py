@@ -73,9 +73,12 @@ def _frequency_pieces(
         elif magnitude > visible_max:
             kind = "high_frequency"
         # For the branch just after +π, start its datatip frequency at −π.
-        piece_frequency = frequency
+        piece_frequency: Callable[[np.ndarray], np.ndarray] = frequency
         if period is not None and midpoint > np.pi:
-            piece_frequency = lambda values: frequency(np.where(values == np.pi, np.nextafter(np.pi, np.inf), values))
+            def _shifted_frequency(values: np.ndarray) -> np.ndarray:
+                return frequency(np.where(values == np.pi, np.nextafter(np.pi, np.inf), values))
+
+            piece_frequency = _shifted_frequency
         pieces.append(_Piece(kind, left, right, domain, piece_frequency))
     return pieces
 
@@ -87,22 +90,40 @@ def _contour(
     w_min: float,
     w_max: float,
 ) -> list[_Piece]:
+    domain: Callable[[np.ndarray], np.ndarray]
+    frequency: Callable[[np.ndarray], np.ndarray]
+    arcs: list[tuple[float, float, float, float, complex, float]]
     if dt is None:
         cursor, end = -outer_radius, outer_radius
-        domain = lambda x: 1j * x
-        frequency = lambda x: x
+
+        def _continuous_domain(x: np.ndarray) -> np.ndarray:
+            return 1j * x
+
+        def _continuous_frequency(x: np.ndarray) -> np.ndarray:
+            return x
+
+        domain = _continuous_domain
+        frequency = _continuous_frequency
         visible_min, visible_max = w_min, w_max
         period = None
         arcs = [(p.imag - r, p.imag + r, -np.pi / 2, np.pi / 2, p, r) for p, r in indents]
     else:
-        domain = lambda theta: np.exp(1j * theta)
-        frequency = lambda theta: _wrap_frequency(theta, dt)
+        dt_val = dt
+
+        def _discrete_domain(theta: np.ndarray) -> np.ndarray:
+            return np.exp(1j * theta)
+
+        def _discrete_frequency(theta: np.ndarray) -> np.ndarray:
+            return _wrap_frequency(theta, dt_val)
+
+        domain = _discrete_domain
+        frequency = _discrete_frequency
         period = 2 * np.pi
         visible_min, visible_max = min(w_min * dt, np.pi), min(w_max * dt, np.pi)
         # Move the seam into a free interval if a pole obstructs −1.
         cursor = -np.pi
         if any(abs(np.angle(-p)) <= 2 * np.arcsin(r / 2) for p, r in indents):
-            angles = sorted(np.angle(p) for p, _ in indents)
+            angles = sorted(float(np.angle(p)) for p, _ in indents)
             following = angles[1:] + [angles[0] + period]
             left, right = max(zip(angles, following), key=lambda gap: gap[1] - gap[0])
             cursor = (left + right) / 2
@@ -111,8 +132,8 @@ def _contour(
         end = cursor + period
         arcs = []
         for pole, radius in indents:
-            angle = cursor + (np.angle(pole) - cursor) % period
-            half_gap = 2 * np.arcsin(radius / 2)
+            angle = cursor + (float(np.angle(pole)) - cursor) % period
+            half_gap = float(2 * np.arcsin(radius / 2))
             arcs.append((
                 angle - half_gap, angle + half_gap,
                 angle - np.pi / 2 - half_gap / 2, angle + np.pi / 2 + half_gap / 2,
@@ -122,20 +143,25 @@ def _contour(
     pieces = []
     for left, right, angle_in, angle_out, pole, radius in sorted(arcs):
         pieces.extend(_frequency_pieces(cursor, left, period, visible_min, visible_max, domain, frequency))
-        arc = lambda theta, p=pole, r=radius: p + r * np.exp(1j * theta)
-        pieces.append(_Piece("indentation", angle_in, angle_out, arc, pole=pole, radius=radius))
+
+        def _indent_arc(theta: np.ndarray, p: complex = pole, r: float = radius) -> np.ndarray:
+            return p + r * np.exp(1j * theta)
+
+        pieces.append(_Piece("indentation", angle_in, angle_out, _indent_arc, pole=pole, radius=radius))
         cursor = right
     pieces.extend(_frequency_pieces(cursor, end, period, visible_min, visible_max, domain, frequency))
     if dt is None:
-        outer = lambda theta: outer_radius * np.exp(1j * theta)
-        pieces.append(_Piece("outer_arc", np.pi / 2, -np.pi / 2, outer, radius=outer_radius))
+        def _outer_arc(theta: np.ndarray) -> np.ndarray:
+            return outer_radius * np.exp(1j * theta)
+
+        pieces.append(_Piece("outer_arc", np.pi / 2, -np.pi / 2, _outer_arc, radius=outer_radius))
     return pieces
 
 
 def _evaluate_response(num: np.ndarray, den: np.ndarray, points: np.ndarray) -> np.ndarray:
     # For |s| or |z| > 1, normalize both evaluations by the largest power.
     # Horner then stays away from overflow even when the closing radius grows.
-    response = np.empty(points.size, dtype=np.complex128)
+    response: np.ndarray = np.empty(points.size, dtype=np.complex128)
     inner = np.abs(points) <= 1
     with np.errstate(over="ignore", divide="ignore", invalid="ignore", under="ignore"):
         response[inner] = np.polyval(num, points[inner]) / np.polyval(den, points[inner])
@@ -231,15 +257,77 @@ def _backward_error(coefficients: np.ndarray, points: np.ndarray) -> np.ndarray:
     return errors
 
 
+def _dedup_boundary_poles(
+    projected: np.ndarray,
+    dt: float | None,
+    *,
+    tol: float = _ROOT_TOL,
+) -> tuple[list[complex], list[complex]]:
+    """Agrupa polos projetados na fronteira dentro de `tol` de forma determinística.
+
+    Retorna `(boundary_poles, assigned_centers)`, onde `boundary_poles` contém
+    os representantes ordenados na fronteira (eixo imaginário no contínuo ou
+    círculo unitário no discreto) e `assigned_centers` mapeia cada polo de
+    `projected` ao representante do seu cluster.
+    """
+    if projected.size == 0:
+        return [], []
+
+    order = sorted(
+        range(projected.size),
+        key=lambda idx: float(projected[idx].imag) if dt is None else float(np.angle(projected[idx])),
+    )
+    clusters: list[list[int]] = [[order[0]]]
+    for idx in order[1:]:
+        anchor = complex(projected[clusters[-1][0]])
+        current = complex(projected[idx])
+        scale = max(1.0, abs(anchor), abs(current)) if dt is None else 1.0
+        if abs(current - anchor) <= tol * scale:
+            clusters[-1].append(idx)
+        else:
+            clusters.append([idx])
+
+    # No círculo unitário, os clusters extremos junto ao corte em −1 podem
+    # estar separados por ±π no ângulo, mas dentro de `tol` em distância euclidiana.
+    if dt is not None and len(clusters) > 1:
+        first_member = complex(projected[clusters[0][-1]])
+        last_member = complex(projected[clusters[-1][0]])
+        if abs(last_member - first_member) <= tol:
+            clusters[0].extend(clusters.pop())
+
+    cluster_items: list[tuple[complex, list[int]]] = []
+    for cluster in clusters:
+        if dt is None:
+            mean_imag = float(np.mean([float(projected[i].imag) for i in cluster]))
+            rep = complex(0.0, mean_imag)
+        else:
+            mean_val = complex(np.mean([complex(projected[i]) for i in cluster]))
+            norm = abs(mean_val)
+            rep = mean_val / norm if norm > 0.0 else complex(projected[cluster[0]])
+        cluster_items.append((rep, cluster))
+
+    cluster_items.sort(key=lambda item: item[0].imag if dt is None else float(np.angle(item[0])))
+
+    boundary_poles: list[complex] = []
+    assigned_centers: list[complex] = [0j] * projected.size
+    for rep, cluster in cluster_items:
+        boundary_poles.append(rep)
+        for idx in cluster:
+            assigned_centers[idx] = rep
+    return boundary_poles, assigned_centers
+
+
 def _frequency_anchors(roots: np.ndarray, dt: float | None) -> np.ndarray:
     # Resolve narrow features near the projection of a pole or characteristic
     # root, even when the user selected a sparse or much narrower visible grid.
+    centers: np.ndarray
+    widths: np.ndarray
     if dt is None:
-        centers = roots.imag
-        widths = np.abs(roots.real)
+        centers = np.asarray(roots.imag, dtype=np.float64)
+        widths = np.asarray(np.abs(roots.real), dtype=np.float64)
     else:
-        centers = np.angle(roots)
-        widths = np.abs(np.abs(roots) - 1)
+        centers = np.asarray(np.angle(roots), dtype=np.float64)
+        widths = np.asarray(np.abs(np.abs(roots) - 1), dtype=np.float64)
     offsets = widths[:, None] * np.array([-8, -2, -0.5, 0, 0.5, 2, 8])
     anchors = (centers[:, None] + offsets).ravel()
     if dt is not None:
@@ -334,7 +422,7 @@ def nyquist_contour_siso(
             ))
 
         # Common scaling also keeps the characteristic sum finite.
-        coefficient_scale = max(np.max(np.abs(num)), np.max(np.abs(den)))
+        coefficient_scale: float = max(float(np.max(np.abs(num))), float(np.max(np.abs(den))))
         try:
             pzk = compute_poles_zeros_gain(num / coefficient_scale, den / coefficient_scale)
         except np.linalg.LinAlgError:
@@ -365,7 +453,7 @@ def nyquist_contour_siso(
                 "Não foi possível distinguir polos na fronteira de polos muito próximos.",
             )
         projected = _project_boundary(open_poles[boundary_mask], dt)
-        boundary_poles = sorted(set(projected), key=lambda p: p.imag if dt is None else np.angle(p))
+        boundary_poles, assigned_centers = _dedup_boundary_poles(projected, dt, tol=_ROOT_TOL)
         diagnostics["boundary_pole_count"] = len(boundary_poles)
         closed_near = np.abs(closed_metric) <= np.sqrt(_ROOT_TOL)
         projected_closed = _project_boundary(closed_roots[closed_near], dt)
@@ -384,10 +472,10 @@ def nyquist_contour_siso(
             return inconclusive("unresolved_indentation", "Polos muito próximos impedem a validação de desvios separados.")
         # A pole projected too far relative to the available detour could be
         # a nearly marginal pole, rather than a pole on the boundary.
+        indent_radius_by_center = dict(indents)
         if any(
-            abs(pole - target) > 0.05 * radius
-            for pole, target in zip(open_poles[boundary_mask], projected)
-            for center, radius in indents if center == target
+            abs(pole - center) > 0.05 * indent_radius_by_center[center]
+            for pole, center in zip(open_poles[boundary_mask], assigned_centers)
         ):
             data["p"] = None
             return inconclusive("unresolved_indentation", "Não foi possível distinguir polos na fronteira de polos muito próximos.")

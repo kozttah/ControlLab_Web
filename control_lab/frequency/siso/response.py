@@ -7,7 +7,7 @@ from typing import Any
 
 import numpy as np
 
-from control_lab.core.models import StateSpace, TransferFunction
+from control_lab.core.models import StateSpace
 from control_lab.core.tensors import complex_to_pair, ensure_finite_float64
 from control_lab.diagnostics import (
     ControlLabError,

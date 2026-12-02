@@ -15,7 +15,6 @@ from control_lab.core.tensors import check_dt_compatible, complex_to_pair, ensur
 from control_lab.diagnostics import (
     ControlLabError,
     DimensionMismatchError,
-    HypothesisViolatedError,
     NumericalInconclusiveError,
     Result,
     UnsupportedModelError,
@@ -24,7 +23,6 @@ from control_lab.diagnostics import (
     build_provenance,
 )
 from control_lab.frequency.siso._utils import (
-    DEFAULT_N_OMEGA,
     handle_failure,
     resolve_omega_grid,
     sort_complex_roots,
@@ -277,7 +275,7 @@ def _solve_numerator_for_denominator(
     n_num = order + 1
     d_vals = np.polyval(den_coeffs, s_arr)
 
-    A_c = np.zeros((n_w, n_num), dtype=np.complex128)
+    A_c: np.ndarray = np.zeros((n_w, n_num), dtype=np.complex128)
     for col, pwr in enumerate(range(order, -1, -1)):
         A_c[:, col] = (s_arr**pwr) / d_vals
 
@@ -321,7 +319,7 @@ def _fit_rational_entry_sk(
         d_prev = np.polyval(den_curr, s_arr)
         weights = 1.0 / np.maximum(np.abs(d_prev), 1e-12)
 
-        A_c = np.zeros((n_w, n_params), dtype=np.complex128)
+        A_c: np.ndarray = np.zeros((n_w, n_params), dtype=np.complex128)
         for col, pwr in enumerate(range(order, -1, -1)):
             A_c[:, col] = weights * (s_arr**pwr)
         for col, pwr in enumerate(range(order - 1, -1, -1)):

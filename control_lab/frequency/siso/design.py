@@ -9,7 +9,7 @@ import numpy as np
 
 from control_lab.core.controllers import DynamicController, _validate_feedback_sign
 from control_lab.core.interconnect import interconnect
-from control_lab.core.models import StateSpace, TransferFunction
+from control_lab.core.models import TransferFunction
 from control_lab.diagnostics import (
     ControlLabError,
     HypothesisViolatedError,

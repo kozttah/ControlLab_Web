@@ -6,7 +6,6 @@ import math
 from typing import Any, Sequence
 
 import numpy as np
-import scipy.linalg
 
 from control_lab.core.controllers import DynamicController, StateFeedbackController
 from control_lab.core.models import StateSpace, TransferFunction
@@ -333,8 +332,8 @@ def pade_delay_tf(delay: float, order: int = 1) -> tuple[np.ndarray, np.ndarray]
         return np.array([1.0], dtype=np.float64), np.array([1.0], dtype=np.float64)
 
     n = order
-    num_asc = np.zeros(n + 1, dtype=np.float64)
-    den_asc = np.zeros(n + 1, dtype=np.float64)
+    num_asc: np.ndarray = np.zeros(n + 1, dtype=np.float64)
+    den_asc: np.ndarray = np.zeros(n + 1, dtype=np.float64)
     for k in range(n + 1):
         coeff = (
             math.factorial(2 * n - k)

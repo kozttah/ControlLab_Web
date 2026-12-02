@@ -147,3 +147,112 @@ def test_static_zero_loop_has_no_hidden_modes():
     result = nyquist_contour_siso(TransferFunction(num=[0], den=[1]))
     assert result.status == "success"
     assert (result.data["p"], result.data["n"], result.data["z"]) == (0, 0, 0)
+
+
+def test_dedup_boundary_poles_clusters_continuous_deterministically():
+    from control_lab.frequency.siso.nyquist import _ROOT_TOL, _dedup_boundary_poles
+
+    projected = np.array([1j * (1.0 + 4e-10), 2e-10j, -2e-10j, 1j], dtype=np.complex128)
+    reversed_projected = projected[::-1]
+
+    poles_a, centers_a = _dedup_boundary_poles(projected, dt=None, tol=_ROOT_TOL)
+    poles_b, centers_b = _dedup_boundary_poles(reversed_projected, dt=None, tol=_ROOT_TOL)
+
+    assert poles_a == pytest.approx([0j, 1j * (1.0 + 2e-10)], abs=1e-15)
+    assert poles_b == pytest.approx(poles_a, abs=1e-15)
+    assert len(centers_a) == projected.size
+    assert centers_a[1] == centers_a[2] == poles_a[0]
+    assert centers_a[0] == centers_a[3] == poles_a[1]
+
+    separated = np.array([1j, 1j * (1.0 + 2e-8)], dtype=np.complex128)
+    poles_sep, _ = _dedup_boundary_poles(separated, dt=None, tol=_ROOT_TOL)
+    assert len(poles_sep) == 2
+
+
+def test_dedup_boundary_poles_clusters_discrete_unit_circle_and_seam():
+    from control_lab.frequency.siso.nyquist import _ROOT_TOL, _dedup_boundary_poles
+
+    eps = 2e-10
+    projected = np.array(
+        [
+            np.exp(1j * (np.pi - eps)),
+            np.exp(-1j * eps),
+            np.exp(1j * (-np.pi + eps)),
+            np.exp(1j * eps),
+        ],
+        dtype=np.complex128,
+    )
+    poles_a, centers_a = _dedup_boundary_poles(projected, dt=0.2, tol=_ROOT_TOL)
+    poles_b, _ = _dedup_boundary_poles(projected[::-1], dt=0.2, tol=_ROOT_TOL)
+
+    assert poles_a == pytest.approx([1.0 + 0j, -1.0 + 0j], abs=1e-15)
+    assert poles_b == pytest.approx(poles_a, abs=1e-15)
+    assert all(abs(p) == pytest.approx(1.0, abs=1e-15) for p in poles_a)
+    assert centers_a[1] == centers_a[3] == poles_a[0]
+    assert centers_a[0] == centers_a[2] == poles_a[1]
+
+    separated = np.array([1.0 + 0j, np.exp(1j * 2e-8)], dtype=np.complex128)
+    poles_sep, _ = _dedup_boundary_poles(separated, dt=0.2, tol=_ROOT_TOL)
+    assert len(poles_sep) == 2
+
+
+def test_nearly_coincident_continuous_boundary_poles_cluster_and_preserve_conservative_fallback():
+    eps_cluster = 2e-10
+    loop_clustered = TransferFunction(num=[1.0, 1.0], den=[1.0, 0.0, eps_cluster**2])
+    res_clustered = nyquist_contour_siso(loop_clustered, w_min=0.2, w_max=0.5)
+    assert res_clustered.status in ("success", "warning")
+    assert (res_clustered.data["p"], res_clustered.data["n"], res_clustered.data["z"]) == (0, 0, 0)
+    assert res_clustered.data["conclusion"] == "stable"
+    assert res_clustered.diagnostics["boundary_pole_count"] == 1
+    indents = [seg for seg in res_clustered.data["segments"] if seg["kind"] == "indentation"]
+    assert len(indents) == 1
+    assert complex(indents[0]["pole_real"], indents[0]["pole_imag"]) == pytest.approx(0j, abs=1e-15)
+
+    eps_separate = 2e-8
+    loop_separate = TransferFunction(num=[1.0, 1.0], den=[1.0, 0.0, eps_separate**2])
+    res_separate = nyquist_contour_siso(loop_separate, w_min=0.2, w_max=0.5)
+    assert res_separate.status == "inconclusive"
+    assert res_separate.data["reason_code"] == "unresolved_indentation"
+    assert res_separate.diagnostics["boundary_pole_count"] == 2
+
+
+@pytest.mark.parametrize(
+    "num,den,perturbed_poles,expected_center",
+    [
+        (
+            [0.5, -0.25],
+            [1.0, -2.0, 1.0],
+            np.array([np.exp(1j * 2e-10), np.exp(-1j * 2e-10)], dtype=np.complex128),
+            1.0 + 0j,
+        ),
+        (
+            [-0.5, -0.25],
+            [1.0, 2.0, 1.0],
+            np.array([np.exp(1j * (np.pi - 2e-10)), np.exp(1j * (-np.pi + 2e-10))], dtype=np.complex128),
+            -1.0 + 0j,
+        ),
+    ],
+)
+def test_nearly_coincident_discrete_boundary_poles_cluster_deterministically(
+    monkeypatch, num, den, perturbed_poles, expected_center
+):
+    from control_lab.frequency.siso import nyquist as nyquist_mod
+
+    orig_pzk = nyquist_mod.compute_poles_zeros_gain
+
+    def _patched_pzk(n_arr, d_arr):
+        out = orig_pzk(n_arr, d_arr)
+        out["poles"] = perturbed_poles.copy()
+        return out
+
+    monkeypatch.setattr(nyquist_mod, "compute_poles_zeros_gain", _patched_pzk)
+
+    loop = TransferFunction(num=num, den=den, dt=0.2)
+    result = nyquist_contour_siso(loop, w_min=0.2, w_max=0.5)
+    assert result.status == "success", result.to_dict()["diagnostics"]
+    assert (result.data["p"], result.data["n"], result.data["z"]) == (0, 0, 0)
+    assert result.data["conclusion"] == "stable"
+    assert result.diagnostics["boundary_pole_count"] == 1
+    indents = [seg for seg in result.data["segments"] if seg["kind"] == "indentation"]
+    assert len(indents) == 1
+    assert complex(indents[0]["pole_real"], indents[0]["pole_imag"]) == pytest.approx(expected_center, abs=1e-12)

@@ -1,5 +1,4 @@
 """ADR-009 validates the adopted file/CI controls and the explicit owner decision."""
-import copy
 import json
 from pathlib import Path
 import pytest

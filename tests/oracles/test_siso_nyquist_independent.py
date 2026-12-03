@@ -29,10 +29,8 @@ class Case:
 
     @property
     def counting_result(self):
-        if self.dt is None:
-            stability_coordinate = lambda s: s.real
-        else:
-            stability_coordinate = lambda z: abs(z) - 1
+        def stability_coordinate(value: complex) -> float:
+            return value.real if self.dt is None else abs(value) - 1
         p = sum(stability_coordinate(pole) > 0 for pole in self.open_poles)
         if any(abs(stability_coordinate(pole)) < 1e-14 for pole in self.closed_poles):
             return p, None, None, "inconclusive"
@@ -128,7 +126,8 @@ def check_contour(case, contour, visible_band):
     segments = contour["segments"]
     indents = [segment for segment in segments if segment["kind"] == "indentation"]
     centers = [complex(i["pole_real"], i["pole_imag"]) for i in indents]
-    order = lambda pole: (pole.imag, pole.real)
+    def order(pole: complex) -> tuple[float, float]:
+        return (pole.imag, pole.real)
     assert sorted(centers, key=order) == pytest.approx(
         sorted(case.boundary_poles, key=order), abs=1e-10
     )

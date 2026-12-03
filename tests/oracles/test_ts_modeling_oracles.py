@@ -280,7 +280,8 @@ def test_t_tsmod_02_hybrid_global_extrema_multimodal_interior() -> None:
         lambda x: -9.0 * math.sin(3.0 * x) + 0.2,
         -math.pi / 6.0,
     )
-    g = lambda a, b: math.sin(3.0 * a) * math.cos(2.0 * b) + 0.1 * a * a
+    def g(a: float, b: float) -> float:
+        return math.sin(3.0 * a) * math.cos(2.0 * b) + 0.1 * a * a
     exact_max = max(g(x1_max_1, 0.0), g(x1_max_2, 1.2), g(1.2, 0.0), g(-1.2, 0.0), g(1.2, 1.2), g(-1.2, 1.2))
     exact_min = min(g(x1_min_1, 0.0), g(1.2, 0.0), g(-1.2, 0.0), g(1.2, 1.2), g(-1.2, 1.2))
 

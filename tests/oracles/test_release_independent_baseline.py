@@ -40,9 +40,11 @@ def test_independent_seven_fixture_inventory_and_full_finite_tensors():
                 assert value["order"] in ("C", "F")
                 assert math.prod(value["shape"]) == len(value["data"])
                 assert all(type(v) in (int, float) and math.isfinite(v) for v in value["data"])
-            for nested in value.values(): walk(nested)
+            for nested in value.values():
+                walk(nested)
         elif isinstance(value, list):
-            for nested in value: walk(nested)
+            for nested in value:
+                walk(nested)
         elif isinstance(value, float):
             assert math.isfinite(value)
     for name in sorted(names):

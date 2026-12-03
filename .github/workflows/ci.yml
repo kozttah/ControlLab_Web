@@ -30,12 +30,26 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p reports
-          mypy scripts/build_release.py scripts/lock_pyodide.py scripts/ci_gate.py scripts/check_reproducible.py scripts/ci_math.py scripts/check_python_lock.py 2>&1 | tee reports/A-4.log
+          ruff check control_lab tests 2>&1 | tee reports/A-4.log
       - shell: bash
         run: |
           set -o pipefail
           mkdir -p reports
-          python -c "import control_lab; import control_lab.core.rpc; import numpy; import scipy" 2>&1 | tee reports/A-5.log
+          mypy scripts/build_release.py scripts/lock_pyodide.py scripts/ci_gate.py scripts/check_reproducible.py scripts/ci_math.py scripts/check_python_lock.py 2>&1 | tee reports/A-5.log
+      - shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p reports
+          # control_lab is a PEP 420 namespace package; checking control_lab/io separately avoids shadowing stdlib `io` in mypy.
+          {
+            mypy $(find control_lab -mindepth 1 -maxdepth 1 -not -name io -not -name __pycache__ | sort) &&
+            mypy control_lab/io
+          } 2>&1 | tee reports/A-6.log
+      - shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p reports
+          python -c "import control_lab; import control_lab.core.rpc; import numpy; import scipy" 2>&1 | tee reports/A-7.log
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4; GitHub ref verified 2026-11-14
         if: always()
         with:

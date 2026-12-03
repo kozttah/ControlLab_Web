@@ -16,7 +16,7 @@ from scipy.integrate import solve_ivp
 from control_lab.core import StateSpace, DynamicController, array_to_tensor
 from control_lab.io import load_ctrlab
 from scripts.audit_pvm_official import DURATION, STEP, ERROR_LIMIT
-from scripts.browser_harness import browser_harness, EVIDENCE
+from scripts.browser_harness import EVIDENCE
 from scripts.gatecd_browser import mount_ui, wait_committed
 
 

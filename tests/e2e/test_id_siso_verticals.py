@@ -10,11 +10,9 @@ Verifies end-to-end DOM workflows on real browsers (Chromium and Firefox):
 - R-02 / T-SEC-01: Strict offline execution with zero external network calls
 """
 
-import json
 import math
 import pytest
 
-from scripts.browser_harness import browser_harness
 from scripts.gatecd_browser import mount_ui, wait_committed, stored_project, without_export_time
 
 

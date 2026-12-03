@@ -16,7 +16,6 @@ from pathlib import Path
 from threading import Thread
 
 import pytest
-from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "web" / "dist"
@@ -92,6 +91,8 @@ def browser_harness():
     thread.start()
     origin = f"http://127.0.0.1:{server.server_port}"
     try:
+        from playwright.sync_api import sync_playwright
+
         with sync_playwright() as p:
             browser_kind = os.getenv("CONTROLLAB_BROWSER", "chromium")
             executable = (

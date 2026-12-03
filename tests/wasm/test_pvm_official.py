@@ -2,8 +2,6 @@
 
 import pytest
 
-from scripts.browser_harness import browser_harness
-
 
 def probe(mode):
     return f"""import json, builtins, numpy as np

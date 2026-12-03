@@ -34,7 +34,8 @@
       "2026-11-28": 4,
       "2026-11-30": 1,
       "2026-12-01": 6,
-      "2026-12-02": 6
+      "2026-12-02": 6,
+      "2026-12-03": 1
     }
   },
   "audit_reference": {
@@ -8083,13 +8084,16 @@
         "T-HYG-04"
       ],
       "acceptance_cmd": "ruff check control_lab tests && mypy control_lab && pytest tests/oracles/ tests/security/ -q && python scripts/project_governance.py",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/Phase13-Code-Hygiene-And-Static-Quality.md",
       "acceptance_requirements": [
         "Zerar ruff check control_lab tests e mypy control_lab em toda a base.",
         "Ativar ruff e mypy como checks bloqueantes em .github/workflows/ci.yml.",
         "Validar não-regressão de oráculos, segurança e governança e emitir parecer de fechamento da Fase 13."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-HYG13-07-F9-TESTS-HYGIENE-AND-CI-ENFORCEMENT.md",
+      "acceptance_scope": "phase13_zero_ruff_control_lab_and_tests_zero_mypy_77_files_ci_job_a_blocking_enforcement"
     },
     {
       "wp_id": "WP-PH14-01-F1-PDC-PVM-TPMT-FEMT-AND-TRACKING",

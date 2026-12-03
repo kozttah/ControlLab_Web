@@ -3,9 +3,6 @@
 import importlib.util
 from pathlib import Path
 
-import pytest
-from scripts.browser_harness import browser_harness
-
 # Preserve and collect the previously audited test without changing its oracle.
 _spec = importlib.util.spec_from_file_location(
     "f9_offline_browser", Path(__file__).with_name("offline_browser.py")

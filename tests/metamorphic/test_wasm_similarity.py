@@ -1,10 +1,6 @@
 """T-CARE-04: independent congruence identities tested in CPython and Wasm."""
 
-import json
-
 import numpy as np
-from control_lab.statespace import solve_care
-from scripts.browser_harness import browser_harness
 
 SOURCE = """import json, numpy as np
 from control_lab.statespace import solve_care

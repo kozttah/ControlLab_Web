@@ -12,7 +12,6 @@ Verifies end-to-end UX and scientific invariants in real browsers (Chromium + Fi
 
 import json
 
-from scripts.browser_harness import browser_harness
 from scripts.gatecd_browser import mount_ui, wait_committed
 
 ALL_TAB_IDS = [

@@ -85,7 +85,9 @@ def test_independent_mimo_full_grid_svd_rga_and_crossings():
     for w in arr(d['omega']):
         g = c @ np.linalg.solve(1j*w*np.eye(2)-a, b) + feed
         s = np.linalg.solve(np.eye(2)+g, np.eye(2))
-        g_all.append(g); s_all.append(s); t_all.append(np.eye(2)-s)
+        g_all.append(g)
+        s_all.append(s)
+        t_all.append(np.eye(2)-s)
         rga_all.append(g * np.linalg.inv(g).T)
         sv_all.append(np.linalg.svd(g, compute_uv=False))
     for key, value in [('G',g_all),('S',s_all),('T',t_all),('RGA',rga_all)]:

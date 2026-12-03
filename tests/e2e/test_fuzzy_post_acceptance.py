@@ -4,7 +4,6 @@ from __future__ import annotations
 import pytest
 from playwright.sync_api import expect
 
-from scripts.browser_harness import browser_harness
 from scripts.gatecd_browser import mount_ui
 
 

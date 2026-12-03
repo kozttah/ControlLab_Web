@@ -7,7 +7,6 @@ from time import perf_counter
 
 import pytest
 
-from scripts.browser_harness import browser_harness
 from scripts.gatecd_browser import mount_ui
 from tests.oracles.test_siso_nyquist_independent import CASES, Case, check_contour
 

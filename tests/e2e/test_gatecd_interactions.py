@@ -4,9 +4,6 @@ import json
 
 import numpy as np
 
-from scripts.browser_harness import browser_harness
-
-
 from scripts.gatecd_browser import mount_ui, wait_committed, stored_project, without_export_time
 
 

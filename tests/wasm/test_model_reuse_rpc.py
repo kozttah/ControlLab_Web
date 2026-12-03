@@ -9,7 +9,6 @@ import pytest
 
 from control_lab.core import Dataset
 from control_lab.core.rpc import dispatch
-from scripts.browser_harness import browser_harness as browser_harness
 
 
 def rpc(operation, payload, *, options=None):

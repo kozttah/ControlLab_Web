@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import json
 
-from scripts.browser_harness import browser_harness
 from scripts.gatecd_browser import mount_ui
 
 

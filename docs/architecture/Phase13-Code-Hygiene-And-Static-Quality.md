@@ -34,4 +34,10 @@ A Fase 13 consolida a qualidade estática da base Python do ControlLab Web após
 | `WP-HYG13-06-F6-OPT-SDP-STATIC-HYGIENE` | F6 | Zerar `ruff` e `mypy` em `control_lab/optimization/`, `control_lab/experimental/sdp_educational/` e `tests/unit/f6/`. |
 | `WP-HYG13-07-F9-TESTS-HYGIENE-AND-CI-ENFORCEMENT` | F9 | Zerar `ruff` em `tests/`, ativar `ruff` + `mypy` no CI, validar não-regressão e encerrar a Fase 13. |
 
+## Encerramento F9
+
+A Fase 13 foi encerrada em 02/12/2026 após a conclusão e auditoria independente de todos os pacotes produtores (`F1`–`F6`) e da higiene final das suítes `F9` (`WP-HYG13-07-F9-TESTS-HYGIENE-AND-CI-ENFORCEMENT`). Todos os 75 alertas remanescentes de `ruff` em `tests/oracles/`, `tests/metamorphic/`, `tests/wasm/`, `tests/e2e/`, `tests/performance/` e `tests/security/` foram eliminados sem relaxar tolerâncias nem enfraquecer asserções, com a fixture `browser_harness` centralizada nos `conftest.py` das suítes de navegador e o `import` de `playwright` adiado para o setup da fixture em `scripts/browser_harness.py`.
+
+O workflow `.github/workflows/ci.yml` (Job `A - Python static`) passou a impor `ruff check control_lab tests` e `mypy` sobre todos os 77 arquivos-fonte de `control_lab/` (`70` nos demais subpacotes + `7` em `control_lab/io`, separados para evitar que o pacote de namespace PEP 420 `control_lab/io` faça sombra ao módulo `io` da biblioteca padrão no `mypy`) como verificações bloqueantes. O [parecer de encerramento](../audits/handoffs/WP-HYG13-07-F9-TESTS-HYGIENE-AND-CI-ENFORCEMENT.md) consolida as evidências de `ruff`, `mypy`, oráculos, segurança, fixtures e governança.
+
 O [estado do projeto](../../PROJECT_STATE.json) registra dependências, caminhos permitidos, comandos de aceite e pareceres F9.

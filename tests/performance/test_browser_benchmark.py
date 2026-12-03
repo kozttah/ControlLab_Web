@@ -6,7 +6,7 @@ import platform
 from pathlib import Path
 
 import numpy as np
-from scripts.browser_harness import browser_harness, care_request
+from scripts.browser_harness import care_request
 
 ROOT = Path(__file__).resolve().parents[2]
 

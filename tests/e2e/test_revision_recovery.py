@@ -1,7 +1,5 @@
 """T-RPC-01/02 and T-UI-01 in the real browser, Worker and IndexedDB."""
 
-from scripts.browser_harness import browser_harness
-
 
 def test_twenty_revisions_only_current_commits(browser_harness):
     result = browser_harness.page.evaluate("""async () => {

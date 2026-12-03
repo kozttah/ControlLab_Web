@@ -22,6 +22,7 @@ import scipy.linalg
 from control_lab.core.models import Dataset, IdentifiedModel, StateSpace
 from control_lab.core.tensors import array_to_tensor, complex_to_pair
 from control_lab.diagnostics import (
+    HypothesisViolatedError,
     Provenance,
     Result,
     ValidationError,
@@ -32,13 +33,14 @@ from control_lab.diagnostics import (
 from .preprocessing import (
     DEFAULT_COND_WARN_THRESHOLD,
     DEFAULT_RANK_RTOL,
-    check_persistence_of_excitation,
+    evaluate_pe_for_estimator,
     handle_id_failure,
     resolve_dataset_inputs,
 )
 from .validation import (
     _run_subspace_recurrence,
     analyze_residuals,
+    build_diagnostics_summary,
     compute_fit_percent,
     compute_information_criteria,
 )
@@ -239,14 +241,13 @@ def fit_subspace(
 
         # Verifica PE na entrada de ordem 2*s_hor
         pe_order = min(max(2, 2 * s_hor), max(2, n_samples // 3))
-        pe_res = check_persistence_of_excitation(
+        pe_satisfied, pe_diag, pe_warns = evaluate_pe_for_estimator(
             ds_train.u,
-            order=pe_order,
+            pe_order,
             rank_rtol=rank_rtol,
             cond_warn_threshold=cond_warn_threshold,
         )
-        warnings_out.extend(pe_res.warnings)
-        pe_satisfied = bool(pe_res.assumptions.get("pe_satisfied", False))
+        warnings_out.extend(pe_warns)
 
         if m_kind == "n4sid" and n_samples >= 4 * s_hor + 4:
             # Fatoração LQ de 3 blocos: [U_f; W_p; Y_f] onde W_p = [U_p; Y_p]
@@ -413,12 +414,16 @@ def fit_subspace(
                     "fit_percent": fit_pred_tr["fit_percent"],
                     "fit_per_channel": fit_pred_tr["fit_per_channel"],
                     "rmse": fit_pred_tr["rmse"],
+                    "nrmse": fit_pred_tr["nrmse"],
+                    "r2": fit_pred_tr["r2"],
                 },
                 "free_simulation": {
                     "evaluation_mode": "free_simulation",
                     "fit_percent": fit_sim_tr["fit_percent"],
                     "fit_per_channel": fit_sim_tr["fit_per_channel"],
                     "rmse": fit_sim_tr["rmse"],
+                    "nrmse": fit_sim_tr["nrmse"],
+                    "r2": fit_sim_tr["r2"],
                 },
             },
             "information_criteria": info_criteria,
@@ -436,6 +441,10 @@ def fit_subspace(
                 require_uniform=not allow_irregular_sampling,
                 allow_irregular_sampling=allow_irregular_sampling,
             )
+            if ds_val.id == ds_train.id and np.array_equal(ds_val.t, ds_train.t):
+                raise HypothesisViolatedError(
+                    "Contaminação detectada em fit_subspace: val_dataset é idêntico ao dataset de treino."
+                )
             y_pred_val, _, _ = _run_subspace_recurrence(
                 ss_model, model_structure, ds_val.u, ds_val.y, mode="one_step_prediction"
             )
@@ -459,12 +468,16 @@ def fit_subspace(
                     "fit_percent": fit_pred_val["fit_percent"],
                     "fit_per_channel": fit_pred_val["fit_per_channel"],
                     "rmse": fit_pred_val["rmse"],
+                    "nrmse": fit_pred_val["nrmse"],
+                    "r2": fit_pred_val["r2"],
                 },
                 "free_simulation": {
                     "evaluation_mode": "free_simulation",
                     "fit_percent": fit_sim_val["fit_percent"],
                     "fit_per_channel": fit_sim_val["fit_per_channel"],
                     "rmse": fit_sim_val["rmse"],
+                    "nrmse": fit_sim_val["nrmse"],
+                    "r2": fit_sim_val["r2"],
                 },
             }
             resid_dict["validation"] = resid_diag_val
@@ -489,13 +502,25 @@ def fit_subspace(
                 "horizon": int(s_hor),
             },
             excitation_diagnostics={
-                "pe_diagnostics": pe_res.diagnostics,
+                "pe_diagnostics": pe_diag,
                 "hankel_singular_values": [float(v) for v in hankel_svals.tolist()],
                 "rank_deficient": not pe_satisfied,
             },
             covariance=None,
             residual_diagnostics=resid_dict,
             provenance=ss_prov,
+        )
+
+        diag_summary = build_diagnostics_summary(
+            family="SUBSPACE",
+            information_criteria=info_criteria,
+            pe_diagnostics=pe_diag,
+            residuals_train=resid_diag_tr,
+            residuals_val=resid_dict.get("validation"),
+            train_metrics=metrics_dict["train"],
+            val_metrics=metrics_dict.get("validation"),
+            is_stable=is_stable,
+            spectral_radius=spec_radius,
         )
 
         assumptions = {
@@ -513,10 +538,21 @@ def fit_subspace(
             "is_stable": is_stable,
             "fit_train_one_step": fit_pred_tr["fit_percent"],
             "fit_train_free_sim": fit_sim_tr["fit_percent"],
+            "rmse_train_one_step": fit_pred_tr["rmse"],
             "rmse_train_free_sim": fit_sim_tr["rmse"],
             "aic": info_criteria["aic"],
+            "aicc": info_criteria["aicc"],
             "bic": info_criteria["bic"],
+            "fpe": info_criteria["fpe"],
+            "information_criteria": info_criteria,
+            "pe_diagnostics": pe_diag,
+            "residual_diagnostics": resid_dict,
+            "diagnostics_summary": diag_summary,
         }
+        if "validation" in metrics_dict:
+            diagnostics["fit_val_one_step"] = metrics_dict["validation"]["one_step_prediction"]["fit_percent"]
+            diagnostics["fit_val_free_sim"] = metrics_dict["validation"]["free_simulation"]["fit_percent"]
+
         data: dict[str, Any] = {
             "identified_model": id_model.to_dict(),
             "state_space": ss_model.to_dict(),
@@ -526,6 +562,7 @@ def fit_subspace(
             "poles": complex_to_pair(poles_sorted),
             "x0": array_to_tensor(x0_est, dtype="float64", order="C"),
             "metrics": metrics_dict,
+            "diagnostics_summary": diag_summary,
             "y_hat_train_one_step": array_to_tensor(y_pred_tr, dtype="float64", order="C"),
             "y_hat_train_free_sim": array_to_tensor(y_free_tr, dtype="float64", order="C"),
             "residuals_train": array_to_tensor(residuals_tr, dtype="float64", order="C"),

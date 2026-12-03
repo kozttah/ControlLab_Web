@@ -22,6 +22,7 @@ import scipy.signal
 from control_lab.core.models import Dataset, IdentifiedModel, TransferFunction
 from control_lab.core.tensors import array_to_tensor, complex_to_pair
 from control_lab.diagnostics import (
+    HypothesisViolatedError,
     Provenance,
     Result,
     ValidationError,
@@ -33,11 +34,16 @@ from .arx import _normalize_per_input_int, _solve_qr_svd_least_squares, fit_arx
 from .preprocessing import (
     DEFAULT_COND_WARN_THRESHOLD,
     DEFAULT_RANK_RTOL,
-    check_persistence_of_excitation,
+    evaluate_pe_for_estimator,
     handle_id_failure,
     resolve_dataset_inputs,
 )
-from .validation import analyze_residuals, compute_fit_percent, compute_information_criteria
+from .validation import (
+    analyze_residuals,
+    build_diagnostics_summary,
+    compute_fit_percent,
+    compute_information_criteria,
+)
 
 
 def _stabilize_monic_polynomial(f_coeffs: list[float] | np.ndarray, max_radius: float = 0.995) -> np.ndarray:
@@ -170,14 +176,13 @@ def fit_oe(
 
         # Verifica PE da entrada
         pe_order = max(1, nf_int + max(nb_list))
-        pe_res = check_persistence_of_excitation(
+        pe_satisfied, pe_diag, pe_warns = evaluate_pe_for_estimator(
             ds_train.u,
-            order=pe_order,
+            pe_order,
             rank_rtol=rank_rtol,
             cond_warn_threshold=cond_warn_threshold,
         )
-        warnings_out.extend(pe_res.warnings)
-        pe_satisfied = bool(pe_res.assumptions.get("pe_satisfied", False))
+        warnings_out.extend(pe_warns)
 
         # Inicialização ARX
         arx_init = fit_arx(
@@ -403,12 +408,16 @@ def fit_oe(
                     "fit_percent": fit_sim_tr["fit_percent"],
                     "fit_per_channel": fit_sim_tr["fit_per_channel"],
                     "rmse": fit_sim_tr["rmse"],
+                    "nrmse": fit_sim_tr["nrmse"],
+                    "r2": fit_sim_tr["r2"],
                 },
                 "free_simulation": {
                     "evaluation_mode": "free_simulation",
                     "fit_percent": fit_sim_tr["fit_percent"],
                     "fit_per_channel": fit_sim_tr["fit_per_channel"],
                     "rmse": fit_sim_tr["rmse"],
+                    "nrmse": fit_sim_tr["nrmse"],
+                    "r2": fit_sim_tr["r2"],
                 },
             },
             "information_criteria": info_criteria,
@@ -426,6 +435,10 @@ def fit_oe(
                 require_uniform=not allow_irregular_sampling,
                 allow_irregular_sampling=allow_irregular_sampling,
             )
+            if ds_val.id == ds_train.id and np.array_equal(ds_val.t, ds_train.t):
+                raise HypothesisViolatedError(
+                    "Contaminação detectada em fit_oe: val_dataset é idêntico ao dataset de treino."
+                )
             y_sim_val, mlag_v = _run_arx_or_oe_recurrence(model_structure, ds_val.u, ds_val.y, mode="free_simulation")
             v_slice = slice(mlag_v, ds_val.n_samples)
             fit_sim_val = compute_fit_percent(ds_val.y[v_slice], y_sim_val[v_slice])
@@ -444,12 +457,16 @@ def fit_oe(
                     "fit_percent": fit_sim_val["fit_percent"],
                     "fit_per_channel": fit_sim_val["fit_per_channel"],
                     "rmse": fit_sim_val["rmse"],
+                    "nrmse": fit_sim_val["nrmse"],
+                    "r2": fit_sim_val["r2"],
                 },
                 "free_simulation": {
                     "evaluation_mode": "free_simulation",
                     "fit_percent": fit_sim_val["fit_percent"],
                     "fit_per_channel": fit_sim_val["fit_per_channel"],
                     "rmse": fit_sim_val["rmse"],
+                    "nrmse": fit_sim_val["nrmse"],
+                    "r2": fit_sim_val["r2"],
                 },
             }
             resid_dict["validation"] = resid_diag_val
@@ -482,13 +499,25 @@ def fit_oe(
                 "delay_convention": "w(k) + f_1 w(k-1) + ... = b_1 u(k - nk) + ..., y(k) = w(k) + e(k)",
             },
             excitation_diagnostics={
-                "pe_diagnostics": pe_res.diagnostics,
+                "pe_diagnostics": pe_diag,
                 "optimization_channels": opt_diags,
                 "rank_deficient": not pe_satisfied,
             },
             covariance=cov_primary,
             residual_diagnostics=resid_dict,
             provenance=tf_prov,
+        )
+
+        diag_summary = build_diagnostics_summary(
+            family="OE",
+            information_criteria=info_criteria,
+            pe_diagnostics=pe_diag,
+            residuals_train=resid_diag_tr,
+            residuals_val=resid_dict.get("validation"),
+            train_metrics=metrics_dict["train"],
+            val_metrics=metrics_dict.get("validation"),
+            is_stable=is_stable,
+            spectral_radius=spec_radius,
         )
 
         assumptions = {
@@ -503,12 +532,22 @@ def fit_oe(
             "rank_deficient": not pe_satisfied,
             "spectral_radius": spec_radius,
             "is_stable": is_stable,
+            "fit_train_one_step": fit_sim_tr["fit_percent"],
             "fit_train_free_sim": fit_sim_tr["fit_percent"],
             "rmse_train_free_sim": fit_sim_tr["rmse"],
             "aic": info_criteria["aic"],
+            "aicc": info_criteria["aicc"],
             "bic": info_criteria["bic"],
             "fpe": info_criteria["fpe"],
+            "information_criteria": info_criteria,
+            "pe_diagnostics": pe_diag,
+            "residual_diagnostics": resid_dict,
+            "diagnostics_summary": diag_summary,
         }
+        if "validation" in metrics_dict:
+            diagnostics["fit_val_one_step"] = metrics_dict["validation"]["one_step_prediction"]["fit_percent"]
+            diagnostics["fit_val_free_sim"] = metrics_dict["validation"]["free_simulation"]["fit_percent"]
+
         data: dict[str, Any] = {
             "identified_model": id_model.to_dict(),
             "transfer_function": tf_model.to_dict(),
@@ -525,6 +564,7 @@ def fit_oe(
             },
             "poles": complex_to_pair(poles_sorted),
             "metrics": metrics_dict,
+            "diagnostics_summary": diag_summary,
             "y_hat_train_free_sim": array_to_tensor(y_sim_tr, dtype="float64", order="C"),
             "residuals_train": array_to_tensor(residuals_tr, dtype="float64", order="C"),
         }

@@ -24,14 +24,17 @@ from .preprocessing import (
     preprocess_dataset,
     resolve_dataset_inputs,
     split_dataset,
+    split_train_validation,
 )
 from .subspace import fit_subspace
 from .validation import (
     analyze_residuals,
+    build_diagnostics_summary,
     compute_fit_percent,
     compute_information_criteria,
     predict,
     publish_identified_model,
+    select_model_order,
     simulate,
     validate_model,
 )
@@ -44,6 +47,7 @@ __all__ = [
     "StateSpace",
     "TransferFunction",
     "analyze_residuals",
+    "build_diagnostics_summary",
     "check_persistence_of_excitation",
     "compute_fit_percent",
     "compute_information_criteria",
@@ -56,7 +60,9 @@ __all__ = [
     "publish_identified_model",
     "resolve_dataset_inputs",
     "select_arx_order",
+    "select_model_order",
     "simulate",
     "split_dataset",
+    "split_train_validation",
     "validate_model",
 ]

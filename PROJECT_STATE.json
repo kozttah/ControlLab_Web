@@ -35,7 +35,7 @@
       "2026-11-30": 1,
       "2026-12-01": 6,
       "2026-12-02": 6,
-      "2026-12-03": 2
+      "2026-12-03": 3
     }
   },
   "audit_reference": {
@@ -8148,12 +8148,15 @@
         "T-PH14-03"
       ],
       "acceptance_cmd": "ruff check control_lab/identification tests/unit/f4 && mypy control_lab/identification && pytest tests/unit/f4/ -q",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/Phase14-PDC-Expansion-Id-And-Didactic-UX.md",
       "acceptance_requirements": [
         "Adicionar critérios de seleção de ordem (AIC/BIC), diagnóstico de persistência de excitação e limites de confiança estatística para autocorrelação de resíduos e correlação cruzada entrada-resíduo.",
         "Garantir separação treino/validação reproduzível e cobertura unitária completa para ARX, OE e MOESP/N4SID."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-PH14-02-F4-IDENTIFICATION-HARDENING.md",
+      "acceptance_scope": "f4_identification_ic_pe_residual_bounds_zero_leakage_split_and_unit_regression_t_ph14_03"
     },
     {
       "wp_id": "WP-PH14-03-F7-BRIDGE-EXAMPLES-AND-PDC-CONTRACTS",

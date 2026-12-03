@@ -15,7 +15,6 @@ from typing import Any, Mapping
 
 import numpy as np
 import scipy.linalg
-import scipy.signal
 
 from control_lab.core.models import Dataset
 from control_lab.core.tensors import array_to_tensor, ensure_finite_float64, tensor_to_array
@@ -362,10 +361,12 @@ def check_persistence_of_excitation(
         cond_cent = float(s_max_cent / s_min_cent) if s_min_cent > 1e-15 * max(1.0, s_max_cent) else 1e16
 
         # Para excitação dinâmica de ordem >= 1, um sinal constante tem variância nula (rank_cent == 0)
-        # e não excita modos dinâmicos (mesmo que rank_raw seja 1 para order=1).
+        # e não excita modos dinâmicos; além disso, o posto efetivo não pode exceder rank_raw
+        # (evita inflação artificial de +1 ao subtrair média residual de senoide de período não inteiro).
         any_constant = any(is_constant_channel)
+        eff_rank = 0 if any_constant else min(rank_raw, rank_cent)
         is_pe_raw = (rank_raw == expected_rank) and not any_constant
-        is_pe_dynamic = (rank_cent == expected_rank) and not any_constant
+        is_pe_dynamic = (eff_rank == expected_rank) and not any_constant
         rank_deficient = not is_pe_dynamic
 
         if rank_deficient:
@@ -374,11 +375,13 @@ def check_persistence_of_excitation(
                     code="PERSISTENCE_OF_EXCITATION_INSUFFICIENT",
                     message=(
                         f"Persistência de excitação insuficiente para ordem {order}: "
-                        f"posto dinâmico={rank_cent}/{expected_rank}, posto bruto={rank_raw}/{expected_rank}."
+                        f"posto efetivo={eff_rank}/{expected_rank} "
+                        f"(dinâmico={rank_cent}, bruto={rank_raw})."
                     ),
                     details={
                         "order": order,
                         "expected_rank": expected_rank,
+                        "rank_effective": eff_rank,
                         "rank_dynamic": rank_cent,
                         "rank_raw": rank_raw,
                         "any_constant_channel": any_constant,
@@ -398,6 +401,26 @@ def check_persistence_of_excitation(
             )
 
         cov_cent = (H_cent.T @ H_cent) / float(n_eff)
+        cov_eigs = (svals_cent**2) / float(n_eff)
+
+        # Determina a maior ordem de PE efetivamente satisfeita em {0, ..., order}
+        if any_constant:
+            max_order_satisfied = 0
+        elif is_pe_dynamic:
+            max_order_satisfied = int(order)
+        else:
+            max_order_satisfied = 0
+            for k_ord in range(1, order):
+                cols_k = k_ord * n_inputs
+                sv_kc = scipy.linalg.svdvals(H_cent[:, :cols_k])
+                sv_kr = scipy.linalg.svdvals(H_raw[:, :cols_k])
+                cut_kc = max(float(rank_rtol) * (float(sv_kc[0]) if sv_kc.size > 0 else 0.0), 1e-14)
+                cut_kr = max(float(rank_rtol) * (float(sv_kr[0]) if sv_kr.size > 0 else 0.0), 1e-14)
+                rk_k = min(int(np.sum(sv_kc > cut_kc)), int(np.sum(sv_kr > cut_kr)))
+                if rk_k == cols_k:
+                    max_order_satisfied = k_ord
+                else:
+                    break
 
         assumptions = {
             "pe_satisfied": bool(is_pe_dynamic),
@@ -412,11 +435,17 @@ def check_persistence_of_excitation(
             "expected_rank": int(expected_rank),
             "rank_raw": int(rank_raw),
             "rank_dynamic": int(rank_cent),
+            "numerical_rank": int(eff_rank),
+            "max_order_satisfied": int(max_order_satisfied),
+            "is_persistently_exciting": bool(is_pe_dynamic),
             "rank_deficient": bool(rank_deficient),
+            "rank_rtol": float(rank_rtol),
             "condition_raw": float(cond_raw),
             "condition_dynamic": float(cond_cent),
+            "condition_number": float(cond_cent),
             "singular_values_raw": [float(v) for v in svals_raw.tolist()],
             "singular_values_dynamic": [float(v) for v in svals_cent.tolist()],
+            "covariance_eigenvalues": [float(v) for v in cov_eigs.tolist()],
             "channel_std": [float(v) for v in u_std.tolist()],
             "is_constant_channel": is_constant_channel,
         }
@@ -427,7 +456,11 @@ def check_persistence_of_excitation(
             "expected_rank": int(expected_rank),
             "rank_raw": int(rank_raw),
             "rank_dynamic": int(rank_cent),
+            "numerical_rank": int(eff_rank),
+            "max_order_satisfied": int(max_order_satisfied),
+            "condition_number": float(cond_cent),
             "covariance_matrix": array_to_tensor(cov_cent, dtype="float64", order="C"),
+            "covariance_eigenvalues": array_to_tensor(cov_eigs, dtype="float64", order="C"),
             "singular_values_raw": array_to_tensor(svals_raw, dtype="float64", order="C"),
             "singular_values_dynamic": array_to_tensor(svals_cent, dtype="float64", order="C"),
         }
@@ -452,6 +485,66 @@ def check_persistence_of_excitation(
         )
 
 
+def evaluate_pe_for_estimator(
+    u_work: np.ndarray,
+    order: int,
+    *,
+    rank_rtol: float = DEFAULT_RANK_RTOL,
+    cond_warn_threshold: float = DEFAULT_COND_WARN_THRESHOLD,
+) -> tuple[bool, dict[str, Any], list[WarningItem]]:
+    """Avalia PE de forma padronizada para estimadores (ARX, OE, Subespaços), lidando com séries curtas."""
+    u_mat = u_work.reshape(-1, 1) if u_work.ndim == 1 else u_work
+    n_samples, n_inputs = u_mat.shape
+    pe_order = max(1, int(order))
+    min_required = pe_order + n_inputs * pe_order - 1
+
+    if n_samples >= min_required:
+        pe_res = check_persistence_of_excitation(
+            u_mat,
+            order=pe_order,
+            rank_rtol=rank_rtol,
+            cond_warn_threshold=cond_warn_threshold,
+        )
+        pe_satisfied = bool(pe_res.assumptions.get("pe_satisfied", False))
+        return pe_satisfied, dict(pe_res.diagnostics), list(pe_res.warnings)
+
+    u_std = np.std(u_mat, axis=0)
+    is_const_ch = [bool(s <= 1e-14 * max(1.0, float(np.max(np.abs(u_mat[:, j]))))) for j, s in enumerate(u_std)]
+    any_const = any(is_const_ch)
+    pe_satisfied = not any_const
+    expected_rank = n_inputs * pe_order
+    pe_diag: dict[str, Any] = {
+        "order": int(pe_order),
+        "n_inputs": int(n_inputs),
+        "n_effective_samples": int(max(0, n_samples - pe_order + 1)),
+        "expected_rank": int(expected_rank),
+        "rank_raw": 0 if any_const else int(min(n_samples, expected_rank)),
+        "rank_dynamic": 0 if any_const else int(min(n_samples, expected_rank)),
+        "numerical_rank": 0 if any_const else int(min(n_samples, expected_rank)),
+        "max_order_satisfied": 0 if any_const else int(max(1, n_samples // max(1, n_inputs + 1))),
+        "is_persistently_exciting": bool(pe_satisfied),
+        "rank_deficient": bool(any_const),
+        "rank_rtol": float(rank_rtol),
+        "condition_raw": 1e16 if any_const else 1.0,
+        "condition_dynamic": 1e16 if any_const else 1.0,
+        "condition_number": 1e16 if any_const else 1.0,
+        "any_constant_channel": bool(any_const),
+        "is_constant_channel": is_const_ch,
+        "channel_std": [float(v) for v in u_std.tolist()],
+        "short_series_fallback": True,
+    }
+    warns: list[WarningItem] = []
+    if any_const:
+        warns.append(
+            WarningItem(
+                code="PERSISTENCE_OF_EXCITATION_INSUFFICIENT",
+                message="Entrada constante detectada: persistência de excitação insuficiente.",
+                details=pe_diag,
+            )
+        )
+    return pe_satisfied, pe_diag, warns
+
+
 def preprocess_dataset(
     dataset_or_u: Any = None,
     y: Any = None,
@@ -462,13 +555,15 @@ def preprocess_dataset(
     dt: float | None = None,
     detrend_mode: str = "mean",
     normalize: bool = False,
+    fit_stats: Mapping[str, Any] | None = None,
     allow_irregular_sampling: bool = False,
     raise_on_error: bool = False,
 ) -> Result:
     """Aplica pré-processamento explícito (remoção de média/tendência linear e normalização opcional) ao Dataset.
 
     Preserva na proveniência e em `Result.data["preprocessing_info"]` os offsets, inclinações e escalas
-    exatos removidos para auditoria e reconstrução do ponto de operação.
+    exatos removidos para auditoria e reconstrução do ponto de operação. Quando `fit_stats` é fornecido
+    (estatísticas ajustadas exclusivamente no treino), aplica a mesma transformação sem vazamento de dados.
     """
     prov = build_provenance("identification.preprocess_dataset")
     assumptions: dict[str, Any] = {}
@@ -476,11 +571,14 @@ def preprocess_dataset(
     warnings_out: list[WarningItem] = []
 
     try:
-        if not isinstance(detrend_mode, str) or detrend_mode.lower() not in ("none", "mean", "constant", "linear"):
+        eff_mode = str(fit_stats["detrend_mode"]) if (fit_stats is not None and "detrend_mode" in fit_stats) else detrend_mode
+        eff_norm = bool(fit_stats["normalized"]) if (fit_stats is not None and "normalized" in fit_stats) else bool(normalize)
+
+        if not isinstance(eff_mode, str) or eff_mode.lower() not in ("none", "mean", "constant", "linear"):
             raise ValidationError(
-                f"detrend_mode inválido: {detrend_mode!r}. Use 'none', 'mean' ('constant') ou 'linear'."
+                f"detrend_mode inválido: {eff_mode!r}. Use 'none', 'mean' ('constant') ou 'linear'."
             )
-        mode = detrend_mode.lower()
+        mode = eff_mode.lower()
         if mode == "constant":
             mode = "mean"
 
@@ -498,38 +596,87 @@ def preprocess_dataset(
 
         u_proc = ds.u.copy()
         y_proc = ds.y.copy()
-        u_mean = np.mean(u_proc, axis=0)
-        y_mean = np.mean(y_proc, axis=0)
+        u_slope: np.ndarray | None = None
+        u_intercept: np.ndarray | None = None
+        y_slope: np.ndarray | None = None
+        y_intercept: np.ndarray | None = None
 
-        if mode == "mean":
-            u_proc = u_proc - u_mean
-            y_proc = y_proc - y_mean
-        elif mode == "linear":
-            u_proc = scipy.signal.detrend(u_proc, axis=0, type="linear")
-            y_proc = scipy.signal.detrend(y_proc, axis=0, type="linear")
+        if fit_stats is not None:
+            u_mean = ensure_finite_float64(fit_stats["u_mean"], ndim=1, name="fit_stats.u_mean")
+            y_mean = ensure_finite_float64(fit_stats["y_mean"], ndim=1, name="fit_stats.y_mean")
+            u_scale = ensure_finite_float64(fit_stats["u_scale"], ndim=1, name="fit_stats.u_scale")
+            y_scale = ensure_finite_float64(fit_stats["y_scale"], ndim=1, name="fit_stats.y_scale")
+            if u_mean.size != ds.n_inputs or y_mean.size != ds.n_outputs:
+                raise DimensionMismatchError("Dimensões de fit_stats incompatíveis com Dataset.")
+            if mode == "mean":
+                u_proc = u_proc - u_mean
+                y_proc = y_proc - y_mean
+            elif mode == "linear":
+                if "u_slope" not in fit_stats or "u_intercept" not in fit_stats or "y_slope" not in fit_stats or "y_intercept" not in fit_stats:
+                    raise ValidationError("fit_stats com detrend_mode='linear' exige u_slope, u_intercept, y_slope e y_intercept.")
+                u_sl = ensure_finite_float64(fit_stats["u_slope"], ndim=1, name="fit_stats.u_slope")
+                u_ic = ensure_finite_float64(fit_stats["u_intercept"], ndim=1, name="fit_stats.u_intercept")
+                y_sl = ensure_finite_float64(fit_stats["y_slope"], ndim=1, name="fit_stats.y_slope")
+                y_ic = ensure_finite_float64(fit_stats["y_intercept"], ndim=1, name="fit_stats.y_intercept")
+                u_slope, u_intercept, y_slope, y_intercept = u_sl, u_ic, y_sl, y_ic
+                t_col = ds.t.reshape(-1, 1)
+                u_proc = u_proc - (t_col * u_sl.reshape(1, -1) + u_ic.reshape(1, -1))
+                y_proc = y_proc - (t_col * y_sl.reshape(1, -1) + y_ic.reshape(1, -1))
+            if eff_norm:
+                for j in range(ds.n_inputs):
+                    if u_scale[j] > 1e-14:
+                        u_proc[:, j] /= u_scale[j]
+                for i in range(ds.n_outputs):
+                    if y_scale[i] > 1e-14:
+                        y_proc[:, i] /= y_scale[i]
+        else:
+            u_mean = np.mean(u_proc, axis=0)
+            y_mean = np.mean(y_proc, axis=0)
 
-        u_scale = np.ones(ds.n_inputs, dtype=np.float64)
-        y_scale = np.ones(ds.n_outputs, dtype=np.float64)
-        if normalize:
-            u_std = np.std(u_proc, axis=0)
-            y_std = np.std(y_proc, axis=0)
-            for j in range(ds.n_inputs):
-                if u_std[j] > 1e-14:
-                    u_scale[j] = float(u_std[j])
-                    u_proc[:, j] /= u_scale[j]
-            for i in range(ds.n_outputs):
-                if y_std[i] > 1e-14:
-                    y_scale[i] = float(y_std[i])
-                    y_proc[:, i] /= y_scale[i]
+            if mode == "mean":
+                u_proc = u_proc - u_mean
+                y_proc = y_proc - y_mean
+            elif mode == "linear":
+                # Ajuste linear exato em função de t para permitir transformação sem vazamento em validação
+                t_vec = ds.t
+                A_lin = np.column_stack([t_vec, np.ones_like(t_vec)])
+                coef_u, _, _, _ = scipy.linalg.lstsq(A_lin, u_proc, lapack_driver="gelsy")
+                coef_y, _, _, _ = scipy.linalg.lstsq(A_lin, y_proc, lapack_driver="gelsy")
+                u_slope = coef_u[0, :]
+                u_intercept = coef_u[1, :]
+                y_slope = coef_y[0, :]
+                y_intercept = coef_y[1, :]
+                u_proc = u_proc - (A_lin @ coef_u)
+                y_proc = y_proc - (A_lin @ coef_y)
 
-        pre_info = {
+            u_scale = np.ones(ds.n_inputs, dtype=np.float64)
+            y_scale = np.ones(ds.n_outputs, dtype=np.float64)
+            if eff_norm:
+                u_std = np.std(u_proc, axis=0)
+                y_std = np.std(y_proc, axis=0)
+                for j in range(ds.n_inputs):
+                    if u_std[j] > 1e-14:
+                        u_scale[j] = float(u_std[j])
+                        u_proc[:, j] /= u_scale[j]
+                for i in range(ds.n_outputs):
+                    if y_std[i] > 1e-14:
+                        y_scale[i] = float(y_std[i])
+                        y_proc[:, i] /= y_scale[i]
+
+        pre_info: dict[str, Any] = {
             "detrend_mode": mode,
-            "normalized": bool(normalize),
+            "normalized": bool(eff_norm),
+            "applied_from_external_fit_stats": bool(fit_stats is not None),
             "u_mean": [float(v) for v in u_mean.tolist()],
             "y_mean": [float(v) for v in y_mean.tolist()],
             "u_scale": [float(v) for v in u_scale.tolist()],
             "y_scale": [float(v) for v in y_scale.tolist()],
         }
+        if u_slope is not None and u_intercept is not None and y_slope is not None and y_intercept is not None:
+            pre_info["u_slope"] = [float(v) for v in u_slope.tolist()]
+            pre_info["u_intercept"] = [float(v) for v in u_intercept.tolist()]
+            pre_info["y_slope"] = [float(v) for v in y_slope.tolist()]
+            pre_info["y_intercept"] = [float(v) for v in y_intercept.tolist()]
 
         new_prov = copy.deepcopy(ds.provenance)
         new_prov["preprocessing"] = pre_info
@@ -543,7 +690,8 @@ def preprocess_dataset(
         assumptions = {
             "uniform_sampling": ds.is_uniform_sampling,
             "detrend_mode": mode,
-            "normalized": bool(normalize),
+            "normalized": bool(eff_norm),
+            "zero_leakage_transform": bool(fit_stats is not None),
         }
         diagnostics = {
             "n_samples": ds.n_samples,
@@ -582,11 +730,14 @@ def split_dataset(
     u: Any = None,
     dt: float | None = None,
     train_fraction: float = 0.7,
+    train_ratio: float | None = None,
+    n_train: int | None = None,
+    n_val: int | None = None,
     train_slice: slice | None = None,
     val_slice: slice | None = None,
     allow_irregular_sampling: bool = False,
 ) -> tuple[Dataset, Dataset]:
-    """Divide Dataset (ou séries t, u, y) em partições disjuntas de treino e validação (holdout)."""
+    """Divide Dataset (ou séries t, u, y) em partições cronológicas disjuntas de treino e validação (holdout)."""
     ds = resolve_dataset_inputs(
         dataset_or_u,
         y,
@@ -597,8 +748,157 @@ def split_dataset(
         require_uniform=not allow_irregular_sampling,
         allow_irregular_sampling=allow_irregular_sampling,
     )
+    if n_train is not None or n_val is not None:
+        if train_slice is not None or val_slice is not None:
+            raise ValidationError("Forneça (n_train/n_val) OU (train_slice/val_slice), não ambos.")
+        n_total = ds.n_samples
+        if n_train is not None:
+            if isinstance(n_train, bool) or not isinstance(n_train, (int, np.integer)) or int(n_train) < 1:
+                raise ValidationError(f"n_train deve ser inteiro >= 1, recebido {n_train!r}.")
+            n_tr = int(n_train)
+        else:
+            assert n_val is not None
+            if isinstance(n_val, bool) or not isinstance(n_val, (int, np.integer)) or int(n_val) < 1:
+                raise ValidationError(f"n_val deve ser inteiro >= 1, recebido {n_val!r}.")
+            n_tr = n_total - int(n_val)
+        if n_val is not None:
+            if isinstance(n_val, bool) or not isinstance(n_val, (int, np.integer)) or int(n_val) < 1:
+                raise ValidationError(f"n_val deve ser inteiro >= 1, recebido {n_val!r}.")
+            n_va = int(n_val)
+        else:
+            n_va = n_total - n_tr
+        if n_tr < 1 or n_va < 1 or n_tr + n_va > n_total:
+            raise ValidationError(
+                f"Partição cronológica inválida: n_train={n_tr}, n_val={n_va}, n_total={n_total}."
+            )
+        return ds.train_val_split(
+            train_slice=slice(0, n_tr),
+            val_slice=slice(n_tr, n_tr + n_va),
+        )
+
+    eff_fraction = float(train_ratio) if train_ratio is not None else float(train_fraction)
+    if not math.isfinite(eff_fraction) or not (0.0 < eff_fraction < 1.0):
+        raise ValidationError(f"train_ratio/train_fraction deve estar estritamente em (0, 1), recebido {eff_fraction!r}.")
     return ds.train_val_split(
-        train_fraction=train_fraction,
+        train_fraction=eff_fraction,
         train_slice=train_slice,
         val_slice=val_slice,
     )
+
+
+def split_train_validation(
+    dataset_or_u: Any = None,
+    y: Any = None,
+    t: Any = None,
+    *,
+    dataset: Dataset | Mapping[str, Any] | None = None,
+    u: Any = None,
+    dt: float | None = None,
+    train_ratio: float = 0.7,
+    n_train: int | None = None,
+    n_val: int | None = None,
+    detrend_mode: str = "none",
+    normalize: bool = False,
+    allow_irregular_sampling: bool = False,
+    raise_on_error: bool = False,
+) -> Result:
+    """Executa divisão cronológica reproduzível treino/validação com pré-processamento opcional sem vazamento.
+
+    Quando `detrend_mode != 'none'` ou `normalize=True`, média/tendência e desvio padrão são ajustados
+    exclusivamente sobre a partição de treino e aplicados de forma determinística à validação.
+    """
+    prov = build_provenance("identification.split_train_validation")
+    assumptions: dict[str, Any] = {
+        "chronological_split": True,
+        "zero_data_leakage": True,
+        "disjoint_partitions": True,
+    }
+    diagnostics: dict[str, Any] = {}
+    warnings_out: list[WarningItem] = []
+
+    try:
+        ds_full = resolve_dataset_inputs(
+            dataset_or_u,
+            y,
+            t,
+            dataset=dataset,
+            u=u,
+            dt=dt,
+            require_uniform=not allow_irregular_sampling,
+            allow_irregular_sampling=allow_irregular_sampling,
+        )
+        warnings_out.extend(ds_full.warnings)
+
+        ds_train, ds_val = split_dataset(
+            dataset=ds_full,
+            train_ratio=train_ratio,
+            n_train=n_train,
+            n_val=n_val,
+            allow_irregular_sampling=allow_irregular_sampling,
+        )
+
+        pre_info: dict[str, Any] | None = None
+        if detrend_mode.lower() != "none" or normalize:
+            pre_tr = preprocess_dataset(
+                dataset=ds_train,
+                detrend_mode=detrend_mode,
+                normalize=normalize,
+                allow_irregular_sampling=allow_irregular_sampling,
+                raise_on_error=True,
+            )
+            assert pre_tr.data is not None
+            pre_info = dict(pre_tr.data["preprocessing_info"])
+            ds_train = Dataset.from_dict(pre_tr.data["dataset"])
+            warnings_out.extend(pre_tr.warnings)
+
+            pre_va = preprocess_dataset(
+                dataset=ds_val,
+                fit_stats=pre_info,
+                allow_irregular_sampling=allow_irregular_sampling,
+                raise_on_error=True,
+            )
+            assert pre_va.data is not None
+            ds_val = Dataset.from_dict(pre_va.data["dataset"])
+            warnings_out.extend(pre_va.warnings)
+
+        eff_ratio = float(ds_train.n_samples) / float(ds_train.n_samples + ds_val.n_samples)
+        split_meta = {
+            "n_total": int(ds_full.n_samples),
+            "n_train": int(ds_train.n_samples),
+            "n_val": int(ds_val.n_samples),
+            "train_ratio": eff_ratio,
+            "chronological": True,
+            "zero_leakage": True,
+            "train_time_range": [float(ds_train.t[0]), float(ds_train.t[-1])],
+            "val_time_range": [float(ds_val.t[0]), float(ds_val.t[-1])],
+            "preprocessing_applied": bool(pre_info is not None),
+        }
+        assumptions["detrend_mode"] = detrend_mode.lower()
+        assumptions["normalized"] = bool(normalize)
+        diagnostics = {
+            "split_metadata": split_meta,
+            "preprocessing_info": pre_info,
+        }
+        return Result(
+            status="warning" if warnings_out else "success",
+            data={
+                "train_dataset": ds_train.to_dict(),
+                "val_dataset": ds_val.to_dict(),
+                "split_metadata": split_meta,
+                "preprocessing_info": pre_info,
+            },
+            assumptions=assumptions,
+            diagnostics=diagnostics,
+            provenance=prov,
+            warnings=tuple(warnings_out),
+            error=None,
+        )
+    except Exception as exc:
+        return handle_id_failure(
+            exc,
+            prov=prov,
+            assumptions=assumptions,
+            diagnostics=diagnostics,
+            warnings=warnings_out,
+            raise_on_error=raise_on_error,
+        )

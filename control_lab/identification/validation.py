@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import copy
 import math
-from typing import Any, Mapping
+from typing import Any, Mapping, Sequence
 
 import numpy as np
 import scipy.linalg
@@ -67,6 +67,8 @@ def compute_fit_percent(
     err = y_arr - yh_arr
     rmse_per_channel: list[float] = []
     fit_per_channel: list[float | None] = []
+    nrmse_per_channel: list[float | None] = []
+    r2_per_channel: list[float | None] = []
     defined_channels: list[bool] = []
 
     for ch in range(n_outputs):
@@ -84,16 +86,28 @@ def compute_fit_percent(
             # Se o erro também for identicamente zero na constante, fit=100.0 mas marcado como constante
             if err_norm <= zero_denom_tol * scale_ref:
                 fit_per_channel.append(100.0)
+                nrmse_per_channel.append(0.0)
+                r2_per_channel.append(1.0)
             else:
                 fit_per_channel.append(None)
+                nrmse_per_channel.append(None)
+                r2_per_channel.append(None)
         else:
             defined_channels.append(True)
-            fit_val = 100.0 * (1.0 - err_norm / denom_norm)
-            fit_per_channel.append(float(fit_val))
+            nrmse_val = float(err_norm / denom_norm)
+            fit_val = float(100.0 * (1.0 - nrmse_val))
+            r2_val = float(1.0 - nrmse_val * nrmse_val)
+            fit_per_channel.append(fit_val)
+            nrmse_per_channel.append(nrmse_val)
+            r2_per_channel.append(r2_val)
 
     rmse_overall = float(np.sqrt(np.mean(err**2)))
     valid_fits = [f for f in fit_per_channel if f is not None]
+    valid_nrmse = [v for v in nrmse_per_channel if v is not None]
+    valid_r2 = [v for v in r2_per_channel if v is not None]
     fit_overall = float(np.mean(valid_fits)) if valid_fits else None
+    nrmse_overall = float(np.mean(valid_nrmse)) if valid_nrmse else None
+    r2_overall = float(np.mean(valid_r2)) if valid_r2 else None
 
     return {
         "fit_percent": fit_overall,
@@ -101,6 +115,10 @@ def compute_fit_percent(
         "fit_defined": all(defined_channels),
         "rmse": rmse_overall,
         "rmse_per_channel": rmse_per_channel,
+        "nrmse": nrmse_overall,
+        "nrmse_per_channel": nrmse_per_channel,
+        "r2": r2_overall,
+        "r2_per_channel": r2_per_channel,
         "n_samples": int(n_samples),
     }
 
@@ -109,7 +127,7 @@ def compute_information_criteria(
     residuals: Any,
     n_parameters: int,
 ) -> dict[str, Any]:
-    """Calcula critérios de informação de Akaike (AIC), Schwarz/Bayesiano (BIC) e Final Prediction Error (FPE)."""
+    """Calcula critérios de informação de Akaike (AIC, AICc), Schwarz/Bayesiano (BIC/MDL) e FPE."""
     res_arr = ensure_finite_float64(residuals, name="residuals")
     if res_arr.ndim == 1:
         res_arr = res_arr.reshape(-1, 1)
@@ -118,7 +136,8 @@ def compute_information_criteria(
     if n_eff < 1 or d < 0:
         raise ValidationError("n_effective_samples >= 1 e n_parameters >= 0 são obrigatórios.")
 
-    # Covariância empírica dos resíduos Sigma_e = (1/N) * E^T E
+    # Soma dos quadrados dos resíduos (RSS) e covariância empírica Sigma_e = (1/N) * E^T E
+    rss = float(np.sum(res_arr**2))
     sigma_e = (res_arr.T @ res_arr) / float(n_eff)
     if p == 1:
         det_val = float(max(sigma_e[0, 0], 1e-30))
@@ -130,18 +149,28 @@ def compute_information_criteria(
     aic = float(n_eff * log_loss + 2.0 * d)
     bic = float(n_eff * log_loss + d * math.log(max(1, n_eff)))
 
+    if n_eff > d + 1:
+        aicc: float | None = float(aic + (2.0 * d * (d + 1)) / float(n_eff - d - 1))
+    else:
+        aicc = None
+
     if n_eff > d:
-        fpe = float(det_val * ((n_eff + d) / (n_eff - d)))
+        fpe: float | None = float(det_val * ((n_eff + d) / (n_eff - d)))
     else:
         fpe = None
 
     return {
         "aic": aic,
+        "aicc": aicc,
         "bic": bic,
+        "mdl": bic,
         "fpe": fpe,
+        "rss": rss,
         "noise_variance": float(sigma_e[0, 0]) if p == 1 else [float(v) for v in np.diag(sigma_e).tolist()],
         "n_effective_samples": int(n_eff),
+        "n_eff": int(n_eff),
         "n_parameters": int(d),
+        "n_params": int(d),
     }
 
 
@@ -151,12 +180,14 @@ def analyze_residuals(
     *,
     max_lag: int = 20,
     confidence_levels: tuple[float, ...] = (0.95, 0.99),
+    alpha: float = 0.05,
+    fit_dof: int = 0,
 ) -> dict[str, Any]:
-    """Calcula autocorrelação dos resíduos R_ee(tau) e correlação cruzada entrada-resíduo R_ue(tau).
+    """Calcula autocorrelação dos resíduos R_ee(tau), correlação cruzada R_eu(tau) e teste de Ljung-Box.
 
-    Inclui intervalos de confiança assintóticos gaussianos para ruído branco (`± z_{alpha/2} / sqrt(N_eff)`)
-    e fração de lags dentro das bandas (sem declarar "garantia de brancura" por uma única estatística,
-    conforme Seção 5.2).
+    Inclui intervalos de confiança assintóticos gaussianos (`± z_{alpha/2} / sqrt(N_eff)`),
+    índices e fração de lags que excedem a banda de 95%, estatística Q e p-valor de Ljung-Box,
+    e sinalizadores explícitos `whiteness_passed` e `independence_passed`.
     """
     e_arr = ensure_finite_float64(residuals, name="residuals")
     if e_arr.ndim == 1:
@@ -164,6 +195,8 @@ def analyze_residuals(
     n_eff, p = e_arr.shape
     if n_eff < 2:
         raise ValidationError("Análise de resíduos requer pelo menos 2 amostras efetivas.")
+    if not (0.0 < float(alpha) < 1.0):
+        raise ValidationError(f"Nível de significância alpha deve estar em (0, 1), recebido {alpha!r}.")
 
     lag_max = min(int(max_lag), n_eff - 1)
     if lag_max < 1:
@@ -182,32 +215,55 @@ def analyze_residuals(
     b95 = bounds.get("bound_95", 1.959963984540054 / math.sqrt(n_eff))
     b99 = bounds.get("bound_99", 2.5758293035489004 / math.sqrt(n_eff))
 
-    # Autocorrelação normalizada R_ee(tau) por canal de saída (lags 0..lag_max)
+    # Autocorrelação normalizada R_ee(tau) por canal de saída (lags 0..lag_max) e Ljung-Box
     autocorr_per_output: list[list[float]] = []
     max_abs_autocorr_nonzero = 0.0
+    within_95_autocorr_counts: list[float] = []
     within_99_autocorr_counts: list[float] = []
+    exceed_95_autocorr_lags_per_output: list[list[int]] = []
+    ljung_box_per_output: list[dict[str, Any]] = []
+    lb_df = max(1, lag_max - max(0, int(fit_dof)))
 
     for i in range(p):
         e_ch = e_arr[:, i] - np.mean(e_arr[:, i])
         denom = float(np.dot(e_ch, e_ch))
         if denom <= 1e-28:
             r_ee = [1.0] + [0.0] * lag_max
+            q_stat = 0.0
+            p_val = 1.0
         else:
             r_ee = [1.0]
+            q_sum = 0.0
             for tau in range(1, lag_max + 1):
                 c_tau = float(np.dot(e_ch[: n_eff - tau], e_ch[tau:]) / denom)
                 r_ee.append(c_tau)
                 max_abs_autocorr_nonzero = max(max_abs_autocorr_nonzero, abs(c_tau))
+                q_sum += (c_tau * c_tau) / float(n_eff - tau)
+            q_stat = float(n_eff * (n_eff + 2) * q_sum)
+            p_val = float(scipy.stats.chi2.sf(q_stat, df=lb_df))
+            if not math.isfinite(p_val):
+                p_val = 0.0
         autocorr_per_output.append(r_ee)
+        ljung_box_per_output.append({"q_stat": q_stat, "p_value": p_val, "df": int(lb_df)})
+
         nonzero_lags = r_ee[1:]
+        exceed_lags = [idx for idx, v in enumerate(nonzero_lags, start=1) if abs(v) > b95]
+        exceed_95_autocorr_lags_per_output.append(exceed_lags)
         if nonzero_lags:
+            frac_95 = sum(1 for v in nonzero_lags if abs(v) <= b95) / float(len(nonzero_lags))
             frac_99 = sum(1 for v in nonzero_lags if abs(v) <= b99) / float(len(nonzero_lags))
+            within_95_autocorr_counts.append(frac_95)
             within_99_autocorr_counts.append(frac_99)
+
+    lb_q_overall = float(max(item["q_stat"] for item in ljung_box_per_output))
+    lb_p_overall = float(min(item["p_value"] for item in ljung_box_per_output))
 
     # Correlação cruzada entrada-resíduo R_ue(tau) para tau em [-lag_max, ..., +lag_max]
     cross_lags = list(range(-lag_max, lag_max + 1))
     crosscorr_matrix: list[list[list[float]]] = []
+    crosscorr_exceed_95_matrix: list[list[list[int]]] = []
     max_abs_crosscorr = 0.0
+    within_95_crosscorr_counts: list[float] = []
     within_99_crosscorr_counts: list[float] = []
 
     if u is not None:
@@ -225,31 +281,49 @@ def analyze_residuals(
             e_ch = e_arr[:, i] - np.mean(e_arr[:, i])
             norm_e = float(np.linalg.norm(e_ch, ord=2))
             row_i: list[list[float]] = []
+            row_ex_i: list[list[int]] = []
             for j in range(m):
                 u_ch = u_eff[:, j] - np.mean(u_eff[:, j])
                 norm_u = float(np.linalg.norm(u_ch, ord=2))
                 denom_ue = norm_e * norm_u
                 r_ue: list[float] = []
+                ex_ue: list[int] = []
                 for tau in cross_lags:
                     if denom_ue <= 1e-28:
-                        r_ue.append(0.0)
+                        val = 0.0
                     elif tau >= 0:
                         val = float(np.dot(e_ch[tau:], u_ch[: n_eff - tau]) / denom_ue)
-                        r_ue.append(val)
-                        max_abs_crosscorr = max(max_abs_crosscorr, abs(val))
                     else:
                         k = -tau
                         val = float(np.dot(e_ch[: n_eff - k], u_ch[k:]) / denom_ue)
-                        r_ue.append(val)
-                        max_abs_crosscorr = max(max_abs_crosscorr, abs(val))
+                    r_ue.append(val)
+                    max_abs_crosscorr = max(max_abs_crosscorr, abs(val))
+                    if abs(val) > b95:
+                        ex_ue.append(int(tau))
                 row_i.append(r_ue)
+                row_ex_i.append(ex_ue)
                 if r_ue:
+                    frac_95_ue = sum(1 for v in r_ue if abs(v) <= b95) / float(len(r_ue))
                     frac_99_ue = sum(1 for v in r_ue if abs(v) <= b99) / float(len(r_ue))
+                    within_95_crosscorr_counts.append(frac_95_ue)
                     within_99_crosscorr_counts.append(frac_99_ue)
             crosscorr_matrix.append(row_i)
+            crosscorr_exceed_95_matrix.append(row_ex_i)
 
+    whiteness_95_ratio = float(np.mean(within_95_autocorr_counts)) if within_95_autocorr_counts else 1.0
     whiteness_99_ratio = float(np.mean(within_99_autocorr_counts)) if within_99_autocorr_counts else 1.0
+    independence_95_ratio = float(np.mean(within_95_crosscorr_counts)) if within_95_crosscorr_counts else 1.0
     independence_99_ratio = float(np.mean(within_99_crosscorr_counts)) if within_99_crosscorr_counts else 1.0
+
+    whiteness_passed = bool((lb_p_overall >= float(alpha)) and (whiteness_99_ratio >= 0.90))
+    if u is None:
+        independence_passed = True
+    else:
+        independence_passed = bool(
+            (independence_99_ratio >= 0.90)
+            and (independence_95_ratio >= 0.85)
+            and (max_abs_crosscorr <= 1.5 * b99)
+        )
 
     return {
         "n_effective_samples": int(n_eff),
@@ -271,10 +345,31 @@ def analyze_residuals(
         "crosscorrelation_matrix": crosscorr_matrix,
         "max_abs_autocorr_nonzero_lag": float(max_abs_autocorr_nonzero),
         "max_abs_crosscorr": float(max_abs_crosscorr),
+        "autocorr_exceeding_95_lags": (
+            exceed_95_autocorr_lags_per_output[0] if p == 1 else exceed_95_autocorr_lags_per_output
+        ),
+        "autocorr_exceeding_95_lags_per_output": exceed_95_autocorr_lags_per_output,
+        "autocorr_exceeding_95_fraction": float(1.0 - whiteness_95_ratio),
+        "crosscorr_exceeding_95_lags": (
+            crosscorr_exceed_95_matrix[0][0]
+            if (p == 1 and len(crosscorr_exceed_95_matrix) == 1 and len(crosscorr_exceed_95_matrix[0]) == 1)
+            else crosscorr_exceed_95_matrix
+        ),
+        "crosscorr_exceeding_95_lags_matrix": crosscorr_exceed_95_matrix,
+        "crosscorr_exceeding_95_fraction": float(1.0 - independence_95_ratio),
+        "ljung_box_q": lb_q_overall,
+        "ljung_box_p_value": lb_p_overall,
+        "ljung_box_df": int(lb_df),
+        "ljung_box_per_output": ljung_box_per_output,
+        "alpha": float(alpha),
+        "whiteness_within_95_fraction": whiteness_95_ratio,
         "whiteness_within_99_fraction": whiteness_99_ratio,
+        "uncorrelated_input_within_95_fraction": independence_95_ratio,
         "uncorrelated_input_within_99_fraction": independence_99_ratio,
         "whiteness_consistent_at_99": bool(whiteness_99_ratio >= 0.90),
         "input_uncorrelated_at_99": bool(independence_99_ratio >= 0.90),
+        "whiteness_passed": whiteness_passed,
+        "independence_passed": independence_passed,
     }
 
 
@@ -623,6 +718,8 @@ def predict(
             "fit_per_channel": fit_info["fit_per_channel"],
             "rmse": fit_info["rmse"],
             "rmse_per_channel": fit_info["rmse_per_channel"],
+            "nrmse": fit_info["nrmse"],
+            "r2": fit_info["r2"],
         }
         data: dict[str, Any] = {
             "evaluation_mode": "one_step_prediction",
@@ -633,6 +730,8 @@ def predict(
             "fit_percent": fit_info["fit_percent"],
             "fit_per_channel": fit_info["fit_per_channel"],
             "rmse": fit_info["rmse"],
+            "nrmse": fit_info["nrmse"],
+            "r2": fit_info["r2"],
             "max_lag": int(max_lag),
         }
         if x_hist is not None:
@@ -755,10 +854,14 @@ def simulate(
             data["fit_percent"] = fit_info["fit_percent"]
             data["fit_per_channel"] = fit_info["fit_per_channel"]
             data["rmse"] = fit_info["rmse"]
+            data["nrmse"] = fit_info["nrmse"]
+            data["r2"] = fit_info["r2"]
             diagnostics["fit_percent"] = fit_info["fit_percent"]
             diagnostics["fit_per_channel"] = fit_info["fit_per_channel"]
             diagnostics["rmse"] = fit_info["rmse"]
             diagnostics["rmse_per_channel"] = fit_info["rmse_per_channel"]
+            diagnostics["nrmse"] = fit_info["nrmse"]
+            diagnostics["r2"] = fit_info["r2"]
             if not fit_info["fit_defined"]:
                 warnings_out.append(
                     WarningItem(
@@ -870,12 +973,16 @@ def validate_model(
                 "fit_percent": pred_val.data["fit_percent"],
                 "fit_per_channel": pred_val.data["fit_per_channel"],
                 "rmse": pred_val.data["rmse"],
+                "nrmse": pred_val.data.get("nrmse"),
+                "r2": pred_val.data.get("r2"),
             },
             "free_simulation": {
                 "evaluation_mode": "free_simulation",
                 "fit_percent": sim_val.data["fit_percent"],
                 "fit_per_channel": sim_val.data["fit_per_channel"],
                 "rmse": sim_val.data["rmse"],
+                "nrmse": sim_val.data.get("nrmse"),
+                "r2": sim_val.data.get("r2"),
             },
         }
 
@@ -902,12 +1009,16 @@ def validate_model(
                     "fit_percent": pred_tr.data["fit_percent"],
                     "fit_per_channel": pred_tr.data["fit_per_channel"],
                     "rmse": pred_tr.data["rmse"],
+                    "nrmse": pred_tr.data.get("nrmse"),
+                    "r2": pred_tr.data.get("r2"),
                 },
                 "free_simulation": {
                     "evaluation_mode": "free_simulation",
                     "fit_percent": sim_tr.data["fit_percent"],
                     "fit_per_channel": sim_tr.data["fit_per_channel"],
                     "rmse": sim_tr.data["rmse"],
+                    "nrmse": sim_tr.data.get("nrmse"),
+                    "r2": sim_tr.data.get("r2"),
                 },
             }
         elif id_mod is not None and "train" in id_mod.metrics:
@@ -942,17 +1053,46 @@ def validate_model(
             )
             updated_id_model = evolved.to_dict()
 
+        ic_from_model = (
+            id_mod.metrics.get("information_criteria")
+            if (id_mod is not None and isinstance(id_mod.metrics, Mapping))
+            else None
+        )
+        pe_from_model = (
+            id_mod.excitation_diagnostics.get("pe_diagnostics")
+            if (id_mod is not None and isinstance(id_mod.excitation_diagnostics, Mapping))
+            else None
+        )
+        resid_train_from_model = (
+            id_mod.residual_diagnostics.get("train")
+            if (id_mod is not None and isinstance(id_mod.residual_diagnostics, Mapping))
+            else None
+        )
+        diag_summary = build_diagnostics_summary(
+            family=str(info["family"]),
+            information_criteria=ic_from_model,
+            pe_diagnostics=pe_from_model,
+            residuals_train=resid_train_from_model,
+            residuals_val=resid_stats_val,
+            train_metrics=train_metrics,
+            val_metrics=val_metrics,
+            is_stable=is_stable,
+            spectral_radius=spectral_radius,
+        )
+
         diagnostics = {
             "validation_metrics": val_metrics,
             "train_metrics": train_metrics,
             "residual_diagnostics": resid_stats_val,
             "spectral_radius": spectral_radius,
             "is_stable": is_stable,
+            "diagnostics_summary": diag_summary,
         }
         data = {
             "validation_metrics": val_metrics,
             "train_metrics": train_metrics,
             "residual_diagnostics": resid_stats_val,
+            "diagnostics_summary": diag_summary,
             "poles": complex_to_pair(poles_sorted),
             "spectral_radius": spectral_radius,
             "is_stable": is_stable,
@@ -1116,6 +1256,341 @@ def publish_identified_model(
             diagnostics=diagnostics,
             provenance=prov,
             warnings=tuple(warnings_out),
+            error=None,
+        )
+    except Exception as exc:
+        return handle_id_failure(
+            exc,
+            prov=prov,
+            assumptions=assumptions,
+            diagnostics=diagnostics,
+            warnings=warnings_out,
+            raise_on_error=raise_on_error,
+        )
+
+
+def _finite_float_or_none(val: Any) -> float | None:
+    if val is None:
+        return None
+    fv = float(val)
+    return fv if math.isfinite(fv) else None
+
+
+def _summarize_residual_block(resid: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    if resid is None:
+        return None
+    cb = resid.get("confidence_bounds", {})
+    return {
+        "n_effective_samples": int(resid.get("n_effective_samples", 0)),
+        "max_lag": int(resid.get("max_lag", 0)),
+        "bound_95": _finite_float_or_none(cb.get("bound_95")),
+        "bound_99": _finite_float_or_none(cb.get("bound_99")),
+        "ljung_box_q": _finite_float_or_none(resid.get("ljung_box_q")),
+        "ljung_box_p_value": _finite_float_or_none(resid.get("ljung_box_p_value")),
+        "ljung_box_df": int(resid.get("ljung_box_df", 0)),
+        "autocorr_exceeding_95_fraction": _finite_float_or_none(resid.get("autocorr_exceeding_95_fraction")),
+        "crosscorr_exceeding_95_fraction": _finite_float_or_none(resid.get("crosscorr_exceeding_95_fraction")),
+        "whiteness_within_95_fraction": _finite_float_or_none(resid.get("whiteness_within_95_fraction")),
+        "whiteness_within_99_fraction": _finite_float_or_none(resid.get("whiteness_within_99_fraction")),
+        "uncorrelated_input_within_95_fraction": _finite_float_or_none(
+            resid.get("uncorrelated_input_within_95_fraction")
+        ),
+        "uncorrelated_input_within_99_fraction": _finite_float_or_none(
+            resid.get("uncorrelated_input_within_99_fraction")
+        ),
+        "max_abs_autocorr_nonzero_lag": _finite_float_or_none(resid.get("max_abs_autocorr_nonzero_lag")),
+        "max_abs_crosscorr": _finite_float_or_none(resid.get("max_abs_crosscorr")),
+        "whiteness_passed": bool(resid.get("whiteness_passed", False)),
+        "independence_passed": bool(resid.get("independence_passed", False)),
+    }
+
+
+def _summarize_partition_metrics(pm: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    if pm is None:
+        return None
+    os_m = pm.get("one_step_prediction", {})
+    fs_m = pm.get("free_simulation", {})
+    return {
+        "partition": str(pm.get("partition", "")),
+        "n_samples": int(pm.get("n_samples", 0)),
+        "one_step_prediction": {
+            "fit_percent": _finite_float_or_none(os_m.get("fit_percent")),
+            "r2": _finite_float_or_none(os_m.get("r2")),
+            "rmse": _finite_float_or_none(os_m.get("rmse")),
+            "nrmse": _finite_float_or_none(os_m.get("nrmse")),
+        },
+        "free_simulation": {
+            "fit_percent": _finite_float_or_none(fs_m.get("fit_percent")),
+            "r2": _finite_float_or_none(fs_m.get("r2")),
+            "rmse": _finite_float_or_none(fs_m.get("rmse")),
+            "nrmse": _finite_float_or_none(fs_m.get("nrmse")),
+        },
+    }
+
+
+def build_diagnostics_summary(
+    *,
+    family: str,
+    information_criteria: Mapping[str, Any] | None,
+    pe_diagnostics: Mapping[str, Any] | None,
+    residuals_train: Mapping[str, Any] | None,
+    residuals_val: Mapping[str, Any] | None,
+    train_metrics: Mapping[str, Any] | None,
+    val_metrics: Mapping[str, Any] | None,
+    is_stable: bool,
+    spectral_radius: float,
+) -> dict[str, Any]:
+    """Constrói resumo padronizado e serializável em JSON de diagnósticos de identificação."""
+    ic_summary: dict[str, Any] | None = None
+    if information_criteria is not None:
+        ic_summary = {
+            "aic": _finite_float_or_none(information_criteria.get("aic")),
+            "aicc": _finite_float_or_none(information_criteria.get("aicc")),
+            "bic": _finite_float_or_none(information_criteria.get("bic")),
+            "mdl": _finite_float_or_none(information_criteria.get("mdl", information_criteria.get("bic"))),
+            "fpe": _finite_float_or_none(information_criteria.get("fpe")),
+            "rss": _finite_float_or_none(information_criteria.get("rss")),
+            "n_params": int(information_criteria.get("n_params", information_criteria.get("n_parameters", 0))),
+            "n_eff": int(information_criteria.get("n_eff", information_criteria.get("n_effective_samples", 0))),
+        }
+
+    pe_summary: dict[str, Any] | None = None
+    pe_ok = True
+    if pe_diagnostics is not None:
+        pe_ok = bool(
+            pe_diagnostics.get(
+                "is_persistently_exciting",
+                not bool(pe_diagnostics.get("rank_deficient", False)),
+            )
+        )
+        pe_summary = {
+            "order": int(pe_diagnostics.get("order", 0)),
+            "is_persistently_exciting": pe_ok,
+            "max_order_satisfied": int(pe_diagnostics.get("max_order_satisfied", 0)),
+            "rank_dynamic": int(pe_diagnostics.get("rank_dynamic", pe_diagnostics.get("numerical_rank", 0))),
+            "expected_rank": int(pe_diagnostics.get("expected_rank", 0)),
+            "condition_dynamic": _finite_float_or_none(
+                pe_diagnostics.get("condition_dynamic", pe_diagnostics.get("condition_number"))
+            ),
+            "rank_deficient": bool(pe_diagnostics.get("rank_deficient", not pe_ok)),
+        }
+
+    res_tr_sum = _summarize_residual_block(residuals_train)
+    res_va_sum = _summarize_residual_block(residuals_val)
+    active_res = res_va_sum if res_va_sum is not None else res_tr_sum
+    white_ok = bool(active_res["whiteness_passed"]) if active_res is not None else True
+    indep_ok = bool(active_res["independence_passed"]) if active_res is not None else True
+
+    checks = {
+        "stable": bool(is_stable),
+        "pe_satisfied": bool(pe_ok),
+        "whiteness_passed": white_ok,
+        "independence_passed": indep_ok,
+        "has_validation": val_metrics is not None,
+    }
+    return {
+        "family": str(family).upper(),
+        "information_criteria": ic_summary,
+        "persistence_of_excitation": pe_summary,
+        "residuals": {
+            "train": res_tr_sum,
+            "validation": res_va_sum,
+        },
+        "train_metrics": _summarize_partition_metrics(train_metrics),
+        "val_metrics": _summarize_partition_metrics(val_metrics),
+        "stability": {
+            "is_stable": bool(is_stable),
+            "spectral_radius": _finite_float_or_none(spectral_radius),
+        },
+        "readiness": {
+            "ready_for_publication": bool(is_stable and pe_ok and white_ok and indep_ok),
+            "checks": checks,
+        },
+    }
+
+
+def select_model_order(
+    train_dataset: Dataset | Mapping[str, Any],
+    val_dataset: Dataset | Mapping[str, Any] | None = None,
+    *,
+    family: str = "arx",
+    criterion: str = "bic",
+    na_range: Sequence[int] = (1, 2, 3, 4),
+    nb_range: Sequence[int] = (1, 2, 3, 4),
+    nf_range: Sequence[int] = (1, 2, 3, 4),
+    nk_range: Sequence[int] = (1,),
+    order_range: Sequence[int] = (1, 2, 3, 4),
+    horizon: int | None = None,
+    subspace_method: str = "moesp",
+    allow_irregular_sampling: bool = False,
+    seed: int | None = None,
+    raise_on_error: bool = False,
+) -> Result:
+    """Seleciona deterministicamente a ordem de modelo (ARX, OE ou Subespaços) por BIC/MDL, AIC, AICc, FPE ou holdout."""
+    prov = build_provenance("identification.select_model_order", seed=seed)
+    assumptions: dict[str, Any] = {"family": str(family).lower(), "criterion": str(criterion).lower()}
+    diagnostics: dict[str, Any] = {}
+    warnings_out: list[WarningItem] = []
+
+    try:
+        fam = str(family).lower()
+        if fam in ("moesp", "n4sid"):
+            subspace_method = fam
+            fam = "subspace"
+        if fam not in ("arx", "oe", "subspace"):
+            raise ValidationError(
+                f"family inválido em select_model_order: {family!r}. Use 'arx', 'oe', 'subspace', 'moesp' ou 'n4sid'."
+            )
+
+        crit = str(criterion).lower()
+        if crit == "mdl":
+            crit_key = "bic"
+        elif crit in ("aic", "aicc", "bic", "fpe", "val_free_sim_fit", "val_one_step_fit"):
+            crit_key = crit
+        else:
+            raise ValidationError(
+                f"Critério de seleção de ordem inválido: {criterion!r}. "
+                "Use 'bic', 'mdl', 'aic', 'aicc', 'fpe', 'val_free_sim_fit' ou 'val_one_step_fit'."
+            )
+        if crit_key.startswith("val_") and val_dataset is None:
+            raise ValidationError(f"Critério {criterion!r} exige fornecimento de val_dataset.")
+
+        from .arx import fit_arx
+        from .oe import fit_oe
+        from .subspace import fit_subspace
+
+        candidates: list[dict[str, Any]] = []
+        best_res: Result | None = None
+        best_entry: dict[str, Any] | None = None
+        best_key: tuple[float, int, int] | None = None
+
+        eval_jobs: list[tuple[dict[str, Any], Result]] = []
+        if fam == "arx":
+            for na_c in na_range:
+                for nb_c in nb_range:
+                    for nk_c in nk_range:
+                        order_spec: dict[str, Any] = {"na": int(na_c), "nb": int(nb_c), "nk": int(nk_c)}
+                        res_c = fit_arx(
+                            dataset=train_dataset,
+                            val_dataset=val_dataset,
+                            na=int(na_c),
+                            nb=int(nb_c),
+                            nk=int(nk_c),
+                            allow_irregular_sampling=allow_irregular_sampling,
+                            seed=seed,
+                            raise_on_error=False,
+                        )
+                        eval_jobs.append((order_spec, res_c))
+        elif fam == "oe":
+            for nf_c in nf_range:
+                for nb_c in nb_range:
+                    for nk_c in nk_range:
+                        order_spec = {"nb": int(nb_c), "nf": int(nf_c), "nk": int(nk_c)}
+                        res_c = fit_oe(
+                            dataset=train_dataset,
+                            val_dataset=val_dataset,
+                            nb=int(nb_c),
+                            nf=int(nf_c),
+                            nk=int(nk_c),
+                            allow_irregular_sampling=allow_irregular_sampling,
+                            seed=seed,
+                            raise_on_error=False,
+                        )
+                        eval_jobs.append((order_spec, res_c))
+        else:
+            for ord_c in order_range:
+                order_spec = {"order": int(ord_c), "method": subspace_method.lower()}
+                res_c = fit_subspace(
+                    dataset=train_dataset,
+                    val_dataset=val_dataset,
+                    order=int(ord_c),
+                    horizon=horizon,
+                    method=subspace_method,
+                    allow_irregular_sampling=allow_irregular_sampling,
+                    seed=seed,
+                    raise_on_error=False,
+                )
+                eval_jobs.append((order_spec, res_c))
+
+        for idx_c, (order_spec, res_c) in enumerate(eval_jobs):
+            if res_c.status == "failure" or res_c.data is None:
+                continue
+            ic = res_c.data["metrics"]["information_criteria"]
+            n_params_c = int(ic.get("n_params", ic.get("n_parameters", 0)))
+            entry: dict[str, Any] = {
+                **order_spec,
+                "aic": ic["aic"],
+                "aicc": ic.get("aicc"),
+                "bic": ic["bic"],
+                "mdl": ic.get("mdl", ic["bic"]),
+                "fpe": ic["fpe"],
+                "n_params": n_params_c,
+                "n_eff": int(ic.get("n_eff", ic.get("n_effective_samples", 0))),
+                "fit_train_free_sim": res_c.diagnostics.get("fit_train_free_sim"),
+                "fit_train_one_step": res_c.diagnostics.get("fit_train_one_step", res_c.diagnostics.get("fit_train_free_sim")),
+                "rank_deficient": bool(res_c.diagnostics.get("rank_deficient", False)),
+            }
+            if "validation" in res_c.data["metrics"]:
+                val_m = res_c.data["metrics"]["validation"]
+                entry["fit_val_one_step"] = val_m["one_step_prediction"]["fit_percent"]
+                entry["fit_val_free_sim"] = val_m["free_simulation"]["fit_percent"]
+
+            candidates.append(entry)
+
+            if crit_key in ("aic", "aicc", "bic", "fpe"):
+                raw_s = entry.get(crit_key)
+                if raw_s is None or not math.isfinite(float(raw_s)):
+                    continue
+                # Menor critério de informação é melhor; desempate determinístico por menor n_params e índice
+                sort_key = (float(raw_s), n_params_c, idx_c)
+            elif crit_key == "val_free_sim_fit":
+                raw_s = entry.get("fit_val_free_sim")
+                if raw_s is None or not math.isfinite(float(raw_s)):
+                    continue
+                sort_key = (-float(raw_s), n_params_c, idx_c)
+            else:
+                raw_s = entry.get("fit_val_one_step")
+                if raw_s is None or not math.isfinite(float(raw_s)):
+                    continue
+                sort_key = (-float(raw_s), n_params_c, idx_c)
+
+            if best_key is None or sort_key < best_key:
+                best_key = sort_key
+                best_res = res_c
+                best_entry = entry
+
+        if best_res is None or best_res.data is None or best_entry is None:
+            raise ValidationError(f"Nenhum candidato de ordem '{fam}' pôde ser estimado com sucesso.")
+
+        best_order_out = {k: best_entry[k] for k in ("na", "nb", "nf", "nk", "order", "method") if k in best_entry}
+        best_crit_val = (
+            best_entry.get(crit_key)
+            if crit_key in ("aic", "aicc", "bic", "fpe")
+            else best_entry.get("fit_val_free_sim" if crit_key == "val_free_sim_fit" else "fit_val_one_step")
+        )
+
+        diagnostics = {
+            "family": fam,
+            "criterion": crit,
+            "n_candidates_evaluated": len(candidates),
+            "best_order": best_order_out,
+            "best_criterion_value": _finite_float_or_none(best_crit_val),
+        }
+        return Result(
+            status=best_res.status,
+            data={
+                "family": fam,
+                "criterion": crit,
+                "best_order": best_order_out,
+                "best_criterion_value": _finite_float_or_none(best_crit_val),
+                "best_identified_model": best_res.data["identified_model"],
+                "best_parameters": best_res.data.get("parameters", best_order_out),
+                "candidates": candidates,
+            },
+            assumptions=assumptions,
+            diagnostics=diagnostics,
+            provenance=prov,
+            warnings=best_res.warnings,
             error=None,
         )
     except Exception as exc:

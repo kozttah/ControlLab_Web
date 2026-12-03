@@ -34,12 +34,13 @@ from control_lab.diagnostics import (
 from .preprocessing import (
     DEFAULT_COND_WARN_THRESHOLD,
     DEFAULT_RANK_RTOL,
-    check_persistence_of_excitation,
+    evaluate_pe_for_estimator,
     handle_id_failure,
     resolve_dataset_inputs,
 )
 from .validation import (
     analyze_residuals,
+    build_diagnostics_summary,
     compute_fit_percent,
     compute_information_criteria,
 )
@@ -270,33 +271,13 @@ def fit_arx(
 
         # 1. Diagnóstico de Persistência de Excitação (PE) na entrada u
         pe_order = max(1, na_int + max(nb_list))
-        if ds_train.n_samples >= pe_order + m * pe_order:
-            pe_res = check_persistence_of_excitation(
-                u_work,
-                order=pe_order,
-                rank_rtol=rank_rtol,
-                cond_warn_threshold=cond_warn_threshold,
-            )
-            pe_diag = pe_res.diagnostics
-            pe_satisfied = bool(pe_res.assumptions.get("pe_satisfied", False))
-            warnings_out.extend(pe_res.warnings)
-        else:
-            u_std = np.std(u_work, axis=0)
-            any_const = bool(np.any(u_std <= 1e-14 * np.maximum(1.0, np.max(np.abs(u_work), axis=0))))
-            pe_satisfied = not any_const
-            pe_diag = {
-                "order": pe_order,
-                "pe_satisfied": pe_satisfied,
-                "any_constant_channel": any_const,
-            }
-            if any_const:
-                warnings_out.append(
-                    WarningItem(
-                        code="PERSISTENCE_OF_EXCITATION_INSUFFICIENT",
-                        message="Entrada constante detectada: persistência de excitação insuficiente.",
-                        details=pe_diag,
-                    )
-                )
+        pe_satisfied, pe_diag, pe_warns = evaluate_pe_for_estimator(
+            u_work,
+            pe_order,
+            rank_rtol=rank_rtol,
+            cond_warn_threshold=cond_warn_threshold,
+        )
+        warnings_out.extend(pe_warns)
 
         # 2. Estimação QR/SVD para cada canal de saída
         a_coeffs_all: list[list[float]] = []
@@ -491,12 +472,16 @@ def fit_arx(
                     "fit_percent": fit_pred_tr["fit_percent"],
                     "fit_per_channel": fit_pred_tr["fit_per_channel"],
                     "rmse": fit_pred_tr["rmse"],
+                    "nrmse": fit_pred_tr["nrmse"],
+                    "r2": fit_pred_tr["r2"],
                 },
                 "free_simulation": {
                     "evaluation_mode": "free_simulation",
                     "fit_percent": fit_sim_tr["fit_percent"],
                     "fit_per_channel": fit_sim_tr["fit_per_channel"],
                     "rmse": fit_sim_tr["rmse"],
+                    "nrmse": fit_sim_tr["nrmse"],
+                    "r2": fit_sim_tr["r2"],
                 },
             },
             "information_criteria": info_criteria,
@@ -545,12 +530,16 @@ def fit_arx(
                     "fit_percent": fit_pred_val["fit_percent"],
                     "fit_per_channel": fit_pred_val["fit_per_channel"],
                     "rmse": fit_pred_val["rmse"],
+                    "nrmse": fit_pred_val["nrmse"],
+                    "r2": fit_pred_val["r2"],
                 },
                 "free_simulation": {
                     "evaluation_mode": "free_simulation",
                     "fit_percent": fit_sim_val["fit_percent"],
                     "fit_per_channel": fit_sim_val["fit_per_channel"],
                     "rmse": fit_sim_val["rmse"],
+                    "nrmse": fit_sim_val["nrmse"],
+                    "r2": fit_sim_val["r2"],
                 },
             }
             resid_dict["validation"] = resid_diag_val
@@ -613,6 +602,18 @@ def fit_arx(
             "predictor_stable": is_stable,
             "noise_structure": "ARX",
         }
+        diag_summary = build_diagnostics_summary(
+            family="ARX",
+            information_criteria=info_criteria,
+            pe_diagnostics=pe_diag,
+            residuals_train=resid_diag_tr,
+            residuals_val=resid_dict.get("validation"),
+            train_metrics=metrics_dict["train"],
+            val_metrics=metrics_dict.get("validation"),
+            is_stable=is_stable,
+            spectral_radius=spec_radius,
+        )
+
         diagnostics = {
             "rank": channel_ls_diags[0]["rank"] if p == 1 else [c["rank"] for c in channel_ls_diags],
             "expected_rank": (
@@ -632,8 +633,13 @@ def fit_arx(
             "rmse_train_one_step": fit_pred_tr["rmse"],
             "rmse_train_free_sim": fit_sim_tr["rmse"],
             "aic": info_criteria["aic"],
+            "aicc": info_criteria["aicc"],
             "bic": info_criteria["bic"],
             "fpe": info_criteria["fpe"],
+            "information_criteria": info_criteria,
+            "pe_diagnostics": pe_diag,
+            "residual_diagnostics": resid_dict,
+            "diagnostics_summary": diag_summary,
         }
         if "validation" in metrics_dict:
             diagnostics["fit_val_one_step"] = metrics_dict["validation"]["one_step_prediction"]["fit_percent"]
@@ -660,6 +666,7 @@ def fit_arx(
             },
             "poles": complex_to_pair(poles_sorted),
             "metrics": metrics_dict,
+            "diagnostics_summary": diag_summary,
             "y_hat_train_one_step": array_to_tensor(y_pred_tr, dtype="float64", order="C"),
             "y_hat_train_free_sim": array_to_tensor(y_sim_tr, dtype="float64", order="C"),
             "residuals_train": array_to_tensor(residuals_tr, dtype="float64", order="C"),
@@ -726,12 +733,13 @@ def select_arx_order(
 
     try:
         crit = criterion.lower()
-        if crit not in ("aic", "bic", "fpe", "val_free_sim_fit", "val_one_step_fit"):
+        crit_key = "bic" if crit == "mdl" else crit
+        if crit_key not in ("aic", "aicc", "bic", "fpe", "val_free_sim_fit", "val_one_step_fit"):
             raise ValidationError(
                 f"Critério de seleção de ordem inválido: {criterion!r}. "
-                "Use 'aic', 'bic', 'fpe', 'val_free_sim_fit' ou 'val_one_step_fit'."
+                "Use 'aic', 'aicc', 'bic', 'mdl', 'fpe', 'val_free_sim_fit' ou 'val_one_step_fit'."
             )
-        if crit.startswith("val_") and val_dataset is None:
+        if crit_key.startswith("val_") and val_dataset is None:
             raise ValidationError(f"Critério {crit!r} exige fornecimento de val_dataset.")
 
         candidates: list[dict[str, Any]] = []
@@ -757,8 +765,12 @@ def select_arx_order(
                         "nb": int(nb_c),
                         "nk": int(nk_c),
                         "aic": ic["aic"],
+                        "aicc": ic.get("aicc"),
                         "bic": ic["bic"],
+                        "mdl": ic.get("mdl", ic["bic"]),
                         "fpe": ic["fpe"],
+                        "n_params": int(ic.get("n_params", ic.get("n_parameters", 0))),
+                        "n_eff": int(ic.get("n_eff", ic.get("n_effective_samples", 0))),
                         "fit_train_one_step": res_c.diagnostics["fit_train_one_step"],
                         "fit_train_free_sim": res_c.diagnostics["fit_train_free_sim"],
                         "rank_deficient": res_c.diagnostics["rank_deficient"],
@@ -770,12 +782,12 @@ def select_arx_order(
 
                     candidates.append(entry)
 
-                    if crit in ("aic", "bic", "fpe"):
-                        val_s = entry.get(crit)
+                    if crit_key in ("aic", "aicc", "bic", "fpe"):
+                        val_s = entry.get(crit_key)
                         if val_s is None:
                             continue
-                        score = -float(val_s)  # menor AIC/BIC/FPE é melhor
-                    elif crit == "val_free_sim_fit":
+                        score = -float(val_s)  # menor AIC/AICc/BIC/FPE é melhor
+                    elif crit_key == "val_free_sim_fit":
                         val_s = entry.get("fit_val_free_sim")
                         if val_s is None:
                             continue

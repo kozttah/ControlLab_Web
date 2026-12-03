@@ -106,12 +106,33 @@ def _femt_weights(point):
     return _NODAL[np.argmin(np.sum((_NODES - point) ** 2, axis=1))]
 """
 
+_PY_DELAUNAY_STRICT = """\
+def _femt_weights(point):
+    if _NODES.shape[1] == 1:
+        order = np.argsort(_NODES[:, 0], kind="stable")
+        return np.array([np.interp(point[0], _NODES[order, 0], col[order]) for col in _NODAL.T])
+    candidates = np.all((point >= _SIMPLEX_MIN) & (point <= _SIMPLEX_MAX), axis=1)
+    for indices in _SIMPLICES[candidates]:
+        vertices = _NODES[indices]
+        try:
+            tail = np.linalg.solve((vertices[1:] - vertices[0]).T, point - vertices[0])
+        except np.linalg.LinAlgError:
+            continue
+        bary = np.r_[1.0 - tail.sum(), tail]
+        if np.min(bary) >= -1e-10:
+            bary = np.clip(bary, 0.0, 1.0)
+            return (bary / bary.sum()) @ _NODAL[indices]
+    raise ValueError("Ponto fora do fecho convexo da triangulação FEMT.")
+"""
+
 
 def _list_of(value: Any) -> list[Any]:
     return [list(item) if isinstance(item, (tuple, list)) else item for item in value]
 
 
-def _weight_expressions(model: TSStateSpace) -> tuple[list[str], list[str], list[tuple[str, str]]]:
+def _weight_expressions(
+    model: TSStateSpace, *, strict_domain: bool = False
+) -> tuple[list[str], list[str], list[tuple[str, str]]]:
     spec = model.membership_spec
     kind = spec.get("representation_kind")
     if kind == "sector_nonlinearity":
@@ -140,6 +161,10 @@ def _weight_expressions(model: TSStateSpace) -> tuple[list[str], list[str], list
             f"_TABLES = [np.array(table) for table in {tables!r}]",
             f"_INDICES = {indices!r}",
         ]
+        if strict_domain:
+            low = [float(grid[0]) for grid in grids]
+            high = [float(grid[-1]) for grid in grids]
+            setup.extend([f"_LO = np.array({low!r})", f"_HI = np.array({high!r})"])
         body = [
             "    factors = [[np.interp(p, grid, col) for col in table.T]",
             "               for p, grid, table in zip(point, _GRIDS, _TABLES)]",
@@ -150,6 +175,8 @@ def _weight_expressions(model: TSStateSpace) -> tuple[list[str], list[str], list
         sources = [(v, v) for v in mesh["variables"]]
         setup = [f"_NODAL = np.array({_list_of(mesh['nodal_weights'])!r})"]
         if mesh["mesh_kind"] == "kuhn_delaunay":
+            if strict_domain:
+                setup.append(f"_BOUNDS = np.array({_list_of(mesh['bounds'])!r})")
             setup.extend([f"_GRIDS = {_list_of(mesh['axes_grids'])!r}", _PY_KUHN])
         elif mesh["mesh_kind"] == "delaunay":
             setup.extend(
@@ -159,7 +186,7 @@ def _weight_expressions(model: TSStateSpace) -> tuple[list[str], list[str], list
                     f"_SIMPLICES = np.array({_list_of(mesh['simplices'])!r}, dtype=int)",
                     "_SIMPLEX_MIN = _NODES[_SIMPLICES].min(axis=1) - 1e-11",
                     "_SIMPLEX_MAX = _NODES[_SIMPLICES].max(axis=1) + 1e-11",
-                    _PY_DELAUNAY,
+                    _PY_DELAUNAY_STRICT if strict_domain else _PY_DELAUNAY,
                 ]
             )
         else:
@@ -170,21 +197,39 @@ def _weight_expressions(model: TSStateSpace) -> tuple[list[str], list[str], list
     return setup, body, sources
 
 
-def emit_python_membership(model: TSStateSpace, *, check_sector_domain: bool = False) -> list[str]:
+def emit_python_membership(
+    model: TSStateSpace,
+    *,
+    check_sector_domain: bool = False,
+    check_domain: bool = False,
+) -> list[str]:
     """Generate a NumPy evaluator using the same nodes and ordering as the derived model."""
-    setup, body, sources = _weight_expressions(model)
+    strict = bool(check_domain or check_sector_domain)
+    setup, body, sources = _weight_expressions(model, strict_domain=strict)
+    kind = model.membership_spec.get("representation_kind")
     state_names = list(model.state_names)
     names = {name: f"x[{i}]" for i, name in enumerate(state_names)}
     expressions = [parse_expression(source) for _, source in sources]
-    domain_check = (
-        [
-            "    margin = 32 * np.finfo(float).eps * np.maximum(1, np.maximum(abs(_LO), abs(_HI)))",
-            "    if not np.all(np.isfinite(point)) or np.any(point < _LO - margin) or np.any(point > _HI + margin):",
-            "        raise ValueError('Premissas fora do domínio da receita setorial TS/PDC.')",
-        ]
-        if check_sector_domain
-        else []
-    )
+    domain_check: list[str] = []
+    if strict:
+        if kind == "sector_nonlinearity":
+            domain_check = [
+                "    margin = 32 * np.finfo(float).eps * np.maximum(1, np.maximum(abs(_LO), abs(_HI)))",
+                "    if not np.all(np.isfinite(point)) or np.any(point < _LO - margin) or np.any(point > _HI + margin):",
+                "        raise ValueError('Premissas fora do domínio da receita setorial TS/PDC.')",
+            ]
+        elif kind == "tpmt_interpolated":
+            domain_check = [
+                "    margin = 32 * np.finfo(float).eps * np.maximum(1, np.maximum(abs(_LO), abs(_HI)))",
+                "    if not np.all(np.isfinite(point)) or np.any(point < _LO - margin) or np.any(point > _HI + margin):",
+                "        raise ValueError('Premissas fora do domínio da receita TPMT TS/PDC.')",
+            ]
+        elif kind == "femt_simplicial":
+            domain_check = [
+                "    margin = 32 * np.finfo(float).eps * np.maximum(1, np.maximum(abs(_BOUNDS[:, 0]), abs(_BOUNDS[:, 1])))",
+                "    if not np.all(np.isfinite(point)) or np.any(point < _BOUNDS[:, 0] - margin) or np.any(point > _BOUNDS[:, 1] + margin):",
+                "        raise ValueError('Premissas fora do domínio da receita FEMT TS/PDC.')",
+            ]
     missing = sorted({var for expr in expressions for var in expr.active_variables} - names.keys())
     names.update({name: f"external_values[{i}]" for i, name in enumerate(missing)})
     lines = [

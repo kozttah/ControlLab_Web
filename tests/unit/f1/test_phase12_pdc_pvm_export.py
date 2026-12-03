@@ -162,7 +162,7 @@ def test_rpc_exports_bytes_for_inline_and_exact_refs_then_reopens_only_as_data(s
 
 
 @pytest.mark.parametrize(
-    "field", ["reference", "saturation", "events", "premise_estimator", "external_premises"]
+    "field", ["saturation", "events", "premise_estimator", "external_premises"]
 )
 def test_out_of_scope_scenarios_are_rejected(field):
     plant, ctrl = sector_plant_and_controller()
@@ -185,16 +185,16 @@ def test_rejects_missing_domain_stale_controller_and_incompatible_sign():
     assert generate_pathsim_script(plant, ctrl, SCENARIO).data["code_executed"] is False
 
 
-def test_rejects_external_and_nonsector_recipes():
+def test_rejects_external_and_unsupported_recipes():
     plant, ctrl = sector_plant_and_controller(external=True)
     with pytest.raises(UnsupportedModelError, match="dependentes apenas dos estados"):
         make_pvm(plant, ctrl, SCENARIO, **OPT_IN)
     spec = plant.membership_spec
-    spec["representation_kind"] = "femt_simplicial"
+    spec["representation_kind"] = "custom_unverified"
     dto = plant.to_dict()
     dto["membership_spec"] = spec
     hypothetical = TSStateSpace.from_dict(dto)
-    with pytest.raises(UnsupportedModelError, match="receita de setor"):
+    with pytest.raises(UnsupportedModelError, match="sector_nonlinearity"):
         make_pvm(hypothetical, ctrl, SCENARIO, **OPT_IN)
 
 
@@ -211,14 +211,18 @@ def test_rejects_obsolete_membership_and_inconsistent_sector_vertices():
         make_pvm(TSStateSpace.from_dict(dto), ctrl, SCENARIO, **OPT_IN)
 
 
-def test_rejects_discrete_regulation_and_preserves_adr006():
+def test_preserves_adr006_and_accepts_discrete_regulation():
     plant, ctrl = sector_plant_and_controller()
     plant_dto, ctrl_dto = plant.to_dict(), ctrl.to_dict()
     plant_dto["dt"] = ctrl_dto["dt"] = 0.01
-    with pytest.raises(UnsupportedModelError, match="contínuo"):
-        make_pvm(
-            TSStateSpace.from_dict(plant_dto), PDCController.from_dict(ctrl_dto), SCENARIO, **OPT_IN
-        )
+    pvm_disc = make_pvm(
+        TSStateSpace.from_dict(plant_dto),
+        PDCController.from_dict(ctrl_dto),
+        {**SCENARIO, "dt": 0.01},
+        **OPT_IN,
+    )
+    assert pvm_disc["metadata"]["time_domain"] == "discrete"
+    assert pvm_disc["metadata"]["dt"] == pytest.approx(0.01)
 
     plant_dto["dt"] = None
     plant_dto["kind"] = "polytopic_uncertain"

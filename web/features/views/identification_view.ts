@@ -702,50 +702,137 @@ export class IdentificationView {
       if (!focusedReport) {
         this.diagnosticsPanelEl.innerHTML = `<p>Aguardando estimação (ARX ou Subespaços) ou validação em holdout para exibir métricas 1-passo vs simulação livre, excitação e resíduos.</p>`;
       } else {
-        const fmtMetric = (val: number | null) =>
-          val !== null ? formatNumericDisplay(val, decimals) : "N/D";
-        const trPredFit = fmtMetric(
-          focusedReport.train_metrics?.one_step_prediction.fit_percent ?? null,
-        );
-        const trSimFit = fmtMetric(
-          focusedReport.train_metrics?.free_simulation.fit_percent ?? null,
-        );
-        const trPredRmse = fmtMetric(
-          focusedReport.train_metrics?.one_step_prediction.rmse ?? null,
-        );
-        const trSimRmse = fmtMetric(
-          focusedReport.train_metrics?.free_simulation.rmse ?? null,
-        );
+        const fmtMetric = (val: number | null | undefined) =>
+          typeof val === "number" && Number.isFinite(val) ? formatNumericDisplay(val, decimals) : "N/D";
+        const fmtInt = (val: number | null | undefined) =>
+          typeof val === "number" && Number.isFinite(val) ? String(Math.round(val)) : "N/D";
+        const fmtPct = (frac: number | null | undefined) =>
+          typeof frac === "number" && Number.isFinite(frac)
+            ? `${formatNumericDisplay(frac * 100, Math.min(2, decimals))}%`
+            : "N/D";
 
-        const valPredFit = fmtMetric(
-          focusedReport.validation_metrics?.one_step_prediction.fit_percent ?? null,
-        );
-        const valSimFit = fmtMetric(
-          focusedReport.validation_metrics?.free_simulation.fit_percent ?? null,
-        );
-        const valPredRmse = fmtMetric(
-          focusedReport.validation_metrics?.one_step_prediction.rmse ?? null,
-        );
-        const valSimRmse = fmtMetric(
-          focusedReport.validation_metrics?.free_simulation.rmse ?? null,
-        );
+        const trPred = focusedReport.train_metrics?.one_step_prediction;
+        const trSim = focusedReport.train_metrics?.free_simulation;
+        const valPred = focusedReport.validation_metrics?.one_step_prediction;
+        const valSim = focusedReport.validation_metrics?.free_simulation;
 
-        const condDisplay = fmtMetric(focusedReport.excitation.condition);
+        const trPredFit = fmtMetric(trPred?.fit_percent);
+        const trSimFit = fmtMetric(trSim?.fit_percent);
+        const trPredRmse = fmtMetric(trPred?.rmse);
+        const trSimRmse = fmtMetric(trSim?.rmse);
+        const trPredR2 = fmtMetric(trPred?.r2);
+        const trSimR2 = fmtMetric(trSim?.r2);
+        const trPredNrmse = fmtMetric(trPred?.nrmse);
+        const trSimNrmse = fmtMetric(trSim?.nrmse);
+
+        const valPredFit = fmtMetric(valPred?.fit_percent);
+        const valSimFit = fmtMetric(valSim?.fit_percent);
+        const valPredRmse = fmtMetric(valPred?.rmse);
+        const valSimRmse = fmtMetric(valSim?.rmse);
+        const valPredR2 = fmtMetric(valPred?.r2);
+        const valSimR2 = fmtMetric(valSim?.r2);
+        const valPredNrmse = fmtMetric(valPred?.nrmse);
+        const valSimNrmse = fmtMetric(valSim?.nrmse);
+
+        const condDisplay = fmtMetric(
+          focusedReport.excitation.condition_number ?? focusedReport.excitation.condition,
+        );
         const rhoDisplay = fmtMetric(focusedReport.spectral_radius);
+        const numRankDisplay = fmtInt(focusedReport.excitation.numerical_rank);
+        const maxOrderDisplay = fmtInt(focusedReport.excitation.max_order_satisfied);
         const rankDisplay =
           focusedReport.excitation.rank !== null
             ? `${String(focusedReport.excitation.rank)}/${String(focusedReport.excitation.expected_rank ?? "?")}`
-            : "N/D";
+            : numRankDisplay;
         const isPeInsufficient =
+          focusedReport.excitation.is_persistently_exciting === false ||
           focusedReport.excitation.pe_satisfied === false ||
           focusedReport.excitation.rank_deficient;
         const peTag = isPeInsufficient
           ? `<strong data-pe-status="insufficient">Deficiente / PE Insuficiente (rank_deficient=true)</strong>`
           : `<span data-pe-status="satisfied">Posto completo / PE satisfeita</span>`;
+        const peBadgeHtml = isPeInsufficient
+          ? `<span class="badge badge-experimental" data-pe-badge="insufficient">PE Insuficiente</span>`
+          : `<span class="badge badge-stable" data-pe-badge="satisfied">PE Satisfeita</span>`;
 
         const peDidacticBanner = isPeInsufficient
           ? `<div class="warning-callout id-pe-didactic-banner" role="status"><strong>Excitação insuficiente (posto ${escapeHtml(rankDisplay)}):</strong> um sinal constante ou degrau simples não excita todos os modos desta ordem. Use sinal PRBS/multisseno ou reduza a ordem do modelo.</div>`
           : "";
+
+        const ic = focusedReport.information_criteria;
+        const icCardHtml = [
+          `<div id="id-information-criteria-card" class="id-diag-card subcard" aria-label="Critérios de Informação">`,
+          `<h5>Critérios de Informação</h5>`,
+          `<table class="accessible-data-table id-diag-table" aria-label="Tabela de critérios de informação">`,
+          `<thead><tr><th scope="col">AIC</th><th scope="col">AICc</th><th scope="col">BIC / MDL</th><th scope="col">FPE</th><th scope="col">n_params</th><th scope="col">n_eff</th></tr></thead>`,
+          `<tbody><tr>`,
+          `<td class="tabular-num">${escapeHtml(fmtMetric(ic.aic))}</td>`,
+          `<td class="tabular-num">${escapeHtml(fmtMetric(ic.aicc))}</td>`,
+          `<td class="tabular-num">${escapeHtml(fmtMetric(ic.bic))}${ic.mdl !== null && ic.mdl !== ic.bic ? ` / ${escapeHtml(fmtMetric(ic.mdl))}` : ""}</td>`,
+          `<td class="tabular-num">${escapeHtml(fmtMetric(ic.fpe))}</td>`,
+          `<td class="tabular-num">${escapeHtml(fmtInt(ic.n_params))}</td>`,
+          `<td class="tabular-num">${escapeHtml(fmtInt(ic.n_eff))}</td>`,
+          `</tr></tbody></table>`,
+          `</div>`,
+        ].join("");
+
+        const peCardHtml = [
+          `<div id="id-pe-diagnostics-card" class="id-diag-card subcard" aria-label="Persistência de Excitação">`,
+          `<div class="id-diag-card-head"><h5>Persistência de Excitação (PE)</h5>${peBadgeHtml}</div>`,
+          `<div class="id-diag-kv-grid">`,
+          `<span><strong>Posto numérico:</strong> <code>${escapeHtml(numRankDisplay)}</code></span>`,
+          `<span><strong>Ordem máxima PE:</strong> <code>${escapeHtml(maxOrderDisplay)}</code></span>`,
+          `<span><strong>Condicionamento κ:</strong> <code>${escapeHtml(condDisplay)}</code></span>`,
+          `</div>`,
+          `</div>`,
+        ].join("");
+
+        const activePart = idWorkspace.getActivePartitionView();
+        const activeResid =
+          activePart === "train"
+            ? (focusedReport.train_residuals ?? focusedReport.validation_residuals)
+            : (focusedReport.validation_residuals ?? focusedReport.train_residuals);
+        const whitenessBadge =
+          activeResid?.whiteness_passed === true
+            ? `<span class="badge badge-stable" data-residual-whiteness="passed">Brancura OK</span>`
+            : activeResid?.whiteness_passed === false
+              ? `<span class="badge badge-experimental" data-residual-whiteness="failed">Brancura Reprovada</span>`
+              : `<span class="badge" data-residual-whiteness="unknown">Brancura N/D</span>`;
+        const independenceBadge =
+          activeResid?.independence_passed === true
+            ? `<span class="badge badge-stable" data-residual-independence="passed">Independência OK</span>`
+            : activeResid?.independence_passed === false
+              ? `<span class="badge badge-experimental" data-residual-independence="failed">Correlação u–e Detectada</span>`
+              : `<span class="badge" data-residual-independence="unknown">Independência N/D</span>`;
+
+        const residualCardHtml = activeResid
+          ? [
+              `<div id="id-residual-diagnostics-card" class="id-diag-card subcard" aria-label="Brancura e Independência dos Resíduos">`,
+              `<div class="id-diag-card-head"><h5>Testes de Resíduos (${escapeHtml(activeResid.partition === "train" ? "Treino" : "Validação")})</h5><div class="id-diag-badges">${whitenessBadge} ${independenceBadge}</div></div>`,
+              `<div class="id-diag-kv-grid">`,
+              `<span><strong>Ljung-Box Q:</strong> <code>${escapeHtml(fmtMetric(activeResid.ljung_box_q))}</code></span>`,
+              `<span><strong>p-valor:</strong> <code>${escapeHtml(fmtMetric(activeResid.ljung_box_pvalue))}</code></span>`,
+              `<span><strong>Bandas 95% / 99%:</strong> <code>±${escapeHtml(fmtMetric(activeResid.bound_95))}</code> / <code>±${escapeHtml(fmtMetric(activeResid.bound_99))}</code></span>`,
+              `<span><strong>Lags R_ee &gt; 95%:</strong> <code>${escapeHtml(fmtPct(activeResid.autocorr_exceeding_95_fraction))}</code></span>`,
+              `<span><strong>Lags R_ue &gt; 95%:</strong> <code>${escapeHtml(fmtPct(activeResid.crosscorr_exceeding_95_fraction))}</code></span>`,
+              `</div>`,
+              `</div>`,
+            ].join("")
+          : "";
+
+        const trainValTableHtml = [
+          `<div id="id-train-val-metrics-card" class="id-diag-card subcard" aria-label="Métricas Treino vs Validação">`,
+          `<h5>Treino vs Validação (Holdout)</h5>`,
+          `<table class="accessible-data-table id-diag-table" aria-label="Métricas FIT, R², RMSE e NRMSE de treino e validação">`,
+          `<thead><tr><th scope="col">Partição / Modo</th><th scope="col">FIT%</th><th scope="col">R²</th><th scope="col">RMSE</th><th scope="col">NRMSE</th></tr></thead>`,
+          `<tbody>`,
+          `<tr><th scope="row">Treino · 1-Passo</th><td class="tabular-num">${escapeHtml(trPredFit)}%</td><td class="tabular-num">${escapeHtml(trPredR2)}</td><td class="tabular-num">${escapeHtml(trPredRmse)}</td><td class="tabular-num">${escapeHtml(trPredNrmse)}</td></tr>`,
+          `<tr><th scope="row">Treino · Sim. Livre</th><td class="tabular-num">${escapeHtml(trSimFit)}%</td><td class="tabular-num">${escapeHtml(trSimR2)}</td><td class="tabular-num">${escapeHtml(trSimRmse)}</td><td class="tabular-num">${escapeHtml(trSimNrmse)}</td></tr>`,
+          `<tr><th scope="row">Validação · 1-Passo</th><td class="tabular-num">${escapeHtml(valPredFit)}%</td><td class="tabular-num">${escapeHtml(valPredR2)}</td><td class="tabular-num">${escapeHtml(valPredRmse)}</td><td class="tabular-num">${escapeHtml(valPredNrmse)}</td></tr>`,
+          `<tr><th scope="row">Validação · Sim. Livre</th><td class="tabular-num">${escapeHtml(valSimFit)}%</td><td class="tabular-num">${escapeHtml(valSimR2)}</td><td class="tabular-num">${escapeHtml(valSimRmse)}</td><td class="tabular-num">${escapeHtml(valSimNrmse)}</td></tr>`,
+          `</tbody></table>`,
+          `</div>`,
+        ].join("");
 
         const warnItemsHtml =
           focusedReport.warnings.length > 0
@@ -764,7 +851,8 @@ export class IdentificationView {
           `<p><strong>Excitação &amp; Posto:</strong> posto=<code>${escapeHtml(rankDisplay)}</code> | κ(Φ)=<code>${escapeHtml(condDisplay)}</code> | ${peTag}</p>`,
           `<p data-testid="id-train-metrics"><strong>Treino (${escapeHtml(focusedReport.train_dataset_ref?.id ?? "N/D")}):</strong> Previsão 1-Passo FIT=<code>${escapeHtml(trPredFit)}%</code> (RMSE=<code>${escapeHtml(trPredRmse)}</code>) | Simulação Livre FIT=<code>${escapeHtml(trSimFit)}%</code> (RMSE=<code>${escapeHtml(trSimRmse)}</code>)</p>`,
           `<p data-testid="id-holdout-metrics"><strong>Validação / Holdout (${escapeHtml(focusedReport.val_dataset_ref?.id ?? "N/D")}):</strong> Previsão 1-Passo FIT=<code>${escapeHtml(valPredFit)}%</code> (RMSE=<code>${escapeHtml(valPredRmse)}</code>) | Simulação Livre FIT=<code>${escapeHtml(valSimFit)}%</code> (RMSE=<code>${escapeHtml(valSimRmse)}</code>)</p>`,
-          `<p><strong>Critérios de Informação:</strong> AIC=<code>${escapeHtml(fmtMetric(focusedReport.information_criteria.aic))}</code> | BIC=<code>${escapeHtml(fmtMetric(focusedReport.information_criteria.bic))}</code> | FPE=<code>${escapeHtml(fmtMetric(focusedReport.information_criteria.fpe))}</code></p>`,
+          `<p><strong>Critérios de Informação:</strong> AIC=<code>${escapeHtml(fmtMetric(ic.aic))}</code> | AICc=<code>${escapeHtml(fmtMetric(ic.aicc))}</code> | BIC=<code>${escapeHtml(fmtMetric(ic.bic))}</code> | FPE=<code>${escapeHtml(fmtMetric(ic.fpe))}</code></p>`,
+          `<div class="id-diagnostics-grid">${trainValTableHtml}${icCardHtml}${peCardHtml}${residualCardHtml}</div>`,
           warnItemsHtml,
         ].join("");
       }

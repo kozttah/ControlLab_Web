@@ -3566,3 +3566,115 @@ textarea {
     grid-template-columns: minmax(320px, 0.92fr) minmax(0, 1.35fr);
   }
 }
+
+/* Fase 14: PathView TS/PDC expandido, diagnósticos estatísticos Aba 1 e Galeria de Exemplos */
+.lmi-pathview-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0.35rem 0 0.55rem 0;
+}
+
+.lmi-pathview-tracking-fields {
+  margin-top: 0.35rem;
+}
+
+.id-diagnostics-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 0.65rem;
+  margin-top: 0.65rem;
+}
+
+.id-diag-card {
+  padding: 0.6rem 0.75rem;
+}
+
+.id-diag-card h5 {
+  margin: 0 0 0.45rem 0;
+  font-size: 0.9rem;
+}
+
+.id-diag-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-bottom: 0.45rem;
+}
+
+.id-diag-card-head h5 {
+  margin: 0;
+}
+
+.id-diag-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.id-diag-kv-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.85rem;
+  font-size: 0.85rem;
+}
+
+.id-diag-table {
+  font-size: 0.83rem;
+}
+
+.examples-gallery-modal {
+  max-width: 820px;
+}
+
+.examples-gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+  gap: 0.7rem;
+  margin-top: 0.65rem;
+}
+
+.example-gallery-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.75rem;
+}
+
+.example-gallery-card-head {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.example-gallery-card-head h3 {
+  margin: 0;
+  font-size: 0.96rem;
+}
+
+.example-gallery-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.example-gallery-summary {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+
+.example-gallery-card-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.examples-confirm-bar {
+  margin: 0.55rem 0;
+}

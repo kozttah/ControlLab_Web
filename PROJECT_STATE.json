@@ -35,7 +35,7 @@
       "2026-11-30": 1,
       "2026-12-01": 6,
       "2026-12-02": 6,
-      "2026-12-03": 4
+      "2026-12-03": 5
     }
   },
   "audit_reference": {
@@ -8219,13 +8219,16 @@
         "T-PH14-04"
       ],
       "acceptance_cmd": "npm --prefix web run typecheck && node scripts/run_web_tests.mjs --scope f8 && npm --prefix web run build",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/Phase14-PDC-Expansion-Id-And-Didactic-UX.md",
       "acceptance_requirements": [
         "Aba 7: habilitar seleção e prévia Python para exportação .pvm de TPMT, FEMT, rastreamento de referência e TS/PDC discreto mantendo rótulo de execução externa.",
         "Aba 1: exibir AIC/BIC, persistência de excitação e bandas de confiança dos resíduos e remover marcador beta da bancada de Identificação.",
         "Workspace Dock: adicionar Galeria de Exemplos Prontos (1 clique com confirmação não destrutiva) e ação Exportar Relatório da Sessão (HTML/PDF imprimível com escapeHtml)."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-PH14-04-F8-PDC-UI-ID-PROMOTION-AND-DIDACTIC-UX.md",
+      "acceptance_scope": "f8_tab7_pvm_expansion_tab1_stable_promotion_workspace_gallery_and_printable_session_report"
     },
     {
       "wp_id": "WP-PH14-05-F8-PHASE14-MANUAL-AND-EXAMPLES",

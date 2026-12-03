@@ -286,7 +286,16 @@ export function resolveEffectiveMaturity(
     };
   }
 
-  const effectiveMaturity = capMaturity ?? descriptor.maturity;
+  const maturityRank: Record<MaturityLevel, number> = {
+    stable: 0,
+    beta: 1,
+    experimental: 2,
+    unavailable_wasm: 3,
+  };
+  const effectiveMaturity =
+    capMaturity !== undefined && maturityRank[capMaturity] > maturityRank[descriptor.maturity]
+      ? capMaturity
+      : descriptor.maturity;
 
   // 3. Verifica se o runtime conhece a operação quando capability explicitamente lista operações
   const isListed = capabilities.operations.includes(descriptor.operation);

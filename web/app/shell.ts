@@ -25,9 +25,16 @@ import {
   type ErrorCategory,
   type Provenance,
   type RealTensor,
+  type TsPdcExportScenario,
   type TypedError,
   type WarningItem,
 } from "../bridge/protocol.ts";
+import {
+  loadGalleryExampleProject,
+  type ExampleProjectId,
+  type LoadGalleryExampleOptions,
+  type LoadedGalleryExampleResult,
+} from "../storage/example_gallery.ts";
 import {
   AriaLiveAnnouncer,
   FocusRestorer,
@@ -982,7 +989,7 @@ export class ControlLabShell {
   public async exportTsPdcPvm(
     plantRef: CanonicalObjectRef,
     controllerRef: CanonicalObjectRef,
-    scenario: { initial_state: number[]; duration: number; dt: number; adaptive: boolean },
+    scenario: TsPdcExportScenario,
   ): Promise<NativeFileExport> {
     const projectId = this.lqr.getProjectId();
     const context = {
@@ -1142,6 +1149,196 @@ export class ControlLabShell {
         }
       }
       this.notify();
+    } finally {
+      this.lqr.endFileImport();
+    }
+  }
+
+  public async loadGalleryExample(
+    id: ExampleProjectId,
+    options?: Omit<LoadGalleryExampleOptions<RpcResponse>, "client">,
+  ): Promise<LoadedGalleryExampleResult<RpcResponse>> {
+    this.lqr.beginFileImport();
+    try {
+      const loaded = await loadGalleryExampleProject<RpcResponse>(id, {
+        ...options,
+        client: this.client,
+        projectId: options?.projectId ?? this.lqr.getProjectId(),
+        projectRevision:
+          options?.projectRevision ??
+          Math.max(this.lqr.getProjectRevision(), this.client.getCommittedRevision(this.lqr.getProjectId())),
+      });
+      const response = loaded.import_result;
+      if (response.status === "failure" || !isPlainObject(response.result)) {
+        const err = response.error ?? {
+          code: "VALIDATION_ERROR" as const,
+          message: `Falha ao importar exemplo '${loaded.descriptor.title}'.`,
+        };
+        throw new ControlLabBridgeError(err.code, err.message, {
+          parameters: err.parameters,
+          next_step: err.next_step,
+          details: err.details,
+        });
+      }
+      const project = response.result;
+      if (
+        project.code_executed !== false ||
+        !Array.isArray(project.models) ||
+        !Array.isArray(project.controllers)
+      ) {
+        throw new ControlLabBridgeError(
+          "VALIDATION_ERROR",
+          "Exemplo da galeria importado sem estrutura passiva válida (code_executed=false).",
+        );
+      }
+
+      const experiments = Array.isArray(project.experiments) ? project.experiments : [];
+      const lqrExperiment = experiments.find(
+        (item) => isPlainObject(item) && item.method === "statespace.design_lqr",
+      );
+      const parameters =
+        isPlainObject(lqrExperiment) && isPlainObject(lqrExperiment.parameters)
+          ? lqrExperiment.parameters
+          : null;
+      const snapshot =
+        parameters && isPlainObject(parameters.snapshot)
+          ? (parameters.snapshot as unknown as CommittedLqrSnapshot)
+          : null;
+      const modelRef =
+        isPlainObject(lqrExperiment) && isPlainObject(lqrExperiment.model_ref)
+          ? lqrExperiment.model_ref
+          : null;
+      const lqrPlant =
+        snapshot && modelRef
+          ? project.models.find(
+              (item) =>
+                isPlainObject(item) &&
+                item.kind === "StateSpace" &&
+                item.id === modelRef.id &&
+                item.revision === modelRef.revision &&
+                item.revision === snapshot.model_revision,
+            )
+          : null;
+      const lqrController = snapshot
+        ? project.controllers.find(
+            (item) =>
+              isPlainObject(item) &&
+              item.id === snapshot.controller_ref?.id &&
+              item.revision === snapshot.controller_ref?.revision,
+          )
+        : null;
+
+      let activePlantKey = "";
+      if (
+        parameters &&
+        snapshot &&
+        isPlainObject(lqrPlant) &&
+        isPlainObject(lqrController) &&
+        isPlainObject(parameters.workspace) &&
+        computeCanonicalSha256(lqrController.K) === computeCanonicalSha256(snapshot.K) &&
+        lqrController.feedback_sign === snapshot.feedback_sign
+      ) {
+        const workspace = parameters.workspace;
+        const pvmOptions =
+          parameters.pvm_export_options === undefined
+            ? { controller_kind: "lqr" as const, saturation: { enabled: false, u_min: -1, u_max: 1 } }
+            : validatePvmExportOptions(parameters.pvm_export_options);
+        await this.lqr.restoreProject({
+          plant: lqrPlant as unknown as CanonicalStateSpaceModel,
+          snapshot,
+          Q: workspace.Q as RealTensor,
+          R: workspace.R as RealTensor,
+          x0: workspace.x0 as RealTensor,
+        });
+        activePlantKey = encodeObjectRefKey({
+          id: String(lqrPlant.id),
+          revision: Number(lqrPlant.revision),
+        });
+        this.setPvmExportOptions(pvmOptions);
+        this.experiments.length = 0;
+        if (Array.isArray(parameters.comparisons)) {
+          this.experiments.push(
+            ...(structuredClone(parameters.comparisons) as CommittedExperimentEntry[]),
+          );
+        }
+      }
+
+      this.typedWorkspace.clearRegisteredObjects({ keepActiveLqrPlant: true });
+      for (const item of project.models) {
+        if (!isPlainObject(item) || typeof item.kind !== "string" || !isTypedObjectKind(item.kind)) {
+          continue;
+        }
+        if (
+          activePlantKey &&
+          typeof item.id === "string" &&
+          typeof item.revision === "number" &&
+          encodeObjectRefKey({ id: item.id, revision: item.revision }) === activePlantKey
+        ) {
+          continue;
+        }
+        await this.typedWorkspace.registerTypedObject(structuredClone(item), {
+          source: "imported",
+        });
+      }
+      if (Array.isArray(project.datasets)) {
+        for (const ds of project.datasets) {
+          if (!isPlainObject(ds) || typeof ds.kind !== "string" || !isTypedObjectKind(ds.kind)) {
+            continue;
+          }
+          await this.typedWorkspace.registerTypedObject(structuredClone(ds), {
+            source: "imported",
+          });
+        }
+      }
+      for (const item of project.controllers) {
+        if (!isPlainObject(item) || typeof item.kind !== "string" || !isTypedObjectKind(item.kind)) {
+          continue;
+        }
+        await this.typedWorkspace.registerTypedObject(structuredClone(item), {
+          source: "imported",
+        });
+      }
+
+      const lmiState =
+        parameters && isPlainObject(parameters.lmi_state)
+          ? parameters.lmi_state
+          : isPlainObject(project.lmi_state)
+            ? project.lmi_state
+            : null;
+      this.pendingRestoredLmiState = null;
+      if (lmiState) {
+        this.pendingRestoredLmiState = structuredClone(lmiState);
+        if (this.lmiStateSetter) {
+          const pending = this.pendingRestoredLmiState;
+          this.pendingRestoredLmiState = null;
+          this.lmiStateSetter(pending);
+        }
+      }
+
+      const tabMap: Record<string, ProjectTabId> = {
+        "tab-1-identification": "identification",
+        "tab-2-siso": "siso_frequency",
+        "tab-3-statespace": "statespace",
+        "tab-4-mimo": "mimo_frequency",
+        "tab-5-fuzzy": "fuzzy_ts",
+        "tab-6-ts": "ts_modeling",
+        "tab-6-lmi": "optimization_lmi",
+        "tab-7-ts-pdc": "optimization_lmi",
+      };
+      const firstTargetTab = loaded.descriptor.target_tabs
+        .map((t) => tabMap[t])
+        .find((t): t is ProjectTabId => t !== undefined);
+      if (firstTargetTab) {
+        this.switchTab(firstTargetTab);
+      }
+
+      this.announcer.announce(
+        `Exemplo '${loaded.descriptor.title}' carregado de forma passiva no Workspace.`,
+        "polite",
+        "status",
+      );
+      this.notify();
+      return loaded;
     } finally {
       this.lqr.endFileImport();
     }

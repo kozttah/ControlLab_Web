@@ -29,6 +29,8 @@ import {
   type RealTensor,
   type RpcResponse,
   type SolverProgress,
+  type TsPdcExportScenario,
+  type TsPdcTrackingMode,
 } from "../../bridge/protocol.ts";
 import {
   escapeHtml,
@@ -281,6 +283,115 @@ function parseDeltaMatrixListJson(text: string): number[][][] | null {
   }
 }
 
+function parseOptionalNumericMatrix2D(raw: string, label: string): number[][] | undefined {
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    throw new ControlLabBridgeError("VALIDATION_ERROR", `${label}: JSON inválido.`);
+  }
+  if (
+    !Array.isArray(parsed) ||
+    parsed.length === 0 ||
+    !parsed.every(
+      (row) =>
+        Array.isArray(row) &&
+        row.length === (parsed[0] as unknown[]).length &&
+        row.length > 0 &&
+        row.every((v) => typeof v === "number" && Number.isFinite(v)),
+    )
+  ) {
+    throw new ControlLabBridgeError(
+      "VALIDATION_ERROR",
+      `${label}: informe uma matriz 2D JSON de números finitos (ex: [[1, 0]]).`,
+    );
+  }
+  return parsed as number[][];
+}
+
+function parseOptionalIntegralGainsJson(
+  raw: string,
+  label: string,
+): number[][] | number[][][] | undefined {
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    throw new ControlLabBridgeError("VALIDATION_ERROR", `${label}: JSON inválido.`);
+  }
+  if (!Array.isArray(parsed) || parsed.length === 0) {
+    throw new ControlLabBridgeError(
+      "VALIDATION_ERROR",
+      `${label}: informe uma matriz 2D ou lista 3D de ganhos integrais JSON.`,
+    );
+  }
+  const is2D = (item: unknown): item is number[][] =>
+    Array.isArray(item) &&
+    item.length > 0 &&
+    item.every(
+      (row) =>
+        Array.isArray(row) &&
+        row.length === (item[0] as unknown[]).length &&
+        row.length > 0 &&
+        row.every((v) => typeof v === "number" && Number.isFinite(v)),
+    );
+  if (is2D(parsed)) return parsed;
+  if (parsed.every((mat) => is2D(mat))) return parsed as number[][][];
+  throw new ControlLabBridgeError(
+    "VALIDATION_ERROR",
+    `${label}: formato inválido; use matriz 2D ([[...]]) ou lista 3D por regra ([[[...]], ...]).`,
+  );
+}
+
+function parseOptionalVectorSpaces(raw: string, label: string): number[] | undefined {
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  if (/[,;]/.test(trimmed)) {
+    throw new ControlLabBridgeError(
+      "VALIDATION_ERROR",
+      `${label}: use ponto decimal e separe os valores por espaços.`,
+    );
+  }
+  const tokens = trimmed
+    .replace(/^\[|\]$/g, "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (tokens.length === 0) return undefined;
+  const nums = tokens.map((t) => Number(t));
+  if (nums.some((v) => !Number.isFinite(v))) {
+    throw new ControlLabBridgeError(
+      "VALIDATION_ERROR",
+      `${label}: todos os valores devem ser números finitos.`,
+    );
+  }
+  return nums;
+}
+
+const SUPPORTED_PATHVIEW_TS_RECIPES = new Set([
+  "sector_nonlinearity",
+  "tpmt",
+  "tpmt_interpolated",
+  "femt_simplicial",
+]);
+
+function formatPathViewRecipeLabel(kind: string): string {
+  if (kind === "sector_nonlinearity") return "Setorial";
+  if (kind === "tpmt" || kind === "tpmt_interpolated") return "TPMT";
+  if (kind === "femt_simplicial") return "FEMT";
+  return kind || "Desconhecida";
+}
+
+function formatPathViewTrackingLabel(mode: TsPdcTrackingMode): string {
+  if (mode === "feedforward") return "Rastreamento Feedforward (N̄)";
+  if (mode === "integral") return "Rastreamento Integral (Kᵢ)";
+  return "Regulação";
+}
+
 function invertMatrix(
   mat: { rows: number; cols: number; data: number[] },
 ): { rows: number; cols: number; data: number[] } | null {
@@ -495,14 +606,24 @@ export function renderLmiViewHtml(): string {
     `</div>`,
 
     `<details id="lmi-pathview-pdc-export" class="subcard" hidden>`,
-    `<summary>Exportar regulação TS/PDC para PathView (.pvm) · Experimental</summary>`,
+    `<summary>Exportar TS/PDC para PathView (.pvm) · Experimental</summary>`,
     `<p id="lmi-pathview-status" role="status"></p>`,
+    `<div id="lmi-pathview-meta" class="lmi-pathview-meta"></div>`,
     `<div class="panel-actions lmi-pathview-scenario">`,
     `<label>Condição inicial <input id="lmi-pathview-x0" class="touch-control" type="text" aria-describedby="lmi-pathview-state-order" /></label>`,
     `<label>Duração (s) <input id="lmi-pathview-duration" class="touch-control" type="number" step="any" value="5" /></label>`,
     `<label>Passo fixo (s) <input id="lmi-pathview-step" class="touch-control" type="number" step="any" value="0.01" /></label>`,
+    `<label>Modo de rastreamento <select id="lmi-pathview-tracking-mode" class="touch-control" aria-label="Modo de rastreamento TS/PDC"><option value="regulation">Regulação (x → 0)</option><option value="feedforward">Rastreamento Feedforward (N̄)</option><option value="integral">Rastreamento Integral (Kᵢ)</option></select></label>`,
+    `</div>`,
+    `<div id="lmi-pathview-tracking-fields" class="panel-actions lmi-pathview-scenario lmi-pathview-tracking-fields" hidden>`,
+    `<label>Referência r <input id="lmi-pathview-reference" class="touch-control" type="text" value="1" placeholder="1.0" aria-label="Referência r (escalar ou vetor separado por espaços)" /></label>`,
+    `<label>Instante degrau (s) <input id="lmi-pathview-step-time" class="touch-control" type="number" step="any" min="0" value="0" aria-label="Instante do degrau de referência em segundos" /></label>`,
+    `<label id="lmi-pathview-nbar-wrap" hidden>Ganho N̄ (JSON 2D, opcional) <input id="lmi-pathview-nbar" class="touch-control" type="text" placeholder="[[1]]" aria-label="Matriz de pré-compensação N_bar JSON opcional" /></label>`,
+    `<label id="lmi-pathview-ki-wrap" hidden>Ganhos integrais Kᵢ (JSON, opcional) <input id="lmi-pathview-integral-gains" class="touch-control" type="text" placeholder="[[[0.5]]]" aria-label="Ganhos integrais K_i JSON opcional" /></label>`,
+    `<label id="lmi-pathview-xi0-wrap" hidden>Estado integral inicial xᵢ₀ (opcional) <input id="lmi-pathview-integral-x0" class="touch-control" type="text" placeholder="0" aria-label="Estado integral inicial opcional" /></label>`,
     `</div>`,
     `<p id="lmi-pathview-state-order"></p>`,
+    `<p id="lmi-pathview-external-notice" class="json-format-hint">Exportação passiva (ADR-013): execução externa iniciada pelo usuário no PathView 0.21.0 / PathSim 0.31.0. O ControlLab Web não executa o código Python gerado.</p>`,
     `<button type="button" id="btn-lmi-export-pathview" class="touch-control btn-secondary" aria-describedby="lmi-pathview-status" disabled aria-disabled="true">Gerar prévia do .pvm</button>`,
     `</details>`,
 
@@ -629,10 +750,21 @@ export class LmiView {
   private readonly exportPathSimBtnEl: HTMLButtonElement | null;
   private readonly pathViewPanelEl: HTMLElement | null;
   private readonly pathViewStatusEl: HTMLElement | null;
+  private readonly pathViewMetaEl: HTMLElement | null;
   private readonly pathViewStateOrderEl: HTMLElement | null;
   private readonly pathViewX0El: HTMLInputElement | null;
   private readonly pathViewDurationEl: HTMLInputElement | null;
   private readonly pathViewStepEl: HTMLInputElement | null;
+  private readonly pathViewTrackingModeEl: HTMLSelectElement | null;
+  private readonly pathViewTrackingFieldsEl: HTMLElement | null;
+  private readonly pathViewReferenceEl: HTMLInputElement | null;
+  private readonly pathViewStepTimeEl: HTMLInputElement | null;
+  private readonly pathViewNbarWrapEl: HTMLElement | null;
+  private readonly pathViewNbarEl: HTMLInputElement | null;
+  private readonly pathViewKiWrapEl: HTMLElement | null;
+  private readonly pathViewIntegralGainsEl: HTMLInputElement | null;
+  private readonly pathViewXi0WrapEl: HTMLElement | null;
+  private readonly pathViewIntegralX0El: HTMLInputElement | null;
   private readonly pathViewExportBtnEl: HTMLButtonElement | null;
   private pathViewPlantKey = "";
   private exportingPathView = false;
@@ -710,10 +842,21 @@ export class LmiView {
     this.exportPathSimBtnEl = this.container.querySelector<HTMLButtonElement>("#btn-lmi-export-pathsim");
     this.pathViewPanelEl = this.container.querySelector("#lmi-pathview-pdc-export");
     this.pathViewStatusEl = this.container.querySelector("#lmi-pathview-status");
+    this.pathViewMetaEl = this.container.querySelector("#lmi-pathview-meta");
     this.pathViewStateOrderEl = this.container.querySelector("#lmi-pathview-state-order");
     this.pathViewX0El = this.container.querySelector("#lmi-pathview-x0");
     this.pathViewDurationEl = this.container.querySelector("#lmi-pathview-duration");
     this.pathViewStepEl = this.container.querySelector("#lmi-pathview-step");
+    this.pathViewTrackingModeEl = this.container.querySelector("#lmi-pathview-tracking-mode");
+    this.pathViewTrackingFieldsEl = this.container.querySelector("#lmi-pathview-tracking-fields");
+    this.pathViewReferenceEl = this.container.querySelector("#lmi-pathview-reference");
+    this.pathViewStepTimeEl = this.container.querySelector("#lmi-pathview-step-time");
+    this.pathViewNbarWrapEl = this.container.querySelector("#lmi-pathview-nbar-wrap");
+    this.pathViewNbarEl = this.container.querySelector("#lmi-pathview-nbar");
+    this.pathViewKiWrapEl = this.container.querySelector("#lmi-pathview-ki-wrap");
+    this.pathViewIntegralGainsEl = this.container.querySelector("#lmi-pathview-integral-gains");
+    this.pathViewXi0WrapEl = this.container.querySelector("#lmi-pathview-xi0-wrap");
+    this.pathViewIntegralX0El = this.container.querySelector("#lmi-pathview-integral-x0");
     this.pathViewExportBtnEl = this.container.querySelector("#btn-lmi-export-pathview");
     this.spectrumChartSlotEl = this.container.querySelector<HTMLElement>("#lmi-spectrum-chart-slot");
     this.spectrumTableSlotEl = this.container.querySelector<HTMLElement>("#lmi-spectrum-table-slot");
@@ -1366,6 +1509,10 @@ export class LmiView {
 
     this.registerControllerBtnEl?.addEventListener("click", () => {
       void this.registerSynthesizedController();
+    });
+
+    this.pathViewTrackingModeEl?.addEventListener("change", () => {
+      this.updatePathViewExport();
     });
 
     this.pathViewExportBtnEl?.addEventListener("click", (ev) => {
@@ -2379,13 +2526,79 @@ export class LmiView {
     }
   }
 
+  public getLastSolveSummary(): {
+    operation: string;
+    template: string;
+    solverStatus: string;
+    auditFeasibility: string;
+    certificateStatus: string;
+    conditioningStatus: string;
+    conditionNumber: number | null;
+    controllerValidity: string;
+    objective: number | null;
+    systemId: string;
+    systemRevision: number;
+  } | null {
+    if (!this.lastSolve) return null;
+    const desc = this.getSelectedSystemDescriptor();
+    return {
+      operation: this.lastSolve.operation,
+      template: this.currentTemplate,
+      solverStatus: this.lastSolve.solverStatus,
+      auditFeasibility: this.lastSolve.auditFeasibility,
+      certificateStatus: this.lastSolve.certificateStatus,
+      conditioningStatus: this.lastSolve.conditioningStatus,
+      conditionNumber: this.lastSolve.conditionNumber,
+      controllerValidity: this.lastSolve.controllerValidity,
+      objective: this.lastSolve.objective,
+      systemId: desc.id,
+      systemRevision: desc.revision,
+    };
+  }
+
+  private resolvePathViewTrackingMode(): TsPdcTrackingMode {
+    const raw = this.pathViewTrackingModeEl?.value ?? "regulation";
+    if (raw === "feedforward" || raw === "integral") return raw;
+    return "regulation";
+  }
+
+  private resolvePathViewPlantMetadata(plant: RegisteredTypedObject): {
+    recipeKind: string;
+    recipeLabel: string;
+    dt: number | null;
+    timeDomain: "continuous" | "discrete";
+    domainLabel: string;
+  } {
+    const spec = isPlainObject(plant.value.membership_spec) ? plant.value.membership_spec : {};
+    const recipeKind = typeof spec.representation_kind === "string" ? spec.representation_kind : "";
+    const rawDt = plant.value.dt;
+    const dt = typeof rawDt === "number" && Number.isFinite(rawDt) && rawDt > 0 ? rawDt : null;
+    const timeDomain: "continuous" | "discrete" = dt !== null ? "discrete" : "continuous";
+    const domainLabel =
+      dt !== null ? `Discreto · SampleHold (dt=${dt} s)` : "Contínuo";
+    return {
+      recipeKind,
+      recipeLabel: formatPathViewRecipeLabel(recipeKind),
+      dt,
+      timeDomain,
+      domainLabel,
+    };
+  }
+
   private pathViewScopeIssue(plant: RegisteredTypedObject): string | null {
-    if (plant.kind !== "ts_measured" || plant.value.dt !== null) {
-      return "O PathView requer um modelo TS contínuo com premissas medidas.";
+    if (plant.kind !== "ts_measured") {
+      return "O PathView requer um modelo TS com premissas medidas (ts_measured).";
+    }
+    const rawDt = plant.value.dt;
+    if (rawDt !== null && (typeof rawDt !== "number" || !Number.isFinite(rawDt) || rawDt <= 0)) {
+      return "O PathView requer modelo TS contínuo (dt=null) ou discreto com dt > 0.";
     }
     const spec = plant.value.membership_spec;
-    if (!isPlainObject(spec) || spec.representation_kind !== "sector_nonlinearity") {
-      return "O PathView requer uma receita de setor. Para outras receitas compatíveis, use o script PathSim.";
+    const recipeKind = isPlainObject(spec) && typeof spec.representation_kind === "string"
+      ? spec.representation_kind
+      : "";
+    if (!SUPPORTED_PATHVIEW_TS_RECIPES.has(recipeKind)) {
+      return "O PathView suporta receitas Setorial, TPMT e FEMT. Para outras receitas compatíveis, use o script PathSim.";
     }
     return null;
   }
@@ -2406,29 +2619,69 @@ export class LmiView {
     const plant = this.resolveSelectedWorkspaceObject();
     const show = plant.kind === "ts_measured" || plant.kind === "ts_partially_observed";
     setElHidden(this.pathViewPanelEl, !show);
+    const meta = this.resolvePathViewPlantMetadata(plant);
     if (plant.key !== this.pathViewPlantKey) {
       this.pathViewPlantKey = plant.key;
       if (this.pathViewX0El) this.pathViewX0El.value = "";
+      if (this.pathViewStepEl) {
+        this.pathViewStepEl.value = meta.dt !== null ? String(meta.dt) : "0.01";
+      }
     }
     if (!show) return;
     const scopeIssue = this.pathViewScopeIssue(plant);
     const controller = scopeIssue ? null : this.confirmedPathViewController();
+    const trackingMode = this.resolvePathViewTrackingMode();
+    const trackingLabel = formatPathViewTrackingLabel(trackingMode);
+
+    setElHidden(this.pathViewTrackingFieldsEl, trackingMode === "regulation");
+    setElHidden(this.pathViewNbarWrapEl, trackingMode !== "feedforward");
+    setElHidden(this.pathViewKiWrapEl, trackingMode !== "integral");
+    setElHidden(this.pathViewXi0WrapEl, trackingMode !== "integral");
+
+    if (this.pathViewMetaEl) {
+      const domainBadgeCls = meta.timeDomain === "discrete" ? "badge-exact" : "badge-stable";
+      const discreteHint =
+        meta.dt !== null
+          ? `<span class="badge badge-exact" data-pathview-samplehold="true">SampleHold dt=${escapeHtml(String(meta.dt))} s</span>`
+          : "";
+      this.pathViewMetaEl.innerHTML = [
+        `<span class="badge badge-sufficient" data-pathview-recipe="${escapeHtml(meta.recipeKind || "unknown")}">Receita: ${escapeHtml(meta.recipeLabel)}</span>`,
+        `<span class="badge ${domainBadgeCls}" data-pathview-domain="${escapeHtml(meta.timeDomain)}">Domínio: ${escapeHtml(meta.domainLabel)}</span>`,
+        discreteHint,
+        `<span class="badge" data-pathview-tracking="${escapeHtml(trackingMode)}">Modo: ${escapeHtml(trackingLabel)}</span>`,
+      ].filter(Boolean).join(" ");
+    }
+
     setButtonDisabled(this.pathViewExportBtnEl, !controller || this.exportingPathView);
     if (this.pathViewStatusEl) {
       const message = scopeIssue ??
         (this.exportingPathView
           ? "Gerando arquivo no motor…"
           : controller
-            ? `Controlador ${controller.id}#r${controller.revision} confirmado para ${plant.id}#r${plant.revision}.`
+            ? `Controlador ${controller.id}#r${controller.revision} confirmado para ${plant.id}#r${plant.revision} (${meta.recipeLabel} · ${meta.domainLabel} · ${trackingLabel}).`
             : "Resolva a LMI e registre o controlador no Workspace para habilitar a prévia.");
       if (this.pathViewStatusEl.textContent !== message) this.pathViewStatusEl.textContent = message;
     }
     if (this.pathViewStateOrderEl) {
       const names = Array.isArray(plant.value.state_names) ? plant.value.state_names.join(", ") : "";
+      const stepNote =
+        meta.dt !== null
+          ? ` Planta discreta (dt=${meta.dt} s, SampleHold).`
+          : "";
       this.pathViewStateOrderEl.textContent =
-        `Ordem dos estados: ${names}. Use ponto decimal e separe os valores por espaços.`;
+        `Ordem dos estados: ${names}. Use ponto decimal e separe os valores por espaços.${stepNote}`;
     }
-    for (const input of [this.pathViewX0El, this.pathViewDurationEl, this.pathViewStepEl]) {
+    for (const input of [
+      this.pathViewX0El,
+      this.pathViewDurationEl,
+      this.pathViewStepEl,
+      this.pathViewTrackingModeEl,
+      this.pathViewReferenceEl,
+      this.pathViewStepTimeEl,
+      this.pathViewNbarEl,
+      this.pathViewIntegralGainsEl,
+      this.pathViewIntegralX0El,
+    ]) {
       if (input) input.disabled = Boolean(scopeIssue);
     }
   }
@@ -2443,11 +2696,36 @@ export class LmiView {
         throw new ControlLabBridgeError("VALIDATION_ERROR",
           scopeIssue ?? "Registre o controlador PDC da síntese atual antes de exportar.");
       }
-      const fields = [this.pathViewX0El, this.pathViewDurationEl, this.pathViewStepEl];
-      const values = fields.map((field) => field?.value ?? "");
-      const [rawX0, rawDuration, rawStep] = values;
+      const meta = this.resolvePathViewPlantMetadata(plant);
+      const trackingMode = this.resolvePathViewTrackingMode();
+      const trackingLabel = formatPathViewTrackingLabel(trackingMode);
+
+      const trackedFields = [
+        this.pathViewX0El,
+        this.pathViewDurationEl,
+        this.pathViewStepEl,
+        this.pathViewTrackingModeEl,
+        this.pathViewReferenceEl,
+        this.pathViewStepTimeEl,
+        this.pathViewNbarEl,
+        this.pathViewIntegralGainsEl,
+        this.pathViewIntegralX0El,
+      ];
+      const fieldValues = trackedFields.map((field) => field?.value ?? "");
+      const [
+        rawX0,
+        rawDuration,
+        rawStep,
+        ,
+        rawReference,
+        rawStepTime,
+        rawNbar,
+        rawIntegralGains,
+        rawIntegralX0,
+      ] = fieldValues;
+
       if (!rawX0.replace(/[\[\]\s]/g, "")) {
-        throw new ControlLabBridgeError("VALIDATION_ERROR", "Informe a condição inicial para a regulação TS/PDC.");
+        throw new ControlLabBridgeError("VALIDATION_ERROR", "Informe a condição inicial para a simulação TS/PDC.");
       }
       if (/[,;]/.test(rawX0)) {
         throw new ControlLabBridgeError("VALIDATION_ERROR",
@@ -2462,6 +2740,42 @@ export class LmiView {
           "Informe duração e passo finitos, com 0 < passo ≤ duração.");
       }
 
+      const scenario: TsPdcExportScenario = {
+        initial_state: initialState,
+        duration,
+        dt,
+        adaptive: false,
+        tracking_mode: trackingMode,
+      };
+
+      if (trackingMode === "feedforward" || trackingMode === "integral") {
+        const refVec = parseOptionalVectorSpaces(rawReference, "Referência r");
+        if (!refVec || refVec.length === 0) {
+          throw new ControlLabBridgeError(
+            "VALIDATION_ERROR",
+            "Informe a referência r para o modo de rastreamento selecionado.",
+          );
+        }
+        scenario.reference = refVec.length === 1 ? refVec[0] : refVec;
+        const stepTime = Number(rawStepTime || "0");
+        if (!Number.isFinite(stepTime) || stepTime < 0) {
+          throw new ControlLabBridgeError(
+            "VALIDATION_ERROR",
+            "Instante do degrau de referência deve ser um número finito ≥ 0.",
+          );
+        }
+        scenario.reference_step_time = stepTime;
+        if (trackingMode === "feedforward") {
+          const nBar = parseOptionalNumericMatrix2D(rawNbar, "Ganho feedforward N̄");
+          if (nBar) scenario.N_bar = nBar;
+        } else {
+          const ki = parseOptionalIntegralGainsJson(rawIntegralGains, "Ganhos integrais Kᵢ");
+          if (ki) scenario.integral_gains = ki;
+          const xi0 = parseOptionalVectorSpaces(rawIntegralX0, "Estado integral inicial xᵢ₀");
+          if (xi0) scenario.integral_initial_state = xi0;
+        }
+      }
+
       const controllerId = String(controller.id);
       const controllerRevision = Number(controller.revision);
       const solveContext = this.lastSolveContext;
@@ -2469,7 +2783,7 @@ export class LmiView {
         const confirmed = this.confirmedPathViewController();
         if (this.shell.getActiveTab() !== "optimization_lmi" || this.lastSolveContext !== solveContext ||
             confirmed?.id !== controllerId || confirmed.revision !== controllerRevision ||
-            fields.some((field, index) => field?.value !== values[index])) {
+            trackedFields.some((field, index) => field?.value !== fieldValues[index])) {
           throw new ControlLabBridgeError("CANCELLED",
             "A planta, o controlador ou o cenário mudou. Gere uma nova prévia do .pvm.");
         }
@@ -2479,17 +2793,30 @@ export class LmiView {
       const file = await this.shell.exportTsPdcPvm(
         { id: plant.id, revision: plant.revision },
         { id: controllerId, revision: controllerRevision },
-        { initial_state: initialState, duration, dt, adaptive: false },
+        scenario,
       );
       assertCurrent();
       const pvm: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(file.bytes));
       if (!isPlainObject(pvm) || !isPlainObject(pvm.codeContext) || typeof pvm.codeContext.code !== "string") {
         throw new ControlLabBridgeError("VALIDATION_ERROR", "O arquivo TS/PDC retornado não contém a prévia Python.");
       }
+      const diag = file.response.diagnostics ?? {};
+      const resolvedRecipe = formatPathViewRecipeLabel(
+        typeof diag.representation_kind === "string" ? diag.representation_kind : meta.recipeKind,
+      );
+      const resolvedDomain =
+        diag.time_domain === "discrete" || meta.timeDomain === "discrete"
+          ? `Discreto · SampleHold (dt=${typeof diag.dt === "number" ? diag.dt : (meta.dt ?? dt)} s)`
+          : "Contínuo";
+      const resolvedTracking = formatPathViewTrackingLabel(
+        (diag.tracking_mode === "feedforward" || diag.tracking_mode === "integral" || diag.tracking_mode === "regulation")
+          ? diag.tracking_mode
+          : trackingMode,
+      );
       const safeId = plant.id.replace(/[^A-Za-z0-9_-]+/g, "_") || "plant";
       this.onOpenExportModal?.({
-        title: "Prévia Python da regulação TS/PDC",
-        description: "Baixe o .pvm e inicie a simulação no PathView 0.21.0 com PathSim 0.31.0. O ControlLab Web apenas exibe este código.",
+        title: `Prévia Python TS/PDC — ${resolvedRecipe} · ${resolvedDomain} · ${resolvedTracking}`,
+        description: `Receita: ${resolvedRecipe} | Domínio: ${resolvedDomain} | Modo: ${resolvedTracking}. Baixe o .pvm e inicie a simulação (execução externa iniciada pelo usuário no PathView 0.21.0 com PathSim 0.31.0). O ControlLab Web apenas exibe este código.`,
         filename: `controllab_${safeId}_pdc_r${controllerRevision}.pvm`,
         mimeType: file.media_type,
         content: pvm.codeContext.code,

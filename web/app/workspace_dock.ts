@@ -30,6 +30,7 @@ import {
   formatMatrixDisplay,
   formatNumericDisplay,
 } from "./accessibility.ts";
+import { EXAMPLE_PROJECT_CATALOG } from "../storage/example_gallery.ts";
 import type { ControlLabShell } from "./shell.ts";
 
 export type NewObjectModalMode = "tf" | "ss" | "polytopic" | "ts" | "csv";
@@ -610,9 +611,53 @@ export function renderWorkspaceDockHtml(): string {
     `<option value="prbs_dataset">Dataset PRBS Treino/Holdout</option>`,
     `</select>`,
     `<button type="button" id="btn-dock-load-example" class="touch-control btn-secondary btn-small" data-action="dock-load-example">Carregar Exemplo</button>`,
+    `<button type="button" id="btn-workspace-examples" class="touch-control btn-primary btn-small" data-action="open-workspace-examples">Exemplos Prontos</button>`,
     `</div>`,
     `<div id="workspace-dock-content" class="dock-content"></div>`,
     `</aside>`,
+  ].join("\n");
+}
+
+export function renderWorkspaceExamplesModalHtml(): string {
+  const cardsHtml = EXAMPLE_PROJECT_CATALOG.map((entry) => {
+    const tagsHtml = entry.domain_tags
+      .map((tag) => `<span class="badge">${escapeHtml(tag)}</span>`)
+      .join(" ");
+    const tabsHtml = entry.target_tabs
+      .map((tab) => `<code>${escapeHtml(tab)}</code>`)
+      .join(", ");
+    return [
+      `<article class="example-gallery-card subcard" data-example-id="${escapeHtml(entry.id)}">`,
+      `<div class="example-gallery-card-head">`,
+      `<h3>${escapeHtml(entry.title)}</h3>`,
+      `<div class="example-gallery-tags">${tagsHtml}</div>`,
+      `</div>`,
+      `<p class="example-gallery-summary">${escapeHtml(entry.summary)}</p>`,
+      `<div class="example-gallery-card-foot">`,
+      `<small class="example-gallery-tabs">Abas: ${tabsHtml}</small>`,
+      `<button type="button" id="btn-load-gallery-${escapeHtml(entry.id)}" class="touch-control btn-primary btn-small" data-action="load-gallery-example" data-example-id="${escapeHtml(entry.id)}">Carregar em 1 Clique</button>`,
+      `</div>`,
+      `</article>`,
+    ].join("");
+  }).join("\n");
+
+  return [
+    `<section id="workspace-examples-modal" class="modal-dialog examples-gallery-modal" role="dialog" aria-modal="true" aria-labelledby="workspace-examples-modal-title" hidden>`,
+    `<div class="modal-header">`,
+    `<h2 id="workspace-examples-modal-title">Galeria de Exemplos Prontos (.ctrlab)</h2>`,
+    `<button type="button" id="workspace-examples-modal-close" class="touch-control btn-secondary btn-small" data-action="close-workspace-examples">Fechar</button>`,
+    `</div>`,
+    `<p class="json-format-hint">Projetos didáticos validados carregados de forma estritamente passiva via <code>io.import_ctrlab</code> (sem execução de código externo).</p>`,
+    `<div id="workspace-examples-confirm-bar" class="warning-callout examples-confirm-bar" role="alertdialog" aria-labelledby="workspace-examples-confirm-text" hidden>`,
+    `<p id="workspace-examples-confirm-text"></p>`,
+    `<div class="panel-actions">`,
+    `<button type="button" id="btn-workspace-examples-confirm-proceed" class="touch-control btn-primary btn-small" data-action="confirm-gallery-load">Substituir Workspace e Carregar</button>`,
+    `<button type="button" id="btn-workspace-examples-confirm-cancel" class="touch-control btn-secondary btn-small" data-action="cancel-gallery-load">Cancelar</button>`,
+    `</div>`,
+    `</div>`,
+    `<p id="workspace-examples-status" role="status" aria-live="polite"></p>`,
+    `<div id="workspace-examples-list" class="examples-gallery-grid">${cardsHtml}</div>`,
+    `</section>`,
   ].join("\n");
 }
 

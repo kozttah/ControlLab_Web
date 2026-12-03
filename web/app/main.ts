@@ -10,7 +10,28 @@
  */
 
 import type { ControlLabEngineClient } from "../bridge/client.ts";
-import { ControlLabBridgeError, type RealTensor } from "../bridge/protocol.ts";
+import {
+  ControlLabBridgeError,
+  isPlainObject,
+  type RealTensor,
+  type RpcResponse,
+} from "../bridge/protocol.ts";
+import {
+  getExampleProjectDescriptor,
+  isExampleProjectId,
+  type ExampleProjectId,
+  type GalleryFetchFn,
+  type PassiveCtrlabImportFn,
+} from "../storage/example_gallery.ts";
+import {
+  buildSessionReportFilename,
+  buildSessionReportHtml,
+  type SessionReportCertificateItem,
+  type SessionReportControllerItem,
+  type SessionReportDatasetItem,
+  type SessionReportSnapshot,
+  type SessionReportSystemItem,
+} from "../features/session_report.ts";
 import { MockWorkerAdapter } from "../bridge/mock_adapter.ts";
 import { PyodideEngineClient } from "../bridge/pyodide_client.ts";
 import {
@@ -43,6 +64,7 @@ import {
 import {
   renderNewObjectModalHtml,
   renderWorkspaceDockHtml,
+  renderWorkspaceExamplesModalHtml,
   WorkspaceDockController,
 } from "./workspace_dock.ts";
 import {
@@ -73,6 +95,9 @@ export interface MountControlLabOptions {
   client?: ControlLabEngineClient;
   project_id?: string;
   workerUrl?: string | URL;
+  galleryBaseUrl?: string;
+  galleryFetchImpl?: GalleryFetchFn;
+  galleryImportCtrlab?: PassiveCtrlabImportFn<RpcResponse>;
 }
 
 // Build F9 preserva app/main.js relativo à raiz publicada, inclusive sob prefixos.
@@ -297,6 +322,7 @@ export function mountControlLabApp(
     `<div class="panel-actions header-controls">`,
     `<button type="button" id="btn-header-open-ctrlab" class="touch-control btn-secondary btn-small" data-action="header-open-ctrlab">Abrir .ctrlab</button>`,
     `<button type="button" id="btn-header-export-ctrlab" class="touch-control btn-secondary btn-small" data-action="export-ctrlab">Salvar .ctrlab</button>`,
+    `<button type="button" id="btn-export-session-report" class="touch-control btn-secondary btn-small" data-action="export-session-report">Relatório (HTML/PDF)</button>`,
     `<button type="button" id="btn-header-export-pvm" class="touch-control btn-primary btn-small" data-action="header-export-pvm">Exportar .pvm</button>`,
     `<button type="button" id="btn-toggle-workspace-dock" class="touch-control btn-secondary btn-small" data-action="toggle-workspace-dock" aria-expanded="true">Workspace</button>`,
     `<button type="button" id="btn-toggle-inspector" class="touch-control btn-secondary btn-small" data-action="toggle-inspector" aria-expanded="false">Inspetor R-27</button>`,
@@ -394,6 +420,7 @@ export function mountControlLabApp(
     `<pre id="export-modal-content" class="modal-pre"></pre>`,
     `</section>`,
     renderNewObjectModalHtml(),
+    renderWorkspaceExamplesModalHtml(),
     renderStatespaceJsonModalHtml(),
     `<div id="controllab-live-polite" class="sr-only" aria-live="polite"></div>`,
     `<div id="controllab-live-assertive" class="sr-only" aria-live="assertive"></div>`,
@@ -404,6 +431,7 @@ export function mountControlLabApp(
   const revSummaryEl = container.querySelector<HTMLElement>("#revision-summary");
   const btnHeaderOpenCtrlabEl = container.querySelector<HTMLButtonElement>("#btn-header-open-ctrlab");
   const btnHeaderExportCtrlabEl = container.querySelector<HTMLButtonElement>("#btn-header-export-ctrlab");
+  const btnExportSessionReportEl = container.querySelector<HTMLButtonElement>("#btn-export-session-report");
   const btnHeaderExportPvmEl = container.querySelector<HTMLButtonElement>("#btn-header-export-pvm");
   const decimalsInputEl = container.querySelector<HTMLInputElement>("#decimals-select");
   const themeBtnEl = container.querySelector<HTMLElement>("#theme-toggle-btn");
@@ -444,6 +472,17 @@ export function mountControlLabApp(
   const modalCloseBtnEl = container.querySelector<HTMLElement>("#export-modal-close");
   const modalCopyBtnEl = container.querySelector<HTMLElement>("#export-modal-copy");
   const modalDownloadBtnEl = container.querySelector<HTMLElement>("#export-modal-download");
+  const examplesOpenBtnEl = container.querySelector<HTMLButtonElement>("#btn-workspace-examples");
+  const examplesModalEl = container.querySelector<HTMLElement>("#workspace-examples-modal");
+  const examplesModalCloseBtnEl = container.querySelector<HTMLElement>("#workspace-examples-modal-close");
+  const examplesConfirmBarEl = container.querySelector<HTMLElement>("#workspace-examples-confirm-bar");
+  const examplesConfirmTextEl = container.querySelector<HTMLElement>("#workspace-examples-confirm-text");
+  const examplesConfirmProceedBtnEl = container.querySelector<HTMLButtonElement>("#btn-workspace-examples-confirm-proceed");
+  const examplesConfirmCancelBtnEl = container.querySelector<HTMLButtonElement>("#btn-workspace-examples-confirm-cancel");
+  const examplesStatusEl = container.querySelector<HTMLElement>("#workspace-examples-status");
+  const examplesListEl = container.querySelector<HTMLElement>("#workspace-examples-list");
+  let pendingGalleryExampleId: ExampleProjectId | null = null;
+  let loadingGalleryExample = false;
   const livePoliteEl = container.querySelector<HTMLElement>("#controllab-live-polite");
   const liveAssertiveEl = container.querySelector<HTMLElement>("#controllab-live-assertive");
   const tabButtons = Array.from(container.querySelectorAll<HTMLElement>('[role="tab"]'));
@@ -846,6 +885,13 @@ export function mountControlLabApp(
         modalEl.setAttribute("hidden", "true");
       }
     }
+    if (examplesModalEl) {
+      if (shell.getOpenModalId() === "modal-workspace-examples") {
+        examplesModalEl.removeAttribute("hidden");
+      } else {
+        examplesModalEl.setAttribute("hidden", "true");
+      }
+    }
 
     if (livePoliteEl) {
       livePoliteEl.textContent = shell.getAnnouncer().getCurrentText("polite");
@@ -891,6 +937,324 @@ export function mountControlLabApp(
     if (btnHeaderExportPvmEl.disabled) return;
     const targetBtn = container.querySelector<HTMLButtonElement>("#btn-export-pvm");
     forwardTriggerClick(targetBtn);
+  });
+
+  const buildCurrentSessionReportSnapshot = (): SessionReportSnapshot => {
+    const decimals = shell.getDisplayDecimals();
+    const activeTab = shell.getActiveTab();
+    const activePlant = lqr.getPlant();
+    const activePlantKey = encodeObjectRefKey({
+      id: activePlant.id,
+      revision: activePlant.revision,
+    });
+    const systems: SessionReportSystemItem[] = [];
+    const controllers: SessionReportControllerItem[] = [];
+    const datasets: SessionReportDatasetItem[] = [];
+
+    const addSystemFromObject = (
+      id: string,
+      revision: number,
+      kind: string,
+      val: Record<string, unknown>,
+      summary?: string,
+    ): void => {
+      const dt = typeof val.dt === "number" ? val.dt : null;
+      const domain = dt === null ? "Contínuo" : `Discreto (dt=${dt} s)`;
+      let dims = "—";
+      if (kind === "StateSpace" && isPlainObject(val.matrices)) {
+        const A = val.matrices.A as RealTensor | undefined;
+        const B = val.matrices.B as RealTensor | undefined;
+        const C = val.matrices.C as RealTensor | undefined;
+        dims = `n=${A?.shape?.[0] ?? "?"}, m=${B?.shape?.[1] ?? "?"}, p=${C?.shape?.[0] ?? "?"}`;
+      } else if (Array.isArray(val.vertices)) {
+        dims = `N=${val.vertices.length} vértices/regras`;
+      } else if (kind === "TransferFunction" && Array.isArray(val.num)) {
+        dims = `p=${val.num.length}, m=${Array.isArray(val.num[0]) ? (val.num[0] as unknown[]).length : 1}`;
+      }
+      systems.push({ id, revision, kind, domain, dimensions: dims, summary });
+    };
+
+    addSystemFromObject(
+      activePlant.id,
+      activePlant.revision,
+      "StateSpace",
+      activePlant as unknown as Record<string, unknown>,
+      "Planta ativa no Workspace LQR",
+    );
+
+    const seenKeys = new Set<string>([activePlantKey]);
+    for (const reg of typedWorkspace.listRegisteredObjects()) {
+      if (seenKeys.has(reg.key)) continue;
+      seenKeys.add(reg.key);
+      if (reg.kind === "Dataset") {
+        const tObj = isPlainObject(reg.value.t) ? reg.value.t : null;
+        const samples =
+          tObj && Array.isArray(tObj.data) ? tObj.data.length : null;
+        const dt = typeof reg.value.dt === "number" ? reg.value.dt : null;
+        datasets.push({
+          id: reg.id,
+          revision: reg.revision,
+          samples,
+          dt,
+          summary: reg.summary,
+        });
+      } else if (
+        reg.kind === "DynamicController" ||
+        String(reg.kind) === "StateFeedbackController" ||
+        String(reg.kind) === "PDCController"
+      ) {
+        const sign =
+          typeof reg.value.feedback_sign === "string" ? reg.value.feedback_sign : undefined;
+        controllers.push({
+          id: reg.id,
+          revision: reg.revision,
+          kind: String(reg.kind),
+          feedback_sign: sign,
+          summary: reg.summary,
+        });
+      } else {
+        addSystemFromObject(reg.id, reg.revision, reg.kind, reg.value, reg.summary);
+      }
+    }
+
+    const certificates: SessionReportCertificateItem[] = [];
+    const committedLqr = lqr.getCommittedSnapshot();
+    if (committedLqr) {
+      if (committedLqr.controller_ref) {
+        const ctrlKey = encodeObjectRefKey(committedLqr.controller_ref);
+        if (!seenKeys.has(ctrlKey)) {
+          seenKeys.add(ctrlKey);
+          controllers.push({
+            id: committedLqr.controller_ref.id,
+            revision: committedLqr.controller_ref.revision,
+            kind: "StateFeedbackController (LQR)",
+            feedback_sign: committedLqr.feedback_sign,
+            gains_summary: committedLqr.K
+              ? `[${committedLqr.K.data.map((v) => formatNumericDisplay(v, decimals)).join(", ")}]`
+              : undefined,
+          });
+        }
+      }
+      const lqrMethod = activePlant.dt === null ? "CARE" : "DARE";
+      certificates.push({
+        section: "Aba 3 · Espaço de Estados / LQR",
+        title: `Síntese LQR (${lqrMethod})`,
+        status: committedLqr.status,
+        metrics: [
+          { label: "Sinal de Realimentação", value: committedLqr.feedback_sign },
+          {
+            label: "Custo Ótimo J*",
+            value:
+              committedLqr.optimal_cost !== null
+                ? formatNumericDisplay(committedLqr.optimal_cost, decimals)
+                : "N/D",
+          },
+          { label: "Revisão do Modelo", value: `r${committedLqr.model_revision}` },
+          {
+            label: "Polos Malha Fechada",
+            value: String(committedLqr.closed_loop_poles?.real.length ?? 0),
+          },
+        ],
+        parameters: {
+          method: lqrMethod,
+          feedback_sign: committedLqr.feedback_sign,
+          algorithm: committedLqr.provenance.algorithm,
+        },
+      });
+    }
+
+    const idReport = idWorkspace.getActiveReport();
+    if (idReport) {
+      const fmtVal = (v: number | null | undefined) =>
+        typeof v === "number" && Number.isFinite(v) ? formatNumericDisplay(v, decimals) : "N/D";
+      certificates.push({
+        section: "Aba 1 · Identificação de Sistemas",
+        title: `Identificação (${idReport.algorithm})`,
+        status: idReport.status,
+        metrics: [
+          {
+            label: "Holdout Sim. Livre FIT%",
+            value: `${fmtVal(idReport.validation_metrics?.free_simulation.fit_percent)}%`,
+          },
+          {
+            label: "Holdout 1-Passo FIT%",
+            value: `${fmtVal(idReport.validation_metrics?.one_step_prediction.fit_percent)}%`,
+          },
+          { label: "AIC / BIC", value: `${fmtVal(idReport.information_criteria.aic)} / ${fmtVal(idReport.information_criteria.bic)}` },
+          {
+            label: "Excitação (PE)",
+            value: idReport.excitation.pe_satisfied === false ? "Insuficiente" : "Satisfeita",
+          },
+        ],
+        parameters: idReport.parameters_summary,
+      });
+    }
+
+    const lmiSummary = lmiView.getLastSolveSummary();
+    if (lmiSummary) {
+      certificates.push({
+        section: "Aba 7 · LMIs / SDP",
+        title: `Auditoria LMI (${lmiSummary.template})`,
+        status: lmiSummary.certificateStatus,
+        metrics: [
+          { label: "Solver Status", value: lmiSummary.solverStatus },
+          { label: "Auditoria Factibilidade", value: lmiSummary.auditFeasibility },
+          { label: "Certificado Dual", value: lmiSummary.certificateStatus },
+          {
+            label: "Condicionamento κ",
+            value:
+              lmiSummary.conditionNumber !== null
+                ? formatNumericDisplay(lmiSummary.conditionNumber, decimals)
+                : lmiSummary.conditioningStatus,
+          },
+          { label: "Validade Controlador", value: lmiSummary.controllerValidity },
+        ],
+        parameters: {
+          system: `${lmiSummary.systemId}#r${lmiSummary.systemRevision}`,
+          operation: lmiSummary.operation,
+          objective: lmiSummary.objective,
+        },
+      });
+    }
+
+    return {
+      projectTitle,
+      projectId: lqr.getProjectId(),
+      projectRevision: lqr.getProjectRevision(),
+      generatedAtUtc: new Date().toISOString(),
+      appVersion: "ControlLab Web 1.0.0",
+      activeTab,
+      activeTabLabel: PROJECT_TAB_METADATA[activeTab].label,
+      systems,
+      controllers,
+      datasets,
+      certificates,
+    };
+  };
+
+  btnExportSessionReportEl?.addEventListener("click", () => {
+    try {
+      const snapshot = buildCurrentSessionReportSnapshot();
+      const html = buildSessionReportHtml(snapshot);
+      const filename = buildSessionReportFilename(snapshot.projectTitle);
+      triggerBrowserDownload(
+        {
+          title: `Relatório Técnico — ${snapshot.projectTitle}`,
+          filename,
+          mimeType: "text/html;charset=utf-8",
+          content: html,
+          offlineDesign: true,
+        },
+        doc,
+      );
+      shell
+        .getAnnouncer()
+        .announce(
+          `Relatório da sessão exportado como '${filename}' (pronto para impressão em PDF A4).`,
+          "polite",
+          "status",
+        );
+    } catch (err: unknown) {
+      shell.presentError(err);
+    }
+  });
+
+  const hideExamplesConfirmBar = (): void => {
+    pendingGalleryExampleId = null;
+    setHidden(examplesConfirmBarEl, true);
+    if (examplesConfirmTextEl) examplesConfirmTextEl.textContent = "";
+  };
+
+  const openExamplesModal = (trigger: HTMLElement | null): void => {
+    hideExamplesConfirmBar();
+    if (examplesStatusEl) examplesStatusEl.textContent = "";
+    shell.openModal("modal-workspace-examples", trigger ?? examplesOpenBtnEl ?? "btn-workspace-examples");
+    setHidden(examplesModalEl, false);
+    examplesModalCloseBtnEl?.focus();
+  };
+
+  const closeExamplesModal = (): void => {
+    hideExamplesConfirmBar();
+    if (shell.getOpenModalId() === "modal-workspace-examples") {
+      shell.closeModal("modal-workspace-examples");
+    }
+    setHidden(examplesModalEl, true);
+  };
+
+  const hasNonEmptyWorkspace = (): boolean =>
+    typedWorkspace.listRegisteredObjects().length > 0 ||
+    lqr.getCommittedSnapshot() !== null ||
+    lqr.isPendingCommit();
+
+  const performGalleryLoad = async (id: ExampleProjectId): Promise<void> => {
+    if (loadingGalleryExample) return;
+    loadingGalleryExample = true;
+    const desc = getExampleProjectDescriptor(id);
+    if (examplesStatusEl) {
+      examplesStatusEl.textContent = `Carregando exemplo '${desc?.title ?? id}' de forma passiva…`;
+    }
+    try {
+      const loaded = await shell.loadGalleryExample(id, {
+        baseUrl: options?.galleryBaseUrl,
+        fetchImpl: options?.galleryFetchImpl,
+        importCtrlab: options?.galleryImportCtrlab,
+      });
+      projectTitle = loaded.descriptor.title;
+      if (projectTitleInputEl) projectTitleInputEl.value = projectTitle;
+      if (examplesStatusEl) {
+        examplesStatusEl.textContent = `Exemplo '${loaded.descriptor.title}' carregado com sucesso.`;
+      }
+      closeExamplesModal();
+    } catch (err: unknown) {
+      if (examplesStatusEl) {
+        examplesStatusEl.textContent =
+          err instanceof Error ? err.message : "Falha ao carregar exemplo da galeria.";
+      }
+      shell.presentError(err);
+    } finally {
+      loadingGalleryExample = false;
+    }
+  };
+
+  examplesOpenBtnEl?.addEventListener("click", (ev) => {
+    openExamplesModal(ev.currentTarget as HTMLElement | null);
+  });
+  examplesModalCloseBtnEl?.addEventListener("click", closeExamplesModal);
+  examplesModalEl?.addEventListener("keydown", (ev: KeyboardEvent) => {
+    if (ev.key === "Escape") {
+      ev.preventDefault();
+      closeExamplesModal();
+    }
+  });
+  examplesConfirmCancelBtnEl?.addEventListener("click", () => {
+    hideExamplesConfirmBar();
+    if (examplesStatusEl) {
+      examplesStatusEl.textContent = "Carregamento cancelado; Workspace atual preservado.";
+    }
+  });
+  examplesConfirmProceedBtnEl?.addEventListener("click", () => {
+    const targetId = pendingGalleryExampleId;
+    hideExamplesConfirmBar();
+    if (targetId) {
+      void performGalleryLoad(targetId);
+    }
+  });
+  examplesListEl?.addEventListener("click", (ev: Event) => {
+    const target = ev.target as HTMLElement | null;
+    const btn = target?.closest?.('[data-action="load-gallery-example"]') as HTMLElement | null;
+    const rawId = btn?.getAttribute("data-example-id") ?? "";
+    if (!rawId || !isExampleProjectId(rawId)) return;
+    if (hasNonEmptyWorkspace()) {
+      pendingGalleryExampleId = rawId;
+      const desc = getExampleProjectDescriptor(rawId);
+      if (examplesConfirmTextEl) {
+        examplesConfirmTextEl.textContent = `O Workspace atual possui modelos, controladores ou datasets ativos. Deseja substituir o Workspace pelo exemplo "${desc?.title ?? rawId}"?`;
+      }
+      setHidden(examplesConfirmBarEl, false);
+      examplesConfirmProceedBtnEl?.focus();
+      return;
+    }
+    void performGalleryLoad(rawId);
   });
 
   for (const btn of tabButtons) {

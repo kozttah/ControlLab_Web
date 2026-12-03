@@ -97,6 +97,8 @@ export interface IdentificationModeMetricsView {
   fit_percent: number | null;
   fit_per_channel: readonly (number | null)[];
   rmse: number | null;
+  r2: number | null;
+  nrmse: number | null;
 }
 
 export interface IdentificationPartitionMetricsView {
@@ -109,8 +111,13 @@ export interface IdentificationPartitionMetricsView {
 
 export interface IdentificationInformationCriteriaView {
   aic: number | null;
+  aicc: number | null;
   bic: number | null;
+  mdl: number | null;
   fpe: number | null;
+  rss: number | null;
+  n_params: number | null;
+  n_eff: number | null;
 }
 
 export interface IdentificationExcitationDiagnosticsView {
@@ -119,6 +126,10 @@ export interface IdentificationExcitationDiagnosticsView {
   rank_deficient: boolean;
   condition: number | null;
   pe_satisfied: boolean | null;
+  is_persistently_exciting: boolean | null;
+  numerical_rank: number | null;
+  max_order_satisfied: number | null;
+  condition_number: number | null;
   singular_values: readonly number[];
   hankel_singular_values: readonly number[];
 }
@@ -133,6 +144,13 @@ export interface IdentificationResidualDiagnosticsView {
   autocorrelation: readonly number[];
   cross_lags: readonly number[];
   crosscorrelation_u_e: readonly number[];
+  ljung_box_q: number | null;
+  ljung_box_pvalue: number | null;
+  ljung_box_df: number | null;
+  autocorr_exceeding_95_fraction: number | null;
+  crosscorr_exceeding_95_fraction: number | null;
+  whiteness_passed: boolean | null;
+  independence_passed: boolean | null;
   whiteness_within_99_fraction: number | null;
   uncorrelated_input_within_99_fraction: number | null;
   whiteness_consistent_at_99: boolean | null;
@@ -664,6 +682,8 @@ function parseModeMetrics(
       fit_percent: null,
       fit_per_channel: [],
       rmse: null,
+      r2: null,
+      nrmse: null,
     };
   }
   const fitPerChannel = Array.isArray(raw.fit_per_channel)
@@ -674,6 +694,8 @@ function parseModeMetrics(
     fit_percent: parseFiniteNumOrNull(raw.fit_percent),
     fit_per_channel: fitPerChannel,
     rmse: parseFiniteNumOrNull(raw.rmse),
+    r2: parseFiniteNumOrNull(raw.r2),
+    nrmse: parseFiniteNumOrNull(raw.nrmse),
   };
 }
 
@@ -714,17 +736,11 @@ function parseResidualDiagnostics(
       : 0;
   const bounds = isPlainObject(raw.confidence_bounds) ? raw.confidence_bounds : {};
   const b95 =
-    typeof bounds.bound_95 === "number" && Number.isFinite(bounds.bound_95)
-      ? bounds.bound_95
-      : nEff > 0
-        ? 1.959963984540054 / Math.sqrt(nEff)
-        : 0.2;
+    parseFiniteNumOrNull(bounds.bound_95 ?? raw.conf_95 ?? raw.bound_95) ??
+    (nEff > 0 ? 1.959963984540054 / Math.sqrt(nEff) : 0.2);
   const b99 =
-    typeof bounds.bound_99 === "number" && Number.isFinite(bounds.bound_99)
-      ? bounds.bound_99
-      : nEff > 0
-        ? 2.5758293035489004 / Math.sqrt(nEff)
-        : 0.25;
+    parseFiniteNumOrNull(bounds.bound_99 ?? raw.conf_99 ?? raw.bound_99) ??
+    (nEff > 0 ? 2.5758293035489004 / Math.sqrt(nEff) : 0.25);
 
   const lags = Array.isArray(raw.lags)
     ? raw.lags.filter((v): v is number => typeof v === "number" && Number.isFinite(v))
@@ -736,29 +752,53 @@ function parseResidualDiagnostics(
     : [];
 
   let autocorr: number[] = [];
-  if (Array.isArray(raw.autocorrelation)) {
-    if (raw.autocorrelation.every((v) => typeof v === "number")) {
-      autocorr = raw.autocorrelation as number[];
-    } else if (Array.isArray(raw.autocorrelation[0])) {
-      autocorr = (raw.autocorrelation[0] as unknown[]).filter(
+  const rawAutocorr = raw.autocorrelation ?? raw.autocorr;
+  if (Array.isArray(rawAutocorr)) {
+    if (rawAutocorr.every((v) => typeof v === "number")) {
+      autocorr = rawAutocorr as number[];
+    } else if (Array.isArray(rawAutocorr[0])) {
+      autocorr = (rawAutocorr[0] as unknown[]).filter(
         (v): v is number => typeof v === "number" && Number.isFinite(v),
       );
     }
   }
 
   let crosscorr: number[] = [];
-  if (Array.isArray(raw.crosscorrelation_u_e)) {
-    if (raw.crosscorrelation_u_e.every((v) => typeof v === "number")) {
-      crosscorr = raw.crosscorrelation_u_e as number[];
+  const rawCrosscorr = raw.crosscorrelation_u_e ?? raw.crosscorr;
+  if (Array.isArray(rawCrosscorr)) {
+    if (rawCrosscorr.every((v) => typeof v === "number")) {
+      crosscorr = rawCrosscorr as number[];
     } else if (
-      Array.isArray(raw.crosscorrelation_u_e[0]) &&
-      Array.isArray((raw.crosscorrelation_u_e[0] as unknown[])[0])
+      Array.isArray(rawCrosscorr[0]) &&
+      Array.isArray((rawCrosscorr[0] as unknown[])[0])
     ) {
-      crosscorr = ((raw.crosscorrelation_u_e[0] as unknown[])[0] as unknown[]).filter(
+      crosscorr = ((rawCrosscorr[0] as unknown[])[0] as unknown[]).filter(
         (v): v is number => typeof v === "number" && Number.isFinite(v),
       );
     }
   }
+
+  const within95 = parseFiniteNumOrNull(raw.whiteness_within_95_fraction);
+  const crossWithin95 = parseFiniteNumOrNull(raw.uncorrelated_input_within_95_fraction);
+  const autocorrExceed95 =
+    parseFiniteNumOrNull(raw.autocorr_exceeding_95_fraction) ??
+    (within95 !== null ? Math.max(0, 1 - within95) : null);
+  const crosscorrExceed95 =
+    parseFiniteNumOrNull(raw.crosscorr_exceeding_95_fraction) ??
+    (crossWithin95 !== null ? Math.max(0, 1 - crossWithin95) : null);
+
+  const whitenessPassed =
+    typeof raw.whiteness_passed === "boolean"
+      ? raw.whiteness_passed
+      : typeof raw.whiteness_consistent_at_99 === "boolean"
+        ? raw.whiteness_consistent_at_99
+        : null;
+  const independencePassed =
+    typeof raw.independence_passed === "boolean"
+      ? raw.independence_passed
+      : typeof raw.input_uncorrelated_at_99 === "boolean"
+        ? raw.input_uncorrelated_at_99
+        : null;
 
   return {
     partition,
@@ -770,6 +810,13 @@ function parseResidualDiagnostics(
     autocorrelation: autocorr,
     cross_lags: crossLags,
     crosscorrelation_u_e: crosscorr,
+    ljung_box_q: parseFiniteNumOrNull(raw.ljung_box_q),
+    ljung_box_pvalue: parseFiniteNumOrNull(raw.ljung_box_pvalue ?? raw.ljung_box_p_value),
+    ljung_box_df: parseFiniteNumOrNull(raw.ljung_box_df),
+    autocorr_exceeding_95_fraction: autocorrExceed95,
+    crosscorr_exceeding_95_fraction: crosscorrExceed95,
+    whiteness_passed: whitenessPassed,
+    independence_passed: independencePassed,
     whiteness_within_99_fraction: parseFiniteNumOrNull(
       raw.whiteness_within_99_fraction,
     ),
@@ -1301,24 +1348,33 @@ export class IdentificationWorkspace {
 
     const icRaw = isPlainObject(metricsRoot.information_criteria)
       ? metricsRoot.information_criteria
-      : idModelDto &&
-          isPlainObject(idModelDto.metrics) &&
-          isPlainObject(idModelDto.metrics.information_criteria)
-        ? idModelDto.metrics.information_criteria
-        : {};
+      : isPlainObject(diag.information_criteria)
+        ? diag.information_criteria
+        : idModelDto &&
+            isPlainObject(idModelDto.metrics) &&
+            isPlainObject(idModelDto.metrics.information_criteria)
+          ? idModelDto.metrics.information_criteria
+          : {};
     const informationCriteria: IdentificationInformationCriteriaView = {
       aic: parseFiniteNumOrNull(icRaw.aic ?? diag.aic),
+      aicc: parseFiniteNumOrNull(icRaw.aicc ?? diag.aicc),
       bic: parseFiniteNumOrNull(icRaw.bic ?? diag.bic),
+      mdl: parseFiniteNumOrNull(icRaw.mdl ?? diag.mdl ?? icRaw.bic ?? diag.bic),
       fpe: parseFiniteNumOrNull(icRaw.fpe ?? diag.fpe),
+      rss: parseFiniteNumOrNull(icRaw.rss ?? diag.rss),
+      n_params: parseFiniteNumOrNull(icRaw.n_params ?? icRaw.n_parameters ?? diag.n_params),
+      n_eff: parseFiniteNumOrNull(icRaw.n_eff ?? icRaw.n_effective_samples ?? diag.n_eff),
     };
 
     const excDto =
       idModelDto && isPlainObject(idModelDto.excitation_diagnostics)
         ? idModelDto.excitation_diagnostics
         : {};
-    const peDto = isPlainObject(excDto.pe_diagnostics)
-      ? excDto.pe_diagnostics
-      : {};
+    const peDto = isPlainObject(diag.persistence_of_excitation)
+      ? diag.persistence_of_excitation
+      : isPlainObject(excDto.pe_diagnostics)
+        ? excDto.pe_diagnostics
+        : {};
 
     const singularValues: number[] = Array.isArray(diag.singular_values)
       ? diag.singular_values.filter(
@@ -1336,29 +1392,48 @@ export class IdentificationWorkspace {
         ? diag.rank
         : Array.isArray(diag.rank)
           ? (diag.rank as number[])
-          : null;
+          : typeof peDto.numerical_rank === "number"
+            ? peDto.numerical_rank
+            : null;
     const expectedRankVal =
       typeof diag.expected_rank === "number"
         ? diag.expected_rank
         : Array.isArray(diag.expected_rank)
           ? (diag.expected_rank as number[])
-          : null;
+          : typeof peDto.expected_rank === "number"
+            ? peDto.expected_rank
+            : null;
+
+    const peSatisfied =
+      typeof peDto.is_persistently_exciting === "boolean"
+        ? peDto.is_persistently_exciting
+        : typeof resp.assumptions?.pe_satisfied === "boolean"
+          ? resp.assumptions.pe_satisfied
+          : typeof peDto.pe_satisfied === "boolean"
+            ? peDto.pe_satisfied
+            : null;
+    const conditionNum = parseFiniteNumOrNull(
+      peDto.condition_number ?? diag.condition ?? excDto.condition ?? peDto.condition_raw,
+    );
+    const numericalRank = parseFiniteNumOrNull(
+      peDto.numerical_rank ?? (typeof rankVal === "number" ? rankVal : null),
+    );
+    const maxOrderSatisfied = parseFiniteNumOrNull(
+      peDto.max_order_satisfied ?? diag.max_order_satisfied,
+    );
 
     const excitation: IdentificationExcitationDiagnosticsView = {
       rank: rankVal,
       expected_rank: expectedRankVal,
       rank_deficient: Boolean(
-        diag.rank_deficient ?? excDto.rank_deficient ?? false,
+        diag.rank_deficient ?? excDto.rank_deficient ?? peDto.rank_deficient ?? false,
       ),
-      condition: parseFiniteNumOrNull(
-        diag.condition ?? excDto.condition ?? peDto.condition_raw,
-      ),
-      pe_satisfied:
-        typeof resp.assumptions?.pe_satisfied === "boolean"
-          ? resp.assumptions.pe_satisfied
-          : typeof peDto.pe_satisfied === "boolean"
-            ? peDto.pe_satisfied
-            : null,
+      condition: conditionNum,
+      pe_satisfied: peSatisfied,
+      is_persistently_exciting: peSatisfied,
+      numerical_rank: numericalRank,
+      max_order_satisfied: maxOrderSatisfied,
+      condition_number: conditionNum,
       singular_values: singularValues,
       hankel_singular_values: hankelSvals,
     };
@@ -1366,12 +1441,24 @@ export class IdentificationWorkspace {
     const residRoot =
       idModelDto && isPlainObject(idModelDto.residual_diagnostics)
         ? idModelDto.residual_diagnostics
-        : {};
-    const trainResiduals = parseResidualDiagnostics(residRoot.train, "train");
+        : isPlainObject(diag.residuals)
+          ? diag.residuals
+          : {};
+    const diagResid = isPlainObject(diag.residuals) ? diag.residuals : {};
+    const trainResiduals = parseResidualDiagnostics(
+      residRoot.train ?? diagResid.train,
+      "train",
+    );
     const validationResiduals =
       operation === "identification.validate_model"
-        ? parseResidualDiagnostics(res.residual_diagnostics, "validation")
-        : parseResidualDiagnostics(residRoot.validation, "validation");
+        ? parseResidualDiagnostics(
+            res.residual_diagnostics ?? diagResid.validation,
+            "validation",
+          )
+        : parseResidualDiagnostics(
+            residRoot.validation ?? diagResid.validation,
+            "validation",
+          );
 
     const poles = parseComplexPairOrNull(res.poles);
     const spectralRadius = parseFiniteNumOrNull(

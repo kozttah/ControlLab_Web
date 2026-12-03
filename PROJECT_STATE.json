@@ -8309,6 +8309,242 @@
       "f9_review": "accepted",
       "handoff_ref": "docs/audits/handoffs/WP-PH14-06-F9-PHASE14-ORACLES-E2E-AND-CLOSURE.md",
       "acceptance_scope": "phase14_independent_oracles_tpmt_femt_tracking_discrete_id_gallery_build_wiring_and_e2e_closure"
+    },
+    {
+      "wp_id": "WP-PH15-01-F1-MISSING-ENGINE-RPCS",
+      "front": "f1-core-io",
+      "phase": "Phase15-Engine-To-UI-Feature-Parity",
+      "title": "Expor via RPC as operações já existentes no motor de Identificação, SISO, I/O (.pvm/CSV) e Observador TS não medido",
+      "allowed_paths": [
+        "control_lab/core/rpc.py",
+        "control_lab/io/",
+        "tests/unit/f1/"
+      ],
+      "dependencies": [
+        "WP-PH14-06-F9-PHASE14-ORACLES-E2E-AND-CLOSURE"
+      ],
+      "requirement_ids": [
+        "R-01",
+        "R-04",
+        "R-05",
+        "R-09",
+        "R-20",
+        "R-21"
+      ],
+      "normative_tests": [
+        "T-PH15-01"
+      ],
+      "acceptance_cmd": "ruff check control_lab/core/rpc.py control_lab/io tests/unit/f1 && mypy control_lab/core/rpc.py && mypy control_lab/io && pytest tests/unit/f1/ -q",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/Phase15-Engine-To-UI-Feature-Parity.md",
+      "acceptance_requirements": [
+        "Adicionar handlers tipados e registrados em SUPPORTED_OPERATIONS para identification.{select_model_order,preprocess_dataset,split_train_validation,check_persistence_of_excitation,generate_prbs}, frequency.{design_pid,design_lead,design_lag,design_lead_lag}, io.{extract_lti_from_pvm,dataset_to_csv}, fuzzy.simulate_ts_unmeasured_observer e optimization.ts_unmeasured_observer_lmi.",
+        "Preservar passividade ADR-013 na extração LTI de .pvm, finitude JSON estrita e cobertura unitária completa em tests/unit/f1/."
+      ]
+    },
+    {
+      "wp_id": "WP-PH15-02-F7-PHASE15-BRIDGE-CONTRACTS",
+      "front": "f7-worker-bridge",
+      "phase": "Phase15-Engine-To-UI-Feature-Parity",
+      "title": "Tipar na ponte Web/Worker todos os RPCs novos e legados sem UI (Identificação, SISO, Espaço de Estados, Interconnect, .pvm e Observador TS)",
+      "allowed_paths": [
+        "web/bridge/",
+        "web/worker/",
+        "web/storage/",
+        "tests/unit/f7/"
+      ],
+      "dependencies": [
+        "WP-PH15-01-F1-MISSING-ENGINE-RPCS"
+      ],
+      "requirement_ids": [
+        "R-20",
+        "R-21",
+        "R-23"
+      ],
+      "normative_tests": [
+        "T-PH15-02"
+      ],
+      "acceptance_cmd": "npm --prefix web run typecheck && node scripts/run_web_tests.mjs --scope f7",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/Phase15-Engine-To-UI-Feature-Parity.md",
+      "acceptance_requirements": [
+        "Adicionar tipos de payload/resposta em protocol.ts, métodos em client.ts, suporte em mock_adapter.ts e resolução de referências em payload_references.ts para os RPCs novos da Fase 15 e para core.interconnect, io.import_pvm e statespace.{design_pole_placement,design_lqi,design_kalman,discretize_zoh,check_pbh,gramians,solve_care,solve_dare,solve_lyapunov,solve_sylvester}.",
+        "Cobrir round-trip CPython e MockWorkerAdapter em tests/unit/f7/ sem quebrar testes existentes."
+      ]
+    },
+    {
+      "wp_id": "WP-PH15-03-F8-TAB1-ID-AND-TAB2-SISO-PARITY",
+      "front": "f8-ui-charts",
+      "phase": "Phase15-Engine-To-UI-Feature-Parity",
+      "title": "Expor na Aba 1 (seleção de ordem, pré-processamento/split, PE, PRBS, CSV) e na Aba 2 (síntese analítica PID/Lead/Lag/Lead-Lag)",
+      "allowed_paths": [
+        "web/app/",
+        "web/features/",
+        "web/charts/",
+        "tests/unit/f8/"
+      ],
+      "dependencies": [
+        "WP-PH15-02-F7-PHASE15-BRIDGE-CONTRACTS"
+      ],
+      "requirement_ids": [
+        "R-04",
+        "R-09",
+        "R-26",
+        "R-27"
+      ],
+      "normative_tests": [
+        "T-UI-01",
+        "T-PH15-03"
+      ],
+      "acceptance_cmd": "npm --prefix web run typecheck && node scripts/run_web_tests.mjs --scope f8 && npm --prefix web run build",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/Phase15-Engine-To-UI-Feature-Parity.md",
+      "acceptance_requirements": [
+        "Aba 1: adicionar varredura automática de ordens (tabela AIC/AICc/BIC/FPE com recomendação), controles de pré-processamento e divisão treino/validação, checagem prévia de PE, gerador PRBS e exportação CSV de dataset.",
+        "Aba 2: adicionar assistente de síntese analítica PID, Lead, Lag e Lead-Lag conectado ao motor Python com registro do compensador no Workspace."
+      ]
+    },
+    {
+      "wp_id": "WP-PH15-04-F8-TAB3-STATESPACE-FULL-PARITY",
+      "front": "f8-ui-charts",
+      "phase": "Phase15-Engine-To-UI-Feature-Parity",
+      "title": "Expor na Aba 3 alocação de polos, LQI, Filtro de Kalman, discretização ZOH, PBH/Gramianos e equações matriciais",
+      "allowed_paths": [
+        "web/app/",
+        "web/features/",
+        "web/charts/",
+        "tests/unit/f8/"
+      ],
+      "dependencies": [
+        "WP-PH15-03-F8-TAB1-ID-AND-TAB2-SISO-PARITY"
+      ],
+      "requirement_ids": [
+        "R-03",
+        "R-26",
+        "R-27"
+      ],
+      "normative_tests": [
+        "T-UI-01",
+        "T-PH15-04"
+      ],
+      "acceptance_cmd": "npm --prefix web run typecheck && node scripts/run_web_tests.mjs --scope f8 && npm --prefix web run build",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/Phase15-Engine-To-UI-Feature-Parity.md",
+      "acceptance_requirements": [
+        "Aba 3: expor síntese por Alocação de Polos, LQI e Filtro de Kalman com registro de controladores/observadores no Workspace, além de discretização ZOH gerando novo modelo discreto.",
+        "Aba 3: expor painel estrutural PBH modo a modo + Gramianos/Hankel e calculadora de equações CARE, DARE, Lyapunov e Sylvester com exibição de resíduo verificado."
+      ]
+    },
+    {
+      "wp_id": "WP-PH15-05-F8-WORKSPACE-INTERCONNECT-PVM-AND-TAB7-PRESETS",
+      "front": "f8-ui-charts",
+      "phase": "Phase15-Engine-To-UI-Feature-Parity",
+      "title": "Expor Interconexão e importação passiva .pvm no Workspace, Observador TS não medido e presets LMI na Aba 7",
+      "allowed_paths": [
+        "web/app/",
+        "web/features/",
+        "web/charts/",
+        "tests/unit/f8/"
+      ],
+      "dependencies": [
+        "WP-PH15-04-F8-TAB3-STATESPACE-FULL-PARITY"
+      ],
+      "requirement_ids": [
+        "R-01",
+        "R-05",
+        "R-06",
+        "R-20",
+        "R-21",
+        "R-26",
+        "R-27"
+      ],
+      "normative_tests": [
+        "T-UI-01",
+        "T-PH15-05"
+      ],
+      "acceptance_cmd": "npm --prefix web run typecheck && node scripts/run_web_tests.mjs --scope f8 && npm --prefix web run build",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/Phase15-Engine-To-UI-Feature-Parity.md",
+      "acceptance_requirements": [
+        "Workspace Dock: adicionar modal de Interconexão (série, paralelo, realimentação via core.interconnect) e importação estritamente passiva de .pvm com extração opcional de modelo LTI (ADR-013).",
+        "Abas 6/7: expor fluxo de observador TS com premissas não medidas (síntese LMI + simulação de erro de estimação) e presets LMI dedicados para D-estabilidade (regional_pole_placement_lmi) e H-infinito BRL (hinf_brl_lmi)."
+      ]
+    },
+    {
+      "wp_id": "WP-PH15-06-F8-PHASE15-MANUAL-UPDATE",
+      "front": "f8-ui-charts",
+      "phase": "Phase15-Engine-To-UI-Feature-Parity",
+      "title": "Atualizar Manual ilustrado Markdown, PDF A4 e docs/README com todas as novas bancadas e ferramentas da Fase 15",
+      "allowed_paths": [
+        "docs/manual/",
+        "docs/README.md",
+        "tests/unit/f8/"
+      ],
+      "dependencies": [
+        "WP-PH15-05-F8-WORKSPACE-INTERCONNECT-PVM-AND-TAB7-PRESETS"
+      ],
+      "requirement_ids": [
+        "R-20",
+        "R-27"
+      ],
+      "normative_tests": [
+        "T-PH15-06"
+      ],
+      "acceptance_cmd": "git diff --check && python scripts/project_governance.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/Phase15-Engine-To-UI-Feature-Parity.md",
+      "acceptance_requirements": [
+        "Documentar na nova seção do Manual Markdown e no PDF A4 regenerado os fluxos de seleção de ordem/PRBS, síntese SISO, Espaço de Estados completo, Interconexão/.pvm passivo, Observador TS não medido e presets LMI.",
+        "Atualizar docs/README.md mantendo todos os links relativos íntegros."
+      ]
+    },
+    {
+      "wp_id": "WP-PH15-07-F9-PHASE15-PARITY-AUDIT-AND-E2E",
+      "front": "f9-integration-qa",
+      "phase": "Phase15-Engine-To-UI-Feature-Parity",
+      "title": "Auditar paridade motor-UI, oráculos independentes, suíte E2E Playwright e encerrar a Fase 15",
+      "allowed_paths": [
+        "tests/oracles/",
+        "tests/e2e/",
+        "tests/security/",
+        "scripts/",
+        "docs/audits/handoffs/",
+        "docs/architecture/Phase15-Engine-To-UI-Feature-Parity.md",
+        "PROJECT_STATE.json",
+        "README.md"
+      ],
+      "dependencies": [
+        "WP-PH15-05-F8-WORKSPACE-INTERCONNECT-PVM-AND-TAB7-PRESETS",
+        "WP-PH15-06-F8-PHASE15-MANUAL-UPDATE"
+      ],
+      "requirement_ids": [
+        "R-01",
+        "R-03",
+        "R-04",
+        "R-05",
+        "R-06",
+        "R-09",
+        "R-20",
+        "R-21",
+        "R-23",
+        "R-26",
+        "R-27"
+      ],
+      "normative_tests": [
+        "T-PH15-01",
+        "T-PH15-02",
+        "T-PH15-03",
+        "T-PH15-04",
+        "T-PH15-05",
+        "T-PH15-06"
+      ],
+      "acceptance_cmd": "ruff check control_lab tests && pytest tests/oracles/ tests/security/ -q && python scripts/project_governance.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/Phase15-Engine-To-UI-Feature-Parity.md",
+      "acceptance_requirements": [
+        "Validar oráculos independentes para os novos fluxos RPC/UI (seleção de ordem, PID/Lead/Lag, PBH/Gramianos/LQI/Kalman/CARE-DARE-Lyapunov-Sylvester, Interconnect, extração LTI passiva de .pvm e Observador TS não medido).",
+        "Adicionar suíte E2E Playwright da Fase 15 garantindo 0 regressões em Chromium/Firefox (Jobs E/G) e emitir parecer de fechamento da Fase 15."
+      ]
     }
   ],
   "audit_history": [

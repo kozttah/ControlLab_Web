@@ -39,3 +39,11 @@ A Fase 14 evolui os três eixos deixados abertos no encerramento da [Fase 12](Ph
 | `WP-PH14-06-F9-PHASE14-ORACLES-E2E-AND-CLOSURE` | F9 | Oráculos independentes (PathView TPMT/FEMT/rastreamento e Identificação), suíte E2E Playwright, regressões de segurança e parecer de encerramento da Fase 14. |
 
 O [estado do projeto](../../PROJECT_STATE.json) registra dependências, caminhos permitidos, comandos de aceite e pareceres F9.
+
+## Encerramento F9
+
+A Fase 14 foi auditada e encerrada pela frente independente `f9-integration-qa` em `WP-PH14-06-F9-PHASE14-ORACLES-E2E-AND-CLOSURE` (parecer [`WP-PH14-06-F9-PHASE14-ORACLES-E2E-AND-CLOSURE.md`](../audits/handoffs/WP-PH14-06-F9-PHASE14-ORACLES-E2E-AND-CLOSURE.md)):
+
+- **Oráculos independentes (`tests/oracles/test_phase14_independent_oracles.py`)**: validação de trajetórias contínuas via `scipy.integrate.solve_ivp(..., method="DOP853", rtol=1e-11, atol=1e-13)` para **TPMT**, **FEMT** (`kuhn_delaunay` e `delaunay`), rastreamento `feedforward` (degrau com `N_bar`) e `integral` ($\dot{\xi} = r - y$), além de recorrência discreta exata e rastreamento integral discreto — todos com erro absoluto máximo $< 10^{-10}$ (muito abaixo da tolerância $10^{-6}$) e importação passiva `load_pvm` (`code_executed == False`). Na Identificação (`T-PH14-03`), fórmulas puras NumPy/SciPy confirmaram RSS, AIC, AICc, BIC/MDL, FPE, posto de Hankel (PE), estatística Q e p-valor de Ljung-Box, recuperação paramétrica ARX/OE/MOESP/N4SID (`FIT% > 97%` em validação) e seleção de ordem verdadeira por BIC.
+- **Galeria `.ctrlab` e Empacotamento (`scripts/build_release.py`)**: os 4 arquivos `.ctrlab` são empacotados em `web/dist/examples/` com verificação SHA-256 contra `web/public/examples/` e `docs/manual/assets/`, assinatura mágica ZIP `PK\x03\x04` e carregamento estritamente passivo (`load_ctrlab`, `code_executed == False`).
+- **Suíte E2E Playwright (`tests/e2e/test_phase14_didactic_ux.py`)**: cobre promoção da Aba 1 fora de *Beta* e cartões de diagnóstico, modal da Galeria de Exemplos com confirmação não destrutiva e carregamento passivo de `pendulo_pdc_setor.ctrlab`, relatório da sessão sem `<script>` não escapado e controles de rastreamento/aviso ADR-013 na Aba 7 (executada em Chromium e Firefox nos Jobs E e G do CI).

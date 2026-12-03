@@ -35,7 +35,7 @@
       "2026-11-30": 1,
       "2026-12-01": 6,
       "2026-12-02": 6,
-      "2026-12-03": 6
+      "2026-12-03": 7
     }
   },
   "audit_reference": {
@@ -8299,13 +8299,16 @@
         "T-PH14-05"
       ],
       "acceptance_cmd": "pytest tests/oracles/ tests/security/ -q && python scripts/project_governance.py",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/Phase14-PDC-Expansion-Id-And-Didactic-UX.md",
       "acceptance_requirements": [
         "Validar trajetórias de TPMT, FEMT, rastreamento e TS/PDC discreto no PathView oficial 0.21.0 / PathSim 0.31.0 contra oráculo SciPy/DOP853 independente.",
         "Validar oráculo independente de Identificação (ARX/OE/MOESP/N4SID + AIC/BIC + resíduos) e aprovar a remoção do status beta da Aba 1.",
         "Executar suíte E2E Playwright para Galeria de Exemplos, Relatório da Sessão e regressões de passividade/XSS e emitir parecer de fechamento da Fase 14."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-PH14-06-F9-PHASE14-ORACLES-E2E-AND-CLOSURE.md",
+      "acceptance_scope": "phase14_independent_oracles_tpmt_femt_tracking_discrete_id_gallery_build_wiring_and_e2e_closure"
     }
   ],
   "audit_history": [

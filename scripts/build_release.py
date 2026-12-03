@@ -90,6 +90,13 @@ def assemble():
     shutil.copyfile(ROOT / "web/app/index.html", DIST / "index.html")
     (DIST / "app").mkdir()
     shutil.copyfile(ROOT / "web/app/styles.css", DIST / "app/styles.css")
+    examples_src = ROOT / "web/public/examples"
+    if examples_src.is_dir():
+        examples_dst = DIST / "examples"
+        examples_dst.mkdir(parents=True, exist_ok=True)
+        for example in sorted(examples_src.glob("*.ctrlab")):
+            if example.is_file():
+                shutil.copyfile(example, examples_dst / example.name)
     shutil.copytree(ROOT / "docs/legal", DIST / "legal")
     shutil.copyfile(ROOT / "LICENSE", DIST / "legal/ControlLab-Web-MIT.txt")
     for archive in sorted((DIST / "pyodide").iterdir()):
@@ -217,6 +224,16 @@ def verify():
     for asset in json.loads(LOCK.read_text())["assets"]:
         if digest((DIST / asset["path"]).read_bytes()) != asset["sha256"]:
             raise ValueError(f"Runtime lock mismatch: {asset['path']}")
+    examples_src = ROOT / "web/public/examples"
+    if DIST.resolve() == (ROOT / "web/dist").resolve() and examples_src.is_dir():
+        for example in sorted(examples_src.glob("*.ctrlab")):
+            if not example.is_file():
+                continue
+            bundled = DIST / "examples" / example.name
+            if not bundled.is_file():
+                raise ValueError(f"Missing bundled gallery example: examples/{example.name}")
+            if digest(bundled.read_bytes()) != digest(example.read_bytes()):
+                raise ValueError(f"Bundled gallery example mismatch: examples/{example.name}")
     print(f"Verified integrity and inventory of {len(expected)} local assets.")
 
 

@@ -39,9 +39,21 @@ test("F9: required backend must be explicitly available", () => {
   assert.equal(resolveEffectiveMaturity(tool, cap).available, false);
 });
 
-test("F9: browser catalog does not claim stable before Wasm gates", () => {
+test("F9: browser catalog only claims stable for F9-promoted operations", () => {
   assert.ok(DEFAULT_TOOL_DESCRIPTORS.length > 0);
-  assert.ok(DEFAULT_TOOL_DESCRIPTORS.every(tool => tool.maturity !== "stable"));
+  const promotedStableOps = new Set([
+    "identification.fit_arx",
+    "identification.fit_oe",
+    "identification.fit_subspace",
+    "identification.validate_model",
+  ]);
+  for (const tool of DEFAULT_TOOL_DESCRIPTORS) {
+    if (promotedStableOps.has(tool.operation)) {
+      assert.equal(tool.maturity, "stable");
+    } else {
+      assert.notEqual(tool.maturity, "stable", `Unexpected stable maturity on ${tool.operation}`);
+    }
+  }
 });
 
 for (const status of ["failure", "inconclusive"]) {

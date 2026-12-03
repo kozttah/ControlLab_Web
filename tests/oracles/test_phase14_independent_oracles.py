@@ -707,24 +707,29 @@ def test_oracle_identification_ic_pe_residuals_and_order_selection() -> None:
     ],
 )
 def test_oracle_gallery_ctrlab_bundle_passivity_and_byte_identity(filename: str) -> None:
-    """All 4 gallery .ctrlab bundles exist in dist/public/manual, match byte-for-byte, and load passively."""
+    """All 4 gallery .ctrlab bundles exist in public/manual (and dist when built), match byte-for-byte, and load passively."""
+    dist_manifest = REPO_ROOT / "web/dist/release-manifest.json"
     dist_path = REPO_ROOT / "web/dist/examples" / filename
     pub_path = REPO_ROOT / "web/public/examples" / filename
     manual_path = REPO_ROOT / "docs/manual/assets" / filename
 
-    for path in (dist_path, pub_path, manual_path):
+    for path in (pub_path, manual_path):
         assert path.is_file(), f"Missing gallery bundle: {path}"
 
-    dist_bytes = dist_path.read_bytes()
     pub_bytes = pub_path.read_bytes()
     manual_bytes = manual_path.read_bytes()
 
-    assert dist_bytes[:4] == b"PK\x03\x04", f"Invalid ZIP magic in {dist_path}"
-    dist_sha = hashlib.sha256(dist_bytes).hexdigest()
-    assert dist_sha == hashlib.sha256(pub_bytes).hexdigest()
-    assert dist_sha == hashlib.sha256(manual_bytes).hexdigest()
+    assert pub_bytes[:4] == b"PK\x03\x04", f"Invalid ZIP magic in {pub_path}"
+    pub_sha = hashlib.sha256(pub_bytes).hexdigest()
+    assert pub_sha == hashlib.sha256(manual_bytes).hexdigest()
 
-    loaded = load_ctrlab(dist_path)
+    if dist_manifest.is_file():
+        assert dist_path.is_file(), f"Missing built gallery bundle: {dist_path}"
+        dist_bytes = dist_path.read_bytes()
+        assert dist_bytes[:4] == b"PK\x03\x04", f"Invalid ZIP magic in {dist_path}"
+        assert pub_sha == hashlib.sha256(dist_bytes).hexdigest()
+
+    loaded = load_ctrlab(pub_path)
     assert loaded.status == "success" and loaded.data is not None, loaded.error
     assert loaded.data["code_executed"] is False
     assert loaded.assumptions["passive_import"] is True

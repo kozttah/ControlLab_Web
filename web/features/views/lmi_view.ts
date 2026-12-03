@@ -2814,8 +2814,14 @@ export class LmiView {
           : trackingMode,
       );
       const safeId = plant.id.replace(/[^A-Za-z0-9_-]+/g, "_") || "plant";
+      const modalTitle =
+        (typeof diag.representation_kind === "string" ? diag.representation_kind : meta.recipeKind) === "sector_nonlinearity" &&
+        resolvedDomain === "Contínuo" &&
+        trackingMode === "regulation"
+          ? "Prévia Python da regulação TS/PDC"
+          : `Prévia Python TS/PDC — ${resolvedRecipe} · ${resolvedDomain} · ${resolvedTracking}`;
       this.onOpenExportModal?.({
-        title: `Prévia Python TS/PDC — ${resolvedRecipe} · ${resolvedDomain} · ${resolvedTracking}`,
+        title: modalTitle,
         description: `Receita: ${resolvedRecipe} | Domínio: ${resolvedDomain} | Modo: ${resolvedTracking}. Baixe o .pvm e inicie a simulação (execução externa iniciada pelo usuário no PathView 0.21.0 com PathSim 0.31.0). O ControlLab Web apenas exibe este código.`,
         filename: `controllab_${safeId}_pdc_r${controllerRevision}.pvm`,
         mimeType: file.media_type,

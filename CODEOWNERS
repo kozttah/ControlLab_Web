@@ -85,6 +85,7 @@
 /web/package-lock.json                     @f9-integration-qa
 /web/tsconfig.json                         @f9-integration-qa
 /web/node-builtins.d.ts                    @f9-integration-qa
+/web/public/                               @f9-integration-qa
 /docs/                                     @f9-integration-qa
 /PROJECT_STATE.json                        @f9-integration-qa
 /AGENTS.md                                 @f9-integration-qa

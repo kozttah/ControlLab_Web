@@ -28,9 +28,15 @@ import {
   verifyPostTransferDetachment,
   type CapabilityDescriptor,
   type ErrorCategory,
+  type ExportPvmDiagnostics,
+  type IdentificationDiagnosticsSummary,
+  type InformationCriteriaDiagnostics,
+  type PersistenceOfExcitationDiagnostics,
   type RealTensor,
+  type ResidualConfidenceDiagnostics,
   type RpcRequest,
   type RpcResponse,
+  type TsPdcTrackingMode,
   type WireBinaryBuffer,
 } from "./protocol.ts";
 import { isTsModelingOperation, TS_MODELING_OPERATIONS } from "./ts_modeling.ts";
@@ -285,6 +291,12 @@ export class MockWorkerAdapter extends BaseEngineClient {
         "statespace.simulate_lti",
         "optimization.solve",
         "optimization.verify",
+        "identification.fit_arx",
+        "identification.fit_oe",
+        "identification.fit_subspace",
+        "identification.validate_model",
+        "io.export_pvm",
+        "io.import_ctrlab",
         "worker.ping",
         "worker.get_stats",
         ...Object.values(TS_MODELING_OPERATIONS),
@@ -307,6 +319,12 @@ export class MockWorkerAdapter extends BaseEngineClient {
         "statespace.simulate_lti": "beta",
         "optimization.solve": "beta",
         "optimization.verify": "beta",
+        "identification.fit_arx": "stable",
+        "identification.fit_oe": "stable",
+        "identification.fit_subspace": "stable",
+        "identification.validate_model": "stable",
+        "io.export_pvm": "stable",
+        "io.import_ctrlab": "stable",
         ...Object.fromEntries(Object.values(TS_MODELING_OPERATIONS).map(operation => [operation, "beta"])),
       },
       lib_versions: { ...this.libVersions },
@@ -748,6 +766,23 @@ export class MockWorkerAdapter extends BaseEngineClient {
       };
     }
 
+    if (request.operation === "io.export_pvm") {
+      return this.runMockExportPvm(request, responseRevision, payload);
+    }
+
+    if (request.operation === "io.import_ctrlab") {
+      return this.runMockImportCtrlab(request, responseRevision, payload);
+    }
+
+    if (
+      request.operation === "identification.fit_arx" ||
+      request.operation === "identification.fit_oe" ||
+      request.operation === "identification.fit_subspace" ||
+      request.operation === "identification.validate_model"
+    ) {
+      return this.runMockIdentification(request, responseRevision, payload);
+    }
+
     throw new ControlLabBridgeError(
       "UNSUPPORTED_MODEL",
       `Operação '${request.operation}' não suportada pelo MockWorkerAdapter.`,
@@ -986,4 +1021,405 @@ export class MockWorkerAdapter extends BaseEngineClient {
       error: null,
     };
   }
+
+  private runMockExportPvm(
+    request: RpcRequest,
+    responseRevision: number,
+    payload: Record<string, unknown>,
+  ): RpcResponse {
+    const plant = isPlainObject(payload.plant) ? payload.plant : null;
+    if (!plant) {
+      throw new ControlLabBridgeError(
+        "VALIDATION_ERROR",
+        "io.export_pvm requer plant canônico no payload.",
+      );
+    }
+    const runtimeProfile =
+      typeof payload.runtime_profile === "string" ? payload.runtime_profile : "official";
+    const scenario = isPlainObject(payload.scenario) ? payload.scenario : {};
+    const dtVal = typeof plant.dt === "number" && Number.isFinite(plant.dt) ? plant.dt : null;
+    const timeDomain = dtVal !== null ? "discrete" : "continuous";
+
+    let trackingMode: TsPdcTrackingMode = "regulation";
+    if (
+      scenario.tracking_mode === "regulation" ||
+      scenario.tracking_mode === "feedforward" ||
+      scenario.tracking_mode === "integral"
+    ) {
+      trackingMode = scenario.tracking_mode;
+    } else if (
+      scenario.integral_gains !== undefined ||
+      scenario.integral_gain !== undefined ||
+      scenario.integral_initial_state !== undefined
+    ) {
+      trackingMode = "integral";
+    } else if (
+      scenario.reference !== undefined ||
+      scenario.feedforward_gain !== undefined ||
+      scenario.N_bar !== undefined
+    ) {
+      trackingMode = "feedforward";
+    }
+
+    const membershipSpec = isPlainObject(plant.membership_spec) ? plant.membership_spec : {};
+    const repKind =
+      typeof membershipSpec.representation_kind === "string"
+        ? membershipSpec.representation_kind
+        : "sector_nonlinearity";
+
+    const codePreview =
+      runtimeProfile === "ts_pdc"
+        ? `# Mock TS/PDC (${repKind}, ${timeDomain}, ${trackingMode})\nimport numpy as np\n`
+        : `# Mock official LTI PVM (${timeDomain})\nimport numpy as np\n`;
+
+    const mockPvmDoc = {
+      version: "1.0.0",
+      metadata: {
+        created: "2026-11-13T00:00:00Z",
+        modified: "2026-11-13T00:00:00Z",
+        name: typeof payload.name === "string" ? payload.name : `Mock ${runtimeProfile}`,
+        runtime_profile: runtimeProfile,
+        representation_kind: runtimeProfile === "ts_pdc" ? repKind : undefined,
+        time_domain: timeDomain,
+        dt: dtVal,
+        tracking_mode: runtimeProfile === "ts_pdc" ? trackingMode : undefined,
+        external_pathview_verified: false,
+      },
+      graph: { nodes: [], connections: [] },
+      events: [],
+      codeContext: { code: codePreview },
+      simulationSettings: {
+        duration: "10.0",
+        dt: dtVal !== null ? String(dtVal) : "0.01",
+        solver: "RKCK54",
+        adaptive: dtVal === null,
+        atol: "1e-6",
+        rtol: "1e-4",
+        ftol: "1e-9",
+        dt_min: "",
+        dt_max: "",
+        ghostTraces: 0,
+        plotResults: true,
+      },
+    };
+    const pvmJson = JSON.stringify(ensureFiniteJson(mockPvmDoc, "$.mock_pvm"));
+    const utf8Bytes = new TextEncoder().encode(pvmJson);
+    const bytesBase64 = encodeBytesBase64(utf8Bytes);
+    const sha256 = sha256Hex(utf8Bytes);
+
+    const diagnostics: ExportPvmDiagnostics = {
+      external_pathview_verified: false,
+      validation_gate: "G-0D",
+      validation_scope: "per_file_execution",
+      block_registry_version: "1.0.0",
+      runtime_profile: runtimeProfile,
+      time_domain: timeDomain,
+      dt: dtVal,
+      code_executed: false,
+      ...(runtimeProfile === "ts_pdc"
+        ? {
+            adapter_profile: "controllab.pathview.ts_pdc.v1",
+            interconnection_kind: "ts_pdc",
+            representation_kind: repKind,
+            tracking_mode: trackingMode,
+            code_preview: codePreview,
+            pathview_target_version: "0.21.0",
+            pathsim_target_version: "0.31.0",
+          }
+        : {}),
+    };
+
+    return {
+      api_version: RPC_API_VERSION,
+      request_id: request.request_id,
+      project_id: request.project_id,
+      project_revision: responseRevision,
+      status: "warning",
+      result: {
+        bytes_base64: bytesBase64,
+        size_bytes: utf8Bytes.byteLength,
+        sha256,
+        media_type: "application/json",
+      },
+      assumptions: {
+        external_pathview_verified: false,
+        code_executed: false,
+        ...(runtimeProfile === "ts_pdc" ? { requires_explicit_user_execution: true } : {}),
+      },
+      diagnostics,
+      provenance: {
+        algorithm: "mock.io.export_pvm",
+        lib_versions: { ...this.libVersions },
+        mock: true,
+      },
+      warnings: [
+        {
+          code: "EXTERNAL_PATHVIEW_NOT_VERIFIED",
+          message: "Exportação .pvm mock ainda requer verificação externa no PathView.",
+        },
+      ],
+      error: null,
+    };
+  }
+
+  private runMockImportCtrlab(
+    request: RpcRequest,
+    responseRevision: number,
+    payload: Record<string, unknown>,
+  ): RpcResponse {
+    const encoded = payload.bytes_base64;
+    if (typeof encoded !== "string" || encoded.trim().length === 0) {
+      throw new ControlLabBridgeError(
+        "VALIDATION_ERROR",
+        "io.import_ctrlab requer bytes_base64 não vazio.",
+      );
+    }
+    return {
+      api_version: RPC_API_VERSION,
+      request_id: request.request_id,
+      project_id: request.project_id,
+      project_revision: responseRevision,
+      status: "success",
+      result: {
+        project_id: request.project_id,
+        project_revision: responseRevision,
+        models: [],
+        controllers: [],
+        experiments: [],
+        datasets: {},
+        passive_import: true,
+        code_executed: false,
+        archive_sha256: sha256Hex(encoded),
+      },
+      assumptions: {
+        passive_import: true,
+        code_executed: false,
+      },
+      diagnostics: {
+        passive_import: true,
+        code_executed: false,
+        encoded_length: encoded.length,
+      },
+      provenance: {
+        algorithm: "mock.io.import_ctrlab",
+        lib_versions: { ...this.libVersions },
+        mock: true,
+      },
+      warnings: [],
+      error: null,
+    };
+  }
+
+  private runMockIdentification(
+    request: RpcRequest,
+    responseRevision: number,
+    payload: Record<string, unknown>,
+  ): RpcResponse {
+    const family =
+      request.operation === "identification.fit_oe"
+        ? "OE"
+        : request.operation === "identification.fit_subspace"
+          ? "SUBSPACE"
+          : "ARX";
+    const hasValidation =
+      payload.val_dataset !== undefined || request.operation === "identification.validate_model";
+
+    const informationCriteria: InformationCriteriaDiagnostics = {
+      aic: -1245.4,
+      aicc: -1245.1,
+      bic: -1231.8,
+      mdl: -1231.8,
+      fpe: 0.00042,
+      rss: 0.081,
+      n_params: 4,
+      n_eff: 196,
+      n_parameters: 4,
+      n_effective_samples: 196,
+    };
+
+    const peDiagnostics: PersistenceOfExcitationDiagnostics = {
+      is_persistently_exciting: true,
+      order: 4,
+      numerical_rank: 4,
+      max_order_satisfied: 4,
+      condition_number: 1.42,
+      covariance_eigenvalues: [1.08, 1.01, 0.94, 0.76],
+      rank_rtol: 1e-10,
+      n_inputs: 1,
+      n_effective_samples: 197,
+      expected_rank: 4,
+      rank_raw: 4,
+      rank_dynamic: 4,
+      rank_deficient: false,
+      condition_raw: 1.45,
+      condition_dynamic: 1.42,
+    };
+
+    const residualDiagnostics: ResidualConfidenceDiagnostics = {
+      autocorr: [1.0, 0.03, -0.02, 0.01, -0.04, 0.02],
+      crosscorr: [-0.01, 0.02, -0.03, 0.01, 0.02, -0.02, 0.01, -0.01, 0.03, -0.02, 0.01],
+      autocorrelation: [1.0, 0.03, -0.02, 0.01, -0.04, 0.02],
+      crosscorrelation_u_e: [-0.01, 0.02, -0.03, 0.01, 0.02, -0.02, 0.01, -0.01, 0.03, -0.02, 0.01],
+      conf_95: 0.14,
+      conf_99: 0.184,
+      bound_95: 0.14,
+      bound_99: 0.184,
+      confidence_bounds: { bound_95: 0.14, bound_99: 0.184 },
+      ljung_box_q: 3.12,
+      ljung_box_pvalue: 0.68,
+      ljung_box_p_value: 0.68,
+      ljung_box_df: 5,
+      autocorr_exceeding_95_lags: [],
+      autocorr_exceeding_95_fraction: 0.0,
+      crosscorr_exceeding_95_lags: [],
+      crosscorr_exceeding_95_fraction: 0.0,
+      whiteness_within_95_fraction: 1.0,
+      whiteness_within_99_fraction: 1.0,
+      uncorrelated_input_within_95_fraction: 1.0,
+      uncorrelated_input_within_99_fraction: 1.0,
+      whiteness_passed: true,
+      independence_passed: true,
+      n_effective_samples: 196,
+      max_lag: 5,
+    };
+
+    const trainMetrics = {
+      partition: "train",
+      n_samples: 200,
+      one_step_prediction: {
+        evaluation_mode: "one_step_prediction",
+        fit_percent: 96.2,
+        r2: 0.9985,
+        rmse: 0.0203,
+        nrmse: 0.038,
+      },
+      free_simulation: {
+        evaluation_mode: "free_simulation",
+        fit_percent: 94.8,
+        r2: 0.9973,
+        rmse: 0.0278,
+        nrmse: 0.052,
+      },
+    };
+
+    const valMetrics = hasValidation
+      ? {
+          partition: "validation",
+          n_samples: 100,
+          one_step_prediction: {
+            evaluation_mode: "one_step_prediction",
+            fit_percent: 95.1,
+            r2: 0.9976,
+            rmse: 0.0241,
+            nrmse: 0.049,
+          },
+          free_simulation: {
+            evaluation_mode: "free_simulation",
+            fit_percent: 93.4,
+            r2: 0.9956,
+            rmse: 0.0324,
+            nrmse: 0.066,
+          },
+        }
+      : null;
+
+    const diagnosticsSummary: IdentificationDiagnosticsSummary = {
+      family,
+      stable: true,
+      pe_satisfied: true,
+      whiteness_passed: true,
+      independence_passed: true,
+      has_validation: hasValidation,
+      ready_for_publication: true,
+      train: trainMetrics,
+      validation: valMetrics,
+      train_metrics: trainMetrics,
+      val_metrics: valMetrics,
+      information_criteria: informationCriteria,
+      persistence_of_excitation: peDiagnostics,
+      residuals: {
+        train: residualDiagnostics,
+        validation: hasValidation ? residualDiagnostics : null,
+      },
+      stability: {
+        is_stable: true,
+        spectral_radius: 0.72,
+      },
+      readiness: {
+        ready_for_publication: true,
+        checks: {
+          stable: true,
+          pe_satisfied: true,
+          whiteness_passed: true,
+          independence_passed: true,
+          has_validation: hasValidation,
+        },
+      },
+    };
+
+    return {
+      api_version: RPC_API_VERSION,
+      request_id: request.request_id,
+      project_id: request.project_id,
+      project_revision: responseRevision,
+      status: "success",
+      result: {
+        identified_model: {
+          kind: "IdentifiedModel",
+          schema_version: "1.0.0",
+          id: `mock-id-${family.toLowerCase()}-rev${responseRevision}`,
+          revision: 1,
+          algorithm: request.operation,
+        },
+        metrics: {
+          information_criteria: informationCriteria,
+          train: trainMetrics,
+          ...(valMetrics ? { validation: valMetrics } : {}),
+        },
+        pe_diagnostics: peDiagnostics,
+        residual_diagnostics: residualDiagnostics,
+        diagnostics_summary: diagnosticsSummary,
+        spectral_radius: 0.72,
+        is_stable: true,
+      },
+      assumptions: {
+        pe_satisfied: true,
+        separate_holdout_validation: hasValidation,
+      },
+      diagnostics: {
+        information_criteria: informationCriteria,
+        pe_diagnostics: peDiagnostics,
+        residual_diagnostics: residualDiagnostics,
+        diagnostics_summary: diagnosticsSummary,
+        spectral_radius: 0.72,
+        is_stable: true,
+      },
+      provenance: {
+        algorithm: `mock.${request.operation}`,
+        lib_versions: { ...this.libVersions },
+        mock: true,
+      },
+      warnings: [],
+      error: null,
+    };
+  }
+}
+
+const BASE64_ALPHABET =
+  "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+function encodeBytesBase64(bytes: Uint8Array): string {
+  let out = "";
+  const len = bytes.length;
+  for (let i = 0; i < len; i += 3) {
+    const b0 = bytes[i];
+    const b1 = i + 1 < len ? bytes[i + 1] : 0;
+    const b2 = i + 2 < len ? bytes[i + 2] : 0;
+    const triple = (b0 << 16) | (b1 << 8) | b2;
+    out += BASE64_ALPHABET[(triple >> 18) & 0x3f];
+    out += BASE64_ALPHABET[(triple >> 12) & 0x3f];
+    out += i + 1 < len ? BASE64_ALPHABET[(triple >> 6) & 0x3f] : "=";
+    out += i + 2 < len ? BASE64_ALPHABET[triple & 0x3f] : "=";
+  }
+  return out;
 }

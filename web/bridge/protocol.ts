@@ -201,6 +201,252 @@ export interface FuzzyEvaluateSurfacePayload {
   grid_resolution?: number;
 }
 
+export interface ObjectRef {
+  id: string;
+  revision: number;
+}
+
+export const PVM_RUNTIME_PROFILES = ["official", "legacy_numeric", "ts_pdc"] as const;
+export type PvmRuntimeProfile = (typeof PVM_RUNTIME_PROFILES)[number];
+
+export const TS_PDC_TRACKING_MODES = ["regulation", "feedforward", "integral"] as const;
+export type TsPdcTrackingMode = (typeof TS_PDC_TRACKING_MODES)[number];
+
+export const PVM_TIME_DOMAINS = ["continuous", "discrete"] as const;
+export type PvmTimeDomain = (typeof PVM_TIME_DOMAINS)[number];
+
+export type TsPdcRepresentationKind =
+  | "sector_nonlinearity"
+  | "tpmt_interpolated"
+  | "tpmt"
+  | "femt_simplicial"
+  | (string & {});
+
+export interface PvmReferenceSignalSpec {
+  type?: "constant" | "step" | "zero" | string;
+  value: number | number[];
+  step_time?: number;
+  names?: string[];
+}
+
+export interface PvmSimulationSettingsOverride {
+  duration?: number | string;
+  dt?: number | string;
+  solver?: string;
+  adaptive?: boolean;
+  atol?: number | string;
+  rtol?: number | string;
+  ftol?: number | string;
+  dt_min?: number | string;
+  dt_max?: number | string;
+  ghostTraces?: number;
+  plotResults?: boolean;
+}
+
+export interface TsPdcExportScenario extends PvmSimulationSettingsOverride {
+  initial_state?: number[];
+  x0?: number[];
+  sign_convention?: "negative" | "positive";
+  simulationSettings?: PvmSimulationSettingsOverride;
+  created_at?: string;
+  modified_at?: string;
+  tracking_mode?: TsPdcTrackingMode;
+  reference?: number[] | number | PvmReferenceSignalSpec;
+  reference_step_time?: number;
+  feedforward_gain?: number[][];
+  N_bar?: number[][];
+  integral_gains?: number[][] | number[][][];
+  integral_gain?: number[][] | number[][][];
+  integral_initial_state?: number[];
+}
+
+export interface ExportPvmBasePayload {
+  plant?: Record<string, unknown>;
+  plant_ref?: ObjectRef;
+  controller?: Record<string, unknown> | null;
+  controller_ref?: ObjectRef;
+  scenario?: Record<string, unknown>;
+  name?: string;
+  target_spec_version?: string;
+  runtime_profile?: PvmRuntimeProfile;
+}
+
+export interface ExportTsPdcPvmPayload {
+  runtime_profile: "ts_pdc";
+  plant?: Record<string, unknown>;
+  plant_ref?: ObjectRef;
+  controller?: Record<string, unknown>;
+  controller_ref?: ObjectRef;
+  scenario: TsPdcExportScenario;
+  name?: string;
+  target_spec_version?: string;
+}
+
+export type ExportPvmPayload = ExportTsPdcPvmPayload | ExportPvmBasePayload;
+
+export interface ExportPvmFileResult extends Record<string, unknown> {
+  bytes_base64: string;
+  size_bytes: number;
+  sha256: string;
+  media_type: string;
+}
+
+export interface ExportPvmDiagnostics extends Record<string, unknown> {
+  external_pathview_verified?: boolean;
+  validation_gate?: string;
+  validation_scope?: string;
+  block_registry_version?: string;
+  runtime_profile?: PvmRuntimeProfile | string;
+  adapter_profile?: string;
+  interconnection_kind?: string;
+  representation_kind?: TsPdcRepresentationKind;
+  time_domain?: PvmTimeDomain;
+  dt?: number | null;
+  tracking_mode?: TsPdcTrackingMode;
+  feedback_sign?: "negative" | "positive" | string;
+  code_preview?: string;
+  pathview_target_version?: string;
+  pathsim_target_version?: string;
+  code_executed?: boolean;
+}
+
+export interface ExportPvmRpcResponse extends RpcResponse {
+  result: ExportPvmFileResult | null;
+  diagnostics: ExportPvmDiagnostics;
+}
+
+export interface ImportCtrlabPayload {
+  bytes_base64: string;
+}
+
+export interface InformationCriteriaDiagnostics {
+  aic: number | null;
+  aicc: number | null;
+  bic: number | null;
+  mdl: number | null;
+  fpe: number | null;
+  rss: number | null;
+  n_params: number;
+  n_eff: number;
+  n_parameters?: number;
+  n_effective_samples?: number;
+  noise_variance?: number | number[];
+}
+
+export interface PersistenceOfExcitationDiagnostics {
+  is_persistently_exciting: boolean;
+  order: number;
+  numerical_rank: number;
+  max_order_satisfied: number;
+  condition_number: number;
+  covariance_eigenvalues: number[];
+  rank_rtol: number;
+  n_inputs?: number;
+  n_effective_samples?: number;
+  expected_rank?: number;
+  rank_raw?: number;
+  rank_dynamic?: number;
+  rank_deficient?: boolean;
+  condition_raw?: number;
+  condition_dynamic?: number;
+  singular_values_raw?: number[];
+  singular_values_dynamic?: number[];
+  channel_std?: number[];
+  is_constant_channel?: boolean[];
+  short_series_fallback?: boolean;
+}
+
+export interface ResidualConfidenceDiagnostics {
+  autocorr?: number[] | number[][];
+  crosscorr?: number[] | number[][][];
+  conf_95?: number | null;
+  conf_99?: number | null;
+  ljung_box_q: number | null;
+  ljung_box_pvalue?: number | null;
+  ljung_box_p_value?: number | null;
+  ljung_box_df?: number;
+  autocorr_exceeding_95_lags?: number[] | number[][];
+  autocorr_exceeding_95_fraction: number | null;
+  crosscorr_exceeding_95_lags?: number[] | number[][][];
+  crosscorr_exceeding_95_fraction: number | null;
+  whiteness_passed: boolean;
+  independence_passed: boolean;
+  n_effective_samples?: number;
+  max_lag?: number;
+  lags?: number[];
+  cross_lags?: number[];
+  confidence_bounds?: {
+    bound_95: number;
+    bound_99: number;
+    [key: string]: number;
+  };
+  autocorrelation?: number[] | number[][];
+  autocorrelation_per_output?: number[][];
+  crosscorrelation_u_e?: number[] | number[][][];
+  crosscorrelation_matrix?: number[][][];
+  max_abs_autocorr_nonzero_lag?: number | null;
+  max_abs_crosscorr?: number | null;
+  whiteness_within_95_fraction?: number | null;
+  whiteness_within_99_fraction?: number | null;
+  uncorrelated_input_within_95_fraction?: number | null;
+  uncorrelated_input_within_99_fraction?: number | null;
+  bound_95?: number | null;
+  bound_99?: number | null;
+}
+
+export interface IdentificationFitMetrics {
+  evaluation_mode?: "one_step_prediction" | "free_simulation" | string;
+  fit_percent: number | null;
+  r2: number | null;
+  rmse: number | null;
+  nrmse: number | null;
+  fit_per_channel?: Array<number | null>;
+}
+
+export interface IdentificationPartitionMetrics {
+  partition?: "train" | "validation" | string;
+  n_samples?: number;
+  one_step_prediction: IdentificationFitMetrics;
+  free_simulation: IdentificationFitMetrics;
+}
+
+export interface IdentificationReadinessChecks {
+  stable: boolean;
+  pe_satisfied: boolean;
+  whiteness_passed: boolean;
+  independence_passed: boolean;
+  has_validation: boolean;
+}
+
+export interface IdentificationDiagnosticsSummary {
+  family?: string;
+  stable: boolean;
+  pe_satisfied: boolean;
+  whiteness_passed: boolean;
+  independence_passed: boolean;
+  has_validation: boolean;
+  ready_for_publication: boolean;
+  train?: IdentificationPartitionMetrics | null;
+  validation?: IdentificationPartitionMetrics | null;
+  train_metrics?: IdentificationPartitionMetrics | null;
+  val_metrics?: IdentificationPartitionMetrics | null;
+  information_criteria?: InformationCriteriaDiagnostics | null;
+  persistence_of_excitation?: Partial<PersistenceOfExcitationDiagnostics> | null;
+  residuals?: {
+    train: ResidualConfidenceDiagnostics | null;
+    validation: ResidualConfidenceDiagnostics | null;
+  };
+  stability?: {
+    is_stable: boolean;
+    spectral_radius: number | null;
+  };
+  readiness?: {
+    ready_for_publication: boolean;
+    checks: IdentificationReadinessChecks;
+  };
+}
+
+
 export type MaturityLevel =
   | "stable"
   | "beta"

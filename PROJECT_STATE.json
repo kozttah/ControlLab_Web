@@ -35,7 +35,7 @@
       "2026-11-30": 1,
       "2026-12-01": 6,
       "2026-12-02": 6,
-      "2026-12-03": 3
+      "2026-12-03": 4
     }
   },
   "audit_reference": {
@@ -8183,12 +8183,15 @@
         "T-PH14-04"
       ],
       "acceptance_cmd": "npm --prefix web run typecheck && node scripts/run_web_tests.mjs --scope f7",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/Phase14-PDC-Expansion-Id-And-Didactic-UX.md",
       "acceptance_requirements": [
         "Expor no protocolo RPC tipado os novos parâmetros de exportação .pvm (receitas TPMT/FEMT, referência/rastreamento, tempo discreto) e os novos diagnósticos estatísticos de Identificação.",
         "Implementar loader passivo para projetos didáticos .ctrlab da galeria com validação de integridade e sem execução de código embutido."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-PH14-03-F7-BRIDGE-EXAMPLES-AND-PDC-CONTRACTS.md",
+      "acceptance_scope": "f7_phase14_pvm_identification_rpc_contracts_and_passive_gallery_loader"
     },
     {
       "wp_id": "WP-PH14-04-F8-PDC-UI-ID-PROMOTION-AND-DIDACTIC-UX",

@@ -14,14 +14,32 @@ import {
   type CapabilityDescriptor,
   type EngineLifecycleState,
   type ExecutionMetrics,
+  type ExportPvmDiagnostics,
+  type ExportPvmFileResult,
+  type ExportPvmPayload,
+  type ExportPvmRpcResponse,
+  type ExportTsPdcPvmPayload,
   type FuzzyEvaluateSurfacePayload,
   type FuzzyFitAnfisPayload,
   type FuzzySystemRef,
+  type IdentificationDiagnosticsSummary,
+  type IdentificationFitMetrics,
+  type IdentificationPartitionMetrics,
+  type ImportCtrlabPayload,
+  type InformationCriteriaDiagnostics,
+  type ObjectRef,
+  type PersistenceOfExcitationDiagnostics,
+  type PvmRuntimeProfile,
+  type PvmTimeDomain,
+  type ResidualConfidenceDiagnostics,
   type RpcRequest,
   type RpcResponse,
   type SolverProgress,
   type SolverProgressEvent,
   type TimeoutPolicy,
+  type TsPdcExportScenario,
+  type TsPdcRepresentationKind,
+  type TsPdcTrackingMode,
 } from "./protocol.ts";
 import {
   TS_MODELING_OPERATIONS,
@@ -158,6 +176,8 @@ export interface FuzzyRpcContext {
   timeout_policy?: TimeoutPolicy;
 }
 
+export type RpcCallContext = FuzzyRpcContext;
+
 export interface ControlLabEngineClient {
   init(options?: EngineInitOptions): Promise<CapabilityDescriptor>;
   execute(request: RpcRequest, options?: ExecuteOptions): Promise<RpcResponse>;
@@ -169,6 +189,21 @@ export interface ControlLabEngineClient {
   evaluateFuzzySurface?(
     context: FuzzyRpcContext,
     payload: FuzzyEvaluateSurfacePayload,
+    options?: ExecuteOptions,
+  ): Promise<RpcResponse>;
+  exportPvm?(
+    context: RpcCallContext,
+    payload: ExportTsPdcPvmPayload,
+    options?: ExecuteOptions,
+  ): Promise<ExportPvmRpcResponse>;
+  exportPvm?(
+    context: RpcCallContext,
+    payload: ExportPvmPayload,
+    options?: ExecuteOptions,
+  ): Promise<ExportPvmRpcResponse>;
+  importCtrlab?(
+    context: RpcCallContext,
+    payload: ImportCtrlabPayload,
     options?: ExecuteOptions,
   ): Promise<RpcResponse>;
   cancel(requestId: string, options?: CancelOptions): Promise<boolean>;
@@ -686,6 +721,59 @@ export abstract class BaseEngineClient implements TsModelingEngineClient {
     );
   }
 
+  public exportPvm(
+    context: RpcCallContext,
+    payload: ExportTsPdcPvmPayload,
+    options?: ExecuteOptions,
+  ): Promise<ExportPvmRpcResponse>;
+  public exportPvm(
+    context: RpcCallContext,
+    payload: ExportPvmPayload,
+    options?: ExecuteOptions,
+  ): Promise<ExportPvmRpcResponse>;
+  public async exportPvm(
+    context: RpcCallContext,
+    payload: ExportPvmPayload,
+    options?: ExecuteOptions,
+  ): Promise<ExportPvmRpcResponse> {
+    const response = await this.execute(
+      {
+        ...context,
+        api_version: RPC_API_VERSION,
+        operation: "io.export_pvm",
+        payload: { ...payload },
+        options: context.options ?? {},
+        timeout_policy: context.timeout_policy ?? {
+          hard_timeout_ms: 60_000,
+          cancel_on_supersede: true,
+        },
+      },
+      { commitOnSuccess: false, ...options },
+    );
+    return response as ExportPvmRpcResponse;
+  }
+
+  public importCtrlab(
+    context: RpcCallContext,
+    payload: ImportCtrlabPayload,
+    options?: ExecuteOptions,
+  ): Promise<RpcResponse> {
+    return this.execute(
+      {
+        ...context,
+        api_version: RPC_API_VERSION,
+        operation: "io.import_ctrlab",
+        payload: { bytes_base64: payload.bytes_base64 },
+        options: { passive_import: true, ...(context.options ?? {}) },
+        timeout_policy: context.timeout_policy ?? {
+          hard_timeout_ms: 60_000,
+          cancel_on_supersede: true,
+        },
+      },
+      { commitOnSuccess: false, ...options },
+    );
+  }
+
   public analyzeSectorPremises(
     context: TsModelingContext,
     payload: AnalyzeSectorPremisesPayload,
@@ -1027,9 +1115,27 @@ export abstract class BaseEngineClient implements TsModelingEngineClient {
 export { RPC_API_VERSION };
 export type {
   ExecutionMetrics,
+  ExportPvmDiagnostics,
+  ExportPvmFileResult,
+  ExportPvmPayload,
+  ExportPvmRpcResponse,
+  ExportTsPdcPvmPayload,
   FuzzyEvaluateSurfacePayload,
   FuzzyFitAnfisPayload,
   FuzzySystemRef,
+  IdentificationDiagnosticsSummary,
+  IdentificationFitMetrics,
+  IdentificationPartitionMetrics,
+  ImportCtrlabPayload,
+  InformationCriteriaDiagnostics,
+  ObjectRef,
+  PersistenceOfExcitationDiagnostics,
+  PvmRuntimeProfile,
+  PvmTimeDomain,
+  ResidualConfidenceDiagnostics,
   SolverProgress,
   SolverProgressEvent,
+  TsPdcExportScenario,
+  TsPdcRepresentationKind,
+  TsPdcTrackingMode,
 };

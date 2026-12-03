@@ -1,6 +1,6 @@
 # Manual de Uso Ilustrado — ControlLab Web
 
-**Edição de dezembro de 2026 · Fase 12 · versão beta**
+**Edição de dezembro de 2026 · Fase 14**
 
 Bem-vindo ao **ControlLab Web**, uma bancada científica integrada de modelagem, identificação, análise clássica/multivariável, controle nebuloso Takagi–Sugeno e síntese convexa via Desigualdades Matriciais Lineares (**LMIs / SDPs**) que executa **100% localmente no navegador** sobre **WebAssembly (`Pyodide`)**, sem necessidade de instalar Python ou servidores externos na máquina do usuário.
 
@@ -14,7 +14,8 @@ Bem-vindo ao **ControlLab Web**, uma bancada científica integrada de modelagem,
 | --- | --- |
 | Projetar a partir de dados | Comece na **Aba 1**, registre um modelo validado no **Workspace** e abra a análise na **Aba 2**, na **Aba 3** ou na **Aba 4**. |
 | Comparar inferência fuzzy com ajuste por dados | Na **Aba 5**, edite as regras, avalie a superfície de controle e treine um ANFIS a partir de um CSV com uma ou mais saídas. |
-| Controlar uma planta não linear | Derive o modelo TS na **Aba 6**, projete o PDC na **Aba 7** e escolha o [diagrama setorial no PathView](#9-regulação-tspdc-setorial-no-pathview) ou o script **PathSim** para as outras receitas compatíveis. |
+| Controlar uma planta não linear | Derive o modelo TS na **Aba 6**, projete o PDC na **Aba 7** e escolha o [diagrama TS/PDC no PathView](#10-fase-14--expansão-tspdc-para-pathview-identificação-consolidada-galeria-de-exemplos-e-relatório-da-sessão) (Setor, TPMT, FEMT, rastreamento ou discreto) ou o script **PathSim**. |
+| Explorar exemplos prontos e documentar | Carregue qualquer projeto da **Galeria de Exemplos Prontos** no Workspace Dock em 1 clique e exporte o **Relatório Técnico da Sessão (HTML / PDF A4)**. |
 
 ---
 
@@ -307,15 +308,63 @@ O conversor oficial do PathView gerou o programa executado pelo PathSim com RKCK
 
 ---
 
-## 10. Resumo de Formatos de Exportação e Interoperabilidade Científica
+## 10. Fase 14 — Expansão TS/PDC para PathView, Identificação Consolidada, Galeria de Exemplos e Relatório da Sessão
+
+A **Fase 14** consolida três avanços integrados na bancada: a expansão da exportação `.pvm` de malhas Takagi–Sugeno / PDC para o **PathView `0.21.0` / PathSim `0.31.0`**, a promoção definitiva da **Aba 1 (Identificação de Sistemas)** fora do status *beta* com diagnósticos estatísticos completos, e duas ferramentas de produtividade didática no **Workspace Dock**: a **Galeria de Exemplos Prontos** em 1 clique e o **Relatório Técnico da Sessão**.
+
+### 10.1 Expansão da Exportação `.pvm` TS/PDC para PathView (`ADR-013`)
+
+Na **Aba 7 (`7. LMIs & Síntese Convexa`)**, o painel de exportação `.pvm` TS/PDC passa a suportar, além da regulação contínua setorial introduzida na Fase 12, quatro novos cenários verificados sob a política estritamente passiva da **ADR-013**:
+
+| Cenário TS/PDC → `.pvm` | Formulação Exportada | Requisitos Verificados |
+| :--- | :--- | :--- |
+| **TPMT (`ts_tpmt`)** | Interpolação determinística das funções de pertinência exportadas por eixo de premissa e produto tensorial dos pesos $h_r(z(x))$ nos vértices $(A_r, B_r)$. | Revisão exata entre planta `TSStateSpace` e controlador `PDCController`; domínio das premissas limitado e finito. |
+| **FEMT (`ts_femt` — Kuhn e Delaunay)** | Avaliação baricêntrica sobre os simplexos exportados (triangulação **Kuhn** ou **Delaunay**), garantindo $\sum_r h_r(z)=1$ e $h_r(z)\ge 0$ dentro do domínio convexo. | Simplexos bem condicionados com jacobiano não singular e premissas endógenas mensuráveis. |
+| **Rastreamento de Referência** | Suporte a referência constante/degrau em dois modos explícitos: **pré-compensação (*feedforward*)** com ganho de regime permanente ou **ação integral aumentada** ($\dot{x}_I = r - y$, com ganhos PDC particionados $[K_x,\; K_I]$). | Declaração explícita do vetor de referência e da matriz de saída controlada; verificação dimensional antes da geração. |
+| **Tempo Discreto (`SampleHold`)** | Malha discreta $x[k+1] = \sum_r h_r(z[k])(A_r x[k] + B_r u[k])$ com bloco **`SampleHold`** sincronizado ao período $T_s > 0$ da planta e do controlador PDC. | Compatibilidade exata de $T_s$ entre planta TS discreta e controlador PDC discreto. |
+
+> **Fronteira passiva (`ADR-013`) e bloqueio científico (`ADR-006`):** o ControlLab Web **nunca** executa automaticamente o código Python contido nos blocos do arquivo `.pvm` durante a prévia, exportação ou reimportação. Toda simulação dinâmica ocorre externamente, somente após ação explícita do usuário no **PathView `0.21.0` / PathSim `0.31.0`**. Politopos incertos com premissas não mensuráveis permanecem bloqueados para síntese PDC sem estimador explícito (`ADR-006`).
+
+### 10.2 Bancada de Identificação Consolidada (Aba 1 — Status Estável)
+
+Com a conclusão do endurecimento estatístico e das auditorias por oráculos independentes, a **Aba 1 (`1. Identificação de Sistemas`)** deixa o status *beta* e opera como bancada estável de modelagem orientada a dados para `ARX`, `OE` e subespaços `MOESP` / `N4SID`:
+
+- **Critérios de Seleção de Ordem (`AIC`, `AICc`, `BIC` e `FPE`):** reportados automaticamente após cada estimação para equilibrar aderência aos dados e parcimônia de parâmetros — `AICc` corrige o viés de amostras finitas, `BIC` penaliza com mais rigor ordens excessivas e `FPE` estima o erro final de predição de Akaike.
+- **Persistência de Excitação (`PE`):** verifica antes e durante a estimação se o sinal de entrada $u[k]$ possui riqueza espectral suficiente (ordem máxima de excitação e posto numérico da matriz de regressores / Hankel), alertando imediatamente quando a excitação é insuficiente para identificar a ordem solicitada.
+- **Teste de Ljung-Box e Bandas de Confiança de 95% / 99%:** avalia quantitativamente a hipótese de brancura dos resíduos ($Q_{\text{LB}}$ e $p$-valor) em conjunto com os gráficos de **autocorrelação dos resíduos** $R_{ee}(\tau)$ e **correlação cruzada entrada–resíduo** $R_{ue}(\tau)$ com bandas de **95%** ($\pm 1{,}96/\sqrt{N}$) e **99%** ($\pm 2{,}58/\sqrt{N}$).
+- **Separação Treino / Validação Reprodutível:** compara lado a lado `FIT%` e `RMSE` em **Previsão 1-Passo** e **Simulação Livre** no conjunto *holdout*, permitindo promover com segurança o modelo validado ao Workspace.
+
+### 10.3 Galeria de Exemplos Prontos (1 Clique no Workspace Dock)
+
+No **Workspace Dock**, o painel **Galeria de Exemplos Prontos** permite carregar projetos didáticos `.ctrlab` pré-validados com apenas **1 clique**, sem necessidade de baixar ou configurar arquivos manualmente:
+
+1. **Pêndulo Amortecido TS/PDC Setorial** ([`pendulo_pdc_setor.ctrlab`](./assets/pendulo_pdc_setor.ctrlab)) — planta TS setorial com controlador PDC estabilizante pronto para inspeção nas **Abas 6 e 7** e exportação PathView.
+2. **Planta MIMO 2×2 e Síntese $\mathcal{H}_\infty$** ([`mimo_hinf_2x2.ctrlab`](./assets/mimo_hinf_2x2.ctrlab)) — planta multivariável 2×2 acoplada pronta para valores singulares, matriz RGA e síntese $\mathcal{H}_\infty$ na **Aba 4**.
+3. **Controle Fuzzy e ANFIS Multi-Saída** ([`anfis_multi_saida.ctrlab`](./assets/anfis_multi_saida.ctrlab)) — sistema Takagi–Sugeno 2×2 acompanhado do dataset de 81 amostras (`anfis_multi_saida.csv`) pronto para a **Aba 5**.
+4. **Identificação ARX e Subespaços** ([`identificacao_arx_subespacos.ctrlab`](./assets/identificacao_arx_subespacos.ctrlab)) — dataset PRBS determinístico ($N = 300$, $T_s = 0{,}1\text{ s}$) de planta discreta de 2ª ordem pronto para `ARX`, `OE` e `MOESP`/`N4SID` na **Aba 1**.
+
+Quando já existem objetos no Workspace atual, a bancada exibe uma **confirmação não destrutiva** inline antes de substituir o projeto (permitindo cancelar com `Esc` e retorno automático de foco). Todo carregamento da galeria passa por validação estrita de lista fechada, assinatura ZIP (`PK\x03\x04`), limite de tamanho e importação passiva `io.import_ctrlab` (`code_executed = false`).
+
+### 10.4 Relatório Técnico da Sessão (HTML Autocontido / Impressão PDF A4)
+
+No cabeçalho do **Workspace Dock**, o botão **Relatório da Sessão** gera localmente no navegador um **documento HTML autocontido** (sem dependência de servidor externo) pronto para arquivamento ou impressão direta em **PDF A4** (`@media print`):
+
+- Reúne metadados do projeto (`project_id`, revisão, data/hora), inventário completo de modelos, datasets, controladores e experimentos confirmados;
+- Inclui certificados numéricos, parâmetros utilizados e trilha de proveniência **R-27**;
+- Aplica sanitização estrita (`escapeHtml`) sobre todos os nomes e metadados do usuário para garantir segurança contra injeção de HTML/script.
+
+---
+
+## 11. Resumo de Formatos de Exportação e Interoperabilidade Científica
 
 | Formato / Botão | Onde Encontrar | Finalidade Prática |
 | :--- | :--- | :--- |
-| **Projeto `.ctrlab` (ZIP)** | Barra Superior (`Abrir .ctrlab` / `Salvar .ctrlab`) | Salva e restaura todo o estado da bancada (modelos, controladores, datasets, receitas TS e condições LMI) com manifesto SHA-256. |
+| **Projeto `.ctrlab` (ZIP)** | Barra Superior (`Abrir .ctrlab` / `Salvar .ctrlab`) e **Galeria de Exemplos Prontos** | Salva e restaura todo o estado da bancada (modelos, controladores, datasets, receitas TS e condições LMI) com manifesto SHA-256 e importação estritamente passiva. |
 | **Diagrama `.pvm` (`PathView 0.21.0`)** | Barra Superior (`Exportar .pvm`) e Aba 3 | Importação visual direta (`Open/Import`) e simulação interativa de malhas lineares/saturadas (`StateSpace` + LQR / LQG / SISO / $\mathcal{H}_\infty$) no PathView. |
-| **Regulação TS/PDC (.pvm)** | Aba 7, painel de exportação experimental | Regulação contínua com receita setorial, premissas endógenas e controlador registrado. Prévia passiva no ControlLab e execução explícita no PathView. |
+| **Malha TS/PDC (`.pvm`)** | Aba 7, painel de exportação PathView | Exportação `.pvm` para receitas **Setor**, **TPMT**, **FEMT** (Kuhn e Delaunay), **rastreamento de referência** (*feedforward* / ação integral) e **tempo discreto** (`SampleHold`), sob fronteira passiva `ADR-013`. |
 | **Simulação `PathSim 0.31.0` (`.py`)** | Aba 7 (`Exportar Simulação PathSim (.py)`) e Aba 5 | Simulação autossuficiente em malha fechada de sistemas não lineares **Takagi–Sugeno + PDC** (Setor, TPMT e FEMT Delaunay) e **Fuzzy Mamdani/TS**. |
 | **Scripts de Derivação TS (`.py` / `.m`)** | Aba 6 (`Exportar Script Python` / `Exportar Script MATLAB`) | Reproduz offline (em NumPy/SciPy ou MATLAB) exatamente os mesmos vértices $(A_r, B_r, C_r, D_r)$ da derivação Setor, TPMT ou FEMT, inclusive para malhas densas acima do teto do navegador. |
 | **Scripts de Otimização LMI (`.py` / `.m` / `.lmi`)** | Aba 7 (`Exportar CVXPY (.py)` / `Exportar YALMIP (.m)` / `Exportar .lmi`) | Permite auditar ou resolver problemas SDP de grande porte offline em solvers externos como **MOSEK**, **Clarabel**, **SeDuMi** ou **SDPT3**. |
 | **Padrão `IEEE 1855-2016 FML` (`.xml`)** | Aba 5 (`Exportar FML` / `Importar FML`) | Intercâmbio padronizado de controladores nebulosos Mamdani e Takagi–Sugeno com outras ferramentas de inteligência computacional. |
+| **Relatório Técnico da Sessão (`.html` / PDF A4)** | Workspace Dock (`Relatório da Sessão`) | Exporta documento HTML autocontido e imprimível em A4 com inventário do Workspace, certificados numéricos e proveniência da sessão. |
 | **Gráficos Vetoriais & Dados (`SVG`, `PNG`, `CSV`)** | Abaixo de todos os gráficos da bancada | Exportação direta para artigos científicos, relatórios técnicos e apresentações, acompanhada de tabelas acessíveis **WCAG 2.2 AA**. |

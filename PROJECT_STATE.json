@@ -35,7 +35,7 @@
       "2026-11-30": 1,
       "2026-12-01": 6,
       "2026-12-02": 6,
-      "2026-12-03": 5
+      "2026-12-03": 6
     }
   },
   "audit_reference": {
@@ -8252,12 +8252,15 @@
         "T-PH14-05"
       ],
       "acceptance_cmd": "git diff --check && npm --prefix web run build && python scripts/project_governance.py",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/Phase14-PDC-Expansion-Id-And-Didactic-UX.md",
       "acceptance_requirements": [
         "Publicar os projetos .ctrlab didáticos da galeria (Pêndulo TS/PDC, MIMO H-infinito, ANFIS multi-saída, Identificação ARX/Subespaços) no bundle estático.",
         "Atualizar Manual_de_Uso_ControlLab_Web.md, gerar Manual_de_Uso_ControlLab_Web.pdf atualizado e indexar os novos roteiros em docs/README.md."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-PH14-05-F8-PHASE14-MANUAL-AND-EXAMPLES.md",
+      "acceptance_scope": "f8_phase14_gallery_ctrlab_assets_manual_section10_a4_pdf_and_docs_readme"
     },
     {
       "wp_id": "WP-PH14-06-F9-PHASE14-ORACLES-E2E-AND-CLOSURE",
@@ -8271,7 +8274,8 @@
         "docs/audits/handoffs/",
         "docs/architecture/Phase14-PDC-Expansion-Id-And-Didactic-UX.md",
         "PROJECT_STATE.json",
-        "README.md"
+        "README.md",
+        "scripts/"
       ],
       "dependencies": [
         "WP-PH14-04-F8-PDC-UI-ID-PROMOTION-AND-DIDACTIC-UX",

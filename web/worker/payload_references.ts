@@ -27,10 +27,22 @@ const PLANT_OPERATIONS = new Set([
   "statespace.discretize_zoh", "statespace.simulate_lti",
   "frequency.eval_response", "frequency.bode", "frequency.stability_margins",
   "frequency.root_locus", "frequency.step_response", "frequency.singular_values",
+  "frequency.design_pid", "frequency.design_lead", "frequency.design_lag", "frequency.design_lead_lag",
   "mimo.singular_values", "mimo.rga", "mimo.sensitivity",
   "mimo.design_decoupler", "mimo.simulate_closed_loop", "mimo.design_hinf",
   "io.export_pvm",
 ]);
+
+const INTERCONNECT_CONTROLLERS = [
+  "StateSpace",
+  "TransferFunction",
+  "StateFeedbackController",
+  "ObserverController",
+  "DynamicController",
+  "PDCController",
+  "FuzzySystem",
+  "IdentifiedModel",
+];
 
 function sources(operation: string, payload: Record<string, unknown>): readonly SourceGroup[] {
   if (operation === "io.export_pvm" && payload.runtime_profile === "ts_pdc") {
@@ -39,20 +51,53 @@ function sources(operation: string, payload: Record<string, unknown>): readonly 
       { target: "controller", inline: ["controller"], refs: ["controller_ref"], kinds: ["PDCController"] },
     ];
   }
+  if (operation === "io.dataset_to_csv") {
+    return [{ target: "dataset", inline: ["dataset"], refs: ["dataset_ref"], kinds: ["Dataset"] }];
+  }
   if (operation === "core.reuse_model") {
     return [{ target: "model", inline: ["model"], refs: ["model_ref"], kinds: REUSABLE }];
   }
   if (operation === "fuzzy.export_ts_derivation_script") {
     return [{ target: "model", inline: ["model"], refs: ["model_ref"], kinds: TS_MODELS }];
   }
+  if (["optimization.ts_unmeasured_observer_lmi", "fuzzy.simulate_ts_unmeasured_observer"].includes(operation)) {
+    return [{
+      target: "ts_model",
+      inline: ["ts_model", "plant", "model"],
+      refs: ["ts_model_ref", "plant_ref", "model_ref"],
+      kinds: TS_MODELS,
+      competingRaw: ["A_vertices", "C_vertices"],
+    }];
+  }
   if (["core.interconnect", "core.validate_interconnection"].includes(operation)) {
-    return [{ target: "plant", inline: ["plant"], refs: ["plant_ref"], kinds: ["StateSpace", "TransferFunction", ...TS_MODELS] }];
+    return [
+      { target: "plant", inline: ["plant"], refs: ["plant_ref"], kinds: ["StateSpace", "TransferFunction", ...TS_MODELS] },
+      { target: "controller", inline: ["controller"], refs: ["controller_ref"], kinds: INTERCONNECT_CONTROLLERS },
+    ];
   }
   if (["fuzzy.evaluate", "fuzzy.evaluate_surface", "fuzzy.export_fml"].includes(operation)) {
     return [{ target: "system", inline: ["system", "plant", "model"], refs: ["system_ref", "plant_ref", "model_ref"], kinds: ["FuzzySystem"] }];
   }
   if (["identification.fit_arx", "identification.fit_oe", "identification.fit_subspace"].includes(operation)) {
     return [dataset, validation];
+  }
+  if (["identification.preprocess_dataset", "identification.split_train_validation"].includes(operation)) {
+    return [dataset];
+  }
+  if (operation === "identification.check_persistence_of_excitation") {
+    return [{ target: "dataset", inline: ["dataset"], refs: ["dataset_ref"], kinds: ["Dataset"], competingRaw: ["u"] }];
+  }
+  if (operation === "identification.select_model_order") {
+    return [
+      {
+        target: "dataset",
+        inline: ["dataset", "train_dataset"],
+        refs: ["dataset_ref", "train_dataset_ref"],
+        kinds: ["Dataset"],
+        competingRaw: ["u", "y", "t"],
+      },
+      validation,
+    ];
   }
   if (operation === "identification.validate_model") {
     return [
@@ -148,3 +193,5 @@ export function materializePayloadReferences(
   }
   return resolved;
 }
+
+export const resolvePayloadReferences = materializePayloadReferences;

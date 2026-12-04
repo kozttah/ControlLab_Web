@@ -446,6 +446,603 @@ export interface IdentificationDiagnosticsSummary {
   };
 }
 
+// ---------------------------------------------------------------------------
+// Phase 15 Typed RPC Contracts (13 new + 12 legacy operations)
+// ---------------------------------------------------------------------------
+
+export type MatrixInput = number[][] | RealTensor;
+export type VectorInput = number[] | RealTensor;
+export type FeedbackSign = "negative" | "positive";
+
+export interface TypedRpcResponse<
+  TResult extends Record<string, unknown> = Record<string, unknown>,
+  TDiagnostics extends Record<string, unknown> = Record<string, unknown>,
+> extends RpcResponse {
+  result: TResult | null;
+  diagnostics: TDiagnostics;
+}
+
+// --- Identification (5 new RPCs) ---
+
+export interface SelectModelOrderCandidates {
+  na_range?: number[];
+  nb_range?: number[];
+  nf_range?: number[];
+  nk_range?: number[];
+  order_range?: number[];
+}
+
+export interface SelectModelOrderPayload {
+  dataset?: Record<string, unknown>;
+  dataset_ref?: ObjectRef;
+  train_dataset?: Record<string, unknown>;
+  train_dataset_ref?: ObjectRef;
+  val_dataset?: Record<string, unknown>;
+  val_dataset_ref?: ObjectRef;
+  u?: VectorInput | MatrixInput;
+  y?: VectorInput | MatrixInput;
+  t?: VectorInput;
+  dt?: number | null;
+  train_ratio?: number;
+  family?: "arx" | "oe" | "subspace" | (string & {});
+  criterion?: "aic" | "aicc" | "bic" | "fpe" | "mdl" | "val_fit" | (string & {});
+  subspace_method?: "moesp" | "n4sid" | (string & {});
+  candidates?: number[] | SelectModelOrderCandidates;
+  orders?: number[];
+  na_range?: number[];
+  nb_range?: number[];
+  nf_range?: number[];
+  nk_range?: number[];
+  order_range?: number[];
+  horizon?: number | null;
+  allow_irregular_sampling?: boolean;
+  seed?: number | null;
+}
+
+export interface SelectModelOrderResult extends Record<string, unknown> {
+  family?: string;
+  criterion?: string;
+  best_order?: Record<string, unknown> | number | null;
+  best_criterion_value?: number | null;
+  best_identified_model?: Record<string, unknown> | null;
+  best_parameters?: Record<string, unknown> | null;
+  recommended?: Record<string, unknown> | null;
+  best_candidate?: Record<string, unknown> | null;
+  best_model?: Record<string, unknown> | null;
+  candidates?: Array<Record<string, unknown>>;
+  table?: Array<Record<string, unknown>>;
+}
+
+export interface PreprocessDatasetPayload {
+  dataset?: Record<string, unknown>;
+  dataset_ref?: ObjectRef;
+  u?: VectorInput | MatrixInput;
+  y?: VectorInput | MatrixInput;
+  t?: VectorInput;
+  dt?: number | null;
+  detrend_mode?: "none" | "mean" | "linear" | (string & {});
+  detrend?: "none" | "mean" | "linear" | (string & {});
+  normalize?: boolean;
+  standardize?: boolean;
+  fit_stats?: Record<string, unknown> | null;
+  stats?: Record<string, unknown> | null;
+  preprocessing_info?: Record<string, unknown> | null;
+  allow_irregular_sampling?: boolean;
+}
+
+export interface PreprocessDatasetResult extends Record<string, unknown> {
+  dataset: Record<string, unknown>;
+  dataset_ref?: ObjectRef;
+  preprocessing_info: Record<string, unknown>;
+  stats?: Record<string, unknown>;
+  fit_stats?: Record<string, unknown>;
+}
+
+export interface SplitTrainValidationPayload {
+  dataset?: Record<string, unknown>;
+  dataset_ref?: ObjectRef;
+  u?: VectorInput | MatrixInput;
+  y?: VectorInput | MatrixInput;
+  t?: VectorInput;
+  dt?: number | null;
+  train_ratio?: number;
+  train_fraction?: number;
+  n_train?: number | null;
+  n_val?: number | null;
+  detrend_mode?: "none" | "mean" | "linear" | (string & {});
+  detrend?: "none" | "mean" | "linear" | (string & {});
+  normalize?: boolean;
+  standardize?: boolean;
+  allow_irregular_sampling?: boolean;
+}
+
+export interface SplitTrainValidationResult extends Record<string, unknown> {
+  train_dataset: Record<string, unknown>;
+  val_dataset: Record<string, unknown>;
+  train_dataset_ref?: ObjectRef;
+  val_dataset_ref?: ObjectRef;
+  split_metadata: Record<string, unknown>;
+  split_info?: Record<string, unknown>;
+  preprocessing_info: Record<string, unknown>;
+  fit_stats?: Record<string, unknown>;
+}
+
+export interface CheckPersistenceOfExcitationPayload {
+  dataset?: Record<string, unknown>;
+  dataset_ref?: ObjectRef;
+  u?: VectorInput | MatrixInput;
+  order: number;
+  rank_rtol?: number;
+  rtol?: number;
+  cond_warn_threshold?: number;
+}
+
+export interface CheckPersistenceOfExcitationResult
+  extends PersistenceOfExcitationDiagnostics, Record<string, unknown> {}
+
+export interface GeneratePrbsPayload {
+  n_samples: number;
+  dt?: number;
+  register_length?: number;
+  register_bits?: number;
+  order?: number;
+  clock_divider?: number;
+  clock_period?: number;
+  levels?: [number, number];
+  amplitude?: number;
+  n_channels?: number;
+  seed?: number | null;
+  dataset_id?: string;
+}
+
+export interface GeneratePrbsResult extends Record<string, unknown> {
+  u: number[] | number[][];
+  t: number[];
+  dt: number;
+  n_samples: number;
+  n_channels: number;
+  register_length: number;
+  clock_divider: number;
+  levels: [number, number];
+  seed: number | null;
+  dataset: Record<string, unknown>;
+  dataset_ref: ObjectRef;
+}
+
+// --- Frequency SISO Compensator Synthesis (4 new RPCs) ---
+
+export interface DesignPidPayload {
+  plant?: Record<string, unknown>;
+  plant_ref?: ObjectRef;
+  model?: Record<string, unknown>;
+  model_ref?: ObjectRef;
+  Kp?: number | null;
+  kp?: number | null;
+  Ki?: number;
+  ki?: number;
+  Kd?: number;
+  kd?: number;
+  N?: number;
+  n?: number;
+  derivative_filter_n?: number;
+  target_bandwidth?: number | null;
+  wc?: number | null;
+  omega_gc?: number | null;
+  target_omega_gc?: number | null;
+  target_phase_margin_deg?: number;
+  phase_margin_deg?: number;
+  feedback_sign?: FeedbackSign;
+}
+
+export interface DesignLeadPayload {
+  plant?: Record<string, unknown>;
+  plant_ref?: ObjectRef;
+  model?: Record<string, unknown>;
+  model_ref?: ObjectRef;
+  target_phase_margin_deg?: number;
+  phase_margin_deg?: number;
+  target_omega_gc?: number | null;
+  wc?: number | null;
+  omega_gc?: number | null;
+  dc_gain_boost?: number;
+  safety_margin_deg?: number;
+  feedback_sign?: FeedbackSign;
+}
+
+export interface DesignLagPayload {
+  plant?: Record<string, unknown>;
+  plant_ref?: ObjectRef;
+  model?: Record<string, unknown>;
+  model_ref?: ObjectRef;
+  target_phase_margin_deg?: number;
+  phase_margin_deg?: number;
+  dc_gain_boost?: number;
+  safety_margin_deg?: number;
+  zero_decade_offset?: number;
+  feedback_sign?: FeedbackSign;
+}
+
+export interface DesignLeadLagPayload {
+  plant?: Record<string, unknown>;
+  plant_ref?: ObjectRef;
+  model?: Record<string, unknown>;
+  model_ref?: ObjectRef;
+  mode?: "lead_lag" | "lead" | "lag" | (string & {});
+  target_phase_margin_deg?: number;
+  phase_margin_deg?: number;
+  target_omega_gc?: number | null;
+  wc?: number | null;
+  omega_gc?: number | null;
+  dc_gain_boost?: number;
+  feedback_sign?: FeedbackSign;
+}
+
+export interface SisoCompensatorDesignResult extends Record<string, unknown> {
+  controller: Record<string, unknown>;
+  parameters?: Record<string, unknown>;
+  open_loop?: Record<string, unknown> | null;
+  closed_loop?: Record<string, unknown> | null;
+  margins?: Record<string, unknown> | null;
+  achieved_phase_margin_deg?: number | null;
+  achieved_gain_margin_db?: number | null;
+  achieved_omega_gc?: number | null;
+}
+
+// --- Core & I/O (2 new + 2 legacy RPCs) ---
+
+export interface InterconnectModelsPayload {
+  plant?: Record<string, unknown>;
+  plant_ref?: ObjectRef;
+  controller?: Record<string, unknown>;
+  controller_ref?: ObjectRef;
+  sign_convention?: FeedbackSign;
+  feedback_sign?: FeedbackSign;
+  wiring?: Record<string, unknown> | string | null;
+  premise_estimator?: Record<string, unknown> | null;
+}
+
+export interface InterconnectModelsResult extends Record<string, unknown> {
+  closed_loop: Record<string, unknown>;
+}
+
+export interface ImportPvmPayload {
+  bytes_base64: string;
+}
+
+export interface ImportPvmResult extends Record<string, unknown> {
+  pvm?: Record<string, unknown>;
+  metadata?: Record<string, unknown>;
+  graph?: Record<string, unknown>;
+  code_executed: false;
+  has_code_context?: boolean;
+  sha256?: string;
+}
+
+export interface ExtractLtiFromPvmPayload {
+  pvm?: Record<string, unknown> | string;
+  bytes_base64?: string;
+}
+
+export interface ExtractLtiFromPvmResult extends Record<string, unknown> {
+  model: Record<string, unknown>;
+  model_ref: ObjectRef;
+  code_executed: false;
+  n_states: number;
+  n_inputs: number;
+  n_outputs: number;
+  dt: number | null;
+  source_name: string;
+}
+
+export interface DatasetToCsvPayload {
+  dataset?: Record<string, unknown>;
+  dataset_ref?: ObjectRef;
+  delimiter?: "," | "\t" | ";" | (string & {});
+  include_metadata_comments?: boolean;
+  filename?: string;
+}
+
+export interface DatasetToCsvResult extends Record<string, unknown> {
+  csv_text: string;
+  filename: string;
+  media_type: string;
+  n_samples: number;
+  columns: string[];
+  delimiter: string;
+  include_metadata_comments: boolean;
+}
+
+// --- TS Unmeasured Observer (2 new RPCs) ---
+
+export interface TsUnmeasuredObserverLmiPayload {
+  ts_model?: Record<string, unknown>;
+  ts_model_ref?: ObjectRef;
+  plant?: Record<string, unknown>;
+  plant_ref?: ObjectRef;
+  model?: Record<string, unknown>;
+  model_ref?: ObjectRef;
+  A_vertices?: MatrixInput[];
+  C_vertices?: MatrixInput[];
+  B_vertices?: MatrixInput[];
+  jacobian_min?: MatrixInput;
+  jacobian_max?: MatrixInput;
+  output_jacobian_min?: MatrixInput;
+  output_jacobian_max?: MatrixInput;
+  delta_A_vertices?: MatrixInput[];
+  delta_C_vertices?: MatrixInput[];
+  lipschitz_bound?: number;
+  gamma?: number;
+  alpha?: number;
+  decay_rate?: number;
+  eps_lmi?: number;
+  eps_p?: number;
+  method?: string;
+  solve?: boolean;
+  backend?: string;
+  solver_options?: Record<string, unknown>;
+  tolerances?: Record<string, unknown>;
+}
+
+export interface TsUnmeasuredObserverLmiResult extends Record<string, unknown> {
+  solved: boolean;
+  problem: Record<string, unknown>;
+  solution?: Record<string, unknown>;
+  verification?: Record<string, unknown>;
+  certificate_status?: string;
+  audit_feasibility?: string;
+  P?: number[][];
+  L_i?: number[][][];
+  observer_gains_L?: number[][][];
+  P_min_eigenvalue?: number;
+  n_rules: number;
+  n_states: number;
+  n_outputs: number;
+  alpha: number;
+  method: string;
+}
+
+export interface SimulateTsUnmeasuredObserverPayload {
+  ts_model?: Record<string, unknown>;
+  ts_model_ref?: ObjectRef;
+  plant?: Record<string, unknown>;
+  plant_ref?: ObjectRef;
+  model?: Record<string, unknown>;
+  model_ref?: ObjectRef;
+  A_vertices?: MatrixInput[];
+  C_vertices?: MatrixInput[];
+  B_vertices?: MatrixInput[];
+  jacobian_min?: MatrixInput;
+  jacobian_max?: MatrixInput;
+  output_jacobian_min?: MatrixInput;
+  output_jacobian_max?: MatrixInput;
+  delta_A_vertices?: MatrixInput[];
+  delta_C_vertices?: MatrixInput[];
+  observer_gains?: MatrixInput[];
+  observer_gains_L?: MatrixInput[];
+  L_i?: MatrixInput[];
+  x0: VectorInput;
+  x_hat0: VectorInput;
+  t_span?: [number, number];
+  t_eval?: VectorInput;
+  dt?: number;
+  convergence_tol?: number;
+  premise_weights?: VectorInput;
+  controller_gains?: MatrixInput[];
+  K_i?: MatrixInput[];
+  feedback_sign?: FeedbackSign;
+  u?: number | VectorInput | MatrixInput;
+}
+
+export interface SimulateTsUnmeasuredObserverResult extends Record<string, unknown> {
+  t: number[];
+  x: number[][];
+  x_hat: number[][];
+  e: number[][];
+  error: number[][];
+  error_norm: number[];
+  y: number[][];
+  u: number[][];
+  max_final_error: number;
+  initial_error_norm: number;
+  max_error_norm: number;
+  converged: boolean;
+  n_steps: number;
+}
+
+// --- Statespace Legacy RPCs (10 RPCs without UI methods) ---
+
+export type PolesInput =
+  | ComplexVectorPair
+  | number[]
+  | Array<{ real: number; imag?: number }>;
+
+export interface DesignPolePlacementPayload {
+  plant?: Record<string, unknown>;
+  plant_ref?: ObjectRef;
+  model?: Record<string, unknown>;
+  model_ref?: ObjectRef;
+  A?: MatrixInput;
+  B?: MatrixInput;
+  dt?: number | null;
+  poles: PolesInput;
+  feedback_sign?: FeedbackSign;
+  reference_map?: MatrixInput | string | null;
+  method?: "YT" | "KNV0" | (string & {});
+  tol?: number;
+}
+
+export interface DesignPolePlacementResult extends Record<string, unknown> {
+  K?: RealTensor | number[][];
+  controller?: Record<string, unknown>;
+  closed_loop?: Record<string, unknown>;
+  closed_loop_poles?: ComplexVectorPair;
+  feedback_sign?: FeedbackSign;
+}
+
+export interface DesignLqiPayload {
+  plant?: Record<string, unknown>;
+  plant_ref?: ObjectRef;
+  model?: Record<string, unknown>;
+  model_ref?: ObjectRef;
+  Q: MatrixInput;
+  R: MatrixInput;
+  Q_i?: MatrixInput | null;
+  output_indices?: number[] | null;
+  x0?: VectorInput | null;
+  xi0?: VectorInput | null;
+  feedback_sign?: FeedbackSign;
+  integral_dt_scaled?: boolean;
+  tol?: number;
+}
+
+export interface DesignLqiResult extends Record<string, unknown> {
+  K?: RealTensor | number[][];
+  K_x?: RealTensor | number[][];
+  K_i?: RealTensor | number[][];
+  P?: RealTensor | number[][];
+  closed_loop_poles?: ComplexVectorPair;
+  controller?: Record<string, unknown>;
+  augmented_plant?: Record<string, unknown>;
+}
+
+export interface DesignKalmanPayload {
+  plant?: Record<string, unknown>;
+  plant_ref?: ObjectRef;
+  model?: Record<string, unknown>;
+  model_ref?: ObjectRef;
+  A?: MatrixInput;
+  C?: MatrixInput;
+  dt?: number | null;
+  Qn: MatrixInput;
+  Rn: MatrixInput;
+  G?: MatrixInput | null;
+  tol?: number;
+}
+
+export interface DesignKalmanResult extends Record<string, unknown> {
+  L?: RealTensor | number[][];
+  P?: RealTensor | number[][];
+  observer_poles?: ComplexVectorPair;
+  observer?: Record<string, unknown>;
+}
+
+export interface DiscretizeZohPayload {
+  plant?: Record<string, unknown>;
+  plant_ref?: ObjectRef;
+  model?: Record<string, unknown>;
+  model_ref?: ObjectRef;
+  dt: number;
+  tol?: number;
+}
+
+export interface DiscretizeZohResult extends Record<string, unknown> {
+  discrete_plant?: Record<string, unknown>;
+  model?: Record<string, unknown>;
+  Ad?: RealTensor | number[][];
+  Bd?: RealTensor | number[][];
+  dt?: number;
+}
+
+export interface CheckPbhPayload {
+  plant?: Record<string, unknown>;
+  plant_ref?: ObjectRef;
+  model?: Record<string, unknown>;
+  model_ref?: ObjectRef;
+  A?: MatrixInput;
+  B?: MatrixInput;
+  C?: MatrixInput;
+  dt?: number | null;
+  tol?: number;
+  stab_tol?: number;
+}
+
+export interface CheckPbhResult extends Record<string, unknown> {
+  controllable?: boolean;
+  stabilizable?: boolean;
+  observable?: boolean;
+  detectable?: boolean;
+  modes?: Array<Record<string, unknown>>;
+  open_loop_poles?: ComplexVectorPair;
+}
+
+export interface ComputeGramiansPayload {
+  plant?: Record<string, unknown>;
+  plant_ref?: ObjectRef;
+  model?: Record<string, unknown>;
+  model_ref?: ObjectRef;
+  A?: MatrixInput;
+  B?: MatrixInput;
+  C?: MatrixInput;
+  dt?: number | null;
+  kind?: "controllability" | "observability" | "both";
+  tol?: number;
+}
+
+export interface ComputeGramiansResult extends Record<string, unknown> {
+  Wc?: RealTensor | number[][] | null;
+  Wo?: RealTensor | number[][] | null;
+  hankel_singular_values?: RealTensor | number[] | null;
+}
+
+export interface SolveCarePayload {
+  plant?: Record<string, unknown>;
+  plant_ref?: ObjectRef;
+  model?: Record<string, unknown>;
+  model_ref?: ObjectRef;
+  A?: MatrixInput;
+  B?: MatrixInput;
+  dt?: number | null;
+  Q: MatrixInput;
+  R: MatrixInput;
+  x0?: VectorInput | null;
+  check_hypotheses?: boolean;
+  tol?: number;
+}
+
+export type SolveDarePayload = SolveCarePayload;
+
+export interface SolveRiccatiResult extends Record<string, unknown> {
+  P?: RealTensor | number[][];
+  K?: RealTensor | number[][];
+  closed_loop_poles?: ComplexVectorPair;
+  optimal_cost?: number | null;
+  rCARE?: number;
+  rDARE?: number;
+  symmetry_error?: number;
+}
+
+export interface SolveLyapunovPayload {
+  plant?: Record<string, unknown>;
+  plant_ref?: ObjectRef;
+  model?: Record<string, unknown>;
+  model_ref?: ObjectRef;
+  A?: MatrixInput;
+  dt?: number | null;
+  Q: MatrixInput;
+  domain?: "continuous" | "discrete" | null;
+  require_symmetric?: boolean;
+  tol?: number;
+}
+
+export interface SolveLyapunovResult extends Record<string, unknown> {
+  X?: RealTensor | number[][];
+  P?: RealTensor | number[][];
+  residual_rel?: number;
+  symmetry_error?: number;
+}
+
+export interface SolveSylvesterPayload {
+  A: MatrixInput;
+  B: MatrixInput;
+  Q: MatrixInput;
+  add_q?: boolean;
+  tol?: number;
+}
+
+export interface SolveSylvesterResult extends Record<string, unknown> {
+  X?: RealTensor | number[][];
+  residual_rel?: number;
+}
 
 export type MaturityLevel =
   | "stable"

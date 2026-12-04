@@ -36,7 +36,7 @@
       "2026-12-01": 6,
       "2026-12-02": 6,
       "2026-12-03": 7,
-      "2026-12-04": 1
+      "2026-12-04": 2
     }
   },
   "audit_reference": {
@@ -8369,12 +8369,15 @@
         "T-PH15-02"
       ],
       "acceptance_cmd": "npm --prefix web run typecheck && node scripts/run_web_tests.mjs --scope f7",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/Phase15-Engine-To-UI-Feature-Parity.md",
       "acceptance_requirements": [
         "Adicionar tipos de payload/resposta em protocol.ts, métodos em client.ts, suporte em mock_adapter.ts e resolução de referências em payload_references.ts para os RPCs novos da Fase 15 e para core.interconnect, io.import_pvm e statespace.{design_pole_placement,design_lqi,design_kalman,discretize_zoh,check_pbh,gramians,solve_care,solve_dare,solve_lyapunov,solve_sylvester}.",
         "Cobrir round-trip CPython e MockWorkerAdapter em tests/unit/f7/ sem quebrar testes existentes."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-PH15-02-F7-PHASE15-BRIDGE-CONTRACTS.md",
+      "acceptance_scope": "f7_phase15_25_rpc_contracts_client_mock_reference_resolution_and_cpython_roundtrip_t_ph15_02"
     },
     {
       "wp_id": "WP-PH15-03-F8-TAB1-ID-AND-TAB2-SISO-PARITY",

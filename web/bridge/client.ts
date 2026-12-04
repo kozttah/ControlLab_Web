@@ -12,6 +12,26 @@ import {
   validateRpcResponse,
   type BinaryTensorInput,
   type CapabilityDescriptor,
+  type CheckPbhPayload,
+  type CheckPbhResult,
+  type CheckPersistenceOfExcitationPayload,
+  type CheckPersistenceOfExcitationResult,
+  type ComputeGramiansPayload,
+  type ComputeGramiansResult,
+  type DatasetToCsvPayload,
+  type DatasetToCsvResult,
+  type DesignKalmanPayload,
+  type DesignKalmanResult,
+  type DesignLagPayload,
+  type DesignLeadLagPayload,
+  type DesignLeadPayload,
+  type DesignLqiPayload,
+  type DesignLqiResult,
+  type DesignPidPayload,
+  type DesignPolePlacementPayload,
+  type DesignPolePlacementResult,
+  type DiscretizeZohPayload,
+  type DiscretizeZohResult,
   type EngineLifecycleState,
   type ExecutionMetrics,
   type ExportPvmDiagnostics,
@@ -19,27 +39,59 @@ import {
   type ExportPvmPayload,
   type ExportPvmRpcResponse,
   type ExportTsPdcPvmPayload,
+  type ExtractLtiFromPvmPayload,
+  type ExtractLtiFromPvmResult,
+  type FeedbackSign,
   type FuzzyEvaluateSurfacePayload,
   type FuzzyFitAnfisPayload,
   type FuzzySystemRef,
+  type GeneratePrbsPayload,
+  type GeneratePrbsResult,
   type IdentificationDiagnosticsSummary,
   type IdentificationFitMetrics,
   type IdentificationPartitionMetrics,
   type ImportCtrlabPayload,
+  type ImportPvmPayload,
+  type ImportPvmResult,
   type InformationCriteriaDiagnostics,
+  type InterconnectModelsPayload,
+  type InterconnectModelsResult,
+  type MatrixInput,
   type ObjectRef,
   type PersistenceOfExcitationDiagnostics,
+  type PolesInput,
+  type PreprocessDatasetPayload,
+  type PreprocessDatasetResult,
   type PvmRuntimeProfile,
   type PvmTimeDomain,
   type ResidualConfidenceDiagnostics,
   type RpcRequest,
   type RpcResponse,
+  type SelectModelOrderCandidates,
+  type SelectModelOrderPayload,
+  type SelectModelOrderResult,
+  type SimulateTsUnmeasuredObserverPayload,
+  type SimulateTsUnmeasuredObserverResult,
+  type SisoCompensatorDesignResult,
+  type SolveCarePayload,
+  type SolveDarePayload,
+  type SolveLyapunovPayload,
+  type SolveLyapunovResult,
+  type SolveRiccatiResult,
+  type SolveSylvesterPayload,
+  type SolveSylvesterResult,
   type SolverProgress,
   type SolverProgressEvent,
+  type SplitTrainValidationPayload,
+  type SplitTrainValidationResult,
   type TimeoutPolicy,
   type TsPdcExportScenario,
   type TsPdcRepresentationKind,
   type TsPdcTrackingMode,
+  type TsUnmeasuredObserverLmiPayload,
+  type TsUnmeasuredObserverLmiResult,
+  type TypedRpcResponse,
+  type VectorInput,
 } from "./protocol.ts";
 import {
   TS_MODELING_OPERATIONS,
@@ -206,6 +258,136 @@ export interface ControlLabEngineClient {
     payload: ImportCtrlabPayload,
     options?: ExecuteOptions,
   ): Promise<RpcResponse>;
+  // Phase 15 — Identification
+  selectModelOrder?(
+    context: RpcCallContext,
+    payload: SelectModelOrderPayload,
+    options?: ExecuteOptions,
+  ): Promise<TypedRpcResponse<SelectModelOrderResult>>;
+  preprocessDataset?(
+    context: RpcCallContext,
+    payload: PreprocessDatasetPayload,
+    options?: ExecuteOptions,
+  ): Promise<TypedRpcResponse<PreprocessDatasetResult>>;
+  splitTrainValidation?(
+    context: RpcCallContext,
+    payload: SplitTrainValidationPayload,
+    options?: ExecuteOptions,
+  ): Promise<TypedRpcResponse<SplitTrainValidationResult>>;
+  checkPersistenceOfExcitation?(
+    context: RpcCallContext,
+    payload: CheckPersistenceOfExcitationPayload,
+    options?: ExecuteOptions,
+  ): Promise<TypedRpcResponse<CheckPersistenceOfExcitationResult>>;
+  generatePrbs?(
+    context: RpcCallContext,
+    payload: GeneratePrbsPayload,
+    options?: ExecuteOptions,
+  ): Promise<TypedRpcResponse<GeneratePrbsResult>>;
+  // Phase 15 — Frequency SISO
+  designPid?(
+    context: RpcCallContext,
+    payload: DesignPidPayload,
+    options?: ExecuteOptions,
+  ): Promise<TypedRpcResponse<SisoCompensatorDesignResult>>;
+  designLead?(
+    context: RpcCallContext,
+    payload: DesignLeadPayload,
+    options?: ExecuteOptions,
+  ): Promise<TypedRpcResponse<SisoCompensatorDesignResult>>;
+  designLag?(
+    context: RpcCallContext,
+    payload: DesignLagPayload,
+    options?: ExecuteOptions,
+  ): Promise<TypedRpcResponse<SisoCompensatorDesignResult>>;
+  designLeadLag?(
+    context: RpcCallContext,
+    payload: DesignLeadLagPayload,
+    options?: ExecuteOptions,
+  ): Promise<TypedRpcResponse<SisoCompensatorDesignResult>>;
+  // Phase 15 — Statespace
+  designPolePlacement?(
+    context: RpcCallContext,
+    payload: DesignPolePlacementPayload,
+    options?: ExecuteOptions,
+  ): Promise<TypedRpcResponse<DesignPolePlacementResult>>;
+  designLqi?(
+    context: RpcCallContext,
+    payload: DesignLqiPayload,
+    options?: ExecuteOptions,
+  ): Promise<TypedRpcResponse<DesignLqiResult>>;
+  designKalman?(
+    context: RpcCallContext,
+    payload: DesignKalmanPayload,
+    options?: ExecuteOptions,
+  ): Promise<TypedRpcResponse<DesignKalmanResult>>;
+  discretizeZoh?(
+    context: RpcCallContext,
+    payload: DiscretizeZohPayload,
+    options?: ExecuteOptions,
+  ): Promise<TypedRpcResponse<DiscretizeZohResult>>;
+  checkPbh?(
+    context: RpcCallContext,
+    payload: CheckPbhPayload,
+    options?: ExecuteOptions,
+  ): Promise<TypedRpcResponse<CheckPbhResult>>;
+  computeGramians?(
+    context: RpcCallContext,
+    payload: ComputeGramiansPayload,
+    options?: ExecuteOptions,
+  ): Promise<TypedRpcResponse<ComputeGramiansResult>>;
+  solveCare?(
+    context: RpcCallContext,
+    payload: SolveCarePayload,
+    options?: ExecuteOptions,
+  ): Promise<TypedRpcResponse<SolveRiccatiResult>>;
+  solveDare?(
+    context: RpcCallContext,
+    payload: SolveDarePayload,
+    options?: ExecuteOptions,
+  ): Promise<TypedRpcResponse<SolveRiccatiResult>>;
+  solveLyapunov?(
+    context: RpcCallContext,
+    payload: SolveLyapunovPayload,
+    options?: ExecuteOptions,
+  ): Promise<TypedRpcResponse<SolveLyapunovResult>>;
+  solveSylvester?(
+    context: RpcCallContext,
+    payload: SolveSylvesterPayload,
+    options?: ExecuteOptions,
+  ): Promise<TypedRpcResponse<SolveSylvesterResult>>;
+  // Phase 15 — Core / IO
+  interconnectModels?(
+    context: RpcCallContext,
+    payload: InterconnectModelsPayload,
+    options?: ExecuteOptions,
+  ): Promise<TypedRpcResponse<InterconnectModelsResult>>;
+  importPvm?(
+    context: RpcCallContext,
+    payload: ImportPvmPayload,
+    options?: ExecuteOptions,
+  ): Promise<TypedRpcResponse<ImportPvmResult>>;
+  extractLtiFromPvm?(
+    context: RpcCallContext,
+    payload: ExtractLtiFromPvmPayload,
+    options?: ExecuteOptions,
+  ): Promise<TypedRpcResponse<ExtractLtiFromPvmResult>>;
+  datasetToCsv?(
+    context: RpcCallContext,
+    payload: DatasetToCsvPayload,
+    options?: ExecuteOptions,
+  ): Promise<TypedRpcResponse<DatasetToCsvResult>>;
+  // Phase 15 — TS Unmeasured Observer
+  solveTsUnmeasuredObserverLmi?(
+    context: RpcCallContext,
+    payload: TsUnmeasuredObserverLmiPayload,
+    options?: ExecuteOptions,
+  ): Promise<TypedRpcResponse<TsUnmeasuredObserverLmiResult>>;
+  simulateTsUnmeasuredObserver?(
+    context: RpcCallContext,
+    payload: SimulateTsUnmeasuredObserverPayload,
+    options?: ExecuteOptions,
+  ): Promise<TypedRpcResponse<SimulateTsUnmeasuredObserverResult>>;
   cancel(requestId: string, options?: CancelOptions): Promise<boolean>;
   registerObject(
     projectId: string,
@@ -774,6 +956,359 @@ export abstract class BaseEngineClient implements TsModelingEngineClient {
     );
   }
 
+  // --- Phase 15 Typed Client Methods ---
+
+  private async executeTyped<TResult extends Record<string, unknown>>(
+    operation: string,
+    context: RpcCallContext,
+    payload: object,
+    options?: ExecuteOptions,
+    extraRequestOptions?: Record<string, unknown>,
+  ): Promise<TypedRpcResponse<TResult>> {
+    const response = await this.execute(
+      {
+        ...context,
+        api_version: RPC_API_VERSION,
+        operation,
+        payload: { ...payload },
+        options: { ...(extraRequestOptions ?? {}), ...(context.options ?? {}) },
+        timeout_policy: context.timeout_policy ?? {
+          hard_timeout_ms: 60_000,
+          cancel_on_supersede: true,
+        },
+      },
+      { commitOnSuccess: false, ...options },
+    );
+    return response as TypedRpcResponse<TResult>;
+  }
+
+  public selectModelOrder(
+    context: RpcCallContext,
+    payload: SelectModelOrderPayload,
+    options?: ExecuteOptions,
+  ): Promise<TypedRpcResponse<SelectModelOrderResult>> {
+    return this.executeTyped<SelectModelOrderResult>(
+      "identification.select_model_order",
+      context,
+      payload,
+      options,
+    );
+  }
+
+  public preprocessDataset(
+    context: RpcCallContext,
+    payload: PreprocessDatasetPayload,
+    options?: ExecuteOptions,
+  ): Promise<TypedRpcResponse<PreprocessDatasetResult>> {
+    return this.executeTyped<PreprocessDatasetResult>(
+      "identification.preprocess_dataset",
+      context,
+      payload,
+      options,
+    );
+  }
+
+  public splitTrainValidation(
+    context: RpcCallContext,
+    payload: SplitTrainValidationPayload,
+    options?: ExecuteOptions,
+  ): Promise<TypedRpcResponse<SplitTrainValidationResult>> {
+    return this.executeTyped<SplitTrainValidationResult>(
+      "identification.split_train_validation",
+      context,
+      payload,
+      options,
+    );
+  }
+
+  public checkPersistenceOfExcitation(
+    context: RpcCallContext,
+    payload: CheckPersistenceOfExcitationPayload,
+    options?: ExecuteOptions,
+  ): Promise<TypedRpcResponse<CheckPersistenceOfExcitationResult>> {
+    return this.executeTyped<CheckPersistenceOfExcitationResult>(
+      "identification.check_persistence_of_excitation",
+      context,
+      payload,
+      options,
+    );
+  }
+
+  public generatePrbs(
+    context: RpcCallContext,
+    payload: GeneratePrbsPayload,
+    options?: ExecuteOptions,
+  ): Promise<TypedRpcResponse<GeneratePrbsResult>> {
+    return this.executeTyped<GeneratePrbsResult>(
+      "identification.generate_prbs",
+      context,
+      payload,
+      options,
+    );
+  }
+
+  public designPid(
+    context: RpcCallContext,
+    payload: DesignPidPayload,
+    options?: ExecuteOptions,
+  ): Promise<TypedRpcResponse<SisoCompensatorDesignResult>> {
+    return this.executeTyped<SisoCompensatorDesignResult>(
+      "frequency.design_pid",
+      context,
+      payload,
+      options,
+    );
+  }
+
+  public designLead(
+    context: RpcCallContext,
+    payload: DesignLeadPayload,
+    options?: ExecuteOptions,
+  ): Promise<TypedRpcResponse<SisoCompensatorDesignResult>> {
+    return this.executeTyped<SisoCompensatorDesignResult>(
+      "frequency.design_lead",
+      context,
+      payload,
+      options,
+    );
+  }
+
+  public designLag(
+    context: RpcCallContext,
+    payload: DesignLagPayload,
+    options?: ExecuteOptions,
+  ): Promise<TypedRpcResponse<SisoCompensatorDesignResult>> {
+    return this.executeTyped<SisoCompensatorDesignResult>(
+      "frequency.design_lag",
+      context,
+      payload,
+      options,
+    );
+  }
+
+  public designLeadLag(
+    context: RpcCallContext,
+    payload: DesignLeadLagPayload,
+    options?: ExecuteOptions,
+  ): Promise<TypedRpcResponse<SisoCompensatorDesignResult>> {
+    return this.executeTyped<SisoCompensatorDesignResult>(
+      "frequency.design_lead_lag",
+      context,
+      payload,
+      options,
+    );
+  }
+
+  public designPolePlacement(
+    context: RpcCallContext,
+    payload: DesignPolePlacementPayload,
+    options?: ExecuteOptions,
+  ): Promise<TypedRpcResponse<DesignPolePlacementResult>> {
+    return this.executeTyped<DesignPolePlacementResult>(
+      "statespace.design_pole_placement",
+      context,
+      payload,
+      options,
+    );
+  }
+
+  public designLqi(
+    context: RpcCallContext,
+    payload: DesignLqiPayload,
+    options?: ExecuteOptions,
+  ): Promise<TypedRpcResponse<DesignLqiResult>> {
+    return this.executeTyped<DesignLqiResult>(
+      "statespace.design_lqi",
+      context,
+      payload,
+      options,
+    );
+  }
+
+  public designKalman(
+    context: RpcCallContext,
+    payload: DesignKalmanPayload,
+    options?: ExecuteOptions,
+  ): Promise<TypedRpcResponse<DesignKalmanResult>> {
+    return this.executeTyped<DesignKalmanResult>(
+      "statespace.design_kalman",
+      context,
+      payload,
+      options,
+    );
+  }
+
+  public discretizeZoh(
+    context: RpcCallContext,
+    payload: DiscretizeZohPayload,
+    options?: ExecuteOptions,
+  ): Promise<TypedRpcResponse<DiscretizeZohResult>> {
+    return this.executeTyped<DiscretizeZohResult>(
+      "statespace.discretize_zoh",
+      context,
+      payload,
+      options,
+    );
+  }
+
+  public checkPbh(
+    context: RpcCallContext,
+    payload: CheckPbhPayload,
+    options?: ExecuteOptions,
+  ): Promise<TypedRpcResponse<CheckPbhResult>> {
+    return this.executeTyped<CheckPbhResult>(
+      "statespace.check_pbh",
+      context,
+      payload,
+      options,
+    );
+  }
+
+  public computeGramians(
+    context: RpcCallContext,
+    payload: ComputeGramiansPayload,
+    options?: ExecuteOptions,
+  ): Promise<TypedRpcResponse<ComputeGramiansResult>> {
+    return this.executeTyped<ComputeGramiansResult>(
+      "statespace.gramians",
+      context,
+      payload,
+      options,
+    );
+  }
+
+  public solveCare(
+    context: RpcCallContext,
+    payload: SolveCarePayload,
+    options?: ExecuteOptions,
+  ): Promise<TypedRpcResponse<SolveRiccatiResult>> {
+    return this.executeTyped<SolveRiccatiResult>(
+      "statespace.solve_care",
+      context,
+      payload,
+      options,
+    );
+  }
+
+  public solveDare(
+    context: RpcCallContext,
+    payload: SolveDarePayload,
+    options?: ExecuteOptions,
+  ): Promise<TypedRpcResponse<SolveRiccatiResult>> {
+    return this.executeTyped<SolveRiccatiResult>(
+      "statespace.solve_dare",
+      context,
+      payload,
+      options,
+    );
+  }
+
+  public solveLyapunov(
+    context: RpcCallContext,
+    payload: SolveLyapunovPayload,
+    options?: ExecuteOptions,
+  ): Promise<TypedRpcResponse<SolveLyapunovResult>> {
+    return this.executeTyped<SolveLyapunovResult>(
+      "statespace.solve_lyapunov",
+      context,
+      payload,
+      options,
+    );
+  }
+
+  public solveSylvester(
+    context: RpcCallContext,
+    payload: SolveSylvesterPayload,
+    options?: ExecuteOptions,
+  ): Promise<TypedRpcResponse<SolveSylvesterResult>> {
+    return this.executeTyped<SolveSylvesterResult>(
+      "statespace.solve_sylvester",
+      context,
+      payload,
+      options,
+    );
+  }
+
+  public interconnectModels(
+    context: RpcCallContext,
+    payload: InterconnectModelsPayload,
+    options?: ExecuteOptions,
+  ): Promise<TypedRpcResponse<InterconnectModelsResult>> {
+    return this.executeTyped<InterconnectModelsResult>(
+      "core.interconnect",
+      context,
+      payload,
+      options,
+    );
+  }
+
+  public importPvm(
+    context: RpcCallContext,
+    payload: ImportPvmPayload,
+    options?: ExecuteOptions,
+  ): Promise<TypedRpcResponse<ImportPvmResult>> {
+    return this.executeTyped<ImportPvmResult>(
+      "io.import_pvm",
+      context,
+      { bytes_base64: payload.bytes_base64 },
+      options,
+      { passive_import: true },
+    );
+  }
+
+  public extractLtiFromPvm(
+    context: RpcCallContext,
+    payload: ExtractLtiFromPvmPayload,
+    options?: ExecuteOptions,
+  ): Promise<TypedRpcResponse<ExtractLtiFromPvmResult>> {
+    return this.executeTyped<ExtractLtiFromPvmResult>(
+      "io.extract_lti_from_pvm",
+      context,
+      payload,
+      options,
+      { passive_import: true },
+    );
+  }
+
+  public datasetToCsv(
+    context: RpcCallContext,
+    payload: DatasetToCsvPayload,
+    options?: ExecuteOptions,
+  ): Promise<TypedRpcResponse<DatasetToCsvResult>> {
+    return this.executeTyped<DatasetToCsvResult>(
+      "io.dataset_to_csv",
+      context,
+      payload,
+      options,
+    );
+  }
+
+  public solveTsUnmeasuredObserverLmi(
+    context: RpcCallContext,
+    payload: TsUnmeasuredObserverLmiPayload,
+    options?: ExecuteOptions,
+  ): Promise<TypedRpcResponse<TsUnmeasuredObserverLmiResult>> {
+    return this.executeTyped<TsUnmeasuredObserverLmiResult>(
+      "optimization.ts_unmeasured_observer_lmi",
+      context,
+      payload,
+      options,
+    );
+  }
+
+  public simulateTsUnmeasuredObserver(
+    context: RpcCallContext,
+    payload: SimulateTsUnmeasuredObserverPayload,
+    options?: ExecuteOptions,
+  ): Promise<TypedRpcResponse<SimulateTsUnmeasuredObserverResult>> {
+    return this.executeTyped<SimulateTsUnmeasuredObserverResult>(
+      "fuzzy.simulate_ts_unmeasured_observer",
+      context,
+      payload,
+      options,
+    );
+  }
+
   public analyzeSectorPremises(
     context: TsModelingContext,
     payload: AnalyzeSectorPremisesPayload,
@@ -1114,28 +1649,80 @@ export abstract class BaseEngineClient implements TsModelingEngineClient {
 
 export { RPC_API_VERSION };
 export type {
+  CheckPbhPayload,
+  CheckPbhResult,
+  CheckPersistenceOfExcitationPayload,
+  CheckPersistenceOfExcitationResult,
+  ComputeGramiansPayload,
+  ComputeGramiansResult,
+  DatasetToCsvPayload,
+  DatasetToCsvResult,
+  DesignKalmanPayload,
+  DesignKalmanResult,
+  DesignLagPayload,
+  DesignLeadLagPayload,
+  DesignLeadPayload,
+  DesignLqiPayload,
+  DesignLqiResult,
+  DesignPidPayload,
+  DesignPolePlacementPayload,
+  DesignPolePlacementResult,
+  DiscretizeZohPayload,
+  DiscretizeZohResult,
   ExecutionMetrics,
   ExportPvmDiagnostics,
   ExportPvmFileResult,
   ExportPvmPayload,
   ExportPvmRpcResponse,
   ExportTsPdcPvmPayload,
+  ExtractLtiFromPvmPayload,
+  ExtractLtiFromPvmResult,
+  FeedbackSign,
   FuzzyEvaluateSurfacePayload,
   FuzzyFitAnfisPayload,
   FuzzySystemRef,
+  GeneratePrbsPayload,
+  GeneratePrbsResult,
   IdentificationDiagnosticsSummary,
   IdentificationFitMetrics,
   IdentificationPartitionMetrics,
   ImportCtrlabPayload,
+  ImportPvmPayload,
+  ImportPvmResult,
   InformationCriteriaDiagnostics,
+  InterconnectModelsPayload,
+  InterconnectModelsResult,
+  MatrixInput,
   ObjectRef,
   PersistenceOfExcitationDiagnostics,
+  PolesInput,
+  PreprocessDatasetPayload,
+  PreprocessDatasetResult,
   PvmRuntimeProfile,
   PvmTimeDomain,
   ResidualConfidenceDiagnostics,
+  SelectModelOrderCandidates,
+  SelectModelOrderPayload,
+  SelectModelOrderResult,
+  SimulateTsUnmeasuredObserverPayload,
+  SimulateTsUnmeasuredObserverResult,
+  SisoCompensatorDesignResult,
+  SolveCarePayload,
+  SolveDarePayload,
+  SolveLyapunovPayload,
+  SolveLyapunovResult,
+  SolveRiccatiResult,
+  SolveSylvesterPayload,
+  SolveSylvesterResult,
   SolverProgress,
   SolverProgressEvent,
+  SplitTrainValidationPayload,
+  SplitTrainValidationResult,
   TsPdcExportScenario,
   TsPdcRepresentationKind,
   TsPdcTrackingMode,
+  TsUnmeasuredObserverLmiPayload,
+  TsUnmeasuredObserverLmiResult,
+  TypedRpcResponse,
+  VectorInput,
 };

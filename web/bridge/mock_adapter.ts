@@ -282,20 +282,41 @@ export class MockWorkerAdapter extends BaseEngineClient {
       engine_kind: "mock",
       runtime_id: `mock-worker-gen-${this.workerGeneration}`,
       operations: [
+        "core.interconnect",
         "statespace.design_lqr",
+        "statespace.design_lqi",
+        "statespace.design_pole_placement",
+        "statespace.design_kalman",
+        "statespace.discretize_zoh",
         "statespace.analyze",
         "statespace.check_pbh",
+        "statespace.gramians",
         "statespace.solve_care",
         "statespace.solve_dare",
         "statespace.solve_lyapunov",
+        "statespace.solve_sylvester",
         "statespace.simulate_lti",
+        "frequency.design_pid",
+        "frequency.design_lead",
+        "frequency.design_lag",
+        "frequency.design_lead_lag",
         "optimization.solve",
         "optimization.verify",
+        "optimization.ts_unmeasured_observer_lmi",
+        "fuzzy.simulate_ts_unmeasured_observer",
         "identification.fit_arx",
         "identification.fit_oe",
         "identification.fit_subspace",
         "identification.validate_model",
+        "identification.select_model_order",
+        "identification.preprocess_dataset",
+        "identification.split_train_validation",
+        "identification.check_persistence_of_excitation",
+        "identification.generate_prbs",
         "io.export_pvm",
+        "io.import_pvm",
+        "io.extract_lti_from_pvm",
+        "io.dataset_to_csv",
         "io.import_ctrlab",
         "worker.ping",
         "worker.get_stats",
@@ -310,20 +331,41 @@ export class MockWorkerAdapter extends BaseEngineClient {
       offline_ready: false,
       max_memory_bytes: this.workerStore.getStats().max_bytes,
       maturity: {
+        "core.interconnect": "beta",
         "statespace.design_lqr": "beta",
+        "statespace.design_lqi": "beta",
+        "statespace.design_pole_placement": "beta",
+        "statespace.design_kalman": "beta",
+        "statespace.discretize_zoh": "beta",
         "statespace.analyze": "beta",
         "statespace.check_pbh": "beta",
+        "statespace.gramians": "beta",
         "statespace.solve_care": "beta",
         "statespace.solve_dare": "beta",
         "statespace.solve_lyapunov": "beta",
+        "statespace.solve_sylvester": "beta",
         "statespace.simulate_lti": "beta",
+        "frequency.design_pid": "beta",
+        "frequency.design_lead": "beta",
+        "frequency.design_lag": "beta",
+        "frequency.design_lead_lag": "beta",
         "optimization.solve": "beta",
         "optimization.verify": "beta",
+        "optimization.ts_unmeasured_observer_lmi": "beta",
+        "fuzzy.simulate_ts_unmeasured_observer": "beta",
         "identification.fit_arx": "stable",
         "identification.fit_oe": "stable",
         "identification.fit_subspace": "stable",
         "identification.validate_model": "stable",
+        "identification.select_model_order": "beta",
+        "identification.preprocess_dataset": "beta",
+        "identification.split_train_validation": "beta",
+        "identification.check_persistence_of_excitation": "beta",
+        "identification.generate_prbs": "beta",
         "io.export_pvm": "stable",
+        "io.import_pvm": "beta",
+        "io.extract_lti_from_pvm": "beta",
+        "io.dataset_to_csv": "beta",
         "io.import_ctrlab": "stable",
         ...Object.fromEntries(Object.values(TS_MODELING_OPERATIONS).map(operation => [operation, "beta"])),
       },
@@ -770,8 +812,62 @@ export class MockWorkerAdapter extends BaseEngineClient {
       return this.runMockExportPvm(request, responseRevision, payload);
     }
 
+    if (request.operation === "io.import_pvm") {
+      return this.runMockImportPvm(request, responseRevision, payload);
+    }
+
+    if (request.operation === "io.extract_lti_from_pvm") {
+      return this.runMockExtractLtiFromPvm(request, responseRevision, payload);
+    }
+
+    if (request.operation === "io.dataset_to_csv") {
+      return this.runMockDatasetToCsv(request, responseRevision, payload);
+    }
+
     if (request.operation === "io.import_ctrlab") {
       return this.runMockImportCtrlab(request, responseRevision, payload);
+    }
+
+    if (request.operation === "core.interconnect") {
+      return this.runMockInterconnect(request, responseRevision, payload);
+    }
+
+    if (
+      request.operation === "statespace.design_pole_placement" ||
+      request.operation === "statespace.design_lqi" ||
+      request.operation === "statespace.design_kalman" ||
+      request.operation === "statespace.discretize_zoh" ||
+      request.operation === "statespace.gramians" ||
+      request.operation === "statespace.solve_sylvester"
+    ) {
+      return this.runMockStatespacePhase15(request, responseRevision, payload);
+    }
+
+    if (
+      request.operation === "frequency.design_pid" ||
+      request.operation === "frequency.design_lead" ||
+      request.operation === "frequency.design_lag" ||
+      request.operation === "frequency.design_lead_lag"
+    ) {
+      return this.runMockFrequencyDesign(request, responseRevision, payload);
+    }
+
+    if (
+      request.operation === "identification.select_model_order" ||
+      request.operation === "identification.preprocess_dataset" ||
+      request.operation === "identification.split_train_validation" ||
+      request.operation === "identification.check_persistence_of_excitation" ||
+      request.operation === "identification.generate_prbs"
+    ) {
+      return this.runMockIdentificationPhase15(request, responseRevision, payload);
+    }
+
+    if (request.operation === "optimization.ts_unmeasured_observer_lmi") {
+      return this.runMockTsUnmeasuredObserverLmi(request, responseRevision, payload);
+    }
+
+    if (request.operation === "fuzzy.simulate_ts_unmeasured_observer") {
+      return this.runMockSimulateTsUnmeasuredObserver(request, responseRevision, payload);
     }
 
     if (
@@ -1396,6 +1492,693 @@ export class MockWorkerAdapter extends BaseEngineClient {
       },
       provenance: {
         algorithm: `mock.${request.operation}`,
+        lib_versions: { ...this.libVersions },
+        mock: true,
+      },
+      warnings: [],
+      error: null,
+    };
+  }
+
+  private runMockImportPvm(
+    request: RpcRequest,
+    responseRevision: number,
+    payload: Record<string, unknown>,
+  ): RpcResponse {
+    const encoded = payload.bytes_base64;
+    if (typeof encoded !== "string" || encoded.trim().length === 0) {
+      throw new ControlLabBridgeError(
+        "VALIDATION_ERROR",
+        "io.import_pvm requer bytes_base64 não vazio.",
+      );
+    }
+    return {
+      api_version: RPC_API_VERSION,
+      request_id: request.request_id,
+      project_id: request.project_id,
+      project_revision: responseRevision,
+      status: "success",
+      result: {
+        pvm: {
+          version: "1.0.0",
+          metadata: { name: "Mock Imported PVM" },
+          graph: { nodes: [], connections: [] },
+          codeContext: { code: "" },
+        },
+        metadata: { name: "Mock Imported PVM" },
+        graph: { nodes: [], connections: [] },
+        code_executed: false,
+        has_code_context: false,
+        sha256: sha256Hex(encoded),
+      },
+      assumptions: {
+        passive_import: true,
+        code_executed: false,
+        adr_013_compliant: true,
+      },
+      diagnostics: {
+        passive_import: true,
+        code_executed: false,
+        encoded_length: encoded.length,
+      },
+      provenance: {
+        algorithm: "mock.io.import_pvm",
+        lib_versions: { ...this.libVersions },
+        mock: true,
+      },
+      warnings: [],
+      error: null,
+    };
+  }
+
+  private runMockExtractLtiFromPvm(
+    request: RpcRequest,
+    responseRevision: number,
+    payload: Record<string, unknown>,
+  ): RpcResponse {
+    const hasPvm = payload.pvm !== undefined && payload.pvm !== null;
+    const hasB64 = typeof payload.bytes_base64 === "string" && payload.bytes_base64.trim().length > 0;
+    if (hasPvm === hasB64) {
+      throw new ControlLabBridgeError(
+        "VALIDATION_ERROR",
+        "io.extract_lti_from_pvm exige exatamente um entre 'pvm' ou 'bytes_base64'.",
+      );
+    }
+    const modelId = `pvm-lti-rev${responseRevision}`;
+    const modelDto = {
+      kind: "StateSpace",
+      schema_version: "1.0.0",
+      id: modelId,
+      revision: 0,
+      A: { shape: [2, 2], dtype: "float64", order: "C", data: [0.0, 1.0, -2.0, -3.0] },
+      B: { shape: [2, 1], dtype: "float64", order: "C", data: [0.0, 1.0] },
+      C: { shape: [1, 2], dtype: "float64", order: "C", data: [1.0, 0.0] },
+      D: { shape: [1, 1], dtype: "float64", order: "C", data: [0.0] },
+      dt: null,
+    };
+    return {
+      api_version: RPC_API_VERSION,
+      request_id: request.request_id,
+      project_id: request.project_id,
+      project_revision: responseRevision,
+      status: "success",
+      result: {
+        model: modelDto,
+        model_ref: { id: modelId, revision: 0 },
+        code_executed: false,
+        n_states: 2,
+        n_inputs: 1,
+        n_outputs: 1,
+        dt: null,
+        source_name: "Mock PVM Plant",
+      },
+      assumptions: {
+        code_executed: false,
+        passive_import: true,
+        adr_013_compliant: true,
+      },
+      diagnostics: {
+        code_executed: false,
+        has_code_context: false,
+        n_nodes: 3,
+        n_connections: 2,
+      },
+      provenance: {
+        algorithm: "mock.io.extract_lti_from_pvm",
+        lib_versions: { ...this.libVersions },
+        mock: true,
+      },
+      warnings: [],
+      error: null,
+    };
+  }
+
+  private runMockDatasetToCsv(
+    request: RpcRequest,
+    responseRevision: number,
+    payload: Record<string, unknown>,
+  ): RpcResponse {
+    if (!isPlainObject(payload.dataset)) {
+      throw new ControlLabBridgeError(
+        "VALIDATION_ERROR",
+        "io.dataset_to_csv exige 'dataset' ou 'dataset_ref' válido.",
+      );
+    }
+    const delimiter = typeof payload.delimiter === "string" ? payload.delimiter : ",";
+    const includeMeta = payload.include_metadata_comments !== false;
+    const rawName = typeof payload.filename === "string" && payload.filename.trim().length > 0
+      ? payload.filename.trim()
+      : `${String(payload.dataset.id ?? "dataset")}.csv`;
+    const filename = rawName.endsWith(".csv") ? rawName : `${rawName}.csv`;
+    const header = ["t", "u1", "y1"].join(delimiter);
+    const rows = [
+      ["0.0", "1.0", "0.0"].join(delimiter),
+      ["0.1", "-1.0", "0.35"].join(delimiter),
+    ];
+    const csvText = `${includeMeta ? "# ControlLab Dataset CSV\n" : ""}${header}\n${rows.join("\n")}\n`;
+    return {
+      api_version: RPC_API_VERSION,
+      request_id: request.request_id,
+      project_id: request.project_id,
+      project_revision: responseRevision,
+      status: "success",
+      result: {
+        csv_text: csvText,
+        filename,
+        media_type: "text/csv; charset=utf-8",
+        n_samples: 2,
+        columns: ["t", "u1", "y1"],
+        delimiter,
+        include_metadata_comments: includeMeta,
+      },
+      assumptions: { deterministic_csv: true, code_executed: false },
+      diagnostics: { n_samples: 2, n_columns: 3, size_bytes: csvText.length },
+      provenance: {
+        algorithm: "mock.io.dataset_to_csv",
+        lib_versions: { ...this.libVersions },
+        mock: true,
+      },
+      warnings: [],
+      error: null,
+    };
+  }
+
+  private runMockInterconnect(
+    request: RpcRequest,
+    responseRevision: number,
+    payload: Record<string, unknown>,
+  ): RpcResponse {
+    if (!isPlainObject(payload.plant) || !isPlainObject(payload.controller)) {
+      throw new ControlLabBridgeError(
+        "VALIDATION_ERROR",
+        "core.interconnect exige 'plant' e 'controller' (ou *_ref).",
+      );
+    }
+    const signConv =
+      payload.sign_convention === "positive" || payload.feedback_sign === "positive"
+        ? "positive"
+        : "negative";
+    return {
+      api_version: RPC_API_VERSION,
+      request_id: request.request_id,
+      project_id: request.project_id,
+      project_revision: responseRevision,
+      status: "success",
+      result: {
+        closed_loop: {
+          kind: "StateSpace",
+          schema_version: "1.0.0",
+          id: `cl-interconnect-rev${responseRevision}`,
+          revision: 0,
+          A: { shape: [2, 2], dtype: "float64", order: "C", data: [0.0, 1.0, -3.0, -4.0] },
+          B: { shape: [2, 1], dtype: "float64", order: "C", data: [0.0, 1.0] },
+          C: { shape: [1, 2], dtype: "float64", order: "C", data: [1.0, 0.0] },
+          D: { shape: [1, 1], dtype: "float64", order: "C", data: [0.0] },
+          dt: null,
+          feedback_sign: signConv,
+        },
+      },
+      assumptions: { sign_convention: signConv },
+      diagnostics: { interconnected: true },
+      provenance: {
+        algorithm: "mock.core.interconnect",
+        lib_versions: { ...this.libVersions },
+        mock: true,
+      },
+      warnings: [],
+      error: null,
+    };
+  }
+
+  private runMockStatespacePhase15(
+    request: RpcRequest,
+    responseRevision: number,
+    payload: Record<string, unknown>,
+  ): RpcResponse {
+    const op = request.operation;
+    if (op === "statespace.design_pole_placement") {
+      return {
+        api_version: RPC_API_VERSION,
+        request_id: request.request_id,
+        project_id: request.project_id,
+        project_revision: responseRevision,
+        status: "success",
+        result: {
+          K: { shape: [1, 2], dtype: "float64", order: "C", data: [6.0, 5.0] },
+          closed_loop_poles: { real: [-2.0, -3.0], imag: [0.0, 0.0] },
+          feedback_sign: payload.feedback_sign === "positive" ? "positive" : "negative",
+          controller: {
+            kind: "StateFeedbackController",
+            schema_version: "1.0.0",
+            id: `ctrl-pp-rev${responseRevision}`,
+            revision: 0,
+          },
+        },
+        assumptions: { controllable: true },
+        diagnostics: { max_pole_error: 0.0 },
+        provenance: { algorithm: `mock.${op}`, lib_versions: { ...this.libVersions }, mock: true },
+        warnings: [],
+        error: null,
+      };
+    }
+
+    if (op === "statespace.design_lqi") {
+      return {
+        api_version: RPC_API_VERSION,
+        request_id: request.request_id,
+        project_id: request.project_id,
+        project_revision: responseRevision,
+        status: "success",
+        result: {
+          K: { shape: [1, 3], dtype: "float64", order: "C", data: [2.5, 3.1, -1.0] },
+          K_x: { shape: [1, 2], dtype: "float64", order: "C", data: [2.5, 3.1] },
+          K_i: { shape: [1, 1], dtype: "float64", order: "C", data: [-1.0] },
+          P: { shape: [3, 3], dtype: "float64", order: "C", data: [5, 1, 0, 1, 3, 0, 0, 0, 2] },
+          closed_loop_poles: { real: [-1.2, -2.0, -0.8], imag: [0.0, 0.0, 0.0] },
+        },
+        assumptions: { stabilizable: true, detectable: true },
+        diagnostics: { care_residual_rel: 1e-15 },
+        provenance: { algorithm: `mock.${op}`, lib_versions: { ...this.libVersions }, mock: true },
+        warnings: [],
+        error: null,
+      };
+    }
+
+    if (op === "statespace.design_kalman") {
+      return {
+        api_version: RPC_API_VERSION,
+        request_id: request.request_id,
+        project_id: request.project_id,
+        project_revision: responseRevision,
+        status: "success",
+        result: {
+          L: { shape: [2, 1], dtype: "float64", order: "C", data: [1.414, 1.0] },
+          P: { shape: [2, 2], dtype: "float64", order: "C", data: [1.414, 1.0, 1.0, 1.414] },
+          observer_poles: { real: [-1.5, -2.5], imag: [0.0, 0.0] },
+        },
+        assumptions: { detectable: true },
+        diagnostics: { residual_rel: 1e-15 },
+        provenance: { algorithm: `mock.${op}`, lib_versions: { ...this.libVersions }, mock: true },
+        warnings: [],
+        error: null,
+      };
+    }
+
+    if (op === "statespace.discretize_zoh") {
+      const dt = typeof payload.dt === "number" && Number.isFinite(payload.dt) && payload.dt > 0
+        ? payload.dt
+        : 0.1;
+      return {
+        api_version: RPC_API_VERSION,
+        request_id: request.request_id,
+        project_id: request.project_id,
+        project_revision: responseRevision,
+        status: "success",
+        result: {
+          discrete_plant: {
+            kind: "StateSpace",
+            schema_version: "1.0.0",
+            id: `ss-zoh-rev${responseRevision}`,
+            revision: 0,
+            A: { shape: [2, 2], dtype: "float64", order: "C", data: [0.99, 0.086, -0.172, 0.732] },
+            B: { shape: [2, 1], dtype: "float64", order: "C", data: [0.0045, 0.086] },
+            C: { shape: [1, 2], dtype: "float64", order: "C", data: [1.0, 0.0] },
+            D: { shape: [1, 1], dtype: "float64", order: "C", data: [0.0] },
+            dt,
+          },
+          Ad: { shape: [2, 2], dtype: "float64", order: "C", data: [0.99, 0.086, -0.172, 0.732] },
+          Bd: { shape: [2, 1], dtype: "float64", order: "C", data: [0.0045, 0.086] },
+          dt,
+        },
+        assumptions: { method: "zoh", dt },
+        diagnostics: { dt },
+        provenance: { algorithm: `mock.${op}`, lib_versions: { ...this.libVersions }, mock: true },
+        warnings: [],
+        error: null,
+      };
+    }
+
+    if (op === "statespace.gramians") {
+      return {
+        api_version: RPC_API_VERSION,
+        request_id: request.request_id,
+        project_id: request.project_id,
+        project_revision: responseRevision,
+        status: "success",
+        result: {
+          Wc: { shape: [2, 2], dtype: "float64", order: "C", data: [0.5, 0.0, 0.0, 0.25] },
+          Wo: { shape: [2, 2], dtype: "float64", order: "C", data: [0.5, 0.1, 0.1, 0.2] },
+          hankel_singular_values: { shape: [2], dtype: "float64", order: "C", data: [0.51, 0.21] },
+        },
+        assumptions: { stable: true },
+        diagnostics: { residual_rel: 1e-15 },
+        provenance: { algorithm: `mock.${op}`, lib_versions: { ...this.libVersions }, mock: true },
+        warnings: [],
+        error: null,
+      };
+    }
+
+    // statespace.solve_sylvester
+    return {
+      api_version: RPC_API_VERSION,
+      request_id: request.request_id,
+      project_id: request.project_id,
+      project_revision: responseRevision,
+      status: "success",
+      result: {
+        X: { shape: [2, 2], dtype: "float64", order: "C", data: [0.5, 0.0, 0.0, 0.25] },
+        residual_rel: 1e-15,
+      },
+      assumptions: { disjoint_spectra: true },
+      diagnostics: { residual_rel: 1e-15 },
+      provenance: { algorithm: `mock.${op}`, lib_versions: { ...this.libVersions }, mock: true },
+      warnings: [],
+      error: null,
+    };
+  }
+
+  private runMockFrequencyDesign(
+    request: RpcRequest,
+    responseRevision: number,
+    payload: Record<string, unknown>,
+  ): RpcResponse {
+    const op = request.operation;
+    const tag = op.replace("frequency.design_", "");
+    const targetPm =
+      typeof payload.target_phase_margin_deg === "number"
+        ? payload.target_phase_margin_deg
+        : 55.0;
+    return {
+      api_version: RPC_API_VERSION,
+      request_id: request.request_id,
+      project_id: request.project_id,
+      project_revision: responseRevision,
+      status: "success",
+      result: {
+        controller: {
+          kind: "TransferFunction",
+          schema_version: "1.0.0",
+          id: `ctrl-${tag}-rev${responseRevision}`,
+          revision: 0,
+          num: [2.0, 1.0],
+          den: [0.2, 1.0],
+          dt: null,
+        },
+        parameters: {
+          design_type: tag,
+          target_phase_margin_deg: targetPm,
+        },
+        achieved_phase_margin_deg: targetPm,
+        achieved_gain_margin_db: 12.5,
+        achieved_omega_gc: 2.0,
+      },
+      assumptions: { domain: "continuous", siso: true },
+      diagnostics: { achieved_phase_margin_deg: targetPm },
+      provenance: { algorithm: `mock.${op}`, lib_versions: { ...this.libVersions }, mock: true },
+      warnings: [],
+      error: null,
+    };
+  }
+
+  private runMockIdentificationPhase15(
+    request: RpcRequest,
+    responseRevision: number,
+    payload: Record<string, unknown>,
+  ): RpcResponse {
+    const op = request.operation;
+    if (op === "identification.generate_prbs") {
+      const nSamples =
+        typeof payload.n_samples === "number" && Number.isInteger(payload.n_samples) && payload.n_samples >= 1
+          ? payload.n_samples
+          : 64;
+      const dt = typeof payload.dt === "number" && Number.isFinite(payload.dt) && payload.dt > 0
+        ? payload.dt
+        : 0.1;
+      const u: number[] = [];
+      const t: number[] = [];
+      for (let i = 0; i < nSamples; i += 1) {
+        u.push(i % 2 === 0 ? 1.0 : -1.0);
+        t.push(Number((i * dt).toFixed(6)));
+      }
+      const datasetId =
+        typeof payload.dataset_id === "string" && payload.dataset_id.trim().length > 0
+          ? payload.dataset_id.trim()
+          : "prbs_dataset";
+      const dsDto = {
+        kind: "Dataset",
+        schema_version: "1.0.0",
+        id: datasetId,
+        revision: 0,
+        dt,
+        n_samples: nSamples,
+      };
+      return {
+        api_version: RPC_API_VERSION,
+        request_id: request.request_id,
+        project_id: request.project_id,
+        project_revision: responseRevision,
+        status: "success",
+        result: {
+          u,
+          t,
+          dt,
+          n_samples: nSamples,
+          n_channels: 1,
+          register_length: 9,
+          clock_divider: 1,
+          levels: [-1.0, 1.0],
+          seed: typeof payload.seed === "number" ? payload.seed : null,
+          dataset: dsDto,
+          dataset_ref: { id: datasetId, revision: 0 },
+        },
+        assumptions: { deterministic_lfsr: true, dt },
+        diagnostics: { n_samples: nSamples, n_channels: 1, period_samples: 511 },
+        provenance: { algorithm: `mock.${op}`, lib_versions: { ...this.libVersions }, mock: true },
+        warnings: [],
+        error: null,
+      };
+    }
+
+    if (op === "identification.check_persistence_of_excitation") {
+      const order =
+        typeof payload.order === "number" && Number.isInteger(payload.order) && payload.order >= 1
+          ? payload.order
+          : 4;
+      const peResult: PersistenceOfExcitationDiagnostics = {
+        is_persistently_exciting: true,
+        order,
+        numerical_rank: order,
+        max_order_satisfied: order,
+        condition_number: 1.25,
+        covariance_eigenvalues: Array.from({ length: order }, (_, idx) => Number((1.0 - idx * 0.05).toFixed(3))),
+        rank_rtol: 1e-10,
+      };
+      return {
+        api_version: RPC_API_VERSION,
+        request_id: request.request_id,
+        project_id: request.project_id,
+        project_revision: responseRevision,
+        status: "success",
+        result: { ...peResult },
+        assumptions: { order },
+        diagnostics: { ...peResult },
+        provenance: { algorithm: `mock.${op}`, lib_versions: { ...this.libVersions }, mock: true },
+        warnings: [],
+        error: null,
+      };
+    }
+
+    if (op === "identification.preprocess_dataset") {
+      const dsId = `ds-pre-rev${responseRevision}`;
+      const preInfo = {
+        detrend_mode: typeof payload.detrend_mode === "string" ? payload.detrend_mode : "mean",
+        normalize: payload.normalize === true,
+      };
+      return {
+        api_version: RPC_API_VERSION,
+        request_id: request.request_id,
+        project_id: request.project_id,
+        project_revision: responseRevision,
+        status: "success",
+        result: {
+          dataset: { kind: "Dataset", schema_version: "1.0.0", id: dsId, revision: 0, dt: 0.1 },
+          dataset_ref: { id: dsId, revision: 0 },
+          preprocessing_info: preInfo,
+          stats: preInfo,
+          fit_stats: preInfo,
+        },
+        assumptions: preInfo,
+        diagnostics: preInfo,
+        provenance: { algorithm: `mock.${op}`, lib_versions: { ...this.libVersions }, mock: true },
+        warnings: [],
+        error: null,
+      };
+    }
+
+    if (op === "identification.split_train_validation") {
+      const ratio = typeof payload.train_ratio === "number" ? payload.train_ratio : 0.7;
+      const trId = `ds-train-rev${responseRevision}`;
+      const vaId = `ds-val-rev${responseRevision}`;
+      const splitMeta = { train_ratio: ratio, n_train: 70, n_val: 30 };
+      const preInfo = { detrend_mode: "none", normalize: false };
+      return {
+        api_version: RPC_API_VERSION,
+        request_id: request.request_id,
+        project_id: request.project_id,
+        project_revision: responseRevision,
+        status: "success",
+        result: {
+          train_dataset: { kind: "Dataset", schema_version: "1.0.0", id: trId, revision: 0, dt: 0.1 },
+          val_dataset: { kind: "Dataset", schema_version: "1.0.0", id: vaId, revision: 0, dt: 0.1 },
+          train_dataset_ref: { id: trId, revision: 0 },
+          val_dataset_ref: { id: vaId, revision: 0 },
+          split_metadata: splitMeta,
+          split_info: splitMeta,
+          preprocessing_info: preInfo,
+          fit_stats: preInfo,
+        },
+        assumptions: { chronological_split: true },
+        diagnostics: splitMeta,
+        provenance: { algorithm: `mock.${op}`, lib_versions: { ...this.libVersions }, mock: true },
+        warnings: [],
+        error: null,
+      };
+    }
+
+    // identification.select_model_order
+    const family = typeof payload.family === "string" ? payload.family : "arx";
+    const criterion = typeof payload.criterion === "string" ? payload.criterion : "bic";
+    const candidates = [
+      { na: 1, nb: 1, nk: 1, aic: -410.2, aicc: -410.0, bic: -402.5, fpe: 0.0021, mdl: -402.5 },
+      { na: 2, nb: 2, nk: 1, aic: -480.6, aicc: -480.1, bic: -468.0, fpe: 0.0009, mdl: -468.0 },
+    ];
+    return {
+      api_version: RPC_API_VERSION,
+      request_id: request.request_id,
+      project_id: request.project_id,
+      project_revision: responseRevision,
+      status: "success",
+      result: {
+        family,
+        criterion,
+        best_order: { na: 2, nb: 2, nk: 1 },
+        best_criterion_value: -468.0,
+        best_parameters: { na: 2, nb: 2, nk: 1 },
+        recommended: candidates[1],
+        best_candidate: candidates[1],
+        candidates,
+        table: candidates,
+      },
+      assumptions: { family, criterion },
+      diagnostics: { n_candidates: candidates.length },
+      provenance: { algorithm: `mock.${op}`, lib_versions: { ...this.libVersions }, mock: true },
+      warnings: [],
+      error: null,
+    };
+  }
+
+  private runMockTsUnmeasuredObserverLmi(
+    request: RpcRequest,
+    responseRevision: number,
+    payload: Record<string, unknown>,
+  ): RpcResponse {
+    const solveFlag = payload.solve !== false;
+    const alpha = typeof payload.alpha === "number" ? payload.alpha : 0.0;
+    const method = typeof payload.method === "string" ? payload.method : "dmvt_nonlinearity";
+    return {
+      api_version: RPC_API_VERSION,
+      request_id: request.request_id,
+      project_id: request.project_id,
+      project_revision: responseRevision,
+      status: "success",
+      result: {
+        solved: solveFlag,
+        problem: { kind: "SDPProblem", n_vars: 7 },
+        ...(solveFlag
+          ? {
+              certificate_status: "validated_dual",
+              audit_feasibility: "strictly_feasible",
+              P: [[2.0, 0.2], [0.2, 1.5]],
+              L_i: [[[3.0], [2.0]], [[3.5], [2.2]]],
+              observer_gains_L: [[[3.0], [2.0]], [[3.5], [2.2]]],
+              P_min_eigenvalue: 1.43,
+            }
+          : {}),
+        n_rules: 2,
+        n_states: 2,
+        n_outputs: 1,
+        alpha,
+        method,
+      },
+      assumptions: {
+        template: "ts_unmeasured_observer_lmi",
+        method,
+        alpha,
+        gain_recovery_via_linear_solve: true,
+      },
+      diagnostics: {
+        P_min_eigenvalue: 1.43,
+        n_rules: 2,
+        n_states: 2,
+        n_outputs: 1,
+      },
+      provenance: {
+        algorithm: "mock.optimization.ts_unmeasured_observer_lmi",
+        lib_versions: { ...this.libVersions },
+        mock: true,
+      },
+      warnings: [],
+      error: null,
+    };
+  }
+
+  private runMockSimulateTsUnmeasuredObserver(
+    request: RpcRequest,
+    responseRevision: number,
+    payload: Record<string, unknown>,
+  ): RpcResponse {
+    const dt = typeof payload.dt === "number" && Number.isFinite(payload.dt) && payload.dt > 0
+      ? payload.dt
+      : 0.05;
+    const t = [0.0, dt, 2 * dt, 3 * dt];
+    const x = [[1.0, 0.0], [0.9, -0.1], [0.8, -0.15], [0.7, -0.18]];
+    const xHat = [[0.0, 0.0], [0.5, -0.05], [0.75, -0.12], [0.7, -0.18]];
+    const e = [[1.0, 0.0], [0.4, -0.05], [0.05, -0.03], [0.0, 0.0]];
+    const errorNorm = [1.0, 0.403, 0.058, 0.0];
+    return {
+      api_version: RPC_API_VERSION,
+      request_id: request.request_id,
+      project_id: request.project_id,
+      project_revision: responseRevision,
+      status: "success",
+      result: {
+        t,
+        x,
+        x_hat: xHat,
+        e,
+        error: e,
+        error_norm: errorNorm,
+        y: [[1.0], [0.9], [0.8], [0.7]],
+        u: [],
+        max_final_error: 0.0,
+        initial_error_norm: 1.0,
+        max_error_norm: 1.0,
+        converged: true,
+        n_steps: t.length,
+      },
+      assumptions: { code_executed: false, integrator: "RK4", dt },
+      diagnostics: {
+        n_states: 2,
+        n_outputs: 1,
+        n_rules: 2,
+        n_steps: t.length,
+        initial_error_norm: 1.0,
+        max_error_norm: 1.0,
+        max_final_error: 0.0,
+        converged: true,
+      },
+      provenance: {
+        algorithm: "mock.fuzzy.simulate_ts_unmeasured_observer",
         lib_versions: { ...this.libVersions },
         mock: true,
       },

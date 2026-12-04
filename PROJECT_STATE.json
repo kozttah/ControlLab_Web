@@ -35,7 +35,8 @@
       "2026-11-30": 1,
       "2026-12-01": 6,
       "2026-12-02": 6,
-      "2026-12-03": 7
+      "2026-12-03": 7,
+      "2026-12-04": 1
     }
   },
   "audit_reference": {
@@ -8335,12 +8336,15 @@
         "T-PH15-01"
       ],
       "acceptance_cmd": "ruff check control_lab/core/rpc.py control_lab/io tests/unit/f1 && mypy control_lab/core/rpc.py && mypy control_lab/io && pytest tests/unit/f1/ -q",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/Phase15-Engine-To-UI-Feature-Parity.md",
       "acceptance_requirements": [
         "Adicionar handlers tipados e registrados em SUPPORTED_OPERATIONS para identification.{select_model_order,preprocess_dataset,split_train_validation,check_persistence_of_excitation,generate_prbs}, frequency.{design_pid,design_lead,design_lag,design_lead_lag}, io.{extract_lti_from_pvm,dataset_to_csv}, fuzzy.simulate_ts_unmeasured_observer e optimization.ts_unmeasured_observer_lmi.",
         "Preservar passividade ADR-013 na extração LTI de .pvm, finitude JSON estrita e cobertura unitária completa em tests/unit/f1/."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-PH15-01-F1-MISSING-ENGINE-RPCS.md",
+      "acceptance_scope": "f1_phase15_13_missing_engine_rpcs_passive_pvm_lti_extraction_and_unit_tests_t_ph15_01"
     },
     {
       "wp_id": "WP-PH15-02-F7-PHASE15-BRIDGE-CONTRACTS",

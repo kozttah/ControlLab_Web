@@ -9,18 +9,23 @@ despacha exclusivamente às implementações científicas reais (`control_lab.st
 
 from __future__ import annotations
 
+import base64
+import binascii
 import inspect
+import math
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
-from typing import Any, TypeGuard
+from typing import Any, Callable, TypeGuard
 
 import numpy as np
 
 from control_lab.diagnostics import (
     ControlLabError,
     DimensionMismatchError,
+    HypothesisViolatedError,
     Provenance,
+    ResourceLimitError,
     Result,
     SchemaUnsupportedError,
     TypedError,
@@ -77,6 +82,8 @@ SUPPORTED_OPERATIONS: frozenset[str] = frozenset(
         "io.import_ctrlab",
         "io.export_pvm",
         "io.import_pvm",
+        "io.extract_lti_from_pvm",
+        "io.dataset_to_csv",
         "io.export_pathsim_script",
         "core.interconnect",
         "core.validate_interconnection",
@@ -101,6 +108,10 @@ SUPPORTED_OPERATIONS: frozenset[str] = frozenset(
         "frequency.root_locus",
         "frequency.step_response",
         "frequency.singular_values",
+        "frequency.design_pid",
+        "frequency.design_lead",
+        "frequency.design_lag",
+        "frequency.design_lead_lag",
         "mimo.singular_values",
         "mimo.rga",
         "mimo.sensitivity",
@@ -111,6 +122,11 @@ SUPPORTED_OPERATIONS: frozenset[str] = frozenset(
         "identification.fit_oe",
         "identification.fit_subspace",
         "identification.validate_model",
+        "identification.select_model_order",
+        "identification.preprocess_dataset",
+        "identification.split_train_validation",
+        "identification.check_persistence_of_excitation",
+        "identification.generate_prbs",
         "fuzzy.evaluate",
         "fuzzy.evaluate_surface",
         "fuzzy.fit_anfis",
@@ -121,11 +137,13 @@ SUPPORTED_OPERATIONS: frozenset[str] = frozenset(
         "fuzzy.derive_ts_tpmt",
         "fuzzy.derive_ts_femt",
         "fuzzy.export_ts_derivation_script",
+        "fuzzy.simulate_ts_unmeasured_observer",
         "optimization.export_cvxpy",
         "optimization.export_yalmip",
         "optimization.solve",
         "optimization.verify",
         "optimization.capabilities",
+        "optimization.ts_unmeasured_observer_lmi",
     }
 )
 
@@ -1556,6 +1574,25 @@ def _attach_nyquist_contour(
     return replace(response, data={**data, "nyquist_contour": fallback})
 
 
+def _opt_finite_float(
+    payload: Mapping[str, Any],
+    options: Mapping[str, Any],
+    keys: tuple[str, ...],
+    *,
+    default: float | None = None,
+) -> float | None:
+    for key in keys:
+        val = _pick_param(payload, options, key, _UNSET)
+        if val is not _UNSET and val is not None:
+            if isinstance(val, bool) or not isinstance(val, (int, float, np.integer, np.floating)):
+                raise ValidationError(f"Parâmetro {key!r} deve ser número real finito, recebido {val!r}.")
+            fval = float(val)
+            if not math.isfinite(fval):
+                raise ValidationError(f"Parâmetro {key!r} deve ser finito, recebido {val!r}.")
+            return fval
+    return default
+
+
 def _handle_frequency(req: dict[str, Any], store: Any) -> dict[str, Any]:
     from control_lab.frequency import (
         bode,
@@ -1566,6 +1603,12 @@ def _handle_frequency(req: dict[str, Any], store: Any) -> dict[str, Any]:
         singular_values,
         stability_margins,
         step_response_siso,
+    )
+    from control_lab.frequency.siso.design import (
+        design_lag,
+        design_lead,
+        design_lead_lag,
+        design_pid,
     )
 
     payload = req["payload"]
@@ -1579,6 +1622,100 @@ def _handle_frequency(req: dict[str, Any], store: Any) -> dict[str, Any]:
         store=store,
         project_id=req["project_id"],
     )
+
+    if op in (
+        "frequency.design_pid",
+        "frequency.design_lead",
+        "frequency.design_lag",
+        "frequency.design_lead_lag",
+    ):
+        feedback_sign = str(_pick_param(payload, options, "feedback_sign", "negative"))
+        if op == "frequency.design_pid":
+            kp_val = _opt_finite_float(payload, options, ("Kp", "kp"), default=None)
+            ki_val = _opt_finite_float(payload, options, ("Ki", "ki"), default=0.0)
+            kd_val = _opt_finite_float(payload, options, ("Kd", "kd"), default=0.0)
+            n_val = _opt_finite_float(payload, options, ("N", "n", "derivative_filter_n"), default=20.0)
+            bw_val = _opt_finite_float(
+                payload, options, ("target_bandwidth", "wc", "omega_gc", "target_omega_gc"), default=None
+            )
+            pm_val = _opt_finite_float(
+                payload, options, ("target_phase_margin_deg", "phase_margin_deg"), default=60.0
+            )
+            assert ki_val is not None and kd_val is not None and n_val is not None and pm_val is not None
+            res = design_pid(
+                plant_obj,
+                Kp=kp_val,
+                Ki=ki_val,
+                Kd=kd_val,
+                N=n_val,
+                target_bandwidth=bw_val,
+                target_phase_margin_deg=pm_val,
+                feedback_sign=feedback_sign,
+                raise_on_error=False,
+            )
+        else:
+            if plant_obj is None:
+                raise ValidationError(f"Operação {op} exige 'plant' ou 'plant_ref'.")
+            pm_val = _opt_finite_float(
+                payload, options, ("target_phase_margin_deg", "phase_margin_deg"), default=50.0
+            )
+            assert pm_val is not None
+            if op == "frequency.design_lead":
+                wgc_val = _opt_finite_float(payload, options, ("target_omega_gc", "wc", "omega_gc"), default=None)
+                dc_val = _opt_finite_float(payload, options, ("dc_gain_boost",), default=1.0)
+                safety_val = _opt_finite_float(payload, options, ("safety_margin_deg",), default=5.0)
+                assert dc_val is not None and safety_val is not None
+                res = design_lead(
+                    plant_obj,
+                    target_phase_margin_deg=pm_val,
+                    target_omega_gc=wgc_val,
+                    dc_gain_boost=dc_val,
+                    safety_margin_deg=safety_val,
+                    feedback_sign=feedback_sign,
+                    raise_on_error=False,
+                )
+            elif op == "frequency.design_lag":
+                dc_val = _opt_finite_float(payload, options, ("dc_gain_boost",), default=5.0)
+                safety_val = _opt_finite_float(payload, options, ("safety_margin_deg",), default=8.0)
+                zero_off = _opt_finite_float(payload, options, ("zero_decade_offset",), default=0.1)
+                assert dc_val is not None and safety_val is not None and zero_off is not None
+                res = design_lag(
+                    plant_obj,
+                    target_phase_margin_deg=pm_val,
+                    dc_gain_boost=dc_val,
+                    safety_margin_deg=safety_val,
+                    zero_decade_offset=zero_off,
+                    feedback_sign=feedback_sign,
+                    raise_on_error=False,
+                )
+            else:  # frequency.design_lead_lag
+                mode_val = str(_pick_param(payload, options, "mode", "lead_lag"))
+                wgc_val = _opt_finite_float(payload, options, ("target_omega_gc", "wc", "omega_gc"), default=None)
+                dc_val = _opt_finite_float(payload, options, ("dc_gain_boost",), default=2.0)
+                assert dc_val is not None
+                res = design_lead_lag(
+                    plant_obj,
+                    mode=mode_val,
+                    target_phase_margin_deg=pm_val,
+                    target_omega_gc=wgc_val,
+                    dc_gain_boost=dc_val,
+                    feedback_sign=feedback_sign,
+                    raise_on_error=False,
+                )
+
+        if res.status != "failure" and res.data is not None and store is not None:
+            ctrl_dict = res.data.get("controller")
+            if isinstance(ctrl_dict, Mapping) and "kind" in ctrl_dict:
+                _store_put_object(store, req["project_id"], restore_model(ctrl_dict))
+
+        return _result_to_rpc_response(
+            res,
+            request_id=req["request_id"],
+            project_id=req["project_id"],
+            project_revision=req["project_revision"],
+            fallback_algorithm=op,
+        )
+
     if plant_obj is None:
         raise ValidationError(f"Operação {op} exige 'plant' ou 'plant_ref'.")
 
@@ -1852,12 +1989,398 @@ def _handle_mimo_synthesis(req: dict[str, Any], store: Any) -> dict[str, Any]:
     )
 
 
+def _parse_int_range(raw: Any, *, name: str, min_val: int = 1) -> tuple[int, ...]:
+    if isinstance(raw, (str, bytes)) or not isinstance(raw, Sequence) or len(raw) == 0:
+        raise ValidationError(f"{name} deve ser uma lista não vazia de inteiros >= {min_val}.")
+    out: list[int] = []
+    for item in raw:
+        if not _is_non_bool_int(item) or int(item) < min_val:
+            raise ValidationError(f"Elemento inválido em {name}: {item!r} (esperado inteiro >= {min_val}).")
+        out.append(int(item))
+    return tuple(out)
+
+
 def _handle_identification(req: dict[str, Any], store: Any) -> dict[str, Any]:
-    from control_lab.identification import fit_arx, fit_oe, fit_subspace, validate_model
+    from control_lab.identification import (
+        DEFAULT_COND_WARN_THRESHOLD,
+        DEFAULT_RANK_RTOL,
+        check_persistence_of_excitation,
+        fit_arx,
+        fit_oe,
+        fit_subspace,
+        generate_prbs,
+        preprocess_dataset,
+        resolve_dataset_inputs,
+        select_model_order,
+        split_dataset,
+        split_train_validation,
+        validate_model,
+    )
 
     payload = req["payload"]
     options = req["options"]
     op = req["operation"]
+
+    if op == "identification.generate_prbs":
+        n_samples_raw = payload.get("n_samples")
+        if not _is_non_bool_int(n_samples_raw) or int(n_samples_raw) < 1:
+            raise ValidationError(f"n_samples deve ser inteiro >= 1, recebido {n_samples_raw!r}.")
+        n_samples = int(n_samples_raw)
+        if n_samples > 100_000:
+            raise ResourceLimitError(
+                message=f"n_samples={n_samples} excede o limite seguro de 100000 amostras para PRBS.",
+                parameters={"n_samples": n_samples, "max_samples": 100_000},
+            )
+
+        dt_raw = payload.get("dt", 0.1)
+        if isinstance(dt_raw, bool) or not isinstance(dt_raw, (int, float, np.integer, np.floating)):
+            raise ValidationError(f"dt deve ser número real positivo finito, recebido {dt_raw!r}.")
+        dt_prbs = float(dt_raw)
+        if not math.isfinite(dt_prbs) or dt_prbs <= 0.0:
+            raise ValidationError(f"dt deve ser número real positivo finito, recebido {dt_raw!r}.")
+
+        reg_raw = payload.get("register_length", payload.get("register_bits", payload.get("order", 9)))
+        if not _is_non_bool_int(reg_raw):
+            raise ValidationError(f"register_length deve ser inteiro em [2, 16], recebido {reg_raw!r}.")
+        reg_len = int(reg_raw)
+
+        clk_raw = payload.get("clock_divider", payload.get("clock_period", 1))
+        if not _is_non_bool_int(clk_raw) or int(clk_raw) < 1:
+            raise ValidationError(f"clock_divider deve ser inteiro >= 1, recebido {clk_raw!r}.")
+        clk_div = int(clk_raw)
+
+        n_ch_raw = payload.get("n_channels", 1)
+        if not _is_non_bool_int(n_ch_raw) or not (1 <= int(n_ch_raw) <= 16):
+            raise ValidationError(f"n_channels deve ser inteiro em [1, 16], recebido {n_ch_raw!r}.")
+        n_channels = int(n_ch_raw)
+
+        seed_raw = payload.get("seed")
+        if seed_raw is not None and not _is_non_bool_int(seed_raw):
+            raise ValidationError(f"seed deve ser inteiro ou null, recebido {seed_raw!r}.")
+        seed_val: int | None = int(seed_raw) if seed_raw is not None else None
+
+        if "levels" in payload and payload["levels"] is not None:
+            raw_levels = payload["levels"]
+            if (
+                isinstance(raw_levels, (str, bytes))
+                or not isinstance(raw_levels, Sequence)
+                or len(raw_levels) != 2
+                or any(isinstance(v, bool) or not isinstance(v, (int, float, np.integer, np.floating)) for v in raw_levels)
+            ):
+                raise ValidationError("levels deve ser um par [low, high] de números reais finitos.")
+            levels_pair = (float(raw_levels[0]), float(raw_levels[1]))
+        else:
+            amp_raw = payload.get("amplitude", 1.0)
+            if isinstance(amp_raw, bool) or not isinstance(amp_raw, (int, float, np.integer, np.floating)):
+                raise ValidationError(f"amplitude deve ser número real positivo finito, recebido {amp_raw!r}.")
+            amp_val = float(amp_raw)
+            if not math.isfinite(amp_val) or amp_val <= 0.0:
+                raise ValidationError(f"amplitude deve ser número real positivo finito, recebido {amp_raw!r}.")
+            levels_pair = (-amp_val, amp_val)
+
+        ds_id_raw = payload.get("dataset_id", "prbs_dataset")
+        if not isinstance(ds_id_raw, str) or not ds_id_raw.strip():
+            raise ValidationError("dataset_id deve ser string não vazia.")
+        ds_id = ds_id_raw.strip()
+
+        u_prbs = generate_prbs(
+            n_samples,
+            register_length=reg_len,
+            clock_divider=clk_div,
+            levels=levels_pair,
+            n_channels=n_channels,
+            seed=seed_val,
+        )
+        t_prbs = np.arange(n_samples, dtype=np.float64) * dt_prbs
+        u_mat = u_prbs.reshape(-1, 1) if u_prbs.ndim == 1 else u_prbs
+        y_zero: np.ndarray = np.zeros((n_samples, 1), dtype=np.float64)
+        ds_prbs = Dataset(
+            t=t_prbs,
+            u=u_mat,
+            y=y_zero,
+            dt=dt_prbs,
+            id=ds_id,
+            provenance={
+                "algorithm": "identification.generate_prbs",
+                "register_length": reg_len,
+                "clock_divider": clk_div,
+                "levels": [levels_pair[0], levels_pair[1]],
+                "n_channels": n_channels,
+                "seed": seed_val,
+            },
+        )
+        if store is not None:
+            _store_put_object(store, req["project_id"], ds_prbs)
+
+        result_prbs: dict[str, Any] = {
+            "u": u_prbs.tolist(),
+            "t": t_prbs.tolist(),
+            "dt": dt_prbs,
+            "n_samples": n_samples,
+            "n_channels": n_channels,
+            "register_length": reg_len,
+            "clock_divider": clk_div,
+            "levels": [levels_pair[0], levels_pair[1]],
+            "seed": seed_val,
+            "dataset": ds_prbs.to_dict(),
+            "dataset_ref": {"id": ds_prbs.id, "revision": ds_prbs.revision},
+        }
+        return _build_rpc_response(
+            request_id=req["request_id"],
+            project_id=req["project_id"],
+            project_revision=req["project_revision"],
+            status="success",
+            result=result_prbs,
+            assumptions={
+                "deterministic_lfsr": True,
+                "register_length": reg_len,
+                "clock_divider": clk_div,
+                "dt": dt_prbs,
+            },
+            diagnostics={
+                "n_samples": n_samples,
+                "n_channels": n_channels,
+                "period_samples": ((1 << reg_len) - 1) * clk_div,
+            },
+            provenance=build_provenance("identification.generate_prbs", seed=seed_val),
+            warnings=[],
+            error=None,
+            fallback_algorithm=op,
+        )
+
+    if op == "identification.check_persistence_of_excitation":
+        ds_pe = _resolve_from_store_or_inline(
+            payload,
+            inline_keys=("dataset",),
+            ref_keys=("dataset_ref",),
+            store=store,
+            project_id=req["project_id"],
+        )
+        u_pe: Any = ds_pe
+        if u_pe is None:
+            if payload.get("u") is None:
+                raise ValidationError("check_persistence_of_excitation exige 'dataset' (ou 'dataset_ref') ou 'u'.")
+            u_pe = _coerce_array(payload["u"], name="u")
+
+        order_raw = payload.get("order")
+        if not _is_non_bool_int(order_raw) or int(order_raw) < 1:
+            raise ValidationError(f"order deve ser inteiro >= 1, recebido {order_raw!r}.")
+        rtol_val = _opt_finite_float(payload, options, ("rank_rtol", "rtol"), default=DEFAULT_RANK_RTOL)
+        cond_val = _opt_finite_float(
+            payload, options, ("cond_warn_threshold",), default=DEFAULT_COND_WARN_THRESHOLD
+        )
+        assert rtol_val is not None and cond_val is not None
+        res = check_persistence_of_excitation(
+            u_pe,
+            int(order_raw),
+            rank_rtol=rtol_val,
+            cond_warn_threshold=cond_val,
+            raise_on_error=False,
+        )
+        return _result_to_rpc_response(
+            res,
+            request_id=req["request_id"],
+            project_id=req["project_id"],
+            project_revision=req["project_revision"],
+            fallback_algorithm=op,
+        )
+
+    if op == "identification.preprocess_dataset":
+        ds_pre = _resolve_from_store_or_inline(
+            payload,
+            inline_keys=("dataset",),
+            ref_keys=("dataset_ref",),
+            store=store,
+            project_id=req["project_id"],
+        )
+        u_pre = _coerce_array(payload["u"], name="u") if payload.get("u") is not None else None
+        y_pre = _coerce_array(payload["y"], name="y") if payload.get("y") is not None else None
+        t_pre = _coerce_array(payload["t"], name="t", ndim=1) if payload.get("t") is not None else None
+        detrend_mode = str(payload.get("detrend_mode", payload.get("detrend", "mean")))
+        norm_raw = payload.get("normalize", payload.get("standardize", False))
+        if not isinstance(norm_raw, bool):
+            raise ValidationError("normalize/standardize deve ser booleano.")
+        fit_stats_raw = payload.get("fit_stats", payload.get("stats", payload.get("preprocessing_info")))
+        if fit_stats_raw is not None and not isinstance(fit_stats_raw, Mapping):
+            raise ValidationError("fit_stats deve ser um objeto JSON (Mapping) ou null.")
+        res = preprocess_dataset(
+            dataset=ds_pre,
+            u=u_pre,
+            y=y_pre,
+            t=t_pre,
+            dt=payload.get("dt"),
+            detrend_mode=detrend_mode,
+            normalize=norm_raw,
+            fit_stats=fit_stats_raw,
+            allow_irregular_sampling=bool(payload.get("allow_irregular_sampling", False)),
+            raise_on_error=False,
+        )
+        if res.status != "failure" and res.data is not None:
+            pre_info = res.data["preprocessing_info"]
+            enriched_pre = dict(res.data)
+            enriched_pre["stats"] = pre_info
+            enriched_pre["fit_stats"] = pre_info
+            if store is not None and isinstance(enriched_pre.get("dataset"), Mapping):
+                ds_obj = restore_model(enriched_pre["dataset"])
+                _store_put_object(store, req["project_id"], ds_obj)
+                enriched_pre["dataset_ref"] = {"id": ds_obj.id, "revision": ds_obj.revision}
+            res = replace(res, data=enriched_pre)
+        return _result_to_rpc_response(
+            res,
+            request_id=req["request_id"],
+            project_id=req["project_id"],
+            project_revision=req["project_revision"],
+            fallback_algorithm=op,
+        )
+
+    if op == "identification.split_train_validation":
+        ds_sp = _resolve_from_store_or_inline(
+            payload,
+            inline_keys=("dataset",),
+            ref_keys=("dataset_ref",),
+            store=store,
+            project_id=req["project_id"],
+        )
+        u_sp = _coerce_array(payload["u"], name="u") if payload.get("u") is not None else None
+        y_sp = _coerce_array(payload["y"], name="y") if payload.get("y") is not None else None
+        t_sp = _coerce_array(payload["t"], name="t", ndim=1) if payload.get("t") is not None else None
+        ratio_val = _opt_finite_float(payload, options, ("train_ratio", "train_fraction"), default=0.7)
+        assert ratio_val is not None
+        n_tr_raw = payload.get("n_train")
+        n_va_raw = payload.get("n_val")
+        if n_tr_raw is not None and not _is_non_bool_int(n_tr_raw):
+            raise ValidationError(f"n_train deve ser inteiro >= 1, recebido {n_tr_raw!r}.")
+        if n_va_raw is not None and not _is_non_bool_int(n_va_raw):
+            raise ValidationError(f"n_val deve ser inteiro >= 1, recebido {n_va_raw!r}.")
+        detrend_mode = str(payload.get("detrend_mode", payload.get("detrend", "none")))
+        norm_raw = payload.get("normalize", payload.get("standardize", False))
+        if not isinstance(norm_raw, bool):
+            raise ValidationError("normalize/standardize deve ser booleano.")
+        res = split_train_validation(
+            dataset=ds_sp,
+            u=u_sp,
+            y=y_sp,
+            t=t_sp,
+            dt=payload.get("dt"),
+            train_ratio=ratio_val,
+            n_train=int(n_tr_raw) if n_tr_raw is not None else None,
+            n_val=int(n_va_raw) if n_va_raw is not None else None,
+            detrend_mode=detrend_mode,
+            normalize=norm_raw,
+            allow_irregular_sampling=bool(payload.get("allow_irregular_sampling", False)),
+            raise_on_error=False,
+        )
+        if res.status != "failure" and res.data is not None:
+            enriched_sp = dict(res.data)
+            enriched_sp["split_info"] = res.data["split_metadata"]
+            enriched_sp["fit_stats"] = res.data["preprocessing_info"]
+            if store is not None:
+                for key_ds, key_ref in (("train_dataset", "train_dataset_ref"), ("val_dataset", "val_dataset_ref")):
+                    if isinstance(enriched_sp.get(key_ds), Mapping):
+                        obj_ds = restore_model(enriched_sp[key_ds])
+                        _store_put_object(store, req["project_id"], obj_ds)
+                        enriched_sp[key_ref] = {"id": obj_ds.id, "revision": obj_ds.revision}
+            res = replace(res, data=enriched_sp)
+        return _result_to_rpc_response(
+            res,
+            request_id=req["request_id"],
+            project_id=req["project_id"],
+            project_revision=req["project_revision"],
+            fallback_algorithm=op,
+        )
+
+    if op == "identification.select_model_order":
+        ds_sel = _resolve_from_store_or_inline(
+            payload,
+            inline_keys=("train_dataset", "dataset"),
+            ref_keys=("train_dataset_ref", "dataset_ref"),
+            store=store,
+            project_id=req["project_id"],
+        )
+        val_ds_sel = _resolve_from_store_or_inline(
+            payload,
+            inline_keys=("val_dataset",),
+            ref_keys=("val_dataset_ref",),
+            store=store,
+            project_id=req["project_id"],
+        )
+        allow_irreg_sel = bool(payload.get("allow_irregular_sampling", False))
+        if ds_sel is None:
+            u_sel = _coerce_array(payload["u"], name="u") if payload.get("u") is not None else None
+            y_sel = _coerce_array(payload["y"], name="y") if payload.get("y") is not None else None
+            t_sel = _coerce_array(payload["t"], name="t", ndim=1) if payload.get("t") is not None else None
+            ds_sel = resolve_dataset_inputs(
+                dataset=None,
+                u=u_sel,
+                y=y_sel,
+                t=t_sel,
+                dt=payload.get("dt"),
+                require_uniform=not allow_irreg_sel,
+                allow_irregular_sampling=allow_irreg_sel,
+            )
+        if val_ds_sel is None and payload.get("train_ratio") is not None:
+            tr_ratio = _opt_finite_float(payload, options, ("train_ratio",), default=None)
+            assert tr_ratio is not None
+            ds_sel, val_ds_sel = split_dataset(
+                dataset=ds_sel,
+                train_ratio=tr_ratio,
+                allow_irregular_sampling=allow_irreg_sel,
+            )
+
+        family_val = str(_pick_param(payload, options, "family", "arx"))
+        criterion_val = str(_pick_param(payload, options, "criterion", "bic"))
+        sub_method = str(_pick_param(payload, options, "subspace_method", "moesp"))
+        horizon_raw = payload.get("horizon")
+        if horizon_raw is not None and (not _is_non_bool_int(horizon_raw) or int(horizon_raw) < 2):
+            raise ValidationError(f"horizon deve ser inteiro >= 2, recebido {horizon_raw!r}.")
+        seed_sel = payload.get("seed")
+        if seed_sel is not None and not _is_non_bool_int(seed_sel):
+            raise ValidationError(f"seed deve ser inteiro ou null, recebido {seed_sel!r}.")
+
+        cand_raw = payload.get("candidates")
+        orders_raw = payload.get("orders")
+        cand_map: Mapping[str, Any] = cand_raw if isinstance(cand_raw, Mapping) else {}
+        default_orders: tuple[int, ...] | None = None
+        if orders_raw is not None:
+            default_orders = _parse_int_range(orders_raw, name="orders", min_val=1)
+        elif cand_raw is not None and not isinstance(cand_raw, Mapping):
+            default_orders = _parse_int_range(cand_raw, name="candidates", min_val=1)
+
+        na_raw = payload.get("na_range", cand_map.get("na_range"))
+        nb_raw = payload.get("nb_range", cand_map.get("nb_range"))
+        nf_raw = payload.get("nf_range", cand_map.get("nf_range"))
+        nk_raw = payload.get("nk_range", cand_map.get("nk_range"))
+        ord_raw = payload.get("order_range", cand_map.get("order_range"))
+
+        na_range = _parse_int_range(na_raw, name="na_range", min_val=1) if na_raw is not None else (default_orders or (1, 2, 3, 4))
+        nb_range = _parse_int_range(nb_raw, name="nb_range", min_val=1) if nb_raw is not None else (default_orders or (1, 2, 3, 4))
+        nf_range = _parse_int_range(nf_raw, name="nf_range", min_val=1) if nf_raw is not None else (default_orders or (1, 2, 3, 4))
+        nk_range = _parse_int_range(nk_raw, name="nk_range", min_val=0) if nk_raw is not None else (1,)
+        order_range = _parse_int_range(ord_raw, name="order_range", min_val=1) if ord_raw is not None else (default_orders or (1, 2, 3, 4))
+
+        res = select_model_order(
+            ds_sel,
+            val_ds_sel,
+            family=family_val,
+            criterion=criterion_val,
+            na_range=na_range,
+            nb_range=nb_range,
+            nf_range=nf_range,
+            nk_range=nk_range,
+            order_range=order_range,
+            horizon=int(horizon_raw) if horizon_raw is not None else None,
+            subspace_method=sub_method,
+            allow_irregular_sampling=allow_irreg_sel,
+            seed=int(seed_sel) if seed_sel is not None else None,
+            raise_on_error=False,
+        )
+        return _result_to_rpc_response(
+            res,
+            request_id=req["request_id"],
+            project_id=req["project_id"],
+            project_revision=req["project_revision"],
+            fallback_algorithm=op,
+        )
 
     if op == "identification.validate_model":
         model = _resolve_from_store_or_inline(
@@ -1970,11 +2493,349 @@ def _handle_identification(req: dict[str, Any], store: Any) -> dict[str, Any]:
     )
 
 
+def _extract_ts_observer_matrices(
+    payload: Mapping[str, Any],
+    *,
+    store: Any,
+    project_id: str,
+    require_ts_continuous: bool = True,
+) -> tuple[TSStateSpace | None, list[np.ndarray], list[np.ndarray], list[np.ndarray] | None]:
+    ts_obj = _resolve_from_store_or_inline(
+        payload,
+        inline_keys=("ts_model", "plant", "model"),
+        ref_keys=("ts_model_ref", "plant_ref", "model_ref"),
+        store=store,
+        project_id=project_id,
+    )
+    if ts_obj is not None:
+        if not isinstance(ts_obj, TSStateSpace):
+            raise UnsupportedModelError(
+                f"Operação de observador TS exige TSStateSpace, recebido {type(ts_obj).__name__}."
+            )
+        if ts_obj.kind == "polytopic_uncertain":
+            raise UnsupportedModelError(
+                "Observador TS com premissas não medidas não é aplicável a TSStateSpace(kind='polytopic_uncertain')."
+            )
+        if require_ts_continuous and ts_obj.dt is not None:
+            raise UnsupportedModelError(
+                f"Observador TS contínuo exige dt=None, recebido dt={ts_obj.dt}."
+            )
+        a_list = [np.asarray(v["A"], dtype=np.float64) for v in ts_obj.vertices]
+        c_list = [np.asarray(v["C"], dtype=np.float64) for v in ts_obj.vertices]
+        b_list = [np.asarray(v["B"], dtype=np.float64) for v in ts_obj.vertices]
+        return ts_obj, a_list, c_list, b_list
+
+    if "A_vertices" in payload and "C_vertices" in payload:
+        raw_a = payload["A_vertices"]
+        raw_c = payload["C_vertices"]
+        if isinstance(raw_a, (str, bytes)) or not isinstance(raw_a, Sequence) or len(raw_a) == 0:
+            raise ValidationError("A_vertices deve ser uma lista não vazia de matrizes 2D.")
+        if isinstance(raw_c, (str, bytes)) or not isinstance(raw_c, Sequence) or len(raw_c) == 0:
+            raise ValidationError("C_vertices deve ser uma lista não vazia de matrizes 2D.")
+        a_list = [_coerce_array(mat, name=f"A_vertices[{i}]", ndim=2) for i, mat in enumerate(raw_a)]
+        c_list = [_coerce_array(mat, name=f"C_vertices[{i}]", ndim=2) for i, mat in enumerate(raw_c)]
+        if len(c_list) == 1 and len(a_list) > 1:
+            c_list = [c_list[0] for _ in range(len(a_list))]
+        b_list_opt: list[np.ndarray] | None = None
+        if payload.get("B_vertices") is not None:
+            raw_b = payload["B_vertices"]
+            if isinstance(raw_b, (str, bytes)) or not isinstance(raw_b, Sequence) or len(raw_b) == 0:
+                raise ValidationError("B_vertices deve ser uma lista não vazia de matrizes 2D.")
+            b_list_opt = [_coerce_array(mat, name=f"B_vertices[{i}]", ndim=2) for i, mat in enumerate(raw_b)]
+        return None, a_list, c_list, b_list_opt
+
+    raise ValidationError(
+        "Informe 'ts_model' (ou 'ts_model_ref') ou matrizes explícitas 'A_vertices' e 'C_vertices'."
+    )
+
+
+def _handle_fuzzy_simulate_ts_unmeasured_observer(req: dict[str, Any], store: Any) -> dict[str, Any]:
+    from control_lab.fuzzy.ts_observer import (
+        build_dmvt_nonlinearity_spec,
+        build_gradient_factorization_spec,
+        simulate_ts_unmeasured_observer,
+    )
+
+    payload = req["payload"]
+    options = req["options"]
+
+    ts_obj, a_list, c_list, b_list = _extract_ts_observer_matrices(
+        payload,
+        store=store,
+        project_id=req["project_id"],
+        require_ts_continuous=True,
+    )
+    n_states = int(a_list[0].shape[0])
+    n_outputs = int(c_list[0].shape[0])
+    n_rules = len(a_list)
+
+    if payload.get("jacobian_min") is not None or payload.get("jacobian_max") is not None:
+        if payload.get("jacobian_min") is None or payload.get("jacobian_max") is None:
+            raise ValidationError("jacobian_min e jacobian_max devem ser fornecidos em conjunto.")
+        spec = build_dmvt_nonlinearity_spec(
+            a_list,
+            c_list,
+            jacobian_min=_coerce_array(payload["jacobian_min"], name="jacobian_min", ndim=2),
+            jacobian_max=_coerce_array(payload["jacobian_max"], name="jacobian_max", ndim=2),
+            output_jacobian_min=(
+                _coerce_array(payload["output_jacobian_min"], name="output_jacobian_min", ndim=2)
+                if payload.get("output_jacobian_min") is not None
+                else None
+            ),
+            output_jacobian_max=(
+                _coerce_array(payload["output_jacobian_max"], name="output_jacobian_max", ndim=2)
+                if payload.get("output_jacobian_max") is not None
+                else None
+            ),
+        )
+    else:
+        raw_da = payload.get("delta_A_vertices")
+        raw_dc = payload.get("delta_C_vertices")
+        da_list = (
+            [_coerce_array(m, name=f"delta_A_vertices[{i}]", ndim=2) for i, m in enumerate(raw_da)]
+            if isinstance(raw_da, Sequence) and not isinstance(raw_da, (str, bytes)) and len(raw_da) > 0
+            else [np.zeros((n_states, n_states), dtype=np.float64)]
+        )
+        dc_list = (
+            [_coerce_array(m, name=f"delta_C_vertices[{i}]", ndim=2) for i, m in enumerate(raw_dc)]
+            if isinstance(raw_dc, Sequence) and not isinstance(raw_dc, (str, bytes)) and len(raw_dc) > 0
+            else None
+        )
+        spec = build_gradient_factorization_spec(
+            a_list,
+            c_list,
+            delta_A_vertices=da_list,
+            delta_C_vertices=dc_list,
+        )
+
+    raw_gains = payload.get("observer_gains", payload.get("observer_gains_L", payload.get("L_i")))
+    if raw_gains is None or isinstance(raw_gains, (str, bytes)) or not isinstance(raw_gains, Sequence) or len(raw_gains) == 0:
+        raise ValidationError("fuzzy.simulate_ts_unmeasured_observer exige 'observer_gains' (ou 'L_i').")
+    gains_l = [_coerce_array(mat, name=f"observer_gains[{i}]", ndim=2) for i, mat in enumerate(raw_gains)]
+
+    if "x0" not in payload or "x_hat0" not in payload:
+        raise ValidationError("fuzzy.simulate_ts_unmeasured_observer exige 'x0' e 'x_hat0'.")
+    x0_vec = _coerce_array(payload["x0"], name="x0", ndim=1)
+    xh0_vec = _coerce_array(payload["x_hat0"], name="x_hat0", ndim=1)
+
+    t_eval_arr: np.ndarray | None = None
+    if payload.get("t_eval") is not None:
+        t_eval_arr = _coerce_array(payload["t_eval"], name="t_eval", ndim=1)
+        if t_eval_arr.size < 2 or not bool(np.all(np.diff(t_eval_arr) > 0.0)):
+            raise ValidationError("t_eval deve conter ao menos 2 instantes estritamente crescentes.")
+        t_span_pair = (float(t_eval_arr[0]), float(t_eval_arr[-1]))
+        dt_sim = float(payload["dt"]) if payload.get("dt") is not None else float(np.median(np.diff(t_eval_arr)))
+    else:
+        raw_span = payload.get("t_span", [0.0, 5.0])
+        if isinstance(raw_span, (str, bytes)) or not isinstance(raw_span, Sequence) or len(raw_span) != 2:
+            raise ValidationError("t_span deve ser um par [t0, tf].")
+        t_span_pair = (float(raw_span[0]), float(raw_span[1]))
+        dt_raw = payload.get("dt", 0.02)
+        if isinstance(dt_raw, bool) or not isinstance(dt_raw, (int, float, np.integer, np.floating)):
+            raise ValidationError("dt deve ser número real positivo finito.")
+        dt_sim = float(dt_raw)
+
+    if not math.isfinite(dt_sim) or dt_sim <= 0.0:
+        raise ValidationError(f"dt deve ser estritamente positivo e finito, recebido {dt_sim!r}.")
+    if t_span_pair[1] <= t_span_pair[0]:
+        raise ValidationError(f"t_span inválido: tf ({t_span_pair[1]}) deve ser > t0 ({t_span_pair[0]}).")
+
+    n_steps_est = int(math.ceil((t_span_pair[1] - t_span_pair[0]) / dt_sim))
+    if n_steps_est > 50_000:
+        raise ResourceLimitError(
+            message=f"Simulação excede limite seguro de 50000 passos (solicitado {n_steps_est}).",
+            parameters={"n_steps": n_steps_est, "max_steps": 50_000},
+        )
+
+    conv_tol = _opt_finite_float(payload, options, ("convergence_tol",), default=1e-3)
+    assert conv_tol is not None
+    if conv_tol <= 0.0:
+        raise ValidationError("convergence_tol deve ser > 0.")
+
+    # Função de pesos de premissa estritamente passiva (sem eval/exec, ADR-013)
+    premise_fn: Callable[[np.ndarray], np.ndarray]
+    if payload.get("premise_weights") is not None:
+        w_fixed = _coerce_array(payload["premise_weights"], name="premise_weights", ndim=1, shape=(n_rules,))
+        if np.any(w_fixed < 0.0) or float(np.sum(w_fixed)) <= 0.0:
+            raise ValidationError("premise_weights deve ser não negativo com soma positiva.")
+        w_norm = w_fixed / float(np.sum(w_fixed))
+
+        def _fixed_premise(_state: np.ndarray) -> np.ndarray:
+            return w_norm
+
+        premise_fn = _fixed_premise
+    elif ts_obj is not None and n_rules == 2 and isinstance(ts_obj.domain, Mapping):
+        bounds_map = ts_obj.domain.get("state_bounds", ts_obj.domain.get("bounds"))
+        first_bound: tuple[float, float] | None = None
+        if isinstance(bounds_map, Mapping) and len(ts_obj.state_names) > 0:
+            b0 = bounds_map.get(ts_obj.state_names[0])
+            if isinstance(b0, Sequence) and not isinstance(b0, (str, bytes)) and len(b0) == 2:
+                lo_b, hi_b = float(b0[0]), float(b0[1])
+                if math.isfinite(lo_b) and math.isfinite(hi_b) and hi_b > lo_b:
+                    first_bound = (lo_b, hi_b)
+
+        if first_bound is not None:
+            lo_v, hi_v = first_bound
+            span_v = hi_v - lo_v
+
+            def _linear_two_rule_premise(state: np.ndarray) -> np.ndarray:
+                w1 = float(np.clip((float(state[0]) - lo_v) / span_v, 0.0, 1.0))
+                return np.array([1.0 - w1, w1], dtype=np.float64)
+
+            premise_fn = _linear_two_rule_premise
+        else:
+            def _uniform_premise_2(_state: np.ndarray) -> np.ndarray:
+                return np.full(n_rules, 1.0 / n_rules, dtype=np.float64)
+
+            premise_fn = _uniform_premise_2
+    else:
+        def _uniform_premise(_state: np.ndarray) -> np.ndarray:
+            return np.full(n_rules, 1.0 / n_rules, dtype=np.float64)
+
+        premise_fn = _uniform_premise
+
+    # Entrada u opcional ou realimentação por controller_gains / K_i
+    u_fn: Callable[[float, np.ndarray], np.ndarray] | None = None
+    raw_k = payload.get("controller_gains", payload.get("K_i"))
+    if raw_k is not None:
+        if isinstance(raw_k, (str, bytes)) or not isinstance(raw_k, Sequence) or len(raw_k) not in (1, n_rules):
+            raise ValidationError(f"controller_gains/K_i deve conter 1 ou {n_rules} matrizes.")
+        k_list = [_coerce_array(mat, name=f"controller_gains[{i}]", ndim=2) for i, mat in enumerate(raw_k)]
+        if len(k_list) == 1 and n_rules > 1:
+            k_list = [k_list[0] for _ in range(n_rules)]
+        fb_sign_str = str(_pick_param(payload, options, "feedback_sign", "negative")).lower().strip()
+        if fb_sign_str not in ("negative", "positive"):
+            raise ValidationError(f"feedback_sign inválido: {fb_sign_str!r}.")
+        s_val = -1.0 if fb_sign_str == "negative" else 1.0
+
+        def _pdc_u_fn(_t: float, x_cur: np.ndarray) -> np.ndarray:
+            w = premise_fn(x_cur)
+            k_eff = sum((float(w[i]) * k_list[i] for i in range(n_rules)), np.zeros_like(k_list[0]))
+            return s_val * (k_eff @ x_cur)
+
+        u_fn = _pdc_u_fn
+    elif payload.get("u") is not None:
+        u_raw = payload["u"]
+        if isinstance(u_raw, (int, float, np.integer, np.floating)) and not isinstance(u_raw, bool):
+            u_const = np.array([float(u_raw)], dtype=np.float64)
+            if not np.all(np.isfinite(u_const)):
+                raise ValidationError("u deve ser finito.")
+
+            def _const_scalar_u(_t: float, _x: np.ndarray) -> np.ndarray:
+                return u_const
+
+            u_fn = _const_scalar_u
+        else:
+            u_arr_in = _coerce_array(u_raw, name="u")
+            if u_arr_in.ndim == 1:
+                u_vec_c = u_arr_in.copy()
+
+                def _const_vec_u(_t: float, _x: np.ndarray) -> np.ndarray:
+                    return u_vec_c
+
+                u_fn = _const_vec_u
+            elif u_arr_in.ndim == 2:
+                n_u_rows = u_arr_in.shape[0]
+                t0_u, tf_u = t_span_pair
+                u_table = u_arr_in.copy()
+
+                def _table_u(t_cur: float, _x: np.ndarray) -> np.ndarray:
+                    frac = (t_cur - t0_u) / max(1e-12, tf_u - t0_u)
+                    idx = int(np.clip(round(frac * (n_u_rows - 1)), 0, n_u_rows - 1))
+                    return u_table[idx]
+
+                u_fn = _table_u
+            else:
+                raise DimensionMismatchError(f"u deve ser escalar, 1D ou 2D, recebido {u_arr_in.ndim}D.")
+
+    sim = simulate_ts_unmeasured_observer(
+        spec,
+        gains_l,
+        x0=x0_vec,
+        x_hat0=xh0_vec,
+        t_span=t_span_pair,
+        dt=dt_sim,
+        u_fn=u_fn,
+        premise_fn=premise_fn,
+        B_vertices=b_list,
+        convergence_tol=conv_tol,
+    )
+
+    t_out = sim["t"]
+    x_out = sim["x"]
+    xh_out = sim["x_hat"]
+    e_out = sim["error"]
+    err_norm = np.linalg.norm(e_out, axis=1)
+
+    c_full = c_list if len(c_list) == n_rules else [c_list[0] for _ in range(n_rules)]
+    y_rows: list[np.ndarray] = []
+    u_rows: list[np.ndarray] = []
+    for k_idx in range(t_out.size):
+        xk = x_out[k_idx]
+        wk = premise_fn(xk)
+        ck_init: np.ndarray = np.zeros((n_outputs, n_states), dtype=np.float64)
+        ck: np.ndarray = sum((float(wk[i]) * c_full[i] for i in range(n_rules)), ck_init)
+        y_rows.append(ck @ xk)
+        if u_fn is not None:
+            u_rows.append(np.atleast_1d(u_fn(float(t_out[k_idx]), xk)))
+
+    y_out = np.vstack(y_rows) if y_rows else np.zeros((0, n_outputs), dtype=np.float64)
+    u_out_list = np.vstack(u_rows).tolist() if u_rows else []
+
+    diagnostics = {
+        "n_states": n_states,
+        "n_outputs": n_outputs,
+        "n_rules": n_rules,
+        "n_steps": int(t_out.size),
+        "initial_error_norm": float(err_norm[0]) if err_norm.size > 0 else 0.0,
+        "max_error_norm": float(np.max(err_norm)) if err_norm.size > 0 else 0.0,
+        "max_final_error": float(sim["max_final_error"]),
+        "converged": bool(sim["converged"]),
+        "convergence_tol": conv_tol,
+    }
+    return _build_rpc_response(
+        request_id=req["request_id"],
+        project_id=req["project_id"],
+        project_revision=req["project_revision"],
+        status="success",
+        result={
+            "t": t_out.tolist(),
+            "x": x_out.tolist(),
+            "x_hat": xh_out.tolist(),
+            "e": e_out.tolist(),
+            "error": e_out.tolist(),
+            "error_norm": err_norm.tolist(),
+            "y": y_out.tolist(),
+            "u": u_out_list,
+            "max_final_error": float(sim["max_final_error"]),
+            "initial_error_norm": diagnostics["initial_error_norm"],
+            "max_error_norm": diagnostics["max_error_norm"],
+            "converged": bool(sim["converged"]),
+            "n_steps": int(t_out.size),
+        },
+        assumptions={
+            "code_executed": False,
+            "integrator": "RK4",
+            "dt": dt_sim,
+            "t_span": [t_span_pair[0], t_span_pair[1]],
+            "method": spec.method,
+        },
+        diagnostics=diagnostics,
+        provenance=build_provenance("fuzzy.simulate_ts_unmeasured_observer"),
+        warnings=[],
+        error=None,
+        fallback_algorithm="fuzzy.simulate_ts_unmeasured_observer",
+    )
+
+
 def _handle_fuzzy(req: dict[str, Any], store: Any) -> dict[str, Any]:
     from control_lab.fuzzy import evaluate, evaluate_surface, export_fml, fit_anfis, import_fml
 
     payload = req["payload"]
     op = req["operation"]
+
+    if op == "fuzzy.simulate_ts_unmeasured_observer":
+        return _handle_fuzzy_simulate_ts_unmeasured_observer(req, store)
 
     if op == "fuzzy.fit_anfis":
         if "X" not in payload or "y" not in payload:
@@ -2304,12 +3165,236 @@ def _resolve_sdp_problem_from_payload(
     )
 
 
+def _handle_optimization_ts_unmeasured_observer_lmi(req: dict[str, Any], store: Any) -> dict[str, Any]:
+    from control_lab.fuzzy.ts_observer import build_dmvt_nonlinearity_spec
+    from control_lab.optimization import solve
+    from control_lab.optimization.modeling.templates import (
+        recover_ts_observer_gains,
+        ts_unmeasured_observer_lmi,
+    )
+
+    payload = req["payload"]
+    options = req["options"]
+
+    ts_obj, a_list, c_list, _b_list = _extract_ts_observer_matrices(
+        payload,
+        store=store,
+        project_id=req["project_id"],
+        require_ts_continuous=True,
+    )
+    n_states = int(a_list[0].shape[0])
+    n_outputs = int(c_list[0].shape[0])
+    n_rules = len(a_list)
+
+    da_list: list[np.ndarray] | None = None
+    dc_list: list[np.ndarray] | None = None
+    lipschitz_used: float | None = None
+
+    if payload.get("jacobian_min") is not None or payload.get("jacobian_max") is not None:
+        if payload.get("jacobian_min") is None or payload.get("jacobian_max") is None:
+            raise ValidationError("jacobian_min e jacobian_max devem ser fornecidos em conjunto.")
+        dmvt_spec = build_dmvt_nonlinearity_spec(
+            a_list,
+            c_list,
+            jacobian_min=_coerce_array(payload["jacobian_min"], name="jacobian_min", ndim=2),
+            jacobian_max=_coerce_array(payload["jacobian_max"], name="jacobian_max", ndim=2),
+            output_jacobian_min=(
+                _coerce_array(payload["output_jacobian_min"], name="output_jacobian_min", ndim=2)
+                if payload.get("output_jacobian_min") is not None
+                else None
+            ),
+            output_jacobian_max=(
+                _coerce_array(payload["output_jacobian_max"], name="output_jacobian_max", ndim=2)
+                if payload.get("output_jacobian_max") is not None
+                else None
+            ),
+        )
+        da_list = list(dmvt_spec.delta_A_vertices)
+        dc_list = list(dmvt_spec.delta_C_vertices)
+    else:
+        if payload.get("delta_A_vertices") is not None:
+            raw_da = payload["delta_A_vertices"]
+            if isinstance(raw_da, (str, bytes)) or not isinstance(raw_da, Sequence) or len(raw_da) == 0:
+                raise ValidationError("delta_A_vertices deve ser uma lista não vazia de matrizes 2D.")
+            da_list = [_coerce_array(m, name=f"delta_A_vertices[{i}]", ndim=2) for i, m in enumerate(raw_da)]
+        if payload.get("delta_C_vertices") is not None:
+            raw_dc = payload["delta_C_vertices"]
+            if isinstance(raw_dc, (str, bytes)) or not isinstance(raw_dc, Sequence) or len(raw_dc) == 0:
+                raise ValidationError("delta_C_vertices deve ser uma lista não vazia de matrizes 2D.")
+            dc_list = [_coerce_array(m, name=f"delta_C_vertices[{i}]", ndim=2) for i, m in enumerate(raw_dc)]
+
+        lip_val = _opt_finite_float(payload, options, ("lipschitz_bound", "gamma"), default=None)
+        if lip_val is not None:
+            if lip_val < 0.0:
+                raise ValidationError(f"lipschitz_bound/gamma deve ser >= 0, recebido {lip_val!r}.")
+            lipschitz_used = lip_val
+            if da_list is None and lip_val > 0.0:
+                eye_n = np.eye(n_states, dtype=np.float64)
+                da_list = [-lip_val * eye_n, lip_val * eye_n]
+
+    alpha_val = _opt_finite_float(payload, options, ("alpha", "decay_rate"), default=0.0)
+    eps_lmi_val = _opt_finite_float(payload, options, ("eps_lmi",), default=1e-4)
+    eps_p_val = _opt_finite_float(payload, options, ("eps_p",), default=1e-4)
+    assert alpha_val is not None and eps_lmi_val is not None and eps_p_val is not None
+    method_val = str(_pick_param(payload, options, "method", "dmvt_nonlinearity"))
+
+    solve_flag = payload.get("solve", True)
+    if not isinstance(solve_flag, bool):
+        raise ValidationError("Parâmetro 'solve' deve ser booleano.")
+
+    problem = ts_unmeasured_observer_lmi(
+        a_list,
+        c_list,
+        delta_A_vertices=da_list,
+        delta_C_vertices=dc_list,
+        alpha=alpha_val,
+        eps_lmi=eps_lmi_val,
+        eps_p=eps_p_val,
+        method=method_val,
+    )
+
+    if not solve_flag:
+        return _build_rpc_response(
+            request_id=req["request_id"],
+            project_id=req["project_id"],
+            project_revision=req["project_revision"],
+            status="success",
+            result={
+                "solved": False,
+                "problem": problem.to_dict(),
+                "n_rules": n_rules,
+                "n_states": n_states,
+                "n_outputs": n_outputs,
+                "alpha": alpha_val,
+                "method": method_val,
+            },
+            assumptions={
+                "template": "ts_unmeasured_observer_lmi",
+                "method": method_val,
+                "alpha": alpha_val,
+                "lipschitz_bound": lipschitz_used,
+                "ts_kind": ts_obj.kind if ts_obj is not None else "explicit_vertices",
+            },
+            diagnostics={
+                "n_vars": problem.n_vars,
+                "n_rules": n_rules,
+                "n_perturbations": int(problem.metadata.get("n_perturbations", 1)),
+            },
+            provenance=build_provenance("optimization.ts_unmeasured_observer_lmi"),
+            warnings=[],
+            error=None,
+            fallback_algorithm="optimization.ts_unmeasured_observer_lmi",
+        )
+
+    backend = _pick_param(payload, options, "backend", "auto")
+    solver_opts = payload.get("solver_options")
+    tols = payload.get("tolerances", options.get("tolerances"))
+    sol_res = solve(
+        problem,
+        backend=backend,
+        options=solver_opts,
+        tolerances=tols,
+        verify_solution=True,
+        raise_on_error=False,
+    )
+    if sol_res.status == "failure" or sol_res.data is None:
+        return _result_to_rpc_response(
+            sol_res,
+            request_id=req["request_id"],
+            project_id=req["project_id"],
+            project_revision=req["project_revision"],
+            fallback_algorithm="optimization.ts_unmeasured_observer_lmi",
+        )
+
+    sol_data = dict(sol_res.data)
+    raw_ver = sol_data.get("verification")
+    ver_data: dict[str, Any] = dict(raw_ver) if isinstance(raw_ver, Mapping) else {}
+    audit_feas = ver_data.get("audit_feasibility")
+    cert_status = ver_data.get("certificate_status", sol_data.get("certificate_status"))
+
+    if (
+        sol_data.get("x") is None
+        or audit_feas == "violated"
+        or cert_status == "failed_validation"
+        or sol_res.status == "inconclusive"
+    ):
+        return _result_to_rpc_response(
+            sol_res,
+            request_id=req["request_id"],
+            project_id=req["project_id"],
+            project_revision=req["project_revision"],
+            fallback_algorithm="optimization.ts_unmeasured_observer_lmi",
+        )
+
+    x_vec = _coerce_array(sol_data["x"], name="x", ndim=1)
+    vars_map = problem.reconstruct_variables(x_vec)
+    p_mat = 0.5 * (vars_map["P"] + vars_map["P"].T)
+    p_eigs = np.linalg.eigvalsh(p_mat)
+    p_min_eig = float(np.min(p_eigs))
+    if not math.isfinite(p_min_eig) or p_min_eig <= 0.0:
+        raise HypothesisViolatedError(
+            f"Matriz de Lyapunov P recuperada não é estritamente definida positiva (min_eig={p_min_eig:.3e})."
+        )
+
+    gains_l = recover_ts_observer_gains(problem, x_vec)
+    for idx_g, gain_mat in enumerate(gains_l):
+        if not np.all(np.isfinite(gain_mat)):
+            raise HypothesisViolatedError(f"Ganho de observador L_{idx_g} recuperado contém valores não finitos.")
+
+    gains_serialized = [g.tolist() for g in gains_l]
+    return _build_rpc_response(
+        request_id=req["request_id"],
+        project_id=req["project_id"],
+        project_revision=req["project_revision"],
+        status=sol_res.status,
+        result={
+            "solved": True,
+            "problem": problem.to_dict(),
+            "solution": sol_data,
+            "verification": dict(ver_data),
+            "certificate_status": cert_status,
+            "audit_feasibility": audit_feas,
+            "P": p_mat.tolist(),
+            "L_i": gains_serialized,
+            "observer_gains_L": gains_serialized,
+            "P_min_eigenvalue": p_min_eig,
+            "n_rules": n_rules,
+            "n_states": n_states,
+            "n_outputs": n_outputs,
+            "alpha": alpha_val,
+            "method": method_val,
+        },
+        assumptions={
+            "template": "ts_unmeasured_observer_lmi",
+            "method": method_val,
+            "alpha": alpha_val,
+            "lipschitz_bound": lipschitz_used,
+            "ts_kind": ts_obj.kind if ts_obj is not None else "explicit_vertices",
+            "gain_recovery_via_linear_solve": True,
+        },
+        diagnostics={
+            **dict(sol_res.diagnostics),
+            "P_min_eigenvalue": p_min_eig,
+            "n_rules": n_rules,
+            "n_states": n_states,
+            "n_outputs": n_outputs,
+        },
+        provenance=sol_res.provenance,
+        warnings=sol_res.warnings,
+        error=sol_res.error,
+        fallback_algorithm="optimization.ts_unmeasured_observer_lmi",
+    )
+
+
 def _handle_optimization(req: dict[str, Any], store: Any) -> dict[str, Any]:
     from control_lab.optimization import describe_solver_capabilities, solve, verify
 
     payload = req["payload"]
     options = req["options"]
     op = req["operation"]
+
+    if op == "optimization.ts_unmeasured_observer_lmi":
+        return _handle_optimization_ts_unmeasured_observer_lmi(req, store)
 
     if op == "optimization.capabilities":
         backend = str(_pick_param(payload, options, "backend", "auto"))
@@ -2532,12 +3617,195 @@ def _handle_export_pathsim_script(req: dict[str, Any], store: Any) -> dict[str, 
     )
 
 
+def _handle_io_extract_lti_from_pvm(req: dict[str, Any], store: Any) -> dict[str, Any]:
+    from control_lab.io.pvm import DEFAULT_MAX_PVM_BYTES, extract_lti_from_pvm, load_pvm
+
+    payload = req["payload"]
+    allowed_keys = {"pvm", "bytes_base64"}
+    extra = set(payload.keys()) - allowed_keys
+    if extra:
+        raise ValidationError(
+            message=f"Campos extras não suportados em io.extract_lti_from_pvm: {sorted(extra)}.",
+            parameters={"extra_fields": sorted(extra)},
+        )
+
+    has_pvm = "pvm" in payload and payload["pvm"] is not None
+    has_b64 = "bytes_base64" in payload and payload["bytes_base64"] is not None
+    if has_pvm == has_b64:
+        raise ValidationError(
+            "io.extract_lti_from_pvm exige exatamente um entre 'pvm' (dict/JSON string) ou 'bytes_base64'."
+        )
+
+    raw_source: Mapping[str, Any] | str | bytes
+    if has_b64:
+        encoded = payload["bytes_base64"]
+        if not isinstance(encoded, str) or not encoded:
+            raise ValidationError("bytes_base64 deve conter um arquivo .pvm codificado em base64.")
+        if len(encoded) > 4 * ((DEFAULT_MAX_PVM_BYTES + 2) // 3):
+            raise ResourceLimitError("Arquivo .pvm codificado excede o limite do formato.")
+        try:
+            decoded = base64.b64decode(encoded, validate=True)
+        except (ValueError, binascii.Error) as exc:
+            raise ValidationError("bytes_base64 inválido em io.extract_lti_from_pvm.") from exc
+        if len(decoded) > DEFAULT_MAX_PVM_BYTES:
+            raise ResourceLimitError("Arquivo .pvm decodificado excede o limite do formato.")
+        raw_source = decoded
+    else:
+        pvm_val = payload["pvm"]
+        if isinstance(pvm_val, (bytes, bytearray, memoryview)):
+            raw_bytes = bytes(pvm_val)
+            if len(raw_bytes) > DEFAULT_MAX_PVM_BYTES:
+                raise ResourceLimitError("Arquivo .pvm excede o limite do formato.")
+            raw_source = raw_bytes
+        elif isinstance(pvm_val, str):
+            if len(pvm_val.encode("utf-8")) > DEFAULT_MAX_PVM_BYTES:
+                raise ResourceLimitError("Conteúdo JSON .pvm excede o limite do formato.")
+            raw_source = pvm_val
+        elif isinstance(pvm_val, Mapping):
+            raw_source = pvm_val
+        else:
+            raise ValidationError(
+                f"Campo 'pvm' deve ser dict, string JSON ou bytes, recebido {type(pvm_val).__name__}."
+            )
+
+    # ADR-013: carregamento e validação estritamente passivos (jamais executa codeContext.code)
+    pvm_dict = load_pvm(raw_source, max_bytes=DEFAULT_MAX_PVM_BYTES)
+    warnings_out: list[WarningItem] = []
+    has_code_ctx = bool(pvm_dict["codeContext"]["code"].strip())
+    if has_code_ctx:
+        warnings_out.append(
+            WarningItem(
+                code="UNTRUSTED_CODE_CONTEXT_IGNORED",
+                message=(
+                    "io.extract_lti_from_pvm ignorou codeContext.code (ADR-013 passivo) "
+                    "e extraiu exclusivamente a partir do grafo numérico."
+                ),
+                details={"code_executed": False},
+            )
+        )
+
+    ss_model = extract_lti_from_pvm(pvm_dict)
+    if store is not None:
+        _store_put_object(store, req["project_id"], ss_model)
+
+    return _build_rpc_response(
+        request_id=req["request_id"],
+        project_id=req["project_id"],
+        project_revision=req["project_revision"],
+        status="warning" if warnings_out else "success",
+        result={
+            "model": ss_model.to_dict(),
+            "model_ref": {"id": ss_model.id, "revision": ss_model.revision},
+            "code_executed": False,
+            "n_states": ss_model.n_states,
+            "n_inputs": ss_model.n_inputs,
+            "n_outputs": ss_model.n_outputs,
+            "dt": ss_model.dt,
+            "source_name": pvm_dict["metadata"]["name"],
+        },
+        assumptions={
+            "code_executed": False,
+            "passive_import": True,
+            "adr_013_compliant": True,
+        },
+        diagnostics={
+            "code_executed": False,
+            "has_code_context": has_code_ctx,
+            "n_nodes": len(pvm_dict["graph"]["nodes"]),
+            "n_connections": len(pvm_dict["graph"]["connections"]),
+        },
+        provenance=build_provenance("io.extract_lti_from_pvm"),
+        warnings=warnings_out,
+        error=None,
+        fallback_algorithm="io.extract_lti_from_pvm",
+    )
+
+
+def _handle_io_dataset_to_csv(req: dict[str, Any], store: Any) -> dict[str, Any]:
+    from control_lab.io.ctrlab import _sanitize_dataset_filename, dataset_to_csv
+
+    payload = req["payload"]
+    allowed_keys = {"dataset", "dataset_ref", "delimiter", "include_metadata_comments", "filename"}
+    extra = set(payload.keys()) - allowed_keys
+    if extra:
+        raise ValidationError(
+            message=f"Campos extras não suportados em io.dataset_to_csv: {sorted(extra)}.",
+            parameters={"extra_fields": sorted(extra)},
+        )
+
+    ds_obj = _resolve_from_store_or_inline(
+        payload,
+        inline_keys=("dataset",),
+        ref_keys=("dataset_ref",),
+        store=store,
+        project_id=req["project_id"],
+    )
+    if not isinstance(ds_obj, Dataset):
+        raise ValidationError("io.dataset_to_csv exige um objeto Dataset válido em 'dataset' ou 'dataset_ref'.")
+
+    delimiter = payload.get("delimiter", ",")
+    if not isinstance(delimiter, str):
+        raise ValidationError(f"delimiter deve ser string (',', '\\t' ou ';'), recebido {delimiter!r}.")
+
+    include_meta = payload.get("include_metadata_comments", True)
+    if not isinstance(include_meta, bool):
+        raise ValidationError("include_metadata_comments deve ser booleano.")
+
+    raw_filename = payload.get("filename")
+    if raw_filename is not None:
+        if not isinstance(raw_filename, str) or not raw_filename.strip():
+            raise ValidationError("filename deve ser string não vazia quando fornecido.")
+        filename = raw_filename.strip()
+        if not filename.endswith(".csv"):
+            filename = f"{filename}.csv"
+    else:
+        filename = f"{_sanitize_dataset_filename(ds_obj.id)}.csv"
+
+    csv_text = dataset_to_csv(
+        ds_obj,
+        delimiter=delimiter,
+        include_metadata_comments=include_meta,
+    )
+    columns = ["t", *ds_obj.input_names, *ds_obj.output_names]
+
+    return _build_rpc_response(
+        request_id=req["request_id"],
+        project_id=req["project_id"],
+        project_revision=req["project_revision"],
+        status="success",
+        result={
+            "csv_text": csv_text,
+            "filename": filename,
+            "media_type": "text/csv; charset=utf-8",
+            "n_samples": ds_obj.n_samples,
+            "columns": columns,
+            "delimiter": delimiter,
+            "include_metadata_comments": include_meta,
+        },
+        assumptions={
+            "deterministic_csv": True,
+            "code_executed": False,
+        },
+        diagnostics={
+            "n_samples": ds_obj.n_samples,
+            "n_columns": len(columns),
+            "size_bytes": len(csv_text.encode("utf-8")),
+        },
+        provenance=build_provenance("io.dataset_to_csv", model_revision=ds_obj.revision),
+        warnings=[],
+        error=None,
+        fallback_algorithm="io.dataset_to_csv",
+    )
+
+
 _DISPATCH_TABLE = {
     "core.reuse_model": _handle_core_reuse_model,
     "io.export_ctrlab": _handle_file,
     "io.import_ctrlab": _handle_file,
     "io.export_pvm": _handle_file,
     "io.import_pvm": _handle_file,
+    "io.extract_lti_from_pvm": _handle_io_extract_lti_from_pvm,
+    "io.dataset_to_csv": _handle_io_dataset_to_csv,
     "io.export_pathsim_script": _handle_export_pathsim_script,
     "worker.ping": _handle_worker_ping,
     "rpc.ping": _handle_worker_ping,
@@ -2567,6 +3835,10 @@ _DISPATCH_TABLE = {
     "frequency.root_locus": _handle_frequency,
     "frequency.step_response": _handle_frequency,
     "frequency.singular_values": _handle_frequency,
+    "frequency.design_pid": _handle_frequency,
+    "frequency.design_lead": _handle_frequency,
+    "frequency.design_lag": _handle_frequency,
+    "frequency.design_lead_lag": _handle_frequency,
     "mimo.singular_values": _handle_frequency,
     "mimo.rga": _handle_frequency,
     "mimo.sensitivity": _handle_frequency,
@@ -2577,6 +3849,11 @@ _DISPATCH_TABLE = {
     "identification.fit_oe": _handle_identification,
     "identification.fit_subspace": _handle_identification,
     "identification.validate_model": _handle_identification,
+    "identification.select_model_order": _handle_identification,
+    "identification.preprocess_dataset": _handle_identification,
+    "identification.split_train_validation": _handle_identification,
+    "identification.check_persistence_of_excitation": _handle_identification,
+    "identification.generate_prbs": _handle_identification,
     "fuzzy.evaluate": _handle_fuzzy,
     "fuzzy.evaluate_surface": _handle_fuzzy,
     "fuzzy.fit_anfis": _handle_fuzzy,
@@ -2587,11 +3864,13 @@ _DISPATCH_TABLE = {
     "fuzzy.derive_ts_tpmt": _handle_ts_derivation,
     "fuzzy.derive_ts_femt": _handle_ts_derivation,
     "fuzzy.export_ts_derivation_script": _handle_export_ts_derivation_script,
+    "fuzzy.simulate_ts_unmeasured_observer": _handle_fuzzy,
     "optimization.export_cvxpy": _handle_optimization,
     "optimization.export_yalmip": _handle_optimization,
     "optimization.solve": _handle_optimization,
     "optimization.verify": _handle_optimization,
     "optimization.capabilities": _handle_optimization,
+    "optimization.ts_unmeasured_observer_lmi": _handle_optimization,
 }
 
 

@@ -37,7 +37,7 @@
       "2026-12-02": 6,
       "2026-12-03": 7,
       "2026-12-04": 2,
-      "2026-12-05": 3
+      "2026-12-05": 4
     }
   },
   "audit_reference": {
@@ -8508,13 +8508,16 @@
         "T-PH15-05"
       ],
       "acceptance_cmd": "ruff check control_lab/fuzzy tests/unit/f5 && mypy control_lab/fuzzy && pytest tests/unit/f5/ -q",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/Phase15-Engine-To-UI-Feature-Parity.md",
       "acceptance_requirements": [
         "Extrair automaticamente as matrizes medidas (Am_i, Cm_i, i=1..r_m) contendo apenas os termos constantes e dependentes de premissas medidas (AST simbólica ou agrupamento de vértices medidos), isolando os termos não medidos em phi e psi.",
         "Calcular automaticamente os vértices de perturbação (dA_k, dC_k) em dmvt_nonlinearity (limites jacobianos parciais nas variáveis não medidas) e gradient_factorization (fatoração incremental exata com extração de acoplamento direcional via SVD, Quintana et al. FSS 2020), além do modo user_defined.",
         "Atualizar simulate_ts_unmeasured_observer para evoluir a planta completa contra o observador agendado apenas pelas premissas medidas, preservando retrocompatibilidade total."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-PH15-05B-F5-TS-OBS-AUTO-DECOMP.md",
+      "acceptance_scope": "f5_ts_observer_auto_measured_base_dmvt_gradient_factorization_user_defined_and_faithful_sim_t_ph15_05"
     },
     {
       "wp_id": "WP-PH15-05C-F1-TS-OBS-SPEC-RPC",

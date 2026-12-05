@@ -52,6 +52,8 @@ SUPPORTED_FUNCTIONS: frozenset[str] = frozenset(
         "sign",
         "sinc_rad",
         "cos1m_div_u",
+        "dsinc_rad",
+        "dcos1m_div_u",
     }
 )
 
@@ -134,6 +136,46 @@ def cos1m_div_u(u: float | np.ndarray) -> float | np.ndarray:
         u2 = val * val
         return val * (0.5 - (u2 / 24.0) + (u2 * u2 / 720.0))
     return (1.0 - math.cos(val)) / val
+
+
+def dsinc_rad(u: float | np.ndarray) -> float | np.ndarray:
+    """Calcula d/du [sin(u)/u] = (u*cos(u) - sin(u))/u^2 sem singularidade na origem.
+
+    Para |u| < 1e-3 usa expansão de Taylor `-u/3 + u^3/30 - u^5/840` (erro < 3e-26).
+    """
+    if isinstance(u, np.ndarray):
+        arr = np.asarray(u, dtype=np.float64)
+        small = np.abs(arr) < 1e-3
+        safe_u = np.where(small, 1.0, arr)
+        u2 = arr * arr
+        taylor = arr * (-1.0 / 3.0 + (u2 / 30.0) - (u2 * u2 / 840.0))
+        direct = (np.cos(safe_u) - np.sin(safe_u) / safe_u) / safe_u
+        return np.where(small, taylor, direct)
+    val = float(u)
+    if abs(val) < 1e-3:
+        u2 = val * val
+        return val * (-1.0 / 3.0 + (u2 / 30.0) - (u2 * u2 / 840.0))
+    return (math.cos(val) - math.sin(val) / val) / val
+
+
+def dcos1m_div_u(u: float | np.ndarray) -> float | np.ndarray:
+    """Calcula d/du [(1 - cos(u))/u] = (u*sin(u) - (1 - cos(u)))/u^2 sem singularidade na origem.
+
+    Para |u| < 1e-3 usa expansão de Taylor `1/2 - u^2/8 + u^4/144 - u^6/5760` (erro < 3e-30).
+    """
+    if isinstance(u, np.ndarray):
+        arr = np.asarray(u, dtype=np.float64)
+        small = np.abs(arr) < 1e-3
+        safe_u = np.where(small, 1.0, arr)
+        u2 = arr * arr
+        taylor = 0.5 - (u2 / 8.0) + (u2 * u2 / 144.0) - (u2 * u2 * u2 / 5760.0)
+        direct = (np.sin(safe_u) - (1.0 - np.cos(safe_u)) / safe_u) / safe_u
+        return np.where(small, taylor, direct)
+    val = float(u)
+    if abs(val) < 1e-3:
+        u2 = val * val
+        return 0.5 - (u2 / 8.0) + (u2 * u2 / 144.0) - (u2 * u2 * u2 / 5760.0)
+    return (math.sin(val) - (1.0 - math.cos(val)) / val) / val
 
 
 # ---------------------------------------------------------------------------
@@ -492,9 +534,10 @@ def _rewrite_removable_singularities(
         left = _rewrite_removable_singularities(node.left, warnings_out)
         right = _rewrite_removable_singularities(node.right, warnings_out)
         if node.op == "/":
-            # Padrão 1: sin(E) / E
-            if isinstance(left, CallNode) and left.func == "sin" and left.arg == right:
-                arg_str = format_ast(left.arg)
+            # Padrão 1: sin(E) / E e (c * sin(E)) / E
+            m_sin, c_sin = _match_scaled_special_call(left, "sin", right)
+            if m_sin:
+                arg_str = format_ast(right)
                 warnings_out.append(
                     WarningItem(
                         code="REMOVABLE_SINGULARITY_REWRITTEN",
@@ -505,7 +548,8 @@ def _rewrite_removable_singularities(
                         details={"original_pattern": "sin(E)/E", "rewritten_to": f"sinc_rad({arg_str})"},
                     )
                 )
-                return CallNode("sinc_rad", left.arg)
+                sinc_call: ExprNode = CallNode("sinc_rad", right)
+                return sinc_call if c_sin is None else BinaryOpNode("*", c_sin, sinc_call)
             # Padrão 2: (1 - cos(E)) / E
             if (
                 isinstance(left, BinaryOpNode)
@@ -597,6 +641,389 @@ def extract_active_variables(expr: str | float | int | ParsedExpression) -> tupl
 def is_single_use_expression(expr: str | float | int | ParsedExpression) -> bool:
     """Retorna True se cada variável ativa ocorrer no máximo uma vez na AST (SUE)."""
     return parse_expression(expr).is_sue
+
+
+def _match_scaled_special_call(
+    node: ExprNode,
+    func_name: str,
+    target_arg: ExprNode,
+) -> tuple[bool, ExprNode | None]:
+    """Detecta se `node` é `func_name(target_arg)`, `-func_name(target_arg)` ou `c * func_name(target_arg)`."""
+    if isinstance(node, CallNode) and node.func == func_name and node.arg == target_arg:
+        return True, None
+    if isinstance(node, UnaryOpNode) and node.op == "-":
+        matched, coeff = _match_scaled_special_call(node.operand, func_name, target_arg)
+        if matched:
+            return True, NumberNode(-1.0) if coeff is None else UnaryOpNode("-", coeff)
+    if isinstance(node, BinaryOpNode) and node.op == "*":
+        if isinstance(node.right, CallNode) and node.right.func == func_name and node.right.arg == target_arg:
+            return True, node.left
+        if isinstance(node.left, CallNode) and node.left.func == func_name and node.left.arg == target_arg:
+            return True, node.right
+    return False, None
+
+
+def simplify_ast(node: ExprNode) -> ExprNode:
+    """Simplificação algébrica determinística e constant-folding sobre a AST tipada."""
+    if isinstance(node, (NumberNode, ConstNode, VarNode)):
+        return node
+
+    if isinstance(node, UnaryOpNode):
+        opnd = simplify_ast(node.operand)
+        if node.op == "+":
+            return opnd
+        if isinstance(opnd, NumberNode):
+            return NumberNode(0.0 if opnd.value == 0.0 else -opnd.value)
+        if isinstance(opnd, UnaryOpNode) and opnd.op == "-":
+            return opnd.operand
+        return UnaryOpNode("-", opnd)
+
+    if isinstance(node, CallNode):
+        arg_s = simplify_ast(node.arg)
+        if isinstance(arg_s, NumberNode):
+            try:
+                val = _eval_scalar_node(CallNode(node.func, arg_s), {})
+                return NumberNode(val)
+            except ValidationError:
+                return CallNode(node.func, arg_s)
+        return CallNode(node.func, arg_s)
+
+    if isinstance(node, BinaryOpNode):
+        left = simplify_ast(node.left)
+        right = simplify_ast(node.right)
+        op = node.op
+
+        if isinstance(left, NumberNode) and isinstance(right, NumberNode):
+            try:
+                val = _eval_scalar_node(BinaryOpNode(op, left, right), {})
+                return NumberNode(0.0 if val == 0.0 else val)
+            except ValidationError:
+                return BinaryOpNode(op, left, right)
+
+        if op == "+":
+            if isinstance(left, NumberNode) and left.value == 0.0:
+                return right
+            if isinstance(right, NumberNode) and right.value == 0.0:
+                return left
+            if isinstance(right, UnaryOpNode) and right.op == "-":
+                return simplify_ast(BinaryOpNode("-", left, right.operand))
+            return BinaryOpNode("+", left, right)
+
+        if op == "-":
+            if isinstance(right, NumberNode) and right.value == 0.0:
+                return left
+            if isinstance(left, NumberNode) and left.value == 0.0:
+                return simplify_ast(UnaryOpNode("-", right))
+            if left == right:
+                return NumberNode(0.0)
+            if isinstance(right, UnaryOpNode) and right.op == "-":
+                return simplify_ast(BinaryOpNode("+", left, right.operand))
+            return BinaryOpNode("-", left, right)
+
+        if op == "*":
+            if (isinstance(left, NumberNode) and left.value == 0.0) or (
+                isinstance(right, NumberNode) and right.value == 0.0
+            ):
+                return NumberNode(0.0)
+            if isinstance(left, NumberNode) and left.value == 1.0:
+                return right
+            if isinstance(right, NumberNode) and right.value == 1.0:
+                return left
+            if isinstance(left, NumberNode) and left.value == -1.0:
+                return simplify_ast(UnaryOpNode("-", right))
+            if isinstance(right, NumberNode) and right.value == -1.0:
+                return simplify_ast(UnaryOpNode("-", left))
+
+            # Identidades exatas: sinc_rad(u) * u -> sin(u) e cos1m_div_u(u) * u -> 1 - cos(u)
+            for cand_call, cand_u in ((left, right), (right, left)):
+                m_sinc, c_sinc = _match_scaled_special_call(cand_call, "sinc_rad", cand_u)
+                if m_sinc:
+                    sin_u = CallNode("sin", cand_u)
+                    return sin_u if c_sinc is None else simplify_ast(BinaryOpNode("*", c_sinc, sin_u))
+                m_cos1m, c_cos1m = _match_scaled_special_call(cand_call, "cos1m_div_u", cand_u)
+                if m_cos1m:
+                    one_m_cos = BinaryOpNode("-", NumberNode(1.0), CallNode("cos", cand_u))
+                    return one_m_cos if c_cos1m is None else simplify_ast(BinaryOpNode("*", c_cos1m, one_m_cos))
+
+            return BinaryOpNode("*", left, right)
+
+        if op == "/":
+            if isinstance(left, NumberNode) and left.value == 0.0:
+                if not (isinstance(right, NumberNode) and right.value == 0.0):
+                    return NumberNode(0.0)
+            if isinstance(right, NumberNode) and right.value == 1.0:
+                return left
+            if isinstance(right, NumberNode) and right.value == -1.0:
+                return simplify_ast(UnaryOpNode("-", left))
+            return BinaryOpNode("/", left, right)
+
+        if op == "^":
+            if isinstance(right, NumberNode):
+                if right.value == 0.0:
+                    return NumberNode(1.0)
+                if right.value == 1.0:
+                    return left
+            if isinstance(left, NumberNode):
+                if left.value == 1.0:
+                    return NumberNode(1.0)
+                if left.value == 0.0 and isinstance(right, NumberNode) and right.value > 0.0:
+                    return NumberNode(0.0)
+            return BinaryOpNode("^", left, right)
+
+    return node
+
+
+def build_parsed_expression(node: ExprNode) -> ParsedExpression:
+    """Constrói uma `ParsedExpression` canônica e simplificada a partir de um nó AST."""
+    rewrites: list[WarningItem] = []
+    rewritten = _rewrite_removable_singularities(node, rewrites)
+    clean_ast = simplify_ast(rewritten)
+    counts: dict[str, int] = {}
+    order: list[str] = []
+    _collect_variable_counts(clean_ast, counts, order)
+    is_sue = all(c == 1 for c in counts.values())
+    return ParsedExpression(
+        source=format_ast(clean_ast),
+        ast=clean_ast,
+        active_variables=tuple(order),
+        variable_counts=counts,
+        is_sue=is_sue,
+        rewrites=tuple(rewrites),
+    )
+
+
+def _substitute_ast(node: ExprNode, mapping: Mapping[str, ExprNode]) -> ExprNode:
+    if isinstance(node, (NumberNode, ConstNode)):
+        return node
+    if isinstance(node, VarNode):
+        return mapping[node.name] if node.name in mapping else node
+    if isinstance(node, UnaryOpNode):
+        return UnaryOpNode(node.op, _substitute_ast(node.operand, mapping))
+    if isinstance(node, BinaryOpNode):
+        return BinaryOpNode(
+            node.op,
+            _substitute_ast(node.left, mapping),
+            _substitute_ast(node.right, mapping),
+        )
+    if isinstance(node, CallNode):
+        return CallNode(node.func, _substitute_ast(node.arg, mapping))
+    return node
+
+
+def substitute_variables(
+    expr: str | float | int | ParsedExpression | ExprNode,
+    mapping: Mapping[str, str | float | int | ParsedExpression | ExprNode],
+) -> ParsedExpression:
+    """Substitui variáveis na AST por expressões simbólicas e simplifica o resultado."""
+    base_node = expr.ast if isinstance(expr, ParsedExpression) else (
+        expr if isinstance(expr, (NumberNode, ConstNode, VarNode, UnaryOpNode, BinaryOpNode, CallNode))
+        else parse_expression(expr).ast
+    )
+    ast_map: dict[str, ExprNode] = {}
+    for k, v in mapping.items():
+        if isinstance(v, ParsedExpression):
+            ast_map[k] = v.ast
+        elif isinstance(v, (NumberNode, ConstNode, VarNode, UnaryOpNode, BinaryOpNode, CallNode)):
+            ast_map[k] = v
+        else:
+            ast_map[k] = parse_expression(v).ast
+    return build_parsed_expression(_substitute_ast(base_node, ast_map))
+
+
+def _expand_signed_additive_terms(node: ExprNode) -> list[tuple[float, ExprNode]]:
+    """Decompõe `node` em soma de termos `(sign, term_ast)` distribuindo unário `-`, `*` e `/`."""
+    if isinstance(node, BinaryOpNode):
+        if node.op == "+":
+            return _expand_signed_additive_terms(node.left) + _expand_signed_additive_terms(node.right)
+        if node.op == "-":
+            right_neg = [(-s, t) for s, t in _expand_signed_additive_terms(node.right)]
+            return _expand_signed_additive_terms(node.left) + right_neg
+        if node.op == "*":
+            l_terms = _expand_signed_additive_terms(node.left)
+            r_terms = _expand_signed_additive_terms(node.right)
+            if len(l_terms) * len(r_terms) <= 64 and (len(l_terms) > 1 or len(r_terms) > 1):
+                return [
+                    (sl * sr, BinaryOpNode("*", tl, tr))
+                    for sl, tl in l_terms
+                    for sr, tr in r_terms
+                ]
+            return [(1.0, node)]
+        if node.op == "/":
+            l_terms = _expand_signed_additive_terms(node.left)
+            if len(l_terms) > 1:
+                return [(sl, BinaryOpNode("/", tl, node.right)) for sl, tl in l_terms]
+            return [(1.0, node)]
+    if isinstance(node, UnaryOpNode):
+        if node.op == "-":
+            return [(-s, t) for s, t in _expand_signed_additive_terms(node.operand)]
+        return _expand_signed_additive_terms(node.operand)
+    return [(1.0, node)]
+
+
+def _reassemble_signed_terms(terms: Sequence[tuple[float, ExprNode]]) -> ExprNode:
+    if not terms:
+        return NumberNode(0.0)
+    s0, t0 = terms[0]
+    acc: ExprNode = UnaryOpNode("-", t0) if s0 < 0.0 else t0
+    for s, t in terms[1:]:
+        op = "-" if s < 0.0 else "+"
+        acc = BinaryOpNode(op, acc, t)
+    return simplify_ast(acc)
+
+
+def split_additive_by_variables(
+    expr: str | float | int | ParsedExpression | ExprNode,
+    allowed_measured_vars: frozenset[str] | set[str],
+) -> tuple[ParsedExpression, ParsedExpression]:
+    """Separa `expr` exatamente em `(expr_meas, expr_unmeas)` por termos aditivos de topo.
+
+    Termos cujas variáveis ativas estão vazias ou inteiramente contidas em
+    `allowed_measured_vars` compõem `expr_meas`; termos que dependem de qualquer
+    variável fora de `allowed_measured_vars` compõem `expr_unmeas`.
+    """
+    base_node = expr.ast if isinstance(expr, ParsedExpression) else (
+        expr if isinstance(expr, (NumberNode, ConstNode, VarNode, UnaryOpNode, BinaryOpNode, CallNode))
+        else parse_expression(expr).ast
+    )
+    terms = _expand_signed_additive_terms(base_node)
+    meas_terms: list[tuple[float, ExprNode]] = []
+    unmeas_terms: list[tuple[float, ExprNode]] = []
+    for sign, t_node in terms:
+        counts: dict[str, int] = {}
+        order: list[str] = []
+        _collect_variable_counts(t_node, counts, order)
+        if all(v in allowed_measured_vars for v in order):
+            meas_terms.append((sign, t_node))
+        else:
+            unmeas_terms.append((sign, t_node))
+    return (
+        build_parsed_expression(_reassemble_signed_terms(meas_terms)),
+        build_parsed_expression(_reassemble_signed_terms(unmeas_terms)),
+    )
+
+
+def _has_var(node: ExprNode, var_name: str) -> bool:
+    if isinstance(node, VarNode):
+        return node.name == var_name
+    if isinstance(node, (NumberNode, ConstNode)):
+        return False
+    if isinstance(node, UnaryOpNode):
+        return _has_var(node.operand, var_name)
+    if isinstance(node, BinaryOpNode):
+        return _has_var(node.left, var_name) or _has_var(node.right, var_name)
+    if isinstance(node, CallNode):
+        return _has_var(node.arg, var_name)
+    return False
+
+
+def _diff_ast(node: ExprNode, var_name: str) -> ExprNode:
+    if not _has_var(node, var_name):
+        return NumberNode(0.0)
+    if isinstance(node, VarNode):
+        return NumberNode(1.0 if node.name == var_name else 0.0)
+    if isinstance(node, UnaryOpNode):
+        d_op = _diff_ast(node.operand, var_name)
+        return UnaryOpNode("-", d_op) if node.op == "-" else d_op
+    if isinstance(node, BinaryOpNode):
+        l_node, r_node = node.left, node.right
+        dl = _diff_ast(l_node, var_name)
+        dr = _diff_ast(r_node, var_name)
+        if node.op == "+":
+            return BinaryOpNode("+", dl, dr)
+        if node.op == "-":
+            return BinaryOpNode("-", dl, dr)
+        if node.op == "*":
+            return BinaryOpNode(
+                "+",
+                BinaryOpNode("*", dl, r_node),
+                BinaryOpNode("*", l_node, dr),
+            )
+        if node.op == "/":
+            if isinstance(dr, NumberNode) and dr.value == 0.0:
+                return BinaryOpNode("/", dl, r_node)
+            num = BinaryOpNode(
+                "-",
+                BinaryOpNode("*", dl, r_node),
+                BinaryOpNode("*", l_node, dr),
+            )
+            den = BinaryOpNode("^", r_node, NumberNode(2.0))
+            return BinaryOpNode("/", num, den)
+        if node.op == "^":
+            if not _has_var(r_node, var_name):
+                exp_m1 = BinaryOpNode("-", r_node, NumberNode(1.0))
+                return BinaryOpNode(
+                    "*",
+                    BinaryOpNode("*", r_node, BinaryOpNode("^", l_node, exp_m1)),
+                    dl,
+                )
+            term1 = BinaryOpNode("*", dr, CallNode("log", l_node))
+            term2 = BinaryOpNode("/", BinaryOpNode("*", r_node, dl), l_node)
+            return BinaryOpNode("*", node, BinaryOpNode("+", term1, term2))
+        raise ValidationError(f"Operador não suportado em diferenciação simbólica: {node.op!r}")
+    if isinstance(node, CallNode):
+        u = node.arg
+        du = _diff_ast(u, var_name)
+        fn = node.func
+        df: ExprNode
+        if fn == "sin":
+            df = CallNode("cos", u)
+        elif fn == "cos":
+            df = UnaryOpNode("-", CallNode("sin", u))
+        elif fn == "tan":
+            df = BinaryOpNode("/", NumberNode(1.0), BinaryOpNode("^", CallNode("cos", u), NumberNode(2.0)))
+        elif fn == "asin":
+            df = BinaryOpNode(
+                "/",
+                NumberNode(1.0),
+                CallNode("sqrt", BinaryOpNode("-", NumberNode(1.0), BinaryOpNode("^", u, NumberNode(2.0)))),
+            )
+        elif fn == "acos":
+            df = UnaryOpNode(
+                "-",
+                BinaryOpNode(
+                    "/",
+                    NumberNode(1.0),
+                    CallNode("sqrt", BinaryOpNode("-", NumberNode(1.0), BinaryOpNode("^", u, NumberNode(2.0)))),
+                ),
+            )
+        elif fn == "atan":
+            df = BinaryOpNode("/", NumberNode(1.0), BinaryOpNode("+", NumberNode(1.0), BinaryOpNode("^", u, NumberNode(2.0))))
+        elif fn == "sinh":
+            df = CallNode("cosh", u)
+        elif fn == "cosh":
+            df = CallNode("sinh", u)
+        elif fn == "tanh":
+            df = BinaryOpNode("-", NumberNode(1.0), BinaryOpNode("^", CallNode("tanh", u), NumberNode(2.0)))
+        elif fn == "exp":
+            df = CallNode("exp", u)
+        elif fn == "log":
+            df = BinaryOpNode("/", NumberNode(1.0), u)
+        elif fn == "sqrt":
+            df = BinaryOpNode("/", NumberNode(1.0), BinaryOpNode("*", NumberNode(2.0), CallNode("sqrt", u)))
+        elif fn == "abs":
+            df = CallNode("sign", u)
+        elif fn == "sign":
+            return NumberNode(0.0)
+        elif fn == "sinc_rad":
+            df = CallNode("dsinc_rad", u)
+        elif fn == "cos1m_div_u":
+            df = CallNode("dcos1m_div_u", u)
+        else:
+            raise ValidationError(f"Função não suportada em diferenciação simbólica: {fn!r}")
+        return BinaryOpNode("*", df, du)
+    return NumberNode(0.0)
+
+
+def differentiate_expression(
+    expr: str | float | int | ParsedExpression | ExprNode,
+    var_name: str,
+) -> ParsedExpression:
+    """Calcula a derivada parcial simbólica exata d(expr)/d(var_name) sobre a AST."""
+    base_node = expr.ast if isinstance(expr, ParsedExpression) else (
+        expr if isinstance(expr, (NumberNode, ConstNode, VarNode, UnaryOpNode, BinaryOpNode, CallNode))
+        else parse_expression(expr).ast
+    )
+    return build_parsed_expression(_diff_ast(base_node, var_name))
 
 
 # ---------------------------------------------------------------------------
@@ -697,6 +1124,10 @@ def _eval_scalar_node(node: ExprNode, env: Mapping[str, float]) -> float:
                 res = float(sinc_rad(x))
             elif fn == "cos1m_div_u":
                 res = float(cos1m_div_u(x))
+            elif fn == "dsinc_rad":
+                res = float(dsinc_rad(x))
+            elif fn == "dcos1m_div_u":
+                res = float(dcos1m_div_u(x))
             else:
                 raise ValidationError(f"Função não suportada: {fn!r}")
         except (ValueError, OverflowError) as exc:
@@ -809,6 +1240,10 @@ def _eval_vectorized_node(
                 res = sinc_rad(x)
             elif fn == "cos1m_div_u":
                 res = cos1m_div_u(x)
+            elif fn == "dsinc_rad":
+                res = dsinc_rad(x)
+            elif fn == "dcos1m_div_u":
+                res = dcos1m_div_u(x)
             else:
                 raise ValidationError(f"Função não suportada: {fn!r}")
         if not np.all(np.isfinite(res)):

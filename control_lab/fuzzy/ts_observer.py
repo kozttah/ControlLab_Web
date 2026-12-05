@@ -1,31 +1,61 @@
 """Observadores Takagi-Sugeno com premissas não mensuradas aplicados diretamente às não linearidades do sistema (F5).
 
-Suporta dois paradigmas complementares para sistemas não lineares:
-1. `dmvt_nonlinearity`: Aplicação do Teorema do Valor Médio Diferencial (DMVT)
-   diretamente sobre as não linearidades f(x) - f(x_hat) e h(x) - h(x_hat) via
-   limitantes jacobianos [J_min, J_max], gerando vértices de perturbação setorial
-   dA_k e dC_k sem depender de linearização nas funções de pertinência.
-2. `gradient_factorization`: Fatoração algébrica exata de gradiente
-   f(x) - f(x_hat) = A(x, x_hat) e_x e h(x) - h(x_hat) = C(x, x_hat) e_x
-   (cf. 10.1016/j.fss.2020.04.012, hal-03425007, hal-04307213,
-   10.1007/s40313-025-01189-y), desacoplando sinais mensurados e não mensurados
-   sem exigir saída linear ou estrutura afim no controle.
+Suporta três modos explícitos de obtenção da especificação do observador TS sobre a base medida (A_bar_i, C_bar_i):
+1. `dmvt_nonlinearity`: Aplicação automática (ou manual via limitantes jacobianos) do Teorema do Valor Médio
+   Diferencial (DMVT — Zemouche & Boutayeb, 2013; Nguyen, Campos, Guerra et al., 2021) sobre as parcelas não
+   medidas phi(z_m, x, u) e psi(z_m, x, u) nas colunas não medidas x_U, gerando vértices setoriais (dA_k, dC_k).
+2. `gradient_factorization`: Fatoração algébrica incremental exata do gradiente
+   [phi; psi](x) - [phi; psi](x_tilde) = G(x, x_tilde) (x - x_tilde) com extração de acoplamento direcional via SVD
+   (Quintana, Estrada-Manzo & Bernal, Fuzzy Sets and Systems 2020, 10.1016/j.fss.2020.04.012; hal-03425007;
+   hal-04307213; 10.1007/s40313-025-01189-y), eliminando o conservadorismo do desacoplamento linha a linha.
+3. `user_defined`: Vértices (dA_k, dC_k) informados manualmente pelo usuário sobre a base medida extraída
+   automaticamente (A_bar_i, C_bar_i).
 """
 
 from __future__ import annotations
 
 import inspect
 import itertools
-from dataclasses import dataclass
-from typing import Any, Callable, Sequence
+import math
+from dataclasses import dataclass, field
+from typing import Any, Callable, Mapping, Sequence
 
 import numpy as np
+from scipy import linalg as scipy_linalg
+from scipy.optimize import minimize, minimize_scalar
+from scipy.stats import qmc
 
+from control_lab.core.models import TSStateSpace
 from control_lab.core.tensors import ensure_finite_float64
-from control_lab.diagnostics import ControlLabError, NumericalInconclusiveError, ValidationError
+from control_lab.diagnostics import (
+    ControlLabError,
+    DimensionMismatchError,
+    HypothesisViolatedError,
+    NumericalInconclusiveError,
+    UnsupportedModelError,
+    ValidationError,
+)
+
+from .symbolic_qlpv import (
+    BinaryOpNode,
+    ExprNode,
+    NumberNode,
+    ParsedExpression,
+    VarNode,
+    build_parsed_expression,
+    differentiate_expression,
+    evaluate_scalar,
+    evaluate_vectorized,
+    find_global_extrema,
+    parse_expression,
+    split_additive_by_variables,
+    substitute_variables,
+)
+from .ts_bridge import evaluate_ts_premise_weights
 
 _DMVT_REFERENCES: tuple[str, ...] = (
     "Zemouche & Boutayeb (2013) DMVT observer design",
+    "Nguyen, Campos, Guerra et al. (2021) TS observer design",
     "10.1016/j.fss.2020.04.012",
 )
 
@@ -34,6 +64,19 @@ _GRADIENT_FACTORIZATION_REFERENCES: tuple[str, ...] = (
     "hal-03425007",
     "hal-04307213",
     "10.1007/s40313-025-01189-y",
+)
+
+_USER_DEFINED_REFERENCES: tuple[str, ...] = (
+    "10.1016/j.fss.2020.04.012",
+    "Zemouche & Boutayeb (2013) DMVT observer design",
+)
+
+SUPPORTED_TS_OBSERVER_METHODS: frozenset[str] = frozenset(
+    {
+        "dmvt_nonlinearity",
+        "gradient_factorization",
+        "user_defined",
+    }
 )
 
 
@@ -51,6 +94,20 @@ class TSUnmeasuredObserverSpec:
     measured_indices: tuple[int, ...]
     unmeasured_indices: tuple[int, ...]
     references: tuple[str, ...]
+    B_vertices: tuple[np.ndarray, ...] | None = None
+    plant_A_vertices: tuple[np.ndarray, ...] | None = None
+    plant_B_vertices: tuple[np.ndarray, ...] | None = None
+    plant_C_vertices: tuple[np.ndarray, ...] | None = None
+    measured_premises: tuple[str, ...] = ()
+    unmeasured_premises: tuple[str, ...] = ()
+    ts_model_ref: dict[str, Any] | None = None
+    _ts_model: TSStateSpace | None = field(default=None, repr=False, compare=False)
+
+
+def _readonly_float64(arr: np.ndarray) -> np.ndarray:
+    out = np.array(arr, dtype=np.float64, copy=True)
+    out.setflags(write=False)
+    return out
 
 
 def _coerce_finite_matrix(
@@ -72,9 +129,7 @@ def _coerce_finite_matrix(
             message=f"{name} deve ter shape {expected_shape}, recebido {arr.shape}.",
             parameters={"name": name, "expected_shape": list(expected_shape), "actual_shape": list(arr.shape)},
         )
-    out = np.array(arr, dtype=np.float64, copy=True)
-    out.setflags(write=False)
-    return out
+    return _readonly_float64(arr)
 
 
 def _coerce_finite_vector(
@@ -218,9 +273,7 @@ def _generate_sector_vertices(
     n_varying = int(varying_coords.shape[0])
 
     if n_varying == 0:
-        mat = np.array(j_min, dtype=np.float64, copy=True)
-        mat.setflags(write=False)
-        return (mat,)
+        return (_readonly_float64(j_min),)
 
     n_vertices = 1 << n_varying
     if n_vertices > max_sector_vertices:
@@ -289,9 +342,7 @@ def build_dmvt_nonlinearity_spec(
             max_sector_vertices=max_sector_vertices,
         )
     else:
-        zero_dc: np.ndarray = np.zeros((n_outputs, n_states), dtype=np.float64)
-        zero_dc.setflags(write=False)
-        delta_c_verts = (zero_dc,)
+        delta_c_verts = (_readonly_float64(np.zeros((n_outputs, n_states), dtype=np.float64)),)
 
     measured, unmeasured = _resolve_measured_indices(c_verts, n_states, measured_indices)
     return TSUnmeasuredObserverSpec(
@@ -332,9 +383,7 @@ def build_gradient_factorization_spec(
     )
 
     if delta_C_vertices is None:
-        zero_dc: np.ndarray = np.zeros((n_outputs, n_states), dtype=np.float64)
-        zero_dc.setflags(write=False)
-        dc_list: tuple[np.ndarray, ...] = (zero_dc,)
+        dc_list: tuple[np.ndarray, ...] = (_readonly_float64(np.zeros((n_outputs, n_states), dtype=np.float64)),)
     else:
         if (
             not isinstance(delta_C_vertices, Sequence)
@@ -360,6 +409,1818 @@ def build_gradient_factorization_spec(
         unmeasured_indices=unmeasured,
         references=_GRADIENT_FACTORIZATION_REFERENCES,
     )
+
+
+# ---------------------------------------------------------------------------
+# Decomposição Automática TS: Base Medida (A_bar_i, C_bar_i) + (dA_k, dC_k)
+# ---------------------------------------------------------------------------
+
+
+def _coerce_ts_state_space(ts_model: TSStateSpace | Mapping[str, Any]) -> TSStateSpace:
+    if isinstance(ts_model, TSStateSpace):
+        return ts_model
+    if isinstance(ts_model, Mapping):
+        return TSStateSpace.from_dict(ts_model)
+    raise ValidationError(
+        f"ts_model deve ser uma instância de TSStateSpace ou dicionário serializado, recebido {type(ts_model).__name__}."
+    )
+
+
+def _extract_premise_lists(ts_obj: TSStateSpace) -> tuple[list[str], list[str], list[str]]:
+    ms = ts_obj.membership_spec
+    prem_vars = [str(v) for v in ms.get("premise_variables", [])]
+    pa = ts_obj.premise_availability
+    if isinstance(pa, Mapping) and ("measured_premises" in pa or "unmeasured_premises" in pa):
+        meas = [str(v) for v in pa.get("measured_premises", [])]
+        unmeas = [str(v) for v in pa.get("unmeasured_premises", [])]
+    elif ts_obj.kind == "ts_measured":
+        meas = list(prem_vars)
+        unmeas = []
+    else:
+        meas = []
+        unmeas = list(prem_vars)
+    return prem_vars, meas, unmeas
+
+
+def _parse_expr_grid(
+    raw_grid: Sequence[Sequence[Any]],
+    *,
+    expected_shape: tuple[int, int],
+    name: str,
+) -> list[list[ParsedExpression]]:
+    n_r, n_c = expected_shape
+    if not isinstance(raw_grid, Sequence) or isinstance(raw_grid, (str, bytes)) or len(raw_grid) != n_r:
+        raise DimensionMismatchError(f"Matriz simbólica {name} deve ter {n_r} linhas.")
+    rows: list[list[ParsedExpression]] = []
+    for i, r in enumerate(raw_grid):
+        if not isinstance(r, Sequence) or isinstance(r, (str, bytes)) or len(r) != n_c:
+            raise DimensionMismatchError(f"Linha {i} de {name} deve ter {n_c} colunas.")
+        rows.append([parse_expression(cell) for cell in r])
+    return rows
+
+
+def _matrix_to_expr_grid(mat: np.ndarray) -> list[list[ParsedExpression]]:
+    return [[parse_expression(float(mat[i, j])) for j in range(mat.shape[1])] for i in range(mat.shape[0])]
+
+
+def _eval_expr_grid_scalar(
+    grid: list[list[ParsedExpression]],
+    env: Mapping[str, float],
+) -> np.ndarray:
+    n_r = len(grid)
+    n_c = len(grid[0])
+    out: np.ndarray = np.empty((n_r, n_c), dtype=np.float64)
+    for i in range(n_r):
+        for j in range(n_c):
+            out[i, j] = evaluate_scalar(grid[i][j], env)
+    return _readonly_float64(out)
+
+
+def _is_zero_expr(pe: ParsedExpression) -> bool:
+    if len(pe.active_variables) > 0:
+        return False
+    return abs(evaluate_scalar(pe, {})) <= 1e-15
+
+
+def _infer_sensor_isolated_states(
+    c_bar_tuple: tuple[np.ndarray, ...],
+    output_has_nonlinearity: Sequence[bool],
+    explicitly_unmeasured_state_indices: set[int],
+) -> tuple[tuple[int, ...], tuple[int, ...], dict[int, tuple[int, float]]]:
+    """Identifica estados isolados em sensores lineares constantes sem não linearidade de saída."""
+    c0 = c_bar_tuple[0]
+    n_outputs, n_states = c0.shape
+    sensor_map: dict[int, tuple[int, float]] = {}
+
+    for gamma in range(n_outputs):
+        if output_has_nonlinearity[gamma]:
+            continue
+        if any(not np.allclose(c_mat[gamma, :], c0[gamma, :], atol=1e-12, rtol=0.0) for c_mat in c_bar_tuple[1:]):
+            continue
+        nz_cols = [j for j in range(n_states) if abs(float(c0[gamma, j])) > 1e-12]
+        if len(nz_cols) == 1:
+            j_col = nz_cols[0]
+            if j_col not in explicitly_unmeasured_state_indices and j_col not in sensor_map:
+                sensor_map[j_col] = (gamma, float(c0[gamma, j_col]))
+
+    measured = tuple(sorted(sensor_map.keys()))
+    unmeasured = tuple(j for j in range(n_states) if j not in sensor_map)
+    return measured, unmeasured, sensor_map
+
+
+def _normalize_bounds_dict(raw: Mapping[str, Any] | None) -> dict[str, tuple[float, float]]:
+    if not isinstance(raw, Mapping):
+        return {}
+    out: dict[str, tuple[float, float]] = {}
+    for k, v in raw.items():
+        if isinstance(v, Sequence) and not isinstance(v, (str, bytes)) and len(v) == 2:
+            lo, hi = float(v[0]), float(v[1])
+            if math.isfinite(lo) and math.isfinite(hi) and lo <= hi:
+                out[str(k)] = (lo, hi)
+    return out
+
+
+def _build_symbolic_vector_product(
+    mat_grid: list[list[ParsedExpression]],
+    var_names: Sequence[str],
+) -> list[ParsedExpression]:
+    """Constrói vetor simbólico `mat_grid(x) @ [var_0, ..., var_{c-1}]^T` simplificado."""
+    n_r = len(mat_grid)
+    n_c = len(mat_grid[0])
+    out: list[ParsedExpression] = []
+    for i in range(n_r):
+        acc: ExprNode = NumberNode(0.0)
+        for j in range(n_c):
+            cell = mat_grid[i][j]
+            if _is_zero_expr(cell):
+                continue
+            prod = BinaryOpNode("*", cell.ast, VarNode(var_names[j]))
+            acc = prod if isinstance(acc, NumberNode) and acc.value == 0.0 else BinaryOpNode("+", acc, prod)
+        out.append(build_parsed_expression(acc))
+    return out
+
+
+def _extract_measured_vertices_from_direct_exprs(
+    A_meas: list[list[ParsedExpression]],
+    B_meas: list[list[ParsedExpression]],
+    C_meas: list[list[ParsedExpression]],
+    all_bounds: Mapping[str, tuple[float, float]],
+) -> tuple[
+    tuple[np.ndarray, ...],
+    tuple[np.ndarray, ...],
+    tuple[np.ndarray, ...],
+    list[tuple[ParsedExpression, float, float]],
+]:
+    """Extrai vértices exatos para expressões medidas escritas diretamente em variáveis (ex.: TPMT/FEMT)."""
+    active_set: set[str] = set()
+    varying_cells: list[ParsedExpression] = []
+    for grid in (A_meas, B_meas, C_meas):
+        for row in grid:
+            for pe in row:
+                if len(pe.active_variables) > 0:
+                    varying_cells.append(pe)
+                    active_set.update(pe.active_variables)
+
+    if not active_set:
+        return (
+            (_eval_expr_grid_scalar(A_meas, {}),),
+            (_eval_expr_grid_scalar(B_meas, {}),),
+            (_eval_expr_grid_scalar(C_meas, {}),),
+            [],
+        )
+
+    act_vars = sorted(v for v in active_set if v in all_bounds)
+    d = len(act_vars)
+    lo = np.array([all_bounds[v][0] for v in act_vars], dtype=np.float64)
+    hi = np.array([all_bounds[v][1] for v in act_vars], dtype=np.float64)
+
+    if np.all(hi == lo):
+        pt_env = {act_vars[i]: float(lo[i]) for i in range(d)}
+        return (
+            (_eval_expr_grid_scalar(A_meas, pt_env),),
+            (_eval_expr_grid_scalar(B_meas, pt_env),),
+            (_eval_expr_grid_scalar(C_meas, pt_env),),
+            [],
+        )
+
+    sampler = qmc.Sobol(d=d, scramble=True, seed=20261205)
+    pts = lo + sampler.random_base2(m=8) * (hi - lo)
+    env_vec = {act_vars[i]: pts[:, i] for i in range(d)}
+    n_pts = pts.shape[0]
+
+    basis_exprs: list[ParsedExpression] = []
+    basis_cols: list[np.ndarray] = []
+
+    for pe in varying_cells:
+        vals = np.broadcast_to(evaluate_vectorized(pe, env_vec), (n_pts,)).astype(np.float64)
+        dv = vals - float(np.mean(vals))
+        scale = float(np.max(np.abs(dv)))
+        if scale <= 1e-13:
+            continue
+        if not basis_cols:
+            basis_exprs.append(pe)
+            basis_cols.append(dv)
+        else:
+            B_mat = np.column_stack(basis_cols)
+            coef, _, _, _ = scipy_linalg.lstsq(B_mat, dv)
+            res = float(np.max(np.abs(B_mat @ coef - dv)))
+            if res > 1e-10 * (1.0 + scale):
+                basis_exprs.append(pe)
+                basis_cols.append(dv)
+
+    if not basis_exprs:
+        mid_env = {act_vars[i]: 0.5 * float(lo[i] + hi[i]) for i in range(d)}
+        return (
+            (_eval_expr_grid_scalar(A_meas, mid_env),),
+            (_eval_expr_grid_scalar(B_meas, mid_env),),
+            (_eval_expr_grid_scalar(C_meas, mid_env),),
+            [],
+        )
+
+    bounds_seq = {k: [v[0], v[1]] for k, v in all_bounds.items()}
+    synth_prems: list[tuple[ParsedExpression, float, float]] = []
+    design_cols = [np.ones(n_pts, dtype=np.float64)]
+    for b_pe in basis_exprs:
+        ext = find_global_extrema(b_pe, bounds_seq, sobol_samples=4096)
+        b_min = float(ext["computed_min"])
+        b_max = float(ext["computed_max"])
+        if b_max - b_min <= 1e-13:
+            continue
+        synth_prems.append((b_pe, b_min, b_max))
+        design_cols.append(np.broadcast_to(evaluate_vectorized(b_pe, env_vec), (n_pts,)).astype(np.float64))
+
+    if not synth_prems:
+        mid_env = {act_vars[i]: 0.5 * float(lo[i] + hi[i]) for i in range(d)}
+        return (
+            (_eval_expr_grid_scalar(A_meas, mid_env),),
+            (_eval_expr_grid_scalar(B_meas, mid_env),),
+            (_eval_expr_grid_scalar(C_meas, mid_env),),
+            [],
+        )
+
+    X_design = np.column_stack(design_cols)  # (n_pts, 1 + q)
+    q_prem = len(synth_prems)
+    r_m = 1 << q_prem
+
+    def _fit_grid_vertices(grid: list[list[ParsedExpression]]) -> tuple[np.ndarray, ...]:
+        nr = len(grid)
+        nc = len(grid[0])
+        coeffs: np.ndarray = np.empty((nr, nc, 1 + q_prem), dtype=np.float64)
+        for i in range(nr):
+            for j in range(nc):
+                pe = grid[i][j]
+                if len(pe.active_variables) == 0:
+                    coeffs[i, j, 0] = evaluate_scalar(pe, {})
+                    coeffs[i, j, 1:] = 0.0
+                else:
+                    y_vec = np.broadcast_to(evaluate_vectorized(pe, env_vec), (n_pts,)).astype(np.float64)
+                    c_fit, _, _, _ = scipy_linalg.lstsq(X_design, y_vec)
+                    coeffs[i, j, :] = c_fit
+        verts: list[np.ndarray] = []
+        for r_idx in range(r_m):
+            bits = [(r_idx >> (q_prem - 1 - k)) & 1 for k in range(q_prem)]
+            z_vec = np.array(
+                [1.0] + [synth_prems[k][2] if bits[k] == 0 else synth_prems[k][1] for k in range(q_prem)],
+                dtype=np.float64,
+            )
+            verts.append(_readonly_float64(np.tensordot(coeffs, z_vec, axes=([2], [0]))))
+        return tuple(verts)
+
+    return (
+        _fit_grid_vertices(A_meas),
+        _fit_grid_vertices(B_meas),
+        _fit_grid_vertices(C_meas),
+        synth_prems,
+    )
+
+
+def _safe_derivative_extrema(
+    func_expr: ParsedExpression,
+    deriv_expr: ParsedExpression,
+    var_name: str,
+    domain_bounds: Mapping[str, tuple[float, float]],
+    *,
+    n_sample_points: int,
+) -> tuple[float, float]:
+    """Certifica [min, max] de d(func_expr)/d(var_name) em domain_bounds com fallback seguro na fronteira."""
+    if _is_zero_expr(deriv_expr):
+        return (0.0, 0.0)
+    if len(deriv_expr.active_variables) == 0:
+        cval = evaluate_scalar(deriv_expr, {})
+        return (cval, cval)
+
+    bounds_seq = {k: [v[0], v[1]] for k, v in domain_bounds.items()}
+    sobol_n = max(2048, n_sample_points * 8)
+    try:
+        ext = find_global_extrema(deriv_expr, bounds_seq, sobol_samples=sobol_n)
+        return (float(ext["computed_min"]), float(ext["computed_max"]))
+    except ValidationError:
+        # Fallback interior caso a derivada tenha singularidade exatamente na fronteira (ex.: sqrt(x) em x=0)
+        shrunk_bounds: dict[str, list[float]] = {}
+        for k, (lo, hi) in domain_bounds.items():
+            eps_b = 1e-7 * max(1.0, hi - lo) if hi > lo else 0.0
+            shrunk_bounds[k] = [lo + eps_b, hi - eps_b] if hi - lo > 4.0 * eps_b else [lo, hi]
+        try:
+            ext2 = find_global_extrema(deriv_expr, shrunk_bounds, sobol_samples=sobol_n)
+            return (float(ext2["computed_min"]), float(ext2["computed_max"]))
+        except ValidationError:
+            # Diferenças finitas centrais vetorizadas no interior
+            act = [v for v in func_expr.active_variables if v in domain_bounds]
+            if var_name not in act:
+                return (0.0, 0.0)
+            d = len(act)
+            lo_a = np.array([domain_bounds[v][0] for v in act], dtype=np.float64)
+            hi_a = np.array([domain_bounds[v][1] for v in act], dtype=np.float64)
+            v_idx = act.index(var_name)
+            span_v = float(hi_a[v_idx] - lo_a[v_idx])
+            if span_v <= 1e-14:
+                return (0.0, 0.0)
+            h_fd = max(1e-7, 1e-6 * span_v)
+            sampler = qmc.Sobol(d=d, scramble=True, seed=42)
+            pts = lo_a + (0.001 + 0.998 * sampler.random_base2(m=10)) * (hi_a - lo_a)
+            pts_p = pts.copy()
+            pts_m = pts.copy()
+            pts_p[:, v_idx] = np.minimum(hi_a[v_idx], pts[:, v_idx] + h_fd)
+            pts_m[:, v_idx] = np.maximum(lo_a[v_idx], pts[:, v_idx] - h_fd)
+            denom = np.maximum(1e-14, pts_p[:, v_idx] - pts_m[:, v_idx])
+            fp = evaluate_vectorized(func_expr, {act[i]: pts_p[:, i] for i in range(d)})
+            fm = evaluate_vectorized(func_expr, {act[i]: pts_m[:, i] for i in range(d)})
+            df_vals = (fp - fm) / denom
+            return (float(np.min(df_vals)), float(np.max(df_vals)))
+
+
+def _canonicalize_svd_modes(vt_rows: np.ndarray) -> np.ndarray:
+    """Fixa determinismo de sinal em cada linha de `Vt` (maior entrada em módulo torna-se positiva)."""
+    modes = np.array(vt_rows, dtype=np.float64, copy=True)
+    for q in range(modes.shape[0]):
+        row = modes[q]
+        idx_max = int(np.argmax(np.abs(row)))
+        if row[idx_max] < 0.0:
+            modes[q] = -row
+    return modes
+
+
+def _svd_coupled_vertices_from_samples(
+    G_samples: np.ndarray,
+    *,
+    n_states: int,
+    n_outputs: int,
+    zero_cols: Sequence[int],
+    max_sector_vertices: int,
+    polish_fn: Callable[[np.ndarray, np.ndarray, np.ndarray], tuple[np.ndarray, np.ndarray]] | None = None,
+) -> tuple[tuple[np.ndarray, ...], tuple[np.ndarray, ...]]:
+    """Extrai acoplamento direcional via SVD centrada sobre amostras `G_samples` de shape `(N, n+p, n)`."""
+    n_rows = n_states + n_outputs
+    n_pts = G_samples.shape[0]
+    G_flat = G_samples.reshape(n_pts, n_rows * n_states)
+
+    if zero_cols:
+        G_masked = G_samples.copy()
+        for zc in zero_cols:
+            G_masked[:, :, zc] = 0.0
+        G_flat = G_masked.reshape(n_pts, n_rows * n_states)
+
+    G0_flat = np.mean(G_flat, axis=0)
+    Dev = G_flat - G0_flat[None, :]
+
+    max_dev = float(np.max(np.abs(Dev)))
+    if max_dev <= 1e-13:
+        G0 = G0_flat.reshape(n_rows, n_states)
+        G0[np.abs(G0) <= 1e-15] = 0.0
+        return (
+            (_readonly_float64(G0[:n_states, :]),),
+            (_readonly_float64(G0[n_states:, :]),),
+        )
+
+    _, s_vals, vt = scipy_linalg.svd(Dev, full_matrices=False)
+    s_arr = np.asarray(s_vals, dtype=np.float64)
+    thresh = 1e-9 * max(1.0, float(s_arr[0]))
+    d_eff = int(np.sum(s_arr > thresh))
+
+    if d_eff == 0:
+        G0 = G0_flat.reshape(n_rows, n_states)
+        G0[np.abs(G0) <= 1e-15] = 0.0
+        return (
+            (_readonly_float64(G0[:n_states, :]),),
+            (_readonly_float64(G0[n_states:, :]),),
+        )
+
+    n_vertices = 1 << d_eff
+    if n_vertices > max_sector_vertices:
+        raise ValidationError(
+            message=(
+                f"Número de vértices acoplados da fatoração de gradiente ({n_vertices}, d_eff={d_eff}) "
+                f"excede max_sector_vertices={max_sector_vertices}."
+            ),
+            parameters={"d_eff": d_eff, "n_vertices": n_vertices, "max_sector_vertices": max_sector_vertices},
+        )
+
+    modes = _canonicalize_svd_modes(np.asarray(vt[:d_eff], dtype=np.float64))
+    Z_samples = Dev @ modes.T  # (n_pts, d_eff)
+    z_min = np.min(Z_samples, axis=0)
+    z_max = np.max(Z_samples, axis=0)
+
+    if polish_fn is not None:
+        z_min_pol, z_max_pol = polish_fn(G0_flat, modes, Z_samples)
+        z_min = np.minimum(z_min, z_min_pol)
+        z_max = np.maximum(z_max, z_max_pol)
+
+    da_verts: list[np.ndarray] = []
+    dc_verts: list[np.ndarray] = []
+    for bits in itertools.product((0, 1), repeat=d_eff):
+        z_corner = np.array([z_min[q] if bits[q] == 0 else z_max[q] for q in range(d_eff)], dtype=np.float64)
+        G_vert = (G0_flat + z_corner @ modes).reshape(n_rows, n_states)
+        for zc in zero_cols:
+            G_vert[:, zc] = 0.0
+        G_vert[np.abs(G_vert) <= 1e-15] = 0.0
+        da_verts.append(_readonly_float64(G_vert[:n_states, :]))
+        dc_verts.append(_readonly_float64(G_vert[n_states:, :]))
+
+    return tuple(da_verts), tuple(dc_verts)
+
+
+def _compute_symbolic_gradient_factorization_vertices(
+    *,
+    phi_expr: Sequence[ParsedExpression],
+    psi_expr: Sequence[ParsedExpression],
+    dphi_table: dict[tuple[int, int], ParsedExpression],
+    dpsi_table: dict[tuple[int, int], ParsedExpression],
+    state_var_names: Sequence[str],
+    state_bounds: Mapping[str, tuple[float, float]],
+    external_bounds: Mapping[str, tuple[float, float]],
+    diff_cols: Sequence[int],
+    zero_cols: Sequence[int],
+    max_sector_vertices: int,
+    n_sample_points: int,
+) -> tuple[tuple[np.ndarray, ...], tuple[np.ndarray, ...]]:
+    """Constrói G(x, x_tilde) telescópico coordenada a coordenada e extrai 2^{d_eff} vértices acoplados."""
+    n_states = len(phi_expr)
+    n_outputs = len(psi_expr)
+    n_rows = n_states + n_outputs
+    all_F = list(phi_expr) + list(psi_expr)
+
+    # Atalho rápido se phi e psi forem identicamente nulos nas colunas diff_cols
+    all_derivs_zero = all(
+        _is_zero_expr(dphi_table[(a, b)]) for a in range(n_states) for b in diff_cols
+    ) and all(
+        _is_zero_expr(dpsi_table[(g, b)]) for g in range(n_outputs) for b in diff_cols
+    )
+    if all_derivs_zero:
+        return (
+            (_readonly_float64(np.zeros((n_states, n_states), dtype=np.float64)),),
+            (_readonly_float64(np.zeros((n_outputs, n_states), dtype=np.float64)),),
+        )
+
+    ext_names = list(external_bounds.keys())
+    n_ext = len(ext_names)
+    lo_x = np.array([state_bounds[v][0] for v in state_var_names], dtype=np.float64)
+    hi_x = np.array([state_bounds[v][1] for v in state_var_names], dtype=np.float64)
+    lo_e = np.array([external_bounds[v][0] for v in ext_names], dtype=np.float64) if n_ext > 0 else np.zeros(0)
+    hi_e = np.array([external_bounds[v][1] for v in ext_names], dtype=np.float64) if n_ext > 0 else np.zeros(0)
+
+    def _eval_F_batch(x_mat: np.ndarray, e_mat: np.ndarray) -> np.ndarray:
+        n_p = x_mat.shape[0]
+        env_v: dict[str, np.ndarray] = {state_var_names[i]: x_mat[:, i] for i in range(n_states)}
+        for k_e in range(n_ext):
+            env_v[ext_names[k_e]] = e_mat[:, k_e]
+        out = np.empty((n_p, n_rows), dtype=np.float64)
+        for r_i, pe in enumerate(all_F):
+            if _is_zero_expr(pe):
+                out[:, r_i] = 0.0
+            else:
+                out[:, r_i] = np.broadcast_to(evaluate_vectorized(pe, env_v), (n_p,))
+        return out
+
+    def _eval_dF_col_batch(beta: int, x_mat: np.ndarray, e_mat: np.ndarray) -> np.ndarray:
+        n_p = x_mat.shape[0]
+        if n_p == 0:
+            return np.empty((0, n_rows), dtype=np.float64)
+        env_v: dict[str, np.ndarray] = {state_var_names[i]: x_mat[:, i] for i in range(n_states)}
+        for k_e in range(n_ext):
+            env_v[ext_names[k_e]] = e_mat[:, k_e]
+        out = np.empty((n_p, n_rows), dtype=np.float64)
+        for a in range(n_states):
+            pe = dphi_table[(a, beta)]
+            if _is_zero_expr(pe):
+                out[:, a] = 0.0
+            else:
+                out[:, a] = np.broadcast_to(evaluate_vectorized(pe, env_v), (n_p,))
+        for g in range(n_outputs):
+            pe = dpsi_table[(g, beta)]
+            if _is_zero_expr(pe):
+                out[:, n_states + g] = 0.0
+            else:
+                out[:, n_states + g] = np.broadcast_to(evaluate_vectorized(pe, env_v), (n_p,))
+        return out
+
+    def _eval_G_batch(x_mat: np.ndarray, xt_mat: np.ndarray, e_mat: np.ndarray) -> np.ndarray:
+        n_p = x_mat.shape[0]
+        G = np.zeros((n_p, n_rows, n_states), dtype=np.float64)
+        v_prev = x_mat.copy()
+        for b_col in diff_cols:
+            v_prev[:, b_col] = xt_mat[:, b_col]
+        F_prev = _eval_F_batch(v_prev, e_mat)
+
+        for b_col in diff_cols:
+            v_next = v_prev.copy()
+            v_next[:, b_col] = x_mat[:, b_col]
+            F_next = _eval_F_batch(v_next, e_mat)
+            delta = x_mat[:, b_col] - v_prev[:, b_col]
+            far = np.abs(delta) > 1e-6
+            if np.any(far):
+                G[far, :, b_col] = (F_next[far] - F_prev[far]) / delta[far, None]
+            near = ~far
+            if np.any(near):
+                v_mid = 0.5 * (v_prev[near] + v_next[near])
+                e_sub = e_mat[near]
+                d_lo = _eval_dF_col_batch(b_col, v_prev[near], e_sub)
+                d_mid = _eval_dF_col_batch(b_col, v_mid, e_sub)
+                d_hi = _eval_dF_col_batch(b_col, v_next[near], e_sub)
+                G[near, :, b_col] = (d_lo + 4.0 * d_mid + d_hi) / 6.0
+            v_prev = v_next
+            F_prev = F_next
+        return G
+
+    # 1. Amostras diagonais (x = x_tilde, onde residem os extremos jacobianos pelo TVM)
+    d_diag = n_states + n_ext
+    lo_diag = np.concatenate([lo_x, lo_e])
+    hi_diag = np.concatenate([hi_x, hi_e])
+    diag_blocks: list[np.ndarray] = []
+    if d_diag <= 8:
+        diag_blocks.append(np.array(list(itertools.product(*zip(lo_diag.tolist(), hi_diag.tolist()))), dtype=np.float64))
+    diag_blocks.append((0.5 * (lo_diag + hi_diag))[None, :])
+    diag_blocks.append(np.clip(np.zeros(d_diag, dtype=np.float64), lo_diag, hi_diag)[None, :])
+    m_pow = max(6, int(math.ceil(math.log2(max(64, n_sample_points)))))
+    sampler_diag = qmc.Sobol(d=max(1, d_diag), scramble=True, seed=20260412)
+    u_diag = sampler_diag.random_base2(m=m_pow)[:n_sample_points]
+    diag_blocks.append(lo_diag + u_diag * (hi_diag - lo_diag))
+    W_diag = np.vstack(diag_blocks)
+    n_diag = W_diag.shape[0]
+
+    # 2. Amostras fora da diagonal (pares independentes nas coordenadas diff_cols)
+    k_u = len(diff_cols)
+    d_pair = n_states + n_ext + k_u
+    lo_u = lo_x[list(diff_cols)]
+    hi_u = hi_x[list(diff_cols)]
+    lo_pair = np.concatenate([lo_x, lo_e, lo_u])
+    hi_pair = np.concatenate([hi_x, hi_e, hi_u])
+    pair_blocks: list[np.ndarray] = []
+    if d_pair <= 8:
+        pair_blocks.append(np.array(list(itertools.product(*zip(lo_pair.tolist(), hi_pair.tolist()))), dtype=np.float64))
+    sampler_pair = qmc.Sobol(d=max(1, d_pair), scramble=True, seed=20260413)
+    u_pair = sampler_pair.random_base2(m=m_pow)[:n_sample_points]
+    pair_blocks.append(lo_pair + u_pair * (hi_pair - lo_pair))
+    W_pair = np.vstack(pair_blocks)
+
+    # Monta lote unificado (x_all, xt_all, e_all)
+    x_diag = W_diag[:, :n_states]
+    e_diag = W_diag[:, n_states : n_states + n_ext]
+    xt_diag = x_diag.copy()
+
+    x_off = W_pair[:, :n_states]
+    e_off = W_pair[:, n_states : n_states + n_ext]
+    xt_off = x_off.copy()
+    for idx_u, b_col in enumerate(diff_cols):
+        xt_off[:, b_col] = W_pair[:, n_states + n_ext + idx_u]
+
+    x_all = np.vstack([x_diag, x_off])
+    xt_all = np.vstack([xt_diag, xt_off])
+    e_all = np.vstack([e_diag, e_off])
+
+    G_samples = _eval_G_batch(x_all, xt_all, e_all)
+
+    def _polish_zeta_bounds(
+        G0_flat: np.ndarray,
+        modes: np.ndarray,
+        Z_samples: np.ndarray,
+    ) -> tuple[np.ndarray, np.ndarray]:
+        d_eff_loc = modes.shape[0]
+        z_lo_out = np.min(Z_samples, axis=0).copy()
+        z_hi_out = np.max(Z_samples, axis=0).copy()
+
+        # Identifica variáveis realmente ativas nas derivadas para polimento rápido e exato
+        active_var_set: set[str] = set()
+        for b_col in diff_cols:
+            for a in range(n_states):
+                active_var_set.update(dphi_table[(a, b_col)].active_variables)
+            for g in range(n_outputs):
+                active_var_set.update(dpsi_table[(g, b_col)].active_variables)
+
+        diag_var_names = list(state_var_names) + ext_names
+        act_diag_idx = [i for i, nm in enumerate(diag_var_names) if nm in active_var_set and hi_diag[i] > lo_diag[i]]
+        if not act_diag_idx:
+            return z_lo_out, z_hi_out
+
+        mid_diag = 0.5 * (lo_diag + hi_diag)
+        Z_diag = Z_samples[:n_diag]
+        Z_off = Z_samples[n_diag:]
+
+        for q in range(d_eff_loc):
+            m_q = modes[q]
+
+            if len(act_diag_idx) == 1:
+                idx_1d = act_diag_idx[0]
+                b0, b1 = float(lo_diag[idx_1d]), float(hi_diag[idx_1d])
+
+                def _eval_1d(val_s: float, sign: float) -> float:
+                    w_v = mid_diag.copy()
+                    w_v[idx_1d] = float(np.clip(val_s, b0, b1))
+                    xv = w_v[:n_states][None, :]
+                    ev = w_v[n_states:][None, :]
+                    gv = _eval_G_batch(xv, xv, ev).reshape(-1)
+                    return sign * float(np.dot(gv - G0_flat, m_q))
+
+                grid_1d = np.linspace(b0, b1, 65)
+                for sgn, best_ref in ((1.0, z_lo_out), (-1.0, z_hi_out)):
+                    vals_1d = np.array([_eval_1d(float(gv), sgn) for gv in grid_1d])
+                    top_k = np.argsort(vals_1d)[:4]
+                    win = (b1 - b0) / 32.0
+                    for tk in top_k:
+                        c0 = float(grid_1d[tk])
+                        res_1d = minimize_scalar(
+                            _eval_1d,
+                            bounds=(max(b0, c0 - win), min(b1, c0 + win)),
+                            args=(sgn,),
+                            method="bounded",
+                            options={"xatol": 1e-13},
+                        )
+                        val_pol = _eval_1d(float(res_1d.x), 1.0)
+                        if sgn > 0.0 and val_pol < best_ref[q]:
+                            best_ref[q] = val_pol
+                        elif sgn < 0.0 and val_pol > best_ref[q]:
+                            best_ref[q] = val_pol
+            else:
+                sub_bounds = [(float(lo_diag[i]), float(hi_diag[i])) for i in act_diag_idx]
+
+                def _obj_diag(sub_v: np.ndarray, sign: float) -> float:
+                    w_v = mid_diag.copy()
+                    for k_sub, full_i in enumerate(act_diag_idx):
+                        w_v[full_i] = float(np.clip(sub_v[k_sub], lo_diag[full_i], hi_diag[full_i]))
+                    xv = w_v[:n_states][None, :]
+                    ev = w_v[n_states:][None, :]
+                    gv = _eval_G_batch(xv, xv, ev).reshape(-1)
+                    return sign * float(np.dot(gv - G0_flat, m_q))
+
+                min_idx_d = np.argsort(Z_diag[:, q])[:4]
+                max_idx_d = np.argsort(-Z_diag[:, q])[:4]
+                for sgn, cand_indices in ((1.0, min_idx_d), (-1.0, max_idx_d)):
+                    for ci in cand_indices:
+                        x0_sub = W_diag[int(ci), act_diag_idx]
+                        res_d = minimize(
+                            _obj_diag,
+                            x0=x0_sub,
+                            args=(sgn,),
+                            method="L-BFGS-B",
+                            bounds=sub_bounds,
+                            options={"ftol": 1e-14, "gtol": 1e-11, "maxiter": 80},
+                        )
+                        f_pol = _obj_diag(np.asarray(res_d.x, dtype=np.float64), 1.0)
+                        if sgn > 0.0 and f_pol < z_lo_out[q]:
+                            z_lo_out[q] = f_pol
+                        elif sgn < 0.0 and f_pol > z_hi_out[q]:
+                            z_hi_out[q] = f_pol
+
+            # Polimento adicional sobre o espaço de pares (x, x_tilde) se houver > 1 coluna não medida
+            if k_u > 1 and Z_off.shape[0] > 0:
+                pair_bounds = [(float(lo_pair[i]), float(hi_pair[i])) for i in range(d_pair)]
+
+                def _obj_pair(w_p: np.ndarray, sign: float) -> float:
+                    wc = np.clip(w_p, lo_pair, hi_pair)
+                    xv = wc[:n_states][None, :]
+                    ev = wc[n_states : n_states + n_ext][None, :]
+                    xtv = xv.copy()
+                    for idx_u, b_col in enumerate(diff_cols):
+                        xtv[0, b_col] = wc[n_states + n_ext + idx_u]
+                    gv = _eval_G_batch(xv, xtv, ev).reshape(-1)
+                    return sign * float(np.dot(gv - G0_flat, m_q))
+
+                for sgn, cand_p in ((1.0, np.argsort(Z_off[:, q])[:3]), (-1.0, np.argsort(-Z_off[:, q])[:3])):
+                    for ci in cand_p:
+                        res_p = minimize(
+                            _obj_pair,
+                            x0=W_pair[int(ci)],
+                            args=(sgn,),
+                            method="L-BFGS-B",
+                            bounds=pair_bounds,
+                            options={"ftol": 1e-14, "gtol": 1e-11, "maxiter": 60},
+                        )
+                        f_pol = _obj_pair(np.asarray(res_p.x, dtype=np.float64), 1.0)
+                        if sgn > 0.0 and f_pol < z_lo_out[q]:
+                            z_lo_out[q] = f_pol
+                        elif sgn < 0.0 and f_pol > z_hi_out[q]:
+                            z_hi_out[q] = f_pol
+
+        return z_lo_out, z_hi_out
+
+    return _svd_coupled_vertices_from_samples(
+        G_samples,
+        n_states=n_states,
+        n_outputs=n_outputs,
+        zero_cols=zero_cols,
+        max_sector_vertices=max_sector_vertices,
+        polish_fn=_polish_zeta_bounds,
+    )
+
+
+def _group_vertex_only_rules(
+    ts_obj: TSStateSpace,
+    prem_vars: Sequence[str],
+    meas_prem_set: set[str],
+) -> tuple[
+    tuple[np.ndarray, ...],
+    tuple[np.ndarray, ...],
+    tuple[np.ndarray, ...],
+    list[np.ndarray],
+    list[np.ndarray],
+    list[list[int]],
+]:
+    """Agrupa os R vértices pelas premissas medidas, extraindo (A_bar_i, B_bar_i, C_bar_i) e desvios residuais."""
+    n_rules = ts_obj.n_vertices
+    verts = ts_obj.vertices
+    n_prem = len(prem_vars)
+    meas_pos = [k for k, v in enumerate(prem_vars) if v in meas_prem_set]
+    ms = ts_obj.membership_spec
+    funcs = ms.get("functions", [])
+
+    # 1. Caso todos medidos (nenhuma premissa não medida)
+    if len(meas_pos) == n_prem and (ts_obj.kind == "ts_measured" or len(meas_prem_set) == n_prem):
+        a_bar = tuple(v["A"] for v in verts)
+        b_bar = tuple(v["B"] for v in verts)
+        c_bar = tuple(v["C"] for v in verts)
+        res_da = [np.zeros_like(verts[0]["A"])]
+        res_dc = [np.zeros_like(verts[0]["C"])]
+        groups = [[r] for r in range(n_rules)]
+        return a_bar, b_bar, c_bar, res_da, res_dc, groups
+
+    # 2. Caso nenhuma premissa medida -> r_m = 1 média aritmética global
+    if len(meas_pos) == 0:
+        a_mean = _readonly_float64(sum((v["A"] for v in verts), np.zeros_like(verts[0]["A"])) / float(n_rules))
+        b_mean = _readonly_float64(sum((v["B"] for v in verts), np.zeros_like(verts[0]["B"])) / float(n_rules))
+        c_mean = _readonly_float64(sum((v["C"] for v in verts), np.zeros_like(verts[0]["C"])) / float(n_rules))
+        res_da = [v["A"] - a_mean for v in verts]
+        res_dc = [v["C"] - c_mean for v in verts]
+        return (a_mean,), (b_mean,), (c_mean,), res_da, res_dc, [list(range(n_rules))]
+
+    # 3. Hipercubo binário padrão R = 2^{n_prem}
+    if n_prem >= 1 and n_rules == (1 << n_prem):
+        rule_bits: list[tuple[int, ...]] = []
+        has_explicit_bits = (
+            isinstance(funcs, Sequence)
+            and len(funcs) == n_rules
+            and all(isinstance(f, Mapping) and isinstance(f.get("bits"), Sequence) and len(f["bits"]) == n_prem for f in funcs)
+        )
+        for r_idx in range(n_rules):
+            if has_explicit_bits:
+                bits_t = tuple(int(b) for b in funcs[r_idx]["bits"])
+            else:
+                bits_t = tuple((r_idx >> (n_prem - 1 - k)) & 1 for k in range(n_prem))
+            rule_bits.append(bits_t)
+
+        m_p = len(meas_pos)
+        r_m = 1 << m_p
+        groups_bin: list[list[int]] = []
+        a_list: list[np.ndarray] = []
+        b_list: list[np.ndarray] = []
+        c_list: list[np.ndarray] = []
+        res_da_bin: list[np.ndarray] = []
+        res_dc_bin: list[np.ndarray] = []
+
+        for g_idx in range(r_m):
+            target_m_bits = tuple((g_idx >> (m_p - 1 - idx)) & 1 for idx in range(m_p))
+            grp = [
+                r_idx
+                for r_idx in range(n_rules)
+                if tuple(rule_bits[r_idx][k] for k in meas_pos) == target_m_bits
+            ]
+            if not grp:
+                continue
+            groups_bin.append(grp)
+            inv_len = 1.0 / float(len(grp))
+            a_g = _readonly_float64(sum((verts[r]["A"] for r in grp), np.zeros_like(verts[0]["A"])) * inv_len)
+            b_g = _readonly_float64(sum((verts[r]["B"] for r in grp), np.zeros_like(verts[0]["B"])) * inv_len)
+            c_g = _readonly_float64(sum((verts[r]["C"] for r in grp), np.zeros_like(verts[0]["C"])) * inv_len)
+            a_list.append(a_g)
+            b_list.append(b_g)
+            c_list.append(c_g)
+            for r in grp:
+                res_da_bin.append(verts[r]["A"] - a_g)
+                res_dc_bin.append(verts[r]["C"] - c_g)
+
+        return tuple(a_list), tuple(b_list), tuple(c_list), res_da_bin, res_dc_bin, groups_bin
+
+    # 4. Produto tensorial TPMT com `axis_basis_indices`
+    has_tpmt_idx = (
+        isinstance(funcs, Sequence)
+        and len(funcs) == n_rules
+        and all(
+            isinstance(f, Mapping)
+            and isinstance(f.get("axis_basis_indices"), Sequence)
+            and len(f["axis_basis_indices"]) == n_prem
+            for f in funcs
+        )
+    )
+    if has_tpmt_idx:
+        grouped_map: dict[tuple[int, ...], list[int]] = {}
+        for r_idx in range(n_rules):
+            b_idx = funcs[r_idx]["axis_basis_indices"]
+            m_key = tuple(int(b_idx[k]) for k in meas_pos)
+            grouped_map.setdefault(m_key, []).append(r_idx)
+        groups_tp = [grouped_map[k] for k in sorted(grouped_map.keys())]
+        a_list_tp: list[np.ndarray] = []
+        b_list_tp: list[np.ndarray] = []
+        c_list_tp: list[np.ndarray] = []
+        res_da_tp: list[np.ndarray] = []
+        res_dc_tp: list[np.ndarray] = []
+        for grp in groups_tp:
+            inv_len = 1.0 / float(len(grp))
+            a_g = _readonly_float64(sum((verts[r]["A"] for r in grp), np.zeros_like(verts[0]["A"])) * inv_len)
+            b_g = _readonly_float64(sum((verts[r]["B"] for r in grp), np.zeros_like(verts[0]["B"])) * inv_len)
+            c_g = _readonly_float64(sum((verts[r]["C"] for r in grp), np.zeros_like(verts[0]["C"])) * inv_len)
+            a_list_tp.append(a_g)
+            b_list_tp.append(b_g)
+            c_list_tp.append(c_g)
+            for r in grp:
+                res_da_tp.append(verts[r]["A"] - a_g)
+                res_dc_tp.append(verts[r]["C"] - c_g)
+        return tuple(a_list_tp), tuple(b_list_tp), tuple(c_list_tp), res_da_tp, res_dc_tp, groups_tp
+
+    # 5. Fallback geral sem estrutura fatorial binária: base constante r_m = 1 + desvios A_r - A_bar_1
+    a_mean_fb = _readonly_float64(sum((v["A"] for v in verts), np.zeros_like(verts[0]["A"])) / float(n_rules))
+    b_mean_fb = _readonly_float64(sum((v["B"] for v in verts), np.zeros_like(verts[0]["B"])) / float(n_rules))
+    c_mean_fb = _readonly_float64(sum((v["C"] for v in verts), np.zeros_like(verts[0]["C"])) / float(n_rules))
+    res_da_fb = [v["A"] - a_mean_fb for v in verts]
+    res_dc_fb = [v["C"] - c_mean_fb for v in verts]
+    return (a_mean_fb,), (b_mean_fb,), (c_mean_fb,), res_da_fb, res_dc_fb, [list(range(n_rules))]
+
+
+def _validate_user_defined_deltas(
+    delta_A_vertices: Sequence[Any] | None,
+    delta_C_vertices: Sequence[Any] | None,
+    *,
+    n_states: int,
+    n_outputs: int,
+) -> tuple[tuple[np.ndarray, ...], tuple[np.ndarray, ...]]:
+    if (
+        delta_A_vertices is None
+        or isinstance(delta_A_vertices, (str, bytes))
+        or not isinstance(delta_A_vertices, Sequence)
+        or len(delta_A_vertices) == 0
+    ):
+        raise ValidationError(
+            "Modo 'user_defined' exige 'delta_A_vertices' como uma sequência não vazia de matrizes n x n."
+        )
+
+    da_tuple = tuple(
+        _coerce_finite_matrix(mat, name=f"delta_A_vertices[{idx}]", expected_shape=(n_states, n_states))
+        for idx, mat in enumerate(delta_A_vertices)
+    )
+
+    if delta_C_vertices is None:
+        zero_dc = _readonly_float64(np.zeros((n_outputs, n_states), dtype=np.float64))
+        dc_tuple = tuple(zero_dc for _ in da_tuple)
+    else:
+        if isinstance(delta_C_vertices, (str, bytes)) or not isinstance(delta_C_vertices, Sequence) or len(delta_C_vertices) == 0:
+            raise ValidationError("delta_C_vertices deve ser uma sequência não vazia de matrizes p x n ou None.")
+        dc_raw = tuple(
+            _coerce_finite_matrix(mat, name=f"delta_C_vertices[{idx}]", expected_shape=(n_outputs, n_states))
+            for idx, mat in enumerate(delta_C_vertices)
+        )
+        if len(dc_raw) == len(da_tuple):
+            dc_tuple = dc_raw
+        elif len(dc_raw) == 1:
+            dc_tuple = tuple(dc_raw[0] for _ in da_tuple)
+        elif len(da_tuple) == 1:
+            da_tuple = tuple(da_tuple[0] for _ in dc_raw)
+            dc_tuple = dc_raw
+        else:
+            raise ValidationError(
+                message=(
+                    f"delta_A_vertices ({len(da_tuple)}) e delta_C_vertices ({len(dc_raw)}) "
+                    "devem ter o mesmo comprimento ou um deles comprimento 1."
+                ),
+                parameters={"n_delta_A": len(da_tuple), "n_delta_C": len(dc_raw)},
+            )
+
+    return da_tuple, dc_tuple
+
+
+def derive_ts_unmeasured_observer_spec(
+    ts_model: TSStateSpace | Mapping[str, Any],
+    *,
+    method: str = "dmvt_nonlinearity",
+    delta_A_vertices: Sequence[Any] | None = None,
+    delta_C_vertices: Sequence[Any] | None = None,
+    measured_indices: Sequence[int] | None = None,
+    max_sector_vertices: int = 1024,
+    n_sample_points: int = 512,
+) -> TSUnmeasuredObserverSpec:
+    """Decompõe automaticamente `TSStateSpace` em base medida `(A_bar_i, C_bar_i)` + perturbações `(dA_k, dC_k)`."""
+    ts_obj = _coerce_ts_state_space(ts_model)
+
+    if ts_obj.kind == "polytopic_uncertain":
+        raise HypothesisViolatedError(
+            message=(
+                "TSStateSpace(kind='polytopic_uncertain') possui pesos politópicos desconhecidos em tempo real "
+                "e não suporta síntese de observador TS com agendamento parcial."
+            ),
+            parameters={"ts_kind": ts_obj.kind},
+        )
+    if ts_obj.dt is not None:
+        raise UnsupportedModelError(
+            message="derive_ts_unmeasured_observer_spec suporta apenas modelos contínuos no tempo (dt=None).",
+            parameters={"dt": ts_obj.dt},
+        )
+
+    if not isinstance(method, str) or method.strip().lower() not in SUPPORTED_TS_OBSERVER_METHODS:
+        raise ValidationError(
+            message=f"Método de observador TS inválido: {method!r}. Suportados: {sorted(SUPPORTED_TS_OBSERVER_METHODS)}.",
+            parameters={"method": method, "supported": sorted(SUPPORTED_TS_OBSERVER_METHODS)},
+        )
+    method_norm = method.strip().lower()
+
+    if isinstance(max_sector_vertices, bool) or not isinstance(max_sector_vertices, (int, np.integer)) or max_sector_vertices < 1:
+        raise ValidationError(f"max_sector_vertices deve ser inteiro >= 1, recebido {max_sector_vertices!r}.")
+    if isinstance(n_sample_points, bool) or not isinstance(n_sample_points, (int, np.integer)) or n_sample_points < 8:
+        raise ValidationError(f"n_sample_points deve ser inteiro >= 8, recebido {n_sample_points!r}.")
+
+    max_verts_int = int(max_sector_vertices)
+    n_samples_int = int(n_sample_points)
+
+    n_states = ts_obj.n_states
+    n_inputs = ts_obj.n_inputs
+    n_outputs = ts_obj.n_outputs
+    plant_A = tuple(v["A"] for v in ts_obj.vertices)
+    plant_B = tuple(v["B"] for v in ts_obj.vertices)
+    plant_C = tuple(v["C"] for v in ts_obj.vertices)
+
+    prem_vars, meas_prem_list, unmeas_prem_list = _extract_premise_lists(ts_obj)
+    meas_prem_set = set(meas_prem_list)
+    unmeas_prem_set = set(unmeas_prem_list)
+
+    ts_deriv = ts_obj.provenance.get("ts_derivation") if isinstance(ts_obj.provenance, Mapping) else None
+    has_symbolic = (
+        isinstance(ts_deriv, Mapping)
+        and "A_expr" in ts_deriv
+        and isinstance(ts_deriv.get("state_bounds"), Mapping)
+        and len(ts_deriv["state_bounds"]) > 0
+    )
+
+    refs = (
+        _DMVT_REFERENCES
+        if method_norm == "dmvt_nonlinearity"
+        else (_GRADIENT_FACTORIZATION_REFERENCES if method_norm == "gradient_factorization" else _USER_DEFINED_REFERENCES)
+    )
+
+    if has_symbolic:
+        assert isinstance(ts_deriv, Mapping)
+        state_bounds = _normalize_bounds_dict(ts_deriv.get("state_bounds"))
+        external_bounds = _normalize_bounds_dict(ts_deriv.get("external_bounds"))
+        if len(ts_obj.state_names) == n_states and all(nm in state_bounds for nm in ts_obj.state_names):
+            state_var_names = list(ts_obj.state_names)
+        elif len(state_bounds) == n_states:
+            state_var_names = list(state_bounds.keys())
+        else:
+            raise ValidationError(
+                message="state_bounds em provenance.ts_derivation incompatível com n_states.",
+                parameters={"n_states": n_states, "state_bounds_keys": list(state_bounds.keys())},
+            )
+
+        all_domain_bounds = {**state_bounds, **external_bounds}
+
+        A_parsed = _parse_expr_grid(ts_deriv["A_expr"], expected_shape=(n_states, n_states), name="A_expr")
+        B_parsed = (
+            _parse_expr_grid(ts_deriv["B_expr"], expected_shape=(n_states, n_inputs), name="B_expr")
+            if "B_expr" in ts_deriv and ts_deriv["B_expr"] is not None
+            else _matrix_to_expr_grid(plant_B[0])
+        )
+        C_parsed = (
+            _parse_expr_grid(ts_deriv["C_expr"], expected_shape=(n_outputs, n_states), name="C_expr")
+            if "C_expr" in ts_deriv and ts_deriv["C_expr"] is not None
+            else _matrix_to_expr_grid(plant_C[0])
+        )
+
+        raw_sector_prems = ts_deriv.get("premises")
+        if not isinstance(raw_sector_prems, Sequence):
+            raw_sector_prems = ts_obj.membership_spec.get("sector_premises")
+
+        prem_expr_map: dict[str, ParsedExpression] = {}
+        sector_prems_clean: list[dict[str, Any]] = []
+        if isinstance(raw_sector_prems, Sequence) and len(raw_sector_prems) > 0:
+            for p_item in raw_sector_prems:
+                if isinstance(p_item, Mapping) and "name" in p_item and "expression" in p_item:
+                    p_nm = str(p_item["name"])
+                    p_pe = parse_expression(p_item["expression"])
+                    prem_expr_map[p_nm] = p_pe
+                    is_m = (
+                        True
+                        if p_nm in meas_prem_set
+                        else (False if p_nm in unmeas_prem_set else bool(p_item.get("measured", True)))
+                    )
+                    sector_prems_clean.append(
+                        {
+                            "name": p_nm,
+                            "parsed": p_pe,
+                            "min": float(p_item["min"]),
+                            "max": float(p_item["max"]),
+                            "measured": is_m,
+                        }
+                    )
+
+        # Identifica estados explicitamente marcados como não medidos pelo usuário
+        explicitly_unmeas_states: set[int] = set()
+        raw_meas_states = ts_deriv.get("measured_states")
+        for j_st, s_nm in enumerate(state_var_names):
+            if s_nm in unmeas_prem_set:
+                explicitly_unmeas_states.add(j_st)
+            if isinstance(raw_meas_states, Mapping) and raw_meas_states.get(s_nm) is False:
+                explicitly_unmeas_states.add(j_st)
+        for sp in sector_prems_clean:
+            if not sp["measured"]:
+                sp_state_vars = [v for v in sp["parsed"].active_variables if v in state_bounds]
+                if len(sp_state_vars) == 1 and sp_state_vars[0] in state_var_names:
+                    explicitly_unmeas_states.add(state_var_names.index(sp_state_vars[0]))
+
+        # Determina conjunto de símbolos medidos permitidos em A_meas / B_meas / C_meas
+        allowed_meas_symbols: set[str] = set()
+        for sp in sector_prems_clean:
+            if sp["measured"]:
+                allowed_meas_symbols.add(sp["name"])
+        for j_st, s_nm in enumerate(state_var_names):
+            if s_nm in meas_prem_set and j_st not in explicitly_unmeas_states:
+                allowed_meas_symbols.add(s_nm)
+        for e_nm in external_bounds:
+            if e_nm in meas_prem_set or (e_nm not in unmeas_prem_set and not sector_prems_clean):
+                allowed_meas_symbols.add(e_nm)
+
+        # Também inclui estados isolados em linhas constantes de C_parsed sem símbolos não medidos
+        for gamma in range(n_outputs):
+            row_c = C_parsed[gamma]
+            if all(len(cell.active_variables) == 0 for cell in row_c):
+                nz = [j for j in range(n_states) if abs(evaluate_scalar(row_c[j], {})) > 1e-12]
+                if len(nz) == 1 and nz[0] not in explicitly_unmeas_states:
+                    allowed_meas_symbols.add(state_var_names[nz[0]])
+
+        allowed_frozen = frozenset(allowed_meas_symbols)
+
+        def _split_grid(
+            grid: list[list[ParsedExpression]],
+        ) -> tuple[list[list[ParsedExpression]], list[list[ParsedExpression]]]:
+            g_m: list[list[ParsedExpression]] = []
+            g_u: list[list[ParsedExpression]] = []
+            for row in grid:
+                rm: list[ParsedExpression] = []
+                ru: list[ParsedExpression] = []
+                for cell in row:
+                    cm, cu = split_additive_by_variables(cell, allowed_frozen)
+                    rm.append(cm)
+                    ru.append(cu)
+                g_m.append(rm)
+                g_u.append(ru)
+            return g_m, g_u
+
+        A_meas_ast, A_unmeas_ast = _split_grid(A_parsed)
+        B_meas_ast, B_unmeas_ast = _split_grid(B_parsed)
+        C_meas_ast, C_unmeas_ast = _split_grid(C_parsed)
+
+        # Avalia matrizes medidas (A_bar_i, B_bar_i, C_bar_i) em ordem binária canônica
+        a_bar_tuple: tuple[np.ndarray, ...]
+        b_bar_tuple: tuple[np.ndarray, ...]
+        c_bar_tuple: tuple[np.ndarray, ...]
+        if sector_prems_clean:
+            meas_sp = [sp for sp in sector_prems_clean if sp["measured"]]
+            # Verifica se há variáveis de estado medidas diretas fora de sector_prems
+            direct_meas_vars: set[str] = set()
+            for grid in (A_meas_ast, B_meas_ast, C_meas_ast):
+                for row in grid:
+                    for pe in row:
+                        for v in pe.active_variables:
+                            if v not in prem_expr_map:
+                                direct_meas_vars.add(v)
+
+            if len(meas_sp) == 0 and not direct_meas_vars:
+                a_bar_tuple = (_eval_expr_grid_scalar(A_meas_ast, {}),)
+                b_bar_tuple = (_eval_expr_grid_scalar(B_meas_ast, {}),)
+                c_bar_tuple = (_eval_expr_grid_scalar(C_meas_ast, {}),)
+            elif not direct_meas_vars:
+                m_p = len(meas_sp)
+                r_m = 1 << m_p
+                a_m_list: list[np.ndarray] = []
+                b_m_list: list[np.ndarray] = []
+                c_m_list: list[np.ndarray] = []
+                for r_idx in range(r_m):
+                    bits = [(r_idx >> (m_p - 1 - k)) & 1 for k in range(m_p)]
+                    z_env = {
+                        meas_sp[k]["name"]: float(meas_sp[k]["max"] if bits[k] == 0 else meas_sp[k]["min"])
+                        for k in range(m_p)
+                    }
+                    a_m_list.append(_eval_expr_grid_scalar(A_meas_ast, z_env))
+                    b_m_list.append(_eval_expr_grid_scalar(B_meas_ast, z_env))
+                    c_m_list.append(_eval_expr_grid_scalar(C_meas_ast, z_env))
+                a_bar_tuple = tuple(a_m_list)
+                b_bar_tuple = tuple(b_m_list)
+                c_bar_tuple = tuple(c_m_list)
+            else:
+                A_m_sub = [[substitute_variables(c, prem_expr_map) for c in row] for row in A_meas_ast]
+                B_m_sub = [[substitute_variables(c, prem_expr_map) for c in row] for row in B_meas_ast]
+                C_m_sub = [[substitute_variables(c, prem_expr_map) for c in row] for row in C_meas_ast]
+                a_bar_tuple, b_bar_tuple, c_bar_tuple, _ = _extract_measured_vertices_from_direct_exprs(
+                    A_m_sub, B_m_sub, C_m_sub, all_domain_bounds
+                )
+        else:
+            a_bar_tuple, b_bar_tuple, c_bar_tuple, _ = _extract_measured_vertices_from_direct_exprs(
+                A_meas_ast, B_meas_ast, C_meas_ast, all_domain_bounds
+            )
+
+        # Substitui identificadores de premissas pelas expressões de estado em A_unmeas / C_unmeas
+        A_unmeas_state = (
+            [[substitute_variables(cell, prem_expr_map) for cell in row] for row in A_unmeas_ast]
+            if prem_expr_map
+            else A_unmeas_ast
+        )
+        C_unmeas_state = (
+            [[substitute_variables(cell, prem_expr_map) for cell in row] for row in C_unmeas_ast]
+            if prem_expr_map
+            else C_unmeas_ast
+        )
+        _ = B_unmeas_ast  # usado pela simulação simbólica fiel
+
+        phi_expr = _build_symbolic_vector_product(A_unmeas_state, state_var_names)
+        psi_expr = _build_symbolic_vector_product(C_unmeas_state, state_var_names)
+        out_has_nl = [not _is_zero_expr(psi_expr[g]) for g in range(n_outputs)]
+
+        if measured_indices is not None:
+            measured_tup, unmeasured_tup = _resolve_measured_indices(c_bar_tuple, n_states, measured_indices)
+        else:
+            measured_tup, unmeasured_tup, _ = _infer_sensor_isolated_states(
+                c_bar_tuple, out_has_nl, explicitly_unmeas_states
+            )
+
+        diff_cols = unmeasured_tup if len(unmeasured_tup) > 0 else tuple(range(n_states))
+        zero_cols = measured_tup if len(unmeasured_tup) > 0 else ()
+
+        if method_norm == "user_defined":
+            da_tuple, dc_tuple = _validate_user_defined_deltas(
+                delta_A_vertices,
+                delta_C_vertices,
+                n_states=n_states,
+                n_outputs=n_outputs,
+            )
+        else:
+            dphi_table: dict[tuple[int, int], ParsedExpression] = {}
+            dpsi_table: dict[tuple[int, int], ParsedExpression] = {}
+            for b_col in diff_cols:
+                b_nm = state_var_names[b_col]
+                for a_row in range(n_states):
+                    dphi_table[(a_row, b_col)] = differentiate_expression(phi_expr[a_row], b_nm)
+                for g_row in range(n_outputs):
+                    dpsi_table[(g_row, b_col)] = differentiate_expression(psi_expr[g_row], b_nm)
+
+            if method_norm == "dmvt_nonlinearity":
+                j_a_min = np.zeros((n_states, n_states), dtype=np.float64)
+                j_a_max = np.zeros((n_states, n_states), dtype=np.float64)
+                j_c_min = np.zeros((n_outputs, n_states), dtype=np.float64)
+                j_c_max = np.zeros((n_outputs, n_states), dtype=np.float64)
+
+                for b_col in diff_cols:
+                    b_nm = state_var_names[b_col]
+                    for a_row in range(n_states):
+                        lo_v, hi_v = _safe_derivative_extrema(
+                            phi_expr[a_row],
+                            dphi_table[(a_row, b_col)],
+                            b_nm,
+                            all_domain_bounds,
+                            n_sample_points=n_samples_int,
+                        )
+                        if abs(hi_v - lo_v) <= 1e-14:
+                            mid_v = 0.5 * (lo_v + hi_v)
+                            if abs(mid_v) <= 1e-15:
+                                mid_v = 0.0
+                            j_a_min[a_row, b_col] = mid_v
+                            j_a_max[a_row, b_col] = mid_v
+                        else:
+                            j_a_min[a_row, b_col] = lo_v
+                            j_a_max[a_row, b_col] = hi_v
+
+                    for g_row in range(n_outputs):
+                        lo_v, hi_v = _safe_derivative_extrema(
+                            psi_expr[g_row],
+                            dpsi_table[(g_row, b_col)],
+                            b_nm,
+                            all_domain_bounds,
+                            n_sample_points=n_samples_int,
+                        )
+                        if abs(hi_v - lo_v) <= 1e-14:
+                            mid_v = 0.5 * (lo_v + hi_v)
+                            if abs(mid_v) <= 1e-15:
+                                mid_v = 0.0
+                            j_c_min[g_row, b_col] = mid_v
+                            j_c_max[g_row, b_col] = mid_v
+                        else:
+                            j_c_min[g_row, b_col] = lo_v
+                            j_c_max[g_row, b_col] = hi_v
+
+                j_min_stacked = np.vstack([j_a_min, j_c_min])
+                j_max_stacked = np.vstack([j_a_max, j_c_max])
+                stacked_verts = _generate_sector_vertices(
+                    j_min_stacked,
+                    j_max_stacked,
+                    name_prefix="jacobian",
+                    max_sector_vertices=max_verts_int,
+                )
+                da_tuple = tuple(_readonly_float64(m[:n_states, :]) for m in stacked_verts)
+                dc_tuple = tuple(_readonly_float64(m[n_states:, :]) for m in stacked_verts)
+            else:
+                da_tuple, dc_tuple = _compute_symbolic_gradient_factorization_vertices(
+                    phi_expr=phi_expr,
+                    psi_expr=psi_expr,
+                    dphi_table=dphi_table,
+                    dpsi_table=dpsi_table,
+                    state_var_names=state_var_names,
+                    state_bounds=state_bounds,
+                    external_bounds=external_bounds,
+                    diff_cols=diff_cols,
+                    zero_cols=zero_cols,
+                    max_sector_vertices=max_verts_int,
+                    n_sample_points=n_samples_int,
+                )
+
+        decomp_source = "symbolic_qlpv"
+
+    else:
+        # Caso 2: TSStateSpace puramente por vértices (sem A_expr simbólica em provenance)
+        a_bar_tuple, b_bar_tuple, c_bar_tuple, res_da, res_dc, _ = _group_vertex_only_rules(
+            ts_obj, prem_vars, meas_prem_set
+        )
+
+        explicitly_unmeas_vo: set[int] = set()
+        for j_st, s_nm in enumerate(ts_obj.state_names):
+            if s_nm in unmeas_prem_set:
+                explicitly_unmeas_vo.add(j_st)
+
+        out_has_nl_vo = [
+            any(not np.allclose(dc[g, :], 0.0, atol=1e-12, rtol=0.0) for dc in res_dc)
+            for g in range(n_outputs)
+        ]
+
+        if measured_indices is not None:
+            measured_tup, unmeasured_tup = _resolve_measured_indices(c_bar_tuple, n_states, measured_indices)
+        else:
+            measured_tup, unmeasured_tup, _ = _infer_sensor_isolated_states(
+                c_bar_tuple, out_has_nl_vo, explicitly_unmeas_vo
+            )
+
+        if method_norm == "user_defined":
+            da_tuple, dc_tuple = _validate_user_defined_deltas(
+                delta_A_vertices,
+                delta_C_vertices,
+                n_states=n_states,
+                n_outputs=n_outputs,
+            )
+        elif method_norm == "dmvt_nonlinearity":
+            S_res = np.array([np.vstack([da, dc]) for da, dc in zip(res_da, res_dc)], dtype=np.float64)
+            j_min_vo = np.min(S_res, axis=0)
+            j_max_vo = np.max(S_res, axis=0)
+            near_eq = np.abs(j_max_vo - j_min_vo) <= 1e-14
+            if np.any(near_eq):
+                mid_vo = 0.5 * (j_min_vo + j_max_vo)
+                mid_vo[np.abs(mid_vo) <= 1e-15] = 0.0
+                j_min_vo = np.where(near_eq, mid_vo, j_min_vo)
+                j_max_vo = np.where(near_eq, mid_vo, j_max_vo)
+            stacked_vo = _generate_sector_vertices(
+                j_min_vo,
+                j_max_vo,
+                name_prefix="vertex_deviation",
+                max_sector_vertices=max_verts_int,
+            )
+            da_tuple = tuple(_readonly_float64(m[:n_states, :]) for m in stacked_vo)
+            dc_tuple = tuple(_readonly_float64(m[n_states:, :]) for m in stacked_vo)
+        else:
+            S_res = np.array([np.vstack([da, dc]) for da, dc in zip(res_da, res_dc)], dtype=np.float64)
+            da_tuple, dc_tuple = _svd_coupled_vertices_from_samples(
+                S_res,
+                n_states=n_states,
+                n_outputs=n_outputs,
+                zero_cols=(),
+                max_sector_vertices=max_verts_int,
+                polish_fn=None,
+            )
+
+        decomp_source = "vertex_averaging"
+
+    model_ref_meta: dict[str, Any] = {
+        "id": ts_obj.id,
+        "revision": ts_obj.revision,
+        "kind": ts_obj.kind,
+        "n_plant_rules": ts_obj.n_vertices,
+        "n_measured_rules": len(a_bar_tuple),
+        "decomposition_source": decomp_source,
+    }
+
+    return TSUnmeasuredObserverSpec(
+        method=method_norm,
+        A_vertices=a_bar_tuple,
+        C_vertices=c_bar_tuple,
+        delta_A_vertices=da_tuple,
+        delta_C_vertices=dc_tuple,
+        n_states=n_states,
+        n_outputs=n_outputs,
+        measured_indices=measured_tup,
+        unmeasured_indices=unmeasured_tup,
+        references=refs,
+        B_vertices=b_bar_tuple,
+        plant_A_vertices=plant_A,
+        plant_B_vertices=plant_B,
+        plant_C_vertices=plant_C,
+        measured_premises=tuple(meas_prem_list),
+        unmeasured_premises=tuple(unmeas_prem_list),
+        ts_model_ref=model_ref_meta,
+        _ts_model=ts_obj,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Callbacks de Simulação Fiel Planta Não Linear / TS vs Observador Medido
+# ---------------------------------------------------------------------------
+
+
+def _eval_full_ts_weights_from_state(
+    ts_obj: TSStateSpace,
+    state_vec: np.ndarray,
+    *,
+    prem_vars: Sequence[str],
+    meas_prem_set: set[str],
+    unmeas_prem_set: set[str],
+    measured_indices: Sequence[int],
+    unmeasured_indices: Sequence[int],
+    override_env: Mapping[str, float] | None = None,
+) -> np.ndarray:
+    """Avalia os R pesos convexos h_r(z) da planta TS de forma passiva (sem eval/exec)."""
+    n_rules = ts_obj.n_vertices
+    if n_rules == 1:
+        return np.ones(1, dtype=np.float64)
+
+    env: dict[str, float] = {
+        ts_obj.state_names[i]: float(state_vec[i]) for i in range(ts_obj.n_states)
+    }
+    dom_bounds = _normalize_bounds_dict(
+        ts_obj.domain.get("bounds") if isinstance(ts_obj.domain, Mapping) else None
+    )
+
+    for k, p_var in enumerate(prem_vars):
+        if override_env is not None and p_var in override_env:
+            env[p_var] = float(override_env[p_var])
+            continue
+        if p_var in env:
+            if p_var in dom_bounds:
+                lo_b, hi_b = dom_bounds[p_var]
+                env[p_var] = float(np.clip(env[p_var], lo_b, hi_b))
+            continue
+        # Mapeia premissas abstratas (ex.: z1 em modelos demo) deterministicamente ao estado correspondente
+        if p_var in unmeas_prem_set and len(unmeasured_indices) > 0:
+            s_idx = unmeasured_indices[k % len(unmeasured_indices)]
+        elif p_var in meas_prem_set and len(measured_indices) > 0:
+            s_idx = measured_indices[k % len(measured_indices)]
+        else:
+            s_idx = k % ts_obj.n_states
+        val = float(state_vec[s_idx])
+        if p_var in dom_bounds:
+            lo_b, hi_b = dom_bounds[p_var]
+            val = float(np.clip(val, lo_b, hi_b))
+        env[p_var] = val
+
+    if override_env is not None:
+        for k_ov, v_ov in override_env.items():
+            env[k_ov] = float(v_ov)
+
+    res = evaluate_ts_premise_weights(ts_obj, env)
+    if res.status == "success" and res.data is not None:
+        return np.asarray(res.data["weights"], dtype=np.float64)
+
+    ms = ts_obj.membership_spec
+    funcs = ms.get("functions", [])
+    if isinstance(funcs, Sequence) and len(funcs) == n_rules:
+        if all(isinstance(f, Mapping) and isinstance(f.get("expression"), str) for f in funcs):
+            raw_w: list[float] = []
+            for f in funcs:
+                w_val = max(0.0, float(evaluate_scalar(str(f["expression"]), env)))
+                raw_w.append(w_val)
+            w_arr = np.asarray(raw_w, dtype=np.float64)
+            s_w = float(np.sum(w_arr))
+            if s_w > 1e-12:
+                return w_arr / s_w
+
+        n_prem = len(prem_vars)
+        if n_prem >= 1 and n_rules == (1 << n_prem) and all(p in dom_bounds for p in prem_vars):
+            w0_l: list[float] = []
+            w1_l: list[float] = []
+            for p_var in prem_vars:
+                lo_p, hi_p = dom_bounds[p_var]
+                span_p = hi_p - lo_p
+                if span_p <= 1e-12:
+                    w0_l.append(0.5)
+                    w1_l.append(0.5)
+                else:
+                    zp = float(np.clip(env[p_var], lo_p, hi_p))
+                    w0 = (zp - lo_p) / span_p
+                    w0_l.append(w0)
+                    w1_l.append(1.0 - w0)
+            out_w = np.ones(n_rules, dtype=np.float64)
+            for r_idx in range(n_rules):
+                for k_p in range(n_prem):
+                    bit = (r_idx >> (n_prem - 1 - k_p)) & 1
+                    out_w[r_idx] *= w0_l[k_p] if bit == 0 else w1_l[k_p]
+            return out_w
+
+    return np.full(n_rules, 1.0 / float(n_rules), dtype=np.float64)
+
+
+def build_ts_observer_simulation_callbacks(
+    ts_model: TSStateSpace | Mapping[str, Any],
+    spec: TSUnmeasuredObserverSpec,
+) -> dict[str, Callable[..., Any]]:
+    """Constrói callbacks fiéis separando dinâmica real da planta e observador agendado apenas por sinais medidos."""
+    ts_obj = _coerce_ts_state_space(ts_model)
+    n_states = spec.n_states
+    n_outputs = spec.n_outputs
+    n_inputs = ts_obj.n_inputs
+    r_m = len(spec.A_vertices)
+
+    prem_vars, meas_prem_list, unmeas_prem_list = _extract_premise_lists(ts_obj)
+    meas_prem_set = set(meas_prem_list)
+    unmeas_prem_set = set(unmeas_prem_list)
+
+    c_obs_list = spec.C_vertices if len(spec.C_vertices) == r_m else tuple(spec.C_vertices[0] for _ in range(r_m))
+    b_obs_list = (
+        (spec.B_vertices if len(spec.B_vertices) == r_m else tuple(spec.B_vertices[0] for _ in range(r_m)))
+        if spec.B_vertices is not None
+        else tuple(ts_obj.vertices[0]["B"] for _ in range(r_m))
+    )
+
+    # Mapa de recuperação de estados medidos x_j a partir de y (sem vazar x real não medido!)
+    c0 = c_obs_list[0]
+    sensor_map: dict[int, tuple[int, float]] = {}
+    for j_m in spec.measured_indices:
+        for gamma in range(n_outputs):
+            if any(not np.allclose(cm[gamma, :], c0[gamma, :], atol=1e-12, rtol=0.0) for cm in c_obs_list[1:]):
+                continue
+            nz = [col for col in range(n_states) if abs(float(c0[gamma, col])) > 1e-12]
+            if len(nz) == 1 and nz[0] == j_m:
+                sensor_map[j_m] = (gamma, float(c0[gamma, j_m]))
+                break
+
+    ts_deriv = ts_obj.provenance.get("ts_derivation") if isinstance(ts_obj.provenance, Mapping) else None
+    has_symbolic = (
+        isinstance(ts_deriv, Mapping)
+        and "A_expr" in ts_deriv
+        and isinstance(ts_deriv.get("state_bounds"), Mapping)
+        and len(ts_deriv["state_bounds"]) > 0
+    )
+
+    if has_symbolic:
+        assert isinstance(ts_deriv, Mapping)
+        state_bounds = _normalize_bounds_dict(ts_deriv.get("state_bounds"))
+        external_bounds = _normalize_bounds_dict(ts_deriv.get("external_bounds"))
+        state_var_names = (
+            list(ts_obj.state_names)
+            if len(ts_obj.state_names) == n_states and all(nm in state_bounds for nm in ts_obj.state_names)
+            else list(state_bounds.keys())
+        )
+        all_domain_bounds = {**state_bounds, **external_bounds}
+        lo_x = np.array([state_bounds[nm][0] for nm in state_var_names], dtype=np.float64)
+        hi_x = np.array([state_bounds[nm][1] for nm in state_var_names], dtype=np.float64)
+        ext_mid_env = {k: 0.5 * (v[0] + v[1]) for k, v in external_bounds.items()}
+
+        A_parsed = _parse_expr_grid(ts_deriv["A_expr"], expected_shape=(n_states, n_states), name="A_expr")
+        B_parsed = (
+            _parse_expr_grid(ts_deriv["B_expr"], expected_shape=(n_states, n_inputs), name="B_expr")
+            if "B_expr" in ts_deriv and ts_deriv["B_expr"] is not None
+            else _matrix_to_expr_grid(ts_obj.vertices[0]["B"])
+        )
+        C_parsed = (
+            _parse_expr_grid(ts_deriv["C_expr"], expected_shape=(n_outputs, n_states), name="C_expr")
+            if "C_expr" in ts_deriv and ts_deriv["C_expr"] is not None
+            else _matrix_to_expr_grid(ts_obj.vertices[0]["C"])
+        )
+
+        raw_sector_prems = ts_deriv.get("premises")
+        if not isinstance(raw_sector_prems, Sequence):
+            raw_sector_prems = ts_obj.membership_spec.get("sector_premises")
+
+        prem_expr_map: dict[str, ParsedExpression] = {}
+        sector_prems_clean: list[dict[str, Any]] = []
+        if isinstance(raw_sector_prems, Sequence) and len(raw_sector_prems) > 0:
+            for p_item in raw_sector_prems:
+                if isinstance(p_item, Mapping) and "name" in p_item and "expression" in p_item:
+                    p_nm = str(p_item["name"])
+                    p_pe = parse_expression(p_item["expression"])
+                    prem_expr_map[p_nm] = p_pe
+                    is_m = (
+                        True
+                        if p_nm in meas_prem_set
+                        else (False if p_nm in unmeas_prem_set else bool(p_item.get("measured", True)))
+                    )
+                    sector_prems_clean.append(
+                        {
+                            "name": p_nm,
+                            "parsed": p_pe,
+                            "min": float(p_item["min"]),
+                            "max": float(p_item["max"]),
+                            "measured": is_m,
+                        }
+                    )
+
+        A_true_state = (
+            [[substitute_variables(cell, prem_expr_map) for cell in row] for row in A_parsed]
+            if prem_expr_map
+            else A_parsed
+        )
+        B_true_state = (
+            [[substitute_variables(cell, prem_expr_map) for cell in row] for row in B_parsed]
+            if prem_expr_map
+            else B_parsed
+        )
+        C_true_state = (
+            [[substitute_variables(cell, prem_expr_map) for cell in row] for row in C_parsed]
+            if prem_expr_map
+            else C_parsed
+        )
+
+        allowed_meas_symbols: set[str] = set()
+        for sp in sector_prems_clean:
+            if sp["measured"]:
+                allowed_meas_symbols.add(sp["name"])
+        for j_m in spec.measured_indices:
+            allowed_meas_symbols.add(state_var_names[j_m])
+        for s_nm in state_var_names:
+            if s_nm in meas_prem_set:
+                allowed_meas_symbols.add(s_nm)
+        for e_nm in external_bounds:
+            if e_nm in meas_prem_set or (e_nm not in unmeas_prem_set and not sector_prems_clean):
+                allowed_meas_symbols.add(e_nm)
+        allowed_frozen = frozenset(allowed_meas_symbols)
+
+        A_meas_ast = [[split_additive_by_variables(c, allowed_frozen)[0] for c in row] for row in A_parsed]
+        B_meas_ast = [[split_additive_by_variables(c, allowed_frozen)[0] for c in row] for row in B_parsed]
+        C_meas_ast = [[split_additive_by_variables(c, allowed_frozen)[0] for c in row] for row in C_parsed]
+
+        A_unmeas_state = [
+            [
+                substitute_variables(split_additive_by_variables(c, allowed_frozen)[1], prem_expr_map)
+                if prem_expr_map
+                else split_additive_by_variables(c, allowed_frozen)[1]
+                for c in row
+            ]
+            for row in A_parsed
+        ]
+        B_unmeas_state = [
+            [
+                substitute_variables(split_additive_by_variables(c, allowed_frozen)[1], prem_expr_map)
+                if prem_expr_map
+                else split_additive_by_variables(c, allowed_frozen)[1]
+                for c in row
+            ]
+            for row in B_parsed
+        ]
+        C_unmeas_state = [
+            [
+                substitute_variables(split_additive_by_variables(c, allowed_frozen)[1], prem_expr_map)
+                if prem_expr_map
+                else split_additive_by_variables(c, allowed_frozen)[1]
+                for c in row
+            ]
+            for row in C_parsed
+        ]
+
+        phi_expr = _build_symbolic_vector_product(A_unmeas_state, state_var_names)
+        psi_expr = _build_symbolic_vector_product(C_unmeas_state, state_var_names)
+        b_unmeas_has_terms = any(not _is_zero_expr(c) for row in B_unmeas_state for c in row)
+
+        meas_sp = [sp for sp in sector_prems_clean if sp["measured"]]
+        synth_meas_prems: list[tuple[ParsedExpression, float, float]] = []
+        if not sector_prems_clean:
+            _, _, _, synth_meas_prems = _extract_measured_vertices_from_direct_exprs(
+                A_meas_ast, B_meas_ast, C_meas_ast, all_domain_bounds
+            )
+
+        def _reconstruct_tilde_x_sym(y_val: np.ndarray, x_hat: np.ndarray) -> np.ndarray:
+            xt = x_hat.copy()
+            for j_m, (g_row, c_gj) in sensor_map.items():
+                xt[j_m] = float(y_val[g_row]) / c_gj
+            return np.clip(xt, lo_x, hi_x)
+
+        def _measured_premise_sym(y_val: np.ndarray, x_hat: np.ndarray, _u_val: np.ndarray | None = None) -> np.ndarray:
+            if r_m == 1:
+                return np.ones(1, dtype=np.float64)
+            xt = _reconstruct_tilde_x_sym(y_val, x_hat)
+            env_m = {**ext_mid_env, **{state_var_names[i]: float(xt[i]) for i in range(n_states)}}
+            active_prems: list[tuple[ParsedExpression, float, float]] = (
+                [(sp["parsed"], sp["min"], sp["max"]) for sp in meas_sp] if meas_sp else synth_meas_prems
+            )
+            m_p = len(active_prems)
+            if m_p == 0 or (1 << m_p) != r_m:
+                return np.full(r_m, 1.0 / float(r_m), dtype=np.float64)
+            w0_l: list[float] = []
+            w1_l: list[float] = []
+            for p_pe, z_lo, z_hi in active_prems:
+                zk = float(np.clip(evaluate_scalar(p_pe, env_m), z_lo, z_hi))
+                span_z = z_hi - z_lo
+                w0 = (zk - z_lo) / span_z if span_z > 1e-12 else 0.5
+                w0_l.append(w0)
+                w1_l.append(1.0 - w0)
+            h_m: np.ndarray = np.ones(r_m, dtype=np.float64)
+            for r_idx in range(r_m):
+                for k_p in range(m_p):
+                    bit = (r_idx >> (m_p - 1 - k_p)) & 1
+                    h_m[r_idx] *= w0_l[k_p] if bit == 0 else w1_l[k_p]
+            return h_m
+
+        def _plant_rhs_sym(x_cur: np.ndarray, u_val: np.ndarray | None = None) -> np.ndarray:
+            xc = np.clip(x_cur, lo_x, hi_x)
+            env_p = {**ext_mid_env, **{state_var_names[i]: float(xc[i]) for i in range(n_states)}}
+            env_raw = {**ext_mid_env, **{state_var_names[i]: float(x_cur[i]) for i in range(n_states)}}
+            try:
+                A_x = _eval_expr_grid_scalar(A_true_state, env_raw)
+            except ValidationError:
+                A_x = _eval_expr_grid_scalar(A_true_state, env_p)
+            dx = A_x @ x_cur
+            if u_val is not None:
+                try:
+                    B_x = _eval_expr_grid_scalar(B_true_state, env_raw)
+                except ValidationError:
+                    B_x = _eval_expr_grid_scalar(B_true_state, env_p)
+                dx = dx + B_x @ u_val
+            return dx
+
+        def _plant_output_sym(x_cur: np.ndarray, _u_val: np.ndarray | None = None) -> np.ndarray:
+            xc = np.clip(x_cur, lo_x, hi_x)
+            env_p = {**ext_mid_env, **{state_var_names[i]: float(xc[i]) for i in range(n_states)}}
+            env_raw = {**ext_mid_env, **{state_var_names[i]: float(x_cur[i]) for i in range(n_states)}}
+            try:
+                C_x = _eval_expr_grid_scalar(C_true_state, env_raw)
+            except ValidationError:
+                C_x = _eval_expr_grid_scalar(C_true_state, env_p)
+            return C_x @ x_cur
+
+        def _obs_nonlinearity_sym(tilde_x: np.ndarray, u_val: np.ndarray | None = None) -> np.ndarray:
+            xt = np.clip(tilde_x, lo_x, hi_x)
+            env_t = {**ext_mid_env, **{state_var_names[i]: float(xt[i]) for i in range(n_states)}}
+            phi_val = np.array(
+                [0.0 if _is_zero_expr(pe) else evaluate_scalar(pe, env_t) for pe in phi_expr],
+                dtype=np.float64,
+            )
+            if b_unmeas_has_terms and u_val is not None:
+                B_u = _eval_expr_grid_scalar(B_unmeas_state, env_t)
+                phi_val = phi_val + B_u @ u_val
+            return phi_val
+
+        def _obs_output_nonlinearity_sym(tilde_x: np.ndarray, _u_val: np.ndarray | None = None) -> np.ndarray:
+            xt = np.clip(tilde_x, lo_x, hi_x)
+            env_t = {**ext_mid_env, **{state_var_names[i]: float(xt[i]) for i in range(n_states)}}
+            return np.array(
+                [0.0 if _is_zero_expr(pe) else evaluate_scalar(pe, env_t) for pe in psi_expr],
+                dtype=np.float64,
+            )
+
+        return {
+            "plant_rhs_fn": _plant_rhs_sym,
+            "plant_output_fn": _plant_output_sym,
+            "measured_premise_fn": _measured_premise_sym,
+            "reconstruct_tilde_x_fn": _reconstruct_tilde_x_sym,
+            "observer_nonlinearity_fn": _obs_nonlinearity_sym,
+            "observer_output_nonlinearity_fn": _obs_output_nonlinearity_sym,
+        }
+
+    # Caso 2: TSStateSpace puramente por vértices
+    _, _, _, _, _, rule_groups = _group_vertex_only_rules(ts_obj, prem_vars, meas_prem_set)
+    plant_A_vo = spec.plant_A_vertices if spec.plant_A_vertices is not None else tuple(v["A"] for v in ts_obj.vertices)
+    plant_B_vo = spec.plant_B_vertices if spec.plant_B_vertices is not None else tuple(v["B"] for v in ts_obj.vertices)
+    plant_C_vo = spec.plant_C_vertices if spec.plant_C_vertices is not None else tuple(v["C"] for v in ts_obj.vertices)
+    n_plant_rules = len(plant_A_vo)
+
+    dom_state_bounds = _normalize_bounds_dict(
+        ts_obj.domain.get("state_bounds", ts_obj.domain.get("bounds"))
+        if isinstance(ts_obj.domain, Mapping)
+        else None
+    )
+    lo_vo = np.array(
+        [dom_state_bounds[nm][0] if nm in dom_state_bounds else -np.inf for nm in ts_obj.state_names],
+        dtype=np.float64,
+    )
+    hi_vo = np.array(
+        [dom_state_bounds[nm][1] if nm in dom_state_bounds else np.inf for nm in ts_obj.state_names],
+        dtype=np.float64,
+    )
+    dom_all_bounds = _normalize_bounds_dict(ts_obj.domain.get("bounds") if isinstance(ts_obj.domain, Mapping) else None)
+    unmeas_mid_override = {
+        u_nm: 0.5 * (dom_all_bounds[u_nm][0] + dom_all_bounds[u_nm][1])
+        for u_nm in unmeas_prem_list
+        if u_nm in dom_all_bounds
+    }
+
+    def _reconstruct_tilde_x_vo(y_val: np.ndarray, x_hat: np.ndarray) -> np.ndarray:
+        xt = x_hat.copy()
+        for j_m, (g_row, c_gj) in sensor_map.items():
+            xt[j_m] = float(y_val[g_row]) / c_gj
+        return np.clip(xt, lo_vo, hi_vo)
+
+    def _measured_premise_vo(y_val: np.ndarray, x_hat: np.ndarray, _u_val: np.ndarray | None = None) -> np.ndarray:
+        if r_m == 1:
+            return np.ones(1, dtype=np.float64)
+        xt = _reconstruct_tilde_x_vo(y_val, x_hat)
+        # Marginaliza exatamente os pesos completos com premissas não medidas fixas no ponto médio nominal
+        w_full = _eval_full_ts_weights_from_state(
+            ts_obj,
+            xt,
+            prem_vars=prem_vars,
+            meas_prem_set=meas_prem_set,
+            unmeas_prem_set=unmeas_prem_set,
+            measured_indices=spec.measured_indices,
+            unmeasured_indices=spec.unmeasured_indices,
+            override_env=unmeas_mid_override,
+        )
+        if len(rule_groups) == r_m:
+            w_m = np.array([float(np.sum(w_full[grp])) for grp in rule_groups], dtype=np.float64)
+            s_m = float(np.sum(w_m))
+            if s_m > 1e-12:
+                return w_m / s_m
+        return np.full(r_m, 1.0 / float(r_m), dtype=np.float64)
+
+    def _plant_rhs_vo(x_cur: np.ndarray, u_val: np.ndarray | None = None) -> np.ndarray:
+        w_p = _eval_full_ts_weights_from_state(
+            ts_obj,
+            x_cur,
+            prem_vars=prem_vars,
+            meas_prem_set=meas_prem_set,
+            unmeas_prem_set=unmeas_prem_set,
+            measured_indices=spec.measured_indices,
+            unmeasured_indices=spec.unmeasured_indices,
+        )
+        A_p = sum((float(w_p[r]) * plant_A_vo[r] for r in range(n_plant_rules)), np.zeros((n_states, n_states)))
+        dx = A_p @ x_cur
+        if u_val is not None:
+            B_p = sum((float(w_p[r]) * plant_B_vo[r] for r in range(n_plant_rules)), np.zeros((n_states, n_inputs)))
+            dx = dx + B_p @ u_val
+        return dx
+
+    def _plant_output_vo(x_cur: np.ndarray, _u_val: np.ndarray | None = None) -> np.ndarray:
+        w_p = _eval_full_ts_weights_from_state(
+            ts_obj,
+            x_cur,
+            prem_vars=prem_vars,
+            meas_prem_set=meas_prem_set,
+            unmeas_prem_set=unmeas_prem_set,
+            measured_indices=spec.measured_indices,
+            unmeasured_indices=spec.unmeasured_indices,
+        )
+        C_p = sum((float(w_p[r]) * plant_C_vo[r] for r in range(n_plant_rules)), np.zeros((n_outputs, n_states)))
+        return C_p @ x_cur
+
+    def _obs_nonlinearity_vo(tilde_x: np.ndarray, u_val: np.ndarray | None = None) -> np.ndarray:
+        w_hat = _eval_full_ts_weights_from_state(
+            ts_obj,
+            tilde_x,
+            prem_vars=prem_vars,
+            meas_prem_set=meas_prem_set,
+            unmeas_prem_set=unmeas_prem_set,
+            measured_indices=spec.measured_indices,
+            unmeasured_indices=spec.unmeasured_indices,
+        )
+        # Pesos medidos correspondentes por marginalização sobre os grupos
+        w_m: np.ndarray
+        if r_m == 1:
+            w_m = np.ones(1, dtype=np.float64)
+        elif len(rule_groups) == r_m:
+            w_m_raw = np.array([float(np.sum(w_hat[grp])) for grp in rule_groups], dtype=np.float64)
+            s_m = float(np.sum(w_m_raw))
+            w_m = w_m_raw / s_m if s_m > 1e-12 else np.full(r_m, 1.0 / float(r_m), dtype=np.float64)
+        else:
+            w_m = np.full(r_m, 1.0 / float(r_m), dtype=np.float64)
+
+        A_full_hat: np.ndarray = sum((float(w_hat[r]) * plant_A_vo[r] for r in range(n_plant_rules)), np.zeros((n_states, n_states)))
+        A_meas_hat: np.ndarray = sum((float(w_m[i]) * spec.A_vertices[i] for i in range(r_m)), np.zeros((n_states, n_states)))
+        phi_val = (A_full_hat - A_meas_hat) @ tilde_x
+        if u_val is not None:
+            B_full_hat: np.ndarray = sum(
+                (float(w_hat[r]) * plant_B_vo[r] for r in range(n_plant_rules)), np.zeros((n_states, n_inputs))
+            )
+            B_meas_hat: np.ndarray = sum((float(w_m[i]) * b_obs_list[i] for i in range(r_m)), np.zeros((n_states, n_inputs)))
+            phi_val = phi_val + (B_full_hat - B_meas_hat) @ u_val
+        return phi_val
+
+    def _obs_output_nonlinearity_vo(tilde_x: np.ndarray, _u_val: np.ndarray | None = None) -> np.ndarray:
+        w_hat = _eval_full_ts_weights_from_state(
+            ts_obj,
+            tilde_x,
+            prem_vars=prem_vars,
+            meas_prem_set=meas_prem_set,
+            unmeas_prem_set=unmeas_prem_set,
+            measured_indices=spec.measured_indices,
+            unmeasured_indices=spec.unmeasured_indices,
+        )
+        w_m: np.ndarray
+        if r_m == 1:
+            w_m = np.ones(1, dtype=np.float64)
+        elif len(rule_groups) == r_m:
+            w_m_raw = np.array([float(np.sum(w_hat[grp])) for grp in rule_groups], dtype=np.float64)
+            s_m = float(np.sum(w_m_raw))
+            w_m = w_m_raw / s_m if s_m > 1e-12 else np.full(r_m, 1.0 / float(r_m), dtype=np.float64)
+        else:
+            w_m = np.full(r_m, 1.0 / float(r_m), dtype=np.float64)
+
+        C_full_hat = sum(
+            (float(w_hat[r]) * plant_C_vo[r] for r in range(n_plant_rules)), np.zeros((n_outputs, n_states))
+        )
+        C_meas_hat = sum((float(w_m[i]) * c_obs_list[i] for i in range(r_m)), np.zeros((n_outputs, n_states)))
+        return (C_full_hat - C_meas_hat) @ tilde_x
+
+    return {
+        "plant_rhs_fn": _plant_rhs_vo,
+        "plant_output_fn": _plant_output_vo,
+        "measured_premise_fn": _measured_premise_vo,
+        "reconstruct_tilde_x_fn": _reconstruct_tilde_x_vo,
+        "observer_nonlinearity_fn": _obs_nonlinearity_vo,
+        "observer_output_nonlinearity_fn": _obs_output_nonlinearity_vo,
+    }
 
 
 def _count_positional_args(fn: Callable[..., Any]) -> int:
@@ -400,9 +2261,10 @@ def simulate_ts_unmeasured_observer(
     premise_fn: Callable[..., Any] | None = None,
     output_nonlinearity_fn: Callable[..., Any] | None = None,
     B_vertices: Sequence[Any] | None = None,
+    ts_model: TSStateSpace | Mapping[str, Any] | None = None,
     convergence_tol: float = 1e-3,
 ) -> dict[str, Any]:
-    """Simula planta não linear + observador TS com premissa não mensurada via RK4."""
+    """Simula planta não linear/TS + observador TS com premissa não mensurada via RK4."""
     if not isinstance(spec, TSUnmeasuredObserverSpec):
         raise ValidationError("spec deve ser uma instância de TSUnmeasuredObserverSpec.")
 
@@ -417,7 +2279,10 @@ def simulate_ts_unmeasured_observer(
     ):
         raise ValidationError(
             message=f"observer_gains_L deve conter 1 ou {r} matrizes de ganho ({n} x {p}).",
-            parameters={"expected_count": r, "actual_count": len(observer_gains_L) if isinstance(observer_gains_L, Sequence) else None},
+            parameters={
+                "expected_count": r,
+                "actual_count": len(observer_gains_L) if isinstance(observer_gains_L, Sequence) else None,
+            },
         )
 
     L_list = tuple(
@@ -431,21 +2296,22 @@ def simulate_ts_unmeasured_observer(
     if len(c_list) == 1 and r > 1:
         c_list = tuple(c_list[0] for _ in range(r))
 
+    effective_b_in = B_vertices if B_vertices is not None else spec.B_vertices
     b_list: tuple[np.ndarray, ...] | None = None
-    if B_vertices is not None:
+    if effective_b_in is not None:
         if (
-            not isinstance(B_vertices, Sequence)
-            or isinstance(B_vertices, (str, bytes))
-            or len(B_vertices) not in (1, r)
+            not isinstance(effective_b_in, Sequence)
+            or isinstance(effective_b_in, (str, bytes))
+            or len(effective_b_in) not in (1, r)
         ):
             raise ValidationError(f"B_vertices deve conter 1 ou {r} matrizes.")
-        b_first = _coerce_finite_matrix(B_vertices[0], name="B_vertices[0]")
+        b_first = _coerce_finite_matrix(effective_b_in[0], name="B_vertices[0]")
         if b_first.shape[0] != n:
             raise ValidationError(f"B_vertices[0] deve ter {n} linhas, recebido {b_first.shape[0]}.")
         m_inputs = b_first.shape[1]
         b_parsed = [b_first] + [
-            _coerce_finite_matrix(B_vertices[idx], name=f"B_vertices[{idx}]", expected_shape=(n, m_inputs))
-            for idx in range(1, len(B_vertices))
+            _coerce_finite_matrix(effective_b_in[idx], name=f"B_vertices[{idx}]", expected_shape=(n, m_inputs))
+            for idx in range(1, len(effective_b_in))
         ]
         b_list = tuple(b_parsed[0] for _ in range(r)) if len(b_parsed) == 1 and r > 1 else tuple(b_parsed)
 
@@ -465,9 +2331,6 @@ def simulate_ts_unmeasured_observer(
         raise ValidationError(f"dt deve ser estritamente positivo, recebido {dt_val}.")
 
     u_arity = _count_positional_args(u_fn) if u_fn is not None else 0
-    nl_arity = _count_positional_args(nonlinearity_fn) if nonlinearity_fn is not None else 0
-    out_nl_arity = _count_positional_args(output_nonlinearity_fn) if output_nonlinearity_fn is not None else 0
-    prem_arity = _count_positional_args(premise_fn) if premise_fn is not None else 0
 
     def _eval_u(t_cur: float, x_cur: np.ndarray) -> np.ndarray | None:
         if u_fn is None:
@@ -478,54 +2341,143 @@ def simulate_ts_unmeasured_observer(
             raise ValidationError("u_fn retornou valores não finitos.")
         return u_arr
 
-    def _eval_nonlinearity(fn: Callable[..., Any] | None, arity: int, state: np.ndarray, u_val: np.ndarray | None, out_len: int) -> np.ndarray:
-        if fn is None:
-            return np.zeros(out_len, dtype=np.float64)
-        raw = fn(state) if arity <= 1 else fn(state, u_val)
-        return _coerce_finite_vector(raw, name="nonlinearity", expected_len=out_len)
+    active_ts_model: TSStateSpace | Mapping[str, Any] | None = ts_model
+    if (
+        active_ts_model is None
+        and spec._ts_model is not None
+        and nonlinearity_fn is None
+        and premise_fn is None
+        and output_nonlinearity_fn is None
+    ):
+        active_ts_model = spec._ts_model
 
-    def _eval_weights(state: np.ndarray, u_val: np.ndarray | None) -> np.ndarray:
-        if premise_fn is None:
-            return np.full(r, 1.0 / r, dtype=np.float64)
-        raw = premise_fn(state) if prem_arity <= 1 else premise_fn(state, u_val)
-        return _normalize_weights(raw, r)
+    use_ts_callbacks = (
+        active_ts_model is not None
+        and nonlinearity_fn is None
+        and premise_fn is None
+        and output_nonlinearity_fn is None
+    )
 
-    def _rhs(t_cur: float, aug_state: np.ndarray) -> np.ndarray:
-        x_cur = aug_state[:n]
-        xh_cur = aug_state[n:]
+    if use_ts_model_mode := use_ts_callbacks:
+        assert active_ts_model is not None
+        cbs = build_ts_observer_simulation_callbacks(active_ts_model, spec)
+        plant_rhs_cb = cbs["plant_rhs_fn"]
+        plant_out_cb = cbs["plant_output_fn"]
+        meas_prem_cb = cbs["measured_premise_fn"]
+        tilde_x_cb = cbs["reconstruct_tilde_x_fn"]
+        obs_nl_cb = cbs["observer_nonlinearity_fn"]
+        obs_out_nl_cb = cbs["observer_output_nonlinearity_fn"]
 
-        u_val = _eval_u(t_cur, x_cur)
-        w_plant = _eval_weights(x_cur, u_val)
-        w_obs = _eval_weights(xh_cur, u_val)
+        def _eval_y_and_yhat_model(
+            x_cur: np.ndarray,
+            xh_cur: np.ndarray,
+            u_val: np.ndarray | None,
+        ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+            y_p = plant_out_cb(x_cur, u_val)
+            w_m = _normalize_weights(meas_prem_cb(y_p, xh_cur, u_val), r)
+            tilde_x = tilde_x_cb(y_p, xh_cur)
+            c_zero: np.ndarray = np.zeros((p, n), dtype=np.float64)
+            C_obs: np.ndarray = sum((w_m[i] * c_list[i] for i in range(r)), c_zero)
+            psi_obs = obs_out_nl_cb(tilde_x, u_val)
+            y_o = C_obs @ xh_cur + psi_obs
+            return y_p, y_o, w_m, tilde_x
 
-        A_plant = sum(w_plant[i] * spec.A_vertices[i] for i in range(r))
-        C_plant = sum(w_plant[i] * c_list[i] for i in range(r))
+        def _rhs(t_cur: float, aug_state: np.ndarray) -> np.ndarray:
+            x_cur = aug_state[:n]
+            xh_cur = aug_state[n:]
+            u_val = _eval_u(t_cur, x_cur)
 
-        A_obs = sum(w_obs[i] * spec.A_vertices[i] for i in range(r))
-        C_obs = sum(w_obs[i] * c_list[i] for i in range(r))
-        L_obs = sum(w_obs[i] * L_list[i] for i in range(r))
+            dx = plant_rhs_cb(x_cur, u_val)
+            y_plant, y_obs, w_obs, tilde_x = _eval_y_and_yhat_model(x_cur, xh_cur, u_val)
 
-        phi_x = _eval_nonlinearity(nonlinearity_fn, nl_arity, x_cur, u_val, n)
-        phi_xh = _eval_nonlinearity(nonlinearity_fn, nl_arity, xh_cur, u_val, n)
+            a_zero: np.ndarray = np.zeros((n, n), dtype=np.float64)
+            l_zero: np.ndarray = np.zeros((n, p), dtype=np.float64)
+            A_obs: np.ndarray = sum((w_obs[i] * spec.A_vertices[i] for i in range(r)), a_zero)
+            L_obs: np.ndarray = sum((w_obs[i] * L_list[i] for i in range(r)), l_zero)
+            bu_obs: np.ndarray = np.zeros(n, dtype=np.float64)
+            if b_list is not None and u_val is not None:
+                b_zero: np.ndarray = np.zeros_like(b_list[0])
+                B_obs: np.ndarray = sum((w_obs[i] * b_list[i] for i in range(r)), b_zero)
+                bu_obs = B_obs @ u_val
 
-        psi_x = _eval_nonlinearity(output_nonlinearity_fn, out_nl_arity, x_cur, u_val, p)
-        psi_xh = _eval_nonlinearity(output_nonlinearity_fn, out_nl_arity, xh_cur, u_val, p)
+            phi_obs = obs_nl_cb(tilde_x, u_val)
+            dx_hat = A_obs @ xh_cur + bu_obs + phi_obs + L_obs @ (y_plant - y_obs)
+            return np.concatenate((dx, dx_hat))
 
-        bu_plant: np.ndarray = np.zeros(n, dtype=np.float64)
-        bu_obs: np.ndarray = np.zeros(n, dtype=np.float64)
-        if b_list is not None and u_val is not None:
-            B_plant = sum(w_plant[i] * b_list[i] for i in range(r))
-            B_obs = sum(w_obs[i] * b_list[i] for i in range(r))
-            bu_plant = B_plant @ u_val
-            bu_obs = B_obs @ u_val
+    else:
+        nl_arity = _count_positional_args(nonlinearity_fn) if nonlinearity_fn is not None else 0
+        out_nl_arity = _count_positional_args(output_nonlinearity_fn) if output_nonlinearity_fn is not None else 0
+        prem_arity = _count_positional_args(premise_fn) if premise_fn is not None else 0
 
-        y_plant = C_plant @ x_cur + psi_x
-        y_obs = C_obs @ xh_cur + psi_xh
-        innovation = y_plant - y_obs
+        def _eval_nonlinearity(
+            fn: Callable[..., Any] | None,
+            arity: int,
+            state: np.ndarray,
+            u_val: np.ndarray | None,
+            out_len: int,
+        ) -> np.ndarray:
+            if fn is None:
+                return np.zeros(out_len, dtype=np.float64)
+            raw = fn(state) if arity <= 1 else fn(state, u_val)
+            return _coerce_finite_vector(raw, name="nonlinearity", expected_len=out_len)
 
-        dx = A_plant @ x_cur + bu_plant + phi_x
-        dx_hat = A_obs @ xh_cur + bu_obs + phi_xh + L_obs @ innovation
-        return np.concatenate((dx, dx_hat))
+        def _eval_weights(state: np.ndarray, u_val: np.ndarray | None) -> np.ndarray:
+            if premise_fn is None:
+                return np.full(r, 1.0 / r, dtype=np.float64)
+            raw = premise_fn(state) if prem_arity <= 1 else premise_fn(state, u_val)
+            return _normalize_weights(raw, r)
+
+        def _eval_y_and_yhat_legacy(
+            x_cur: np.ndarray,
+            xh_cur: np.ndarray,
+            u_val: np.ndarray | None,
+        ) -> tuple[np.ndarray, np.ndarray]:
+            w_p = _eval_weights(x_cur, u_val)
+            w_o = _eval_weights(xh_cur, u_val)
+            cp_zero: np.ndarray = np.zeros((p, n), dtype=np.float64)
+            co_zero: np.ndarray = np.zeros((p, n), dtype=np.float64)
+            C_p: np.ndarray = sum((w_p[i] * c_list[i] for i in range(r)), cp_zero)
+            C_o: np.ndarray = sum((w_o[i] * c_list[i] for i in range(r)), co_zero)
+            psi_x = _eval_nonlinearity(output_nonlinearity_fn, out_nl_arity, x_cur, u_val, p)
+            psi_xh = _eval_nonlinearity(output_nonlinearity_fn, out_nl_arity, xh_cur, u_val, p)
+            return C_p @ x_cur + psi_x, C_o @ xh_cur + psi_xh
+
+        def _rhs(t_cur: float, aug_state: np.ndarray) -> np.ndarray:
+            x_cur = aug_state[:n]
+            xh_cur = aug_state[n:]
+
+            u_val = _eval_u(t_cur, x_cur)
+            w_plant = _eval_weights(x_cur, u_val)
+            w_obs = _eval_weights(xh_cur, u_val)
+
+            A_plant = sum(w_plant[i] * spec.A_vertices[i] for i in range(r))
+            C_plant = sum(w_plant[i] * c_list[i] for i in range(r))
+
+            A_obs = sum(w_obs[i] * spec.A_vertices[i] for i in range(r))
+            C_obs = sum(w_obs[i] * c_list[i] for i in range(r))
+            L_obs = sum(w_obs[i] * L_list[i] for i in range(r))
+
+            phi_x = _eval_nonlinearity(nonlinearity_fn, nl_arity, x_cur, u_val, n)
+            phi_xh = _eval_nonlinearity(nonlinearity_fn, nl_arity, xh_cur, u_val, n)
+
+            psi_x = _eval_nonlinearity(output_nonlinearity_fn, out_nl_arity, x_cur, u_val, p)
+            psi_xh = _eval_nonlinearity(output_nonlinearity_fn, out_nl_arity, xh_cur, u_val, p)
+
+            bu_plant: np.ndarray = np.zeros(n, dtype=np.float64)
+            bu_obs: np.ndarray = np.zeros(n, dtype=np.float64)
+            if b_list is not None and u_val is not None:
+                B_plant = sum(w_plant[i] * b_list[i] for i in range(r))
+                B_obs = sum(w_obs[i] * b_list[i] for i in range(r))
+                bu_plant = B_plant @ u_val
+                bu_obs = B_obs @ u_val
+
+            y_plant = C_plant @ x_cur + psi_x
+            y_obs = C_obs @ xh_cur + psi_xh
+            innovation = y_plant - y_obs
+
+            dx = A_plant @ x_cur + bu_plant + phi_x
+            dx_hat = A_obs @ xh_cur + bu_obs + phi_xh + L_obs @ innovation
+            return np.concatenate((dx, dx_hat))
 
     n_steps = max(1, int(np.ceil((tf - t0) / dt_val)))
     t_list: list[float] = [t0]
@@ -560,10 +2512,26 @@ def simulate_ts_unmeasured_observer(
     max_final_error = float(np.linalg.norm(err_arr[-1]))
     converged = bool(max_final_error < convergence_tol)
 
+    y_hist: list[np.ndarray] = []
+    yhat_hist: list[np.ndarray] = []
+    for k_idx in range(t_arr.size):
+        tk = float(t_arr[k_idx])
+        xk = x_arr[k_idx]
+        xhk = xh_arr[k_idx]
+        uk = _eval_u(tk, xk)
+        if use_ts_model_mode:
+            yk, yhk, _, _ = _eval_y_and_yhat_model(xk, xhk, uk)
+        else:
+            yk, yhk = _eval_y_and_yhat_legacy(xk, xhk, uk)
+        y_hist.append(yk)
+        yhat_hist.append(yhk)
+
     return {
         "t": t_arr,
         "x": x_arr,
         "x_hat": xh_arr,
+        "y": np.vstack(y_hist),
+        "y_hat": np.vstack(yhat_hist),
         "error": err_arr,
         "max_final_error": max_final_error,
         "converged": converged,
@@ -571,8 +2539,11 @@ def simulate_ts_unmeasured_observer(
 
 
 __all__ = [
+    "SUPPORTED_TS_OBSERVER_METHODS",
     "TSUnmeasuredObserverSpec",
     "build_dmvt_nonlinearity_spec",
     "build_gradient_factorization_spec",
+    "build_ts_observer_simulation_callbacks",
+    "derive_ts_unmeasured_observer_spec",
     "simulate_ts_unmeasured_observer",
 ]

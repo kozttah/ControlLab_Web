@@ -37,7 +37,7 @@
       "2026-12-02": 6,
       "2026-12-03": 7,
       "2026-12-04": 2,
-      "2026-12-05": 1
+      "2026-12-05": 2
     }
   },
   "audit_reference": {
@@ -8439,12 +8439,15 @@
         "T-PH15-04"
       ],
       "acceptance_cmd": "npm --prefix web run typecheck && node scripts/run_web_tests.mjs --scope f8 && npm --prefix web run build",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/Phase15-Engine-To-UI-Feature-Parity.md",
       "acceptance_requirements": [
         "Aba 3: expor síntese por Alocação de Polos, LQI e Filtro de Kalman com registro de controladores/observadores no Workspace, além de discretização ZOH gerando novo modelo discreto.",
         "Aba 3: expor painel estrutural PBH modo a modo + Gramianos/Hankel e calculadora de equações CARE, DARE, Lyapunov e Sylvester com exibição de resíduo verificado."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-PH15-04-F8-TAB3-STATESPACE-FULL-PARITY.md",
+      "acceptance_scope": "f8_tab3_statespace_pole_placement_lqi_kalman_zoh_pbh_gramians_matrix_eqs_t_ph15_04"
     },
     {
       "wp_id": "WP-PH15-05-F8-WORKSPACE-INTERCONNECT-PVM-AND-TAB7-PRESETS",

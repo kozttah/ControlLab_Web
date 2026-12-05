@@ -3757,3 +3757,129 @@ textarea {
   padding: 0.15rem 0.45rem;
   font-size: 0.84rem;
 }
+
+/* Phase 15 — Tab 3 Statespace Full Parity Panels */
+.ss-phase15-panel {
+  margin-top: 0.65rem;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.ss-phase15-summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 0.25rem 0;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.ss-phase15-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 0.75rem;
+  margin-top: 0.55rem;
+}
+
+.ss-phase15-two-col {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 0.75rem;
+  margin-top: 0.55rem;
+}
+
+.ss-phase15-card {
+  border: 1px solid var(--border-subtle);
+  border-radius: 7px;
+  padding: 0.65rem 0.75rem;
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.ss-phase15-card h4 {
+  margin: 0;
+  font-size: 0.94rem;
+  color: var(--text-primary);
+}
+
+.ss-phase15-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+}
+
+.ss-phase15-fields-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 0.5rem;
+}
+
+.ss-phase15-inline-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.65rem;
+  margin-top: 0.45rem;
+}
+
+.ss-phase15-result {
+  margin-top: 0.45rem;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  background: var(--surface-alt);
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  font-size: 0.87rem;
+  overflow-wrap: anywhere;
+}
+
+.ss-phase15-result p {
+  margin: 0;
+}
+
+.ss-phase15-badges-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  align-items: center;
+  margin-bottom: 0.25rem;
+}
+
+.ss-muted {
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+}
+
+.ss-pbh-table-wrap {
+  overflow-x: auto;
+  max-width: 100%;
+  margin-top: 0.35rem;
+}
+
+.ss-pbh-table {
+  width: 100%;
+  font-size: 0.83rem;
+}
+
+.ss-matrix-eq-inputs-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 0.6rem;
+  margin-top: 0.55rem;
+}
+
+.ss-eq-textarea {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.84rem;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}

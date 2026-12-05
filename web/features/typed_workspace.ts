@@ -50,6 +50,7 @@ export const TYPED_OBJECT_KINDS = [
   "IdentifiedModel",
   "FuzzySystem",
   "DynamicController",
+  "StateFeedbackController",
   ...TS_MODEL_KINDS,
 ] as const;
 export type TypedObjectKind = (typeof TYPED_OBJECT_KINDS)[number];
@@ -699,6 +700,16 @@ export function validateTypedCanonicalDto(raw: unknown): {
         ? clean.interconnection_scheme
         : "dynamic";
     summary = `DynamicController (n=${nStates}, ${scheme})`;
+  } else if (rawKind === "StateFeedbackController") {
+    let dimsLabel = "";
+    if (clean.K !== undefined && clean.K !== null) {
+      const kTensor = validateTensorDescriptor(clean.K, "StateFeedbackController.K");
+      if ("shape" in kTensor && Array.isArray(kTensor.shape) && kTensor.shape.length >= 2) {
+        dimsLabel = `K ${kTensor.shape[0]}×${kTensor.shape[1]}, `;
+      }
+    }
+    const signLabel = clean.feedback_sign === "positive" ? "u = +Kx" : "u = -Kx";
+    summary = `StateFeedbackController (${dimsLabel}${signLabel})`;
   } else {
     summary = validateTsStateSpaceDto(clean, rawKind);
   }

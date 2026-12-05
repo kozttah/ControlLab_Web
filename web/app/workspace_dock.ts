@@ -2293,7 +2293,10 @@ export class WorkspaceDockController {
     const sisoMargins = siso.getMarginsView();
     const sisoGain = siso.getCompensatorGain();
 
-    const dynamicCtrls = typed.listRegisteredObjects(["DynamicController"]);
+    const dynamicCtrls = typed.listRegisteredObjects([
+      "DynamicController",
+      "StateFeedbackController",
+    ]);
 
     const renderKey = JSON.stringify({
       decimals,
@@ -2490,12 +2493,16 @@ export class WorkspaceDockController {
       );
     }
     for (const dynCtrl of dynamicCtrls) {
+      const ctrlBadge =
+        dynCtrl.kind === "StateFeedbackController"
+          ? "Realim. Estados (K)"
+          : "LQG / Dinâmico";
       ctrlCards.push(
         [
           `<div class="dock-item" data-dock-item-key="${escapeHtml(dynCtrl.key)}">`,
           `<div class="dock-item-head">`,
           `<button type="button" class="dock-item-link" data-dock-action="inspect-object" data-object-key="${escapeHtml(dynCtrl.key)}" title="${escapeHtml(dynCtrl.id)}#r${dynCtrl.revision}">${renderDockCardTitleHtml(dynCtrl.id, dynCtrl.revision)}</button>`,
-          `<span class="badge badge-exact">LQG / Dinâmico</span>`,
+          `<span class="badge badge-exact">${escapeHtml(ctrlBadge)}</span>`,
           `<button type="button" class="touch-control btn-secondary btn-small dock-remove-btn" data-action="dock-remove-item" data-obj-id="${escapeHtml(dynCtrl.id)}" data-obj-rev="${dynCtrl.revision}" aria-label="Remover ${escapeHtml(dynCtrl.id)} revisão ${dynCtrl.revision}" title="Remover item">×</button>`,
           `</div>`,
           `<div class="dock-item-summary">${escapeHtml(dynCtrl.summary)}</div>`,

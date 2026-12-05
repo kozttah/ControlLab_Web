@@ -43,6 +43,22 @@ import {
   extractGeneralizedChannels,
   formatDockObjectDisplayName,
 } from "../../app/workspace_dock.ts";
+import {
+  buildDiagonalMatrixTensor,
+  extractComplexPair,
+  extractPbhModeRows,
+  extractRealTensor,
+  formatCompactMatrix,
+  formatComplexPairList,
+  formatScalarMetric,
+  formatTensorAsJsonMatrix,
+  makeFloat64TensorHelper,
+  normalizeDiscreteZohPlant,
+  parseMatrixTextareaInput,
+  renderPbhModeTableHtml,
+  renderStatespacePhase15PanelsHtml,
+  type MatrixEquationType,
+} from "./statespace_phase15_helpers.ts";
 
 export interface LqrPresetSpec {
   id: string;
@@ -685,6 +701,7 @@ export function renderStatespaceViewHtml(initialDims: { n: number; m: number; p:
     `<div id="obs-results-summary" class="obs-results-summary" role="region" aria-label="Resultados do Observador e LQG"></div>`,
     `</section>`,
     `</div>`,
+    renderStatespacePhase15PanelsHtml(),
     `<div id="lqr-json-advanced" class="lqr-json-advanced subcard">`,
     `<h4>Entrada Avançada via JSON</h4>`,
     `<div class="tool-field">`,
@@ -802,6 +819,55 @@ export class StatespaceView {
   } | null = null;
   private lastObserverSimChart: TimeResponseChartModel | null = null;
 
+  // Phase 15 Tab 3 DOM refs
+  private readonly advSynthPanelEl: HTMLElement | null;
+  private readonly ppPolesInputEl: HTMLInputElement | null;
+  private readonly ppDesignBtnEl: HTMLButtonElement | null;
+  private readonly ppResultEl: HTMLElement | null;
+
+  private readonly lqiQDiagInputEl: HTMLInputElement | null;
+  private readonly lqiRDiagInputEl: HTMLInputElement | null;
+  private readonly lqiDesignBtnEl: HTMLButtonElement | null;
+  private readonly lqiResultEl: HTMLElement | null;
+
+  private readonly kalmanQnDiagInputEl: HTMLInputElement | null;
+  private readonly kalmanRnDiagInputEl: HTMLInputElement | null;
+  private readonly kalmanDesignBtnEl: HTMLButtonElement | null;
+  private readonly kalmanResultEl: HTMLElement | null;
+
+  private readonly zohPanelEl: HTMLElement | null;
+  private readonly zohDtInputEl: HTMLInputElement | null;
+  private readonly zohBtnEl: HTMLButtonElement | null;
+  private readonly zohResultEl: HTMLElement | null;
+
+  private readonly structuralPanelEl: HTMLElement | null;
+  private readonly checkPbhBtnEl: HTMLButtonElement | null;
+  private readonly pbhResultEl: HTMLElement | null;
+  private readonly computeGramiansBtnEl: HTMLButtonElement | null;
+  private readonly gramiansResultEl: HTMLElement | null;
+
+  private readonly matrixEqPanelEl: HTMLElement | null;
+  private readonly eqTypeSelectEl: HTMLSelectElement | null;
+  private readonly eqFieldAEl: HTMLElement | null;
+  private readonly eqFieldBEl: HTMLElement | null;
+  private readonly eqFieldQEl: HTMLElement | null;
+  private readonly eqFieldREl: HTMLElement | null;
+  private readonly eqFieldCEl: HTMLElement | null;
+  private readonly eqATextareaEl: HTMLTextAreaElement | null;
+  private readonly eqBTextareaEl: HTMLTextAreaElement | null;
+  private readonly eqQTextareaEl: HTMLTextAreaElement | null;
+  private readonly eqRTextareaEl: HTMLTextAreaElement | null;
+  private readonly eqCTextareaEl: HTMLTextAreaElement | null;
+  private readonly eqSolveBtnEl: HTMLButtonElement | null;
+  private readonly eqResultEl: HTMLElement | null;
+
+  // Phase 15 Tab 3 state
+  private lastPolePlacementController: Record<string, unknown> | null = null;
+  private lastLqiController: Record<string, unknown> | null = null;
+  private lastKalmanObserverObject: Record<string, unknown> | null = null;
+  private lastZohDiscretePlant: CanonicalStateSpaceModel | null = null;
+  private lastSyncedPhase15DimsKey = "";
+
   constructor(options: StatespaceViewOptions) {
     this.shell = options.shell;
     this.container = options.container;
@@ -886,6 +952,48 @@ export class StatespaceView {
       this.container.querySelector<HTMLButtonElement>("#btn-export-csv"),
       this.container.querySelector<HTMLButtonElement>("#btn-build-report"),
     ].filter((b): b is HTMLButtonElement => b !== null);
+
+    // Phase 15 Tab 3 DOM refs
+    this.advSynthPanelEl = this.container.querySelector<HTMLElement>("#ss-advanced-synthesis-panel");
+    this.ppPolesInputEl = this.container.querySelector<HTMLInputElement>("#ss-pp-poles");
+    this.ppDesignBtnEl = this.container.querySelector<HTMLButtonElement>("#btn-ss-design-pole-placement");
+    this.ppResultEl = this.container.querySelector<HTMLElement>("#ss-pp-result");
+
+    this.lqiQDiagInputEl = this.container.querySelector<HTMLInputElement>("#ss-lqi-q-diag");
+    this.lqiRDiagInputEl = this.container.querySelector<HTMLInputElement>("#ss-lqi-r-diag");
+    this.lqiDesignBtnEl = this.container.querySelector<HTMLButtonElement>("#btn-ss-design-lqi");
+    this.lqiResultEl = this.container.querySelector<HTMLElement>("#ss-lqi-result");
+
+    this.kalmanQnDiagInputEl = this.container.querySelector<HTMLInputElement>("#ss-kalman-qn-diag");
+    this.kalmanRnDiagInputEl = this.container.querySelector<HTMLInputElement>("#ss-kalman-rn-diag");
+    this.kalmanDesignBtnEl = this.container.querySelector<HTMLButtonElement>("#btn-ss-design-kalman");
+    this.kalmanResultEl = this.container.querySelector<HTMLElement>("#ss-kalman-result");
+
+    this.zohPanelEl = this.container.querySelector<HTMLElement>("#ss-zoh-panel");
+    this.zohDtInputEl = this.container.querySelector<HTMLInputElement>("#ss-zoh-dt");
+    this.zohBtnEl = this.container.querySelector<HTMLButtonElement>("#btn-ss-discretize-zoh");
+    this.zohResultEl = this.container.querySelector<HTMLElement>("#ss-zoh-result");
+
+    this.structuralPanelEl = this.container.querySelector<HTMLElement>("#ss-structural-panel");
+    this.checkPbhBtnEl = this.container.querySelector<HTMLButtonElement>("#btn-ss-check-pbh");
+    this.pbhResultEl = this.container.querySelector<HTMLElement>("#ss-pbh-result");
+    this.computeGramiansBtnEl = this.container.querySelector<HTMLButtonElement>("#btn-ss-compute-gramians");
+    this.gramiansResultEl = this.container.querySelector<HTMLElement>("#ss-gramians-result");
+
+    this.matrixEqPanelEl = this.container.querySelector<HTMLElement>("#ss-matrix-eq-panel");
+    this.eqTypeSelectEl = this.container.querySelector<HTMLSelectElement>("#ss-eq-type");
+    this.eqFieldAEl = this.container.querySelector<HTMLElement>("#ss-eq-field-a");
+    this.eqFieldBEl = this.container.querySelector<HTMLElement>("#ss-eq-field-b");
+    this.eqFieldQEl = this.container.querySelector<HTMLElement>("#ss-eq-field-q");
+    this.eqFieldREl = this.container.querySelector<HTMLElement>("#ss-eq-field-r");
+    this.eqFieldCEl = this.container.querySelector<HTMLElement>("#ss-eq-field-c");
+    this.eqATextareaEl = this.container.querySelector<HTMLTextAreaElement>("#ss-eq-a");
+    this.eqBTextareaEl = this.container.querySelector<HTMLTextAreaElement>("#ss-eq-b");
+    this.eqQTextareaEl = this.container.querySelector<HTMLTextAreaElement>("#ss-eq-q");
+    this.eqRTextareaEl = this.container.querySelector<HTMLTextAreaElement>("#ss-eq-r");
+    this.eqCTextareaEl = this.container.querySelector<HTMLTextAreaElement>("#ss-eq-c");
+    this.eqSolveBtnEl = this.container.querySelector<HTMLButtonElement>("#btn-ss-solve-matrix-eq");
+    this.eqResultEl = this.container.querySelector<HTMLElement>("#ss-matrix-eq-result");
 
     this.bindEvents();
   }
@@ -1050,6 +1158,46 @@ export class StatespaceView {
         R: weights.R,
         x0: weights.x0,
       });
+    }
+
+    // Pre-populate Matrix Equation textareas from active plant & weights
+    if (this.eqATextareaEl && doc?.activeElement !== this.eqATextareaEl) {
+      this.eqATextareaEl.value = formatTensorAsJsonMatrix(plant.matrices.A);
+    }
+    if (this.eqBTextareaEl && doc?.activeElement !== this.eqBTextareaEl) {
+      this.eqBTextareaEl.value = formatTensorAsJsonMatrix(plant.matrices.B);
+    }
+    if (this.eqQTextareaEl && doc?.activeElement !== this.eqQTextareaEl) {
+      this.eqQTextareaEl.value = formatTensorAsJsonMatrix(weights.Q);
+    }
+    if (this.eqRTextareaEl && doc?.activeElement !== this.eqRTextareaEl) {
+      this.eqRTextareaEl.value = formatTensorAsJsonMatrix(weights.R);
+    }
+    const dimsKey = `${this.editorDims.n}x${this.editorDims.m}x${this.editorDims.p}`;
+    if (dimsKey !== this.lastSyncedPhase15DimsKey) {
+      this.lastSyncedPhase15DimsKey = dimsKey;
+      const { n, m, p } = this.editorDims;
+      if (this.ppPolesInputEl && doc?.activeElement !== this.ppPolesInputEl) {
+        this.ppPolesInputEl.value = Array.from({ length: n }, (_, i) => String(-(i + 2))).join(", ");
+      }
+      if (this.lqiQDiagInputEl && doc?.activeElement !== this.lqiQDiagInputEl) {
+        this.lqiQDiagInputEl.value = Array.from({ length: n + p }, () => "1").join(", ");
+      }
+      if (this.lqiRDiagInputEl && doc?.activeElement !== this.lqiRDiagInputEl) {
+        this.lqiRDiagInputEl.value = Array.from({ length: m }, () => "1").join(", ");
+      }
+      if (this.kalmanQnDiagInputEl && doc?.activeElement !== this.kalmanQnDiagInputEl) {
+        this.kalmanQnDiagInputEl.value = Array.from({ length: n }, () => "0.1").join(", ");
+      }
+      if (this.kalmanRnDiagInputEl && doc?.activeElement !== this.kalmanRnDiagInputEl) {
+        this.kalmanRnDiagInputEl.value = Array.from({ length: p }, () => "0.05").join(", ");
+      }
+      if (this.eqCTextareaEl && doc?.activeElement !== this.eqCTextareaEl) {
+        const cMat = Array.from({ length: n }, (_, r) =>
+          Array.from({ length: m }, (_, c) => (r === c ? 1 : 0)),
+        );
+        this.eqCTextareaEl.value = JSON.stringify(cMat);
+      }
     }
   }
 
@@ -1613,6 +1761,61 @@ export class StatespaceView {
     this.obsRegisterCtrlBtnEl?.addEventListener("click", () => {
       void this.registerLqgControllerInWorkspace();
     });
+
+    // Phase 15 Tab 3 event bindings
+    this.ppDesignBtnEl?.addEventListener("click", () => {
+      void this.runDesignPolePlacement();
+    });
+    this.ppResultEl?.addEventListener("click", (ev) => {
+      const target = ev.target as HTMLElement | null;
+      if (target?.id === "btn-ss-register-pp") {
+        void this.registerPolePlacementInWorkspace();
+      }
+    });
+
+    this.lqiDesignBtnEl?.addEventListener("click", () => {
+      void this.runDesignLqi();
+    });
+    this.lqiResultEl?.addEventListener("click", (ev) => {
+      const target = ev.target as HTMLElement | null;
+      if (target?.id === "btn-ss-register-lqi") {
+        void this.registerLqiInWorkspace();
+      }
+    });
+
+    this.kalmanDesignBtnEl?.addEventListener("click", () => {
+      void this.runDesignKalman();
+    });
+    this.kalmanResultEl?.addEventListener("click", (ev) => {
+      const target = ev.target as HTMLElement | null;
+      if (target?.id === "btn-ss-register-kalman") {
+        void this.registerKalmanInWorkspace();
+      }
+    });
+
+    this.zohBtnEl?.addEventListener("click", () => {
+      void this.runDiscretizeZoh();
+    });
+    this.zohResultEl?.addEventListener("click", (ev) => {
+      const target = ev.target as HTMLElement | null;
+      if (target?.id === "btn-ss-register-zoh") {
+        void this.registerZohInWorkspace();
+      }
+    });
+
+    this.checkPbhBtnEl?.addEventListener("click", () => {
+      void this.runCheckPbh();
+    });
+    this.computeGramiansBtnEl?.addEventListener("click", () => {
+      void this.runComputeGramians();
+    });
+
+    this.eqTypeSelectEl?.addEventListener("change", () => {
+      this.updateMatrixEqFieldVisibility();
+    });
+    this.eqSolveBtnEl?.addEventListener("click", () => {
+      void this.runSolveMatrixEquation();
+    });
   }
 
   private async synthesizeObserverOrLqg(): Promise<void> {
@@ -1996,6 +2199,789 @@ export class StatespaceView {
     }
   }
 
+  private buildPhase15RpcContext(prefix: string): {
+    request_id: string;
+    project_id: string;
+    project_revision: number;
+    options: Record<string, unknown>;
+    timeout_policy: { hard_timeout_ms: number };
+  } {
+    const lqr = this.shell.getLqrWorkspace();
+    const client = this.shell.getClient();
+    const projectId = lqr.getProjectId();
+    const rev = Math.max(lqr.getProjectRevision(), client.getCommittedRevision(projectId));
+    return {
+      request_id: `${prefix}-${generateUuid()}`,
+      project_id: projectId,
+      project_revision: rev,
+      options: {},
+      timeout_policy: { hard_timeout_ms: 15000 },
+    };
+  }
+
+  private async runDesignPolePlacement(): Promise<void> {
+    const lqr = this.shell.getLqrWorkspace();
+    const client = this.shell.getClient();
+    const plant = lqr.getPlant();
+    const n = plant.matrices.A.shape[0];
+    const decimals = this.shell.getDisplayDecimals();
+
+    try {
+      const poles = parseObserverPolesInput(this.ppPolesInputEl?.value ?? "");
+      if (poles.length !== n) {
+        throw new ControlLabBridgeError(
+          "DIMENSION_MISMATCH",
+          `Número de polos (${poles.length}) deve ser igual à ordem n=${n}.`,
+        );
+      }
+      const ctx = this.buildPhase15RpcContext("pp");
+      const payload = {
+        plant: plant as unknown as Record<string, unknown>,
+        poles,
+        feedback_sign: lqr.getFeedbackSign(),
+        method: "YT" as const,
+      };
+      const resp =
+        typeof client.designPolePlacement === "function"
+          ? await client.designPolePlacement(ctx, payload, { commitOnSuccess: false })
+          : await client.execute(
+              {
+                api_version: RPC_API_VERSION,
+                ...ctx,
+                operation: "statespace.design_pole_placement",
+                payload,
+              },
+              { commitOnSuccess: false },
+            );
+
+      if (resp.status === "failure" || !isPlainObject(resp.result)) {
+        throw new ControlLabBridgeError(
+          resp.error?.code ?? "INTERNAL_ERROR",
+          resp.error?.message ?? "Falha na alocação de polos.",
+        );
+      }
+
+      const res = resp.result as Record<string, unknown>;
+      const diag = isPlainObject(resp.diagnostics) ? (resp.diagnostics as Record<string, unknown>) : {};
+      const K = extractRealTensor(res.K);
+      const clPoles = extractComplexPair(res.closed_loop_poles);
+      const maxErr = diag.pole_placement_error ?? diag.max_pole_error ?? res.max_pole_error;
+      const fbSign = res.feedback_sign === "positive" ? "positive" : lqr.getFeedbackSign();
+
+      const rawCtrl = isPlainObject(res.controller)
+        ? { ...(res.controller as Record<string, unknown>) }
+        : {};
+      const controllerDto: Record<string, unknown> = {
+        schema_version: "1.0.0",
+        id:
+          typeof rawCtrl.id === "string" && rawCtrl.id.trim().length > 0
+            ? rawCtrl.id
+            : `ctrl-pp-${plant.id}-r${plant.revision}`,
+        revision: typeof rawCtrl.revision === "number" ? rawCtrl.revision : 0,
+        kind: "StateFeedbackController",
+        feedback_sign: fbSign,
+        ...(K ? { K } : {}),
+        dt: plant.dt,
+        provenance: { source: "statespace.design_pole_placement" },
+        ...rawCtrl,
+        ...(K && rawCtrl.K === undefined ? { K } : {}),
+      };
+      this.lastPolePlacementController = controllerDto;
+
+      if (this.ppResultEl) {
+        const algo = resp.provenance?.algorithm ?? "statespace.design_pole_placement";
+        this.ppResultEl.innerHTML = [
+          `<p><strong>Ganho K:</strong> <code>${escapeHtml(formatCompactMatrix(K, decimals))}</code></p>`,
+          `<p><strong>Polos atingidos (malha fechada):</strong> <span class="tabular-num">${escapeHtml(formatComplexPairList(clPoles, decimals))}</span></p>`,
+          `<p><strong>Erro máximo de alocação:</strong> <code class="tabular-num">${escapeHtml(formatScalarMetric(maxErr, decimals))}</code> · <span class="badge badge-exact">${escapeHtml(algo)}</span></p>`,
+          `<div class="panel-actions"><button type="button" id="btn-ss-register-pp" class="touch-control btn-secondary btn-small" data-action="ss-register-pp">Registrar Controlador no Workspace</button></div>`,
+        ].join("");
+      }
+
+      this.shell.getAnnouncer().announce(
+        "Alocação de polos concluída com sucesso.",
+        "polite",
+        "status",
+      );
+    } catch (err: unknown) {
+      this.shell.presentError(err);
+    }
+  }
+
+  private async registerPolePlacementInWorkspace(): Promise<void> {
+    if (!this.lastPolePlacementController) return;
+    try {
+      const reg = await this.shell.getTypedWorkspace().registerTypedObject(
+        this.lastPolePlacementController,
+        { source: "manual" },
+      );
+      this.shell.getAnnouncer().announce(
+        `Controlador de Alocação de Polos (${reg.id} #r${reg.revision}) registrado no Workspace.`,
+        "polite",
+        "status",
+      );
+    } catch (err: unknown) {
+      this.shell.presentError(err);
+    }
+  }
+
+  private async runDesignLqi(): Promise<void> {
+    const lqr = this.shell.getLqrWorkspace();
+    const client = this.shell.getClient();
+    const plant = lqr.getPlant();
+    const n = plant.matrices.A.shape[0];
+    const m = plant.matrices.B.shape[1];
+    const p = plant.matrices.C.shape[0];
+    const decimals = this.shell.getDisplayDecimals();
+
+    try {
+      const qDiag = parseNumericVectorInput(
+        this.lqiQDiagInputEl?.value ?? "",
+        0,
+        "Diagonal Q aumentada [x; ξ]",
+      );
+      if (qDiag.length !== n + p && qDiag.length !== n) {
+        throw new ControlLabBridgeError(
+          "DIMENSION_MISMATCH",
+          `Diagonal Q do LQI deve ter ${n + p} elementos ([x; ξ], n+p=${n + p}), recebido ${qDiag.length}.`,
+        );
+      }
+      if (qDiag.some((v) => v < 0)) {
+        throw new ControlLabBridgeError(
+          "VALIDATION_ERROR",
+          "Pesos da diagonal Q do LQI devem ser >= 0.",
+        );
+      }
+      const rDiag = parseNumericVectorInput(
+        this.lqiRDiagInputEl?.value ?? "",
+        m,
+        "Diagonal R (LQI)",
+      );
+      if (rDiag.some((v) => v <= 0)) {
+        throw new ControlLabBridgeError(
+          "VALIDATION_ERROR",
+          "Pesos da diagonal R do LQI devem ser > 0.",
+        );
+      }
+
+      const fullQDiag =
+        qDiag.length === n + p
+          ? qDiag
+          : [...qDiag, ...Array.from({ length: p }, () => 1)];
+      const ctx = this.buildPhase15RpcContext("lqi");
+      const payload = {
+        plant: plant as unknown as Record<string, unknown>,
+        Q: buildDiagonalMatrixTensor(fullQDiag),
+        R: buildDiagonalMatrixTensor(rDiag),
+        feedback_sign: lqr.getFeedbackSign(),
+      };
+      const resp =
+        typeof client.designLqi === "function"
+          ? await client.designLqi(ctx, payload, { commitOnSuccess: false })
+          : await client.execute(
+              {
+                api_version: RPC_API_VERSION,
+                ...ctx,
+                operation: "statespace.design_lqi",
+                payload,
+              },
+              { commitOnSuccess: false },
+            );
+
+      if (resp.status === "failure" || !isPlainObject(resp.result)) {
+        throw new ControlLabBridgeError(
+          resp.error?.code ?? "INTERNAL_ERROR",
+          resp.error?.message ?? "Falha na síntese LQI.",
+        );
+      }
+
+      const res = resp.result as Record<string, unknown>;
+      const diag = isPlainObject(resp.diagnostics) ? (resp.diagnostics as Record<string, unknown>) : {};
+      const K = extractRealTensor(res.K);
+      const Kx = extractRealTensor(res.K_x);
+      const Ki = extractRealTensor(res.K_i);
+      const clPoles = extractComplexPair(res.closed_loop_poles);
+      const residual =
+        diag.care_residual_rel ?? diag.dare_residual_rel ?? diag.residual_rel ?? res.residual_rel;
+
+      const rawCtrl = isPlainObject(res.controller)
+        ? { ...(res.controller as Record<string, unknown>) }
+        : {};
+      const controllerDto: Record<string, unknown> = {
+        schema_version: "1.0.0",
+        id:
+          typeof rawCtrl.id === "string" && rawCtrl.id.trim().length > 0
+            ? rawCtrl.id
+            : `ctrl-lqi-${plant.id}-r${plant.revision}`,
+        revision: typeof rawCtrl.revision === "number" ? rawCtrl.revision : 0,
+        kind: "StateFeedbackController",
+        feedback_sign: lqr.getFeedbackSign(),
+        ...(K ? { K } : {}),
+        dt: plant.dt,
+        provenance: { source: "statespace.design_lqi" },
+        ...rawCtrl,
+        ...(K && rawCtrl.K === undefined ? { K } : {}),
+      };
+      this.lastLqiController = controllerDto;
+
+      if (this.lqiResultEl) {
+        this.lqiResultEl.innerHTML = [
+          `<p><strong>Ganho de Estados Kx:</strong> <code>${escapeHtml(formatCompactMatrix(Kx, decimals))}</code></p>`,
+          `<p><strong>Ganho Integral Ki:</strong> <code>${escapeHtml(formatCompactMatrix(Ki, decimals))}</code></p>`,
+          `<p><strong>Polos em malha fechada:</strong> <span class="tabular-num">${escapeHtml(formatComplexPairList(clPoles, decimals))}</span></p>`,
+          `<p><strong>Resíduo Riccati:</strong> <code class="tabular-num">${escapeHtml(formatScalarMetric(residual, decimals))}</code></p>`,
+          `<div class="panel-actions"><button type="button" id="btn-ss-register-lqi" class="touch-control btn-secondary btn-small" data-action="ss-register-lqi">Registrar Controlador LQI no Workspace</button></div>`,
+        ].join("");
+      }
+
+      this.shell.getAnnouncer().announce(
+        "Controlador LQI com ação integral sintetizado com sucesso.",
+        "polite",
+        "status",
+      );
+    } catch (err: unknown) {
+      this.shell.presentError(err);
+    }
+  }
+
+  private async registerLqiInWorkspace(): Promise<void> {
+    if (!this.lastLqiController) return;
+    try {
+      const reg = await this.shell.getTypedWorkspace().registerTypedObject(
+        this.lastLqiController,
+        { source: "manual" },
+      );
+      this.shell.getAnnouncer().announce(
+        `Controlador LQI (${reg.id} #r${reg.revision}) registrado no Workspace.`,
+        "polite",
+        "status",
+      );
+    } catch (err: unknown) {
+      this.shell.presentError(err);
+    }
+  }
+
+  private async runDesignKalman(): Promise<void> {
+    const lqr = this.shell.getLqrWorkspace();
+    const client = this.shell.getClient();
+    const plant = lqr.getPlant();
+    const n = plant.matrices.A.shape[0];
+    const m = plant.matrices.B.shape[1];
+    const p = plant.matrices.C.shape[0];
+    const decimals = this.shell.getDisplayDecimals();
+
+    try {
+      const qnDiag = parseNumericVectorInput(
+        this.kalmanQnDiagInputEl?.value ?? "",
+        n,
+        "Diagonal Qn (Kalman)",
+      );
+      if (qnDiag.some((v) => v < 0)) {
+        throw new ControlLabBridgeError(
+          "VALIDATION_ERROR",
+          "Diagonal Qn deve conter valores >= 0.",
+        );
+      }
+      const rnDiag = parseNumericVectorInput(
+        this.kalmanRnDiagInputEl?.value ?? "",
+        p,
+        "Diagonal Rn (Kalman)",
+      );
+      if (rnDiag.some((v) => v <= 0)) {
+        throw new ControlLabBridgeError(
+          "VALIDATION_ERROR",
+          "Diagonal Rn deve conter valores > 0.",
+        );
+      }
+
+      const ctx = this.buildPhase15RpcContext("kalman");
+      const payload = {
+        plant: plant as unknown as Record<string, unknown>,
+        Qn: buildDiagonalMatrixTensor(qnDiag),
+        Rn: buildDiagonalMatrixTensor(rnDiag),
+      };
+      const resp =
+        typeof client.designKalman === "function"
+          ? await client.designKalman(ctx, payload, { commitOnSuccess: false })
+          : await client.execute(
+              {
+                api_version: RPC_API_VERSION,
+                ...ctx,
+                operation: "statespace.design_kalman",
+                payload,
+              },
+              { commitOnSuccess: false },
+            );
+
+      if (resp.status === "failure" || !isPlainObject(resp.result)) {
+        throw new ControlLabBridgeError(
+          resp.error?.code ?? "INTERNAL_ERROR",
+          resp.error?.message ?? "Falha na síntese do Filtro de Kalman.",
+        );
+      }
+
+      const res = resp.result as Record<string, unknown>;
+      const diag = isPlainObject(resp.diagnostics) ? (resp.diagnostics as Record<string, unknown>) : {};
+      const L = extractRealTensor(res.L);
+      const P = extractRealTensor(res.P);
+      const obsPoles = extractComplexPair(res.observer_poles);
+      const residual =
+        diag.care_residual_rel ?? diag.dare_residual_rel ?? diag.residual_rel ?? res.residual_rel;
+
+      let observerObj: Record<string, unknown>;
+      if (isPlainObject(res.observer_system) && (res.observer_system as Record<string, unknown>).kind === "StateSpace") {
+        observerObj = res.observer_system as Record<string, unknown>;
+      } else if (
+        isPlainObject(res.observer) &&
+        typeof (res.observer as Record<string, unknown>).kind === "string"
+      ) {
+        observerObj = res.observer as Record<string, unknown>;
+      } else {
+        // Fallback canonical observer StateSpace (A - L*C, [B, L], I, 0) for Workspace registration
+        const A = plant.matrices.A.data;
+        const B = plant.matrices.B.data;
+        const C = plant.matrices.C.data;
+        const Ldata = L ? L.data : new Array<number>(n * p).fill(0);
+        const Aobs = new Array<number>(n * n).fill(0);
+        for (let i = 0; i < n; i += 1) {
+          for (let j = 0; j < n; j += 1) {
+            let lc = 0;
+            for (let k = 0; k < p; k += 1) {
+              lc += (Ldata[i * p + k] ?? 0) * (C[k * n + j] ?? 0);
+            }
+            Aobs[i * n + j] = (A[i * n + j] ?? 0) - lc;
+          }
+        }
+        const BobsCols = m + p;
+        const Bobs = new Array<number>(n * BobsCols).fill(0);
+        for (let i = 0; i < n; i += 1) {
+          for (let j = 0; j < m; j += 1) Bobs[i * BobsCols + j] = B[i * m + j] ?? 0;
+          for (let j = 0; j < p; j += 1) Bobs[i * BobsCols + m + j] = Ldata[i * p + j] ?? 0;
+        }
+        const eyeN = new Array<number>(n * n).fill(0);
+        for (let i = 0; i < n; i += 1) eyeN[i * n + i] = 1;
+        observerObj = {
+          schema_version: "1.0.0",
+          id: `kalman-obs-${plant.id}-r${plant.revision}`,
+          revision: 0,
+          kind: "StateSpace",
+          dt: plant.dt,
+          state_names: plant.state_names.map((sn) => `${sn}_hat`),
+          input_names: [...plant.input_names, ...plant.output_names],
+          output_names: plant.state_names.map((sn) => `${sn}_hat`),
+          matrices: {
+            A: makeFloat64TensorHelper([n, n], Aobs),
+            B: makeFloat64TensorHelper([n, BobsCols], Bobs),
+            C: makeFloat64TensorHelper([n, n], eyeN),
+            D: makeFloat64TensorHelper([n, BobsCols], new Array<number>(n * BobsCols).fill(0)),
+          },
+          units: {
+            time: plant.units.time,
+            states: Array.from({ length: n }, () => ""),
+            inputs: Array.from({ length: BobsCols }, () => ""),
+            outputs: Array.from({ length: n }, () => ""),
+          },
+          provenance: { source: "statespace.design_kalman" },
+        };
+      }
+      this.lastKalmanObserverObject = observerObj;
+
+      if (this.kalmanResultEl) {
+        this.kalmanResultEl.innerHTML = [
+          `<p><strong>Ganho de Kalman L:</strong> <code>${escapeHtml(formatCompactMatrix(L, decimals))}</code></p>`,
+          `<p><strong>Covariância de Erro P:</strong> <code>${escapeHtml(formatCompactMatrix(P, decimals))}</code></p>`,
+          `<p><strong>Polos do Estimador:</strong> <span class="tabular-num">${escapeHtml(formatComplexPairList(obsPoles, decimals))}</span></p>`,
+          `<p><strong>Resíduo Riccati:</strong> <code class="tabular-num">${escapeHtml(formatScalarMetric(residual, decimals))}</code></p>`,
+          `<div class="panel-actions"><button type="button" id="btn-ss-register-kalman" class="touch-control btn-secondary btn-small" data-action="ss-register-kalman">Registrar Observador no Workspace</button></div>`,
+        ].join("");
+      }
+
+      this.shell.getAnnouncer().announce(
+        "Filtro de Kalman estacionário sintetizado com sucesso.",
+        "polite",
+        "status",
+      );
+    } catch (err: unknown) {
+      this.shell.presentError(err);
+    }
+  }
+
+  private async registerKalmanInWorkspace(): Promise<void> {
+    if (!this.lastKalmanObserverObject) return;
+    try {
+      const reg = await this.shell.getTypedWorkspace().registerTypedObject(
+        this.lastKalmanObserverObject,
+        { source: "manual" },
+      );
+      this.shell.getAnnouncer().announce(
+        `Observador de Kalman (${reg.id} #r${reg.revision}) registrado no Workspace.`,
+        "polite",
+        "status",
+      );
+    } catch (err: unknown) {
+      this.shell.presentError(err);
+    }
+  }
+
+  private async runDiscretizeZoh(): Promise<void> {
+    const lqr = this.shell.getLqrWorkspace();
+    const client = this.shell.getClient();
+    const plant = lqr.getPlant();
+    const decimals = this.shell.getDisplayDecimals();
+
+    try {
+      const dt = Number(this.zohDtInputEl?.value ?? "0.1");
+      if (!Number.isFinite(dt) || dt <= 0) {
+        throw new ControlLabBridgeError(
+          "VALIDATION_ERROR",
+          "Período de amostragem Ts deve ser um número finito positivo (> 0).",
+        );
+      }
+
+      const ctx = this.buildPhase15RpcContext("zoh");
+      const payload = { plant: plant as unknown as Record<string, unknown>, dt };
+      const resp =
+        typeof client.discretizeZoh === "function"
+          ? await client.discretizeZoh(ctx, payload, { commitOnSuccess: false })
+          : await client.execute(
+              {
+                api_version: RPC_API_VERSION,
+                ...ctx,
+                operation: "statespace.discretize_zoh",
+                payload,
+              },
+              { commitOnSuccess: false },
+            );
+
+      if (resp.status === "failure" || !isPlainObject(resp.result)) {
+        throw new ControlLabBridgeError(
+          resp.error?.code ?? "INTERNAL_ERROR",
+          resp.error?.message ?? "Falha na discretização ZOH.",
+        );
+      }
+
+      const res = resp.result as Record<string, unknown>;
+      const diag = isPlainObject(resp.diagnostics) ? (resp.diagnostics as Record<string, unknown>) : {};
+      const discretePlant = normalizeDiscreteZohPlant(res, plant, dt);
+      const poles = extractComplexPair(res.poles);
+
+      let spectralRadius: number | null =
+        typeof diag.spectral_radius === "number" && Number.isFinite(diag.spectral_radius)
+          ? diag.spectral_radius
+          : null;
+      if (spectralRadius === null && poles && poles.real.length > 0) {
+        spectralRadius = Math.max(
+          ...poles.real.map((re, idx) => Math.hypot(re, poles.imag[idx] ?? 0)),
+        );
+      }
+      const isStable = spectralRadius !== null ? spectralRadius < 1 - 1e-12 : null;
+      const stabBadge =
+        isStable === true
+          ? `<span class="badge badge-exact">Estável (|z| &lt; 1) ✓</span>`
+          : isStable === false
+            ? `<span class="badge badge-experimental">Instável / Marginal (|z| ≥ 1)</span>`
+            : `<span class="badge badge-sufficient">Discreto (Ts=${escapeHtml(String(discretePlant.dt))} s)</span>`;
+
+      this.lastZohDiscretePlant = discretePlant;
+
+      if (this.zohResultEl) {
+        this.zohResultEl.innerHTML = [
+          `<div class="ss-phase15-badges-row">${stabBadge} <span class="badge">Ts = ${escapeHtml(formatScalarMetric(discretePlant.dt, decimals))} s</span>${spectralRadius !== null ? ` <span class="badge">ρ(Ad) = ${escapeHtml(formatScalarMetric(spectralRadius, decimals))}</span>` : ""}</div>`,
+          `<p><strong>Ad:</strong> <code>${escapeHtml(formatCompactMatrix(discretePlant.matrices.A, decimals))}</code></p>`,
+          `<p><strong>Bd:</strong> <code>${escapeHtml(formatCompactMatrix(discretePlant.matrices.B, decimals))}</code></p>`,
+          `<p><strong>Cd:</strong> <code>${escapeHtml(formatCompactMatrix(discretePlant.matrices.C, decimals))}</code></p>`,
+          `<p><strong>Dd:</strong> <code>${escapeHtml(formatCompactMatrix(discretePlant.matrices.D, decimals))}</code></p>`,
+          `<p><strong>Polos discretos (plano z):</strong> <span class="tabular-num">${escapeHtml(formatComplexPairList(poles, decimals))}</span></p>`,
+          `<div class="panel-actions"><button type="button" id="btn-ss-register-zoh" class="touch-control btn-secondary btn-small" data-action="ss-register-zoh">Registrar Modelo Discreto no Workspace</button></div>`,
+        ].join("");
+      }
+
+      this.shell.getAnnouncer().announce(
+        `Discretização ZOH (Ts=${discretePlant.dt} s) concluída.`,
+        "polite",
+        "status",
+      );
+    } catch (err: unknown) {
+      this.shell.presentError(err);
+    }
+  }
+
+  private async registerZohInWorkspace(): Promise<void> {
+    if (!this.lastZohDiscretePlant) return;
+    try {
+      const reg = await this.shell.getTypedWorkspace().registerTypedObject(
+        this.lastZohDiscretePlant as unknown as Record<string, unknown>,
+        { source: "manual" },
+      );
+      this.shell.getAnnouncer().announce(
+        `Modelo discreto ZOH (${reg.id} #r${reg.revision}) registrado no Workspace.`,
+        "polite",
+        "status",
+      );
+    } catch (err: unknown) {
+      this.shell.presentError(err);
+    }
+  }
+
+  private async runCheckPbh(): Promise<void> {
+    const lqr = this.shell.getLqrWorkspace();
+    const client = this.shell.getClient();
+    const plant = lqr.getPlant();
+    const n = plant.matrices.A.shape[0];
+    const decimals = this.shell.getDisplayDecimals();
+
+    try {
+      const ctx = this.buildPhase15RpcContext("pbh");
+      const payload = { plant: plant as unknown as Record<string, unknown> };
+      const resp =
+        typeof client.checkPbh === "function"
+          ? await client.checkPbh(ctx, payload, { commitOnSuccess: false })
+          : await client.execute(
+              {
+                api_version: RPC_API_VERSION,
+                ...ctx,
+                operation: "statespace.check_pbh",
+                payload,
+              },
+              { commitOnSuccess: false },
+            );
+
+      if (resp.status === "failure" || !isPlainObject(resp.result)) {
+        throw new ControlLabBridgeError(
+          resp.error?.code ?? "INTERNAL_ERROR",
+          resp.error?.message ?? "Falha no teste estrutural PBH.",
+        );
+      }
+
+      const res = resp.result as Record<string, unknown>;
+      const diag = isPlainObject(resp.diagnostics) ? (resp.diagnostics as Record<string, unknown>) : {};
+      const controllable = typeof res.controllable === "boolean" ? res.controllable : undefined;
+      const stabilizable = typeof res.stabilizable === "boolean" ? res.stabilizable : undefined;
+      const observable = typeof res.observable === "boolean" ? res.observable : undefined;
+      const detectable = typeof res.detectable === "boolean" ? res.detectable : undefined;
+
+      this.lastPbhAnalysis = {
+        modelRevision: plant.revision,
+        controllable,
+        stabilizable,
+        observable,
+        detectable,
+      };
+      this.renderKpiAndPbh();
+
+      const badge = (label: string, val: boolean | undefined): string => {
+        if (val === true) return `<span class="badge badge-exact">${escapeHtml(label)}: Sim ✓</span>`;
+        if (val === false) return `<span class="badge badge-experimental">${escapeHtml(label)}: Não ✗</span>`;
+        return `<span class="badge badge-sufficient">${escapeHtml(label)}: N/D</span>`;
+      };
+
+      const rows = extractPbhModeRows(res, diag, n, decimals);
+
+      if (this.pbhResultEl) {
+        this.pbhResultEl.innerHTML = [
+          `<div class="ss-phase15-badges-row">`,
+          badge("Controlável", controllable),
+          badge("Observável", observable),
+          badge("Estabilizável", stabilizable),
+          badge("Detectável", detectable),
+          `</div>`,
+          renderPbhModeTableHtml(rows),
+        ].join("");
+      }
+
+      this.shell.getAnnouncer().announce(
+        "Diagnóstico estrutural PBH modo a modo concluído.",
+        "polite",
+        "status",
+      );
+    } catch (err: unknown) {
+      this.shell.presentError(err);
+    }
+  }
+
+  private async runComputeGramians(): Promise<void> {
+    const lqr = this.shell.getLqrWorkspace();
+    const client = this.shell.getClient();
+    const plant = lqr.getPlant();
+    const decimals = this.shell.getDisplayDecimals();
+
+    try {
+      const ctx = this.buildPhase15RpcContext("gram");
+      const payload = {
+        plant: plant as unknown as Record<string, unknown>,
+        kind: "both" as const,
+      };
+      const resp =
+        typeof client.computeGramians === "function"
+          ? await client.computeGramians(ctx, payload, { commitOnSuccess: false })
+          : await client.execute(
+              {
+                api_version: RPC_API_VERSION,
+                ...ctx,
+                operation: "statespace.gramians",
+                payload,
+              },
+              { commitOnSuccess: false },
+            );
+
+      if (resp.status === "failure" || !isPlainObject(resp.result)) {
+        throw new ControlLabBridgeError(
+          resp.error?.code ?? "INTERNAL_ERROR",
+          resp.error?.message ?? "Falha no cálculo de Gramianos.",
+        );
+      }
+
+      const res = resp.result as Record<string, unknown>;
+      const diag = isPlainObject(resp.diagnostics) ? (resp.diagnostics as Record<string, unknown>) : {};
+      const Wc = extractRealTensor(res.Wc);
+      const Wo = extractRealTensor(res.Wo);
+      const hsv = extractRealTensor(res.hankel_singular_values);
+      const wcRes = diag.Wc_residual_rel ?? diag.residual_rel;
+      const woRes = diag.Wo_residual_rel ?? diag.residual_rel;
+
+      if (this.gramiansResultEl) {
+        this.gramiansResultEl.innerHTML = [
+          `<p><strong>Gramiano de Controlabilidade Wc:</strong> <code>${escapeHtml(formatCompactMatrix(Wc, decimals))}</code></p>`,
+          `<p><strong>Gramiano de Observabilidade Wo:</strong> <code>${escapeHtml(formatCompactMatrix(Wo, decimals))}</code></p>`,
+          `<p><strong>Valores Singulares de Hankel σ_H:</strong> <code class="tabular-num">${escapeHtml(formatCompactMatrix(hsv, decimals))}</code></p>`,
+          `<p><strong>Resíduos de Lyapunov:</strong> r(Wc)=<code class="tabular-num">${escapeHtml(formatScalarMetric(wcRes, decimals))}</code> · r(Wo)=<code class="tabular-num">${escapeHtml(formatScalarMetric(woRes, decimals))}</code></p>`,
+        ].join("");
+      }
+
+      this.shell.getAnnouncer().announce(
+        "Gramianos Wc, Wo e valores singulares de Hankel calculados com sucesso.",
+        "polite",
+        "status",
+      );
+    } catch (err: unknown) {
+      this.shell.presentError(err);
+    }
+  }
+
+  private getSelectedMatrixEqType(): MatrixEquationType {
+    const val = this.eqTypeSelectEl?.value ?? "care";
+    if (val === "dare" || val === "lyapunov" || val === "sylvester") return val;
+    return "care";
+  }
+
+  private updateMatrixEqFieldVisibility(): void {
+    const eqType = this.getSelectedMatrixEqType();
+    const isRiccati = eqType === "care" || eqType === "dare";
+    const isLyap = eqType === "lyapunov";
+    const isSylv = eqType === "sylvester";
+
+    setElHidden(this.eqFieldAEl, false);
+    setElHidden(this.eqFieldBEl, !(isRiccati || isSylv));
+    setElHidden(this.eqFieldQEl, !(isRiccati || isLyap));
+    setElHidden(this.eqFieldREl, !isRiccati);
+    setElHidden(this.eqFieldCEl, !isSylv);
+  }
+
+  private async runSolveMatrixEquation(): Promise<void> {
+    const lqr = this.shell.getLqrWorkspace();
+    const client = this.shell.getClient();
+    const plant = lqr.getPlant();
+    const decimals = this.shell.getDisplayDecimals();
+    const eqType = this.getSelectedMatrixEqType();
+
+    try {
+      const A = parseMatrixTextareaInput(this.eqATextareaEl?.value ?? "", "A");
+      const ctx = this.buildPhase15RpcContext(`eq-${eqType}`);
+      let resp;
+
+      if (eqType === "care" || eqType === "dare") {
+        const B = parseMatrixTextareaInput(this.eqBTextareaEl?.value ?? "", "B");
+        const Q = parseMatrixTextareaInput(this.eqQTextareaEl?.value ?? "", "Q");
+        const R = parseMatrixTextareaInput(this.eqRTextareaEl?.value ?? "", "R");
+        const payload = { A, B, Q, R };
+        if (eqType === "care") {
+          resp =
+            typeof client.solveCare === "function"
+              ? await client.solveCare(ctx, payload, { commitOnSuccess: false })
+              : await client.execute(
+                  { api_version: RPC_API_VERSION, ...ctx, operation: "statespace.solve_care", payload },
+                  { commitOnSuccess: false },
+                );
+        } else {
+          resp =
+            typeof client.solveDare === "function"
+              ? await client.solveDare(ctx, payload, { commitOnSuccess: false })
+              : await client.execute(
+                  { api_version: RPC_API_VERSION, ...ctx, operation: "statespace.solve_dare", payload },
+                  { commitOnSuccess: false },
+                );
+        }
+      } else if (eqType === "lyapunov") {
+        const Q = parseMatrixTextareaInput(this.eqQTextareaEl?.value ?? "", "Q");
+        const domain = plant.dt === null ? ("continuous" as const) : ("discrete" as const);
+        const payload = { A, Q, domain };
+        resp =
+          typeof client.solveLyapunov === "function"
+            ? await client.solveLyapunov(ctx, payload, { commitOnSuccess: false })
+            : await client.execute(
+                { api_version: RPC_API_VERSION, ...ctx, operation: "statespace.solve_lyapunov", payload },
+                { commitOnSuccess: false },
+              );
+      } else {
+        const B = parseMatrixTextareaInput(this.eqBTextareaEl?.value ?? "", "B");
+        const C = parseMatrixTextareaInput(this.eqCTextareaEl?.value ?? "", "C");
+        const payload = { A, B, Q: C };
+        resp =
+          typeof client.solveSylvester === "function"
+            ? await client.solveSylvester(ctx, payload, { commitOnSuccess: false })
+            : await client.execute(
+                { api_version: RPC_API_VERSION, ...ctx, operation: "statespace.solve_sylvester", payload },
+                { commitOnSuccess: false },
+              );
+      }
+
+      if (resp.status === "failure" || !isPlainObject(resp.result)) {
+        throw new ControlLabBridgeError(
+          resp.error?.code ?? "INTERNAL_ERROR",
+          resp.error?.message ?? `Falha ao resolver equação ${eqType.toUpperCase()}.`,
+        );
+      }
+
+      const res = resp.result as Record<string, unknown>;
+      const diag = isPlainObject(resp.diagnostics) ? (resp.diagnostics as Record<string, unknown>) : {};
+      const solLabel = eqType === "care" || eqType === "dare" ? "P" : "X";
+      const solMat = extractRealTensor(
+        eqType === "care" || eqType === "dare" ? (res.P ?? res.X) : (res.X ?? res.P),
+      );
+      const symErr = diag.symmetry_error ?? res.symmetry_error;
+      const relRes =
+        diag.care_residual_rel ??
+        diag.dare_residual_rel ??
+        diag.residual_rel ??
+        res.rCARE ??
+        res.rDARE ??
+        res.residual_rel;
+      const clPoles = extractComplexPair(res.closed_loop_poles);
+      const K = extractRealTensor(res.K);
+
+      if (this.eqResultEl) {
+        const lines: string[] = [
+          `<p><strong>Equação:</strong> <span class="badge badge-stable">${escapeHtml(eqType.toUpperCase())}</span> · <strong>Solução ${escapeHtml(solLabel)}:</strong> <code>${escapeHtml(formatCompactMatrix(solMat, decimals))}</code></p>`,
+          `<p><strong>Resíduo relativo verificado:</strong> <code class="tabular-num">${escapeHtml(formatScalarMetric(relRes, decimals))}</code> · <strong>Erro de simetria:</strong> <code class="tabular-num">${escapeHtml(formatScalarMetric(symErr, decimals))}</code></p>`,
+        ];
+        if (eqType === "care" || eqType === "dare") {
+          lines.push(
+            `<p><strong>Autovalores em malha fechada:</strong> <span class="tabular-num">${escapeHtml(formatComplexPairList(clPoles, decimals))}</span>${K ? ` · <strong>Ganho K:</strong> <code>${escapeHtml(formatCompactMatrix(K, decimals))}</code>` : ""}</p>`,
+          );
+        }
+        this.eqResultEl.innerHTML = lines.join("");
+      }
+
+      this.shell.getAnnouncer().announce(
+        `Equação ${eqType.toUpperCase()} resolvida e verificada com sucesso.`,
+        "polite",
+        "status",
+      );
+    } catch (err: unknown) {
+      this.shell.presentError(err);
+    }
+  }
+
   private renderObserverSection(): void {
     const decimals = this.shell.getDisplayDecimals();
     const synth = this.lastObserverSynthesis;
@@ -2190,12 +3176,17 @@ export class StatespaceView {
     setElHidden(this.interactiveBarEl, !isStatespace);
     setElHidden(this.matrixEditorEl, !isStatespace);
     setElHidden(this.observerCardEl, !isStatespace);
+    setElHidden(this.advSynthPanelEl, !isStatespace);
+    setElHidden(this.zohPanelEl, !isStatespace);
+    setElHidden(this.structuralPanelEl, !isStatespace);
+    setElHidden(this.matrixEqPanelEl, !isStatespace);
     setElHidden(this.jsonAdvancedEl, !isStatespace);
     setElHidden(this.pvmExportOptionsEl, !isStatespace);
     setElHidden(this.kDisplaySlotEl, !isStatespace);
     setElHidden(this.diagnosticsPanelEl, !isStatespace);
 
     this.syncLqrInputsFromWorkspace();
+    this.updateMatrixEqFieldVisibility();
     this.renderObserverSection();
 
     const lqr = this.shell.getLqrWorkspace();

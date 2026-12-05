@@ -523,7 +523,7 @@ def test_io_dataset_to_csv() -> None:
 def test_ts_unmeasured_observer_lmi_and_simulation_end_to_end() -> None:
     ts_model = _make_ts_partially_observed()
 
-    # 4a. Compile-only mode (solve=False)
+    # 4a. Compile-only mode (solve=False): 0 measured premises -> r_m = 1 measured rule
     resp_compile = dispatch_rpc(
         _make_req(
             "optimization.ts_unmeasured_observer_lmi",
@@ -533,7 +533,8 @@ def test_ts_unmeasured_observer_lmi_and_simulation_end_to_end() -> None:
     _assert_json_finite(resp_compile)
     assert resp_compile["status"] == "success"
     assert resp_compile["result"]["solved"] is False
-    assert resp_compile["result"]["n_rules"] == 2
+    assert resp_compile["result"]["n_rules"] == 1
+    assert resp_compile["result"]["n_measured_rules"] == 1
 
     # 4b. Full LMI synthesis + verification + gain recovery
     resp_lmi = dispatch_rpc(
@@ -552,8 +553,9 @@ def test_ts_unmeasured_observer_lmi_and_simulation_end_to_end() -> None:
     assert resp_lmi["result"]["solved"] is True
     assert resp_lmi["result"]["P_min_eigenvalue"] > 0.0
     gains_l = resp_lmi["result"]["L_i"]
-    assert len(gains_l) == 2
+    assert len(gains_l) == 1
     assert len(gains_l[0]) == 2 and len(gains_l[0][0]) == 1
+    assert resp_lmi["result"]["observer_controller"]["kind"] == "DynamicController"
 
     # 4c. Simulate TS unmeasured observer with recovered gains
     resp_sim = dispatch_rpc(

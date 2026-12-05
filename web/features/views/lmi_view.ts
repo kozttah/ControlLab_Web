@@ -28,9 +28,11 @@ import {
   type Provenance,
   type RealTensor,
   type RpcResponse,
+  type SimulateTsUnmeasuredObserverResult,
   type SolverProgress,
   type TsPdcExportScenario,
   type TsPdcTrackingMode,
+  type TsUnmeasuredObserverLmiResult,
 } from "../../bridge/protocol.ts";
 import {
   escapeHtml,
@@ -574,10 +576,14 @@ function renderLmiMatrixCardHtml(
 }
 
 export function renderLmiViewHtml(): string {
-  const templateOptions = LMI_DSL_TEMPLATES.map(
-    (tpl) =>
-      `<option value="${escapeHtml(tpl.id)}">${escapeHtml(tpl.label)}</option>`,
-  ).join("");
+  const templateOptions = [
+    ...LMI_DSL_TEMPLATES.map(
+      (tpl) =>
+        `<option value="${escapeHtml(tpl.id)}">${escapeHtml(tpl.label)}</option>`,
+    ),
+    `<option value="regional_pole_placement_lmi">D-estabilidade / Alocação Regional de Polos (regional_pole_placement_lmi)</option>`,
+    `<option value="hinf_brl_lmi">Síntese H∞ via Bounded Real Lemma (hinf_brl_lmi)</option>`,
+  ].join("");
   const starterDsl = LMI_DSL_TEMPLATES[0].dsl;
 
   return [
@@ -587,6 +593,8 @@ export function renderLmiViewHtml(): string {
     `<div class="panel-actions lmi-toolbar-row">`,
     `<label for="lmi-template-select">Template</label>`,
     `<select id="lmi-template-select" class="touch-control" aria-label="Selecionar template LMI">${templateOptions}</select>`,
+    `<button type="button" id="btn-lmi-preset-regional-pole-placement" class="touch-control btn-secondary btn-small" data-action="lmi-quick-preset" data-preset-id="regional_pole_placement_lmi">Preset D-estabilidade</button>`,
+    `<button type="button" id="btn-lmi-preset-hinf-brl" class="touch-control btn-secondary btn-small" data-action="lmi-quick-preset" data-preset-id="hinf_brl_lmi">Preset H∞ BRL</button>`,
     `<label for="lmi-preset-name">Nome</label>`,
     `<input type="text" id="lmi-preset-name" class="touch-control" value="Condição Lab 1" aria-label="Nome da condição LMI para salvar" />`,
     `<button type="button" id="btn-lmi-save-dsl" class="touch-control btn-secondary" data-action="lmi-save-dsl">Salvar Condição</button>`,
@@ -625,6 +633,25 @@ export function renderLmiViewHtml(): string {
     `<p id="lmi-pathview-state-order"></p>`,
     `<p id="lmi-pathview-external-notice" class="json-format-hint">Exportação passiva (ADR-013): execução externa iniciada pelo usuário no PathView 0.21.0 / PathSim 0.31.0. O ControlLab Web não executa o código Python gerado.</p>`,
     `<button type="button" id="btn-lmi-export-pathview" class="touch-control btn-secondary" aria-describedby="lmi-pathview-status" disabled aria-disabled="true">Gerar prévia do .pvm</button>`,
+    `</details>`,
+
+    `<details id="lmi-ts-unmeasured-observer-panel" class="subcard lmi-ts-obs-panel">`,
+    `<summary>Observador Takagi-Sugeno com Premissas Não Medidas (Síntese LMI &amp; Simulação)</summary>`,
+    `<p class="json-format-hint">Sintetize ganhos de observador L<sub>i</sub> via <code>optimization.ts_unmeasured_observer_lmi</code> e simule a convergência do erro de estimação e(t) = x(t) − x̂(t) via <code>fuzzy.simulate_ts_unmeasured_observer</code>.</p>`,
+    `<div class="typed-tf-builder-grid">`,
+    `<div class="tool-field"><label for="ts-obs-alpha">Taxa de decaimento α</label><input type="number" id="ts-obs-alpha" class="touch-control" step="any" min="0" value="0.5" aria-label="Taxa de decaimento alpha do observador TS" /></div>`,
+    `<div class="tool-field"><label for="ts-obs-lipschitz">Limitante Lipschitz / perturbação γ</label><input type="number" id="ts-obs-lipschitz" class="touch-control" step="any" min="0" value="0.1" aria-label="Limitante Lipschitz gamma do observador TS" /></div>`,
+    `<div class="tool-field"><label for="ts-obs-x0">Estado inicial x₀</label><input type="text" id="ts-obs-x0" class="touch-control" value="1 0" aria-label="Vetor de estado inicial x0" /></div>`,
+    `<div class="tool-field"><label for="ts-obs-xhat0">Estimativa inicial x̂₀</label><input type="text" id="ts-obs-xhat0" class="touch-control" value="0 0" aria-label="Vetor de estimativa inicial x_hat0" /></div>`,
+    `<div class="tool-field"><label for="ts-obs-duration">Duração da simulação (s)</label><input type="number" id="ts-obs-duration" class="touch-control" step="any" min="0.05" value="5.0" aria-label="Duração da simulação do observador TS" /></div>`,
+    `<div class="tool-field"><label for="ts-obs-dt">Passo dt (s)</label><input type="number" id="ts-obs-dt" class="touch-control" step="any" min="0.0001" value="0.02" aria-label="Passo de integração dt do observador TS" /></div>`,
+    `</div>`,
+    `<div class="panel-actions">`,
+    `<button type="button" id="btn-ts-obs-solve" class="touch-control btn-primary" data-action="ts-obs-solve">Sintetizar Observador TS (LMI)</button>`,
+    `<button type="button" id="btn-ts-obs-simulate" class="touch-control btn-secondary" data-action="ts-obs-simulate">Simular Convergência do Observador</button>`,
+    `</div>`,
+    `<div id="ts-obs-lmi-result" class="lmi-ts-obs-result" role="status" aria-live="polite"></div>`,
+    `<div id="ts-obs-sim-result" class="lmi-ts-obs-result" role="status" aria-live="polite"></div>`,
     `</details>`,
 
     `<div id="lmi-system-characterization-card" class="subcard lmi-sys-card" aria-label="Caracterização do Sistema e Conjuntos de Índices">`,
@@ -785,6 +812,19 @@ export class LmiView {
   private readonly extraIndicesEl: HTMLInputElement | null;
   private readonly sysIndicesSummaryEl: HTMLElement | null;
 
+  // Phase 15 — TS Unmeasured Observer LMI & Simulation panel
+  private readonly tsObsAlphaEl: HTMLInputElement | null;
+  private readonly tsObsLipschitzEl: HTMLInputElement | null;
+  private readonly tsObsX0El: HTMLInputElement | null;
+  private readonly tsObsXhat0El: HTMLInputElement | null;
+  private readonly tsObsDurationEl: HTMLInputElement | null;
+  private readonly tsObsDtEl: HTMLInputElement | null;
+  private readonly tsObsSolveBtnEl: HTMLElement | null;
+  private readonly tsObsSimulateBtnEl: HTMLElement | null;
+  private readonly tsObsLmiResultEl: HTMLElement | null;
+  private readonly tsObsSimResultEl: HTMLElement | null;
+  private lastTsObserverGainsL: number[][][] | null = null;
+
   private selectedSystemRefKey = "";
   private lastSystemSelectHtmlKey = "";
   private primaryIndexName = "i";
@@ -872,6 +912,17 @@ export class LmiView {
     this.primaryIndexNameEl = this.container.querySelector<HTMLInputElement>("#lmi-primary-index-name");
     this.extraIndicesEl = this.container.querySelector<HTMLInputElement>("#lmi-extra-indices");
     this.sysIndicesSummaryEl = this.container.querySelector<HTMLElement>("#lmi-sys-indices-summary");
+
+    this.tsObsAlphaEl = this.container.querySelector<HTMLInputElement>("#ts-obs-alpha");
+    this.tsObsLipschitzEl = this.container.querySelector<HTMLInputElement>("#ts-obs-lipschitz");
+    this.tsObsX0El = this.container.querySelector<HTMLInputElement>("#ts-obs-x0");
+    this.tsObsXhat0El = this.container.querySelector<HTMLInputElement>("#ts-obs-xhat0");
+    this.tsObsDurationEl = this.container.querySelector<HTMLInputElement>("#ts-obs-duration");
+    this.tsObsDtEl = this.container.querySelector<HTMLInputElement>("#ts-obs-dt");
+    this.tsObsSolveBtnEl = this.container.querySelector<HTMLElement>("#btn-ts-obs-solve");
+    this.tsObsSimulateBtnEl = this.container.querySelector<HTMLElement>("#btn-ts-obs-simulate");
+    this.tsObsLmiResultEl = this.container.querySelector<HTMLElement>("#ts-obs-lmi-result");
+    this.tsObsSimResultEl = this.container.querySelector<HTMLElement>("#ts-obs-sim-result");
 
     this.bindEvents();
     this.shell.registerLmiPersistence(
@@ -1335,7 +1386,12 @@ export class LmiView {
     this.codeEditorEl?.addEventListener("change", syncFromEditor);
 
     this.templateSelectEl?.addEventListener("change", () => {
-      const tplId = this.templateSelectEl?.value as LmiBackendTemplateId | undefined;
+      const rawVal = this.templateSelectEl?.value ?? "";
+      if (rawVal === "regional_pole_placement_lmi" || rawVal === "hinf_brl_lmi") {
+        this.applyPhase15Preset(rawVal);
+        return;
+      }
+      const tplId = rawVal as LmiBackendTemplateId | undefined;
       const found = LMI_DSL_TEMPLATES.find((t) => t.id === tplId);
       if (!found) return;
       this.currentTemplate = found.id;
@@ -1351,6 +1407,17 @@ export class LmiView {
       }
       this.loadDsl(dsl);
     });
+
+    for (const btn of Array.from(
+      this.container.querySelectorAll<HTMLElement>('[data-action="lmi-quick-preset"]'),
+    )) {
+      btn.addEventListener("click", () => {
+        const presetId = btn.getAttribute("data-preset-id");
+        if (presetId === "regional_pole_placement_lmi" || presetId === "hinf_brl_lmi") {
+          this.applyPhase15Preset(presetId);
+        }
+      });
+    }
 
     this.workspaceSystemSelectEl?.addEventListener("change", () => {
       const nextKey = this.workspaceSystemSelectEl?.value ?? "";
@@ -1522,6 +1589,371 @@ export class LmiView {
     this.exportPathSimBtnEl?.addEventListener("click", (ev) => {
       void this.exportPathSimSimulation(ev.currentTarget as HTMLElement | null);
     });
+
+    this.tsObsSolveBtnEl?.addEventListener("click", () => {
+      void this.solveTsUnmeasuredObserver();
+    });
+
+    this.tsObsSimulateBtnEl?.addEventListener("click", () => {
+      void this.simulateTsUnmeasuredObserver();
+    });
+  }
+
+  public applyPhase15Preset(presetId: "regional_pole_placement_lmi" | "hinf_brl_lmi"): void {
+    const desc = this.getSelectedSystemDescriptor();
+    let dsl: string;
+    if (presetId === "regional_pole_placement_lmi") {
+      this.currentTemplate = "regional_pole_placement";
+      dsl = [
+        `# D-estabilidade / Alocação Regional de Polos (regional_pole_placement_lmi — planta ${desc.id})`,
+        "# Semiplano Re(λ) < -α, disco centrado em (-q, 0) com raio r e setor cônico θ",
+        "var Q sym(n)",
+        "var Y rect(m, n)",
+        "param alpha = 0.5",
+        "param q = 2.0",
+        "param radius = 5.0",
+        "param sin_theta = 0.7071",
+        "param cos_theta = 0.7071",
+        "Q > 0",
+        "A*Q + Q*A' + B*Y + Y'*B' + 2*alpha*Q < 0",
+        "bmat([[-radius*Q, q*Q + A*Q + B*Y], [(q*Q + A*Q + B*Y)', -radius*Q]]) < 0",
+        "bmat([[sin_theta*(A*Q + Q*A' + B*Y + Y'*B'), cos_theta*(A*Q - Q*A' + B*Y - Y'*B')], [cos_theta*(Q*A' - A*Q + Y'*B' - B*Y), sin_theta*(A*Q + Q*A' + B*Y + Y'*B')]]) < 0",
+        "recover K = Y * inv(Q)",
+      ].join("\n");
+    } else {
+      this.currentTemplate = "hinf_generalized_brl";
+      dsl = [
+        `# Síntese H∞ via Bounded Real Lemma (hinf_brl_lmi — minimiza γ² para ${desc.id})`,
+        "system lti generalized=true",
+        "var Q sym(n)",
+        "var Y rect(m, n)",
+        "var gamma_sq scalar",
+        "minimize gamma_sq",
+        "Q > 0",
+        "gamma_sq > 0",
+        "bmat([He(A*Q + B*Y), Bw, (Cz*Q + Dzu*Y)'; *, -gamma_sq*I, Dzw'; *, *, -I]) < 0",
+        "recover K = Y * inv(Q)",
+      ].join("\n");
+    }
+    if (this.templateSelectEl) {
+      this.templateSelectEl.value = presetId;
+    }
+    this.loadDsl(dsl);
+    this.shell
+      .getAnnouncer()
+      .announce(
+        `Preset LMI '${presetId}' carregado no editor para '${desc.id}'.`,
+        "polite",
+        "status",
+      );
+  }
+
+  private buildTsObserverBasePayload(): {
+    payload: Record<string, unknown>;
+    desc: WorkspaceSystemDescriptor;
+  } {
+    const obj = this.resolveSelectedWorkspaceObject();
+    const desc = this.getSelectedSystemDescriptor();
+    const payload: Record<string, unknown> = {};
+
+    if (obj.kind === "ts_measured" || obj.kind === "ts_partially_observed") {
+      payload.ts_model = structuredClone(obj.value);
+    } else if (desc.vertices.length > 0) {
+      payload.A_vertices = desc.vertices.map((v) => cloneMatrix2D(v.A));
+      payload.C_vertices = desc.vertices.map((v) => cloneMatrix2D(v.C));
+      payload.B_vertices = desc.vertices.map((v) => cloneMatrix2D(v.B));
+    } else {
+      payload.A_vertices = [cloneMatrix2D(desc.A)];
+      payload.C_vertices = [cloneMatrix2D(desc.C)];
+      payload.B_vertices = [cloneMatrix2D(desc.B)];
+    }
+
+    const daList = parseDeltaMatrixListJson(
+      this.tsObsDaEl ? this.tsObsDaEl.value : this.tsObsDaText,
+    );
+    const dcList = parseDeltaMatrixListJson(
+      this.tsObsDcEl ? this.tsObsDcEl.value : this.tsObsDcText,
+    );
+    if (daList && daList.length > 0 && daList[0].length === desc.n) {
+      payload.delta_A_vertices = daList;
+    }
+    if (dcList && dcList.length > 0 && dcList[0].length === desc.p) {
+      payload.delta_C_vertices = dcList;
+    }
+    return { payload, desc };
+  }
+
+  public async solveTsUnmeasuredObserver(): Promise<void> {
+    try {
+      const { payload: basePayload } = this.buildTsObserverBasePayload();
+      const rawAlpha = Number(this.tsObsAlphaEl?.value ?? "0.5");
+      const alpha = Number.isFinite(rawAlpha) && rawAlpha >= 0 ? rawAlpha : 0.5;
+      const rawLipschitz = Number(this.tsObsLipschitzEl?.value ?? "0.1");
+      const lipschitz = Number.isFinite(rawLipschitz) && rawLipschitz >= 0 ? rawLipschitz : 0.1;
+
+      const payload: Record<string, unknown> = {
+        ...basePayload,
+        alpha,
+        lipschitz_bound: lipschitz,
+        gamma: lipschitz,
+        method: this.tsObsMethod,
+        solve: true,
+      };
+
+      const lqr = this.shell.getLqrWorkspace();
+      const projectId = lqr.getProjectId();
+      const rev = Math.max(lqr.getProjectRevision(), this.client.getCommittedRevision(projectId));
+      const ctx = {
+        request_id: `ts-obs-lmi-${generateUuid()}`,
+        project_id: projectId,
+        project_revision: rev,
+      };
+
+      const resp: RpcResponse =
+        typeof this.client.solveTsUnmeasuredObserverLmi === "function"
+          ? await this.client.solveTsUnmeasuredObserverLmi(ctx, payload as never, { commitOnSuccess: false })
+          : await this.executeRpc("optimization.ts_unmeasured_observer_lmi", payload, ctx.request_id, 60000);
+
+      if (resp.status === "failure" || !resp.result) {
+        const err = resp.error ?? {
+          code: "NUMERICAL_INCONCLUSIVE" as const,
+          message: "Falha ao sintetizar observador TS com premissas não medidas.",
+        };
+        throw new ControlLabBridgeError(err.code, err.message, {
+          parameters: err.parameters,
+          next_step: err.next_step,
+          details: err.details,
+        });
+      }
+
+      const res = resp.result as TsUnmeasuredObserverLmiResult;
+      const gainsRaw = Array.isArray(res.L_i)
+        ? res.L_i
+        : Array.isArray(res.observer_gains_L)
+          ? res.observer_gains_L
+          : [];
+      const gainsL: number[][][] = gainsRaw
+        .filter((mat): mat is number[][] => Array.isArray(mat) && mat.length > 0 && Array.isArray(mat[0]))
+        .map((mat) => mat.map((row) => row.map((v) => Number(v))));
+      this.lastTsObserverGainsL = gainsL.length > 0 ? gainsL : null;
+
+      const decimals = this.shell.getDisplayDecimals();
+      const certStatus = typeof res.certificate_status === "string" ? res.certificate_status : "computed";
+      const auditFeas = typeof res.audit_feasibility === "string" ? res.audit_feasibility : "unknown";
+      const pMinEig =
+        typeof res.P_min_eigenvalue === "number" && Number.isFinite(res.P_min_eigenvalue)
+          ? formatNumericDisplay(res.P_min_eigenvalue, decimals)
+          : "N/D";
+
+      const gainsCardsHtml = gainsL
+        .map((mat, idx) =>
+          renderLmiMatrixCardHtml(
+            `L[${idx + 1}]`,
+            `ts_obs_L_${idx + 1}`,
+            `P⁻¹·N[${idx + 1}]`,
+            { rows: mat.length, cols: mat[0]?.length ?? 1, data: mat.flat() },
+            decimals,
+          ),
+        )
+        .join("");
+
+      if (this.tsObsLmiResultEl) {
+        this.tsObsLmiResultEl.innerHTML = [
+          `<div class="subcard lmi-ts-obs-result-card">`,
+          `<div class="panel-actions">`,
+          `<span class="badge badge-exact">${escapeHtml(certStatus)}</span>`,
+          `<span class="badge badge-stable">${escapeHtml(auditFeas)}</span>`,
+          `<span class="badge">P_min_λ = ${escapeHtml(pMinEig)}</span>`,
+          `<span class="badge">α = ${escapeHtml(formatNumericDisplay(alpha, decimals))}</span>`,
+          `<span class="badge">${gainsL.length} ganho(s) Lᵢ recuperados</span>`,
+          `</div>`,
+          gainsCardsHtml
+            ? `<div class="lmi-matrices-grid">${gainsCardsHtml}</div>`
+            : `<p>Nenhum ganho Lᵢ retornado.</p>`,
+          `</div>`,
+        ].join("");
+      }
+
+      this.shell
+        .getAnnouncer()
+        .announce(
+          `Observador TS sintetizado (${certStatus}, ${gainsL.length} ganhos Lᵢ recuperados).`,
+          "polite",
+          "status",
+        );
+    } catch (err: unknown) {
+      const code = err instanceof ControlLabBridgeError ? err.code : "VALIDATION_ERROR";
+      const msg = err instanceof Error ? err.message : String(err);
+      if (this.tsObsLmiResultEl) {
+        this.tsObsLmiResultEl.innerHTML = `<div class="field-error" role="alert"><strong>${escapeHtml(code)}:</strong> ${escapeHtml(msg)}</div>`;
+      }
+      this.shell.presentError(err);
+    }
+  }
+
+  private renderTsObsErrorSparklineSvg(t: number[], errNorm: number[], decimals: number): string {
+    const nPts = Math.min(t.length, errNorm.length);
+    if (nPts < 2) return "";
+    const width = 460;
+    const height = 140;
+    const padL = 44;
+    const padR = 14;
+    const padT = 14;
+    const padB = 26;
+    const plotW = width - padL - padR;
+    const plotH = height - padT - padB;
+    const tMin = t[0];
+    const tMax = t[nPts - 1] > tMin ? t[nPts - 1] : tMin + 1;
+    const yMax = Math.max(1e-9, ...errNorm.slice(0, nPts).map((v) => (Number.isFinite(v) ? v : 0)));
+
+    const coords: string[] = [];
+    for (let i = 0; i < nPts; i += 1) {
+      const xv = padL + ((t[i] - tMin) / (tMax - tMin)) * plotW;
+      const yv = padT + (1 - Math.max(0, errNorm[i]) / yMax) * plotH;
+      coords.push(`${xv.toFixed(2)},${yv.toFixed(2)}`);
+    }
+
+    return [
+      `<svg class="ts-obs-error-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="Evolução da norma do erro de estimação ||e(t)|| ao longo do tempo">`,
+      `<line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + plotH}" stroke="currentColor" stroke-opacity="0.4" />`,
+      `<line x1="${padL}" y1="${padT + plotH}" x2="${padL + plotW}" y2="${padT + plotH}" stroke="currentColor" stroke-opacity="0.4" />`,
+      `<polyline fill="none" stroke="var(--accent, #2563eb)" stroke-width="2" points="${coords.join(" ")}" />`,
+      `<text x="${padL - 4}" y="${padT + 8}" text-anchor="end" font-size="10" fill="currentColor">${escapeHtml(formatNumericDisplay(yMax, decimals))}</text>`,
+      `<text x="${padL - 4}" y="${padT + plotH}" text-anchor="end" font-size="10" fill="currentColor">0</text>`,
+      `<text x="${padL}" y="${height - 6}" text-anchor="start" font-size="10" fill="currentColor">${escapeHtml(formatNumericDisplay(tMin, 2))} s</text>`,
+      `<text x="${padL + plotW}" y="${height - 6}" text-anchor="end" font-size="10" fill="currentColor">${escapeHtml(formatNumericDisplay(tMax, 2))} s</text>`,
+      `</svg>`,
+    ].join("");
+  }
+
+  public async simulateTsUnmeasuredObserver(): Promise<void> {
+    try {
+      if (!this.lastTsObserverGainsL || this.lastTsObserverGainsL.length === 0) {
+        throw new ControlLabBridgeError(
+          "VALIDATION_ERROR",
+          "Sintetize os ganhos Lᵢ do observador TS via LMI antes de executar a simulação.",
+        );
+      }
+
+      const { payload: basePayload, desc } = this.buildTsObserverBasePayload();
+      const parseVec = (raw: string, fallback: number[], label: string): number[] => {
+        const trimmed = raw.trim();
+        if (!trimmed) return fallback;
+        return parseNumericVectorInput(trimmed, desc.n, label);
+      };
+
+      const defaultX0 = Array.from({ length: desc.n }, (_, i) => (i === 0 ? 1 : 0));
+      const defaultXhat0 = Array.from({ length: desc.n }, () => 0);
+      const x0 = parseVec(this.tsObsX0El?.value ?? "", defaultX0, "Estado inicial x₀");
+      const xHat0 = parseVec(this.tsObsXhat0El?.value ?? "", defaultXhat0, "Estimativa inicial x̂₀");
+
+      const rawDur = Number(this.tsObsDurationEl?.value ?? "5.0");
+      const duration = Number.isFinite(rawDur) && rawDur > 0 ? rawDur : 5.0;
+      const rawDt = Number(this.tsObsDtEl?.value ?? "0.02");
+      const dt = Number.isFinite(rawDt) && rawDt > 0 ? rawDt : 0.02;
+
+      const payload: Record<string, unknown> = {
+        ...basePayload,
+        observer_gains: this.lastTsObserverGainsL,
+        L_i: this.lastTsObserverGainsL,
+        x0,
+        x_hat0: xHat0,
+        t_span: [0.0, duration],
+        dt,
+      };
+
+      const lqr = this.shell.getLqrWorkspace();
+      const projectId = lqr.getProjectId();
+      const rev = Math.max(lqr.getProjectRevision(), this.client.getCommittedRevision(projectId));
+      const ctx = {
+        request_id: `ts-obs-sim-${generateUuid()}`,
+        project_id: projectId,
+        project_revision: rev,
+      };
+
+      const resp: RpcResponse =
+        typeof this.client.simulateTsUnmeasuredObserver === "function"
+          ? await this.client.simulateTsUnmeasuredObserver(ctx, payload as never, { commitOnSuccess: false })
+          : await this.executeRpc("fuzzy.simulate_ts_unmeasured_observer", payload, ctx.request_id, 60000);
+
+      if (resp.status === "failure" || !resp.result) {
+        const err = resp.error ?? {
+          code: "NUMERICAL_INCONCLUSIVE" as const,
+          message: "Falha ao simular o observador TS com premissas não medidas.",
+        };
+        throw new ControlLabBridgeError(err.code, err.message, {
+          parameters: err.parameters,
+          next_step: err.next_step,
+          details: err.details,
+        });
+      }
+
+      const res = resp.result as SimulateTsUnmeasuredObserverResult;
+      const decimals = this.shell.getDisplayDecimals();
+      const fmt = (v: unknown): string =>
+        typeof v === "number" && Number.isFinite(v) ? formatNumericDisplay(v, decimals) : "N/D";
+      const converged = res.converged === true;
+      const convBadge = converged
+        ? `<span class="badge badge-exact" data-ts-obs-converged="true">Convergência Confirmada</span>`
+        : `<span class="badge badge-experimental" data-ts-obs-converged="false">Erro não convergiu no horizonte</span>`;
+
+      const tArr = Array.isArray(res.t) ? res.t.map((v) => Number(v)) : [];
+      const errNormArr = Array.isArray(res.error_norm) ? res.error_norm.map((v) => Number(v)) : [];
+      const svgHtml = this.renderTsObsErrorSparklineSvg(tArr, errNormArr, decimals);
+
+      const maxRows = 8;
+      const stepIdx = tArr.length > maxRows ? Math.max(1, Math.floor((tArr.length - 1) / (maxRows - 1))) : 1;
+      const sampleIndices: number[] = [];
+      for (let i = 0; i < tArr.length; i += stepIdx) {
+        sampleIndices.push(i);
+      }
+      if (tArr.length > 0 && sampleIndices[sampleIndices.length - 1] !== tArr.length - 1) {
+        sampleIndices.push(tArr.length - 1);
+      }
+
+      const tableRowsHtml = sampleIndices
+        .map((idx) => {
+          const xRow = Array.isArray(res.x?.[idx]) ? res.x[idx].map((v) => fmt(v)).join(", ") : "N/D";
+          const xhRow = Array.isArray(res.x_hat?.[idx]) ? res.x_hat[idx].map((v) => fmt(v)).join(", ") : "N/D";
+          return `<tr><td class="tabular-num">${escapeHtml(fmt(tArr[idx]))}</td><td class="tabular-num">${escapeHtml(fmt(errNormArr[idx]))}</td><td class="tabular-num">[${escapeHtml(xRow)}]</td><td class="tabular-num">[${escapeHtml(xhRow)}]</td></tr>`;
+        })
+        .join("");
+
+      if (this.tsObsSimResultEl) {
+        this.tsObsSimResultEl.innerHTML = [
+          `<div class="subcard lmi-ts-obs-result-card">`,
+          `<div class="panel-actions">`,
+          convBadge,
+          `<span><strong>‖e(0)‖:</strong> <code>${escapeHtml(fmt(res.initial_error_norm))}</code></span>`,
+          `<span><strong>max ‖e(t)‖:</strong> <code>${escapeHtml(fmt(res.max_error_norm))}</code></span>`,
+          `<span><strong>Erro final:</strong> <code>${escapeHtml(fmt(res.max_final_error))}</code></span>`,
+          `<span><strong>Passos:</strong> <code>${escapeHtml(String(res.n_steps ?? tArr.length))}</code></span>`,
+          `</div>`,
+          svgHtml,
+          `<details class="lmi-ts-obs-table-details"><summary>Tabela acessível da trajetória do erro de estimação (${sampleIndices.length} amostras)</summary>`,
+          `<table class="accessible-data-table" aria-label="Trajetória do observador TS com premissas não medidas">`,
+          `<thead><tr><th scope="col">t (s)</th><th scope="col">‖e(t)‖</th><th scope="col">x(t)</th><th scope="col">x̂(t)</th></tr></thead>`,
+          `<tbody>${tableRowsHtml}</tbody>`,
+          `</table></details>`,
+          `</div>`,
+        ].join("");
+      }
+
+      this.shell
+        .getAnnouncer()
+        .announce(
+          `Simulação do observador TS concluída: ${converged ? "convergiu" : "não convergiu"} (erro final=${fmt(res.max_final_error)}).`,
+          "polite",
+          "status",
+        );
+    } catch (err: unknown) {
+      const code = err instanceof ControlLabBridgeError ? err.code : "VALIDATION_ERROR";
+      const msg = err instanceof Error ? err.message : String(err);
+      if (this.tsObsSimResultEl) {
+        this.tsObsSimResultEl.innerHTML = `<div class="field-error" role="alert"><strong>${escapeHtml(code)}:</strong> ${escapeHtml(msg)}</div>`;
+      }
+      this.shell.presentError(err);
+    }
   }
 
   public loadDsl(dsl: string): void {

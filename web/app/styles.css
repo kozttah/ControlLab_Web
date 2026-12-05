@@ -3883,3 +3883,112 @@ textarea {
   min-width: 0;
   box-sizing: border-box;
 }
+
+/* Phase 15 — Tab 1 collapsible order-selection table */
+.id-order-table-details {
+  margin-top: 0.55rem;
+  padding: 0.45rem 0.65rem;
+  background: var(--surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 7px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.id-order-table-details summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 0.88rem;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+}
+
+.id-order-table-wrap {
+  max-height: 260px;
+  overflow: auto;
+  max-width: 100%;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  background: var(--surface);
+  margin-top: 0.35rem;
+}
+
+/* Phase 15 — Workspace Dock tools bar & modals */
+.dock-tools-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  padding: 0.35rem 0.6rem;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.dock-tools-bar .btn-small {
+  flex: 1 1 110px;
+}
+
+.workspace-tool-modal {
+  max-width: 720px;
+  width: min(94vw, 720px);
+}
+
+.workspace-modal-result {
+  margin-top: 0.6rem;
+}
+
+.workspace-modal-result-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+/* Phase 15 — Tab 7 TS Unmeasured Observer Panel */
+.lmi-ts-obs-panel {
+  margin-bottom: 0.65rem;
+}
+
+.lmi-ts-obs-panel summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 0.92rem;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+}
+
+.lmi-ts-obs-result {
+  margin-top: 0.55rem;
+}
+
+.lmi-ts-obs-result-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.ts-obs-error-svg {
+  width: 100%;
+  max-width: 480px;
+  height: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  background: var(--surface);
+  padding: 0.25rem;
+}
+
+.lmi-ts-obs-table-details summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 0.85rem;
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+}
+
+[data-theme="high_contrast"] .id-order-table-details,
+[data-theme="high_contrast"] .id-order-table-wrap,
+[data-theme="high_contrast"] .ts-obs-error-svg {
+  border-color: var(--border);
+  background: var(--surface);
+  color: var(--text-primary);
+}

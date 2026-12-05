@@ -65,6 +65,8 @@ import {
   renderNewObjectModalHtml,
   renderWorkspaceDockHtml,
   renderWorkspaceExamplesModalHtml,
+  renderWorkspaceImportPvmModalHtml,
+  renderWorkspaceInterconnectModalHtml,
   WorkspaceDockController,
 } from "./workspace_dock.ts";
 import {
@@ -421,6 +423,8 @@ export function mountControlLabApp(
     `</section>`,
     renderNewObjectModalHtml(),
     renderWorkspaceExamplesModalHtml(),
+    renderWorkspaceInterconnectModalHtml(),
+    renderWorkspaceImportPvmModalHtml(),
     renderStatespaceJsonModalHtml(),
     `<div id="controllab-live-polite" class="sr-only" aria-live="polite"></div>`,
     `<div id="controllab-live-assertive" class="sr-only" aria-live="assertive"></div>`,

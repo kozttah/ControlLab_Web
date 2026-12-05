@@ -37,7 +37,7 @@
       "2026-12-02": 6,
       "2026-12-03": 7,
       "2026-12-04": 2,
-      "2026-12-05": 2
+      "2026-12-05": 3
     }
   },
   "audit_reference": {
@@ -8477,12 +8477,15 @@
         "T-PH15-05"
       ],
       "acceptance_cmd": "npm --prefix web run typecheck && node scripts/run_web_tests.mjs --scope f8 && npm --prefix web run build",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/Phase15-Engine-To-UI-Feature-Parity.md",
       "acceptance_requirements": [
         "Workspace Dock: adicionar modal de Interconexão (série, paralelo, realimentação via core.interconnect) e importação estritamente passiva de .pvm com extração opcional de modelo LTI (ADR-013).",
         "Abas 6/7: expor fluxo de observador TS com premissas não medidas (síntese LMI + simulação de erro de estimação) e presets LMI dedicados para D-estabilidade (regional_pole_placement_lmi) e H-infinito BRL (hinf_brl_lmi)."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-PH15-05-F8-WORKSPACE-INTERCONNECT-PVM-AND-TAB7-PRESETS.md",
+      "acceptance_scope": "f8_tab1_collapsible_order_table_workspace_interconnect_passive_pvm_tab7_ts_observer_and_lmi_presets_t_ph15_05"
     },
     {
       "wp_id": "WP-PH15-06-F8-PHASE15-MANUAL-UPDATE",

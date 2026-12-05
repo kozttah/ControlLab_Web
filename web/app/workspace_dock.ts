@@ -14,8 +14,15 @@
 
 import {
   ControlLabBridgeError,
+  generateUuid,
   isPlainObject,
+  RPC_API_VERSION,
+  type ExtractLtiFromPvmResult,
+  type FeedbackSign,
+  type ImportPvmResult,
+  type InterconnectModelsResult,
   type RealTensor,
+  type RpcResponse,
 } from "../bridge/protocol.ts";
 import type { CanonicalStateSpaceModel } from "../features/lqr_workspace.ts";
 import {
@@ -31,7 +38,7 @@ import {
   formatNumericDisplay,
 } from "./accessibility.ts";
 import { EXAMPLE_PROJECT_CATALOG } from "../storage/example_gallery.ts";
-import type { ControlLabShell } from "./shell.ts";
+import { bytesToBase64, type ControlLabShell } from "./shell.ts";
 
 export type NewObjectModalMode = "tf" | "ss" | "polytopic" | "ts" | "csv";
 
@@ -613,8 +620,56 @@ export function renderWorkspaceDockHtml(): string {
     `<button type="button" id="btn-dock-load-example" class="touch-control btn-secondary btn-small" data-action="dock-load-example">Carregar Exemplo</button>`,
     `<button type="button" id="btn-workspace-examples" class="touch-control btn-primary btn-small" data-action="open-workspace-examples">Exemplos Prontos</button>`,
     `</div>`,
+    `<div class="dock-tools-bar" aria-label="Ferramentas de composição e importação passiva">`,
+    `<button type="button" id="btn-workspace-interconnect" class="touch-control btn-secondary btn-small" data-action="open-workspace-interconnect">Interconectar</button>`,
+    `<button type="button" id="btn-workspace-import-pvm" class="touch-control btn-secondary btn-small" data-action="open-workspace-import-pvm">Importar .pvm</button>`,
+    `</div>`,
     `<div id="workspace-dock-content" class="dock-content"></div>`,
     `</aside>`,
+  ].join("\n");
+}
+
+export function renderWorkspaceInterconnectModalHtml(): string {
+  return [
+    `<section id="workspace-interconnect-modal" class="modal-dialog workspace-tool-modal" role="dialog" aria-modal="true" aria-labelledby="workspace-interconnect-modal-title" hidden>`,
+    `<div class="modal-header">`,
+    `<h2 id="workspace-interconnect-modal-title">Interconexão de Sistemas</h2>`,
+    `<button type="button" id="workspace-interconnect-modal-close" class="touch-control btn-secondary btn-small" data-action="close-workspace-interconnect">Fechar</button>`,
+    `</div>`,
+    `<p class="json-format-hint">Componha dois modelos do Workspace em série, paralelo ou realimentação via <code>core.interconnect</code> e registre o sistema composto na sessão.</p>`,
+    `<div class="typed-tf-builder-grid">`,
+    `<div class="tool-field"><label for="interconnect-model-a">Modelo A / Planta</label><select id="interconnect-model-a" class="touch-control" aria-label="Selecionar Modelo A para interconexão"></select></div>`,
+    `<div class="tool-field"><label for="interconnect-model-b">Modelo B / Controlador</label><select id="interconnect-model-b" class="touch-control" aria-label="Selecionar Modelo B ou Controlador para interconexão"></select></div>`,
+    `<div class="tool-field"><label for="interconnect-scheme">Esquema de Interconexão</label><select id="interconnect-scheme" class="touch-control" aria-label="Esquema de interconexão"><option value="series">Série (Cascata)</option><option value="parallel">Paralelo (Soma)</option><option value="feedback">Realimentação (Malha Fechada)</option></select></div>`,
+    `<div id="interconnect-feedback-sign-wrap" class="tool-field" hidden><label for="interconnect-feedback-sign">Sinal de Realimentação</label><select id="interconnect-feedback-sign" class="touch-control" aria-label="Sinal da realimentação"><option value="negative">Negativa (u = r − y)</option><option value="positive">Positiva (u = r + y)</option></select></div>`,
+    `<div class="tool-field"><label for="interconnect-output-id">ID do modelo resultante (opcional)</label><input id="interconnect-output-id" type="text" class="touch-control" placeholder="ex: cl-interconectado" aria-label="ID opcional do modelo composto" /></div>`,
+    `</div>`,
+    `<div class="panel-actions">`,
+    `<button type="button" id="btn-interconnect-run" class="touch-control btn-primary" data-action="interconnect-run">Interconectar e Registrar</button>`,
+    `</div>`,
+    `<div id="interconnect-result" class="workspace-modal-result" role="status" aria-live="polite"></div>`,
+    `</section>`,
+  ].join("\n");
+}
+
+export function renderWorkspaceImportPvmModalHtml(): string {
+  return [
+    `<section id="workspace-import-pvm-modal" class="modal-dialog workspace-tool-modal" role="dialog" aria-modal="true" aria-labelledby="workspace-import-pvm-modal-title" hidden>`,
+    `<div class="modal-header">`,
+    `<h2 id="workspace-import-pvm-modal-title">Importar Arquivo .pvm (Passivo · ADR-013)</h2>`,
+    `<button type="button" id="workspace-import-pvm-modal-close" class="touch-control btn-secondary btn-small" data-action="close-workspace-import-pvm">Fechar</button>`,
+    `</div>`,
+    `<div id="pvm-import-passive-notice" class="warning-callout" role="note">`,
+    `<strong>Importação Estritamente Passiva (ADR-013):</strong> Todo código embutido em <code>codeContext.code</code> é tratado exclusivamente como texto/dados inertes e <strong>NUNCA é executado</strong> (<code>code_executed: false</code>).`,
+    `</div>`,
+    `<div class="tool-field"><label for="pvm-import-file">Carregar arquivo .pvm ou .json</label><input type="file" id="pvm-import-file" accept=".pvm,.json" class="touch-control" aria-label="Carregar arquivo .pvm passivo do computador" /></div>`,
+    `<div class="tool-field"><label for="pvm-import-textarea">Ou cole o conteúdo JSON do arquivo .pvm</label><textarea id="pvm-import-textarea" class="touch-control" rows="6" spellcheck="false" placeholder='{"version":"1.0.0","metadata":{"name":"Planta"},"graph":{"nodes":[],"connections":[]},"codeContext":{"code":""}}' aria-label="Conteúdo JSON do arquivo .pvm"></textarea></div>`,
+    `<div class="panel-actions">`,
+    `<button type="button" id="btn-pvm-inspect" class="touch-control btn-secondary" data-action="pvm-inspect">Inspecionar .pvm (Passivo)</button>`,
+    `<button type="button" id="btn-pvm-extract-lti" class="touch-control btn-primary" data-action="pvm-extract-lti">Extrair Modelo LTI para Workspace</button>`,
+    `</div>`,
+    `<div id="pvm-import-result" class="workspace-modal-result" role="status" aria-live="polite"></div>`,
+    `</section>`,
   ].join("\n");
 }
 
@@ -848,6 +903,28 @@ export class WorkspaceDockController {
   private readonly csvFileEl: HTMLInputElement | null;
   private readonly csvContentEl: HTMLTextAreaElement | null;
 
+  // Phase 15 — System Interconnection & Passive .pvm Import modals
+  private readonly openInterconnectBtnEl: HTMLElement | null;
+  private readonly interconnectModalEl: HTMLElement | null;
+  private readonly interconnectCloseBtnEl: HTMLElement | null;
+  private readonly interconnectModelAEl: HTMLSelectElement | null;
+  private readonly interconnectModelBEl: HTMLSelectElement | null;
+  private readonly interconnectSchemeEl: HTMLSelectElement | null;
+  private readonly interconnectFeedbackSignWrapEl: HTMLElement | null;
+  private readonly interconnectFeedbackSignEl: HTMLSelectElement | null;
+  private readonly interconnectOutputIdEl: HTMLInputElement | null;
+  private readonly interconnectRunBtnEl: HTMLElement | null;
+  private readonly interconnectResultEl: HTMLElement | null;
+
+  private readonly openImportPvmBtnEl: HTMLElement | null;
+  private readonly importPvmModalEl: HTMLElement | null;
+  private readonly importPvmCloseBtnEl: HTMLElement | null;
+  private readonly pvmFileInputEl: HTMLInputElement | null;
+  private readonly pvmTextareaEl: HTMLTextAreaElement | null;
+  private readonly pvmInspectBtnEl: HTMLElement | null;
+  private readonly pvmExtractLtiBtnEl: HTMLElement | null;
+  private readonly pvmResultEl: HTMLElement | null;
+
   constructor(options: WorkspaceDockOptions) {
     this.shell = options.shell;
     this.container = options.container;
@@ -944,6 +1021,27 @@ export class WorkspaceDockController {
         "0.45,1.0,0.98",
       ].join("\n");
     }
+
+    this.openInterconnectBtnEl = this.container.querySelector<HTMLElement>("#btn-workspace-interconnect");
+    this.interconnectModalEl = this.container.querySelector<HTMLElement>("#workspace-interconnect-modal");
+    this.interconnectCloseBtnEl = this.container.querySelector<HTMLElement>("#workspace-interconnect-modal-close");
+    this.interconnectModelAEl = this.container.querySelector<HTMLSelectElement>("#interconnect-model-a");
+    this.interconnectModelBEl = this.container.querySelector<HTMLSelectElement>("#interconnect-model-b");
+    this.interconnectSchemeEl = this.container.querySelector<HTMLSelectElement>("#interconnect-scheme");
+    this.interconnectFeedbackSignWrapEl = this.container.querySelector<HTMLElement>("#interconnect-feedback-sign-wrap");
+    this.interconnectFeedbackSignEl = this.container.querySelector<HTMLSelectElement>("#interconnect-feedback-sign");
+    this.interconnectOutputIdEl = this.container.querySelector<HTMLInputElement>("#interconnect-output-id");
+    this.interconnectRunBtnEl = this.container.querySelector<HTMLElement>("#btn-interconnect-run");
+    this.interconnectResultEl = this.container.querySelector<HTMLElement>("#interconnect-result");
+
+    this.openImportPvmBtnEl = this.container.querySelector<HTMLElement>("#btn-workspace-import-pvm");
+    this.importPvmModalEl = this.container.querySelector<HTMLElement>("#workspace-import-pvm-modal");
+    this.importPvmCloseBtnEl = this.container.querySelector<HTMLElement>("#workspace-import-pvm-modal-close");
+    this.pvmFileInputEl = this.container.querySelector<HTMLInputElement>("#pvm-import-file");
+    this.pvmTextareaEl = this.container.querySelector<HTMLTextAreaElement>("#pvm-import-textarea");
+    this.pvmInspectBtnEl = this.container.querySelector<HTMLElement>("#btn-pvm-inspect");
+    this.pvmExtractLtiBtnEl = this.container.querySelector<HTMLElement>("#btn-pvm-extract-lti");
+    this.pvmResultEl = this.container.querySelector<HTMLElement>("#pvm-import-result");
 
     this.resetPolytopicDefaults();
     this.resetTsDefaults();
@@ -1155,6 +1253,67 @@ export class WorkspaceDockController {
             .announce(`Arquivo CSV '${file.name ?? "dataset.csv"}' carregado no formulário.`, "polite", "status");
         })
         .catch((err: unknown) => this.showModalError(err));
+    });
+
+    // Phase 15 — System Interconnection Modal events
+    this.openInterconnectBtnEl?.addEventListener("click", (ev) => {
+      this.openInterconnectModal(
+        (ev.currentTarget as HTMLElement | null) ?? this.openInterconnectBtnEl ?? "btn-workspace-interconnect",
+      );
+    });
+    this.interconnectCloseBtnEl?.addEventListener("click", () => {
+      this.closeInterconnectModal();
+    });
+    this.interconnectModalEl?.addEventListener("keydown", (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        this.closeInterconnectModal();
+      }
+    });
+    this.interconnectSchemeEl?.addEventListener("change", () => {
+      this.syncInterconnectFeedbackSignVisibility();
+    });
+    this.interconnectRunBtnEl?.addEventListener("click", () => {
+      void this.runInterconnect();
+    });
+
+    // Phase 15 — Passive .pvm Import Modal events
+    this.openImportPvmBtnEl?.addEventListener("click", (ev) => {
+      this.openImportPvmModal(
+        (ev.currentTarget as HTMLElement | null) ?? this.openImportPvmBtnEl ?? "btn-workspace-import-pvm",
+      );
+    });
+    this.importPvmCloseBtnEl?.addEventListener("click", () => {
+      this.closeImportPvmModal();
+    });
+    this.importPvmModalEl?.addEventListener("keydown", (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        this.closeImportPvmModal();
+      }
+    });
+    this.pvmFileInputEl?.addEventListener("change", () => {
+      const files = (this.pvmFileInputEl as unknown as { files?: FileList })?.files;
+      const file = files?.[0];
+      if (!file) return;
+      void readUploadedTextFile(file)
+        .then((txt) => {
+          if (this.pvmTextareaEl) {
+            this.pvmTextareaEl.value = txt;
+          }
+          this.shell
+            .getAnnouncer()
+            .announce(`Arquivo .pvm '${file.name ?? "modelo.pvm"}' carregado para inspeção passiva.`, "polite", "status");
+        })
+        .catch((err: unknown) => {
+          this.renderPvmError(err);
+        });
+    });
+    this.pvmInspectBtnEl?.addEventListener("click", () => {
+      void this.runPassivePvmInspect();
+    });
+    this.pvmExtractLtiBtnEl?.addEventListener("click", () => {
+      void this.runPassivePvmExtractLti();
     });
   }
 
@@ -2266,6 +2425,529 @@ export class WorkspaceDockController {
       if (item.key === key) return item;
     }
     return null;
+  }
+
+  private listInterconnectCandidates(includeControllers: boolean): RegisteredTypedObject[] {
+    const models = this.collectModelsAndPlants().filter(
+      (m) => m.kind === "StateSpace" || m.kind === "TransferFunction",
+    );
+    if (!includeControllers) return models;
+    const ctrls = this.shell
+      .getTypedWorkspace()
+      .listRegisteredObjects(["DynamicController", "StateFeedbackController"]);
+    const byKey = new Map<string, RegisteredTypedObject>();
+    for (const item of [...models, ...ctrls]) {
+      if (!byKey.has(item.key)) byKey.set(item.key, item);
+    }
+    return Array.from(byKey.values());
+  }
+
+  private populateInterconnectSelectors(): void {
+    const listA = this.listInterconnectCandidates(false);
+    const listB = this.listInterconnectCandidates(true);
+    const buildOptions = (items: readonly RegisteredTypedObject[], prev: string): { html: string; selected: string } => {
+      if (items.length === 0) {
+        return { html: `<option value="">— Nenhum modelo disponível —</option>`, selected: "" };
+      }
+      const hasPrev = items.some((i) => i.key === prev);
+      const selected = hasPrev ? prev : items[0].key;
+      const html = items
+        .map((item) => {
+          const sel = item.key === selected ? " selected" : "";
+          return `<option value="${escapeHtml(item.key)}"${sel}>${escapeHtml(item.id)}#r${item.revision} (${escapeHtml(item.kind)})</option>`;
+        })
+        .join("");
+      return { html, selected };
+    };
+
+    if (this.interconnectModelAEl) {
+      const aRes = buildOptions(listA, this.interconnectModelAEl.value);
+      this.interconnectModelAEl.innerHTML = aRes.html;
+      this.interconnectModelAEl.value = aRes.selected;
+    }
+    if (this.interconnectModelBEl) {
+      const preferredB =
+        this.interconnectModelBEl.value ||
+        (listB.length > 1 ? listB[1].key : (listB[0]?.key ?? ""));
+      const bRes = buildOptions(listB, preferredB);
+      this.interconnectModelBEl.innerHTML = bRes.html;
+      this.interconnectModelBEl.value = bRes.selected;
+    }
+  }
+
+  private syncInterconnectFeedbackSignVisibility(): void {
+    const scheme = this.interconnectSchemeEl?.value ?? "series";
+    setElHidden(this.interconnectFeedbackSignWrapEl, scheme !== "feedback");
+  }
+
+  public openInterconnectModal(trigger?: HTMLElement | string): void {
+    this.populateInterconnectSelectors();
+    this.syncInterconnectFeedbackSignVisibility();
+    if (this.interconnectResultEl) {
+      this.interconnectResultEl.innerHTML = "";
+    }
+    this.shell.openModal("modal-workspace-interconnect", trigger ?? "btn-workspace-interconnect");
+    setElHidden(this.interconnectModalEl, false);
+    this.interconnectCloseBtnEl?.focus();
+  }
+
+  public closeInterconnectModal(): void {
+    setElHidden(this.interconnectModalEl, true);
+    if (this.shell.getOpenModalId() === "modal-workspace-interconnect") {
+      this.shell.closeModal("modal-workspace-interconnect");
+    }
+  }
+
+  private normalizeModelDtoForWorkspace(
+    raw: Record<string, unknown>,
+    fallbackId: string,
+    sourceTag: string,
+  ): Record<string, unknown> {
+    const kind = raw.kind === "TransferFunction" ? "TransferFunction" : "StateSpace";
+    const id =
+      typeof raw.id === "string" && raw.id.trim().length > 0
+        ? raw.id.trim()
+        : fallbackId;
+    const revision = this.resolveNextRevision(id);
+
+    if (kind === "TransferFunction") {
+      return {
+        ...structuredClone(raw),
+        schema_version: typeof raw.schema_version === "string" ? raw.schema_version : "1.0.0",
+        id,
+        revision,
+        kind: "TransferFunction",
+      };
+    }
+
+    const rawMats = isPlainObject(raw.matrices) ? (raw.matrices as Record<string, unknown>) : raw;
+    const toTensor = (m: unknown, fallback: RealTensor): RealTensor => {
+      if (isPlainObject(m) && Array.isArray(m.shape) && Array.isArray(m.data)) {
+        return {
+          shape: (m.shape as unknown[]).map((v) => Number(v)),
+          dtype: "float64",
+          order: "C",
+          data: (m.data as unknown[]).map((v) => Number(v)),
+        };
+      }
+      if (Array.isArray(m) && m.length > 0 && Array.isArray(m[0])) {
+        const rows = m.length;
+        const cols = (m[0] as unknown[]).length;
+        return makeFloat64Tensor(
+          [rows, cols],
+          (m as unknown[][]).flat().map((v) => Number(v)),
+        );
+      }
+      return fallback;
+    };
+
+    const A = toTensor(rawMats.A, makeFloat64Tensor([1, 1], [-1]));
+    const n = Math.max(1, A.shape[0] ?? 1);
+    const B = toTensor(rawMats.B, makeFloat64Tensor([n, 1], Array(n).fill(1)));
+    const m = Math.max(1, B.shape[1] ?? 1);
+    const C = toTensor(rawMats.C, makeFloat64Tensor([1, n], [1, ...Array(Math.max(0, n - 1)).fill(0)]));
+    const p = Math.max(1, C.shape[0] ?? 1);
+    const D = toTensor(rawMats.D, makeFloat64Tensor([p, m], Array(p * m).fill(0)));
+    const dtVal = typeof raw.dt === "number" && Number.isFinite(raw.dt) ? raw.dt : null;
+
+    return {
+      schema_version: typeof raw.schema_version === "string" ? raw.schema_version : "1.0.0",
+      id,
+      revision,
+      kind: "StateSpace",
+      dt: dtVal,
+      state_names: Array.isArray(raw.state_names)
+        ? (raw.state_names as unknown[]).map((s) => String(s))
+        : Array.from({ length: n }, (_, i) => `x${i + 1}`),
+      input_names: Array.isArray(raw.input_names)
+        ? (raw.input_names as unknown[]).map((s) => String(s))
+        : Array.from({ length: m }, (_, i) => `u${i + 1}`),
+      output_names: Array.isArray(raw.output_names)
+        ? (raw.output_names as unknown[]).map((s) => String(s))
+        : Array.from({ length: p }, (_, i) => `y${i + 1}`),
+      matrices: { A, B, C, D },
+      units: isPlainObject(raw.units)
+        ? structuredClone(raw.units)
+        : {
+            time: "s",
+            states: Array(n).fill("1"),
+            inputs: Array(m).fill("1"),
+            outputs: Array(p).fill("1"),
+          },
+      provenance: isPlainObject(raw.provenance)
+        ? { ...structuredClone(raw.provenance), source: sourceTag }
+        : { source: sourceTag },
+    };
+  }
+
+  private async runInterconnect(): Promise<void> {
+    try {
+      const keyA = this.interconnectModelAEl?.value?.trim() ?? "";
+      const keyB = this.interconnectModelBEl?.value?.trim() ?? "";
+      const modelA = keyA ? this.findDockObjectByKey(keyA) : null;
+      const modelB = keyB ? this.findDockObjectByKey(keyB) : null;
+      if (!modelA || !modelB) {
+        throw new ControlLabBridgeError(
+          "VALIDATION_ERROR",
+          "Selecione os modelos A e B no Workspace antes de executar a interconexão.",
+        );
+      }
+
+      const rawScheme = this.interconnectSchemeEl?.value ?? "series";
+      const scheme: "series" | "parallel" | "feedback" =
+        rawScheme === "parallel" || rawScheme === "feedback" ? rawScheme : "series";
+      const feedbackSign: FeedbackSign =
+        this.interconnectFeedbackSignEl?.value === "positive" ? "positive" : "negative";
+      const customOutputId = this.interconnectOutputIdEl?.value?.trim() ?? "";
+
+      const client = this.shell.getClient();
+      const lqr = this.shell.getLqrWorkspace();
+      const ctx = {
+        request_id: `interconnect-${generateUuid()}`,
+        project_id: lqr.getProjectId(),
+        project_revision: lqr.getProjectRevision(),
+      };
+      const payload: Record<string, unknown> = {
+        plant: structuredClone(modelA.value),
+        controller: structuredClone(modelB.value),
+        wiring: { scheme },
+        ...(scheme === "feedback"
+          ? { sign_convention: feedbackSign, feedback_sign: feedbackSign }
+          : {}),
+      };
+
+      const resp: RpcResponse =
+        typeof client.interconnectModels === "function"
+          ? await client.interconnectModels(ctx, payload as never, { commitOnSuccess: false })
+          : await client.execute(
+              {
+                api_version: RPC_API_VERSION,
+                request_id: ctx.request_id,
+                project_id: ctx.project_id,
+                project_revision: ctx.project_revision,
+                operation: "core.interconnect",
+                payload,
+                options: {},
+                timeout_policy: { hard_timeout_ms: 30000, cancel_on_supersede: false },
+              },
+              { commitOnSuccess: false },
+            );
+
+      if (resp.status === "failure" || !resp.result) {
+        const err = resp.error ?? {
+          code: "VALIDATION_ERROR" as const,
+          message: "Falha ao interconectar os modelos selecionados.",
+        };
+        throw new ControlLabBridgeError(err.code, err.message, {
+          parameters: err.parameters,
+          next_step: err.next_step,
+          details: err.details,
+        });
+      }
+
+      const res = resp.result as InterconnectModelsResult;
+      const rawComposite = isPlainObject(res.closed_loop)
+        ? (res.closed_loop as Record<string, unknown>)
+        : isPlainObject(res.model)
+          ? (res.model as Record<string, unknown>)
+          : null;
+      if (!rawComposite) {
+        throw new ControlLabBridgeError(
+          "INTERNAL_ERROR",
+          "Resposta de core.interconnect não retornou o modelo composto.",
+        );
+      }
+
+      const fallbackId = customOutputId || `sys-${scheme}-${modelA.id}`;
+      const normalized = this.normalizeModelDtoForWorkspace(
+        customOutputId ? { ...rawComposite, id: customOutputId } : rawComposite,
+        fallbackId,
+        "core.interconnect",
+      );
+      const reg = await this.shell.getTypedWorkspace().registerTypedObject(normalized, {
+        persistToIndexedDB: true,
+        selectRole: normalized.kind === "StateSpace" ? "statespacePlant" : "frequencyPlant",
+      });
+      this.onSystemRegistered?.(reg.key, reg.kind);
+      this.populateInterconnectSelectors();
+
+      const schemeLabel =
+        scheme === "series"
+          ? "Série"
+          : scheme === "parallel"
+            ? "Paralelo"
+            : `Realimentação (${feedbackSign === "positive" ? "positiva" : "negativa"})`;
+      if (this.interconnectResultEl) {
+        this.interconnectResultEl.innerHTML = [
+          `<div class="subcard workspace-modal-result-card">`,
+          `<span class="badge badge-exact">Registrado no Workspace</span> `,
+          `<strong>${escapeHtml(reg.id)}#r${reg.revision}</strong> `,
+          `<span class="badge">${escapeHtml(reg.kind)}</span>`,
+          `<p>Esquema: <code>${escapeHtml(schemeLabel)}</code> · Entrada A: <code>${escapeHtml(modelA.id)}</code> · Entrada B: <code>${escapeHtml(modelB.id)}</code></p>`,
+          `<p class="json-format-hint">${escapeHtml(reg.summary)}</p>`,
+          `</div>`,
+        ].join("");
+      }
+      this.shell
+        .getAnnouncer()
+        .announce(
+          `Interconexão ${schemeLabel} registrada como '${reg.id}#r${reg.revision}' no Workspace.`,
+          "polite",
+          "status",
+        );
+    } catch (err: unknown) {
+      const code = err instanceof ControlLabBridgeError ? err.code : "VALIDATION_ERROR";
+      const msg = err instanceof Error ? err.message : String(err);
+      if (this.interconnectResultEl) {
+        this.interconnectResultEl.innerHTML = `<div class="field-error" role="alert"><strong>${escapeHtml(code)}:</strong> ${escapeHtml(msg)}</div>`;
+      }
+      this.shell.presentError(err);
+    }
+  }
+
+  public openImportPvmModal(trigger?: HTMLElement | string): void {
+    if (this.pvmResultEl) {
+      this.pvmResultEl.innerHTML = "";
+    }
+    this.shell.openModal("modal-workspace-import-pvm", trigger ?? "btn-workspace-import-pvm");
+    setElHidden(this.importPvmModalEl, false);
+    this.importPvmCloseBtnEl?.focus();
+  }
+
+  public closeImportPvmModal(): void {
+    setElHidden(this.importPvmModalEl, true);
+    if (this.shell.getOpenModalId() === "modal-workspace-import-pvm") {
+      this.shell.closeModal("modal-workspace-import-pvm");
+    }
+  }
+
+  private renderPvmError(err: unknown): void {
+    const code = err instanceof ControlLabBridgeError ? err.code : "VALIDATION_ERROR";
+    const msg = err instanceof Error ? err.message : String(err);
+    if (this.pvmResultEl) {
+      this.pvmResultEl.innerHTML = `<div class="field-error" role="alert"><span class="badge badge-exact" data-code-executed="false">code_executed: false</span> <strong>${escapeHtml(code)}:</strong> ${escapeHtml(msg)}</div>`;
+    }
+    this.shell.presentError(err);
+  }
+
+  private readPvmBase64Input(): string {
+    const rawText = this.pvmTextareaEl?.value?.trim() ?? "";
+    if (!rawText) {
+      throw new ControlLabBridgeError(
+        "VALIDATION_ERROR",
+        "Carregue um arquivo .pvm ou cole o conteúdo JSON antes de prosseguir.",
+      );
+    }
+    const bytes = new TextEncoder().encode(rawText);
+    return bytesToBase64(bytes);
+  }
+
+  private renderPvmWarningsHtml(warnings: RpcResponse["warnings"]): string {
+    if (!Array.isArray(warnings) || warnings.length === 0) return "";
+    const items = warnings
+      .map((w) => {
+        if (typeof w === "string") {
+          return `<li>${escapeHtml(w)}</li>`;
+        }
+        const code = typeof w.code === "string" ? w.code : "WARNING";
+        const message = typeof w.message === "string" ? w.message : String(w);
+        return `<li><code>${escapeHtml(code)}</code>: ${escapeHtml(message)}</li>`;
+      })
+      .join("");
+    return `<div class="warning-callout" role="note"><strong>Avisos de segurança/importação:</strong><ul>${items}</ul></div>`;
+  }
+
+  private async runPassivePvmInspect(): Promise<void> {
+    try {
+      const bytes_base64 = this.readPvmBase64Input();
+      const client = this.shell.getClient();
+      const lqr = this.shell.getLqrWorkspace();
+      const ctx = {
+        request_id: `pvm-inspect-${generateUuid()}`,
+        project_id: lqr.getProjectId(),
+        project_revision: lqr.getProjectRevision(),
+        options: { passive_import: true },
+      };
+
+      const resp: RpcResponse =
+        typeof client.importPvm === "function"
+          ? await client.importPvm(ctx, { bytes_base64 }, { commitOnSuccess: false })
+          : await client.execute(
+              {
+                api_version: RPC_API_VERSION,
+                request_id: ctx.request_id,
+                project_id: ctx.project_id,
+                project_revision: ctx.project_revision,
+                operation: "io.import_pvm",
+                payload: { bytes_base64 },
+                options: { passive_import: true },
+                timeout_policy: { hard_timeout_ms: 30000, cancel_on_supersede: false },
+              },
+              { commitOnSuccess: false },
+            );
+
+      if (resp.status === "failure" || !resp.result) {
+        const err = resp.error ?? {
+          code: "VALIDATION_ERROR" as const,
+          message: "Falha na inspeção passiva do arquivo .pvm.",
+        };
+        throw new ControlLabBridgeError(err.code, err.message, {
+          parameters: err.parameters,
+          next_step: err.next_step,
+          details: err.details,
+        });
+      }
+
+      const res = resp.result as ImportPvmResult;
+      const pvmObj = isPlainObject(res.pvm) ? res.pvm : {};
+      const meta = isPlainObject(res.metadata)
+        ? res.metadata
+        : isPlainObject(pvmObj.metadata)
+          ? (pvmObj.metadata as Record<string, unknown>)
+          : {};
+      const graph = isPlainObject(res.graph)
+        ? res.graph
+        : isPlainObject(pvmObj.graph)
+          ? (pvmObj.graph as Record<string, unknown>)
+          : {};
+      const nodes = Array.isArray(graph.nodes) ? graph.nodes : [];
+      const edges = Array.isArray(graph.connections)
+        ? graph.connections
+        : Array.isArray(graph.edges)
+          ? graph.edges
+          : [];
+      const name = typeof meta.name === "string" && meta.name.trim() ? meta.name : "Sem nome";
+      const version =
+        typeof pvmObj.version === "string"
+          ? pvmObj.version
+          : typeof meta.version === "string"
+            ? meta.version
+            : "1.0.0";
+      const sha = typeof res.sha256 === "string" ? res.sha256 : "";
+      const hasCode =
+        res.has_code_context === true ||
+        (isPlainObject(pvmObj.codeContext) &&
+          typeof pvmObj.codeContext.code === "string" &&
+          pvmObj.codeContext.code.trim().length > 0);
+
+      if (this.pvmResultEl) {
+        this.pvmResultEl.innerHTML = [
+          `<div class="subcard workspace-modal-result-card">`,
+          `<div class="panel-actions">`,
+          `<span class="badge badge-exact" data-code-executed="false">code_executed: false</span>`,
+          `<span class="badge badge-stable">ADR-013 Passivo</span>`,
+          hasCode ? `<span class="badge badge-approximate">codeContext ignorado</span>` : "",
+          `</div>`,
+          `<p><strong>Modelo .pvm:</strong> ${escapeHtml(name)} (v${escapeHtml(version)})</p>`,
+          `<p><strong>Grafo:</strong> <code>${nodes.length}</code> nós · <code>${edges.length}</code> conexões${sha ? ` · SHA-256: <code>${escapeHtml(sha.slice(0, 16))}…</code>` : ""}</p>`,
+          this.renderPvmWarningsHtml(resp.warnings),
+          `</div>`,
+        ].join("");
+      }
+      this.shell
+        .getAnnouncer()
+        .announce(
+          `Arquivo .pvm '${name}' inspecionado passivamente (${nodes.length} nós, ${edges.length} conexões, code_executed: false).`,
+          "polite",
+          "status",
+        );
+    } catch (err: unknown) {
+      this.renderPvmError(err);
+    }
+  }
+
+  private async runPassivePvmExtractLti(): Promise<void> {
+    try {
+      const bytes_base64 = this.readPvmBase64Input();
+      const client = this.shell.getClient();
+      const lqr = this.shell.getLqrWorkspace();
+      const ctx = {
+        request_id: `pvm-extract-lti-${generateUuid()}`,
+        project_id: lqr.getProjectId(),
+        project_revision: lqr.getProjectRevision(),
+        options: { passive_import: true },
+      };
+
+      const resp: RpcResponse =
+        typeof client.extractLtiFromPvm === "function"
+          ? await client.extractLtiFromPvm(ctx, { bytes_base64 }, { commitOnSuccess: false })
+          : await client.execute(
+              {
+                api_version: RPC_API_VERSION,
+                request_id: ctx.request_id,
+                project_id: ctx.project_id,
+                project_revision: ctx.project_revision,
+                operation: "io.extract_lti_from_pvm",
+                payload: { bytes_base64 },
+                options: { passive_import: true },
+                timeout_policy: { hard_timeout_ms: 30000, cancel_on_supersede: false },
+              },
+              { commitOnSuccess: false },
+            );
+
+      if (resp.status === "failure" || !resp.result) {
+        const err = resp.error ?? {
+          code: "UNSUPPORTED_MODEL" as const,
+          message: "Não foi possível extrair modelo LTI a partir deste arquivo .pvm.",
+        };
+        throw new ControlLabBridgeError(err.code, err.message, {
+          parameters: err.parameters,
+          next_step: err.next_step,
+          details: err.details,
+        });
+      }
+
+      const res = resp.result as ExtractLtiFromPvmResult;
+      if (!isPlainObject(res.model)) {
+        throw new ControlLabBridgeError(
+          "INTERNAL_ERROR",
+          "Resposta de io.extract_lti_from_pvm não retornou um objeto 'model' válido.",
+        );
+      }
+
+      const normalized = this.normalizeModelDtoForWorkspace(
+        res.model as Record<string, unknown>,
+        `pvm-lti-${Date.now()}`,
+        "io.extract_lti_from_pvm",
+      );
+      const reg = await this.shell.getTypedWorkspace().registerTypedObject(normalized, {
+        persistToIndexedDB: true,
+        selectRole: "statespacePlant",
+      });
+      this.onSystemRegistered?.(reg.key, reg.kind);
+      this.populateInterconnectSelectors();
+
+      const sourceName =
+        typeof res.source_name === "string" && res.source_name.trim()
+          ? res.source_name
+          : reg.id;
+      const nStates = typeof res.n_states === "number" ? res.n_states : "?";
+      const nInputs = typeof res.n_inputs === "number" ? res.n_inputs : "?";
+      const nOutputs = typeof res.n_outputs === "number" ? res.n_outputs : "?";
+
+      if (this.pvmResultEl) {
+        this.pvmResultEl.innerHTML = [
+          `<div class="subcard workspace-modal-result-card">`,
+          `<div class="panel-actions">`,
+          `<span class="badge badge-exact" data-code-executed="false">code_executed: false</span>`,
+          `<span class="badge badge-stable">LTI Extraído e Registrado</span>`,
+          `</div>`,
+          `<p><strong>Modelo registrado:</strong> <code>${escapeHtml(reg.id)}#r${reg.revision}</code> (origem: ${escapeHtml(sourceName)})</p>`,
+          `<p>Dimensões: n=<code>${escapeHtml(String(nStates))}</code>, m=<code>${escapeHtml(String(nInputs))}</code>, p=<code>${escapeHtml(String(nOutputs))}</code> · ${escapeHtml(reg.summary)}</p>`,
+          this.renderPvmWarningsHtml(resp.warnings),
+          `</div>`,
+        ].join("");
+      }
+      this.shell
+        .getAnnouncer()
+        .announce(
+          `Modelo LTI '${reg.id}#r${reg.revision}' extraído de .pvm (code_executed: false) e registrado no Workspace.`,
+          "polite",
+          "status",
+        );
+    } catch (err: unknown) {
+      this.renderPvmError(err);
+    }
   }
 
   public render(): void {

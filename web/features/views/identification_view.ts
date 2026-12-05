@@ -1432,10 +1432,15 @@ export class IdentificationView {
       `<span><strong>Melhor ordem (${escapeHtml(family.toUpperCase())} · ${escapeHtml(criterion)}):</strong> <code>${escapeHtml(bestLabel)}</code> (valor=<code>${escapeHtml(fmt(res.best_criterion_value))}</code>)</span>`,
       `<button type="button" id="btn-id-apply-best-order" class="touch-control btn-primary btn-small" data-action="id-apply-best-order">Aplicar Melhor Ordem</button>`,
       `</div>`,
+      `<details id="id-order-selection-table-details" class="id-order-table-details">`,
+      `<summary>Tabela comparativa de ordens candidatas (${rows.length} ${rows.length === 1 ? "modelo" : "modelos"}) — expandir/recolher</summary>`,
+      `<div class="id-order-table-wrap">`,
       `<table class="accessible-data-table id-order-table" aria-label="Tabela comparativa de seleção automática de ordem">`,
       `<thead><tr><th scope="col">Ordem Candidata</th><th scope="col">AIC</th><th scope="col">AICc</th><th scope="col">BIC</th><th scope="col">FPE</th><th scope="col">n_params</th></tr></thead>`,
       `<tbody>${bodyRowsHtml}</tbody>`,
       `</table>`,
+      `</div>`,
+      `</details>`,
     ].join("");
 
     this.orderResultsEl

@@ -8488,6 +8488,124 @@
       "acceptance_scope": "f8_tab1_collapsible_order_table_workspace_interconnect_passive_pvm_tab7_ts_observer_and_lmi_presets_t_ph15_05"
     },
     {
+      "wp_id": "WP-PH15-05B-F5-TS-OBS-AUTO-DECOMP",
+      "front": "f5-fuzzy-ts",
+      "phase": "Phase15-Engine-To-UI-Feature-Parity",
+      "title": "Implementar decomposição automática em base medida (Am, Cm) e vértices de perturbação (DMVT, Fatoração do Gradiente e Manual) para Observador TS",
+      "allowed_paths": [
+        "control_lab/fuzzy/",
+        "tests/unit/f5/"
+      ],
+      "dependencies": [
+        "WP-PH15-05-F8-WORKSPACE-INTERCONNECT-PVM-AND-TAB7-PRESETS"
+      ],
+      "requirement_ids": [
+        "R-05",
+        "R-10",
+        "R-21"
+      ],
+      "normative_tests": [
+        "T-PH15-05"
+      ],
+      "acceptance_cmd": "ruff check control_lab/fuzzy tests/unit/f5 && mypy control_lab/fuzzy && pytest tests/unit/f5/ -q",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/Phase15-Engine-To-UI-Feature-Parity.md",
+      "acceptance_requirements": [
+        "Extrair automaticamente as matrizes medidas (Am_i, Cm_i, i=1..r_m) contendo apenas os termos constantes e dependentes de premissas medidas (AST simbólica ou agrupamento de vértices medidos), isolando os termos não medidos em phi e psi.",
+        "Calcular automaticamente os vértices de perturbação (dA_k, dC_k) em dmvt_nonlinearity (limites jacobianos parciais nas variáveis não medidas) e gradient_factorization (fatoração incremental exata com extração de acoplamento direcional via SVD, Quintana et al. FSS 2020), além do modo user_defined.",
+        "Atualizar simulate_ts_unmeasured_observer para evoluir a planta completa contra o observador agendado apenas pelas premissas medidas, preservando retrocompatibilidade total."
+      ]
+    },
+    {
+      "wp_id": "WP-PH15-05C-F1-TS-OBS-SPEC-RPC",
+      "front": "f1-core-io",
+      "phase": "Phase15-Engine-To-UI-Feature-Parity",
+      "title": "Expor fuzzy.derive_ts_unmeasured_observer_spec e integrar base medida + DTO canônico de observador nos RPCs TS",
+      "allowed_paths": [
+        "control_lab/core/rpc.py",
+        "tests/unit/f1/"
+      ],
+      "dependencies": [
+        "WP-PH15-05B-F5-TS-OBS-AUTO-DECOMP"
+      ],
+      "requirement_ids": [
+        "R-01",
+        "R-05",
+        "R-20",
+        "R-21"
+      ],
+      "normative_tests": [
+        "T-PH15-01",
+        "T-PH15-05"
+      ],
+      "acceptance_cmd": "ruff check control_lab/core/rpc.py tests/unit/f1 && mypy control_lab/core/rpc.py && pytest tests/unit/f1/ -q",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/Phase15-Engine-To-UI-Feature-Parity.md",
+      "acceptance_requirements": [
+        "Registrar fuzzy.derive_ts_unmeasured_observer_spec em SUPPORTED_OPERATIONS retornando Am_vertices, Cm_vertices, delta_A_vertices, delta_C_vertices, contagens e diagnóstico.",
+        "Integrar derive_ts_unmeasured_observer_spec em optimization.ts_unmeasured_observer_lmi e fuzzy.simulate_ts_unmeasured_observer (incluindo retorno de observer_controller DynamicController canônico observer_based pronto para registro no Workspace)."
+      ]
+    },
+    {
+      "wp_id": "WP-PH15-05D-F7-TS-OBS-BRIDGE",
+      "front": "f7-worker-bridge",
+      "phase": "Phase15-Engine-To-UI-Feature-Parity",
+      "title": "Atualizar contratos RPC TypeScript, client, mock_adapter e payload_references para decomposição automática do Observador TS",
+      "allowed_paths": [
+        "web/bridge/",
+        "web/worker/",
+        "tests/unit/f7/"
+      ],
+      "dependencies": [
+        "WP-PH15-05C-F1-TS-OBS-SPEC-RPC"
+      ],
+      "requirement_ids": [
+        "R-20",
+        "R-23"
+      ],
+      "normative_tests": [
+        "T-PH15-02",
+        "T-PH15-05"
+      ],
+      "acceptance_cmd": "npm --prefix web run typecheck && node scripts/run_web_tests.mjs --scope f7",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/Phase15-Engine-To-UI-Feature-Parity.md",
+      "acceptance_requirements": [
+        "Adicionar contratos tipados e método deriveTsUnmeasuredObserverSpec para os 3 modos (dmvt_nonlinearity, gradient_factorization, user_defined), resolução de ts_model_ref e testes CPython + MockWorkerAdapter em tests/unit/f7/."
+      ]
+    },
+    {
+      "wp_id": "WP-PH15-05E-F8-TS-OBS-UI-AND-WORKSPACE-REG",
+      "front": "f8-ui-charts",
+      "phase": "Phase15-Engine-To-UI-Feature-Parity",
+      "title": "Unificar os 3 modos do Observador TS na Aba 7 (Am/Cm + dA/dC automáticos ou manual) e habilitar registro de PDCController e Observador TS no Workspace Dock",
+      "allowed_paths": [
+        "web/app/",
+        "web/features/",
+        "tests/unit/f8/"
+      ],
+      "dependencies": [
+        "WP-PH15-05D-F7-TS-OBS-BRIDGE"
+      ],
+      "requirement_ids": [
+        "R-05",
+        "R-06",
+        "R-26",
+        "R-27"
+      ],
+      "normative_tests": [
+        "T-UI-01",
+        "T-PH15-05"
+      ],
+      "acceptance_cmd": "npm --prefix web run typecheck && node scripts/run_web_tests.mjs --scope f8 && npm --prefix web run build",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/Phase15-Engine-To-UI-Feature-Parity.md",
+      "acceptance_requirements": [
+        "Expor os 3 modos em #lmi-ts-obs-method (dmvt_nonlinearity automático, gradient_factorization automático, user_defined manual), suportar tokens Am[i]/Cm[i] no compilador DSL sobre a base medida e ocultar campos manuais nos modos automáticos.",
+        "Adicionar PDCController em TYPED_OBJECT_KINDS e listar tanto PDCController quanto Observadores TS (DynamicController observer_based) no Workspace Dock, com botões claros de registro no Workspace tanto no editor LMI principal (K[i]/K e L[i]/L) quanto no painel do observador TS."
+      ]
+    },
+    {
       "wp_id": "WP-PH15-06-F8-PHASE15-MANUAL-UPDATE",
       "front": "f8-ui-charts",
       "phase": "Phase15-Engine-To-UI-Feature-Parity",
@@ -8498,7 +8616,7 @@
         "tests/unit/f8/"
       ],
       "dependencies": [
-        "WP-PH15-05-F8-WORKSPACE-INTERCONNECT-PVM-AND-TAB7-PRESETS"
+        "WP-PH15-05E-F8-TS-OBS-UI-AND-WORKSPACE-REG"
       ],
       "requirement_ids": [
         "R-20",
@@ -8531,7 +8649,7 @@
         "README.md"
       ],
       "dependencies": [
-        "WP-PH15-05-F8-WORKSPACE-INTERCONNECT-PVM-AND-TAB7-PRESETS",
+        "WP-PH15-05E-F8-TS-OBS-UI-AND-WORKSPACE-REG",
         "WP-PH15-06-F8-PHASE15-MANUAL-UPDATE"
       ],
       "requirement_ids": [

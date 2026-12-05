@@ -36,7 +36,8 @@
       "2026-12-01": 6,
       "2026-12-02": 6,
       "2026-12-03": 7,
-      "2026-12-04": 2
+      "2026-12-04": 2,
+      "2026-12-05": 1
     }
   },
   "audit_reference": {
@@ -8404,12 +8405,15 @@
         "T-PH15-03"
       ],
       "acceptance_cmd": "npm --prefix web run typecheck && node scripts/run_web_tests.mjs --scope f8 && npm --prefix web run build",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/Phase15-Engine-To-UI-Feature-Parity.md",
       "acceptance_requirements": [
         "Aba 1: adicionar varredura automática de ordens (tabela AIC/AICc/BIC/FPE com recomendação), controles de pré-processamento e divisão treino/validação, checagem prévia de PE, gerador PRBS e exportação CSV de dataset.",
         "Aba 2: adicionar assistente de síntese analítica PID, Lead, Lag e Lead-Lag conectado ao motor Python com registro do compensador no Workspace."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-PH15-03-F8-TAB1-ID-AND-TAB2-SISO-PARITY.md",
+      "acceptance_scope": "f8_tab1_id_order_svd_scree_prep_pe_prbs_csv_and_tab2_siso_analytical_synthesis_t_ph15_03"
     },
     {
       "wp_id": "WP-PH15-04-F8-TAB3-STATESPACE-FULL-PARITY",

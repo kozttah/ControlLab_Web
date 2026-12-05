@@ -14,6 +14,13 @@
  */
 
 import {
+  ControlLabBridgeError,
+  isPlainObject,
+  RPC_API_VERSION,
+  type RpcResponse,
+  type SisoCompensatorDesignResult,
+} from "../../bridge/protocol.ts";
+import {
   escapeHtml,
   formatNumericDisplay,
   getSliderAriaAttributes,
@@ -286,6 +293,38 @@ export function renderSisoViewHtml(): string {
     `</div>`,
     `</div>`,
     `</details>`,
+    `<details id="siso-analytical-design-panel" class="subcard siso-analytical-panel" open>`,
+    `<summary class="siso-advanced-summary">Síntese Analítica SISO (Motor Python — PID / Lead / Lag / Lead-Lag)</summary>`,
+    `<div class="siso-params-compact-grid">`,
+    `<div class="tool-field"><label for="siso-design-type">Tipo de Compensador</label>`,
+    `<select id="siso-design-type" class="touch-control" aria-label="Tipo de compensador analítico SISO">`,
+    `<option value="pid">PID (com filtro derivativo N)</option>`,
+    `<option value="lead">Avanço de Fase (Lead)</option>`,
+    `<option value="lag">Atraso de Fase (Lag)</option>`,
+    `<option value="lead_lag">Avanço-Atraso (Lead-Lag)</option>`,
+    `</select></div>`,
+    `<div class="tool-field"><label for="siso-design-pm-deg">Margem de Fase Alvo (°)</label>`,
+    `<input type="number" id="siso-design-pm-deg" class="touch-control" min="5" max="89" step="1" value="55" aria-label="Margem de fase alvo em graus" /></div>`,
+    `<div class="tool-field"><label for="siso-design-wc">ω_gc / Banda Alvo (rad/s, opcional)</label>`,
+    `<input type="number" id="siso-design-wc" class="touch-control" min="0.001" step="0.1" value="" placeholder="Auto" aria-label="Frequência de cruzamento alvo ω_gc" /></div>`,
+    `<div class="tool-field" id="siso-design-dc-boost-field" hidden><label for="siso-design-dc-boost">Reforço de Ganho DC (Lag / Lead-Lag)</label>`,
+    `<input type="number" id="siso-design-dc-boost" class="touch-control" min="1" max="1000" step="0.5" value="5" aria-label="Reforço de ganho DC" /></div>`,
+    `</div>`,
+    `<div id="siso-design-pid-gains-group" class="siso-params-compact-grid">`,
+    `<div class="tool-field"><label for="siso-design-kp">Kp (opcional, vazio = auto)</label>`,
+    `<input type="number" id="siso-design-kp" class="touch-control" step="0.1" value="" placeholder="Auto" aria-label="Ganho proporcional Kp" /></div>`,
+    `<div class="tool-field"><label for="siso-design-ki">Ki</label>`,
+    `<input type="number" id="siso-design-ki" class="touch-control" step="0.1" value="0" aria-label="Ganho integral Ki" /></div>`,
+    `<div class="tool-field"><label for="siso-design-kd">Kd</label>`,
+    `<input type="number" id="siso-design-kd" class="touch-control" step="0.05" value="0" aria-label="Ganho derivativo Kd" /></div>`,
+    `<div class="tool-field"><label for="siso-design-n">Filtro Derivativo N</label>`,
+    `<input type="number" id="siso-design-n" class="touch-control" min="0.1" step="1" value="20" aria-label="Coeficiente do filtro derivativo N" /></div>`,
+    `</div>`,
+    `<div class="panel-actions">`,
+    `<button type="button" id="btn-siso-analytical-design" class="touch-control btn-primary" data-action="siso-analytical-design">Sintetizar Compensador Analítico</button>`,
+    `</div>`,
+    `<div id="siso-analytical-design-result" class="siso-analytical-result" aria-live="polite"></div>`,
+    `</details>`,
     `</div>`,
     `<div class="siso-results-stage">`,
     `<div id="siso-diagnostics-panel" class="diagnostics-panel" aria-live="polite"></div>`,
@@ -377,6 +416,129 @@ function formatPolyExpression(coeffs: readonly number[], decimals: number, varSy
   return terms.length > 0 ? terms.join("") : "0";
 }
 
+type SisoAnalyticalDesignType = "pid" | "lead" | "lag" | "lead_lag";
+
+interface SisoDesignMarginsSnapshot {
+  gmDb: number | null;
+  pmDeg: number | null;
+  omegaGc: number | null;
+  omegaPc: number | null;
+  stable: boolean | null;
+}
+
+function extractSisoPoly1d(raw: unknown): number[] | null {
+  if (isPlainObject(raw) && Array.isArray(raw.data)) {
+    const nums = raw.data.filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+    return nums.length > 0 ? nums : null;
+  }
+  if (!Array.isArray(raw) || raw.length === 0) return null;
+  if (raw.every((v) => typeof v === "number" && Number.isFinite(v))) {
+    return raw as number[];
+  }
+  if (Array.isArray(raw[0])) {
+    const row0 = raw[0] as unknown[];
+    if (row0.every((v) => typeof v === "number" && Number.isFinite(v))) {
+      return row0 as number[];
+    }
+    if (isPlainObject(row0[0]) && Array.isArray(row0[0].data)) {
+      const nums = (row0[0].data as unknown[]).filter(
+        (v): v is number => typeof v === "number" && Number.isFinite(v),
+      );
+      return nums.length > 0 ? nums : null;
+    }
+    if (Array.isArray(row0[0])) {
+      const cell0 = row0[0] as unknown[];
+      if (cell0.every((v) => typeof v === "number" && Number.isFinite(v))) {
+        return cell0 as number[];
+      }
+    }
+  }
+  return null;
+}
+
+function extractMarginsSnapshot(raw: unknown): SisoDesignMarginsSnapshot | null {
+  if (!isPlainObject(raw)) return null;
+  const pickNum = (...keys: string[]): number | null => {
+    for (const k of keys) {
+      const v = raw[k];
+      if (typeof v === "number" && Number.isFinite(v)) return v;
+    }
+    return null;
+  };
+  const gmDb = pickNum("critical_gain_margin_db", "gain_margin_db", "achieved_gain_margin_db");
+  const pmDeg = pickNum("critical_phase_margin_deg", "phase_margin_deg", "achieved_phase_margin_deg");
+  const omegaGc = pickNum("critical_omega_gc", "omega_gc", "achieved_omega_gc");
+  const omegaPc = pickNum("critical_omega_pc", "omega_pc", "achieved_omega_pc");
+  const stable =
+    typeof raw.closed_loop_stable === "boolean"
+      ? raw.closed_loop_stable
+      : typeof raw.stable === "boolean"
+        ? raw.stable
+        : null;
+  if (gmDb === null && pmDeg === null && omegaGc === null && omegaPc === null && stable === null) {
+    return null;
+  }
+  return { gmDb, pmDeg, omegaGc, omegaPc, stable };
+}
+
+function normalizeSisoControllerDtoForWorkspace(
+  res: SisoCompensatorDesignResult,
+  designType: SisoAnalyticalDesignType,
+): { dto: Record<string, unknown>; tfPolys: { num: number[]; den: number[] } | null } {
+  const tfCandidate = isPlainObject(res.controller_tf)
+    ? res.controller_tf
+    : isPlainObject(res.controller) && res.controller.kind === "TransferFunction"
+      ? res.controller
+      : null;
+
+  if (tfCandidate) {
+    const num1d = extractSisoPoly1d(tfCandidate.num);
+    const den1d = extractSisoPoly1d(tfCandidate.den);
+    if (num1d && den1d) {
+      const dt = typeof tfCandidate.dt === "number" && Number.isFinite(tfCandidate.dt) ? tfCandidate.dt : null;
+      const variable =
+        typeof tfCandidate.variable === "string" && tfCandidate.variable.trim()
+          ? tfCandidate.variable.trim()
+          : dt === null
+            ? "s"
+            : "z";
+      const id =
+        typeof tfCandidate.id === "string" && tfCandidate.id.trim()
+          ? tfCandidate.id.trim()
+          : `ctrl-${designType}-siso`;
+      const revision =
+        typeof tfCandidate.revision === "number" && Number.isInteger(tfCandidate.revision) && tfCandidate.revision >= 0
+          ? tfCandidate.revision
+          : 1;
+      const dto: Record<string, unknown> = {
+        schema_version: "1.0.0",
+        kind: "TransferFunction",
+        id,
+        revision,
+        dt,
+        variable,
+        poly_order: tfCandidate.poly_order === "ascending" ? "ascending" : "descending",
+        num: [[{ dtype: "float64", order: "C", shape: [num1d.length], data: num1d }]],
+        den: [[{ dtype: "float64", order: "C", shape: [den1d.length], data: den1d }]],
+        input_names: Array.isArray(tfCandidate.input_names) ? tfCandidate.input_names : ["e"],
+        output_names: Array.isArray(tfCandidate.output_names) ? tfCandidate.output_names : ["u"],
+        units: isPlainObject(tfCandidate.units)
+          ? tfCandidate.units
+          : { time: "s", inputs: ["e"], outputs: ["u"] },
+        provenance: isPlainObject(tfCandidate.provenance)
+          ? tfCandidate.provenance
+          : { algorithm: `frequency.design_${designType}`, library: "control_lab" },
+      };
+      return { dto, tfPolys: { num: num1d, den: den1d } };
+    }
+  }
+
+  return {
+    dto: isPlainObject(res.controller) ? structuredClone(res.controller) : {},
+    tfPolys: null,
+  };
+}
+
 export class SisoView {
   private readonly shell: ControlLabShell;
   private readonly container: HTMLElement;
@@ -436,9 +598,27 @@ export class SisoView {
   private readonly compApplyBtnEl: HTMLElement | null;
   private readonly compResetBtnEl: HTMLElement | null;
 
+  private readonly designTypeEl: HTMLSelectElement | null;
+  private readonly designPmDegEl: HTMLInputElement | null;
+  private readonly designWcEl: HTMLInputElement | null;
+  private readonly designDcBoostFieldEl: HTMLElement | null;
+  private readonly designDcBoostEl: HTMLInputElement | null;
+  private readonly designPidGainsGroupEl: HTMLElement | null;
+  private readonly designKpEl: HTMLInputElement | null;
+  private readonly designKiEl: HTMLInputElement | null;
+  private readonly designKdEl: HTMLInputElement | null;
+  private readonly designNEl: HTMLInputElement | null;
+  private readonly designResultEl: HTMLElement | null;
+
   private compEditorMode: "tf" | "zpk" = "tf";
   private draftZeros: Array<{ re: number; im: number }> = [];
   private draftPoles: Array<{ re: number; im: number }> = [];
+  private lastAnalyticalDesign: {
+    designType: SisoAnalyticalDesignType;
+    result: SisoCompensatorDesignResult;
+    marginsBefore: SisoDesignMarginsSnapshot | null;
+    marginsAfter: SisoDesignMarginsSnapshot | null;
+  } | null = null;
 
   private isGainPreviewActive = false;
   private dragStartGain = 1.0;
@@ -512,7 +692,20 @@ export class SisoView {
     this.compApplyBtnEl = this.container.querySelector<HTMLElement>("#btn-siso-apply-comp");
     this.compResetBtnEl = this.container.querySelector<HTMLElement>("#btn-siso-reset-comp");
 
+    this.designTypeEl = this.container.querySelector<HTMLSelectElement>("#siso-design-type");
+    this.designPmDegEl = this.container.querySelector<HTMLInputElement>("#siso-design-pm-deg");
+    this.designWcEl = this.container.querySelector<HTMLInputElement>("#siso-design-wc");
+    this.designDcBoostFieldEl = this.container.querySelector<HTMLElement>("#siso-design-dc-boost-field");
+    this.designDcBoostEl = this.container.querySelector<HTMLInputElement>("#siso-design-dc-boost");
+    this.designPidGainsGroupEl = this.container.querySelector<HTMLElement>("#siso-design-pid-gains-group");
+    this.designKpEl = this.container.querySelector<HTMLInputElement>("#siso-design-kp");
+    this.designKiEl = this.container.querySelector<HTMLInputElement>("#siso-design-ki");
+    this.designKdEl = this.container.querySelector<HTMLInputElement>("#siso-design-kd");
+    this.designNEl = this.container.querySelector<HTMLInputElement>("#siso-design-n");
+    this.designResultEl = this.container.querySelector<HTMLElement>("#siso-analytical-design-result");
+
     this.bindEvents();
+    this.syncAnalyticalDesignFieldVisibility();
   }
 
   public isPreviewActive(): boolean {
@@ -600,6 +793,18 @@ export class SisoView {
       .querySelector<HTMLElement>('[data-action="siso-open-mimo"]')
       ?.addEventListener("click", () => {
         this.shell.switchTab("mimo_frequency");
+      });
+
+    this.designTypeEl?.addEventListener("change", () => {
+      this.syncAnalyticalDesignFieldVisibility();
+    });
+
+    this.container
+      .querySelector<HTMLElement>('[data-action="siso-analytical-design"]')
+      ?.addEventListener("click", () => {
+        void this.handleAnalyticalDesign().catch((err: unknown) => {
+          this.shell.presentError(err);
+        });
       });
 
     this.container
@@ -1420,5 +1625,247 @@ export class SisoView {
         this.timeTableSlotEl.innerHTML = `<p>Sem dados de resposta ao degrau para exibir.</p>`;
       }
     }
+  }
+
+  private getSelectedDesignType(): SisoAnalyticalDesignType {
+    const raw = this.designTypeEl?.value ?? "pid";
+    if (raw === "lead" || raw === "lag" || raw === "lead_lag") return raw;
+    return "pid";
+  }
+
+  private syncAnalyticalDesignFieldVisibility(): void {
+    const dt = this.getSelectedDesignType();
+    setElHidden(this.designPidGainsGroupEl, dt !== "pid");
+    setElHidden(this.designDcBoostFieldEl, dt !== "lag" && dt !== "lead_lag");
+  }
+
+  private async handleAnalyticalDesign(): Promise<void> {
+    const sisoWorkspace = this.shell.getSisoWorkspace();
+    const active = sisoWorkspace.resolveActivePlant();
+    const designType = this.getSelectedDesignType();
+    const feedbackSign = sisoWorkspace.getFeedbackSign();
+
+    const pmRaw = Number(this.designPmDegEl?.value ?? "55");
+    const pmDeg = Number.isFinite(pmRaw) ? pmRaw : 55;
+    const wcStr = this.designWcEl?.value?.trim() ?? "";
+    const wcVal = wcStr.length > 0 && Number.isFinite(Number(wcStr)) ? Number(wcStr) : null;
+    const dcBoostRaw = Number(this.designDcBoostEl?.value ?? "5");
+    const dcBoost = Number.isFinite(dcBoostRaw) && dcBoostRaw > 0 ? dcBoostRaw : 5;
+
+    const lqr = this.shell.getLqrWorkspace();
+    const ctx = {
+      request_id: `siso-design-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      project_id: lqr.getProjectId(),
+      project_revision: lqr.getProjectRevision(),
+    };
+    const client = this.shell.getClient();
+
+    const basePayload: Record<string, unknown> = {
+      plant_ref: active.ref,
+      target_phase_margin_deg: pmDeg,
+      feedback_sign: feedbackSign,
+    };
+
+    let operation: string;
+    let payload: Record<string, unknown>;
+    let response: RpcResponse;
+
+    if (designType === "pid") {
+      operation = "frequency.design_pid";
+      const kpStr = this.designKpEl?.value?.trim() ?? "";
+      const kpVal = kpStr.length > 0 && Number.isFinite(Number(kpStr)) ? Number(kpStr) : null;
+      const kiRaw = Number(this.designKiEl?.value ?? "0");
+      const kdRaw = Number(this.designKdEl?.value ?? "0");
+      const nRaw = Number(this.designNEl?.value ?? "20");
+      payload = {
+        ...basePayload,
+        ...(kpVal !== null ? { Kp: kpVal } : {}),
+        Ki: Number.isFinite(kiRaw) ? kiRaw : 0,
+        Kd: Number.isFinite(kdRaw) ? kdRaw : 0,
+        N: Number.isFinite(nRaw) && nRaw > 0 ? nRaw : 20,
+        ...(wcVal !== null ? { target_bandwidth: wcVal } : {}),
+      };
+      response =
+        typeof client.designPid === "function"
+          ? await client.designPid(ctx, payload as never, { commitOnSuccess: false })
+          : await this.executeRawSisoRpc(operation, ctx, payload);
+    } else if (designType === "lead") {
+      operation = "frequency.design_lead";
+      payload = {
+        ...basePayload,
+        ...(wcVal !== null ? { target_omega_gc: wcVal } : {}),
+      };
+      response =
+        typeof client.designLead === "function"
+          ? await client.designLead(ctx, payload as never, { commitOnSuccess: false })
+          : await this.executeRawSisoRpc(operation, ctx, payload);
+    } else if (designType === "lag") {
+      operation = "frequency.design_lag";
+      payload = {
+        ...basePayload,
+        dc_gain_boost: dcBoost,
+      };
+      response =
+        typeof client.designLag === "function"
+          ? await client.designLag(ctx, payload as never, { commitOnSuccess: false })
+          : await this.executeRawSisoRpc(operation, ctx, payload);
+    } else {
+      operation = "frequency.design_lead_lag";
+      payload = {
+        ...basePayload,
+        mode: "lead_lag",
+        dc_gain_boost: dcBoost,
+        ...(wcVal !== null ? { target_omega_gc: wcVal } : {}),
+      };
+      response =
+        typeof client.designLeadLag === "function"
+          ? await client.designLeadLag(ctx, payload as never, { commitOnSuccess: false })
+          : await this.executeRawSisoRpc(operation, ctx, payload);
+    }
+
+    if (response.status === "failure" || !response.result) {
+      const err = response.error ?? {
+        code: "VALIDATION_ERROR" as const,
+        message: `Síntese analítica '${operation}' falhou.`,
+      };
+      throw new ControlLabBridgeError(err.code, err.message, {
+        parameters: err.parameters,
+        next_step: err.next_step,
+        details: err.details,
+      });
+    }
+
+    const res = response.result as SisoCompensatorDesignResult;
+    const prevMarginsView = sisoWorkspace.getMarginsView();
+    const marginsBefore =
+      extractMarginsSnapshot(res.margins_before) ??
+      (prevMarginsView
+        ? {
+            gmDb: prevMarginsView.critical_gain_margin_db,
+            pmDeg: prevMarginsView.critical_phase_margin_deg,
+            omegaGc: prevMarginsView.critical_omega_gc,
+            omegaPc: prevMarginsView.critical_omega_pc,
+            stable: prevMarginsView.closed_loop_stable,
+          }
+        : null);
+    const marginsAfter =
+      extractMarginsSnapshot(res.margins_after) ??
+      extractMarginsSnapshot(res.margins) ??
+      extractMarginsSnapshot(res);
+
+    this.lastAnalyticalDesign = {
+      designType,
+      result: res,
+      marginsBefore,
+      marginsAfter,
+    };
+    this.renderAnalyticalDesignResult();
+    this.shell
+      .getAnnouncer()
+      .announce(`Compensador analítico (${designType.toUpperCase()}) sintetizado com sucesso.`, "polite", "status");
+  }
+
+  private async executeRawSisoRpc(
+    operation: string,
+    ctx: { project_id: string; project_revision: number },
+    payload: Record<string, unknown>,
+  ): Promise<RpcResponse> {
+    return this.shell.getClient().execute(
+      {
+        api_version: RPC_API_VERSION,
+        request_id: `siso-design-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        project_id: ctx.project_id,
+        project_revision: ctx.project_revision,
+        operation,
+        payload,
+        options: {},
+        timeout_policy: { hard_timeout_ms: 60000, cancel_on_supersede: false },
+      },
+      { commitOnSuccess: false },
+    );
+  }
+
+  private renderAnalyticalDesignResult(): void {
+    if (!this.designResultEl) return;
+    const design = this.lastAnalyticalDesign;
+    if (!design) {
+      this.designResultEl.innerHTML = "";
+      return;
+    }
+
+    const decimals = this.shell.getDisplayDecimals();
+    const { varSym } = this.getActiveDomainInfo();
+    const fmt = (v: number | null | undefined): string =>
+      typeof v === "number" && Number.isFinite(v) ? formatNumericDisplay(v, decimals) : "N/D";
+
+    const normalized = normalizeSisoControllerDtoForWorkspace(design.result, design.designType);
+    const tfExpr = normalized.tfPolys
+      ? `C(${varSym}) = (${formatPolyExpression(normalized.tfPolys.num, decimals, varSym)}) / (${formatPolyExpression(normalized.tfPolys.den, decimals, varSym)})`
+      : `Controlador ${String(design.result.controller?.kind ?? design.designType.toUpperCase())}`;
+
+    const params = isPlainObject(design.result.parameters) ? design.result.parameters : {};
+    const paramChips = Object.entries(params)
+      .map(([k, v]) => {
+        const valText =
+          typeof v === "number" && Number.isFinite(v) ? formatNumericDisplay(v, decimals) : String(v ?? "N/D");
+        return `<span class="siso-param-chip"><strong>${escapeHtml(k)}:</strong> <code>${escapeHtml(valText)}</code></span>`;
+      })
+      .join(" ");
+
+    const mb = design.marginsBefore;
+    const ma = design.marginsAfter;
+    const typeLabel = design.designType.toUpperCase().replace("_", "-");
+
+    this.designResultEl.innerHTML = [
+      `<div class="siso-design-result-card subcard" data-design-type="${escapeHtml(design.designType)}">`,
+      `<div class="id-diag-card-head">`,
+      `<h5>Compensador Sintetizado (${escapeHtml(typeLabel)})</h5>`,
+      `<button type="button" id="btn-siso-register-designed-controller" class="touch-control btn-primary btn-small" data-action="siso-register-designed-controller">Registrar no Workspace &amp; Aplicar na Malha</button>`,
+      `</div>`,
+      `<p class="siso-design-tf-expr"><code>${escapeHtml(tfExpr)}</code></p>`,
+      paramChips ? `<div class="siso-design-params-row">${paramChips}</div>` : "",
+      `<table class="accessible-data-table" aria-label="Comparação de margens de estabilidade antes e depois do compensador">`,
+      `<thead><tr><th scope="col">Métrica</th><th scope="col">Antes (Planta)</th><th scope="col">Depois (Com Compensador)</th></tr></thead>`,
+      `<tbody>`,
+      `<tr><th scope="row">Margem de Ganho GM (dB)</th><td class="tabular-num">${escapeHtml(fmt(mb?.gmDb))}</td><td class="tabular-num">${escapeHtml(fmt(ma?.gmDb))}</td></tr>`,
+      `<tr><th scope="row">Margem de Fase PM (°)</th><td class="tabular-num">${escapeHtml(fmt(mb?.pmDeg))}</td><td class="tabular-num">${escapeHtml(fmt(ma?.pmDeg))}</td></tr>`,
+      `<tr><th scope="row">ω_gc (rad/s)</th><td class="tabular-num">${escapeHtml(fmt(mb?.omegaGc))}</td><td class="tabular-num">${escapeHtml(fmt(ma?.omegaGc))}</td></tr>`,
+      `<tr><th scope="row">ω_pc (rad/s)</th><td class="tabular-num">${escapeHtml(fmt(mb?.omegaPc))}</td><td class="tabular-num">${escapeHtml(fmt(ma?.omegaPc))}</td></tr>`,
+      `</tbody></table>`,
+      `<div id="siso-design-register-status" class="id-tool-status" aria-live="polite"></div>`,
+      `</div>`,
+    ].join("");
+
+    this.designResultEl
+      .querySelector<HTMLElement>("#btn-siso-register-designed-controller")
+      ?.addEventListener("click", () => {
+        void this.handleRegisterDesignedController().catch((err: unknown) => {
+          this.shell.presentError(err);
+        });
+      });
+  }
+
+  private async handleRegisterDesignedController(): Promise<void> {
+    const design = this.lastAnalyticalDesign;
+    if (!design) return;
+
+    const { dto, tfPolys } = normalizeSisoControllerDtoForWorkspace(design.result, design.designType);
+    const reg = await this.shell.getTypedWorkspace().registerTypedObject(dto, {
+      persistToIndexedDB: true,
+    });
+
+    const sisoWorkspace = this.shell.getSisoWorkspace();
+    if (tfPolys) {
+      sisoWorkspace.setCompensatorGain(1);
+      sisoWorkspace.setCompensatorTf(tfPolys.num, tfPolys.den, "tf");
+    }
+
+    const statusEl = this.designResultEl?.querySelector<HTMLElement>("#siso-design-register-status");
+    if (statusEl) {
+      statusEl.innerHTML = `<span class="badge badge-stable">Registrado</span> Compensador <code>${escapeHtml(reg.id)}#r${reg.revision}</code> salvo no Workspace${tfPolys ? " e aplicado na malha SISO" : ""}.`;
+    }
+    this.shell
+      .getAnnouncer()
+      .announce(`Compensador '${reg.id}' registrado no Workspace.`, "polite", "status");
   }
 }

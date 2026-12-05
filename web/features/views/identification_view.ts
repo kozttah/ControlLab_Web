@@ -12,7 +12,18 @@
  * 100% compatível com erasableSyntaxOnly, verbatimModuleSyntax e FakeElement/FakeDocument.
  */
 
-import { ControlLabBridgeError } from "../../bridge/protocol.ts";
+import {
+  ControlLabBridgeError,
+  isPlainObject,
+  RPC_API_VERSION,
+  type CheckPersistenceOfExcitationResult,
+  type DatasetToCsvResult,
+  type GeneratePrbsResult,
+  type PreprocessDatasetResult,
+  type RpcResponse,
+  type SelectModelOrderResult,
+  type SplitTrainValidationResult,
+} from "../../bridge/protocol.ts";
 import { escapeHtml, formatNumericDisplay } from "../../app/accessibility.ts";
 import type { ControlLabShell } from "../../app/shell.ts";
 import {
@@ -56,6 +67,216 @@ function readUploadedTextFile(file: File): Promise<string> {
   return Promise.reject(new Error("Leitura de arquivo não suportada neste ambiente."));
 }
 
+export interface SubspaceSvdRow {
+  k: number;
+  sigma: number;
+  normalized: number;
+  gapRatio: number | null;
+  significant: boolean;
+}
+
+export interface SubspaceSvdSuggestion {
+  suggestedOrder: number;
+  maxGapRatio: number | null;
+  sigma1: number;
+  rows: SubspaceSvdRow[];
+}
+
+export function computeSubspaceSvdOrderSuggestion(
+  singularValues: readonly number[],
+): SubspaceSvdSuggestion | null {
+  const clean = singularValues.filter((v) => typeof v === "number" && Number.isFinite(v) && v >= 0);
+  if (clean.length === 0) return null;
+  const sigma1 = clean[0];
+  const sigThreshold = sigma1 > 0 ? 1e-3 * sigma1 : 0;
+  const rows: SubspaceSvdRow[] = [];
+  let suggestedOrder = 1;
+  let bestGap = -1;
+
+  for (let i = 0; i < clean.length; i += 1) {
+    const sigma = clean[i];
+    const normalized = sigma1 > 0 ? sigma / sigma1 : 0;
+    const significant = sigma1 > 0 ? sigma > sigThreshold : i === 0;
+    let gapRatio: number | null = null;
+    if (i + 1 < clean.length) {
+      const next = clean[i + 1];
+      if (next <= 1e-15 * Math.max(sigma1, 1e-30)) {
+        gapRatio = sigma > 0 ? 1e12 : 1;
+      } else {
+        gapRatio = sigma / next;
+      }
+    }
+    rows.push({
+      k: i + 1,
+      sigma,
+      normalized,
+      gapRatio,
+      significant,
+    });
+    if (significant && gapRatio !== null && gapRatio > bestGap) {
+      bestGap = gapRatio;
+      suggestedOrder = i + 1;
+    }
+  }
+
+  return {
+    suggestedOrder,
+    maxGapRatio: bestGap > 0 ? bestGap : null,
+    sigma1,
+    rows,
+  };
+}
+
+function renderSubspaceSvdScreeSvg(suggestion: SubspaceSvdSuggestion, decimals: number): string {
+  const rows = suggestion.rows;
+  const width = 520;
+  const height = 160;
+  const padLeft = 46;
+  const padRight = 18;
+  const padTop = 18;
+  const padBottom = 30;
+  const plotW = width - padLeft - padRight;
+  const plotH = height - padTop - padBottom;
+  const n = rows.length;
+  const slotW = plotW / Math.max(1, n);
+  const barW = Math.max(8, Math.min(34, slotW * 0.62));
+  const minLog = -6;
+  const maxLog = 0;
+
+  const logVals = rows.map((r) => {
+    const ratio = Math.max(r.normalized, Math.pow(10, minLog));
+    return Math.max(minLog, Math.min(maxLog, Math.log10(ratio)));
+  });
+
+  const yForLog = (lv: number): number => {
+    const frac = (lv - minLog) / (maxLog - minLog);
+    return padTop + plotH * (1 - frac);
+  };
+
+  const bars = rows.map((r, idx) => {
+    const cx = padLeft + slotW * (idx + 0.5);
+    const x = cx - barW / 2;
+    const y = yForLog(logVals[idx]);
+    const h = Math.max(2, padTop + plotH - y);
+    const isSuggested = r.k === suggestion.suggestedOrder;
+    const fill = isSuggested ? "#2563eb" : r.significant ? "#0ea5e9" : "#94a3b8";
+    const labelY = padTop + plotH + 16;
+    const valStr = formatNumericDisplay(r.sigma, Math.min(3, decimals));
+    return [
+      `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" fill="${fill}" rx="2" data-svd-k="${r.k}">`,
+      `<title>k=${r.k}: σ=${escapeHtml(valStr)}</title></rect>`,
+      `<text x="${cx.toFixed(1)}" y="${labelY.toFixed(1)}" text-anchor="middle" font-size="11" fill="currentColor">${r.k}</text>`,
+    ].join("");
+  });
+
+  const cutoffLine =
+    suggestion.suggestedOrder < n
+      ? (() => {
+          const cutX = padLeft + slotW * suggestion.suggestedOrder;
+          return `<line x1="${cutX.toFixed(1)}" y1="${padTop}" x2="${cutX.toFixed(1)}" y2="${(padTop + plotH).toFixed(1)}" stroke="#dc2626" stroke-width="1.5" stroke-dasharray="4 3" />`;
+        })()
+      : "";
+
+  const yTicks = [0, -2, -4, -6].map((lv) => {
+    const y = yForLog(lv);
+    return [
+      `<line x1="${padLeft}" y1="${y.toFixed(1)}" x2="${width - padRight}" y2="${y.toFixed(1)}" stroke="currentColor" stroke-opacity="0.15" />`,
+      `<text x="${padLeft - 6}" y="${(y + 4).toFixed(1)}" text-anchor="end" font-size="10" fill="currentColor">10^${lv}</text>`,
+    ].join("");
+  });
+
+  return [
+    `<svg class="id-svd-chart-svg" viewBox="0 0 ${width} ${height}" width="100%" height="${height}" role="img" aria-label="Valores singulares de Hankel em escala logarítmica; ordem sugerida n=${suggestion.suggestedOrder}">`,
+    ...yTicks,
+    ...bars,
+    cutoffLine,
+    `</svg>`,
+  ].join("");
+}
+
+function triggerCsvTextDownload(csvText: string, filename: string, doc: Document | null): void {
+  if (
+    !doc ||
+    typeof Blob === "undefined" ||
+    typeof URL === "undefined" ||
+    typeof URL.createObjectURL !== "function"
+  ) {
+    return;
+  }
+  const blob = new Blob([csvText], { type: "text/csv;charset=utf-8" });
+  const objectUrl = URL.createObjectURL(blob);
+  const anchor = doc.createElement("a") as HTMLAnchorElement;
+  anchor.href = objectUrl;
+  anchor.download = filename;
+  if (anchor.style) {
+    anchor.style.display = "none";
+  }
+  doc.body?.appendChild(anchor);
+  if (typeof anchor.click === "function") {
+    anchor.click();
+  }
+  if (typeof anchor.remove === "function") {
+    anchor.remove();
+  }
+  if (typeof URL.revokeObjectURL === "function") {
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+  }
+}
+
+function isCanonicalDatasetDto(raw: unknown): raw is Record<string, unknown> {
+  return (
+    isPlainObject(raw) &&
+    raw.kind === "Dataset" &&
+    isPlainObject(raw.t) &&
+    isPlainObject(raw.u) &&
+    isPlainObject(raw.y)
+  );
+}
+
+function buildDatasetDtoFromPrbsResult(res: GeneratePrbsResult): Record<string, unknown> {
+  const rawDs: unknown = res.dataset;
+  if (isCanonicalDatasetDto(rawDs)) {
+    return rawDs;
+  }
+  const tArr = Array.isArray(res.t) ? res.t : [];
+  const rawU = Array.isArray(res.u) ? res.u : [];
+  const nSamples = tArr.length > 0 ? tArr.length : rawU.length;
+  const flatU: number[] = [];
+  let nCols = 1;
+  if (rawU.length > 0 && Array.isArray(rawU[0])) {
+    nCols = (rawU[0] as number[]).length || 1;
+    for (const row of rawU as number[][]) {
+      for (const val of row) flatU.push(val);
+    }
+  } else {
+    for (const val of rawU as number[]) flatU.push(val);
+  }
+  const tData = tArr.length === nSamples ? tArr : Array.from({ length: nSamples }, (_, i) => i * (res.dt || 0.1));
+  const yData = new Array<number>(nSamples).fill(0);
+  const dsId =
+    (typeof res.dataset_ref?.id === "string" && res.dataset_ref.id.trim()) ||
+    (isPlainObject(rawDs) && typeof rawDs.id === "string" && rawDs.id.trim()) ||
+    "prbs_dataset";
+  return {
+    schema_version: "1.0.0",
+    kind: "Dataset",
+    id: dsId,
+    revision: 1,
+    dt: res.dt || 0.1,
+    t: { dtype: "float64", order: "C", shape: [nSamples], data: tData },
+    u: { dtype: "float64", order: "C", shape: [nSamples, nCols], data: flatU },
+    y: { dtype: "float64", order: "C", shape: [nSamples, 1], data: yData },
+    input_names: Array.from({ length: nCols }, (_, idx) => `u${idx + 1}`),
+    output_names: ["y1"],
+    units: { time: "s", inputs: Array.from({ length: nCols }, () => "u"), outputs: ["y"] },
+    provenance: {
+      algorithm: "identification.generate_prbs",
+      library: "control_lab",
+      seed: res.seed ?? null,
+    },
+  };
+}
+
 function renderIdExportBarHtml(slotId: string, label: string): string {
   return [
     `<div class="chart-export-bar" data-export-bar-for="${escapeHtml(slotId)}" hidden>`,
@@ -97,6 +318,60 @@ export function renderIdentificationViewHtml(): string {
     `</div>`,
     `</div>`,
     `</div>`,
+    `<details id="id-data-tools-panel" class="subcard id-phase15-panel" open>`,
+    `<summary class="id-phase15-summary">Preparação de Dados &amp; Bancada Sintética (Pré-processamento, Split, PE, PRBS &amp; CSV)</summary>`,
+    `<div class="id-data-tools-grid">`,
+    `<div class="id-data-tool-box">`,
+    `<strong>Pré-processamento &amp; Exportação CSV</strong>`,
+    `<div class="id-params-grid">`,
+    `<div class="id-param-field"><label for="id-preprocess-detrend">Tendência (detrend)</label>`,
+    `<select id="id-preprocess-detrend" class="touch-control" aria-label="Modo de remoção de tendência no pré-processamento">`,
+    `<option value="none">Sem remoção</option>`,
+    `<option value="mean" selected>Remover média</option>`,
+    `<option value="linear">Tendência linear</option>`,
+    `</select></div>`,
+    `<div class="id-param-field"><label for="id-preprocess-normalize" class="checkbox-touch-label"><input type="checkbox" id="id-preprocess-normalize" /> Normalizar (z-score)</label></div>`,
+    `</div>`,
+    `<div class="panel-actions">`,
+    `<button type="button" id="btn-id-preprocess-dataset" class="touch-control btn-secondary btn-small" data-action="id-preprocess-dataset">Pré-processar Dataset</button>`,
+    `<button type="button" id="btn-id-export-csv" class="touch-control btn-secondary btn-small" data-action="id-export-csv">Exportar Dataset CSV</button>`,
+    `</div>`,
+    `<div id="id-preprocess-result" class="id-tool-status" aria-live="polite"></div>`,
+    `<div id="id-split-dataset-result" class="id-tool-status" aria-live="polite"></div>`,
+    `<div id="id-export-csv-result" class="id-tool-status" aria-live="polite"></div>`,
+    `</div>`,
+    `<div class="id-data-tool-box">`,
+    `<strong>Diagnóstico Pré-Estimação: Excitação Persistente (PE)</strong>`,
+    `<div class="id-params-grid">`,
+    `<div class="id-param-field"><label for="id-pe-order">Ordem PE</label>`,
+    `<input type="number" id="id-pe-order" class="touch-control id-param-input" min="1" max="32" step="1" value="4" aria-label="Ordem de excitação persistente" /></div>`,
+    `</div>`,
+    `<div class="panel-actions">`,
+    `<button type="button" id="btn-id-check-pe" class="touch-control btn-secondary btn-small" data-action="id-check-pe">Checar Excitação (PE)</button>`,
+    `</div>`,
+    `<div id="id-pe-precheck-result" class="id-tool-status" aria-live="polite"></div>`,
+    `</div>`,
+    `<div class="id-data-tool-box">`,
+    `<strong>Gerador PRBS Sintético</strong>`,
+    `<div class="id-params-grid">`,
+    `<div class="id-param-field"><label for="id-prbs-n-samples">Amostras</label>`,
+    `<input type="number" id="id-prbs-n-samples" class="touch-control id-param-input" min="16" max="10000" step="16" value="128" aria-label="Número de amostras PRBS" /></div>`,
+    `<div class="id-param-field"><label for="id-prbs-dt">dt (s)</label>`,
+    `<input type="number" id="id-prbs-dt" class="touch-control id-param-input" min="0.0001" max="100" step="0.01" value="0.1" aria-label="Período de amostragem PRBS" /></div>`,
+    `<div class="id-param-field"><label for="id-prbs-amplitude">Amplitude</label>`,
+    `<input type="number" id="id-prbs-amplitude" class="touch-control id-param-input" min="0.01" max="1000" step="0.1" value="1" aria-label="Amplitude PRBS" /></div>`,
+    `<div class="id-param-field"><label for="id-prbs-register-length">Bits LFSR</label>`,
+    `<input type="number" id="id-prbs-register-length" class="touch-control id-param-input" min="2" max="16" step="1" value="7" aria-label="Comprimento do registrador LFSR" /></div>`,
+    `<div class="id-param-field"><label for="id-prbs-seed">Seed</label>`,
+    `<input type="number" id="id-prbs-seed" class="touch-control id-param-input" step="1" value="42" aria-label="Semente aleatória PRBS" /></div>`,
+    `</div>`,
+    `<div class="panel-actions">`,
+    `<button type="button" id="btn-id-generate-prbs" class="touch-control btn-secondary btn-small" data-action="id-generate-prbs">Gerar PRBS</button>`,
+    `</div>`,
+    `<div id="id-prbs-result" class="id-tool-status" aria-live="polite"></div>`,
+    `</div>`,
+    `</div>`,
+    `</details>`,
     `<div class="subcard" id="id-quick-estimation-card">`,
     `<h4>2. Estimação Rápida (ARX / Subespaços)</h4>`,
     `<div class="id-estimator-grid">`,
@@ -135,6 +410,37 @@ export function renderIdentificationViewHtml(): string {
     `</div>`,
     `</div>`,
     `</div>`,
+    `<details id="id-order-selection-panel" class="subcard id-phase15-panel" open>`,
+    `<summary class="id-phase15-summary">Seleção Automática de Ordem (AIC / AICc / BIC / MDL / FPE &amp; Sonda SVD)</summary>`,
+    `<div class="id-params-grid">`,
+    `<div class="id-param-field"><label for="id-order-family">Família</label>`,
+    `<select id="id-order-family" class="touch-control" aria-label="Família de modelo para seleção de ordem">`,
+    `<option value="arx">ARX</option>`,
+    `<option value="oe">OE (Output-Error)</option>`,
+    `<option value="subspace_moesp">Subespaços (MOESP)</option>`,
+    `<option value="subspace_n4sid">Subespaços (N4SID)</option>`,
+    `</select></div>`,
+    `<div class="id-param-field"><label for="id-order-criterion">Critério</label>`,
+    `<select id="id-order-criterion" class="touch-control" aria-label="Critério de seleção de ordem">`,
+    `<option value="bic">BIC</option>`,
+    `<option value="aic">AIC</option>`,
+    `<option value="aicc">AICc</option>`,
+    `<option value="mdl">MDL</option>`,
+    `<option value="fpe">FPE</option>`,
+    `</select></div>`,
+    `<div class="id-param-field"><label for="id-order-min">Ordem mín.</label>`,
+    `<input type="number" id="id-order-min" class="touch-control id-param-input" min="1" max="16" step="1" value="1" aria-label="Ordem mínima candidata" /></div>`,
+    `<div class="id-param-field"><label for="id-order-max">Ordem máx.</label>`,
+    `<input type="number" id="id-order-max" class="touch-control id-param-input" min="1" max="16" step="1" value="5" aria-label="Ordem máxima candidata" /></div>`,
+    `<div class="id-param-field"><label for="id-order-nk">Atraso nk</label>`,
+    `<input type="number" id="id-order-nk" class="touch-control id-param-input" min="0" max="20" step="1" value="1" aria-label="Atraso nk para ARX/OE" /></div>`,
+    `</div>`,
+    `<div class="panel-actions">`,
+    `<button type="button" id="btn-id-select-order" class="touch-control btn-primary btn-small" data-action="id-select-order">Selecionar Ordem Automaticamente</button>`,
+    `<button type="button" id="btn-id-svd-probe" class="touch-control btn-secondary btn-small" data-action="id-svd-probe">Sonda SVD de Hankel (Subespaços)</button>`,
+    `</div>`,
+    `<div id="id-order-selection-results" aria-live="polite"></div>`,
+    `</details>`,
     `</div>`,
     `<div class="ident-results-stage">`,
     `<div class="subcard ident-promote-bar">`,
@@ -151,6 +457,7 @@ export function renderIdentificationViewHtml(): string {
     `</div>`,
     `</div>`,
     `<div id="id-diagnostics-panel" class="diagnostics-panel" aria-live="polite"></div>`,
+    `<div id="id-subspace-svd-card" class="id-diag-card subcard" aria-label="SVD de Hankel e Indicação de Ordem (Subespaços)" aria-live="polite" hidden></div>`,
     `<div class="ident-charts-grid">`,
     `<div class="chart-card">`,
     `<div id="id-response-chart-slot" class="chart-container"></div>`,
@@ -213,15 +520,39 @@ export class IdentificationView {
 
   private readonly modelsSessionListEl: HTMLElement | null;
   private readonly diagnosticsPanelEl: HTMLElement | null;
+  private readonly subspaceSvdCardEl: HTMLElement | null;
   private readonly responseChartSlotEl: HTMLElement | null;
   private readonly residualsChartSlotEl: HTMLElement | null;
   private readonly responseTableSlotEl: HTMLElement | null;
   private readonly residualsTableSlotEl: HTMLElement | null;
 
+  private readonly orderFamilyEl: HTMLSelectElement | null;
+  private readonly orderCriterionEl: HTMLSelectElement | null;
+  private readonly orderMinEl: HTMLInputElement | null;
+  private readonly orderMaxEl: HTMLInputElement | null;
+  private readonly orderNkEl: HTMLInputElement | null;
+  private readonly orderResultsEl: HTMLElement | null;
+
+  private readonly preprocessDetrendEl: HTMLSelectElement | null;
+  private readonly preprocessNormalizeEl: HTMLInputElement | null;
+  private readonly preprocessResultEl: HTMLElement | null;
+  private readonly splitDatasetResultEl: HTMLElement | null;
+  private readonly peOrderEl: HTMLInputElement | null;
+  private readonly pePrecheckResultEl: HTMLElement | null;
+  private readonly prbsNSamplesEl: HTMLInputElement | null;
+  private readonly prbsDtEl: HTMLInputElement | null;
+  private readonly prbsAmplitudeEl: HTMLInputElement | null;
+  private readonly prbsRegLenEl: HTMLInputElement | null;
+  private readonly prbsSeedEl: HTMLInputElement | null;
+  private readonly prbsResultEl: HTMLElement | null;
+  private readonly exportCsvResultEl: HTMLElement | null;
+
   private readonly sessionModels: SessionIdentifiedModelEntry[] = [];
   private activeFocusedEntryId: string | null = null;
   private lastIngestedKey = "";
   private lastBoardRenderKey = "";
+  private lastOrderSelectionResult: SelectModelOrderResult | null = null;
+  private lastSvdRenderKey = "";
 
   constructor(options: IdentificationViewOptions) {
     this.shell = options.shell;
@@ -244,10 +575,32 @@ export class IdentificationView {
 
     this.modelsSessionListEl = this.container.querySelector<HTMLElement>("#id-models-session-list");
     this.diagnosticsPanelEl = this.container.querySelector<HTMLElement>("#id-diagnostics-panel");
+    this.subspaceSvdCardEl = this.container.querySelector<HTMLElement>("#id-subspace-svd-card");
     this.responseChartSlotEl = this.container.querySelector<HTMLElement>("#id-response-chart-slot");
     this.residualsChartSlotEl = this.container.querySelector<HTMLElement>("#id-residuals-chart-slot");
     this.responseTableSlotEl = this.container.querySelector<HTMLElement>("#id-response-table-slot");
     this.residualsTableSlotEl = this.container.querySelector<HTMLElement>("#id-residuals-table-slot");
+
+    this.orderFamilyEl = this.container.querySelector<HTMLSelectElement>("#id-order-family");
+    this.orderCriterionEl = this.container.querySelector<HTMLSelectElement>("#id-order-criterion");
+    this.orderMinEl = this.container.querySelector<HTMLInputElement>("#id-order-min");
+    this.orderMaxEl = this.container.querySelector<HTMLInputElement>("#id-order-max");
+    this.orderNkEl = this.container.querySelector<HTMLInputElement>("#id-order-nk");
+    this.orderResultsEl = this.container.querySelector<HTMLElement>("#id-order-selection-results");
+
+    this.preprocessDetrendEl = this.container.querySelector<HTMLSelectElement>("#id-preprocess-detrend");
+    this.preprocessNormalizeEl = this.container.querySelector<HTMLInputElement>("#id-preprocess-normalize");
+    this.preprocessResultEl = this.container.querySelector<HTMLElement>("#id-preprocess-result");
+    this.splitDatasetResultEl = this.container.querySelector<HTMLElement>("#id-split-dataset-result");
+    this.peOrderEl = this.container.querySelector<HTMLInputElement>("#id-pe-order");
+    this.pePrecheckResultEl = this.container.querySelector<HTMLElement>("#id-pe-precheck-result");
+    this.prbsNSamplesEl = this.container.querySelector<HTMLInputElement>("#id-prbs-n-samples");
+    this.prbsDtEl = this.container.querySelector<HTMLInputElement>("#id-prbs-dt");
+    this.prbsAmplitudeEl = this.container.querySelector<HTMLInputElement>("#id-prbs-amplitude");
+    this.prbsRegLenEl = this.container.querySelector<HTMLInputElement>("#id-prbs-register-length");
+    this.prbsSeedEl = this.container.querySelector<HTMLInputElement>("#id-prbs-seed");
+    this.prbsResultEl = this.container.querySelector<HTMLElement>("#id-prbs-result");
+    this.exportCsvResultEl = this.container.querySelector<HTMLElement>("#id-export-csv-result");
 
     this.bindEvents();
   }
@@ -359,13 +712,62 @@ export class IdentificationView {
     this.container
       .querySelector<HTMLElement>('[data-action="id-split-dataset"]')
       ?.addEventListener("click", () => {
-        void idWorkspace
-          .splitSelectedDatasetTrainHoldout({
-            trainFraction: this.getConfiguredTrainFraction(),
-          })
-          .catch((err: unknown) => {
-            this.shell.presentError(err);
-          });
+        void this.handleSplitDataset().catch((err: unknown) => {
+          this.shell.presentError(err);
+        });
+      });
+
+    this.container
+      .querySelector<HTMLElement>('[data-action="id-preprocess-dataset"]')
+      ?.addEventListener("click", () => {
+        void this.handlePreprocessDataset().catch((err: unknown) => {
+          this.shell.presentError(err);
+        });
+      });
+
+    this.container
+      .querySelector<HTMLElement>('[data-action="id-check-pe"]')
+      ?.addEventListener("click", () => {
+        void this.handleCheckPe().catch((err: unknown) => {
+          this.shell.presentError(err);
+        });
+      });
+
+    this.container
+      .querySelector<HTMLElement>('[data-action="id-generate-prbs"]')
+      ?.addEventListener("click", () => {
+        void this.handleGeneratePrbs().catch((err: unknown) => {
+          this.shell.presentError(err);
+        });
+      });
+
+    this.container
+      .querySelector<HTMLElement>('[data-action="id-export-csv"]')
+      ?.addEventListener("click", () => {
+        void this.handleExportCsv().catch((err: unknown) => {
+          this.shell.presentError(err);
+        });
+      });
+
+    this.container
+      .querySelector<HTMLElement>('[data-action="id-select-order"]')
+      ?.addEventListener("click", () => {
+        void this.handleSelectModelOrder().catch((err: unknown) => {
+          this.shell.presentError(err);
+        });
+      });
+
+    this.container
+      .querySelector<HTMLElement>('[data-action="id-svd-probe"]')
+      ?.addEventListener("click", () => {
+        const method = this.subMethodEl?.value === "n4sid" ? "n4sid" : "moesp";
+        const order = Number(this.subOrderEl?.value ?? "2");
+        const horizon = Number(this.subHorizonEl?.value ?? "8");
+        void this.executeQuickTool("identification.fit_subspace", {
+          method,
+          order: Number.isFinite(order) ? Math.max(1, Math.floor(order)) : 2,
+          horizon: Number.isFinite(horizon) ? Math.max(2, Math.floor(horizon)) : 8,
+        });
       });
 
     this.partitionSelectEl?.addEventListener("change", () => {
@@ -677,6 +1079,468 @@ export class IdentificationView {
     return this.sessionModels;
   }
 
+  private buildRpcContext(prefix = "id-ph15"): { request_id: string; project_id: string; project_revision: number } {
+    const lqr = this.shell.getLqrWorkspace();
+    return {
+      request_id: `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      project_id: lqr.getProjectId(),
+      project_revision: lqr.getProjectRevision(),
+    };
+  }
+
+  private async invokePhase15Rpc<TResult extends Record<string, unknown>>(
+    operation: string,
+    payload: Record<string, unknown>,
+  ): Promise<RpcResponse & { result: TResult | null }> {
+    const client = this.shell.getClient();
+    const ctx = this.buildRpcContext();
+    let response: RpcResponse;
+    if (operation === "identification.select_model_order" && typeof client.selectModelOrder === "function") {
+      response = await client.selectModelOrder(ctx, payload as never, { commitOnSuccess: false });
+    } else if (operation === "identification.preprocess_dataset" && typeof client.preprocessDataset === "function") {
+      response = await client.preprocessDataset(ctx, payload as never, { commitOnSuccess: false });
+    } else if (operation === "identification.split_train_validation" && typeof client.splitTrainValidation === "function") {
+      response = await client.splitTrainValidation(ctx, payload as never, { commitOnSuccess: false });
+    } else if (
+      operation === "identification.check_persistence_of_excitation" &&
+      typeof client.checkPersistenceOfExcitation === "function"
+    ) {
+      response = await client.checkPersistenceOfExcitation(ctx, payload as never, { commitOnSuccess: false });
+    } else if (operation === "identification.generate_prbs" && typeof client.generatePrbs === "function") {
+      response = await client.generatePrbs(ctx, payload as never, { commitOnSuccess: false });
+    } else if (operation === "io.dataset_to_csv" && typeof client.datasetToCsv === "function") {
+      response = await client.datasetToCsv(ctx, payload as never, { commitOnSuccess: false });
+    } else {
+      response = await client.execute(
+        {
+          api_version: RPC_API_VERSION,
+          request_id: `id-ph15-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          project_id: ctx.project_id,
+          project_revision: ctx.project_revision,
+          operation,
+          payload,
+          options: {},
+          timeout_policy: { hard_timeout_ms: 60000, cancel_on_supersede: false },
+        },
+        { commitOnSuccess: false },
+      );
+    }
+
+    if (response.status === "failure" || !response.result) {
+      const err = response.error ?? {
+        code: "VALIDATION_ERROR" as const,
+        message: `Operação '${operation}' falhou.`,
+      };
+      throw new ControlLabBridgeError(err.code, err.message, {
+        parameters: err.parameters,
+        next_step: err.next_step,
+        details: err.details,
+      });
+    }
+    return response as RpcResponse & { result: TResult | null };
+  }
+
+  private requireSelectedDataset(): { ref: { id: string; revision: number }; value: Record<string, unknown> } {
+    const sel = this.shell.getTypedWorkspace().getEffectiveSelection("dataset");
+    if (!sel || sel.object.kind !== "Dataset") {
+      throw new ControlLabBridgeError(
+        "VALIDATION_ERROR",
+        "Selecione ou importe um Dataset na Etapa 1 antes de executar esta operação.",
+      );
+    }
+    return { ref: sel.ref, value: sel.object.value };
+  }
+
+  private async handlePreprocessDataset(): Promise<void> {
+    const ds = this.requireSelectedDataset();
+    const detrendMode = (this.preprocessDetrendEl?.value ?? "mean") as "none" | "mean" | "linear";
+    const normalize = this.preprocessNormalizeEl?.checked === true;
+    const resp = await this.invokePhase15Rpc<PreprocessDatasetResult>("identification.preprocess_dataset", {
+      dataset_ref: ds.ref,
+      detrend_mode: detrendMode,
+      normalize,
+    });
+    const res = resp.result!;
+    let registeredId =
+      (isPlainObject(res.dataset_ref) && typeof res.dataset_ref.id === "string" ? res.dataset_ref.id : null) ??
+      (isPlainObject(res.dataset) && typeof res.dataset.id === "string" ? res.dataset.id : `${ds.ref.id}-pre`);
+    if (isCanonicalDatasetDto(res.dataset)) {
+      const reg = await this.shell.getTypedWorkspace().registerTypedObject(res.dataset, {
+        persistToIndexedDB: true,
+        selectRole: "dataset",
+      });
+      registeredId = `${reg.id}#r${reg.revision}`;
+    }
+    if (this.preprocessResultEl) {
+      this.preprocessResultEl.innerHTML = `<span class="badge badge-stable">Pré-processado</span> Dataset <code>${escapeHtml(registeredId)}</code> · detrend=<code>${escapeHtml(detrendMode)}</code> · normalize=<code>${escapeHtml(String(normalize))}</code>`;
+    }
+    this.shell
+      .getAnnouncer()
+      .announce(`Dataset pré-processado (${registeredId}, detrend=${detrendMode}).`, "polite", "status");
+  }
+
+  private async handleSplitDataset(): Promise<void> {
+    const ds = this.requireSelectedDataset();
+    const trainRatio = this.getConfiguredTrainFraction();
+    const idWorkspace = this.shell.getIdentificationWorkspace();
+
+    const resp = await this.invokePhase15Rpc<SplitTrainValidationResult>("identification.split_train_validation", {
+      dataset_ref: ds.ref,
+      train_ratio: trainRatio,
+    });
+    const res = resp.result!;
+    const meta = (isPlainObject(res.split_metadata) ? res.split_metadata : isPlainObject(res.split_info) ? res.split_info : {}) as Record<string, unknown>;
+    let nTrain = typeof meta.n_train === "number" ? meta.n_train : null;
+    let nVal = typeof meta.n_val === "number" ? meta.n_val : null;
+    let trainLabel =
+      (isPlainObject(res.train_dataset_ref) && typeof res.train_dataset_ref.id === "string" ? res.train_dataset_ref.id : null) ??
+      `${ds.ref.id}-train`;
+    let valLabel =
+      (isPlainObject(res.val_dataset_ref) && typeof res.val_dataset_ref.id === "string" ? res.val_dataset_ref.id : null) ??
+      `${ds.ref.id}-val`;
+
+    if (isCanonicalDatasetDto(res.train_dataset) && isCanonicalDatasetDto(res.val_dataset)) {
+      const trReg = await this.shell.getTypedWorkspace().registerTypedObject(res.train_dataset, {
+        persistToIndexedDB: true,
+        selectRole: "dataset",
+      });
+      const vaReg = await this.shell.getTypedWorkspace().registerTypedObject(res.val_dataset, {
+        persistToIndexedDB: true,
+        selectRole: "valDataset",
+      });
+      trainLabel = `${trReg.id}#r${trReg.revision}`;
+      valLabel = `${vaReg.id}#r${vaReg.revision}`;
+    } else {
+      const fallback = await idWorkspace.splitSelectedDatasetTrainHoldout({ trainFraction: trainRatio });
+      nTrain = nTrain ?? fallback.trainSamples;
+      nVal = nVal ?? fallback.valSamples;
+      trainLabel = `${fallback.trainDataset.id}#r${fallback.trainDataset.revision}`;
+      valLabel = `${fallback.valDataset.id}#r${fallback.valDataset.revision}`;
+    }
+
+    if (this.splitDatasetResultEl) {
+      this.splitDatasetResultEl.innerHTML = `<span class="badge badge-stable">Particionado</span> Treino: <code>${escapeHtml(trainLabel)}</code> (n_train=<code>${escapeHtml(String(nTrain ?? "N/D"))}</code>) · Validação: <code>${escapeHtml(valLabel)}</code> (n_val=<code>${escapeHtml(String(nVal ?? "N/D"))}</code>)`;
+    }
+    this.shell
+      .getAnnouncer()
+      .announce(`Dataset particionado: treino=${nTrain ?? "?"} amostras, validação=${nVal ?? "?"} amostras.`, "polite", "status");
+  }
+
+  private async handleCheckPe(): Promise<void> {
+    const ds = this.requireSelectedDataset();
+    const rawOrder = Number(this.peOrderEl?.value ?? "4");
+    const order = Number.isFinite(rawOrder) ? Math.max(1, Math.floor(rawOrder)) : 4;
+    const resp = await this.invokePhase15Rpc<CheckPersistenceOfExcitationResult>(
+      "identification.check_persistence_of_excitation",
+      {
+        dataset_ref: ds.ref,
+        order,
+      },
+    );
+    const res = resp.result!;
+    const decimals = this.shell.getDisplayDecimals();
+    const passed = res.is_persistently_exciting === true;
+    const badge = passed
+      ? `<span class="badge badge-stable" data-pe-precheck="passed">PE Satisfeita</span>`
+      : `<span class="badge badge-experimental" data-pe-precheck="failed">PE Insuficiente</span>`;
+    const numRank = typeof res.numerical_rank === "number" ? String(Math.round(res.numerical_rank)) : "N/D";
+    const maxOrd = typeof res.max_order_satisfied === "number" ? String(Math.round(res.max_order_satisfied)) : "N/D";
+    const cond =
+      typeof res.condition_number === "number" && Number.isFinite(res.condition_number)
+        ? formatNumericDisplay(res.condition_number, decimals)
+        : "N/D";
+
+    if (this.pePrecheckResultEl) {
+      this.pePrecheckResultEl.innerHTML = [
+        badge,
+        ` <span>Ordem testada: <code>${escapeHtml(String(order))}</code></span>`,
+        ` · <span>Posto numérico: <code>${escapeHtml(numRank)}</code></span>`,
+        ` · <span>Ordem máx. PE: <code>${escapeHtml(maxOrd)}</code></span>`,
+        ` · <span>κ: <code>${escapeHtml(cond)}</code></span>`,
+      ].join("");
+    }
+    this.shell
+      .getAnnouncer()
+      .announce(`Checagem PE (ordem ${order}): ${passed ? "satisfeita" : "insuficiente"}.`, "polite", "status");
+  }
+
+  private async handleGeneratePrbs(): Promise<void> {
+    const nSamples = Math.max(16, Math.floor(Number(this.prbsNSamplesEl?.value ?? "128") || 128));
+    const dt = Number(this.prbsDtEl?.value ?? "0.1");
+    const amplitude = Number(this.prbsAmplitudeEl?.value ?? "1");
+    const registerLength = Math.max(2, Math.min(16, Math.floor(Number(this.prbsRegLenEl?.value ?? "7") || 7)));
+    const seedRaw = this.prbsSeedEl?.value?.trim() ?? "";
+    const seed = seedRaw.length > 0 && Number.isFinite(Number(seedRaw)) ? Math.floor(Number(seedRaw)) : 42;
+    const datasetId = `ds-prbs-${nSamples}-s${seed}`;
+
+    const resp = await this.invokePhase15Rpc<GeneratePrbsResult>("identification.generate_prbs", {
+      n_samples: nSamples,
+      dt: Number.isFinite(dt) && dt > 0 ? dt : 0.1,
+      amplitude: Number.isFinite(amplitude) && amplitude > 0 ? amplitude : 1.0,
+      register_length: registerLength,
+      seed,
+      dataset_id: datasetId,
+    });
+    const res = resp.result!;
+    const dto = buildDatasetDtoFromPrbsResult(res);
+    const reg = await this.shell.getTypedWorkspace().registerTypedObject(dto, {
+      persistToIndexedDB: true,
+      selectRole: "dataset",
+    });
+
+    if (this.prbsResultEl) {
+      this.prbsResultEl.innerHTML = `<span class="badge badge-stable">PRBS Gerado</span> Dataset <code>${escapeHtml(reg.id)}#r${reg.revision}</code> (N=<code>${escapeHtml(String(res.n_samples ?? nSamples))}</code>, dt=<code>${escapeHtml(String(res.dt ?? dt))}</code> s, LFSR=<code>${escapeHtml(String(res.register_length ?? registerLength))}</code> bits)`;
+    }
+    this.shell
+      .getAnnouncer()
+      .announce(`Dataset PRBS '${reg.id}' gerado e selecionado no Workspace.`, "polite", "status");
+  }
+
+  private async handleExportCsv(): Promise<void> {
+    const ds = this.requireSelectedDataset();
+    const resp = await this.invokePhase15Rpc<DatasetToCsvResult>("io.dataset_to_csv", {
+      dataset_ref: ds.ref,
+      delimiter: ",",
+      include_metadata_comments: true,
+      filename: `${ds.ref.id}.csv`,
+    });
+    const res = resp.result!;
+    const filename = typeof res.filename === "string" && res.filename.trim() ? res.filename.trim() : `${ds.ref.id}.csv`;
+    const csvText = typeof res.csv_text === "string" ? res.csv_text : "";
+    const doc = this.container.ownerDocument ?? (typeof document !== "undefined" ? document : null);
+    triggerCsvTextDownload(csvText, filename, doc);
+
+    if (this.exportCsvResultEl) {
+      this.exportCsvResultEl.innerHTML = `<span class="badge badge-stable">CSV Exportado</span> Arquivo <code>${escapeHtml(filename)}</code> (<code>${escapeHtml(String(res.n_samples ?? 0))}</code> amostras)`;
+    }
+    this.shell
+      .getAnnouncer()
+      .announce(`Dataset exportado em CSV (${filename}).`, "polite", "status");
+  }
+
+  private async handleSelectModelOrder(): Promise<void> {
+    const ds = this.requireSelectedDataset();
+    const valSel = this.shell.getTypedWorkspace().getEffectiveSelection("valDataset");
+    const rawFamily = this.orderFamilyEl?.value ?? "arx";
+    const isSubspace = rawFamily === "subspace" || rawFamily === "subspace_moesp" || rawFamily === "subspace_n4sid";
+    const family = isSubspace ? "subspace" : rawFamily === "oe" ? "oe" : "arx";
+    const subspaceMethod = rawFamily === "subspace_n4sid" ? "n4sid" : "moesp";
+    const criterion = this.orderCriterionEl?.value ?? "bic";
+
+    const minOrd = Math.max(1, Math.floor(Number(this.orderMinEl?.value ?? "1") || 1));
+    const maxOrd = Math.max(minOrd, Math.floor(Number(this.orderMaxEl?.value ?? "5") || 5));
+    const nkVal = Math.max(0, Math.floor(Number(this.orderNkEl?.value ?? "1") || 1));
+    const range = Array.from({ length: maxOrd - minOrd + 1 }, (_, i) => minOrd + i);
+
+    const payload: Record<string, unknown> = {
+      dataset_ref: ds.ref,
+      family,
+      criterion,
+      ...(valSel?.object.kind === "Dataset" ? { val_dataset_ref: valSel.ref } : {}),
+    };
+
+    if (family === "subspace") {
+      payload.subspace_method = subspaceMethod;
+      payload.order_range = range;
+      const horizonVal = Math.max(maxOrd + 2, Math.floor(Number(this.subHorizonEl?.value ?? "8") || 8));
+      payload.horizon = horizonVal;
+    } else if (family === "oe") {
+      payload.nb_range = range;
+      payload.nf_range = range;
+      payload.nk_range = [nkVal];
+    } else {
+      payload.na_range = range;
+      payload.nb_range = range;
+      payload.nk_range = [nkVal];
+    }
+
+    const resp = await this.invokePhase15Rpc<SelectModelOrderResult>("identification.select_model_order", payload);
+    this.lastOrderSelectionResult = resp.result;
+    this.renderOrderSelectionResults();
+    this.shell
+      .getAnnouncer()
+      .announce(`Seleção automática de ordem (${family.toUpperCase()} / ${criterion.toUpperCase()}) concluída.`, "polite", "status");
+  }
+
+  private renderOrderSelectionResults(): void {
+    if (!this.orderResultsEl) return;
+    const res = this.lastOrderSelectionResult;
+    if (!res) {
+      this.orderResultsEl.innerHTML = "";
+      return;
+    }
+    const decimals = this.shell.getDisplayDecimals();
+    const fmt = (v: unknown): string =>
+      typeof v === "number" && Number.isFinite(v) ? formatNumericDisplay(v, decimals) : "N/D";
+    const fmtInt = (v: unknown): string =>
+      typeof v === "number" && Number.isFinite(v) ? String(Math.round(v)) : "N/D";
+
+    const rows = Array.isArray(res.candidates)
+      ? res.candidates
+      : Array.isArray(res.table)
+        ? res.table
+        : [];
+    const family = typeof res.family === "string" ? res.family : "arx";
+    const criterion = typeof res.criterion === "string" ? res.criterion.toUpperCase() : "BIC";
+    const bestOrder = res.best_order;
+
+    const formatOrderSpec = (item: Record<string, unknown> | number | null | undefined): string => {
+      if (typeof item === "number") return `n=${item}`;
+      if (!isPlainObject(item)) return "N/D";
+      if (typeof item.order === "number") {
+        const m = typeof item.method === "string" ? item.method.toUpperCase() : "SUBSPACE";
+        return `${m}(n=${item.order})`;
+      }
+      if (typeof item.nf === "number") {
+        return `OE(nb=${item.nb ?? "?"}, nf=${item.nf}, nk=${item.nk ?? 1})`;
+      }
+      return `ARX(na=${item.na ?? "?"}, nb=${item.nb ?? "?"}, nk=${item.nk ?? 1})`;
+    };
+
+    const isBestRow = (cand: Record<string, unknown>): boolean => {
+      if (typeof bestOrder === "number") {
+        return cand.order === bestOrder || cand.na === bestOrder;
+      }
+      if (!isPlainObject(bestOrder)) return false;
+      const keys = ["na", "nb", "nf", "nk", "order", "method"] as const;
+      const presentKeys = keys.filter((k) => bestOrder[k] !== undefined);
+      if (presentKeys.length === 0) return false;
+      return presentKeys.every((k) => cand[k] === bestOrder[k]);
+    };
+
+    const bestLabel = formatOrderSpec(bestOrder);
+    const bodyRowsHtml = rows
+      .map((cand) => {
+        const best = isBestRow(cand);
+        const label = formatOrderSpec(cand);
+        const nParams = cand.n_params ?? cand.n_parameters;
+        return [
+          `<tr${best ? ' class="id-order-row-best" data-best-order="true"' : ""}>`,
+          `<th scope="row">${escapeHtml(label)}${best ? ' <span class="badge badge-stable">Recomendado</span>' : ""}</th>`,
+          `<td class="tabular-num">${escapeHtml(fmt(cand.aic))}</td>`,
+          `<td class="tabular-num">${escapeHtml(fmt(cand.aicc))}</td>`,
+          `<td class="tabular-num">${escapeHtml(fmt(cand.bic ?? cand.mdl))}</td>`,
+          `<td class="tabular-num">${escapeHtml(fmt(cand.fpe))}</td>`,
+          `<td class="tabular-num">${escapeHtml(fmtInt(nParams))}</td>`,
+          `</tr>`,
+        ].join("");
+      })
+      .join("");
+
+    this.orderResultsEl.innerHTML = [
+      `<div class="id-order-summary-bar">`,
+      `<span><strong>Melhor ordem (${escapeHtml(family.toUpperCase())} · ${escapeHtml(criterion)}):</strong> <code>${escapeHtml(bestLabel)}</code> (valor=<code>${escapeHtml(fmt(res.best_criterion_value))}</code>)</span>`,
+      `<button type="button" id="btn-id-apply-best-order" class="touch-control btn-primary btn-small" data-action="id-apply-best-order">Aplicar Melhor Ordem</button>`,
+      `</div>`,
+      `<table class="accessible-data-table id-order-table" aria-label="Tabela comparativa de seleção automática de ordem">`,
+      `<thead><tr><th scope="col">Ordem Candidata</th><th scope="col">AIC</th><th scope="col">AICc</th><th scope="col">BIC</th><th scope="col">FPE</th><th scope="col">n_params</th></tr></thead>`,
+      `<tbody>${bodyRowsHtml}</tbody>`,
+      `</table>`,
+    ].join("");
+
+    this.orderResultsEl
+      .querySelector<HTMLElement>("#btn-id-apply-best-order")
+      ?.addEventListener("click", () => {
+        this.applyBestOrder(res);
+      });
+  }
+
+  private applyBestOrder(res: SelectModelOrderResult): void {
+    const best = res.best_order;
+    if (typeof best === "number" && Number.isFinite(best)) {
+      if (this.subOrderEl) this.subOrderEl.value = String(Math.max(1, Math.round(best)));
+      this.shell.getAnnouncer().announce(`Ordem n=${Math.round(best)} aplicada ao estimador de subespaços.`, "polite", "status");
+      return;
+    }
+    if (!isPlainObject(best)) return;
+    if (typeof best.order === "number" && Number.isFinite(best.order)) {
+      if (this.subOrderEl) this.subOrderEl.value = String(Math.max(1, Math.round(best.order)));
+      if (typeof best.method === "string" && this.subMethodEl) {
+        this.subMethodEl.value = best.method === "n4sid" ? "n4sid" : "moesp";
+      }
+      this.shell.getAnnouncer().announce(`Ordem de subespaços n=${Math.round(best.order)} aplicada.`, "polite", "status");
+      return;
+    }
+    const naVal = typeof best.na === "number" ? best.na : typeof best.nf === "number" ? best.nf : null;
+    if (naVal !== null && this.arxNaEl) this.arxNaEl.value = String(Math.max(1, Math.round(naVal)));
+    if (typeof best.nb === "number" && this.arxNbEl) this.arxNbEl.value = String(Math.max(1, Math.round(best.nb)));
+    if (typeof best.nk === "number" && this.arxNkEl) this.arxNkEl.value = String(Math.max(0, Math.round(best.nk)));
+    this.shell
+      .getAnnouncer()
+      .announce(
+        `Ordem aplicada: na=${naVal ?? "?"}, nb=${best.nb ?? "?"}, nk=${best.nk ?? 1}.`,
+        "polite",
+        "status",
+      );
+  }
+
+  private renderSubspaceSvdCard(focusedReport: IdentificationReportView | null, decimals: number): void {
+    if (!this.subspaceSvdCardEl) return;
+    const svals = focusedReport?.excitation.hankel_singular_values ?? [];
+    const suggestion = computeSubspaceSvdOrderSuggestion(svals);
+    if (!suggestion) {
+      setElHidden(this.subspaceSvdCardEl, true);
+      this.lastSvdRenderKey = "";
+      return;
+    }
+    setElHidden(this.subspaceSvdCardEl, false);
+    const renderKey = `${decimals}:${svals.join(",")}`;
+    if (renderKey === this.lastSvdRenderKey) return;
+    this.lastSvdRenderKey = renderKey;
+
+    const fmt = (v: number | null): string => {
+      if (v === null || !Number.isFinite(v)) return "—";
+      if (v >= 1e6) return ">1e6";
+      return formatNumericDisplay(v, decimals);
+    };
+
+    const svgHtml = renderSubspaceSvdScreeSvg(suggestion, decimals);
+    const rowsHtml = suggestion.rows
+      .map((r) => {
+        const isBest = r.k === suggestion.suggestedOrder;
+        return [
+          `<tr${isBest ? ' class="id-order-row-best" data-svd-suggested="true"' : ""}>`,
+          `<th scope="row">${r.k}${isBest ? ' <span class="badge badge-heuristic">Salto máx.</span>' : ""}</th>`,
+          `<td class="tabular-num">${escapeHtml(fmt(r.sigma))}</td>`,
+          `<td class="tabular-num">${escapeHtml(fmt(r.normalized))}</td>`,
+          `<td class="tabular-num">${escapeHtml(fmt(r.gapRatio))}</td>`,
+          `</tr>`,
+        ].join("");
+      })
+      .join("");
+
+    this.subspaceSvdCardEl.innerHTML = [
+      `<div class="id-diag-card-head">`,
+      `<h5>SVD de Hankel / Indicação de Ordem (Subespaços)</h5>`,
+      `<span class="badge badge-heuristic">Indicador exploratório · confirmar com BIC/AIC</span>`,
+      `</div>`,
+      `<div class="id-order-summary-bar">`,
+      `<span><strong>Ordem sugerida pelo salto espectral SVD:</strong> <code>n = ${suggestion.suggestedOrder}</code> (razão máxima σ<sub>k</sub>/σ<sub>k+1</sub> = <code>${escapeHtml(fmt(suggestion.maxGapRatio))}</code>, limiar σ<sub>k</sub> &gt; 10<sup>-3</sup>·σ<sub>1</sub>)</span>`,
+      `<button type="button" id="btn-id-apply-svd-order" class="touch-control btn-primary btn-small" data-action="id-apply-svd-order" data-svd-order="${suggestion.suggestedOrder}">Aplicar Ordem SVD (n=${suggestion.suggestedOrder})</button>`,
+      `</div>`,
+      svgHtml,
+      `<table class="accessible-data-table id-svd-table" aria-label="Valores singulares de Hankel e razão de salto espectral">`,
+      `<thead><tr><th scope="col">k</th><th scope="col">σ_k</th><th scope="col">σ_k / σ_1</th><th scope="col">σ_k / σ_{k+1}</th></tr></thead>`,
+      `<tbody>${rowsHtml}</tbody>`,
+      `</table>`,
+    ].join("");
+
+    this.subspaceSvdCardEl
+      .querySelector<HTMLElement>("#btn-id-apply-svd-order")
+      ?.addEventListener("click", () => {
+        if (this.subOrderEl) {
+          this.subOrderEl.value = String(suggestion.suggestedOrder);
+        }
+        this.shell
+          .getAnnouncer()
+          .announce(
+            `Ordem sugerida pelo SVD de Hankel (n=${suggestion.suggestedOrder}) aplicada ao estimador de subespaços.`,
+            "polite",
+            "status",
+          );
+      });
+  }
+
   public render(): void {
     const activeTab = this.shell.getActiveTab();
     const isIdentification = activeTab === "identification";
@@ -857,6 +1721,8 @@ export class IdentificationView {
         ].join("");
       }
     }
+
+    this.renderSubspaceSvdCard(focusedReport, decimals);
 
     const themeMode = this.shell.getThemeMode();
     const idRespChart = idWorkspace.buildResponseChart();

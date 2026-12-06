@@ -4857,8 +4857,10 @@ export class LmiView {
           ? `<button type="button" id="btn-lmi-copy-matrices" class="touch-control btn-secondary btn-small" data-action="lmi-copy-matrices">Copiar Matrizes</button>`
           : "";
       const registerRecoveredBtnLabel = extractedForAction?.isObserver
-        ? "Registrar Observador no Workspace"
-        : "Registrar Controlador no Workspace";
+        ? "Salvar Observador no Workspace"
+        : extractedForAction?.controller?.kind === "PDCController"
+          ? "Salvar PDC no Workspace"
+          : "Salvar Ganho no Workspace";
       const registerRecoveredBtnHtml = extractedForAction
         ? `<button type="button" id="btn-lmi-register-recovered" class="touch-control btn-primary btn-small" data-action="lmi-register-recovered">${escapeHtml(registerRecoveredBtnLabel)}</button>`
         : "";

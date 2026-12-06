@@ -905,7 +905,7 @@ test("4b — Tab 7 LMI Editor TS Observer synthesis (L[1], L[2]) labels register
       "Button label must switch to 'Registrar Observador no Workspace' for observer synthesis",
     );
     assert.ok(regRecoveredBtn, "#btn-lmi-register-recovered must exist");
-    assert.equal(regRecoveredBtn.textContent.trim(), "Registrar Observador no Workspace");
+    assert.equal(regRecoveredBtn.textContent.trim(), "Salvar Observador no Workspace");
 
     // Click to register observer in Workspace
     regBtn.click();

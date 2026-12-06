@@ -35,6 +35,7 @@ export interface LmiDslSystemSpec {
   nCount: number | null;
   indices: string[];
   premises: "measured" | "unmeasured" | null;
+  unmeasuredObserver?: boolean;
   generalized: boolean;
   line: number;
 }
@@ -114,6 +115,7 @@ export interface LmiDslParseError {
 export interface LmiDslParseOptions {
   systemClass?: "lti" | "polytopic" | "ts";
   systemN?: number;
+  measuredCount?: number;
   deltaCount?: number;
   indexName?: string;
   extraIndices?: string[];
@@ -783,10 +785,11 @@ function parseSystemDirective(lineTxt: string, line: number): LmiDslSystemSpec |
   }
 
   let premises: "measured" | "unmeasured" | null = null;
+  const unmeasuredObserver = /\bunmeasured_observer\b/i.test(rest);
   const premMatch = /\bpremises\s*=\s*(measured|unmeasured|partially_observed)\b/i.exec(rest);
   if (premMatch) {
     premises = premMatch[1].toLowerCase() === "measured" ? "measured" : "unmeasured";
-  } else if (/\bunmeasured_observer\b/i.test(rest)) {
+  } else if (unmeasuredObserver) {
     premises = "unmeasured";
   }
 
@@ -797,6 +800,7 @@ function parseSystemDirective(lineTxt: string, line: number): LmiDslSystemSpec |
     nCount,
     indices,
     premises,
+    unmeasuredObserver,
     generalized,
     line,
   };
@@ -961,11 +965,17 @@ export function parseLmiDsl(
       const names = indexMatch[1].split(",").map((s) => s.trim()).filter(Boolean);
       const startNum = Number(indexMatch[2]);
       const endExpr = indexMatch[3].trim();
+      const upperEnd = endExpr.toUpperCase();
+      const isMeasCountToken = upperEnd === "NM" || upperEnd === "N_M" || upperEnd === "RM";
       const numericEnd = /^\d+$/.test(endExpr)
         ? Number(endExpr)
-        : endExpr.toUpperCase() === "K" && options?.deltaCount !== undefined
+        : upperEnd === "K" && options?.deltaCount !== undefined
           ? Math.max(1, options.deltaCount)
-          : effectiveSystemN;
+          : isMeasCountToken && options?.measuredCount !== undefined
+            ? Math.max(1, options.measuredCount)
+            : upperEnd === "N" && systemSpec?.unmeasuredObserver && options?.measuredCount !== undefined
+              ? Math.max(1, options.measuredCount)
+              : effectiveSystemN;
       const resolvedEnd = Math.max(startNum, numericEnd);
       for (const name of names) {
         indices.push({

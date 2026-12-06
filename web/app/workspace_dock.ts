@@ -569,6 +569,15 @@ export function formatDockObjectDisplayName(id: string): string {
   if (id.startsWith("ctrl-sf-") || id.startsWith("ctrl-lqr-") || id.startsWith("K_lqr_")) {
     return "Controlador LQR";
   }
+  if (id.startsWith("pdc-")) {
+    return "Controlador PDC";
+  }
+  if (id.startsWith("obs-ts-")) {
+    return "Observador TS";
+  }
+  if (id.startsWith("obs-")) {
+    return "Observador de Estados";
+  }
   if (id.startsWith("ctrl-lqg-")) {
     return "Controlador LQG";
   }
@@ -2312,6 +2321,10 @@ export class WorkspaceDockController {
         this.shell.switchTab("siso_frequency");
         return;
       }
+      if (action === "focus-lmi-controller") {
+        this.shell.switchTab("optimization_lmi");
+        return;
+      }
       if (!objectKey) return;
 
       if (action === "inspect-pending-identified") {
@@ -2432,9 +2445,28 @@ export class WorkspaceDockController {
       (m) => m.kind === "StateSpace" || m.kind === "TransferFunction",
     );
     if (!includeControllers) return models;
+    const hasTsPlants = this.collectModelsAndPlants().some((m) => isTsModelKind(m.kind));
     const ctrls = this.shell
       .getTypedWorkspace()
-      .listRegisteredObjects(["DynamicController", "StateFeedbackController"]);
+      .listRegisteredObjects([
+        "DynamicController",
+        "StateFeedbackController",
+        ...(hasTsPlants ? (["PDCController"] as const) : []),
+      ])
+      .filter((ctrl) => {
+        if (ctrl.kind !== "DynamicController") return true;
+        if (isPlainObject(ctrl.value.provenance) && isPlainObject(ctrl.value.provenance.ts_observer)) {
+          return false;
+        }
+        const ports = isPlainObject(ctrl.value.ports) ? ctrl.value.ports : null;
+        const outputs = ports && Array.isArray(ports.outputs) ? ports.outputs : null;
+        if (outputs && outputs.length > 0) {
+          return outputs.some(
+            (p) => isPlainObject(p) && (p.role === "u" || p.name === "u"),
+          );
+        }
+        return ctrl.value.interconnection_scheme !== "observer_based";
+      });
     const byKey = new Map<string, RegisteredTypedObject>();
     for (const item of [...models, ...ctrls]) {
       if (!byKey.has(item.key)) byKey.set(item.key, item);
@@ -2978,6 +3010,7 @@ export class WorkspaceDockController {
     const dynamicCtrls = typed.listRegisteredObjects([
       "DynamicController",
       "StateFeedbackController",
+      "PDCController",
     ]);
 
     const renderKey = JSON.stringify({
@@ -3175,10 +3208,36 @@ export class WorkspaceDockController {
       );
     }
     for (const dynCtrl of dynamicCtrls) {
+      const isTsObserver =
+        dynCtrl.kind === "DynamicController" &&
+        isPlainObject(dynCtrl.value.provenance) &&
+        isPlainObject(dynCtrl.value.provenance.ts_observer);
+      const isLtiObserver =
+        !isTsObserver &&
+        dynCtrl.kind === "DynamicController" &&
+        dynCtrl.value.interconnection_scheme === "observer_based";
       const ctrlBadge =
-        dynCtrl.kind === "StateFeedbackController"
-          ? "Realim. Estados (K)"
-          : "LQG / Dinâmico";
+        dynCtrl.kind === "PDCController"
+          ? "PDC (K[i])"
+          : isTsObserver
+            ? "Observador TS (L[i])"
+            : isLtiObserver
+              ? "Observador (L)"
+              : dynCtrl.kind === "StateFeedbackController"
+                ? "Realim. Estados (K)"
+                : "LQG / Dinâmico";
+      const ctrlAction =
+        dynCtrl.kind === "PDCController" || isTsObserver || isLtiObserver
+          ? "focus-lmi-controller"
+          : "focus-lqr-controller";
+      const ctrlActionLabel =
+        dynCtrl.kind === "PDCController"
+          ? "→ LMI/PDC"
+          : isTsObserver
+            ? "→ LMI/Obs. TS"
+            : isLtiObserver
+              ? "→ LMI/SS"
+              : "→ SS/LQR";
       ctrlCards.push(
         [
           `<div class="dock-item" data-dock-item-key="${escapeHtml(dynCtrl.key)}">`,
@@ -3189,7 +3248,7 @@ export class WorkspaceDockController {
           `</div>`,
           `<div class="dock-item-summary">${escapeHtml(dynCtrl.summary)}</div>`,
           `<div class="dock-item-actions">`,
-          `<button type="button" class="touch-control btn-secondary btn-small" data-dock-action="focus-lqr-controller">→ SS/LQR</button>`,
+          `<button type="button" class="touch-control btn-secondary btn-small" data-dock-action="${escapeHtml(ctrlAction)}">${escapeHtml(ctrlActionLabel)}</button>`,
           `</div>`,
           `</div>`,
         ].join(""),

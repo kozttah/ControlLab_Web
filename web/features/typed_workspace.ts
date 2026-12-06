@@ -51,6 +51,7 @@ export const TYPED_OBJECT_KINDS = [
   "FuzzySystem",
   "DynamicController",
   "StateFeedbackController",
+  "PDCController",
   ...TS_MODEL_KINDS,
 ] as const;
 export type TypedObjectKind = (typeof TYPED_OBJECT_KINDS)[number];
@@ -695,11 +696,31 @@ export function validateTypedCanonicalDto(raw: unknown): {
     validateTensorDescriptor(clean.Cc, "DynamicController.Cc");
     validateTensorDescriptor(clean.Dc, "DynamicController.Dc");
     const nStates = "shape" in ac ? (ac.shape[0] ?? 0) : 0;
-    const scheme =
-      typeof clean.interconnection_scheme === "string"
-        ? clean.interconnection_scheme
-        : "dynamic";
-    summary = `DynamicController (n=${nStates}, ${scheme})`;
+    if (isPlainObject(clean.provenance) && isPlainObject(clean.provenance.ts_observer)) {
+      const tsObs = clean.provenance.ts_observer;
+      const nMeasRules =
+        typeof tsObs.n_measured_rules === "number" && Number.isInteger(tsObs.n_measured_rules) && tsObs.n_measured_rules >= 1
+          ? tsObs.n_measured_rules
+          : Array.isArray(tsObs.L_i) && tsObs.L_i.length >= 1
+            ? tsObs.L_i.length
+            : 1;
+      const rawMethod = typeof tsObs.method === "string" ? tsObs.method : "";
+      const methodLabel =
+        rawMethod === "dmvt_nonlinearity"
+          ? "DMVT"
+          : rawMethod === "gradient_factorization"
+            ? "Gradiente/SVD"
+            : rawMethod === "user_defined"
+              ? "Manual"
+              : rawMethod || "LMI";
+      summary = `Observador TS (${nMeasRules} regras medidas, ${methodLabel})`;
+    } else {
+      const scheme =
+        typeof clean.interconnection_scheme === "string"
+          ? clean.interconnection_scheme
+          : "dynamic";
+      summary = `DynamicController (n=${nStates}, ${scheme})`;
+    }
   } else if (rawKind === "StateFeedbackController") {
     let dimsLabel = "";
     if (clean.K !== undefined && clean.K !== null) {
@@ -710,6 +731,61 @@ export function validateTypedCanonicalDto(raw: unknown): {
     }
     const signLabel = clean.feedback_sign === "positive" ? "u = +Kx" : "u = -Kx";
     summary = `StateFeedbackController (${dimsLabel}${signLabel})`;
+  } else if (rawKind === "PDCController") {
+    const feedbackSign = clean.feedback_sign;
+    if (feedbackSign !== "negative" && feedbackSign !== "positive") {
+      throw new ControlLabBridgeError(
+        "VALIDATION_ERROR",
+        `PDCController.feedback_sign inválido: '${String(feedbackSign)}' (esperado 'negative' ou 'positive').`,
+      );
+    }
+    if (clean.dt !== undefined) {
+      assertSampleTime(clean.dt, "PDCController.dt");
+    }
+    if (!Array.isArray(clean.K_i) || clean.K_i.length === 0) {
+      throw new ControlLabBridgeError(
+        "VALIDATION_ERROR",
+        "PDCController.K_i deve ser uma lista não vazia de tensores 2D float64.",
+      );
+    }
+    let mRef: number | null = null;
+    let nRef: number | null = null;
+    for (let idx = 0; idx < clean.K_i.length; idx += 1) {
+      const ki = assertRealFloat64Tensor(
+        validateTensorDescriptor(clean.K_i[idx], `PDCController.K_i[${idx}]`),
+        `PDCController.K_i[${idx}]`,
+      );
+      if (ki.shape.length !== 2 || ki.shape[0] < 1 || ki.shape[1] < 1) {
+        throw new ControlLabBridgeError(
+          "DIMENSION_MISMATCH",
+          `PDCController.K_i[${idx}] deve ser matriz 2D não vazia.`,
+        );
+      }
+      if (mRef === null) {
+        mRef = ki.shape[0];
+        nRef = ki.shape[1];
+      } else if (ki.shape[0] !== mRef || ki.shape[1] !== nRef) {
+        throw new ControlLabBridgeError(
+          "DIMENSION_MISMATCH",
+          `PDCController.K_i[${idx}] possui shape (${ki.shape[0]}, ${ki.shape[1]}), esperado (${mRef}, ${nRef}).`,
+        );
+      }
+    }
+    if (!isPlainObject(clean.membership_ref)) {
+      throw new ControlLabBridgeError(
+        "VALIDATION_ERROR",
+        "PDCController.membership_ref deve ser um objeto { model_id, model_revision }.",
+      );
+    }
+    assertNonEmptyStr(clean.membership_ref.model_id, "PDCController.membership_ref.model_id");
+    assertRevisionInt(clean.membership_ref.model_revision, "PDCController.membership_ref.model_revision");
+    if (!isPlainObject(clean.measurement_requirements)) {
+      throw new ControlLabBridgeError(
+        "VALIDATION_ERROR",
+        "PDCController.measurement_requirements deve ser um objeto.",
+      );
+    }
+    summary = `PDC (${clean.K_i.length} regras, ${mRef ?? 1}×${nRef ?? 1}, sinal ${feedbackSign === "negative" ? "-" : "+"})`;
   } else {
     summary = validateTsStateSpaceDto(clean, rawKind);
   }

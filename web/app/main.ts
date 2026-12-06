@@ -1408,6 +1408,10 @@ export function mountControlLabApp(
         return;
       }
       if (exampleKey === "ts_unmeasured_2r") {
+        const z1Min = -0.9974949866040544;
+        const z1Max = 0.9974949866040544;
+        const z2Min = 0.0707372016677029;
+        const z2Max = 1.0;
         const reg = await typedWorkspace.registerTypedObject(
           {
             schema_version: "1.0.0",
@@ -1417,31 +1421,56 @@ export function mountControlLabApp(
             dt: null,
             membership_spec: {
               version: "1.0.0",
-              premise_variables: ["z1"],
+              representation_kind: "sector_nonlinearity",
+              premise_variables: ["z1", "z2"],
               sum_to_one_domain: true,
               functions: [
-                { id: "mf-1", label: "h_1(z)", expression: "(1 + sin(z1)) / 2" },
-                { id: "mf-2", label: "h_2(z)", expression: "(1 - sin(z1)) / 2" },
+                { id: "mf-1", label: "h_1(z)", expression: "((1 + z1) / 2) * z2", bits: [0, 0] },
+                { id: "mf-2", label: "h_2(z)", expression: "((1 + z1) / 2) * (1 - z2)", bits: [0, 1] },
+                { id: "mf-3", label: "h_3(z)", expression: "((1 - z1) / 2) * z2", bits: [1, 0] },
+                { id: "mf-4", label: "h_4(z)", expression: "((1 - z1) / 2) * (1 - z2)", bits: [1, 1] },
               ],
             },
             premise_availability: {
               mode: "partially_observed",
-              measured_premises: [],
-              unmeasured_premises: ["z1"],
+              measured_premises: ["z1"],
+              unmeasured_premises: ["z2"],
               estimator_required_for_pdc: true,
             },
-            domain: { bounds: { z1: [-1, 1] } },
+            domain: {
+              bounds: {
+                x1: [-1.5, 1.5],
+                x2: [-1.5, 1.5],
+                z1: [-1, 1],
+                z2: [0, 1],
+              },
+              state_bounds: { x1: [-1.5, 1.5], x2: [-1.5, 1.5] },
+            },
             vertices: [
               {
                 vertex_id: "r1",
-                A: makeFloat64Tensor([2, 2], [0, 1, -1.8, -0.9]),
+                A: makeFloat64Tensor([2, 2], [0, 1 + 0.1 * z2Max, -2 + 0.2 * z1Max, -1.2]),
                 B: makeFloat64Tensor([2, 1], [0, 1]),
                 C: makeFloat64Tensor([1, 2], [1, 0]),
                 D: makeFloat64Tensor([1, 1], [0]),
               },
               {
                 vertex_id: "r2",
-                A: makeFloat64Tensor([2, 2], [0, 1, -2.2, -1.1]),
+                A: makeFloat64Tensor([2, 2], [0, 1 + 0.1 * z2Min, -2 + 0.2 * z1Max, -1.2]),
+                B: makeFloat64Tensor([2, 1], [0, 1]),
+                C: makeFloat64Tensor([1, 2], [1, 0]),
+                D: makeFloat64Tensor([1, 1], [0]),
+              },
+              {
+                vertex_id: "r3",
+                A: makeFloat64Tensor([2, 2], [0, 1 + 0.1 * z2Max, -2 + 0.2 * z1Min, -1.2]),
+                B: makeFloat64Tensor([2, 1], [0, 1]),
+                C: makeFloat64Tensor([1, 2], [1, 0]),
+                D: makeFloat64Tensor([1, 1], [0]),
+              },
+              {
+                vertex_id: "r4",
+                A: makeFloat64Tensor([2, 2], [0, 1 + 0.1 * z2Min, -2 + 0.2 * z1Min, -1.2]),
                 B: makeFloat64Tensor([2, 1], [0, 1]),
                 C: makeFloat64Tensor([1, 2], [1, 0]),
                 D: makeFloat64Tensor([1, 1], [0]),
@@ -1451,7 +1480,21 @@ export function mountControlLabApp(
             input_names: ["u1"],
             output_names: ["y1"],
             units: { time: "s", states: ["", ""], inputs: [""], outputs: [""] },
-            provenance: { source: "dock_example_loader" },
+            provenance: {
+              source: "dock_example_loader",
+              ts_derivation: {
+                method: "sector_nonlinearity",
+                A_expr: [["0", "1 + 0.1*z2"], ["-2 + 0.2*z1", "-1.2"]],
+                B_expr: [["0"], ["1"]],
+                C_expr: [["1", "0"]],
+                state_bounds: { x1: [-1.5, 1.5], x2: [-1.5, 1.5] },
+                premises: [
+                  { name: "z1", expression: "sin(x1)", min: z1Min, max: z1Max, measured: true },
+                  { name: "z2", expression: "cos(x2)", min: z2Min, max: z2Max, measured: false },
+                ],
+                measured_states: { x1: true, x2: false },
+              },
+            },
           },
           { selectRole: "tsModel" },
         );

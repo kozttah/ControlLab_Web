@@ -25,6 +25,7 @@ import {
   generateUuid,
   isPlainObject,
   RPC_API_VERSION,
+  type DeriveTsUnmeasuredObserverSpecResult,
   type Provenance,
   type RealTensor,
   type RpcResponse,
@@ -33,6 +34,7 @@ import {
   type TsPdcExportScenario,
   type TsPdcTrackingMode,
   type TsUnmeasuredObserverLmiResult,
+  type TsUnmeasuredObserverMethod,
 } from "../../bridge/protocol.ts";
 import {
   escapeHtml,
@@ -74,6 +76,7 @@ import {
   type LmiCompileContext,
   type LmiDeltaVertexMatrices,
   type LmiFusionStats,
+  type LmiMeasuredVertexMatrices,
   type LmiVertexMatrices,
 } from "./lmi_dsl_compiler.ts";
 import {
@@ -182,6 +185,20 @@ export interface SynthesizedControllerExtraction {
   systemKind: WorkspaceSystemDescriptor["kind"];
   feedbackSign: "negative" | "positive";
   canExportPathSim: boolean;
+  isObserver?: boolean;
+}
+
+interface DerivedTsObserverSpecCacheEntry {
+  cacheKey: string;
+  method: TsUnmeasuredObserverMethod;
+  measuredVertices: LmiMeasuredVertexMatrices[];
+  deltaVertices: LmiDeltaVertexMatrices[];
+  measuredPremises: string[];
+  unmeasuredPremises: string[];
+  nPlantRules: number;
+  nMeasuredRules: number;
+  nPerturbations: number;
+  references: string[];
 }
 
 export const BROWSER_ENVELOPE = {
@@ -193,6 +210,7 @@ export const BROWSER_ENVELOPE = {
 
 function setElHidden(el: Element | null | undefined, hidden: boolean): void {
   if (!el) return;
+  (el as HTMLElement).hidden = hidden;
   if (hidden) el.setAttribute("hidden", "true");
   else el.removeAttribute("hidden");
 }
@@ -277,12 +295,128 @@ function parseDeltaMatrixListJson(text: string): number[][][] | null {
       if (!Array.isArray(item) || item.length === 0 || !Array.isArray(item[0])) {
         return null;
       }
-      mats.push((item as unknown[][]).map((row) => row.map((v) => Number(v))));
+      const rows = (item as unknown[][]).map((row) => row.map((v) => Number(v)));
+      if (rows.some((r) => r.length !== rows[0].length || r.some((v) => !Number.isFinite(v)))) {
+        return null;
+      }
+      mats.push(rows);
     }
     return mats;
   } catch {
     return null;
   }
+}
+
+function coerceMatrixList3D(raw: unknown): number[][][] | null {
+  if (!Array.isArray(raw) || raw.length === 0) return null;
+  const out: number[][][] = [];
+  for (const item of raw) {
+    if (Array.isArray(item) && item.length > 0 && Array.isArray(item[0])) {
+      const mat = (item as unknown[][]).map((r) => r.map((v) => Number(v)));
+      if (mat.some((r) => r.length !== mat[0].length || r.some((v) => !Number.isFinite(v)))) {
+        return null;
+      }
+      out.push(mat);
+    } else {
+      const t = extractRealTensor2D(item);
+      if (!t) return null;
+      const mat: number[][] = [];
+      for (let r = 0; r < t.rows; r += 1) {
+        mat.push(t.data.slice(r * t.cols, (r + 1) * t.cols));
+      }
+      out.push(mat);
+    }
+  }
+  return out;
+}
+
+function averageMatrixList(mats: readonly number[][][], rows: number, cols: number): number[][] {
+  const acc: number[][] = Array.from({ length: rows }, () => Array(cols).fill(0));
+  if (mats.length === 0) return acc;
+  for (const m of mats) {
+    for (let r = 0; r < rows; r += 1) {
+      for (let c = 0; c < cols; c += 1) {
+        acc[r][c] += Number(m[r]?.[c] ?? 0);
+      }
+    }
+  }
+  const inv = 1 / mats.length;
+  for (let r = 0; r < rows; r += 1) {
+    for (let c = 0; c < cols; c += 1) {
+      acc[r][c] *= inv;
+    }
+  }
+  return acc;
+}
+
+function buildCanonicalObserverDynamicController(params: {
+  id: string;
+  revision: number;
+  dt: number | null;
+  n: number;
+  m: number;
+  p: number;
+  stateNames: readonly string[];
+  AmVertices: readonly number[][][];
+  BmVertices: readonly number[][][];
+  CmVertices: readonly number[][][];
+  gainsL: readonly number[][][];
+  provenance: Record<string, unknown>;
+}): Record<string, unknown> {
+  const { id, revision, dt, n, m, p, stateNames, AmVertices, BmVertices, CmVertices, gainsL, provenance } = params;
+  const AmNom = averageMatrixList(AmVertices, n, n);
+  const BmNom = averageMatrixList(BmVertices, n, m);
+  const CmNom = averageMatrixList(CmVertices, p, n);
+  const LNom = averageMatrixList(gainsL, n, p);
+
+  const acData: number[] = [];
+  for (let i = 0; i < n; i += 1) {
+    for (let j = 0; j < n; j += 1) {
+      let lc = 0;
+      for (let k = 0; k < p; k += 1) {
+        lc += LNom[i][k] * CmNom[k][j];
+      }
+      acData.push(AmNom[i][j] - lc);
+    }
+  }
+
+  const bcCols = p + m;
+  const bcData: number[] = [];
+  for (let i = 0; i < n; i += 1) {
+    for (let k = 0; k < p; k += 1) bcData.push(LNom[i][k]);
+    for (let k = 0; k < m; k += 1) bcData.push(BmNom[i][k]);
+  }
+
+  const ccData: number[] = [];
+  for (let i = 0; i < n; i += 1) {
+    for (let j = 0; j < n; j += 1) {
+      ccData.push(i === j ? 1.0 : 0.0);
+    }
+  }
+
+  return {
+    schema_version: "1.0.0",
+    id,
+    revision,
+    kind: "DynamicController",
+    feedback_sign: "negative",
+    dt,
+    Ac: { shape: [n, n], dtype: "float64", order: "C", data: acData },
+    Bc: { shape: [n, bcCols], dtype: "float64", order: "C", data: bcData },
+    Cc: { shape: [n, n], dtype: "float64", order: "C", data: ccData },
+    Dc: { shape: [n, bcCols], dtype: "float64", order: "C", data: Array(n * bcCols).fill(0.0) },
+    ports: {
+      inputs: [
+        { name: "y", role: "y", size: p },
+        { name: "u", role: "u_ff", size: m },
+      ],
+      outputs: [{ name: "x_hat", role: "aux", size: n }],
+    },
+    interconnection_scheme: "observer_based",
+    initial_state: { shape: [n], dtype: "float64", order: "C", data: Array(n).fill(0.0) },
+    state_names: stateNames.map((s) => `${s}_hat`),
+    provenance,
+  };
 }
 
 function parseOptionalNumericMatrix2D(raw: string, label: string): number[][] | undefined {
@@ -639,6 +773,7 @@ export function renderLmiViewHtml(): string {
     `<summary>Observador Takagi-Sugeno com Premissas Não Medidas (Síntese LMI &amp; Simulação)</summary>`,
     `<p class="json-format-hint">Sintetize ganhos de observador L<sub>i</sub> via <code>optimization.ts_unmeasured_observer_lmi</code> e simule a convergência do erro de estimação e(t) = x(t) − x̂(t) via <code>fuzzy.simulate_ts_unmeasured_observer</code>.</p>`,
     `<div class="typed-tf-builder-grid">`,
+    `<div class="tool-field"><label for="ts-obs-panel-method">Método de Decomposição</label><select id="ts-obs-panel-method" class="touch-control" aria-label="Método de decomposição do observador TS"><option value="dmvt_nonlinearity">DMVT Automático nas Não-Linearidades Não Medidas (Zemouche &amp; Boutayeb)</option><option value="gradient_factorization">Fatoração Exata do Gradiente + SVD Automática (Quintana et al. FSS 2020)</option><option value="user_defined">Informado pelo Usuário (dA[k], dC[k] manuais sobre Am[i], Cm[i])</option></select></div>`,
     `<div class="tool-field"><label for="ts-obs-alpha">Taxa de decaimento α</label><input type="number" id="ts-obs-alpha" class="touch-control" step="any" min="0" value="0.5" aria-label="Taxa de decaimento alpha do observador TS" /></div>`,
     `<div class="tool-field"><label for="ts-obs-lipschitz">Limitante Lipschitz / perturbação γ</label><input type="number" id="ts-obs-lipschitz" class="touch-control" step="any" min="0" value="0.1" aria-label="Limitante Lipschitz gamma do observador TS" /></div>`,
     `<div class="tool-field"><label for="ts-obs-x0">Estado inicial x₀</label><input type="text" id="ts-obs-x0" class="touch-control" value="1 0" aria-label="Vetor de estado inicial x0" /></div>`,
@@ -646,8 +781,13 @@ export function renderLmiViewHtml(): string {
     `<div class="tool-field"><label for="ts-obs-duration">Duração da simulação (s)</label><input type="number" id="ts-obs-duration" class="touch-control" step="any" min="0.05" value="5.0" aria-label="Duração da simulação do observador TS" /></div>`,
     `<div class="tool-field"><label for="ts-obs-dt">Passo dt (s)</label><input type="number" id="ts-obs-dt" class="touch-control" step="any" min="0.0001" value="0.02" aria-label="Passo de integração dt do observador TS" /></div>`,
     `</div>`,
+    `<div id="ts-obs-panel-manual-fields" class="typed-tf-builder-grid" hidden>`,
+    `<div class="tool-field"><label for="ts-obs-panel-da">Vértices de Perturbação dA[k] (JSON)</label><input type="text" id="ts-obs-panel-da" class="touch-control" value="[[[0, 0.2], [0, 0]], [[0, -0.2], [0, 0]]]" aria-label="Vértices de perturbação dA manuais no painel do observador" /></div>`,
+    `<div class="tool-field"><label for="ts-obs-panel-dc">Vértices de Perturbação dC[k] (opcional, JSON)</label><input type="text" id="ts-obs-panel-dc" class="touch-control" value="" placeholder="[[[0, 0]], [[0, 0]]]" aria-label="Vértices de perturbação dC manuais no painel do observador" /></div>`,
+    `</div>`,
     `<div class="panel-actions">`,
     `<button type="button" id="btn-ts-obs-solve" class="touch-control btn-primary" data-action="ts-obs-solve">Sintetizar Observador TS (LMI)</button>`,
+    `<button type="button" id="btn-ts-obs-register" class="touch-control btn-secondary" data-action="ts-obs-register" disabled aria-disabled="true">Registrar Observador no Workspace</button>`,
     `<button type="button" id="btn-ts-obs-simulate" class="touch-control btn-secondary" data-action="ts-obs-simulate">Simular Convergência do Observador</button>`,
     `</div>`,
     `<div id="ts-obs-lmi-result" class="lmi-ts-obs-result" role="status" aria-live="polite"></div>`,
@@ -671,11 +811,14 @@ export function renderLmiViewHtml(): string {
     `<div class="lmi-sys-col">`,
     `<div id="lmi-selected-system-summary" class="lmi-sys-summary lmi-selected-system-summary" role="region" aria-label="Resumo do sistema selecionado no Workspace"></div>`,
     `<div id="lmi-ts-unmeasured-panel" class="subcard lmi-ts-unmeasured-panel" hidden>`,
-    `<h5>Observador TS com Premissas Não Medidas (DMVT / Gradiente)</h5>`,
+    `<h5>Observador TS com Premissas Não Medidas (DMVT / Gradiente / Manual)</h5>`,
     `<div class="lmi-sys-fields">`,
-    `<label>Método de Linearização <select id="lmi-ts-obs-method" class="touch-control" aria-label="Método de linearização para premissas não medidas"><option value="dmvt_nonlinearity">DMVT Direto nas Não-Linearidades (f(x), h(x))</option><option value="gradient_factorization">Fatoração Algébrica Exata do Gradiente (FSS 2020)</option></select></label>`,
+    `<label>Método de Linearização <select id="lmi-ts-obs-method" class="touch-control" aria-label="Método de linearização para premissas não medidas"><option value="dmvt_nonlinearity">DMVT Automático nas Não-Linearidades Não Medidas (Zemouche &amp; Boutayeb)</option><option value="gradient_factorization">Fatoração Exata do Gradiente + SVD Automática (Quintana et al. FSS 2020)</option><option value="user_defined">Informado pelo Usuário (dA[k], dC[k] manuais sobre Am[i], Cm[i])</option></select></label>`,
+    `<div id="lmi-ts-obs-auto-summary" class="lmi-ts-obs-auto-summary" aria-live="polite"></div>`,
+    `<div id="lmi-ts-obs-manual-fields" class="lmi-sys-fields" hidden>`,
     `<label>Vértices de Perturbação dA[k] <input type="text" id="lmi-ts-obs-da" class="touch-control" value="[[[0, 0.2], [0, 0]], [[0, -0.2], [0, 0]]]" aria-label="Vértices de perturbação dA" /></label>`,
     `<label>Vértices de Perturbação dC[k] (opcional) <input type="text" id="lmi-ts-obs-dc" class="touch-control" value="" placeholder="[[[0, 0]], [[0, 0]]]" aria-label="Vértices de perturbação dC" /></label>`,
+    `</div>`,
     `<button type="button" id="btn-lmi-generate-ts-observer" class="touch-control btn-secondary btn-small" data-action="lmi-generate-ts-observer">Gerar DSL do Observador TS</button>`,
     `</div>`,
     `</div>`,
@@ -806,6 +949,8 @@ export class LmiView {
   private readonly selectedSystemSummaryEl: HTMLElement | null;
   private readonly tsUnmeasuredPanelEl: HTMLElement | null;
   private readonly tsObsMethodEl: HTMLSelectElement | null;
+  private readonly tsObsAutoSummaryEl: HTMLElement | null;
+  private readonly tsObsManualFieldsEl: HTMLElement | null;
   private readonly tsObsDaEl: HTMLInputElement | null;
   private readonly tsObsDcEl: HTMLInputElement | null;
   private readonly primaryIndexNameEl: HTMLInputElement | null;
@@ -813,6 +958,10 @@ export class LmiView {
   private readonly sysIndicesSummaryEl: HTMLElement | null;
 
   // Phase 15 — TS Unmeasured Observer LMI & Simulation panel
+  private readonly tsObsPanelMethodEl: HTMLSelectElement | null;
+  private readonly tsObsPanelManualFieldsEl: HTMLElement | null;
+  private readonly tsObsPanelDaEl: HTMLInputElement | null;
+  private readonly tsObsPanelDcEl: HTMLInputElement | null;
   private readonly tsObsAlphaEl: HTMLInputElement | null;
   private readonly tsObsLipschitzEl: HTMLInputElement | null;
   private readonly tsObsX0El: HTMLInputElement | null;
@@ -820,18 +969,24 @@ export class LmiView {
   private readonly tsObsDurationEl: HTMLInputElement | null;
   private readonly tsObsDtEl: HTMLInputElement | null;
   private readonly tsObsSolveBtnEl: HTMLElement | null;
+  private readonly tsObsRegisterBtnEl: HTMLButtonElement | null;
   private readonly tsObsSimulateBtnEl: HTMLElement | null;
   private readonly tsObsLmiResultEl: HTMLElement | null;
   private readonly tsObsSimResultEl: HTMLElement | null;
   private lastTsObserverGainsL: number[][][] | null = null;
+  private lastTsObserverPanelController: Record<string, unknown> | null = null;
+  private registeringTsObsPanel = false;
 
   private selectedSystemRefKey = "";
   private lastSystemSelectHtmlKey = "";
   private primaryIndexName = "i";
   private extraIndices = "j";
-  private tsObsMethod: "dmvt_nonlinearity" | "gradient_factorization" = "dmvt_nonlinearity";
+  private tsObsMethod: TsUnmeasuredObserverMethod = "dmvt_nonlinearity";
   private tsObsDaText = "[[[0, 0.2], [0, 0]], [[0, -0.2], [0, 0]]]";
   private tsObsDcText = "";
+  private readonly derivedTsObsSpecCache = new Map<string, DerivedTsObserverSpecCacheEntry>();
+  private readonly inflightTsObsSpecPromises = new Map<string, Promise<DerivedTsObserverSpecCacheEntry | null>>();
+  private loadingTsObsSpecKey: string | null = null;
   private currentTemplate: LmiBackendTemplateId = LMI_DSL_TEMPLATES[0].id;
   private currentDsl: string;
   private parsed: LmiDslParseResult;
@@ -907,12 +1062,18 @@ export class LmiView {
     this.selectedSystemSummaryEl = this.container.querySelector<HTMLElement>("#lmi-selected-system-summary");
     this.tsUnmeasuredPanelEl = this.container.querySelector<HTMLElement>("#lmi-ts-unmeasured-panel");
     this.tsObsMethodEl = this.container.querySelector<HTMLSelectElement>("#lmi-ts-obs-method");
+    this.tsObsAutoSummaryEl = this.container.querySelector<HTMLElement>("#lmi-ts-obs-auto-summary");
+    this.tsObsManualFieldsEl = this.container.querySelector<HTMLElement>("#lmi-ts-obs-manual-fields");
     this.tsObsDaEl = this.container.querySelector<HTMLInputElement>("#lmi-ts-obs-da");
     this.tsObsDcEl = this.container.querySelector<HTMLInputElement>("#lmi-ts-obs-dc");
     this.primaryIndexNameEl = this.container.querySelector<HTMLInputElement>("#lmi-primary-index-name");
     this.extraIndicesEl = this.container.querySelector<HTMLInputElement>("#lmi-extra-indices");
     this.sysIndicesSummaryEl = this.container.querySelector<HTMLElement>("#lmi-sys-indices-summary");
 
+    this.tsObsPanelMethodEl = this.container.querySelector<HTMLSelectElement>("#ts-obs-panel-method");
+    this.tsObsPanelManualFieldsEl = this.container.querySelector<HTMLElement>("#ts-obs-panel-manual-fields");
+    this.tsObsPanelDaEl = this.container.querySelector<HTMLInputElement>("#ts-obs-panel-da");
+    this.tsObsPanelDcEl = this.container.querySelector<HTMLInputElement>("#ts-obs-panel-dc");
     this.tsObsAlphaEl = this.container.querySelector<HTMLInputElement>("#ts-obs-alpha");
     this.tsObsLipschitzEl = this.container.querySelector<HTMLInputElement>("#ts-obs-lipschitz");
     this.tsObsX0El = this.container.querySelector<HTMLInputElement>("#ts-obs-x0");
@@ -920,6 +1081,7 @@ export class LmiView {
     this.tsObsDurationEl = this.container.querySelector<HTMLInputElement>("#ts-obs-duration");
     this.tsObsDtEl = this.container.querySelector<HTMLInputElement>("#ts-obs-dt");
     this.tsObsSolveBtnEl = this.container.querySelector<HTMLElement>("#btn-ts-obs-solve");
+    this.tsObsRegisterBtnEl = this.container.querySelector<HTMLButtonElement>("#btn-ts-obs-register");
     this.tsObsSimulateBtnEl = this.container.querySelector<HTMLElement>("#btn-ts-obs-simulate");
     this.tsObsLmiResultEl = this.container.querySelector<HTMLElement>("#ts-obs-lmi-result");
     this.tsObsSimResultEl = this.container.querySelector<HTMLElement>("#ts-obs-sim-result");
@@ -1244,7 +1406,11 @@ export class LmiView {
     if (typeof raw.extraIndices === "string") {
       this.extraIndices = raw.extraIndices;
     }
-    if (raw.tsObsMethod === "dmvt_nonlinearity" || raw.tsObsMethod === "gradient_factorization") {
+    if (
+      raw.tsObsMethod === "dmvt_nonlinearity" ||
+      raw.tsObsMethod === "gradient_factorization" ||
+      raw.tsObsMethod === "user_defined"
+    ) {
       this.tsObsMethod = raw.tsObsMethod;
     }
     if (typeof raw.tsObsDaText === "string") {
@@ -1277,7 +1443,11 @@ export class LmiView {
     if (isPlainObject(raw.sysState)) {
       const s = raw.sysState;
       if (typeof s.extraIndices === "string") this.extraIndices = s.extraIndices;
-      if (s.tsObsMethod === "dmvt_nonlinearity" || s.tsObsMethod === "gradient_factorization") {
+      if (
+        s.tsObsMethod === "dmvt_nonlinearity" ||
+        s.tsObsMethod === "gradient_factorization" ||
+        s.tsObsMethod === "user_defined"
+      ) {
         this.tsObsMethod = s.tsObsMethod;
       }
       if (typeof s.tsObsDaText === "string") this.tsObsDaText = s.tsObsDaText;
@@ -1295,8 +1465,11 @@ export class LmiView {
     if (this.primaryIndexNameEl) this.primaryIndexNameEl.value = this.primaryIndexName;
     if (this.extraIndicesEl) this.extraIndicesEl.value = this.extraIndices;
     if (this.tsObsMethodEl) this.tsObsMethodEl.value = this.tsObsMethod;
+    if (this.tsObsPanelMethodEl) this.tsObsPanelMethodEl.value = this.tsObsMethod;
     if (this.tsObsDaEl) this.tsObsDaEl.value = this.tsObsDaText;
     if (this.tsObsDcEl) this.tsObsDcEl.value = this.tsObsDcText;
+    if (this.tsObsPanelDaEl) this.tsObsPanelDaEl.value = this.tsObsDaText;
+    if (this.tsObsPanelDcEl) this.tsObsPanelDcEl.value = this.tsObsDcText;
 
     this.parsed = parseLmiDsl(this.currentDsl, this.buildParseOptions());
     this.renderCharacterizationCard();
@@ -1313,6 +1486,385 @@ export class LmiView {
     this.importState(raw);
   }
 
+  private getCurrentManualDeltaText(): { daRaw: string; dcRaw: string } {
+    const daRaw = this.tsObsDaEl ? this.tsObsDaEl.value : this.tsObsDaText;
+    const dcRaw = this.tsObsDcEl ? this.tsObsDcEl.value : this.tsObsDcText;
+    return { daRaw, dcRaw };
+  }
+
+  private buildTsObsSpecCacheKey(
+    selectedObj: RegisteredTypedObject,
+    method: TsUnmeasuredObserverMethod,
+  ): string {
+    if (method === "user_defined") {
+      const { daRaw, dcRaw } = this.getCurrentManualDeltaText();
+      return `${selectedObj.key}::user_defined::${daRaw.trim()}::${dcRaw.trim()}`;
+    }
+    return `${selectedObj.key}::${method}`;
+  }
+
+  private buildDefaultSectorDeltaVertices(n: number, p: number): LmiDeltaVertexMatrices[] {
+    const zeroC = Array.from({ length: p }, () => Array(n).fill(0));
+    const makeMat = (sign: number): number[][] =>
+      Array.from({ length: n }, (_, r) =>
+        Array.from({ length: n }, (_, c) =>
+          n >= 2 ? (r === 0 && c === 1 ? sign * 0.2 : 0) : r === 0 && c === 0 ? sign * 0.2 : 0,
+        ),
+      );
+    return [
+      { dA: makeMat(1), dC: cloneMatrix2D(zeroC) },
+      { dA: makeMat(-1), dC: cloneMatrix2D(zeroC) },
+    ];
+  }
+
+  private computeFallbackTsObserverSpec(
+    selectedObj: RegisteredTypedObject,
+    desc: WorkspaceSystemDescriptor,
+    method: TsUnmeasuredObserverMethod,
+  ): DerivedTsObserverSpecCacheEntry {
+    const cacheKey = this.buildTsObsSpecCacheKey(selectedObj, method);
+    const tsVal = selectedObj.value;
+    const ms = isPlainObject(tsVal.membership_spec) ? tsVal.membership_spec : {};
+    const premVars = Array.isArray(ms.premise_variables)
+      ? (ms.premise_variables as unknown[]).map((v) => String(v)).filter(Boolean)
+      : [];
+    const measSet = new Set(desc.measuredPremises);
+    const measPos = premVars
+      .map((p, idx) => (measSet.has(p) ? idx : -1))
+      .filter((idx) => idx >= 0);
+
+    const nRules = desc.vertices.length;
+    let measuredVertices: LmiMeasuredVertexMatrices[] = [];
+    const residualDa: number[][][] = [];
+    const residualDc: number[][][] = [];
+
+    if (nRules > 0 && premVars.length > 0 && nRules === 1 << premVars.length && measPos.length > 0) {
+      const mp = measPos.length;
+      const rm = 1 << mp;
+      const nPrem = premVars.length;
+      const rawFns = Array.isArray(ms.functions) ? ms.functions : [];
+      const hasExplicitBits =
+        rawFns.length === nRules &&
+        rawFns.every(
+          (f) => isPlainObject(f) && Array.isArray(f.bits) && f.bits.length === nPrem,
+        );
+      const ruleBits: number[][] = [];
+      for (let r = 0; r < nRules; r += 1) {
+        if (hasExplicitBits) {
+          ruleBits.push(((rawFns[r] as Record<string, unknown>).bits as unknown[]).map((b) => Number(b)));
+        } else {
+          const bits: number[] = [];
+          for (let k = 0; k < nPrem; k += 1) {
+            bits.push((r >> (nPrem - 1 - k)) & 1);
+          }
+          ruleBits.push(bits);
+        }
+      }
+      for (let g = 0; g < rm; g += 1) {
+        const targetBits: number[] = [];
+        for (let idx = 0; idx < mp; idx += 1) {
+          targetBits.push((g >> (mp - 1 - idx)) & 1);
+        }
+        const grpIndices: number[] = [];
+        for (let r = 0; r < nRules; r += 1) {
+          if (measPos.every((pos, k) => ruleBits[r][pos] === targetBits[k])) {
+            grpIndices.push(r);
+          }
+        }
+        if (grpIndices.length === 0) continue;
+        const Am = averageMatrixList(
+          grpIndices.map((r) => desc.vertices[r].A),
+          desc.n,
+          desc.n,
+        );
+        const Cm = averageMatrixList(
+          grpIndices.map((r) => desc.vertices[r].C),
+          desc.p,
+          desc.n,
+        );
+        const Bm = averageMatrixList(
+          grpIndices.map((r) => desc.vertices[r].B),
+          desc.n,
+          desc.m,
+        );
+        measuredVertices.push({ Am, Cm, Bm });
+        for (const r of grpIndices) {
+          residualDa.push(
+            desc.vertices[r].A.map((row, ri) => row.map((v, ci) => v - Am[ri][ci])),
+          );
+          residualDc.push(
+            desc.vertices[r].C.map((row, ri) => row.map((v, ci) => v - Cm[ri][ci])),
+          );
+        }
+      }
+    } else if (nRules >= 2 && measPos.length === 0) {
+      const a0 = desc.vertices[0].A;
+      const c0 = desc.vertices[0].C;
+      const allIdentical = desc.vertices.every(
+        (v) =>
+          v.A.every((row, r) => row.every((val, c) => Math.abs(val - a0[r][c]) <= 1e-12)) &&
+          v.C.every((row, r) => row.every((val, c) => Math.abs(val - c0[r][c]) <= 1e-12)),
+      );
+      if (allIdentical) {
+        measuredVertices = desc.vertices.map((v) => ({
+          Am: cloneMatrix2D(v.A),
+          Cm: cloneMatrix2D(v.C),
+          Bm: cloneMatrix2D(v.B),
+        }));
+      } else {
+        const Am = averageMatrixList(
+          desc.vertices.map((v) => v.A),
+          desc.n,
+          desc.n,
+        );
+        const Cm = averageMatrixList(
+          desc.vertices.map((v) => v.C),
+          desc.p,
+          desc.n,
+        );
+        const Bm = averageMatrixList(
+          desc.vertices.map((v) => v.B),
+          desc.n,
+          desc.m,
+        );
+        measuredVertices = [{ Am, Cm, Bm }];
+        for (const v of desc.vertices) {
+          residualDa.push(v.A.map((row, ri) => row.map((val, ci) => val - Am[ri][ci])));
+          residualDc.push(v.C.map((row, ri) => row.map((val, ci) => val - Cm[ri][ci])));
+        }
+      }
+    } else if (nRules > 0) {
+      measuredVertices = desc.vertices.map((v) => ({
+        Am: cloneMatrix2D(v.A),
+        Cm: cloneMatrix2D(v.C),
+        Bm: cloneMatrix2D(v.B),
+      }));
+    } else {
+      measuredVertices = [
+        {
+          Am: cloneMatrix2D(desc.A),
+          Cm: cloneMatrix2D(desc.C),
+          Bm: cloneMatrix2D(desc.B),
+        },
+      ];
+    }
+
+    const { daRaw, dcRaw } = this.getCurrentManualDeltaText();
+    const manualDa = parseDeltaMatrixListJson(daRaw);
+    const manualDc = parseDeltaMatrixListJson(dcRaw);
+    let deltaVertices: LmiDeltaVertexMatrices[];
+
+    if (method === "user_defined" && manualDa && manualDa.length > 0) {
+      deltaVertices = manualDa.map((dA, idx) => ({
+        dA: cloneMatrix2D(dA),
+        dC:
+          manualDc && manualDc[idx]
+            ? cloneMatrix2D(manualDc[idx])
+            : Array.from({ length: desc.p }, () => Array(desc.n).fill(0)),
+      }));
+    } else if (
+      residualDa.length > 0 &&
+      residualDa.some((m) => m.some((r) => r.some((v) => Math.abs(v) > 1e-12)))
+    ) {
+      const minDa: number[][] = Array.from({ length: desc.n }, (_, r) =>
+        Array.from({ length: desc.n }, (_, c) =>
+          Math.min(...residualDa.map((m) => m[r][c])),
+        ),
+      );
+      const maxDa: number[][] = Array.from({ length: desc.n }, (_, r) =>
+        Array.from({ length: desc.n }, (_, c) =>
+          Math.max(...residualDa.map((m) => m[r][c])),
+        ),
+      );
+      const zeroC = Array.from({ length: desc.p }, () => Array(desc.n).fill(0));
+      deltaVertices = [
+        { dA: minDa, dC: cloneMatrix2D(zeroC) },
+        { dA: maxDa, dC: cloneMatrix2D(zeroC) },
+      ];
+    } else {
+      deltaVertices = this.buildDefaultSectorDeltaVertices(desc.n, desc.p);
+    }
+
+    return {
+      cacheKey,
+      method,
+      measuredVertices,
+      deltaVertices,
+      measuredPremises: [...desc.measuredPremises],
+      unmeasuredPremises: [...desc.unmeasuredPremises],
+      nPlantRules: Math.max(1, nRules),
+      nMeasuredRules: measuredVertices.length,
+      nPerturbations: deltaVertices.length,
+      references: [],
+    };
+  }
+
+  private getEffectiveTsObserverSpec(): DerivedTsObserverSpecCacheEntry {
+    const selectedObj = this.resolveSelectedWorkspaceObject();
+    const desc = this.getSelectedSystemDescriptor();
+    if (selectedObj.kind === "ts_partially_observed" || selectedObj.kind === "ts_measured") {
+      const cacheKey = this.buildTsObsSpecCacheKey(selectedObj, this.tsObsMethod);
+      const cached = this.derivedTsObsSpecCache.get(cacheKey);
+      if (cached) return cached;
+    }
+    return this.computeFallbackTsObserverSpec(selectedObj, desc, this.tsObsMethod);
+  }
+
+  public async ensureAutoTsObserverSpec(): Promise<DerivedTsObserverSpecCacheEntry | null> {
+    const selectedObj = this.resolveSelectedWorkspaceObject();
+    const desc = this.getSelectedSystemDescriptor();
+    if (
+      (selectedObj.kind !== "ts_partially_observed" && selectedObj.kind !== "ts_measured") ||
+      desc.dt !== null
+    ) {
+      return this.computeFallbackTsObserverSpec(selectedObj, desc, this.tsObsMethod);
+    }
+
+    const method = this.tsObsMethod;
+    const cacheKey = this.buildTsObsSpecCacheKey(selectedObj, method);
+    const existing = this.derivedTsObsSpecCache.get(cacheKey);
+    if (existing) return existing;
+
+    const inflight = this.inflightTsObsSpecPromises.get(cacheKey);
+    if (inflight) return inflight;
+
+    const { daRaw, dcRaw } = this.getCurrentManualDeltaText();
+    const manualDa = parseDeltaMatrixListJson(daRaw);
+    const manualDc = parseDeltaMatrixListJson(dcRaw);
+    if (method === "user_defined" && (!manualDa || manualDa.length === 0)) {
+      return this.computeFallbackTsObserverSpec(selectedObj, desc, method);
+    }
+
+    const reqPayload: Record<string, unknown> = {
+      ts_model: structuredClone(selectedObj.value),
+      method,
+      ...(method === "user_defined" && manualDa
+        ? {
+            delta_A_vertices: manualDa,
+            ...(manualDc && manualDc.length > 0 ? { delta_C_vertices: manualDc } : {}),
+          }
+        : {}),
+    };
+
+    const task = (async (): Promise<DerivedTsObserverSpecCacheEntry | null> => {
+      this.loadingTsObsSpecKey = cacheKey;
+      try {
+        const resp = await this.executeRpc("fuzzy.derive_ts_unmeasured_observer_spec", reqPayload);
+        if (resp.status === "failure" || !isPlainObject(resp.result)) {
+          const fb = this.computeFallbackTsObserverSpec(selectedObj, desc, method);
+          this.derivedTsObsSpecCache.set(cacheKey, fb);
+          return fb;
+        }
+        const r = resp.result as DeriveTsUnmeasuredObserverSpecResult;
+        const measA =
+          coerceMatrixList3D(r.measured_A_vertices) ??
+          coerceMatrixList3D(r.Am_vertices) ??
+          coerceMatrixList3D(r.A_vertices);
+        const measC =
+          coerceMatrixList3D(r.measured_C_vertices) ??
+          coerceMatrixList3D(r.Cm_vertices) ??
+          coerceMatrixList3D(r.C_vertices);
+        const measB =
+          coerceMatrixList3D(r.measured_B_vertices) ??
+          coerceMatrixList3D(r.B_vertices);
+        const deltaA = coerceMatrixList3D(r.delta_A_vertices);
+        const deltaC = coerceMatrixList3D(r.delta_C_vertices);
+
+        if (!measA || !measC || measA.length !== measC.length || !deltaA || deltaA.length === 0) {
+          const fb = this.computeFallbackTsObserverSpec(selectedObj, desc, method);
+          this.derivedTsObsSpecCache.set(cacheKey, fb);
+          return fb;
+        }
+
+        const hasSymbolicDerivation =
+          isPlainObject(selectedObj.value.provenance) &&
+          isPlainObject(selectedObj.value.provenance.ts_derivation) &&
+          selectedObj.value.provenance.ts_derivation.A_expr !== undefined;
+        const isZeroDelta =
+          deltaA.every((m) => m.every((row) => row.every((v) => Math.abs(v) <= 1e-14))) &&
+          (!deltaC || deltaC.every((m) => m.every((row) => row.every((v) => Math.abs(v) <= 1e-14))));
+
+        if (
+          method !== "user_defined" &&
+          !hasSymbolicDerivation &&
+          desc.measuredPremises.length === 0 &&
+          desc.vertices.length >= 2 &&
+          measA.length === 1 &&
+          deltaA.length === 1 &&
+          isZeroDelta
+        ) {
+          const fb = this.computeFallbackTsObserverSpec(selectedObj, desc, method);
+          this.derivedTsObsSpecCache.set(cacheKey, fb);
+          return fb;
+        }
+
+        const measuredVertices: LmiMeasuredVertexMatrices[] = measA.map((Am, idx) => ({
+          Am,
+          Cm: measC[idx],
+          Bm: measB?.[idx] ?? cloneMatrix2D(desc.B),
+        }));
+        const zeroC = Array.from({ length: desc.p }, () => Array(desc.n).fill(0));
+        const deltaVertices: LmiDeltaVertexMatrices[] = deltaA.map((dA, idx) => ({
+          dA,
+          dC: deltaC?.[idx] ?? cloneMatrix2D(zeroC),
+        }));
+        const entry: DerivedTsObserverSpecCacheEntry = {
+          cacheKey,
+          method,
+          measuredVertices,
+          deltaVertices,
+          measuredPremises: Array.isArray(r.measured_premises)
+            ? r.measured_premises.map(String)
+            : [...desc.measuredPremises],
+          unmeasuredPremises: Array.isArray(r.unmeasured_premises)
+            ? r.unmeasured_premises.map(String)
+            : [...desc.unmeasuredPremises],
+          nPlantRules:
+            typeof r.n_plant_rules === "number" ? r.n_plant_rules : Math.max(1, desc.vertices.length),
+          nMeasuredRules: measuredVertices.length,
+          nPerturbations: deltaVertices.length,
+          references: Array.isArray(r.references) ? r.references.map(String) : [],
+        };
+        this.derivedTsObsSpecCache.set(cacheKey, entry);
+        return entry;
+      } catch {
+        const fb = this.computeFallbackTsObserverSpec(selectedObj, desc, method);
+        this.derivedTsObsSpecCache.set(cacheKey, fb);
+        return fb;
+      } finally {
+        if (this.loadingTsObsSpecKey === cacheKey) {
+          this.loadingTsObsSpecKey = null;
+        }
+        this.inflightTsObsSpecPromises.delete(cacheKey);
+        if (this.resolveSelectedWorkspaceObject().key === selectedObj.key) {
+          this.parsed = parseLmiDsl(this.currentDsl, this.buildParseOptions());
+          this.renderCharacterizationCard();
+          this.renderEditorAndMath();
+          this.updateControllerActionButtons();
+        }
+      }
+    })();
+
+    this.inflightTsObsSpecPromises.set(cacheKey, task);
+    return task;
+  }
+
+  private triggerAutoTsObserverSpecIfNeeded(): void {
+    const selectedObj = this.resolveSelectedWorkspaceObject();
+    const desc = this.getSelectedSystemDescriptor();
+    if (desc.kind !== "ts_partially_observed" || desc.dt !== null) return;
+    const cacheKey = this.buildTsObsSpecCacheKey(selectedObj, this.tsObsMethod);
+    if (this.derivedTsObsSpecCache.has(cacheKey) || this.inflightTsObsSpecPromises.has(cacheKey)) {
+      return;
+    }
+    if (this.tsObsMethod === "user_defined") {
+      const { daRaw } = this.getCurrentManualDeltaText();
+      const parsedDa = parseDeltaMatrixListJson(daRaw);
+      if (!parsedDa || parsedDa.length === 0) return;
+    }
+    void this.ensureAutoTsObserverSpec();
+  }
+
   private buildParseOptions(): LmiDslParseOptions {
     const desc = this.getSelectedSystemDescriptor();
     const systemN = desc.vertices.length > 0 ? desc.vertices.length : 1;
@@ -1322,13 +1874,25 @@ export class LmiView {
       .split(",")
       .map((s) => s.trim())
       .filter(Boolean);
-    const daList = parseDeltaMatrixListJson(
-      this.tsObsDaEl ? this.tsObsDaEl.value : this.tsObsDaText,
-    );
+
+    let measuredCount: number | undefined;
+    let deltaCount: number | undefined;
+    if (desc.kind === "ts_partially_observed" || desc.kind === "ts_measured") {
+      const spec = this.getEffectiveTsObserverSpec();
+      measuredCount = spec.measuredVertices.length;
+      deltaCount = spec.deltaVertices.length;
+    } else {
+      const daList = parseDeltaMatrixListJson(
+        this.tsObsDaEl ? this.tsObsDaEl.value : this.tsObsDaText,
+      );
+      deltaCount = daList?.length;
+    }
+
     return {
       systemClass: desc.systemClass,
       systemN,
-      deltaCount: daList?.length,
+      measuredCount,
+      deltaCount,
       indexName,
       extraIndices,
       premisesMeasured: desc.kind !== "ts_partially_observed",
@@ -1468,23 +2032,58 @@ export class LmiView {
     this.extraIndicesEl?.addEventListener("input", onIndexChange);
     this.extraIndicesEl?.addEventListener("change", onIndexChange);
 
-    const onTsObsChange = (): void => {
-      const m = this.tsObsMethodEl?.value;
-      if (m === "dmvt_nonlinearity" || m === "gradient_factorization") {
+    const syncTsObsMethodAndDeltas = (source: "char" | "panel"): void => {
+      const m =
+        source === "panel"
+          ? this.tsObsPanelMethodEl?.value
+          : this.tsObsMethodEl?.value;
+      if (
+        m === "dmvt_nonlinearity" ||
+        m === "gradient_factorization" ||
+        m === "user_defined"
+      ) {
         this.tsObsMethod = m;
       }
-      if (this.tsObsDaEl) this.tsObsDaText = this.tsObsDaEl.value;
-      if (this.tsObsDcEl) this.tsObsDcText = this.tsObsDcEl.value;
+      if (source === "panel") {
+        if (this.tsObsPanelDaEl) this.tsObsDaText = this.tsObsPanelDaEl.value;
+        if (this.tsObsPanelDcEl) this.tsObsDcText = this.tsObsPanelDcEl.value;
+        if (this.tsObsMethodEl && this.tsObsMethodEl.value !== this.tsObsMethod) {
+          this.tsObsMethodEl.value = this.tsObsMethod;
+        }
+        if (this.tsObsDaEl && this.tsObsDaEl.value !== this.tsObsDaText) {
+          this.tsObsDaEl.value = this.tsObsDaText;
+        }
+        if (this.tsObsDcEl && this.tsObsDcEl.value !== this.tsObsDcText) {
+          this.tsObsDcEl.value = this.tsObsDcText;
+        }
+      } else {
+        if (this.tsObsDaEl) this.tsObsDaText = this.tsObsDaEl.value;
+        if (this.tsObsDcEl) this.tsObsDcText = this.tsObsDcEl.value;
+        if (this.tsObsPanelMethodEl && this.tsObsPanelMethodEl.value !== this.tsObsMethod) {
+          this.tsObsPanelMethodEl.value = this.tsObsMethod;
+        }
+        if (this.tsObsPanelDaEl && this.tsObsPanelDaEl.value !== this.tsObsDaText) {
+          this.tsObsPanelDaEl.value = this.tsObsDaText;
+        }
+        if (this.tsObsPanelDcEl && this.tsObsPanelDcEl.value !== this.tsObsDcText) {
+          this.tsObsPanelDcEl.value = this.tsObsDcText;
+        }
+      }
       this.parsed = parseLmiDsl(this.currentDsl, this.buildParseOptions());
       this.renderCharacterizationCard();
       this.renderEditorAndMath();
       this.updateControllerActionButtons();
     };
-    this.tsObsMethodEl?.addEventListener("change", onTsObsChange);
-    this.tsObsDaEl?.addEventListener("input", onTsObsChange);
-    this.tsObsDaEl?.addEventListener("change", onTsObsChange);
-    this.tsObsDcEl?.addEventListener("input", onTsObsChange);
-    this.tsObsDcEl?.addEventListener("change", onTsObsChange);
+    this.tsObsMethodEl?.addEventListener("change", () => syncTsObsMethodAndDeltas("char"));
+    this.tsObsDaEl?.addEventListener("input", () => syncTsObsMethodAndDeltas("char"));
+    this.tsObsDaEl?.addEventListener("change", () => syncTsObsMethodAndDeltas("char"));
+    this.tsObsDcEl?.addEventListener("input", () => syncTsObsMethodAndDeltas("char"));
+    this.tsObsDcEl?.addEventListener("change", () => syncTsObsMethodAndDeltas("char"));
+    this.tsObsPanelMethodEl?.addEventListener("change", () => syncTsObsMethodAndDeltas("panel"));
+    this.tsObsPanelDaEl?.addEventListener("input", () => syncTsObsMethodAndDeltas("panel"));
+    this.tsObsPanelDaEl?.addEventListener("change", () => syncTsObsMethodAndDeltas("panel"));
+    this.tsObsPanelDcEl?.addEventListener("input", () => syncTsObsMethodAndDeltas("panel"));
+    this.tsObsPanelDcEl?.addEventListener("change", () => syncTsObsMethodAndDeltas("panel"));
 
     this.container
       .querySelector<HTMLElement>("#btn-lmi-generate-ts-observer")
@@ -1493,17 +2092,18 @@ export class LmiView {
         if (this.tsObsDcEl) this.tsObsDcText = this.tsObsDcEl.value;
         const obsDsl = [
           "system ts (unmeasured_observer)",
-          "index i in 1..N",
+          "index i in 1..Nm",
           "index k in 1..K",
           "param alpha = 0.2",
           "var P sym(n)",
           "var N[i] rect(n, p)",
           "P > 0",
           "forall i, k:",
-          "  He(P * (A[i] + dA[k]) - N[i] * (C[i] + dC[k])) + 2*alpha*P < 0",
+          "  He(P * (Am[i] + dA[k]) - N[i] * (Cm[i] + dC[k])) + 2*alpha*P < 0",
           "recover L[i] = inv(P) * N[i]",
         ].join("\n");
         this.loadDsl(obsDsl);
+        void this.ensureAutoTsObserverSpec();
       });
 
     this.container
@@ -1594,6 +2194,10 @@ export class LmiView {
       void this.solveTsUnmeasuredObserver();
     });
 
+    this.tsObsRegisterBtnEl?.addEventListener("click", () => {
+      void this.registerTsUnmeasuredObserverFromPanel();
+    });
+
     this.tsObsSimulateBtnEl?.addEventListener("click", () => {
       void this.simulateTsUnmeasuredObserver();
     });
@@ -1668,24 +2272,28 @@ export class LmiView {
       payload.B_vertices = [cloneMatrix2D(desc.B)];
     }
 
-    const daList = parseDeltaMatrixListJson(
-      this.tsObsDaEl ? this.tsObsDaEl.value : this.tsObsDaText,
-    );
-    const dcList = parseDeltaMatrixListJson(
-      this.tsObsDcEl ? this.tsObsDcEl.value : this.tsObsDcText,
-    );
-    if (daList && daList.length > 0 && daList[0].length === desc.n) {
-      payload.delta_A_vertices = daList;
-    }
-    if (dcList && dcList.length > 0 && dcList[0].length === desc.p) {
-      payload.delta_C_vertices = dcList;
+    const shouldAttachManualDeltas =
+      this.tsObsMethod === "user_defined" || !payload.ts_model;
+    if (shouldAttachManualDeltas) {
+      const { daRaw, dcRaw } = this.getCurrentManualDeltaText();
+      const daList = parseDeltaMatrixListJson(daRaw);
+      const dcList = parseDeltaMatrixListJson(dcRaw);
+      if (daList && daList.length > 0 && daList[0].length === desc.n) {
+        payload.delta_A_vertices = daList;
+      }
+      if (dcList && dcList.length > 0 && dcList[0].length === desc.p) {
+        payload.delta_C_vertices = dcList;
+      }
     }
     return { payload, desc };
   }
 
   public async solveTsUnmeasuredObserver(): Promise<void> {
     try {
-      const { payload: basePayload } = this.buildTsObserverBasePayload();
+      this.lastTsObserverPanelController = null;
+      setButtonDisabled(this.tsObsRegisterBtnEl, true);
+      const selectedObj = this.resolveSelectedWorkspaceObject();
+      const { payload: basePayload, desc } = this.buildTsObserverBasePayload();
       const rawAlpha = Number(this.tsObsAlphaEl?.value ?? "0.5");
       const alpha = Number.isFinite(rawAlpha) && rawAlpha >= 0 ? rawAlpha : 0.5;
       const rawLipschitz = Number(this.tsObsLipschitzEl?.value ?? "0.1");
@@ -1735,7 +2343,68 @@ export class LmiView {
       const gainsL: number[][][] = gainsRaw
         .filter((mat): mat is number[][] => Array.isArray(mat) && mat.length > 0 && Array.isArray(mat[0]))
         .map((mat) => mat.map((row) => row.map((v) => Number(v))));
-      this.lastTsObserverGainsL = gainsL.length > 0 ? gainsL : null;
+      const isSolved = res.solved !== false && gainsL.length > 0;
+      this.lastTsObserverGainsL = isSolved ? gainsL : null;
+
+      if (isSolved) {
+        if (isPlainObject(res.observer_controller)) {
+          this.lastTsObserverPanelController = structuredClone(
+            res.observer_controller as Record<string, unknown>,
+          );
+        } else {
+          const spec = this.getEffectiveTsObserverSpec();
+          const measA =
+            coerceMatrixList3D(res.measured_A_vertices) ??
+            spec.measuredVertices.map((mv) => mv.Am);
+          const measC =
+            coerceMatrixList3D(res.measured_C_vertices) ??
+            spec.measuredVertices.map((mv) => mv.Cm);
+          const measB = spec.measuredVertices.map((mv) => mv.Bm ?? desc.B);
+          const deltaA =
+            coerceMatrixList3D(res.delta_A_vertices) ??
+            spec.deltaVertices.map((dv) => dv.dA);
+          const deltaC =
+            coerceMatrixList3D(res.delta_C_vertices) ??
+            spec.deltaVertices.map((dv) => dv.dC ?? Array.from({ length: desc.p }, () => Array(desc.n).fill(0)));
+          const stateNames =
+            Array.isArray(selectedObj.value.state_names) &&
+            selectedObj.value.state_names.length === desc.n
+              ? (selectedObj.value.state_names as unknown[]).map(String)
+              : Array.from({ length: desc.n }, (_, i) => `x${i + 1}`);
+          this.lastTsObserverPanelController = buildCanonicalObserverDynamicController({
+            id: `obs-ts-${desc.id}`,
+            revision: 1,
+            dt: desc.dt ?? null,
+            n: desc.n,
+            m: desc.m,
+            p: desc.p,
+            stateNames,
+            AmVertices: measA,
+            BmVertices: measB,
+            CmVertices: measC,
+            gainsL,
+            provenance: {
+              source: "web.lmi_view.ts_observer_panel",
+              ts_observer: {
+                observer_kind: "TSUnmeasuredObserver",
+                method: typeof res.method === "string" ? res.method : this.tsObsMethod,
+                alpha,
+                n_measured_rules: gainsL.length,
+                n_perturbations: deltaA.length,
+                L_i: gainsL,
+                measured_A_vertices: measA,
+                measured_C_vertices: measC,
+                delta_A_vertices: deltaA,
+                delta_C_vertices: deltaC,
+                measured_premises: [...desc.measuredPremises],
+                unmeasured_premises: [...desc.unmeasuredPremises],
+                plant_ref: { id: desc.id, revision: desc.revision },
+              },
+            },
+          });
+        }
+        setButtonDisabled(this.tsObsRegisterBtnEl, false);
+      }
 
       const decimals = this.shell.getDisplayDecimals();
       const certStatus = typeof res.certificate_status === "string" ? res.certificate_status : "computed";
@@ -1788,6 +2457,70 @@ export class LmiView {
         this.tsObsLmiResultEl.innerHTML = `<div class="field-error" role="alert"><strong>${escapeHtml(code)}:</strong> ${escapeHtml(msg)}</div>`;
       }
       this.shell.presentError(err);
+    }
+  }
+
+  public async registerTsUnmeasuredObserverFromPanel(): Promise<Record<string, unknown> | null> {
+    if (this.registeringTsObsPanel || !this.lastTsObserverPanelController) {
+      return null;
+    }
+    this.registeringTsObsPanel = true;
+    setButtonDisabled(this.tsObsRegisterBtnEl, true);
+    try {
+      const typed = this.shell.getTypedWorkspace();
+      const lqr = this.shell.getLqrWorkspace();
+      const projectId = lqr.getProjectId();
+      const baseDto = structuredClone(this.lastTsObserverPanelController);
+      const obsId =
+        typeof baseDto.id === "string" && baseDto.id.trim().length > 0
+          ? baseDto.id.trim()
+          : `obs-ts-${this.getSelectedSystemDescriptor().id}`;
+
+      let maxRev = 0;
+      for (const item of typed.listRegisteredObjects()) {
+        if (item.id === obsId) {
+          maxRev = Math.max(maxRev, item.revision);
+        }
+      }
+      const nextRev = Math.max(1, maxRev + 1);
+      const ctrlDto: Record<string, unknown> = {
+        ...baseDto,
+        schema_version: "1.0.0",
+        id: obsId,
+        revision: nextRev,
+        kind: "DynamicController",
+      };
+
+      await typed.registerTypedObject(ctrlDto, { source: "manual" });
+      await this.client.registerObject(projectId, obsId, nextRev, ctrlDto, {
+        kind: "DynamicController",
+        pinProject: true,
+        persistToIndexedDB: true,
+      });
+
+      if (this.tsObsLmiResultEl) {
+        const prevCard = this.tsObsLmiResultEl.innerHTML;
+        const badgeHtml = `<div class="lmi-registered-controller-status" data-ts-obs-registered="true"><span class="badge badge-stable">Observador Registrado no Workspace ✓</span> <code>${escapeHtml(obsId)}#r${nextRev}</code></div>`;
+        if (!prevCard.includes(`data-ts-obs-registered="true"`)) {
+          this.tsObsLmiResultEl.innerHTML = prevCard + badgeHtml;
+        }
+      }
+
+      this.shell
+        .getAnnouncer()
+        .announce(
+          `Observador TS '${obsId}#r${nextRev}' registrado no Workspace.`,
+          "polite",
+          "status",
+        );
+      this.onRequestRender?.();
+      return structuredClone(ctrlDto);
+    } catch (err: unknown) {
+      this.shell.presentError(err);
+      return null;
+    } finally {
+      this.registeringTsObsPanel = false;
+      setButtonDisabled(this.tsObsRegisterBtnEl, this.lastTsObserverPanelController === null);
     }
   }
 
@@ -2097,17 +2830,38 @@ export class LmiView {
       });
     }
 
-    const daRaw = this.tsObsDaEl ? this.tsObsDaEl.value : this.tsObsDaText;
-    const dcRaw = this.tsObsDcEl ? this.tsObsDcEl.value : this.tsObsDcText;
-    const daList = parseDeltaMatrixListJson(daRaw);
-    const dcList = parseDeltaMatrixListJson(dcRaw);
-    const deltaVertices: LmiDeltaVertexMatrices[] | undefined =
-      daList && daList.length > 0
-        ? daList.map((dA, idx) => ({
-            dA,
-            ...(dcList && dcList[idx] ? { dC: dcList[idx] } : {}),
-          }))
-        : undefined;
+    let measuredVertices: LmiMeasuredVertexMatrices[] | undefined;
+    let deltaVertices: LmiDeltaVertexMatrices[] | undefined;
+    if (desc.kind === "ts_partially_observed" || desc.kind === "ts_measured") {
+      const spec = this.getEffectiveTsObserverSpec();
+      measuredVertices = spec.measuredVertices.map((mv) => ({
+        Am: cloneMatrix2D(mv.Am),
+        Cm: cloneMatrix2D(mv.Cm),
+        ...(mv.Bm ? { Bm: cloneMatrix2D(mv.Bm) } : {}),
+      }));
+      deltaVertices = spec.deltaVertices.map((dv) => ({
+        dA: cloneMatrix2D(dv.dA),
+        ...(dv.dC ? { dC: cloneMatrix2D(dv.dC) } : {}),
+      }));
+    } else {
+      const { daRaw, dcRaw } = this.getCurrentManualDeltaText();
+      const daList = parseDeltaMatrixListJson(daRaw);
+      const dcList = parseDeltaMatrixListJson(dcRaw);
+      deltaVertices =
+        daList && daList.length > 0
+          ? daList.map((dA, idx) => ({
+              dA,
+              ...(dcList && dcList[idx] ? { dC: dcList[idx] } : {}),
+            }))
+          : undefined;
+      if (vertices && vertices.length > 0) {
+        measuredVertices = vertices.map((v) => ({
+          Am: cloneMatrix2D(v.A),
+          Cm: cloneMatrix2D(v.C ?? C2d),
+          Bm: cloneMatrix2D(v.B),
+        }));
+      }
+    }
 
     return {
       A: A2d,
@@ -2121,6 +2875,7 @@ export class LmiView {
       Q_cost,
       R_cost,
       vertices,
+      measuredVertices,
       deltaVertices,
       name: `dsl_${tpl}`,
     };
@@ -2437,6 +3192,12 @@ export class LmiView {
     });
 
     try {
+      const currentRawDsl = this.codeEditorEl?.value ?? this.currentDsl;
+      if (/\b(?:Am|Cm|Bm|dA|dC)\s*\[|\bunmeasured_observer\b|\.\.\s*(?:Nm|N_m|Rm)\b/i.test(currentRawDsl)) {
+        await this.ensureAutoTsObserverSpec();
+        this.currentDsl = this.codeEditorEl?.value ?? this.currentDsl;
+        this.parsed = parseLmiDsl(this.currentDsl, this.buildParseOptions());
+      }
       const problemSource = this.prepareProblemSource();
       const payload = this.materializePayloadFromSource(problemSource);
       const resp = await this.executeRpc("optimization.solve", payload, requestId, 300_000);
@@ -2616,6 +3377,23 @@ export class LmiView {
           mat.data.every((v) => Number.isFinite(v)),
       );
 
+    const isValidObserverMatrix = (mat: DenseMatrixValue | null | undefined): mat is DenseMatrixValue =>
+      Boolean(
+        mat &&
+          mat.rows === desc.n &&
+          mat.cols === desc.p &&
+          mat.data.length === desc.n * desc.p &&
+          mat.data.every((v) => Number.isFinite(v)),
+      );
+
+    const denseToMatrix2D = (mat: DenseMatrixValue): number[][] => {
+      const out: number[][] = [];
+      for (let r = 0; r < mat.rows; r += 1) {
+        out.push(mat.data.slice(r * mat.cols, (r + 1) * mat.cols));
+      }
+      return out;
+    };
+
     // Reject if any K recovery directive failed evaluation
     for (const entry of s.recoveredEntries) {
       if (/^K(?:\b|\[|_)/.test(entry.label) && !entry.ok) {
@@ -2691,7 +3469,107 @@ export class LmiView {
         }
       }
 
-      if (!kMatrices) return null;
+      if (!kMatrices) {
+        // Try extracting TS Observer gains L[1]..L[Nm]
+        for (const entry of s.recoveredEntries) {
+          if (/^L(?:\b|\[|_)/.test(entry.label) && !entry.ok) {
+            return null;
+          }
+        }
+        let lMatrices: DenseMatrixValue[] | null = null;
+        const indexedL = new Map<number, DenseMatrixValue>();
+        for (const entry of s.recoveredEntries) {
+          if (!entry.ok || !entry.value) continue;
+          const m = /^L(?:\[\s*(\d+)\s*\]|_(\d+))$/.exec(entry.label.trim());
+          if (!m) continue;
+          const idx = Number(m[1] ?? m[2]);
+          if (Number.isInteger(idx) && idx >= 1 && !indexedL.has(idx)) {
+            indexedL.set(idx, entry.value);
+          }
+        }
+        if (indexedL.size === 0 && s.recoveredIndexedL && s.recoveredIndexedL.length > 0) {
+          for (const item of s.recoveredIndexedL) {
+            const m = /^L\[\s*(\d+)\s*\]$/.exec(item.label.trim());
+            if (!m) continue;
+            const idx = Number(m[1]);
+            if (Number.isInteger(idx) && idx >= 1 && !indexedL.has(idx)) {
+              indexedL.set(idx, item.mat);
+            }
+          }
+        }
+        if (indexedL.size > 0) {
+          const orderedL: DenseMatrixValue[] = [];
+          for (let i = 1; i <= indexedL.size; i += 1) {
+            const mat = indexedL.get(i);
+            if (!isValidObserverMatrix(mat)) {
+              orderedL.length = 0;
+              break;
+            }
+            orderedL.push(mat);
+          }
+          if (orderedL.length === indexedL.size) {
+            lMatrices = orderedL;
+          }
+        }
+
+        if (!lMatrices) return null;
+
+        const tsVal = selectedObj.value;
+        const spec = this.getEffectiveTsObserverSpec();
+        const measA = spec.measuredVertices.map((mv) => mv.Am);
+        const measC = spec.measuredVertices.map((mv) => mv.Cm);
+        const measB = spec.measuredVertices.map((mv) => mv.Bm ?? desc.B);
+        const deltaA = spec.deltaVertices.map((dv) => dv.dA);
+        const deltaC = spec.deltaVertices.map(
+          (dv) => dv.dC ?? Array.from({ length: desc.p }, () => Array(desc.n).fill(0)),
+        );
+        const gainsL2D = lMatrices.map(denseToMatrix2D);
+        const stateNames =
+          Array.isArray(tsVal.state_names) && tsVal.state_names.length === desc.n
+            ? (tsVal.state_names as unknown[]).map(String)
+            : Array.from({ length: desc.n }, (_, i) => `x${i + 1}`);
+
+        const obsDto = buildCanonicalObserverDynamicController({
+          id: `obs-ts-${desc.id}`,
+          revision: 1,
+          dt: desc.dt ?? null,
+          n: desc.n,
+          m: desc.m,
+          p: desc.p,
+          stateNames,
+          AmVertices: measA,
+          BmVertices: measB,
+          CmVertices: measC,
+          gainsL: gainsL2D,
+          provenance: {
+            source: "web.lmi_view.ts_observer_dsl",
+            template: this.currentTemplate,
+            ts_observer: {
+              observer_kind: "TSUnmeasuredObserver",
+              method: spec.method,
+              n_measured_rules: gainsL2D.length,
+              n_perturbations: deltaA.length,
+              L_i: gainsL2D,
+              measured_A_vertices: measA,
+              measured_C_vertices: measC,
+              delta_A_vertices: deltaA,
+              delta_C_vertices: deltaC,
+              measured_premises: [...spec.measuredPremises],
+              unmeasured_premises: [...spec.unmeasuredPremises],
+              plant_ref: { id: desc.id, revision: desc.revision },
+            },
+          },
+        });
+
+        return {
+          controller: obsDto,
+          plant: structuredClone(tsVal),
+          systemKind: desc.kind,
+          feedbackSign: "negative",
+          canExportPathSim: false,
+          isObserver: true,
+        };
+      }
 
       const tsVal = selectedObj.value;
       const ms = isPlainObject(tsVal.membership_spec) ? tsVal.membership_spec : {};
@@ -2769,7 +3647,52 @@ export class LmiView {
         kMat = s.recoveredK;
       }
 
-      if (!kMat) return null;
+      if (!kMat) {
+        const exactL = s.recoveredEntries.find(
+          (entry) => entry.ok && entry.label.trim() === "L" && isValidObserverMatrix(entry.value),
+        );
+        const prefixL =
+          exactL ??
+          s.recoveredEntries.find(
+            (entry) =>
+              entry.ok &&
+              /^L[A-Za-z0-9_]*$/.test(entry.label.trim()) &&
+              isValidObserverMatrix(entry.value),
+          );
+        if (prefixL && prefixL.value) {
+          const ssVal = selectedObj.value;
+          const stateNames =
+            Array.isArray(ssVal.state_names) && ssVal.state_names.length === desc.n
+              ? (ssVal.state_names as unknown[]).map(String)
+              : Array.from({ length: desc.n }, (_, i) => `x${i + 1}`);
+          const obsDto = buildCanonicalObserverDynamicController({
+            id: `obs-${desc.id}`,
+            revision: 1,
+            dt: desc.dt ?? null,
+            n: desc.n,
+            m: desc.m,
+            p: desc.p,
+            stateNames,
+            AmVertices: [desc.A],
+            BmVertices: [desc.B],
+            CmVertices: [desc.C],
+            gainsL: [denseToMatrix2D(prefixL.value)],
+            provenance: {
+              source: "web.lmi_view.observer_synthesis",
+              template: this.currentTemplate,
+            },
+          });
+          return {
+            controller: obsDto,
+            plant: structuredClone(ssVal),
+            systemKind: "StateSpace",
+            feedbackSign: "negative",
+            canExportPathSim: false,
+            isObserver: true,
+          };
+        }
+        return null;
+      }
 
       const ssVal = selectedObj.value;
       const stateCoords =
@@ -2830,6 +3753,11 @@ export class LmiView {
 
   private updateControllerActionButtons(): void {
     const extracted = this.extractSynthesizedControllerGains();
+    if (this.registerControllerBtnEl) {
+      this.registerControllerBtnEl.textContent = extracted?.isObserver
+        ? "Registrar Observador no Workspace"
+        : "Registrar Controlador no Workspace";
+    }
     setButtonDisabled(
       this.registerControllerBtnEl,
       extracted === null || this.activeSolveRequestId !== null || this.registeringController,
@@ -2889,31 +3817,33 @@ export class LmiView {
       };
 
       const desc = this.getSelectedSystemDescriptor();
-      const valPayload: Record<string, unknown> = {
-        plant: extracted.plant,
-        controller: ctrlDto,
-        ...(extracted.systemKind === "ts_partially_observed"
-          ? {
-              premise_estimator: {
-                kind: "observer_reconstructed",
-                unmeasured_premises: [...desc.unmeasuredPremises],
-              },
-            }
-          : {}),
-      };
+      if (!extracted.isObserver) {
+        const valPayload: Record<string, unknown> = {
+          plant: extracted.plant,
+          controller: ctrlDto,
+          ...(extracted.systemKind === "ts_partially_observed"
+            ? {
+                premise_estimator: {
+                  kind: "observer_reconstructed",
+                  unmeasured_premises: [...desc.unmeasuredPremises],
+                },
+              }
+            : {}),
+        };
 
-      const valResp = await this.executeRpc("core.validate_interconnection", valPayload);
-      if (valResp.status === "failure") {
-        const isMockUnsupported =
-          this.client.getCapabilities().engine_kind === "mock" &&
-          valResp.error?.code === "UNSUPPORTED_MODEL" &&
-          (valResp.error?.message ?? "").includes("MockWorkerAdapter");
-        if (!isMockUnsupported) {
-          throw new ControlLabBridgeError(
-            valResp.error?.code ?? "VALIDATION_ERROR",
-            valResp.error?.message ??
-              "Falha ao validar compatibilidade física do controlador sintetizado.",
-          );
+        const valResp = await this.executeRpc("core.validate_interconnection", valPayload);
+        if (valResp.status === "failure") {
+          const isMockUnsupported =
+            this.client.getCapabilities().engine_kind === "mock" &&
+            valResp.error?.code === "UNSUPPORTED_MODEL" &&
+            (valResp.error?.message ?? "").includes("MockWorkerAdapter");
+          if (!isMockUnsupported) {
+            throw new ControlLabBridgeError(
+              valResp.error?.code ?? "VALIDATION_ERROR",
+              valResp.error?.message ??
+                "Falha ao validar compatibilidade física do controlador sintetizado.",
+            );
+          }
         }
       }
 
@@ -3457,13 +4387,41 @@ export class LmiView {
       ].join("");
     }
 
-    setElHidden(this.tsUnmeasuredPanelEl, desc.kind !== "ts_partially_observed");
+    const isTsPartial = desc.kind === "ts_partially_observed";
+    const isManualTsObs = this.tsObsMethod === "user_defined";
+    setElHidden(this.tsUnmeasuredPanelEl, !isTsPartial);
+    setElHidden(this.tsObsManualFieldsEl, !isManualTsObs);
+    setElHidden(this.tsObsPanelManualFieldsEl, !isManualTsObs);
     if (this.tsObsMethodEl) this.tsObsMethodEl.value = this.tsObsMethod;
+    if (this.tsObsPanelMethodEl) this.tsObsPanelMethodEl.value = this.tsObsMethod;
     if (this.tsObsDaEl && this.tsObsDaEl.value !== this.tsObsDaText) {
       this.tsObsDaEl.value = this.tsObsDaText;
     }
     if (this.tsObsDcEl && this.tsObsDcEl.value !== this.tsObsDcText) {
       this.tsObsDcEl.value = this.tsObsDcText;
+    }
+    if (this.tsObsPanelDaEl && this.tsObsPanelDaEl.value !== this.tsObsDaText) {
+      this.tsObsPanelDaEl.value = this.tsObsDaText;
+    }
+    if (this.tsObsPanelDcEl && this.tsObsPanelDcEl.value !== this.tsObsDcText) {
+      this.tsObsPanelDcEl.value = this.tsObsDcText;
+    }
+    if (isTsPartial) {
+      if (!isManualTsObs) {
+        this.triggerAutoTsObserverSpecIfNeeded();
+      }
+      if (this.tsObsAutoSummaryEl) {
+        const spec = this.getEffectiveTsObserverSpec();
+        const methodText =
+          this.tsObsMethod === "dmvt_nonlinearity"
+            ? "DMVT Automático"
+            : this.tsObsMethod === "gradient_factorization"
+              ? "Gradiente + SVD Automático"
+              : "Perturbações Manuais (dA[k], dC[k])";
+        this.tsObsAutoSummaryEl.innerHTML = `<span class="badge badge-stable">${escapeHtml(methodText)}</span> <span>${spec.nMeasuredRules} vértice(s) medido(s) Am[i]/Cm[i], ${spec.nPerturbations} perturbação(ões) dA[k]/dC[k]</span>`;
+      }
+    } else if (this.tsObsAutoSummaryEl) {
+      this.tsObsAutoSummaryEl.innerHTML = "";
     }
 
     if (this.primaryIndexNameEl && this.primaryIndexNameEl.value !== this.primaryIndexName) {
@@ -3893,15 +4851,23 @@ export class LmiView {
         }
       }
 
+      const extractedForAction = this.extractSynthesizedControllerGains();
       const copyBtnHtml =
         copyItems.length > 0
           ? `<button type="button" id="btn-lmi-copy-matrices" class="touch-control btn-secondary btn-small" data-action="lmi-copy-matrices">Copiar Matrizes</button>`
           : "";
+      const registerRecoveredBtnLabel = extractedForAction?.isObserver
+        ? "Registrar Observador no Workspace"
+        : "Registrar Controlador no Workspace";
+      const registerRecoveredBtnHtml = extractedForAction
+        ? `<button type="button" id="btn-lmi-register-recovered" class="touch-control btn-primary btn-small" data-action="lmi-register-recovered">${escapeHtml(registerRecoveredBtnLabel)}</button>`
+        : "";
+      const headActionsHtml = `${registerRecoveredBtnHtml}${copyBtnHtml}`;
 
       const sectionsHtml: string[] = [];
       if (primaryCardsHtml.length > 0 || warningItemsHtml.length > 0) {
         sectionsHtml.push(
-          `<div class="lmi-recovered-matrices-head"><h5>Ganhos &amp; Expressões Recuperadas</h5>${copyBtnHtml}</div>`,
+          `<div class="lmi-recovered-matrices-head"><h5>Ganhos &amp; Expressões Recuperadas</h5><div class="panel-actions">${headActionsHtml}</div></div>`,
         );
         if (primaryCardsHtml.length > 0) {
           sectionsHtml.push(`<div class="lmi-matrices-grid">${primaryCardsHtml.join("")}</div>`);
@@ -3917,7 +4883,7 @@ export class LmiView {
         }
       } else if (decisionVarCardsHtml.length > 0) {
         sectionsHtml.push(
-          `<div class="lmi-recovered-matrices-head"><h5>Variáveis de Decisão Obtidas (${s.solvedVariables.length})</h5>${copyBtnHtml}</div>`,
+          `<div class="lmi-recovered-matrices-head"><h5>Variáveis de Decisão Obtidas (${s.solvedVariables.length})</h5><div class="panel-actions">${headActionsHtml}</div></div>`,
         );
         sectionsHtml.push(
           `<details class="lmi-solved-vars-details" open><summary>Variáveis de decisão obtidas (${s.solvedVariables.length})</summary><div class="lmi-matrices-grid">${decisionVarCardsHtml.join("")}</div>${objHtml}</details>`,
@@ -3931,11 +4897,26 @@ export class LmiView {
       }
 
       const regCtrl = this.getLastRegisteredController();
+      const regIsObserver =
+        regCtrl !== null &&
+        (regCtrl.interconnection_scheme === "observer_based" ||
+          (isPlainObject(regCtrl.provenance) && isPlainObject(regCtrl.provenance.ts_observer)));
+      const regBadgeTitle = regIsObserver
+        ? "Observador Registrado no Workspace"
+        : "Controlador Registrado no Workspace";
       const regBadge = regCtrl
-        ? `<div class="lmi-registered-controller-status"><span class="badge badge-stable">Controlador Registrado no Workspace</span> <code>${escapeHtml(String(regCtrl.id))}#r${Number(regCtrl.revision)}</code> (${escapeHtml(String(regCtrl.kind))}, <code>feedback_sign=${escapeHtml(String(regCtrl.feedback_sign))}</code>)</div>`
+        ? `<div class="lmi-registered-controller-status"><span class="badge badge-stable">${regBadgeTitle}</span> <code>${escapeHtml(String(regCtrl.id))}#r${Number(regCtrl.revision)}</code> (${escapeHtml(String(regCtrl.kind))}, <code>feedback_sign=${escapeHtml(String(regCtrl.feedback_sign))}</code>)</div>`
         : "";
 
       this.recoveredGainEl.innerHTML = `<div id="lmi-recovered-matrices-display" class="lmi-recovered-matrices-display">${sectionsHtml.join("")}${regBadge}</div>`;
+
+      if (extractedForAction) {
+        this.recoveredGainEl
+          .querySelector<HTMLElement>("#btn-lmi-register-recovered")
+          ?.addEventListener("click", () => {
+            void this.registerSynthesizedController();
+          });
+      }
 
       if (copyItems.length > 0) {
         const copyText = formatLmiMatricesCopyText(copyItems, decimals);

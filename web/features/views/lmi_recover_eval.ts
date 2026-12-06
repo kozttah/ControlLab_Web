@@ -586,6 +586,25 @@ class RecoverExprEvaluator {
     const ctx = this.compileCtx;
     if (!ctx) return null;
 
+    if (id === "Am" || id === "Cm" || id === "Bm") {
+      const meas = ctx.measuredVertices;
+      if (vertexIndex1Based !== undefined) {
+        if (meas && meas.length > 0) {
+          if (vertexIndex1Based < 1 || vertexIndex1Based > meas.length) {
+            throw new Error(`Índice ${vertexIndex1Based} fora do intervalo 1..${meas.length} para '${id}'.`);
+          }
+          const mv = meas[vertexIndex1Based - 1];
+          if (id === "Am") return mv.Am;
+          if (id === "Cm") return mv.Cm;
+          return mv.Bm ?? ctx.B;
+        }
+        const baseSym = id === "Am" ? "A" : id === "Cm" ? "C" : "B";
+        return this.lookupSystemMatrix(baseSym, vertexIndex1Based);
+      }
+      const baseSym = id === "Am" ? "A" : id === "Cm" ? "C" : "B";
+      return this.lookupSystemMatrix(baseSym, undefined);
+    }
+
     if (id === "dA" || id === "dC") {
       if (vertexIndex1Based === undefined) return null;
       const deltas = ctx.deltaVertices;
@@ -912,19 +931,31 @@ export function evaluateAllRecoveries(input: RecoverEvalInput): EvaluatedRecover
     parsed.effectiveSystemN,
     maxSolvedIdx,
   );
+  const measuredN = Math.max(1, compileCtx?.measuredVertices?.length ?? (maxSolvedIdx > 0 ? maxSolvedIdx : systemN));
   const deltaN = Math.max(1, compileCtx?.deltaVertices?.length ?? systemN);
 
   const indexRanges = new Map<string, { start: number; end: number }>();
   for (const decl of parsed.indices) {
+    const upperEnd = decl.rangeEndExpr.toUpperCase();
+    const isMeasCountToken = upperEnd === "NM" || upperEnd === "N_M" || upperEnd === "RM";
     let resolvedEnd: number;
     if (/^\d+$/.test(decl.rangeEndExpr)) {
       resolvedEnd = decl.resolvedEnd;
     } else if (
-      decl.rangeEndExpr.toUpperCase() === "K" &&
+      upperEnd === "K" &&
       compileCtx?.deltaVertices &&
       compileCtx.deltaVertices.length > 0
     ) {
       resolvedEnd = deltaN;
+    } else if (isMeasCountToken) {
+      resolvedEnd = measuredN;
+    } else if (
+      upperEnd === "N" &&
+      parsed.systemSpec?.unmeasuredObserver &&
+      compileCtx?.measuredVertices &&
+      compileCtx.measuredVertices.length > 0
+    ) {
+      resolvedEnd = measuredN;
     } else if (paramMap.has(decl.rangeEndExpr)) {
       resolvedEnd = Math.round(paramMap.get(decl.rangeEndExpr)!);
     } else {

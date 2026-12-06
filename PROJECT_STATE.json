@@ -38,7 +38,7 @@
       "2026-12-03": 7,
       "2026-12-04": 2,
       "2026-12-05": 5,
-      "2026-12-06": 1
+      "2026-12-06": 2
     }
   },
   "audit_reference": {
@@ -8608,12 +8608,15 @@
         "T-PH15-05"
       ],
       "acceptance_cmd": "npm --prefix web run typecheck && node scripts/run_web_tests.mjs --scope f8 && npm --prefix web run build",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/Phase15-Engine-To-UI-Feature-Parity.md",
       "acceptance_requirements": [
         "Expor os 3 modos em #lmi-ts-obs-method (dmvt_nonlinearity automático, gradient_factorization automático, user_defined manual), suportar tokens Am[i]/Cm[i] no compilador DSL sobre a base medida e ocultar campos manuais nos modos automáticos.",
         "Adicionar PDCController em TYPED_OBJECT_KINDS e listar tanto PDCController quanto Observadores TS (DynamicController observer_based) no Workspace Dock, com botões claros de registro no Workspace tanto no editor LMI principal (K[i]/K e L[i]/L) quanto no painel do observador TS."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-PH15-05E-F8-TS-OBS-UI-AND-WORKSPACE-REG.md",
+      "acceptance_scope": "f8_ts_observer_3_modes_measured_base_dsl_and_pdc_observer_workspace_registration_t_ui_01_ph15_05"
     },
     {
       "wp_id": "WP-PH15-06-F8-PHASE15-MANUAL-UPDATE",

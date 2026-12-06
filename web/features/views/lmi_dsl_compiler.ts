@@ -12,10 +12,11 @@
  */
 
 import type { PackedSparseCooPayload } from "../../bridge/protocol.ts";
-import type {
-  LmiDslParseResult,
-  LmiDslQuantifier,
-  LmiDslVariable,
+import {
+  parseLmiDsl,
+  type LmiDslParseResult,
+  type LmiDslQuantifier,
+  type LmiDslVariable,
 } from "./lmi_dsl_parser.ts";
 
 export interface LmiVertexMatrices {
@@ -35,6 +36,12 @@ export interface LmiDeltaVertexMatrices {
   dC?: number[][];
 }
 
+export interface LmiMeasuredVertexMatrices {
+  Am: number[][];
+  Cm: number[][];
+  Bm?: number[][];
+}
+
 export interface LmiCompileContext {
   A: number[][];
   B: number[][];
@@ -48,6 +55,7 @@ export interface LmiCompileContext {
   Q_cost?: number[][];
   R_cost?: number[][];
   vertices?: LmiVertexMatrices[];
+  measuredVertices?: LmiMeasuredVertexMatrices[];
   deltaVertices?: LmiDeltaVertexMatrices[];
   params?: Record<string, number>;
   strictMargin?: number;
@@ -985,6 +993,25 @@ class ExprEvaluator {
   }
 
   private lookupSystemMatrix(id: string, vertexIndex1Based: number | undefined): number[][] | null {
+    if (id === "Am" || id === "Cm" || id === "Bm") {
+      const meas = this.ctx.measuredVertices;
+      if (vertexIndex1Based !== undefined) {
+        if (meas && meas.length > 0) {
+          if (vertexIndex1Based < 1 || vertexIndex1Based > meas.length) {
+            throw new Error(`Índice ${vertexIndex1Based} fora do intervalo 1..${meas.length} para '${id}'.`);
+          }
+          const mv = meas[vertexIndex1Based - 1];
+          if (id === "Am") return mv.Am;
+          if (id === "Cm") return mv.Cm;
+          return mv.Bm ?? this.ctx.B;
+        }
+        const baseSym = id === "Am" ? "A" : id === "Cm" ? "C" : "B";
+        return this.lookupSystemMatrix(baseSym, vertexIndex1Based);
+      }
+      const baseSym = id === "Am" ? "A" : id === "Cm" ? "C" : "B";
+      return this.lookupSystemMatrix(baseSym, undefined);
+    }
+
     if (id === "dA" || id === "dC") {
       if (vertexIndex1Based === undefined) return null;
       const deltas = this.ctx.deltaVertices;
@@ -1350,14 +1377,26 @@ export function compileLmiDslToCanonicalSdp(
 
   const strictMargin = ctx.strictMargin ?? paramMap.get("eps") ?? 1e-4;
   const systemN = Math.max(1, ctx.vertices?.length ?? parsed.effectiveSystemN);
+  const measuredN = Math.max(1, ctx.measuredVertices?.length ?? systemN);
   const deltaN = Math.max(1, ctx.deltaVertices?.length ?? systemN);
   const indexRanges = new Map<string, { start: number; end: number }>();
   for (const decl of parsed.indices) {
+    const upperEnd = decl.rangeEndExpr.toUpperCase();
+    const isMeasCountToken = upperEnd === "NM" || upperEnd === "N_M" || upperEnd === "RM";
     let resolvedEnd: number;
     if (/^\d+$/.test(decl.rangeEndExpr)) {
       resolvedEnd = decl.resolvedEnd;
-    } else if (decl.rangeEndExpr.toUpperCase() === "K" && ctx.deltaVertices && ctx.deltaVertices.length > 0) {
+    } else if (upperEnd === "K" && ctx.deltaVertices && ctx.deltaVertices.length > 0) {
       resolvedEnd = deltaN;
+    } else if (isMeasCountToken) {
+      resolvedEnd = measuredN;
+    } else if (
+      upperEnd === "N" &&
+      parsed.systemSpec?.unmeasuredObserver &&
+      ctx.measuredVertices &&
+      ctx.measuredVertices.length > 0
+    ) {
+      resolvedEnd = measuredN;
     } else if (paramMap.has(decl.rangeEndExpr)) {
       resolvedEnd = Math.round(paramMap.get(decl.rangeEndExpr)!);
     } else {
@@ -1717,4 +1756,20 @@ export function compileLmiDslToCanonicalSdp(
       eliminatedSymmetricPairs,
     },
   };
+}
+
+export function compileLmiDsl(
+  sourceOrParsed: string | LmiDslParseResult,
+  ctx: LmiCompileContext,
+  options?: LmiCompileOptions,
+): LmiCompileResult {
+  const parsed =
+    typeof sourceOrParsed === "string"
+      ? parseLmiDsl(sourceOrParsed, {
+          systemN: ctx.vertices?.length,
+          measuredCount: ctx.measuredVertices?.length,
+          deltaCount: ctx.deltaVertices?.length,
+        })
+      : sourceOrParsed;
+  return compileLmiDslToCanonicalSdp(parsed, ctx, options);
 }

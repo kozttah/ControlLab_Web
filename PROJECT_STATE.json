@@ -37,7 +37,8 @@
       "2026-12-02": 6,
       "2026-12-03": 7,
       "2026-12-04": 2,
-      "2026-12-05": 5
+      "2026-12-05": 5,
+      "2026-12-06": 1
     }
   },
   "audit_reference": {
@@ -8574,11 +8575,14 @@
         "T-PH15-05"
       ],
       "acceptance_cmd": "npm --prefix web run typecheck && node scripts/run_web_tests.mjs --scope f7",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/Phase15-Engine-To-UI-Feature-Parity.md",
       "acceptance_requirements": [
         "Adicionar contratos tipados e método deriveTsUnmeasuredObserverSpec para os 3 modos (dmvt_nonlinearity, gradient_factorization, user_defined), resolução de ts_model_ref e testes CPython + MockWorkerAdapter em tests/unit/f7/."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-PH15-05D-F7-TS-OBS-BRIDGE.md",
+      "acceptance_scope": "f7_ts_observer_auto_spec_bridge_contracts_mock_and_cpython_parity_t_ph15_02_05"
     },
     {
       "wp_id": "WP-PH15-05E-F8-TS-OBS-UI-AND-WORKSPACE-REG",

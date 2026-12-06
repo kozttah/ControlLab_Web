@@ -20,6 +20,8 @@ import {
   type ComputeGramiansResult,
   type DatasetToCsvPayload,
   type DatasetToCsvResult,
+  type DeriveTsUnmeasuredObserverSpecPayload,
+  type DeriveTsUnmeasuredObserverSpecResult,
   type DesignKalmanPayload,
   type DesignKalmanResult,
   type DesignLagPayload,
@@ -90,6 +92,7 @@ import {
   type TsPdcTrackingMode,
   type TsUnmeasuredObserverLmiPayload,
   type TsUnmeasuredObserverLmiResult,
+  type TsUnmeasuredObserverMethod,
   type TypedRpcResponse,
   type VectorInput,
 } from "./protocol.ts";
@@ -378,6 +381,11 @@ export interface ControlLabEngineClient {
     options?: ExecuteOptions,
   ): Promise<TypedRpcResponse<DatasetToCsvResult>>;
   // Phase 15 — TS Unmeasured Observer
+  deriveTsUnmeasuredObserverSpec?(
+    context: RpcCallContext,
+    payload: DeriveTsUnmeasuredObserverSpecPayload,
+    options?: ExecuteOptions,
+  ): Promise<TypedRpcResponse<DeriveTsUnmeasuredObserverSpecResult>>;
   solveTsUnmeasuredObserverLmi?(
     context: RpcCallContext,
     payload: TsUnmeasuredObserverLmiPayload,
@@ -1283,6 +1291,19 @@ export abstract class BaseEngineClient implements TsModelingEngineClient {
     );
   }
 
+  public deriveTsUnmeasuredObserverSpec(
+    context: RpcCallContext,
+    payload: DeriveTsUnmeasuredObserverSpecPayload,
+    options?: ExecuteOptions,
+  ): Promise<TypedRpcResponse<DeriveTsUnmeasuredObserverSpecResult>> {
+    return this.executeTyped<DeriveTsUnmeasuredObserverSpecResult>(
+      "fuzzy.derive_ts_unmeasured_observer_spec",
+      context,
+      payload,
+      options,
+    );
+  }
+
   public solveTsUnmeasuredObserverLmi(
     context: RpcCallContext,
     payload: TsUnmeasuredObserverLmiPayload,
@@ -1657,6 +1678,8 @@ export type {
   ComputeGramiansResult,
   DatasetToCsvPayload,
   DatasetToCsvResult,
+  DeriveTsUnmeasuredObserverSpecPayload,
+  DeriveTsUnmeasuredObserverSpecResult,
   DesignKalmanPayload,
   DesignKalmanResult,
   DesignLagPayload,
@@ -1723,6 +1746,7 @@ export type {
   TsPdcTrackingMode,
   TsUnmeasuredObserverLmiPayload,
   TsUnmeasuredObserverLmiResult,
+  TsUnmeasuredObserverMethod,
   TypedRpcResponse,
   VectorInput,
 };

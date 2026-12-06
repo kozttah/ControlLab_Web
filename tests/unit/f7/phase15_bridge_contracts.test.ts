@@ -158,6 +158,7 @@ test("F7-PH15-01 MockWorkerAdapter: all 25 Phase 15 typed client methods succeed
       "io.import_pvm",
       "core.interconnect",
       "optimization.ts_unmeasured_observer_lmi",
+      "fuzzy.derive_ts_unmeasured_observer_spec",
       "fuzzy.simulate_ts_unmeasured_observer",
       "statespace.design_pole_placement",
       "statespace.design_lqi",
@@ -349,7 +350,16 @@ test("F7-PH15-01 MockWorkerAdapter: all 25 Phase 15 typed client methods succeed
     assert.equal(csv.status, "success");
     assert.ok(typeof csv.result?.csv_text === "string" && csv.result.csv_text.includes("t,u1,y1"));
 
-    // 24–25: TS Unmeasured Observer
+    // 24–26: TS Unmeasured Observer (spec derivation + LMI + simulation)
+    const spec = await client.deriveTsUnmeasuredObserverSpec(ctx("tsspec"), {
+      ts_model_ref: { id: "ts-obs", revision: 0 },
+      method: "dmvt_nonlinearity",
+    });
+    assert.equal(spec.status, "success");
+    assert.equal(spec.result?.method, "dmvt_nonlinearity");
+    assert.equal(spec.result?.n_measured_rules, 2);
+    assert.equal(spec.result?.code_executed, false);
+
     const lmi = await client.solveTsUnmeasuredObserverLmi(ctx("tslmi"), {
       ts_model_ref: { id: "ts-obs", revision: 0 },
       alpha: 0.2,
@@ -357,6 +367,9 @@ test("F7-PH15-01 MockWorkerAdapter: all 25 Phase 15 typed client methods succeed
     assert.equal(lmi.status, "success");
     assert.equal(lmi.result?.solved, true);
     assert.ok(Array.isArray(lmi.result?.L_i));
+    assert.equal(lmi.result?.observer_controller?.kind, "DynamicController");
+    assert.equal(lmi.result?.observer_controller?.interconnection_scheme, "observer_based");
+    assert.ok(lmi.result?.observer_controller_ref);
 
     const sim = await client.simulateTsUnmeasuredObserver(ctx("tssim"), {
       ts_model_ref: { id: "ts-obs", revision: 0 },
@@ -447,30 +460,51 @@ test("F7-PH15-02 resolvePayloadReferences: resolves all Phase 15 reference keys 
   assert.equal("plant_ref" in rInter, false);
   assert.equal("controller_ref" in rInter, false);
 
-  // TS unmeasured observer with ts_model_ref
+  // TS unmeasured observer with ts_model_ref / plant_ref / model_ref
   for (const op of [
+    "fuzzy.derive_ts_unmeasured_observer_spec",
     "optimization.ts_unmeasured_observer_lmi",
     "fuzzy.simulate_ts_unmeasured_observer",
   ]) {
-    const res = resolvePayloadReferences(
-      { operation: op, project_id: projectId },
-      { ts_model_ref: { id: "ts-1", revision: 1 } },
-      store,
-    );
-    assert.deepEqual(res.ts_model, ts);
-    assert.equal("ts_model_ref" in res, false);
+    for (const refKey of ["ts_model_ref", "plant_ref", "model_ref"] as const) {
+      const res = resolvePayloadReferences(
+        { operation: op, project_id: projectId },
+        { [refKey]: { id: "ts-1", revision: 1 } },
+        store,
+      );
+      assert.deepEqual(res.ts_model, ts);
+      assert.equal(refKey in res, false);
+    }
   }
 
-  // Conflict rejection: ts_model_ref + A_vertices simultaneously
-  assert.throws(
-    () =>
-      resolvePayloadReferences(
-        { operation: "optimization.ts_unmeasured_observer_lmi", project_id: projectId },
-        { ts_model_ref: { id: "ts-1", revision: 1 }, A_vertices: [[[-1]]] },
-        store,
-      ),
-    (err: unknown) => err instanceof ControlLabBridgeError && err.code === "VALIDATION_ERROR",
+  // user_defined delta_A_vertices coexists cleanly with ts_model_ref
+  const rSpecUser = resolvePayloadReferences(
+    { operation: "fuzzy.derive_ts_unmeasured_observer_spec", project_id: projectId },
+    {
+      ts_model_ref: { id: "ts-1", revision: 1 },
+      method: "user_defined",
+      delta_A_vertices: [[[0, 0], [0, 0.1]]],
+    },
+    store,
   );
+  assert.deepEqual(rSpecUser.ts_model, ts);
+  assert.equal(rSpecUser.method, "user_defined");
+
+  // Conflict rejection: ts_model_ref + A_vertices simultaneously
+  for (const op of [
+    "fuzzy.derive_ts_unmeasured_observer_spec",
+    "optimization.ts_unmeasured_observer_lmi",
+  ]) {
+    assert.throws(
+      () =>
+        resolvePayloadReferences(
+          { operation: op, project_id: projectId },
+          { ts_model_ref: { id: "ts-1", revision: 1 }, A_vertices: [[[-1]]] },
+          store,
+        ),
+      (err: unknown) => err instanceof ControlLabBridgeError && err.code === "VALIDATION_ERROR",
+    );
+  }
 });
 
 test("F7-PH15-03 CPython round-trip: Identification pipeline + CSV + Frequency SISO design", async () => {
@@ -731,6 +765,264 @@ test("F7-PH15-04 CPython round-trip: Statespace parity, core.interconnect, passi
     assert.equal(simResp.status, "success", JSON.stringify(simResp.error));
     assert.ok(simResp.result);
     assert.equal(simResp.assumptions.code_executed, false);
+    assert.ok(simResp.result.max_final_error < simResp.result.initial_error_norm);
+  } finally {
+    client.dispose();
+  }
+});
+
+test("F7-PH15-05 MockWorkerAdapter: deriveTsUnmeasuredObserverSpec 3-mode parity and error rejections", async () => {
+  const client = makeMockClient("f7_ph15_mock_ts_obs_spec");
+  try {
+    await client.init();
+    const projectId = "proj-ph15-ts-obs-mock";
+    let rev = 1;
+    const ctx = (tag: string) => ({
+      request_id: `req-${tag}`,
+      project_id: projectId,
+      project_revision: rev++,
+    });
+
+    const tsPart = {
+      kind: "ts_partially_observed",
+      schema_version: "1.0.0",
+      id: "ts-4r",
+      revision: 0,
+      dt: null,
+      vertices: [{}, {}, {}, {}],
+      premise_availability: {
+        mode: "partially_observed",
+        measured_premises: ["z1"],
+        unmeasured_premises: ["z2"],
+        estimator_required_for_pdc: true,
+      },
+    };
+    const tsPoly = {
+      kind: "polytopic_uncertain",
+      schema_version: "1.0.0",
+      id: "ts-poly",
+      revision: 0,
+      dt: null,
+    };
+
+    await client.registerObject(projectId, "ts-4r", 0, tsPart, { kind: "ts_partially_observed" });
+    await client.registerObject(projectId, "ts-poly", 0, tsPoly, { kind: "polytopic_uncertain" });
+
+    // 1. All 3 supported methods succeed with structured spec + LMI DynamicController parity
+    for (const method of ["dmvt_nonlinearity", "gradient_factorization", "user_defined"] as const) {
+      const extra =
+        method === "user_defined"
+          ? {
+              delta_A_vertices: [
+                [[0.0, 0.0], [0.0, -0.2]],
+                [[0.0, 0.0], [0.0, 0.2]],
+              ],
+            }
+          : {};
+      const specResp = await client.deriveTsUnmeasuredObserverSpec(ctx(`spec-${method}`), {
+        ts_model_ref: { id: "ts-4r", revision: 0 },
+        method,
+        ...extra,
+      });
+      assert.equal(specResp.status, "success");
+      assert.ok(specResp.result);
+      assert.equal(specResp.result.method, method);
+      assert.equal(specResp.result.n_plant_rules, 4);
+      assert.equal(specResp.result.n_measured_rules, 2);
+      assert.equal(specResp.result.measured_A_vertices.length, 2);
+      assert.deepEqual(specResp.result.Am_vertices, specResp.result.measured_A_vertices);
+      assert.deepEqual(specResp.result.Cm_vertices, specResp.result.measured_C_vertices);
+      assert.deepEqual(specResp.result.measured_premises, ["z1"]);
+      assert.deepEqual(specResp.result.unmeasured_premises, ["z2"]);
+      assert.deepEqual(specResp.result.ts_model_ref, { id: "ts-4r", revision: 0 });
+      assert.equal(specResp.result.code_executed, false);
+
+      const lmiResp = await client.solveTsUnmeasuredObserverLmi(ctx(`lmi-${method}`), {
+        ts_model_ref: { id: "ts-4r", revision: 0 },
+        method,
+        alpha: 0.15,
+        observer_id: `obs-${method}`,
+        ...extra,
+      });
+      assert.equal(lmiResp.status, "success");
+      assert.ok(lmiResp.result);
+      assert.equal(lmiResp.result.method, method);
+      assert.equal(lmiResp.result.n_measured_rules, 2);
+      assert.ok(Array.isArray(lmiResp.result.measured_A_vertices) && lmiResp.result.measured_A_vertices.length === 2);
+      assert.ok(Array.isArray(lmiResp.result.delta_A_vertices) && lmiResp.result.delta_A_vertices.length === 2);
+      const obsCtrl = lmiResp.result.observer_controller as Record<string, unknown>;
+      assert.ok(obsCtrl);
+      assert.equal(obsCtrl.kind, "DynamicController");
+      assert.equal(obsCtrl.interconnection_scheme, "observer_based");
+      assert.deepEqual(lmiResp.result.observer_controller_ref, { id: `obs-${method}`, revision: 0 });
+      const prov = obsCtrl.provenance as Record<string, unknown>;
+      assert.ok(prov && typeof prov.ts_observer === "object" && prov.ts_observer !== null);
+    }
+
+    // 2. Reject user_defined without delta_A_vertices -> VALIDATION_ERROR
+    const badUser = await client.deriveTsUnmeasuredObserverSpec(ctx("bad-user"), {
+      ts_model_ref: { id: "ts-4r", revision: 0 },
+      method: "user_defined",
+    });
+    assert.equal(badUser.status, "failure");
+    assert.equal(badUser.error?.code, "VALIDATION_ERROR");
+
+    // 3. Reject invalid method -> VALIDATION_ERROR
+    const badMethod = await client.deriveTsUnmeasuredObserverSpec(ctx("bad-method"), {
+      ts_model_ref: { id: "ts-4r", revision: 0 },
+      method: "unknown_mode" as unknown as "dmvt_nonlinearity",
+    });
+    assert.equal(badMethod.status, "failure");
+    assert.equal(badMethod.error?.code, "VALIDATION_ERROR");
+
+    // 4. Reject polytopic_uncertain -> UNSUPPORTED_MODEL
+    const badPoly = await client.deriveTsUnmeasuredObserverSpec(ctx("bad-poly"), {
+      ts_model_ref: { id: "ts-poly", revision: 0 },
+      method: "dmvt_nonlinearity",
+    });
+    assert.equal(badPoly.status, "failure");
+    assert.equal(badPoly.error?.code, "UNSUPPORTED_MODEL");
+  } finally {
+    client.dispose();
+  }
+});
+
+test("F7-PH15-06 CPython round-trip: 4-rule partially observed TS plant (r_m = 2) -> derive spec (3 modes) -> LMI -> simulation", async () => {
+  const client: ControlLabEngineClient & PyodideEngineClient = makeCpythonClient(
+    "f7_ph15_cpython_ts_obs_4rule",
+  );
+  try {
+    const caps = await client.init();
+    assert.ok(caps.operations.includes("fuzzy.derive_ts_unmeasured_observer_spec"));
+    assert.equal(caps.maturity["fuzzy.derive_ts_unmeasured_observer_spec"], "beta");
+
+    const projectId = "proj-ph15-ts-obs-4r";
+    let rev = 1;
+    const ctx = (tag: string) => ({
+      request_id: `req-${tag}`,
+      project_id: projectId,
+      project_revision: rev++,
+    });
+
+    // Derive a 4-rule partially observed TS plant: 1 measured premise (z1 = x1) + 1 unmeasured premise (z2 = x2) -> r_m = 2
+    const sectorResp = await client.deriveTsSector(ctx("sector-4r"), {
+      A_expr: [
+        ["-2.0 - 0.3 * z1", "1.0"],
+        ["-1.5", "-2.5 + 0.15 * z2"],
+      ],
+      B_expr: [["0.0"], ["1.0"]],
+      C_expr: [["1.0", "0.0"]],
+      D_expr: [["0.0"]],
+      state_bounds: { x1: [-1.0, 1.0], x2: [-1.0, 1.0] },
+      measured_states: { x1: true, x2: false },
+      premises: [
+        { name: "z1", expression: "x1", measured: true },
+        { name: "z2", expression: "x2", measured: false },
+      ],
+      state_names: ["x1", "x2"],
+      input_names: ["u1"],
+      output_names: ["y1"],
+      model_id: "ts-plant-4r",
+    });
+    assert.equal(sectorResp.status, "success", JSON.stringify(sectorResp.error));
+    assert.ok(sectorResp.result);
+    assert.equal(sectorResp.result.kind, "ts_partially_observed");
+    assert.equal(sectorResp.result.num_rules, 4);
+
+    const tsPlant = sectorResp.result.ts_state_space as Record<string, unknown>;
+    await client.registerObject(projectId, "ts-plant-4r", 0, tsPlant, {
+      kind: "ts_partially_observed",
+    });
+
+    // 1. deriveTsUnmeasuredObserverSpec across all 3 modes via ts_model_ref
+    const specDmvt = await client.deriveTsUnmeasuredObserverSpec(ctx("spec-dmvt"), {
+      ts_model_ref: { id: "ts-plant-4r", revision: 0 },
+      method: "dmvt_nonlinearity",
+    });
+    assert.equal(specDmvt.status, "success", JSON.stringify(specDmvt.error));
+    assert.ok(specDmvt.result);
+    assert.equal(specDmvt.result.method, "dmvt_nonlinearity");
+    assert.equal(specDmvt.result.n_plant_rules, 4);
+    assert.equal(specDmvt.result.n_measured_rules, 2);
+    assert.equal(specDmvt.result.measured_A_vertices.length, 2);
+    assert.equal(specDmvt.result.code_executed, false);
+    assert.deepEqual(specDmvt.result.measured_indices, [0]);
+    assert.deepEqual(specDmvt.result.unmeasured_indices, [1]);
+
+    const specGrad = await client.deriveTsUnmeasuredObserverSpec(ctx("spec-grad"), {
+      ts_model_ref: { id: "ts-plant-4r", revision: 0 },
+      method: "gradient_factorization",
+    });
+    assert.equal(specGrad.status, "success", JSON.stringify(specGrad.error));
+    assert.ok(specGrad.result);
+    assert.equal(specGrad.result.method, "gradient_factorization");
+    assert.equal(specGrad.result.n_plant_rules, 4);
+    assert.equal(specGrad.result.n_measured_rules, 2);
+
+    const userDeltaA = [
+      [[0.0, 0.0], [0.0, -0.3]],
+      [[0.0, 0.0], [0.0, 0.3]],
+    ];
+    const specUser = await client.deriveTsUnmeasuredObserverSpec(ctx("spec-user"), {
+      ts_model_ref: { id: "ts-plant-4r", revision: 0 },
+      method: "user_defined",
+      delta_A_vertices: userDeltaA,
+    });
+    assert.equal(specUser.status, "success", JSON.stringify(specUser.error));
+    assert.ok(specUser.result);
+    assert.equal(specUser.result.method, "user_defined");
+    assert.equal(specUser.result.n_plant_rules, 4);
+    assert.equal(specUser.result.n_measured_rules, 2);
+    assert.equal(specUser.result.n_perturbations, 2);
+
+    // Reject user_defined without delta_A_vertices in real CPython
+    const badUserCpy = await client.deriveTsUnmeasuredObserverSpec(ctx("spec-user-bad"), {
+      ts_model_ref: { id: "ts-plant-4r", revision: 0 },
+      method: "user_defined",
+    });
+    assert.equal(badUserCpy.status, "failure");
+    assert.equal(badUserCpy.error?.code, "VALIDATION_ERROR");
+
+    // 2. solveTsUnmeasuredObserverLmi on the 4-rule plant -> r_m = 2 observer gains + DynamicController DTO
+    const lmiResp = await client.solveTsUnmeasuredObserverLmi(ctx("lmi-4r"), {
+      ts_model_ref: { id: "ts-plant-4r", revision: 0 },
+      method: "dmvt_nonlinearity",
+      alpha: 0.2,
+      observer_id: "obs-4r-dmvt",
+      solve: true,
+    });
+    assert.ok(
+      lmiResp.status === "success" || lmiResp.status === "warning",
+      JSON.stringify(lmiResp.error),
+    );
+    assert.ok(lmiResp.result);
+    assert.equal(lmiResp.result.solved, true);
+    assert.equal(lmiResp.result.n_rules, 2);
+    assert.equal(lmiResp.result.n_measured_rules, 2);
+    assert.ok(Array.isArray(lmiResp.result.L_i) && lmiResp.result.L_i.length === 2);
+
+    const obsCtrl = lmiResp.result.observer_controller as Record<string, unknown>;
+    assert.ok(obsCtrl, "Expected observer_controller DTO in LMI result");
+    assert.equal(obsCtrl.kind, "DynamicController");
+    assert.equal(obsCtrl.interconnection_scheme, "observer_based");
+    assert.deepEqual(lmiResp.result.observer_controller_ref, { id: "obs-4r-dmvt", revision: 0 });
+    const prov = obsCtrl.provenance as Record<string, unknown>;
+    assert.ok(prov && typeof prov.ts_observer === "object" && prov.ts_observer !== null);
+
+    // 3. simulateTsUnmeasuredObserver on the 4-rule plant with the synthesized r_m = 2 gains -> error converges
+    const simResp = await client.simulateTsUnmeasuredObserver(ctx("sim-4r"), {
+      ts_model_ref: { id: "ts-plant-4r", revision: 0 },
+      method: "dmvt_nonlinearity",
+      observer_gains: lmiResp.result.L_i,
+      x0: [0.7, -0.6],
+      x_hat0: [0.0, 0.0],
+      t_span: [0.0, 5.0],
+      dt: 0.02,
+    });
+    assert.equal(simResp.status, "success", JSON.stringify(simResp.error));
+    assert.ok(simResp.result);
+    assert.equal(simResp.result.converged, true);
+    assert.ok(simResp.result.max_final_error < 1e-3);
     assert.ok(simResp.result.max_final_error < simResp.result.initial_error_norm);
   } finally {
     client.dispose();

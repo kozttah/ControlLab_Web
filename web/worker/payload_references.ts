@@ -60,7 +60,11 @@ function sources(operation: string, payload: Record<string, unknown>): readonly 
   if (operation === "fuzzy.export_ts_derivation_script") {
     return [{ target: "model", inline: ["model"], refs: ["model_ref"], kinds: TS_MODELS }];
   }
-  if (["optimization.ts_unmeasured_observer_lmi", "fuzzy.simulate_ts_unmeasured_observer"].includes(operation)) {
+  if ([
+    "fuzzy.derive_ts_unmeasured_observer_spec",
+    "optimization.ts_unmeasured_observer_lmi",
+    "fuzzy.simulate_ts_unmeasured_observer",
+  ].includes(operation)) {
     return [{
       target: "ts_model",
       inline: ["ts_model", "plant", "model"],

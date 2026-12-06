@@ -752,7 +752,52 @@ export interface DatasetToCsvResult extends Record<string, unknown> {
   include_metadata_comments: boolean;
 }
 
-// --- TS Unmeasured Observer (2 new RPCs) ---
+// --- TS Unmeasured Observer (3 RPCs: spec derivation, LMI synthesis, simulation) ---
+
+export type TsUnmeasuredObserverMethod =
+  | "dmvt_nonlinearity"
+  | "gradient_factorization"
+  | "user_defined";
+
+export interface DeriveTsUnmeasuredObserverSpecPayload {
+  ts_model?: Record<string, unknown>;
+  ts_model_ref?: ObjectRef;
+  plant?: Record<string, unknown>;
+  plant_ref?: ObjectRef;
+  model?: Record<string, unknown>;
+  model_ref?: ObjectRef;
+  method?: TsUnmeasuredObserverMethod;
+  delta_A_vertices?: number[][][];
+  delta_C_vertices?: number[][][];
+  measured_indices?: number[];
+  max_sector_vertices?: number;
+  n_sample_points?: number;
+  [key: string]: unknown;
+}
+
+export interface DeriveTsUnmeasuredObserverSpecResult extends Record<string, unknown> {
+  method: TsUnmeasuredObserverMethod;
+  measured_A_vertices: number[][][];
+  measured_C_vertices: number[][][];
+  measured_B_vertices: number[][][] | null;
+  Am_vertices: number[][][];
+  Cm_vertices: number[][][];
+  delta_A_vertices: number[][][];
+  delta_C_vertices: number[][][];
+  n_states: number;
+  n_outputs: number;
+  n_plant_rules: number;
+  n_measured_rules: number;
+  n_perturbations: number;
+  measured_indices: number[];
+  unmeasured_indices: number[];
+  measured_premises: string[];
+  unmeasured_premises: string[];
+  references: string[];
+  ts_model_ref: ObjectRef;
+  code_executed: boolean;
+  [key: string]: unknown;
+}
 
 export interface TsUnmeasuredObserverLmiPayload {
   ts_model?: Record<string, unknown>;
@@ -776,7 +821,11 @@ export interface TsUnmeasuredObserverLmiPayload {
   decay_rate?: number;
   eps_lmi?: number;
   eps_p?: number;
-  method?: string;
+  method?: TsUnmeasuredObserverMethod;
+  measured_indices?: number[];
+  observer_id?: string;
+  max_sector_vertices?: number;
+  n_sample_points?: number;
   solve?: boolean;
   backend?: string;
   solver_options?: Record<string, unknown>;
@@ -795,10 +844,19 @@ export interface TsUnmeasuredObserverLmiResult extends Record<string, unknown> {
   observer_gains_L?: number[][][];
   P_min_eigenvalue?: number;
   n_rules: number;
+  n_measured_rules?: number;
   n_states: number;
   n_outputs: number;
   alpha: number;
-  method: string;
+  method: TsUnmeasuredObserverMethod | (string & {});
+  observer_controller?: Record<string, unknown>;
+  observer_controller_ref?: ObjectRef;
+  measured_A_vertices?: number[][][];
+  measured_C_vertices?: number[][][];
+  delta_A_vertices?: number[][][];
+  delta_C_vertices?: number[][][];
+  measured_premises?: string[];
+  unmeasured_premises?: string[];
 }
 
 export interface SimulateTsUnmeasuredObserverPayload {
@@ -817,6 +875,8 @@ export interface SimulateTsUnmeasuredObserverPayload {
   output_jacobian_max?: MatrixInput;
   delta_A_vertices?: MatrixInput[];
   delta_C_vertices?: MatrixInput[];
+  method?: TsUnmeasuredObserverMethod;
+  measured_indices?: number[];
   observer_gains?: MatrixInput[];
   observer_gains_L?: MatrixInput[];
   L_i?: MatrixInput[];

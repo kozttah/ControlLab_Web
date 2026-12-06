@@ -37,6 +37,7 @@ import {
   type RpcRequest,
   type RpcResponse,
   type TsPdcTrackingMode,
+  type TsUnmeasuredObserverMethod,
   type WireBinaryBuffer,
 } from "./protocol.ts";
 import { isTsModelingOperation, TS_MODELING_OPERATIONS } from "./ts_modeling.ts";
@@ -303,6 +304,7 @@ export class MockWorkerAdapter extends BaseEngineClient {
         "optimization.solve",
         "optimization.verify",
         "optimization.ts_unmeasured_observer_lmi",
+        "fuzzy.derive_ts_unmeasured_observer_spec",
         "fuzzy.simulate_ts_unmeasured_observer",
         "identification.fit_arx",
         "identification.fit_oe",
@@ -352,6 +354,7 @@ export class MockWorkerAdapter extends BaseEngineClient {
         "optimization.solve": "beta",
         "optimization.verify": "beta",
         "optimization.ts_unmeasured_observer_lmi": "beta",
+        "fuzzy.derive_ts_unmeasured_observer_spec": "beta",
         "fuzzy.simulate_ts_unmeasured_observer": "beta",
         "identification.fit_arx": "stable",
         "identification.fit_oe": "stable",
@@ -860,6 +863,10 @@ export class MockWorkerAdapter extends BaseEngineClient {
       request.operation === "identification.generate_prbs"
     ) {
       return this.runMockIdentificationPhase15(request, responseRevision, payload);
+    }
+
+    if (request.operation === "fuzzy.derive_ts_unmeasured_observer_spec") {
+      return this.runMockDeriveTsUnmeasuredObserverSpec(request, responseRevision, payload);
     }
 
     if (request.operation === "optimization.ts_unmeasured_observer_lmi") {
@@ -2077,14 +2084,337 @@ export class MockWorkerAdapter extends BaseEngineClient {
     };
   }
 
+  private resolveMockTsObserverMethod(
+    payload: Record<string, unknown>,
+    options: Record<string, unknown>,
+    inferUserDefined: boolean,
+  ): TsUnmeasuredObserverMethod {
+    const rawMethod =
+      payload.method !== undefined && payload.method !== null
+        ? payload.method
+        : options.method !== undefined && options.method !== null
+          ? options.method
+          : inferUserDefined && Array.isArray(payload.delta_A_vertices) && payload.delta_A_vertices.length > 0
+            ? "user_defined"
+            : "dmvt_nonlinearity";
+    if (
+      rawMethod !== "dmvt_nonlinearity" &&
+      rawMethod !== "gradient_factorization" &&
+      rawMethod !== "user_defined"
+    ) {
+      throw new ControlLabBridgeError(
+        "VALIDATION_ERROR",
+        `Método de observador TS inválido: ${String(rawMethod)}.`,
+        {
+          parameters: {
+            method: rawMethod,
+            supported: ["dmvt_nonlinearity", "gradient_factorization", "user_defined"],
+          },
+        },
+      );
+    }
+    if (
+      rawMethod === "user_defined" &&
+      (!Array.isArray(payload.delta_A_vertices) || payload.delta_A_vertices.length === 0)
+    ) {
+      throw new ControlLabBridgeError(
+        "VALIDATION_ERROR",
+        "Modo 'user_defined' exige 'delta_A_vertices' como uma sequência não vazia de matrizes n x n.",
+      );
+    }
+    return rawMethod;
+  }
+
+  private runMockDeriveTsUnmeasuredObserverSpec(
+    request: RpcRequest,
+    responseRevision: number,
+    payload: Record<string, unknown>,
+  ): RpcResponse {
+    if (!isPlainObject(payload.ts_model)) {
+      throw new ControlLabBridgeError(
+        "VALIDATION_ERROR",
+        "fuzzy.derive_ts_unmeasured_observer_spec exige 'ts_model' (ou 'ts_model_ref').",
+      );
+    }
+    const tsModel = payload.ts_model;
+    if (tsModel.kind === "polytopic_uncertain") {
+      throw new ControlLabBridgeError(
+        "UNSUPPORTED_MODEL",
+        "Observador TS com premissas não medidas não é aplicável a TSStateSpace(kind='polytopic_uncertain').",
+        { parameters: { ts_kind: "polytopic_uncertain" } },
+      );
+    }
+    if (tsModel.kind !== "ts_measured" && tsModel.kind !== "ts_partially_observed") {
+      throw new ControlLabBridgeError(
+        "UNSUPPORTED_MODEL",
+        `fuzzy.derive_ts_unmeasured_observer_spec exige TSStateSpace, recebido kind=${String(tsModel.kind)}.`,
+      );
+    }
+    if (tsModel.dt !== undefined && tsModel.dt !== null) {
+      throw new ControlLabBridgeError(
+        "UNSUPPORTED_MODEL",
+        `Observador TS contínuo exige dt=None, recebido dt=${String(tsModel.dt)}.`,
+      );
+    }
+
+    const method = this.resolveMockTsObserverMethod(payload, request.options, false);
+    const tsId = typeof tsModel.id === "string" && tsModel.id.trim().length > 0 ? tsModel.id : "ts-obs";
+    const tsRev = typeof tsModel.revision === "number" ? tsModel.revision : 0;
+
+    const measuredA: number[][][] = [
+      [[-1.0, 1.0], [-2.0, -2.5]],
+      [[-1.2, 1.0], [-1.8, -2.2]],
+    ];
+    const measuredC: number[][][] = [
+      [[1.0, 0.0]],
+      [[1.0, 0.0]],
+    ];
+    const measuredB: number[][][] = [
+      [[0.0], [1.0]],
+      [[0.0], [1.0]],
+    ];
+
+    const deltaA: number[][][] =
+      method === "user_defined"
+        ? (payload.delta_A_vertices as number[][][])
+        : method === "dmvt_nonlinearity"
+          ? [
+              [[0.0, 0.0], [0.0, -0.15]],
+              [[0.0, 0.0], [0.0, 0.15]],
+            ]
+          : [
+              [[0.0, 0.0], [0.0, -0.1]],
+              [[0.0, 0.0], [0.0, 0.1]],
+            ];
+    const deltaC: number[][][] =
+      method === "user_defined" &&
+      Array.isArray(payload.delta_C_vertices) &&
+      payload.delta_C_vertices.length > 0
+        ? (payload.delta_C_vertices as number[][][])
+        : deltaA.map(() => [[0.0, 0.0]]);
+
+    const measuredIndices: number[] = Array.isArray(payload.measured_indices)
+      ? payload.measured_indices.map((v) => Number(v))
+      : [0];
+    const unmeasuredIndices = [0, 1].filter((idx) => !measuredIndices.includes(idx));
+
+    const pa = isPlainObject(tsModel.premise_availability) ? tsModel.premise_availability : null;
+    const measuredPremises =
+      pa && Array.isArray(pa.measured_premises)
+        ? pa.measured_premises.map(String)
+        : ["z1"];
+    const unmeasuredPremises =
+      pa && Array.isArray(pa.unmeasured_premises)
+        ? pa.unmeasured_premises.map(String)
+        : tsModel.kind === "ts_measured"
+          ? []
+          : ["z2"];
+
+    const nPlantRules =
+      Array.isArray(tsModel.vertices) && tsModel.vertices.length > 0
+        ? tsModel.vertices.length
+        : 4;
+    const nMeasuredRules = measuredA.length;
+    const nPerturbations = deltaA.length;
+
+    const references =
+      method === "dmvt_nonlinearity"
+        ? [
+            "Zemouche & Boutayeb (2013) DMVT observer design",
+            "Nguyen, Campos, Guerra et al. (2021) TS observer design",
+            "10.1016/j.fss.2020.04.012",
+          ]
+        : method === "gradient_factorization"
+          ? [
+              "10.1016/j.fss.2020.04.012",
+              "hal-03425007",
+              "hal-04307213",
+              "10.1007/s40313-025-01189-y",
+            ]
+          : [
+              "10.1016/j.fss.2020.04.012",
+              "Zemouche & Boutayeb (2013) DMVT observer design",
+            ];
+
+    return {
+      api_version: RPC_API_VERSION,
+      request_id: request.request_id,
+      project_id: request.project_id,
+      project_revision: responseRevision,
+      status: "success",
+      result: {
+        method,
+        measured_A_vertices: measuredA,
+        measured_C_vertices: measuredC,
+        measured_B_vertices: measuredB,
+        Am_vertices: measuredA,
+        Cm_vertices: measuredC,
+        delta_A_vertices: deltaA,
+        delta_C_vertices: deltaC,
+        n_states: 2,
+        n_outputs: 1,
+        n_plant_rules: nPlantRules,
+        n_measured_rules: nMeasuredRules,
+        n_perturbations: nPerturbations,
+        measured_indices: measuredIndices,
+        unmeasured_indices: unmeasuredIndices,
+        measured_premises: measuredPremises,
+        unmeasured_premises: unmeasuredPremises,
+        references,
+        ts_model_ref: { id: tsId, revision: tsRev },
+        code_executed: false,
+      },
+      assumptions: {
+        code_executed: false,
+        method,
+        measured_base_decomposition: true,
+      },
+      diagnostics: {
+        n_states: 2,
+        n_outputs: 1,
+        n_plant_rules: nPlantRules,
+        n_measured_rules: nMeasuredRules,
+        n_perturbations: nPerturbations,
+        n_measured_indices: measuredIndices.length,
+        n_unmeasured_indices: unmeasuredIndices.length,
+        code_executed: false,
+      },
+      provenance: {
+        algorithm: "mock.fuzzy.derive_ts_unmeasured_observer_spec",
+        lib_versions: { ...this.libVersions },
+        model_revision: tsRev,
+        mock: true,
+      },
+      warnings: [],
+      error: null,
+    };
+  }
+
   private runMockTsUnmeasuredObserverLmi(
     request: RpcRequest,
     responseRevision: number,
     payload: Record<string, unknown>,
   ): RpcResponse {
+    if (isPlainObject(payload.ts_model) && payload.ts_model.kind === "polytopic_uncertain") {
+      throw new ControlLabBridgeError(
+        "UNSUPPORTED_MODEL",
+        "Observador TS com premissas não medidas não é aplicável a TSStateSpace(kind='polytopic_uncertain').",
+        { parameters: { ts_kind: "polytopic_uncertain" } },
+      );
+    }
     const solveFlag = payload.solve !== false;
     const alpha = typeof payload.alpha === "number" ? payload.alpha : 0.0;
-    const method = typeof payload.method === "string" ? payload.method : "dmvt_nonlinearity";
+    const method = this.resolveMockTsObserverMethod(payload, request.options, true);
+
+    const measuredA: number[][][] = Array.isArray(payload.A_vertices)
+      ? (payload.A_vertices as number[][][])
+      : [
+          [[-1.0, 1.0], [-2.0, -2.5]],
+          [[-1.2, 1.0], [-1.8, -2.2]],
+        ];
+    const measuredC: number[][][] = Array.isArray(payload.C_vertices)
+      ? (payload.C_vertices as number[][][])
+      : [
+          [[1.0, 0.0]],
+          [[1.0, 0.0]],
+        ];
+    const deltaA: number[][][] =
+      Array.isArray(payload.delta_A_vertices) && payload.delta_A_vertices.length > 0
+        ? (payload.delta_A_vertices as number[][][])
+        : method === "gradient_factorization"
+          ? [
+              [[0.0, 0.0], [0.0, -0.1]],
+              [[0.0, 0.0], [0.0, 0.1]],
+            ]
+          : [
+              [[0.0, 0.0], [0.0, -0.15]],
+              [[0.0, 0.0], [0.0, 0.15]],
+            ];
+    const deltaC: number[][][] =
+      Array.isArray(payload.delta_C_vertices) && payload.delta_C_vertices.length > 0
+        ? (payload.delta_C_vertices as number[][][])
+        : deltaA.map(() => [[0.0, 0.0]]);
+
+    const nMeasuredRules = measuredA.length;
+    const tsObj = isPlainObject(payload.ts_model) ? payload.ts_model : null;
+    const pa = tsObj && isPlainObject(tsObj.premise_availability) ? tsObj.premise_availability : null;
+    const measuredPremises =
+      pa && Array.isArray(pa.measured_premises)
+        ? pa.measured_premises.map(String)
+        : tsObj
+          ? ["z1"]
+          : [];
+    const unmeasuredPremises =
+      pa && Array.isArray(pa.unmeasured_premises)
+        ? pa.unmeasured_premises.map(String)
+        : tsObj && tsObj.kind !== "ts_measured"
+          ? ["z2"]
+          : [];
+
+    const gainsL: number[][][] = [[[3.0], [2.0]], [[3.5], [2.2]]];
+    const pMat: number[][] = [[2.0, 0.2], [0.2, 1.5]];
+    const obsId =
+      typeof payload.observer_id === "string" && payload.observer_id.trim().length > 0
+        ? payload.observer_id.trim()
+        : tsObj && typeof tsObj.id === "string" && tsObj.id.trim().length > 0
+          ? `obs-ts-${tsObj.id}`
+          : `obs-ts-mock-rev${responseRevision}`;
+    const plantRef =
+      tsObj && typeof tsObj.id === "string"
+        ? { id: tsObj.id, revision: typeof tsObj.revision === "number" ? tsObj.revision : 0 }
+        : null;
+
+    const observerController: Record<string, unknown> = {
+      schema_version: "1.0.0",
+      id: obsId,
+      revision: 0,
+      kind: "DynamicController",
+      feedback_sign: "negative",
+      dt: null,
+      Ac: { shape: [2, 2], dtype: "float64", order: "C", data: [-4.35, 1.0, -4.0, -2.35] },
+      Bc: { shape: [2, 2], dtype: "float64", order: "C", data: [3.25, 0.0, 2.1, 1.0] },
+      Cc: { shape: [2, 2], dtype: "float64", order: "C", data: [1.0, 0.0, 0.0, 1.0] },
+      Dc: { shape: [2, 2], dtype: "float64", order: "C", data: [0.0, 0.0, 0.0, 0.0] },
+      ports: {
+        inputs: [
+          { name: "y", role: "y", size: 1 },
+          { name: "u", role: "u_ff", size: 1 },
+        ],
+        outputs: [{ name: "x_hat", role: "aux", size: 2 }],
+      },
+      interconnection_scheme: "observer_based",
+      initial_state: { shape: [2], dtype: "float64", order: "C", data: [0.0, 0.0] },
+      state_names: ["x1_hat", "x2_hat"],
+      provenance: {
+        algorithm: "mock.optimization.ts_unmeasured_observer_lmi",
+        lib_versions: { ...this.libVersions },
+        model_revision: plantRef ? plantRef.revision : null,
+        ts_observer: {
+          observer_kind: "TSUnmeasuredObserver",
+          method,
+          alpha,
+          n_measured_rules: nMeasuredRules,
+          n_perturbations: deltaA.length,
+          L_i: gainsL,
+          P: pMat,
+          P_min_eigenvalue: 1.43,
+          measured_A_vertices: measuredA,
+          measured_C_vertices: measuredC,
+          delta_A_vertices: deltaA,
+          delta_C_vertices: deltaC,
+          measured_premises: measuredPremises,
+          unmeasured_premises: unmeasuredPremises,
+          plant_ref: plantRef,
+        },
+      },
+    };
+
+    if (solveFlag) {
+      this.workerStore.put(request.project_id, obsId, 0, observerController, {
+        kind: "DynamicController",
+      });
+    }
+
     return {
       api_version: RPC_API_VERSION,
       request_id: request.request_id,
@@ -2098,17 +2428,26 @@ export class MockWorkerAdapter extends BaseEngineClient {
           ? {
               certificate_status: "validated_dual",
               audit_feasibility: "strictly_feasible",
-              P: [[2.0, 0.2], [0.2, 1.5]],
-              L_i: [[[3.0], [2.0]], [[3.5], [2.2]]],
-              observer_gains_L: [[[3.0], [2.0]], [[3.5], [2.2]]],
+              P: pMat,
+              L_i: gainsL,
+              observer_gains_L: gainsL,
               P_min_eigenvalue: 1.43,
+              observer_controller: observerController,
+              observer_controller_ref: { id: obsId, revision: 0 },
             }
           : {}),
-        n_rules: 2,
+        n_rules: nMeasuredRules,
+        n_measured_rules: nMeasuredRules,
         n_states: 2,
         n_outputs: 1,
         alpha,
         method,
+        measured_A_vertices: measuredA,
+        measured_C_vertices: measuredC,
+        delta_A_vertices: deltaA,
+        delta_C_vertices: deltaC,
+        measured_premises: measuredPremises,
+        unmeasured_premises: unmeasuredPremises,
       },
       assumptions: {
         template: "ts_unmeasured_observer_lmi",
@@ -2118,7 +2457,8 @@ export class MockWorkerAdapter extends BaseEngineClient {
       },
       diagnostics: {
         P_min_eigenvalue: 1.43,
-        n_rules: 2,
+        n_rules: nMeasuredRules,
+        n_measured_rules: nMeasuredRules,
         n_states: 2,
         n_outputs: 1,
       },

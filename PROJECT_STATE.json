@@ -8619,6 +8619,123 @@
       "acceptance_scope": "f8_ts_observer_3_modes_measured_base_dsl_and_pdc_observer_workspace_registration_t_ui_01_ph15_05"
     },
     {
+      "wp_id": "WP-PH15-05F-F8-LMI-DSL-3INDEX-FORALL-AND-NONLINEAR-OUTPUT-OBS",
+      "front": "f8-ui-charts",
+      "phase": "Phase15-Engine-To-UI-Feature-Parity",
+      "title": "Suportar forall com 3+ índices na DSL LMI (ex.: forall i, j, k where j > i) e gerar condições cruzadas exatas para observador TS com saída não linear C(z_m)",
+      "allowed_paths": [
+        "web/features/views/",
+        "tests/unit/f8/"
+      ],
+      "dependencies": [
+        "WP-PH15-05E-F8-TS-OBS-UI-AND-WORKSPACE-REG"
+      ],
+      "requirement_ids": [
+        "R-05",
+        "R-06",
+        "R-26"
+      ],
+      "normative_tests": [
+        "T-UI-01",
+        "T-PH15-05"
+      ],
+      "acceptance_cmd": "npm --prefix web run typecheck && node scripts/run_web_tests.mjs --scope f8 && npm --prefix web run build",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/Phase15-Engine-To-UI-Feature-Parity.md",
+      "acceptance_requirements": [
+        "Estender lmi_dsl_parser.ts, lmi_dsl_compiler.ts e prévia/exportação CVXPY/YALMIP em lmi_view.ts para suportar quantificadores forall com 3 ou mais índices (ex.: forall i, j, k: e forall i, j, k where j > i:), com cálculo exato de cardinalidade, fusão de blocos e loops aninhados nos scripts exportados.",
+        "Atualizar o gerador #btn-lmi-generate-ts-observer em lmi_view.ts para emitir o somatório duplo exato entre N[i]/N[j] e (Cm[j]+dC[k])/(Cm[i]+dC[k]) via forall i, j, k where j > i: além dos blocos diagonais forall i, k:, garantindo correção matemática quando a equação de saída C(z_m) é não linear/variante."
+      ]
+    },
+    {
+      "wp_id": "WP-PH15-05G-F1-COMPOSE-PDC-OBSERVER-DYNAMIC-CTRL",
+      "front": "f1-core-io",
+      "phase": "Phase15-Engine-To-UI-Feature-Parity",
+      "title": "Implementar composição PDC + Observador TS (premissas medidas ou não medidas) em DynamicController canônico e expor RPC core.compose_pdc_observer",
+      "allowed_paths": [
+        "control_lab/core/",
+        "tests/unit/f1/"
+      ],
+      "dependencies": [
+        "WP-PH15-05E-F8-TS-OBS-UI-AND-WORKSPACE-REG"
+      ],
+      "requirement_ids": [
+        "R-01",
+        "R-05",
+        "R-20",
+        "R-21"
+      ],
+      "normative_tests": [
+        "T-PH15-01",
+        "T-PH15-05"
+      ],
+      "acceptance_cmd": "ruff check control_lab/core tests/unit/f1 && mypy control_lab/core && pytest tests/unit/f1/ -q",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/Phase15-Engine-To-UI-Feature-Parity.md",
+      "acceptance_requirements": [
+        "Implementar compose_pdc_observer_controller em control_lab/core/ e registrar core.compose_pdc_observer em SUPPORTED_OPERATIONS validando estritamente compatibilidade dimensional (n, m, p), domínio temporal (dt) e consistência de premissas entre um PDCController e um observador TS (DynamicController observer_based, medido ou não medido).",
+        "Gerar e validar via DynamicController.from_dict um controlador dinâmico canônico (interconnection_scheme='observer_based', entrada y -> saída u, estado x_hat, realização nominal Ac = Am_nom + s*Bm_nom*K_nom - L_nom*Cm_nom, Bc = L_nom, Cc = K_nom, Dc = 0) carregando a lei composta TS completa em provenance.ts_observer_pdc_composite e aviso explícito de que o princípio da separação em sistemas TS/não lineares requer verificação conjunta ou simulação em malha fechada."
+      ]
+    },
+    {
+      "wp_id": "WP-PH15-05H-F7-COMPOSE-PDC-OBSERVER-BRIDGE",
+      "front": "f7-worker-bridge",
+      "phase": "Phase15-Engine-To-UI-Feature-Parity",
+      "title": "Adicionar contratos TypeScript, client.composePdcObserver, mock_adapter e resolução pdc_ref/observer_ref para core.compose_pdc_observer",
+      "allowed_paths": [
+        "web/bridge/",
+        "web/worker/",
+        "tests/unit/f7/"
+      ],
+      "dependencies": [
+        "WP-PH15-05G-F1-COMPOSE-PDC-OBSERVER-DYNAMIC-CTRL"
+      ],
+      "requirement_ids": [
+        "R-20",
+        "R-23"
+      ],
+      "normative_tests": [
+        "T-PH15-02",
+        "T-PH15-05"
+      ],
+      "acceptance_cmd": "npm --prefix web run typecheck && node scripts/run_web_tests.mjs --scope f7",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/Phase15-Engine-To-UI-Feature-Parity.md",
+      "acceptance_requirements": [
+        "Exportar ComposePdcObserverPayload e ComposePdcObserverResult em protocol.ts, adicionar composePdcObserver em client.ts, registrar core.compose_pdc_observer (maturidade 'beta') em mock_adapter.ts e materializar pdc_ref/observer_ref em payload_references.ts com testes CPython + Mock em tests/unit/f7/."
+      ]
+    },
+    {
+      "wp_id": "WP-PH15-05I-F8-WORKSPACE-COMPOSE-PDC-OBSERVER-UI",
+      "front": "f8-ui-charts",
+      "phase": "Phase15-Engine-To-UI-Feature-Parity",
+      "title": "Expor composição PDC + Observador TS -> Controlador Dinâmico no Workspace Dock com checagem de compatibilidade e registro direto",
+      "allowed_paths": [
+        "web/app/",
+        "web/features/",
+        "tests/unit/f8/"
+      ],
+      "dependencies": [
+        "WP-PH15-05F-F8-LMI-DSL-3INDEX-FORALL-AND-NONLINEAR-OUTPUT-OBS",
+        "WP-PH15-05H-F7-COMPOSE-PDC-OBSERVER-BRIDGE"
+      ],
+      "requirement_ids": [
+        "R-05",
+        "R-26",
+        "R-27"
+      ],
+      "normative_tests": [
+        "T-UI-01",
+        "T-PH15-05"
+      ],
+      "acceptance_cmd": "npm --prefix web run typecheck && node scripts/run_web_tests.mjs --scope f8 && npm --prefix web run build",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/Phase15-Engine-To-UI-Feature-Parity.md",
+      "acceptance_requirements": [
+        "Disponibilizar no Workspace Dock (modal de composição/interconexão) a seleção de um PDCController e de um Observador TS (medido ou não medido) registrados no Workspace, verificando compatibilidade de dimensões/dt, exibindo o aviso do princípio da separação e registrando o DynamicController composto resultante no Workspace Dock com badge dedicado."
+      ]
+    },
+    {
       "wp_id": "WP-PH15-06-F8-PHASE15-MANUAL-UPDATE",
       "front": "f8-ui-charts",
       "phase": "Phase15-Engine-To-UI-Feature-Parity",
@@ -8629,7 +8746,8 @@
         "tests/unit/f8/"
       ],
       "dependencies": [
-        "WP-PH15-05E-F8-TS-OBS-UI-AND-WORKSPACE-REG"
+        "WP-PH15-05F-F8-LMI-DSL-3INDEX-FORALL-AND-NONLINEAR-OUTPUT-OBS",
+        "WP-PH15-05I-F8-WORKSPACE-COMPOSE-PDC-OBSERVER-UI"
       ],
       "requirement_ids": [
         "R-20",
@@ -8642,7 +8760,7 @@
       "status": "PENDING",
       "origin_ref": "docs/architecture/Phase15-Engine-To-UI-Feature-Parity.md",
       "acceptance_requirements": [
-        "Documentar na nova seção do Manual Markdown e no PDF A4 regenerado os fluxos de seleção de ordem/PRBS, síntese SISO, Espaço de Estados completo, Interconexão/.pvm passivo, Observador TS não medido e presets LMI.",
+        "Documentar na nova seção do Manual Markdown e no PDF A4 regenerado os fluxos de seleção de ordem/PRBS, síntese SISO, Espaço de Estados completo, Interconexão/.pvm passivo, Observador TS não medido (incluindo forall de 3 índices para saída não linear), composição PDC + Observador TS em controlador dinâmico e presets LMI.",
         "Atualizar docs/README.md mantendo todos os links relativos íntegros."
       ]
     },
@@ -8662,7 +8780,8 @@
         "README.md"
       ],
       "dependencies": [
-        "WP-PH15-05E-F8-TS-OBS-UI-AND-WORKSPACE-REG",
+        "WP-PH15-05F-F8-LMI-DSL-3INDEX-FORALL-AND-NONLINEAR-OUTPUT-OBS",
+        "WP-PH15-05I-F8-WORKSPACE-COMPOSE-PDC-OBSERVER-UI",
         "WP-PH15-06-F8-PHASE15-MANUAL-UPDATE"
       ],
       "requirement_ids": [

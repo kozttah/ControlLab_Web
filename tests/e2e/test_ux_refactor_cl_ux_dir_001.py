@@ -1838,7 +1838,7 @@ def test_ux_workspace_first_system_definition_polytopic_ts_and_tab6(browser_harn
         loc.wait_for(state="visible")
     assert "9 vértices" in dock.inner_text()
 
-    # 3. Route to Tab 6 via TS card '→ LMIs' -> selects TS system, shows summary & unmeasured panel, generates & solves TS observer -> L[1], L[2]
+    # 3. Route to Tab 6 via TS card '→ LMIs' -> selects TS system, shows summary & unmeasured panel, generates & solves TS observer -> L[1] only (no measured premise)
     ts_lmi.click()
     page.wait_for_function("() => app.shell.getActiveTab() === 'optimization_lmi'")
     page.locator("#lmi-workspace-panel").wait_for(state="visible")
@@ -1862,12 +1862,12 @@ def test_ux_workspace_first_system_definition_polytopic_ts_and_tab6(browser_harn
             const cert = document.querySelector('#lmi-certificate-panel')?.textContent || '';
             const gain = document.querySelector('#lmi-recovered-gain')?.textContent || '';
             return (cert.includes('validated_dual') || cert.toLowerCase().includes('feasible'))
-                && gain.includes('L[1]') && gain.includes('L[2]');
+                && gain.includes('L[1]') && !gain.includes('L[2]');
         }""",
         timeout=45000,
     )
     gain_text = page.locator("#lmi-recovered-gain").inner_text()
-    assert "L[1]" in gain_text and "L[2]" in gain_text
+    assert "L[1]" in gain_text and "L[2]" not in gain_text
 
     # 4. Click #btn-lmi-edit-system-workspace -> opens modal in Edit mode pre-populated -> saving increments revision (#1 -> #2)
     page.locator("#btn-lmi-edit-system-workspace").click()

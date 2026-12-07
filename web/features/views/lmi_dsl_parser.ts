@@ -688,47 +688,85 @@ function splitLogicalStatements(rawSource: string): LogicalStatement[] {
   return statements;
 }
 
-function computeQuantifierCardinality(
-  vars: string[],
+type IndexRanges = ReadonlyMap<string, { start: number; end: number }>;
+
+function parseQuantifierGuard(vars: readonly string[], condition: string | null) {
+  if (condition === null) return null;
+  const match = /^([A-Za-z_][A-Za-z0-9_]*)\s*(>=|<=|!=|>|<)\s*([A-Za-z_][A-Za-z0-9_]*)$/.exec(condition);
+  const names = new Map(vars.map((name) => [name.toLowerCase(), name]));
+  const left = match && names.get(match[1].toLowerCase());
+  const right = match && names.get(match[3].toLowerCase());
+  if (!match || !left || !right) {
+    throw new Error(`Guarda 'where ${condition}' inválida: compare dois índices quantificados com >, <, >=, <= ou !=.`);
+  }
+  return { left, op: match[2], right };
+}
+
+function passesQuantifierGuard(op: string, a: number, b: number): boolean {
+  switch (op) {
+    case ">": return a > b;
+    case "<": return a < b;
+    case ">=": return a >= b;
+    case "<=": return a <= b;
+    case "!=": return a !== b;
+    default: throw new Error(`Operador de guarda desconhecido: ${op}.`);
+  }
+}
+
+export function* expandLmiIndexBindings(
+  vars: readonly string[],
   condition: string | null,
   N: number,
-  indexRanges?: ReadonlyMap<string, { start: number; end: number }>,
-): number {
-  const getSize = (v: string): number => {
-    const r = indexRanges?.get(v);
-    if (r) return Math.max(1, r.end - r.start + 1);
-    return Math.max(1, N);
-  };
-  if (vars.length <= 1) {
-    return vars.length === 1 ? getSize(vars[0]) : Math.max(1, N);
+  indexRanges?: IndexRanges,
+): Generator<Record<string, number>> {
+  const guard = parseQuantifierGuard(vars, condition);
+  const binding = Object.create(null) as Record<string, number>;
+  function* visit(depth: number): Generator<Record<string, number>> {
+    if (depth === vars.length) {
+      yield { ...binding };
+      return;
+    }
+    const name = vars[depth];
+    const range = indexRanges?.get(name) ?? { start: 1, end: N };
+    for (let value = range.start; value <= range.end; value += 1) {
+      binding[name] = value;
+      if (!guard || binding[guard.left] === undefined || binding[guard.right] === undefined ||
+          passesQuantifierGuard(guard.op, binding[guard.left], binding[guard.right])) {
+        yield* visit(depth + 1);
+      }
+    }
+    delete binding[name];
   }
-  const n0 = getSize(vars[0]);
-  const n1 = getSize(vars[1]);
-  if (!condition) return n0 * n1;
+  yield* visit(0);
+}
 
-  const safeN = Math.max(1, Math.min(n0, n1));
-  const norm = condition.replace(/\s+/g, "").toLowerCase();
-  const [v1, v2] = [vars[0].toLowerCase(), vars[1].toLowerCase()];
-  if (
-    norm === `${v2}>${v1}` ||
-    norm === `${v1}<${v2}` ||
-    norm === `${v1}>${v2}` ||
-    norm === `${v2}<${v1}`
-  ) {
-    return (safeN * (safeN - 1)) / 2;
-  }
-  if (
-    norm === `${v2}>=${v1}` ||
-    norm === `${v1}<=${v2}` ||
-    norm === `${v1}>=${v2}` ||
-    norm === `${v2}<=${v1}`
-  ) {
-    return (safeN * (safeN + 1)) / 2;
-  }
-  if (norm === `${v1}!=${v2}` || norm === `${v2}!=${v1}`) {
-    return safeN * (safeN - 1);
-  }
-  return n0 * n1;
+function computeQuantifierCardinality(
+  vars: readonly string[],
+  condition: string | null,
+  N: number,
+  indexRanges?: IndexRanges,
+): number {
+  const getRange = (v: string) => indexRanges?.get(v) ?? { start: 1, end: N };
+  const size = (r: { start: number; end: number }) => Math.max(0, r.end - r.start + 1);
+  const product = (names: readonly string[]) => names.reduce((acc, v) => acc * size(getRange(v)), 1);
+  const guard = parseQuantifierGuard(vars, condition);
+  if (!guard) return product(vars);
+  if (guard.left === guard.right) return passesQuantifierGuard(guard.op, 0, 0) ? product(vars) : 0;
+
+  const left = getRange(guard.left);
+  const right = getRange(guard.right);
+  const equal = size({ start: Math.max(left.start, right.start), end: Math.min(left.end, right.end) });
+  const greater = (a: typeof left, b: typeof right) => {
+    // In the overlapping interval, admissible pairs increase by one per a.
+    const lo = Math.max(a.start, b.start + 1);
+    const hi = Math.min(a.end, b.end);
+    const ramp = hi >= lo ? (hi - lo + 1) * ((lo - b.start) + (hi - b.start)) / 2 : 0;
+    return ramp + Math.max(0, a.end - Math.max(a.start, b.end + 1) + 1) * size(b);
+  };
+  const strict = guard.op.startsWith(">") ? greater(left, right) : greater(right, left);
+  const accepted = guard.op === "!=" ? size(left) * size(right) - equal
+    : strict + (guard.op.endsWith("=") ? equal : 0);
+  return accepted * product(vars.filter((v) => v !== guard.left && v !== guard.right));
 }
 
 function buildQuantifier(
@@ -741,6 +779,10 @@ function buildQuantifier(
     .split(",")
     .map((v) => v.trim())
     .filter((v) => v.length > 0);
+  if (!varsRaw.split(",").every((v) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(v.trim())) ||
+      new Set(vars.map((v) => v.toLowerCase())).size !== vars.length) {
+    throw new Error("Use índices distintos separados por vírgulas em 'forall'.");
+  }
   const condition = conditionRaw ? conditionRaw.trim() : null;
   const cardinality = computeQuantifierCardinality(vars, condition, systemN, indexRanges);
   const varList = vars.join(", ");
@@ -918,6 +960,12 @@ export function parseLmiDsl(
     1,
     systemSpec?.nCount ?? options?.systemN ?? (systemSpec?.systemClass === "lti" ? 1 : 2),
   );
+  // Parameters are global declarations; resolve index bounds even if declared later.
+  const declaredBounds = new Map<string, number>();
+  for (const stmt of statements) {
+    const match = /^param\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*([-+]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)$/.exec(stmt.text);
+    if (match && Number.isFinite(Number(match[2]))) declaredBounds.set(match[1], Math.round(Number(match[2])));
+  }
   const indexRanges = new Map<string, { start: number; end: number }>();
 
   let activeForall: { quantifier: LmiDslQuantifier; baseIndent: number; hasBody: boolean; line: number } | null = null;
@@ -970,13 +1018,18 @@ export function parseLmiDsl(
       const numericEnd = /^\d+$/.test(endExpr)
         ? Number(endExpr)
         : upperEnd === "K" && options?.deltaCount !== undefined
-          ? Math.max(1, options.deltaCount)
-          : isMeasCountToken && options?.measuredCount !== undefined
-            ? Math.max(1, options.measuredCount)
-            : upperEnd === "N" && systemSpec?.unmeasuredObserver && options?.measuredCount !== undefined
-              ? Math.max(1, options.measuredCount)
-              : effectiveSystemN;
-      const resolvedEnd = Math.max(startNum, numericEnd);
+          ? options.deltaCount
+          : (isMeasCountToken || (upperEnd === "N" && systemSpec?.unmeasuredObserver)) &&
+              options?.measuredCount !== undefined
+            ? options.measuredCount
+            : upperEnd === "N" || isMeasCountToken || upperEnd === "K"
+              ? effectiveSystemN
+              : declaredBounds.get(endExpr) ?? effectiveSystemN;
+      if (!Number.isSafeInteger(startNum) || !Number.isSafeInteger(numericEnd) || numericEnd < 0) {
+        errors.push({ line: stmt.line, message: `Limites inválidos em 'index': ${lineTxt}.` });
+        continue;
+      }
+      const resolvedEnd = numericEnd;
       for (const name of names) {
         indices.push({
           name,
@@ -1015,7 +1068,13 @@ export function parseLmiDsl(
     // forall / for <vars> [where <cond>]: [inline body]
     const forallMatch = /^(?:forall|for)\s+(.+?)(?:\s+where\s+(.+?))?\s*:\s*(.*)$/i.exec(lineTxt);
     if (forallMatch) {
-      const q = buildQuantifier(forallMatch[1], forallMatch[2], effectiveSystemN, indexRanges);
+      let q: LmiDslQuantifier;
+      try {
+        q = buildQuantifier(forallMatch[1], forallMatch[2], effectiveSystemN, indexRanges);
+      } catch (error) {
+        errors.push({ line: stmt.line, message: (error as Error).message });
+        continue;
+      }
       const inlineBody = forallMatch[3].trim();
       if (inlineBody.length > 0) {
         // Process inline body with quantifier attached
@@ -1146,12 +1205,17 @@ export function parseLmiDsl(
       if (trailingForMatch) {
         rhs = trailingForMatch[1].trim();
         if (!q) {
-          q = buildQuantifier(
-            trailingForMatch[2],
-            trailingForMatch[3],
-            effectiveSystemN,
-            indexRanges,
-          );
+          try {
+            q = buildQuantifier(
+              trailingForMatch[2],
+              trailingForMatch[3],
+              effectiveSystemN,
+              indexRanges,
+            );
+          } catch (error) {
+            errors.push({ line: stmt.line, message: (error as Error).message });
+            continue;
+          }
         }
       }
       const rhsExpanded = expandMacrosInExpr(rhs, macroMap);

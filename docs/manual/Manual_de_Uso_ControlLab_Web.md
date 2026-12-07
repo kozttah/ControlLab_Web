@@ -1,6 +1,6 @@
 # Manual de Uso Ilustrado — ControlLab Web
 
-**Edição de dezembro de 2026 · Fase 14**
+**Edição de dezembro de 2026 · Fase 15**
 
 Bem-vindo ao **ControlLab Web**, uma bancada científica integrada de modelagem, identificação, análise clássica/multivariável, controle nebuloso Takagi–Sugeno e síntese convexa via Desigualdades Matriciais Lineares (**LMIs / SDPs**) que executa **100% localmente no navegador** sobre **WebAssembly (`Pyodide`)**, sem necessidade de instalar Python ou servidores externos na máquina do usuário.
 
@@ -368,3 +368,62 @@ No cabeçalho do **Workspace Dock**, o botão **Relatório da Sessão** gera loc
 | **Padrão `IEEE 1855-2016 FML` (`.xml`)** | Aba 5 (`Exportar FML` / `Importar FML`) | Intercâmbio padronizado de controladores nebulosos Mamdani e Takagi–Sugeno com outras ferramentas de inteligência computacional. |
 | **Relatório Técnico da Sessão (`.html` / PDF A4)** | Workspace Dock (`Relatório da Sessão`) | Exporta documento HTML autocontido e imprimível em A4 com inventário do Workspace, certificados numéricos e proveniência da sessão. |
 | **Gráficos Vetoriais & Dados (`SVG`, `PNG`, `CSV`)** | Abaixo de todos os gráficos da bancada | Exportação direta para artigos científicos, relatórios técnicos e apresentações, acompanhada de tabelas acessíveis **WCAG 2.2 AA**. |
+
+---
+
+## 12. Fase 15 — Roteiros de paridade entre motor e interface
+
+Os roteiros abaixo partem de um Workspace com o **Motor: ready**. Use as revisões já registradas e salve a sessão em **Salvar .ctrlab** se quiser repetir o trabalho. Os painéis mostram diagnósticos e, quando disponíveis, resíduos ou certificados: a existência de uma matriz calculada não prova que todas as hipóteses do projeto foram atendidas.
+
+### 12.1 Identificação: dados, excitação e ordem (Aba 1)
+
+1. Para um ensaio pronto, clique em **Benchmark PRBS (Treino + Holdout)**. Se tiver seus próprios dados, preencha o CSV (`t, u, y`, com colunas adicionais quando aplicável) e use **Importar CSV + Particionar**.
+2. Em **Preparação de Dados & Bancada Sintética**, use **Pré-processar Dataset** e **Particionar Dataset Selecionado** conforme necessário. Mantenha o *holdout* em um intervalo temporal separado do treino. Para gerar um sinal, preencha amostras, `dt`, amplitude, bits do LFSR e *seed* no **Gerador PRBS Sintético** e clique em **Gerar PRBS**. Depois, selecione o novo dataset no Workspace. O PRBS é uma excitação: não substitui uma saída da planta medida ou simulada para identificação. Use **Exportar Dataset CSV** para conservar os dados selecionados.
+3. Informe a ordem da checagem e clique em **Checar Excitação (PE)**. Compare com **Dataset Entrada Constante (Sem Excitação)**: posto insuficiente pede entrada mais informativa ou ordem menor, não um ajuste mais agressivo.
+4. Em **Selecionar Ordem Automaticamente**, examine os candidatos pelos critérios AIC, AICc, BIC ou FPE. **Aplicar Melhor Ordem** transfere os parâmetros ao painel; a **Sonda SVD de Hankel (Subespaços)** também oferece uma indicação de ordem a partir dos valores singulares. Use **Estimar ARX** ou **Estimar Subespaços**, depois **Validar em Holdout**. Compare predição, simulação e resíduos; só então reutilize o modelo para SISO ou espaço de estados.
+
+### 12.2 Síntese analítica SISO (Aba 2)
+
+Selecione uma planta SISO e abra **Síntese Analítica SISO**. Escolha **PID (com filtro derivativo N)**, **Avanço de Fase (Lead)**, **Atraso de Fase (Lag)** ou **Avanço-Atraso (Lead-Lag)**. Informe a margem de fase e, se necessário, a frequência de cruzamento em rad/s. Ajuste `Kp, Ki, Kd, N` no PID ou o reforço DC em Lag/Lead-Lag. Clique em **Sintetizar Compensador Analítico** e use o registro no Workspace no cartão de resultado. Confirme o desempenho no Bode, a resposta temporal e a estabilidade de malha fechada; compare a margem calculada com a meta, sem presumir que elas coincidam.
+
+### 12.3 Síntese, discretização e diagnóstico (Aba 3)
+
+| Painel | Passos de bancada | O que conferir |
+| :--- | :--- | :--- |
+| **Alocação de Polos** | Informe polos reais ou pares conjugados e clique em **Alocar Polos**. Registre o controlador após verificar o resultado. | Polos efetivos e compatibilidade com o domínio contínuo ou discreto. |
+| **LQI — Ação Integral Ótima** | Indique a diagonal de Q aumentada para `[x; ξ]` e a de R; clique em **Sintetizar LQI**. | Dimensões aumentadas, ganhos de estado e integral e hipóteses do sistema aumentado antes de registrar. |
+| **Filtro de Kalman Estacionário** | Digite as diagonais de Qn (processo) e Rn (medição), clique em **Calcular Ganho de Kalman** e registre o observador quando fizer sentido. | Coerência das covariâncias, dimensões e polos de erro. |
+| **Discretização ZOH** | Comece com uma planta contínua, informe `Ts > 0`, clique em **Discretizar (ZOH)** e, se desejar, em **Registrar Modelo Discreto no Workspace**. | Período do modelo, dimensões e efeito nos polos. |
+| **Diagnóstico Estrutural PBH e Gramianos / Valores Singulares de Hankel** | Use **Executar Teste PBH** e **Calcular Gramianos / Hankel**. | Leia o diagnóstico por modo. Confira se a hipótese de estabilidade necessária ao cálculo dos Gramianos foi satisfeita. |
+| **Calculadora de Equações Matriciais** | Escolha CARE, DARE, Lyapunov ou Sylvester, forneça as matrizes do formulário e clique em **Resolver Equação Matricial**. | Resíduo e pressupostos da equação escolhida. CARE e DARE correspondem a domínios diferentes. |
+
+### 12.4 Interconexões e importação passiva (Workspace)
+
+Em **Workspace → Interconectar**, selecione **Modelo A / Planta**, **Modelo B / Controlador** e o esquema **Série (Cascata)**, **Paralelo (Soma)** ou **Realimentação (Malha Fechada)**. Se houver realimentação, confirme o sinal mostrado. **Interconectar e Registrar** calcula e registra o sistema quando a ligação é válida. É possível fornecer um ID para o resultado. Uma falha de dimensões, domínio temporal ou laço algébrico não deve ser contornada alterando apenas o nome do objeto.
+
+Para trazer um diagrama, abra **Importar .pvm**, selecione o arquivo ou cole o JSON. Use **Inspecionar .pvm (Passivo)** antes de **Extrair Modelo LTI para Workspace**. A extração é para diagramas compatíveis com um modelo linear suportado; não converte um diagrama arbitrário em malha executável. O texto em `codeContext.code` não é executado, mesmo que apareça na inspeção.
+
+### 12.5 Observador TS, quantificação e presets (Aba 7)
+
+1. Selecione em **Sistema do Workspace** uma planta TS com premissas não medidas. Em **Observador TS com Premissas Não Medidas**, escolha **DMVT Automático**, **Fatoração Exata do Gradiente + SVD Automática** ou **Informado pelo Usuário**. No modo manual, informe as listas de matrizes `dA[k]` e, se houver perturbação no mapa de saída, `dC[k]`. Confira a base medida e as dimensões antes de calcular.
+2. Clique em **Gerar DSL do Observador TS**. Os índices `i,j` percorrem as regras da base medida e `k` percorre os vértices de perturbação. Em particular, o par misto `j > i` usa os termos cruzados inteiros, com o ganho de uma regra aplicado à saída da outra. Não use apenas a diagonal quando `Cm` depende da premissa:
+
+   ```text
+   forall i, k:
+     He(P * (Am[i] + dA[k]) - N[i] * (Cm[i] + dC[k])) + 2*alpha*P < 0
+   forall i, j, k where j > i:
+     He(P * (Am[i] + Am[j] + 2*dA[k]) - N[i] * (Cm[j] + dC[k])
+        - N[j] * (Cm[i] + dC[k])) + 4*alpha*P < 0
+   ```
+
+   O trecho ilustra as restrições do gerador; use o editor para obter as declarações completas de variáveis, domínios e recuperação. Com duas regras medidas e duas perturbações, são quatro blocos diagonais e dois cruzados, além da positividade de P: **sete blocos**.
+3. Resolva o problema e examine factibilidade, margens e os ganhos recuperados `L[i]` antes de usar **Registrar Observador no Workspace**. Para reproduzir a montagem fora do navegador, use **Exportar .lmi**, **Exportar CVXPY (.py)** ou **Exportar YALMIP (.m)**. Leve as mesmas matrizes e margens; checar que um solver encontra uma solução não substitui comparar os coeficientes.
+4. Para outros problemas, carregue os presets **D-estabilidade / Alocação Regional de Polos** ou **Síntese H∞ via Bounded Real Lemma**. Confira as dimensões e hipóteses da planta e seus canais de desempenho, ajuste a região ou o objetivo e revise o certificado numérico e os ganhos antes de exportar.
+
+### 12.6 Composição PDC com observador TS (Workspace)
+
+1. Registre, a partir da Aba 7, um `PDCController` e um **Observador TS** da mesma revisão da planta. Os dois projetos devem compartilhar coordenadas de estado, dimensões de entrada/saída compatíveis e o mesmo domínio temporal.
+2. Abra **Workspace → Interconectar**, escolha **Compor PDC + Observador TS**, selecione as duas revisões e clique em **Compor e registrar**. O Workspace mostra o selo **PDC + Observador TS**. Se o motor recusar a composição, reveja as revisões, premissas, dimensões e período de amostragem.
+3. Inspecione o `DynamicController` registrado. As matrizes descrevem apenas a **realização nominal** com entrada y, estado estimado e saída u; a proveniência preserva referências e dados por regra. Isso não executa a lei não linear composta nem verifica estimação de premissas ou estabilidade conjunta. Na lei agendada, u é calculado pelo PDC e usado tanto na saída quanto na atualização do observador. Para validar a malha TS real, configure um ensaio que execute explicitamente essa lei ou faça a verificação conjunta: o princípio da separação linear não a certifica.
+
+![Modal de interconexão em modo PDC + observador TS, com a indicação de realização nominal.](./assets/24_fase15_composicao_pdc_observador.jpg)

@@ -15,6 +15,7 @@ Abra o laboratório e aguarde **Motor: ready**. O Workspace reúne os modelos, o
 | Modelagem TS e controle PDC | Derive o modelo na Aba 6, projete na Aba 7 e simule a malha fechada no PathSim. | [Roteiro ilustrado](./manual/Manual_de_Uso_ControlLab_Web.md#passo-71--definir-a-planta-qlpv-e-comparar-as-3-vias-na-aba-6-6-obtenção-de-modelos-ts) |
 | Regulação TS/PDC setorial | Reproduza o pêndulo amortecido, inspecione o Python e compare estados, atuação e saída no PathView. | [Roteiro da Fase 12](./manual/Manual_de_Uso_ControlLab_Web.md#9-regulação-tspdc-setorial-no-pathview) · [Projeto](./manual/assets/pendulo_pdc_setor.ctrlab) · [Diagrama](./manual/assets/pendulo_pdc_setor.pvm) |
 | Expansão Fase 14 (TPMT/FEMT, Galeria e Relatório) | Exporte malhas `.pvm` para TPMT, FEMT, rastreamento e tempo discreto (`SampleHold`), carregue exemplos em 1 clique e gere o Relatório Técnico da Sessão. | [Seção 10 — Fase 14](./manual/Manual_de_Uso_ControlLab_Web.md#10-fase-14--expansão-tspdc-para-pathview-identificação-consolidada-galeria-de-exemplos-e-relatório-da-sessão) |
+| Paridade motor–interface (Fase 15) | Da escolha da ordem e síntese ao observador TS, à DSL quantificada e à composição nominal PDC + observador. | [Seção 12 — Roteiros da Fase 15](./manual/Manual_de_Uso_ControlLab_Web.md#12-fase-15--roteiros-de-paridade-entre-motor-e-interface) |
 
 ## Documentos diretores
 

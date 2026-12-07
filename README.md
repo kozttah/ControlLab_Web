@@ -20,7 +20,7 @@ A especificação normativa é o [Documento Diretor CL-DIR-001](./ControlLab_Web
 
 **[Abrir ControlLab Web — versão beta](https://kozttah.github.io/ControlLab_Web/)** · **[Manual de Uso (Markdown)](./docs/manual/Manual_de_Uso_ControlLab_Web.md)** · **[Manual de Uso (PDF Diagramado)](./docs/manual/Manual_de_Uso_ControlLab_Web.pdf)** · **[Roteiro TS/PDC no PathView](./docs/manual/Manual_de_Uso_ControlLab_Web.md#9-regulação-tspdc-setorial-no-pathview)**
 
-**Fase 16 · Ensaios A/B no Workspace.** Compare dois controladores em uma planta LTI SISO discreta e cenários compartilhados, inspecione sinais e requisitos e guarde o ensaio para reexecução no `.ctrlab`. Veja o [roteiro ARX → ensaio → relatório](./docs/manual/Manual_de_Uso_ControlLab_Web.md#13-fase-16--comparar-controladores-em-um-ensaio-reproduzível), o [índice documental](./docs/README.md) ou a [Wiki](https://github.com/kozttah/ControlLab_Web/wiki). A simulação genérica em malha fechada permanece uma proposta da Fase 17.
+**Fase 16 · Ensaios A/B no Workspace.** Compare dois controladores em uma planta LTI SISO discreta e cenários compartilhados, inspecione sinais e requisitos e guarde o ensaio para reexecução no `.ctrlab`. Veja o [roteiro ARX → ensaio → relatório](./docs/manual/Manual_de_Uso_ControlLab_Web.md#13-fase-16--comparar-controladores-em-um-ensaio-reproduzível), o [índice documental](./docs/README.md) ou a [Wiki](https://github.com/kozttah/ControlLab_Web/wiki). A [Fase 17](./docs/architecture/Phase17-Closed-Loop-Inspection-Proposal.md) propõe a inspeção da malha fechada e a simulação rápida de outros perfis; não foi iniciada.
 
 O endereço permite utilizar todas as sete bancadas da plataforma sem instalar Python ou Node.js. Na primeira abertura, o navegador precisa baixar e inicializar o motor Pyodide e seus pacotes; esse carregamento pode demorar alguns segundos. Aguarde o indicador **Motor: ready** antes de confirmar um cálculo. Todo o processamento ocorre no próprio dispositivo e os projetos ficam no armazenamento local do navegador; exporte o arquivo `.ctrlab` para guardar ou transferir seu workspace completo (incluindo sistemas lineares, politópicos, Takagi-Sugeno, datasets e condições LMI).
 
@@ -28,7 +28,7 @@ A versão publicada é destinada a uso e validação em estágio beta, preservan
 
 ## Estado atual
 
-**Referência em 01/12/2026.** A Fase 12 foi encerrada com o aceite do fluxo TS/PDC setorial na Aba 7 e no PathView oficial. O produto está em estágio **beta**, com o domínio de cada capacidade descrito nos respectivos pareceres.
+**Última fase concluída: [Fase 16 — Ensaios comparáveis e reproduzíveis](./docs/audits/handoffs/WP-PH16-07-F9-ENSAIO-GATE.md), em 07/12/2026.** Os sete pacotes foram aceitos. O produto continua em estágio **beta** e cada recurso tem o escopo descrito em seu parecer. A [Fase 17](./docs/architecture/Phase17-Closed-Loop-Inspection-Proposal.md) é uma proposta, não uma entrega.
 
 | Gate / Marco | Resultado | Capacidade verificada |
 | --- | --- | --- |
@@ -41,20 +41,12 @@ A versão publicada é destinada a uso e validação em estágio beta, preservan
 | **Fase 10** | `ACCEPTED_BY_F9` | Bancada de obtenção de modelos TS na Aba 6 e fluxo TS/PDC com LMIs na Aba 7. |
 | **Fase 11** | `ACCEPTED_BY_F9` | Contorno de Nyquist e plano z, apresentação do controlador H∞, ergonomia dos gráficos e Fuzzy/ANFIS multi-I/O. [Parecer F9](./docs/audits/handoffs/WP-UX11-06-F9-PHASE11-UX-MULTIIO-AUDIT.md). |
 | **Fase 12** | Encerrada | Exportação TS/PDC contínua por setor, roteiro didático e auditoria na interface oficial do PathView. [Parecer de encerramento](./docs/audits/handoffs/WP-PDC12-05-F9-PDC-EXPORT-AUDIT.md). |
+| **Fase 13** | Encerrada | Higiene estática, endurecimento numérico e verificações no CI. [Parecer F9](./docs/audits/handoffs/WP-HYG13-07-F9-TESTS-HYGIENE-AND-CI-ENFORCEMENT.md). |
+| **Fase 14** | Encerrada | Expansão da exportação TS/PDC, consolidação da Identificação, Galeria de Exemplos e Relatório Técnico da Sessão. [Parecer F9](./docs/audits/handoffs/WP-PH14-06-F9-PHASE14-ORACLES-E2E-AND-CLOSURE.md). |
+| **Fase 15** | Encerrada | Paridade entre o motor e a interface em identificação, síntese, observadores TS, DSL e composição de controladores. [Parecer F9](./docs/audits/handoffs/WP-PH15-07-F9-PHASE15-PARITY-AUDIT-AND-E2E.md). |
+| **Fase 16** | Encerrada | Comparação A/B de controladores P/PI para plantas LTI SISO discretas de taxa única, com cenários, requisitos, relatório, CSV e reexecução por revisão. [Parecer F9](./docs/audits/handoffs/WP-PH16-07-F9-ENSAIO-GATE.md). |
 
-Como registro histórico da Fase 9, a [execução CI #45083984167](https://github.com/kozttah/ControlLab_Web/actions/runs/45083984167) concluiu **todos os 9 jobs (A–H)** com sucesso:
-
-- **A — Python static:** `ruff`, `mypy`, `pip check` e sanidade do pacote `control_lab`.
-- **B — CPython math (`core_no_sdp`):** **569 testes aprovados, 0 skips** (ambiente enxuto `requirements-core.lock`, sem `clarabel`, `cvxpy`, `pathview` ou `pathsim`).
-- **B — CPython math (`sdp_available`):** **378 testes aprovados, 0 skips** (incluindo oráculos independentes Clarabel/CVXPY).
-- **C — Web contracts and unit:** **152 testes aprovados** (`typecheck` rigoroso com `erasableSyntaxOnly` + 20 arquivos de teste).
-- **D — Real browser Wasm:** **14 testes aprovados** em navegador real com Pyodide.
-- **E — Browser integration and external gate:** **32 testes aprovados em Chromium** (incluindo 14 testes E2E de UX/responsividade e interoperabilidade externa) + **1 suíte em Firefox**.
-- **F — Browser security:** **8 testes aprovados** (isolamento offline real, CSP e passividade de artefatos).
-- **G — Artifacts and release gate:** **55 testes aprovados** (verificação de integridade dos 42 assets locais e reprodutibilidade do build).
-- **H — Publish beta GitHub Pages:** publicação automática do artefato verificado.
-
-*(Nota: as contagens de testes entre perfis se sobrepõem parcialmente e não devem ser somadas como casos distintos.)*
+O [CI de aceite da Fase 16](https://github.com/kozttah/ControlLab_Web/actions/runs/47845623646) passou em todos os jobs A–G, com dois perfis matemáticos e testes reais em Chromium e Firefox. O job H confirma separadamente a publicação no GitHub Pages. A [execução da Fase 9](https://github.com/kozttah/ControlLab_Web/actions/runs/45083984167) permanece como referência histórica, não como retrato da cobertura atual.
 
 Evidências detalhadas estão nos [handoffs F9](./docs/audits/handoffs/), no [relatório dos gates da Fase 0](./docs/audits/RELATORIO_STATUS_GATES_FASE0.md) e no [fechamento CI](./docs/audits/CI_RECONCILIATION_2026-11-17.md). Relatórios de auditorias anteriores são preservados como histórico.
 
@@ -67,11 +59,12 @@ A interface segue a diretriz **Workspace-First** formalizada na [ADR-014](./docs
 - **Workspace Dock persistente (`+ Novo` / `Editar`):** ponto único de criação, edição versionada (`#r1 → #r2`) e inspeção de todos os ativos da sessão:
   - **Função de Transferência (`tf`)** contínua ou discreta;
   - **Espaço de Estados / Planta Generalizada (`ss`)** com suporte opcional aos canais exógenos e de desempenho (`Bw, Dyw, Cz, Dzu, Dzw`), persistidos em `provenance.generalized_channels` em conformidade estrita com `state_space.schema.json`;
-  - **Sistema Politópico Incerto (`polytopic`)** com número **ilimitado** de vértices `(A[i], B[i], C[i], D[i])`, gerador auxiliar `±δ%` e registro canônico `TSStateSpace(kind="polytopic_uncertain")`;
-  - **Sistema Takagi-Sugeno (`ts`)** com número **ilimitado** de regras, editor de premissas `[z_min, z_max]` com classificação **Medida / Não Medida** e funções de ponderação analíticas `h_i(z)` com validação convexa em tempo real ($\sum h_i(z) = 1$, $h_i(z) \ge 0$, sem `eval`), registrando `ts_measured` ou `ts_partially_observed`;
+  - **Sistema Politópico Incerto (`polytopic`)** com número configurável de vértices `(A[i], B[i], C[i], D[i])`, gerador auxiliar `±δ%` e registro canônico `TSStateSpace(kind="polytopic_uncertain")`;
+  - **Sistema Takagi-Sugeno (`ts`)** com número configurável de regras, editor de premissas `[z_min, z_max]` com classificação **Medida / Não Medida** e funções de ponderação analíticas `h_i(z)` com validação convexa em tempo real ($\sum h_i(z) = 1$, $h_i(z) \ge 0$, sem `eval`), registrando `ts_measured` ou `ts_partially_observed`;
   - **Séries Temporais CSV (`csv`)** com particionamento treino/holdout;
   - **Exemplos prontos** (Integrador Duplo, Massa-Mola-Amortecedor, 1ª Ordem, Planta MIMO 2×2, Dataset PRBS, Politópico 2 Vértices e TS com Premissa Não Medida) e persistência integral em `.ctrlab`.
-- **Abas de projeto focadas em parâmetros de projeto:** as abas que consomem modelos ou dados permitem selecioná-los no Workspace (com atalhos diretos **Editar Sistema no Workspace…** e **+ Novo Sistema**) e concentra exclusivamente os parâmetros de síntese e análise daquela disciplina:
+- **Ensaios no Workspace:** compare P/PIs discretos, consulte os sinais e métricas e reexecute o ensaio a partir das revisões arquivadas no `.ctrlab`. O trajeto guiado da Identificação usa o modelo ARX ajustado no treino e avaliado no *holdout* sem reestimar.
+- **Abas de projeto focadas em parâmetros de projeto:** as abas que consomem modelos ou dados permitem selecioná-los no Workspace (com atalhos diretos **Editar Sistema no Workspace…** e **+ Novo Sistema**) e concentram os parâmetros de síntese e análise de cada disciplina:
 
 | Aba | Bancada e fluxo integrado no navegador | Núcleo científico (`control_lab`) |
 | --- | --- | --- |
@@ -104,6 +97,8 @@ A API didática em `control_lab/experimental/sdp_educational/` permanece isolada
 ## Interoperabilidade PathView / PathSim e limites auditados
 
 - **Perfil `.pvm` linear (PathView `0.21.0`):** exporta plantas `StateSpace`, realimentação de estados (`StateFeedbackController`), saturação de atuador e controladores dinâmicos contínuos/discretos (`DynamicController`, incluindo controladores MIMO $\mathcal{H}_\infty$), com geração controlada de código e importação passiva conforme `R-21` ([ADR-013](./docs/architecture/ADR-013-pvm-nonlinear-boundary-and-pathsim-export.md)).
+- **Perfil `.pvm` TS/PDC:** exporta receitas auditadas por Setor, TPMT e FEMT, além de configurações suportadas de rastreamento e tempo discreto (`SampleHold`). O `.pvm` é passivo no ControlLab; a execução ocorre no PathView/PathSim, por ação explícita. Veja o [guia de exportação](./docs/manual/Manual_de_Uso_ControlLab_Web.md#10-fase-14--expansão-tspdc-para-pathview-identificação-consolidada-galeria-de-exemplos-e-relatório-da-sessão).
+- **Composição PDC + observador TS:** o Workspace pode armazenar a realização nominal ou, na opção não linear, um único `NonlinearDynamicController` com lei dinâmica explícita. Compor esse objeto não simula a malha fechada.
 - **Scripts Python PathSim `0.31.0`:** exportação determinística e passiva (`io.export_pathsim_script` / botão na Aba 5) para simulação offline de `FuzzySystem` (Mamdani/TS) e `TSStateSpace(kind="ts_measured") + PDCController`, auditada contra `scipy.integrate.solve_ivp` (`erro < 1e-4`). O bloqueio de segurança `ADR-006` para `polytopic_uncertain + PDCController` (`HYPOTHESIS_VIOLATED`) é preservado integralmente.
 - **Limites conhecidos da versão beta:** eventos externos e simulação multirate estão fora do domínio homologado; a validação YALMIP é estrutural/sintática (sem execução MATLAB no CI); as medições de desempenho usam o ambiente de container (`DEC-OPEN-03`); e os testes de acessibilidade/60 FPS verificam as jornadas auditadas sem constituir certificação externa formal completa.
 
@@ -115,8 +110,8 @@ A API didática em `control_lab/experimental/sdp_educational/` permanece isolada
 | **ADR-010** | Solver SDP primal-dual nativo escalável no Pyodide (envelope calibrado `1792 / 3072`), auditoria 5D e exportações offline CVXPY/YALMIP. | [`ADR-010`](./docs/architecture/ADR-010-native-sdp-and-offline-exports.md) |
 | **ADR-011** | Licença MIT para código/documentação originais do ControlLab Web, preservando licenças de terceiros. | [`ADR-011`](./docs/architecture/ADR-011-mit-license-and-third-party-notices.md) |
 | **ADR-012** | Promoção da subclasse contínua regular $\mathcal{H}_\infty$ DGKF 2-Riccati a estável com certificado Hamiltoniano exato e oráculo BRL Clarabel. | [`ADR-012`](./docs/architecture/ADR-012-hinf-riccati-stable-subclass.md) |
-| **ADR-013** | Importação passiva, geração controlada de código e perfis de exportação PathView/PathSim. A Fase 12 qualifica o perfil TS/PDC setorial para PathView. | [`ADR-013`](./docs/architecture/ADR-013-pvm-nonlinear-boundary-and-pathsim-export.md) |
-| **ADR-014** | Arquitetura **Workspace-First**: definição centralizada de sistemas (TF, SS/Generalizada, Politópico e TS sem limites artificiais) no Workspace Dock. | [`ADR-014`](./docs/architecture/ADR-014-workspace-centralized-system-definition.md) |
+| **ADR-013** | Importação passiva, geração controlada de código e perfis de exportação PathView/PathSim. A Fase 12 qualifica o perfil TS/PDC setorial; a Fase 14 amplia as receitas auditadas. | [`ADR-013`](./docs/architecture/ADR-013-pvm-nonlinear-boundary-and-pathsim-export.md) |
+| **ADR-014** | Arquitetura **Workspace-First**: definição centralizada de sistemas (TF, SS/Generalizada, Politópico e TS com tamanho configurável) no Workspace Dock. | [`ADR-014`](./docs/architecture/ADR-014-workspace-centralized-system-definition.md) |
 | **ADR-015** | Solver SDP Nativo v2.0 (Fase 9): `F_k_packed` *zero-copy*, LP 1D, Gram esparso `A_cone_csc`, HSDE + Gondzio, Fujisawa F1/F2, fusão simétrica DSL, decomposição cordal e Schur esparso `splu`. | [`ADR-015`](./docs/architecture/ADR-015-native-sdp-v2-memory-hsde-sparsity-roadmap.md) |
 
 ## Executar localmente

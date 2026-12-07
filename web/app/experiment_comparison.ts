@@ -32,13 +32,13 @@ function scenarioTemplate(n: number): string {
     ${input(p + "reference-final", "Referência após degrau", "1", 'step="any"')}
     ${input(p + "reference-index", "Amostra do degrau", "0", 'min="0" step="1"')}
     </div>
-    <fieldset><legend>Carga após o limitador</legend>
+    <fieldset><legend id="${p}load-legend">Carga após o limitador</legend>
     ${checkbox(p + "disturbance-enabled", "Aplicar degrau de carga", n === 2)}
     <div class="experiment-fields">
     ${input(p + "disturbance-final", "Amplitude da carga", "0.2", 'step="any"')}
     ${input(p + "disturbance-index", "Amostra da carga", "5", 'min="0" step="1"')}
     </div></fieldset>
-    <fieldset><legend>Saturação de atuação (sem anti-windup)</legend>
+    <fieldset id="${p}saturation-fields"><legend>Saturação de atuação (sem anti-windup)</legend>
     ${checkbox(p + "saturation-enabled", "Aplicar limites")}
     <div class="experiment-fields">
     ${input(p + "saturation-lower", "Limite inferior", "-1", 'step="any"')}
@@ -65,13 +65,15 @@ export function renderExperimentComparisonHtml(): string {
   return `<section id="experiment-comparison-modal" class="modal-dialog experiment-dialog" role="dialog" aria-modal="true" aria-labelledby="experiment-title" hidden>
     <header class="modal-header"><h2 id="experiment-title">Comparar controladores <span class="badge badge-experimental">Beta</span></h2>
     <button type="button" id="experiment-close" class="touch-control btn-secondary">Fechar</button></header>
-    <p>SISO LTI discreto de taxa única, planta estritamente própria e realimentação negativa unitária. Cada candidato usa as mesmas condições em cada cenário.</p>
+    <p>SISO LTI contínuo ou discreto de taxa única, planta estritamente própria e realimentação negativa unitária. Os dois candidatos usam as mesmas condições em cada cenário.</p>
     <form id="experiment-configuration" novalidate>
     ${select("experiment-archive", "Ensaios e resultados arquivados")}
     <p id="experiment-historical" class="experiment-note" hidden></p>
     <fieldset id="experiment-configuration-fields"><legend>Configuração</legend>
     <div class="experiment-fields">
+    ${select("experiment-domain", "Domínio", '<option value="discrete">Discreto (taxa única)</option><option value="continuous">Contínuo (nominal, sem saturação)</option>')}
     ${select("experiment-plant", "Planta nominal (revisão fixa)")}
+    <div id="experiment-grid-wrap" hidden>${input("experiment-grid-step", "Intervalo da grade de saída Δt (s)", "0.05", 'step="any" min="0"')}</div>
     ${select("experiment-controller-a", "Controlador A (revisão fixa)")}
     ${select("experiment-controller-b", "Controlador B (revisão fixa)")}
     ${input("experiment-n-steps", "Número de passos (mais a amostra inicial)", "40", 'min="2" max="10000" step="1"')}
@@ -134,9 +136,12 @@ const plantOrder = (plant: RegisteredTypedObject): number => {
   const m = plant.value.matrices;
   return isPlainObject(m) && isPlainObject(m.A) && Array.isArray(m.A.shape) ? Number(m.A.shape[0]) : 0;
 };
-function isCandidatePlant(item: RegisteredTypedObject): boolean {
+export type ExperimentTimeDomain = "continuous" | "discrete";
+const isPositivePeriod = (dt: unknown): dt is number => typeof dt === "number" && Number.isFinite(dt) && dt > 0;
+export function isCandidatePlant(item: RegisteredTypedObject, domain?: ExperimentTimeDomain): boolean {
   const d = isPlainObject(item.value.matrices) ? item.value.matrices.D : null;
-  return item.kind === "StateSpace" && typeof item.value.dt === "number" && item.value.dt > 0 &&
+  return item.kind === "StateSpace" &&
+    (item.value.dt === null ? domain !== "discrete" : domain !== "continuous" && isPositivePeriod(item.value.dt)) &&
     isPlainObject(d) && Array.isArray(d.shape) && d.shape[0] === 1 && d.shape[1] === 1 &&
     Array.isArray(d.data) && d.data.length === 1 && d.data[0] === 0;
 }
@@ -146,7 +151,7 @@ export function isCandidateController(item: RegisteredTypedObject): boolean {
   const ports = dto.ports;
   const inputPorts = isPlainObject(ports) && Array.isArray(ports.inputs) ? ports.inputs : [];
   const outputPorts = isPlainObject(ports) && Array.isArray(ports.outputs) ? ports.outputs : [];
-  return item.kind === "DynamicController" && typeof dto.dt === "number" && dto.dt > 0 &&
+  return item.kind === "DynamicController" && (dto.dt === null || isPositivePeriod(dto.dt)) &&
     dto.feedback_sign === "negative" &&
     (dto.interconnection_scheme === undefined || dto.interconnection_scheme === "error_feedback") &&
     isPlainObject(d) && Array.isArray(d.shape) && d.shape[0] === 1 && d.shape[1] === 1 &&
@@ -202,6 +207,9 @@ export class ExperimentComparisonController {
     this.bind("experiment-report", () => this.report());
     this.bind("experiment-page-prev", () => { this.page -= 1; this.renderTrajectory(); });
     this.bind("experiment-page-next", () => { this.page += 1; this.renderTrajectory(); });
+    this.element<HTMLSelectElement>("experiment-domain")?.addEventListener("change", () => {
+      this.refreshOptions(true);
+    });
     this.element<HTMLSelectElement>("experiment-plant")?.addEventListener("change", () => this.refreshOptions(true));
     for (const id of ["experiment-unit-input", "experiment-unit-output"]) {
       this.element(id)?.addEventListener("input", () => this.renderRequirementUnits());
@@ -279,10 +287,15 @@ export class ExperimentComparisonController {
   private objects(): RegisteredTypedObject[] {
     return this.shell.getTypedWorkspace().listRegisteredObjects();
   }
+  private domain(): ExperimentTimeDomain {
+    return this.val("experiment-domain") === "continuous" ? "continuous" : "discrete";
+  }
   private refreshOptions(updateUnits = false): void {
     const all = this.objects();
-    const plants = all.filter(isCandidatePlant);
-    const plantOptions = plants.map((p) => selection(p.key, `${referenceLabel(objectRef(p))} · Tₛ=${p.value.dt} s`)).join("");
+    const domain = this.domain();
+    const continuous = domain === "continuous";
+    const plants = all.filter((item) => isCandidatePlant(item, domain));
+    const plantOptions = plants.map((p) => selection(p.key, `${referenceLabel(objectRef(p))} · ${continuous ? "contínua" : `Tₛ=${p.value.dt} s`}`)).join("");
     this.setOptions("experiment-plant", plantOptions, plants[0]?.key);
     const plant = plants.find((p) => p.key === this.val("experiment-plant"));
     if (updateUnits && plant) {
@@ -290,7 +303,21 @@ export class ExperimentComparisonController {
       this.put("experiment-unit-input", unitOf(plant, "input") ?? "1");
     }
     const sample = this.element("experiment-sample-time");
-    if (sample) sample.textContent = plant ? `Tₛ = ${plant.value.dt} s` : "Registre no Workspace uma planta SISO discreta estritamente própria (D=0).";
+    if (sample) sample.textContent = !plant
+      ? `Registre no Workspace uma planta SISO ${continuous ? "contínua" : "discreta"} estritamente própria (D=0).`
+      : continuous
+        ? "A planta e o controlador permanecem contínuos. Δt define a grade de saída e as métricas aproximadas; não é período de amostragem do modelo. Sem saturação neste perfil. Crie os controladores contínuos na bancada SISO."
+        : `Tₛ = ${plant.value.dt} s`;
+    for (const id of ["experiment-grid-wrap", "experiment-pi-builder"]) {
+      const el = this.element(id);
+      if (el) el.hidden = id === "experiment-grid-wrap" ? !continuous : continuous;
+    }
+    for (const n of [1, 2, 3]) {
+      const limits = this.element<HTMLFieldSetElement>(`experiment-scenario-${n}-saturation-fields`);
+      if (limits) { limits.hidden = continuous; limits.disabled = continuous; }
+      const load = this.element(`experiment-scenario-${n}-load-legend`);
+      if (load) load.textContent = continuous ? "Carga na entrada da planta" : "Carga após o limitador";
+    }
     const validControllers = all.filter((item) => isCandidateController(item) && item.value.dt === plant?.value.dt);
     const ctrlOptions = validControllers.map((c) => selection(c.key, referenceLabel(objectRef(c)))).join("");
     this.setOptions("experiment-controller-a", ctrlOptions, validControllers[0]?.key);
@@ -326,7 +353,7 @@ export class ExperimentComparisonController {
   private updateActionStates(): void {
     this.disable("experiment-run", !!this.pending || this.saving || !this.val("experiment-plant") || !!this.archiveDef);
     this.disable("experiment-replay", !!this.pending || this.saving || !this.archiveDef);
-    this.disable("experiment-build-pi", !!this.pending || this.saving || !this.val("experiment-plant"));
+    this.disable("experiment-build-pi", !!this.pending || this.saving || !this.val("experiment-plant") || this.domain() === "continuous");
     this.disable("experiment-cancel", !this.pending);
     this.disable("experiment-save", !this.viewed || this.viewed.saved || !!this.pending || this.saving);
     this.disable("experiment-csv", !!this.pending || !this.viewed?.result.cells.some((c) => c.series !== null));
@@ -342,15 +369,32 @@ export class ExperimentComparisonController {
     if (plantKey || controllerKey) {
       this.put("experiment-archive", ""); this.archiveDef = null; this.updateHistorical(null);
     }
-    if (plantKey) { this.put("experiment-plant", plantKey); this.refreshOptions(true); }
+    if (plantKey) {
+      const plant = this.objects().find((item) => item.key === plantKey && isCandidatePlant(item));
+      if (plant) {
+        this.put("experiment-domain", plant.value.dt === null ? "continuous" : "discrete");
+        this.refreshOptions();
+        this.put("experiment-plant", plantKey);
+        this.refreshOptions(true);
+      }
+    }
     if (controllerKey) {
       const controller = this.objects().find((x) => x.key === controllerKey && isCandidateController(x));
-      const plants = this.objects().filter(isCandidatePlant);
-      if (controller && !plants.some((p) => p.key === this.val("experiment-plant") && p.value.dt === controller.value.dt)) {
-        const matching = plants.find((p) => p.value.dt === controller.value.dt);
-        if (matching) { this.put("experiment-plant", matching.key); this.refreshOptions(true); }
+      if (controller) {
+        this.put("experiment-domain", controller.value.dt === null ? "continuous" : "discrete");
+        this.refreshOptions();
+        const plants = this.objects().filter((item) => isCandidatePlant(item, this.domain()));
+        if (!plants.some((p) => p.key === this.val("experiment-plant") && p.value.dt === controller.value.dt)) {
+          const matching = plants.find((p) => p.value.dt === controller.value.dt);
+          if (matching) { this.put("experiment-plant", matching.key); this.refreshOptions(true); }
+        }
+        this.put("experiment-controller-a", controllerKey);
+        if (this.val("experiment-controller-b") === controllerKey) {
+          const rival = this.objects().find((candidate) => candidate.key !== controllerKey &&
+            candidate.value.dt === controller.value.dt && isCandidateController(candidate));
+          this.put("experiment-controller-b", rival?.key ?? "");
+        }
       }
-      this.put("experiment-controller-a", controllerKey);
     }
     this.updateActionStates();
     this.element("experiment-close")?.focus();
@@ -419,10 +463,13 @@ export class ExperimentComparisonController {
   }
 
   private fillHistoricFields(def: ExperimentDefinitionView): void {
+    this.put("experiment-domain", def.time_domain ?? "discrete");
+    this.refreshOptions();
     this.put("experiment-plant", refKey(def.plant_ref)); this.refreshOptions();
     this.put("experiment-controller-a", refKey(def.controller_refs[0]));
     this.put("experiment-controller-b", refKey(def.controller_refs[1]));
     this.put("experiment-n-steps", def.n_steps);
+    if (def.time_domain === "continuous") this.put("experiment-grid-step", def.dt);
     this.put("experiment-unit-output", def.units.output);
     this.put("experiment-unit-input", def.units.input);
     this.renderRequirementUnits();
@@ -458,11 +505,14 @@ export class ExperimentComparisonController {
 
   private buildDefinition(): ExperimentDefinitionView {
     const objects = this.objects();
-    const plant = objects.find((obj) => obj.key === this.val("experiment-plant") && isCandidatePlant(obj));
+    const domain = this.domain();
+    const continuous = domain === "continuous";
+    const plant = objects.find((obj) => obj.key === this.val("experiment-plant") && isCandidatePlant(obj, domain));
     const a = objects.find((obj) => obj.key === this.val("experiment-controller-a") && isCandidateController(obj));
     const b = objects.find((obj) => obj.key === this.val("experiment-controller-b") && isCandidateController(obj));
-    if (!plant || !a || !b || a.key === b.key) throw new Error("Selecione uma planta válida e dois controladores discretos distintos.");
-    if (a.value.dt !== plant.value.dt || b.value.dt !== plant.value.dt) throw new Error("Use controladores com o mesmo período que a planta.");
+    if (!plant || !a || !b || a.key === b.key) throw new Error("Selecione uma planta válida e dois controladores distintos no mesmo domínio.");
+    if (a.value.dt !== plant.value.dt || b.value.dt !== plant.value.dt) throw new Error("Use controladores no mesmo domínio e, no discreto, com o mesmo período que a planta.");
+    const dt = continuous ? this.number("experiment-grid-step", "intervalo da grade de saída", { min: Number.MIN_VALUE }) : Number(plant.value.dt);
     const steps = this.number("experiment-n-steps", "número de passos", { integer: true, min: 2, max: 10000 });
     const ids = new Set<string>();
     const scenarios: ExperimentScenario[] = [];
@@ -473,8 +523,8 @@ export class ExperimentComparisonController {
       if (!id || ids.has(id)) throw new Error("Dê um nome diferente a cada cenário.");
       ids.add(id);
       const variantKey = n > 1 ? this.val(p + "plant") : "";
-      const scenarioPlant = !variantKey ? plant : objects.find((obj) => obj.key === variantKey && isCandidatePlant(obj));
-      if (!scenarioPlant || plant.value.dt !== scenarioPlant.value.dt) throw new Error(`A planta do cenário '${id}' não está disponível no período escolhido.`);
+      const scenarioPlant = !variantKey ? plant : objects.find((obj) => obj.key === variantKey && isCandidatePlant(obj, domain));
+      if (!scenarioPlant || plant.value.dt !== scenarioPlant.value.dt) throw new Error(`A planta do cenário '${id}' não está disponível no domínio ou no período escolhido.`);
       const nStates = plantOrder(scenarioPlant);
       const initial = this.val(p + "x0").trim();
       const x0 = initial ? initial.split(/[\s;]+/u).map((x) => Number(x.replace(",", "."))) : Array<number>(nStates).fill(0);
@@ -488,7 +538,7 @@ export class ExperimentComparisonController {
         initial: 0, final: this.number(p + "disturbance-final", "amplitude da carga"),
         index: this.number(p + "disturbance-index", "amostra da carga", { integer: true, min: 0, max: steps }),
       } : undefined;
-      const saturation = this.checked(p + "saturation-enabled") ? {
+      const saturation = !continuous && this.checked(p + "saturation-enabled") ? {
         lower: this.number(p + "saturation-lower", "limite inferior"),
         upper: this.number(p + "saturation-upper", "limite superior"),
       } : null;
@@ -517,7 +567,8 @@ export class ExperimentComparisonController {
     if (!output || !inputUnit) throw new Error("Informe as unidades. Use '1' para sinais adimensionais.");
     return {
       kind: "ExperimentDefinition", schema_version: "1.0.0",
-      id: `ensaio-${generateUuid()}`, revision: 1, dt: Number(plant.value.dt), n_steps: steps,
+      id: `ensaio-${generateUuid()}`, revision: 1, dt, n_steps: steps,
+      ...(continuous ? { time_domain: "continuous" as const } : {}),
       plant_ref: plantRef(plant), controller_refs: [controllerRef(a), controllerRef(b)], scenarios,
       units: { input: inputUnit, output }, metrics_version: "1.0.0",
     };
@@ -557,7 +608,7 @@ export class ExperimentComparisonController {
     if (this.pending) return;
     let guard: Pending | null = null;
     try {
-      const plant = this.objects().find((item) => item.key === this.val("experiment-plant") && isCandidatePlant(item));
+      const plant = this.objects().find((item) => item.key === this.val("experiment-plant") && isCandidatePlant(item, "discrete"));
       if (!plant) throw new Error("Selecione a planta discreta que fornece o período.");
       const slot = this.val("experiment-pi-slot") === "b" ? "b" : "a";
       const params = {
@@ -614,7 +665,8 @@ export class ExperimentComparisonController {
         throw new ControlLabBridgeError(resp.error?.code ?? "VALIDATION_ERROR", resp.error?.message ?? "O motor não retornou a matriz do ensaio.");
       }
       const def = readExperimentDefinition(resp.result.experiment);
-      if (def.id !== exp.id || def.revision !== exp.revision) throw new Error("O resultado pertence a outra definição de ensaio.");
+      if (def.id !== exp.id || def.revision !== exp.revision || (def.time_domain ?? "discrete") !== (exp.time_domain ?? "discrete"))
+        throw new Error("O resultado pertence a outra definição de ensaio.");
       const result = readExperimentResult(resp.result.result, def);
       this.viewed = { def, result, saved: false, previousEngine: lastEngine, sourceFingerprint };
       this.renderResult();
@@ -678,7 +730,8 @@ export class ExperimentComparisonController {
       const { def, result, previousEngine } = this.viewed;
       const metadata = this.element("experiment-result-metadata");
       if (metadata) {
-        metadata.textContent = `Ensaio ${referenceLabel(def)} · resultado ${referenceLabel(result)} · Tₛ=${def.dt} s · motor ${result.engine_version} / métricas ${result.metrics_version}.` +
+        const grid = def.time_domain === "continuous" ? `contínuo · grade de saída Δt=${def.dt} s` : `Tₛ=${def.dt} s`;
+        metadata.textContent = `Ensaio ${referenceLabel(def)} · resultado ${referenceLabel(result)} · ${grid} · motor ${result.engine_version} / métricas ${result.metrics_version}.` +
           (previousEngine && previousEngine !== result.engine_version ? ` Motor anterior: ${previousEngine}; a nova execução não substitui a evidência arquivada.` : "");
       }
       const matrix = this.element("experiment-matrix"); if (matrix) matrix.innerHTML = renderExperimentMatrix(result, def.units);

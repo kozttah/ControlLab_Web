@@ -1,4 +1,4 @@
-"""Passive, revision-pinned Phase 16 experiment definitions and run results."""
+"""Passive, revision-pinned SISO experiment definitions and run results."""
 
 from __future__ import annotations
 
@@ -136,8 +136,11 @@ class ExperimentDefinition(_ExperimentRecord):
         _strict_object(data, {
             "kind", "id", "revision", "schema_version", "dt", "n_steps", "plant_ref",
             "controller_refs", "scenarios", "units", "metrics_version",
-        }, cls.kind)
+        }, cls.kind, {"time_domain"})
         super()._validate(data)
+        time_domain = data.get("time_domain", "discrete")
+        if time_domain not in ("discrete", "continuous"):
+            raise ValidationError("time_domain deve ser discrete ou continuous.")
         if _number(data["dt"], "dt") <= 0:
             raise ValidationError("dt deve ser positivo.")
         n_steps = _index(data["n_steps"], "n_steps", 2, MAX_EXPERIMENT_STEPS)
@@ -177,6 +180,8 @@ class ExperimentDefinition(_ExperimentRecord):
             if ref_signal["initial"] == ref_signal["final"] and scenario.get("settling_absolute") is None:
                 raise ValidationError("Referência constante exige faixa absoluta de acomodação.")
             if scenario.get("saturation") is not None:
+                if time_domain == "continuous":
+                    raise ValidationError("O perfil contínuo nominal não admite saturação.")
                 limits = _strict_object(scenario["saturation"], {"lower", "upper"}, "saturação")
                 if _number(limits["lower"], "saturation.lower") > _number(
                     limits["upper"], "saturation.upper",

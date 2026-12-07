@@ -50,7 +50,18 @@ import {
   type RootLocusDatatipInspection,
 } from "../../charts/scientific_chart.ts";
 import { createSecondOrderRegionOverlay } from "../../charts/overlays.ts";
-import type { RegisteredTypedObject } from "../typed_workspace.ts";
+import type { CanonicalObjectRef, RegisteredTypedObject } from "../typed_workspace.ts";
+import {
+  PHASE17_TUNING_METHODS,
+  phase17TuningEvidenceHtml,
+  phase17TuningFields,
+  phase17TuningFieldsHtml,
+  phase17TuningInput,
+  phase17TuningMethodOptions,
+  phase17TuningPanelHtml,
+  type Phase17TuningMethod,
+  type Phase17TuningStructure,
+} from "../phase17_tuning_panel.ts";
 
 export interface SisoViewOptions {
   shell: ControlLabShell;
@@ -293,12 +304,13 @@ export function renderSisoViewHtml(): string {
     `</div>`,
     `</div>`,
     `</details>`,
-    `<details id="siso-analytical-design-panel" class="subcard siso-analytical-panel" open>`,
-    `<summary class="siso-advanced-summary">Síntese Analítica SISO (Motor Python — PID / Lead / Lag / Lead-Lag)</summary>`,
+    phase17TuningPanelHtml(),
+    `<details id="siso-analytical-design-panel" class="subcard siso-analytical-panel">`,
+    `<summary class="siso-advanced-summary">Compensadores clássicos e PID legado (tempo contínuo)</summary>`,
     `<div class="siso-params-compact-grid">`,
     `<div class="tool-field"><label for="siso-design-type">Tipo de Compensador</label>`,
     `<select id="siso-design-type" class="touch-control" aria-label="Tipo de compensador analítico SISO">`,
-    `<option value="pid">PID (com filtro derivativo N)</option>`,
+    `<option value="pid">PID legado (com filtro derivativo N)</option>`,
     `<option value="lead">Avanço de Fase (Lead)</option>`,
     `<option value="lag">Atraso de Fase (Lag)</option>`,
     `<option value="lead_lag">Avanço-Atraso (Lead-Lag)</option>`,
@@ -310,6 +322,7 @@ export function renderSisoViewHtml(): string {
     `<div class="tool-field" id="siso-design-dc-boost-field" hidden><label for="siso-design-dc-boost">Reforço de Ganho DC (Lag / Lead-Lag)</label>`,
     `<input type="number" id="siso-design-dc-boost" class="touch-control" min="1" max="1000" step="0.5" value="5" aria-label="Reforço de ganho DC" /></div>`,
     `</div>`,
+    `<p id="siso-legacy-pid-help">Estimativa legada: com Kp em branco, Ki/Kd digitados não são usados. Para PID, ωgc em branco usa 2 rad/s. A margem após o filtro pode diferir do alvo. Para selecionar PI/PID e outros métodos, use o painel de sintonia acima.</p>`,
     `<div id="siso-design-pid-gains-group" class="siso-params-compact-grid">`,
     `<div class="tool-field"><label for="siso-design-kp">Kp (opcional, vazio = auto)</label>`,
     `<input type="number" id="siso-design-kp" class="touch-control" step="0.1" value="" placeholder="Auto" aria-label="Ganho proporcional Kp" /></div>`,
@@ -609,6 +622,20 @@ export class SisoView {
   private readonly designKdEl: HTMLInputElement | null;
   private readonly designNEl: HTMLInputElement | null;
   private readonly designResultEl: HTMLElement | null;
+  private readonly phase17PanelEl: HTMLElement | null;
+  private readonly phase17MethodEl: HTMLSelectElement | null;
+  private readonly phase17StructureEl: HTMLSelectElement | null;
+  private readonly phase17FieldsEl: HTMLElement | null;
+  private readonly phase17StatusEl: HTMLElement | null;
+  private readonly phase17ResultEl: HTMLElement | null;
+  private readonly phase17SubmitEl: HTMLButtonElement | null;
+  private phase17LastForm: { method: Phase17TuningMethod; structure: Phase17TuningStructure } | null = null;
+  private phase17DraftValues = new Map<Phase17TuningMethod, Record<string, string>>();
+  private phase17PlantKey: string | null = null;
+  private phase17IsDiscrete: boolean | null = null;
+  private phase17RequestGeneration = 0;
+  private phase17Busy = false;
+
 
   private compEditorMode: "tf" | "zpk" = "tf";
   private draftZeros: Array<{ re: number; im: number }> = [];
@@ -703,6 +730,14 @@ export class SisoView {
     this.designKdEl = this.container.querySelector<HTMLInputElement>("#siso-design-kd");
     this.designNEl = this.container.querySelector<HTMLInputElement>("#siso-design-n");
     this.designResultEl = this.container.querySelector<HTMLElement>("#siso-analytical-design-result");
+    this.phase17PanelEl = this.container.querySelector<HTMLElement>("#phase17-siso-tuning");
+    this.phase17MethodEl = this.phase17PanelEl?.querySelector<HTMLSelectElement>("#phase17-tune-method") ?? null;
+    this.phase17StructureEl = this.phase17PanelEl?.querySelector<HTMLSelectElement>("#phase17-tune-structure") ?? null;
+    this.phase17FieldsEl = this.phase17PanelEl?.querySelector<HTMLElement>("#phase17-tune-fields") ?? null;
+    this.phase17StatusEl = this.phase17PanelEl?.querySelector<HTMLElement>("#phase17-tune-status") ?? null;
+    this.phase17ResultEl = this.phase17PanelEl?.querySelector<HTMLElement>("#phase17-tune-result") ?? null;
+    this.phase17SubmitEl = this.phase17PanelEl?.querySelector<HTMLButtonElement>("#btn-phase17-siso-tune") ?? null;
+
 
     this.bindEvents();
     this.syncAnalyticalDesignFieldVisibility();
@@ -794,6 +829,30 @@ export class SisoView {
       ?.addEventListener("click", () => {
         this.shell.switchTab("mimo_frequency");
       });
+
+    const changePhase17Form = (): void => {
+      this.updatePhase17Form();
+      this.invalidatePhase17Result();
+    };
+    this.delayEl?.addEventListener("input", () => {
+      const plant = this.shell.getTypedWorkspace().getEffectiveSelection("frequencyPlant")?.object ?? null;
+      this.syncPhase17Plant(plant, detectPlantDimensions(plant).isMimo, sisoWorkspace.getFeedbackSign());
+    });
+    this.phase17MethodEl?.addEventListener("change", changePhase17Form);
+    this.phase17StructureEl?.addEventListener("change", changePhase17Form);
+    this.phase17FieldsEl?.addEventListener("input", () => this.invalidatePhase17Result());
+    this.phase17FieldsEl?.addEventListener("change", (event) => {
+      if ((event.target as HTMLSelectElement | null)?.id === "phase17-tune-field-target_mode") {
+        this.updatePhase17Form();
+        this.phase17FieldsEl?.querySelector<HTMLSelectElement>("#phase17-tune-field-target_mode")?.focus();
+      }
+    });
+    this.phase17SubmitEl?.addEventListener("click", () => {
+      void this.handlePhase17Tune().catch((err: unknown) => {
+        if (this.phase17StatusEl) this.phase17StatusEl.textContent = "";
+        this.shell.presentError(err);
+      });
+    });
 
     this.designTypeEl?.addEventListener("change", () => {
       this.syncAnalyticalDesignFieldVisibility();
@@ -1519,6 +1578,7 @@ export class SisoView {
       this.mimoGuardMsgEl.textContent = `O modelo '${selPlant.id}' possui ${dims.inputs} entrada(s) e ${dims.outputs} saída(s). Esta bancada suporta apenas plantas SISO (1×1).`;
     }
 
+    this.syncPhase17Plant(selPlant, dims.isMimo, sisoWorkspace.getFeedbackSign());
     this.syncDiscreteFrequencyBoundsIfChanged();
     this.renderLoopDiagramHeader();
     this.renderTunerControls();
@@ -1636,6 +1696,7 @@ export class SisoView {
   private syncAnalyticalDesignFieldVisibility(): void {
     const dt = this.getSelectedDesignType();
     setElHidden(this.designPidGainsGroupEl, dt !== "pid");
+    setElHidden(this.container.querySelector("#siso-legacy-pid-help"), dt !== "pid");
     setElHidden(this.designDcBoostFieldEl, dt !== "lag" && dt !== "lead_lag");
   }
 
@@ -1763,6 +1824,225 @@ export class SisoView {
     this.shell
       .getAnnouncer()
       .announce(`Compensador analítico (${designType.toUpperCase()}) sintetizado com sucesso.`, "polite", "status");
+  }
+
+  private currentPhase17Method(): Phase17TuningMethod {
+    return PHASE17_TUNING_METHODS.find(({ id }) => id === this.phase17MethodEl?.value)?.id ?? "manual";
+  }
+
+  private currentPhase17Structure(): Phase17TuningStructure {
+    return this.phase17StructureEl?.value === "PID" ? "PID" : "PI";
+  }
+
+  private readPhase17Values(method: Phase17TuningMethod, structure: Phase17TuningStructure): Record<string, string> {
+    const keys = phase17TuningFields(method, structure).map(({ key }) => key);
+    if (method === "optimize") keys.push("index");
+    if (method === "direct") keys.push("target_mode", "target_num", "target_den");
+    const values: Record<string, string> = {};
+    for (const key of keys) {
+      const field = this.phase17FieldsEl?.querySelector<HTMLInputElement | HTMLSelectElement>(`#phase17-tune-field-${key}`);
+      if (field) values[key] = field.value;
+    }
+    return values;
+  }
+
+  private updatePhase17Form(): void {
+    if (!this.phase17PanelEl || !this.phase17FieldsEl) return;
+    const previous = this.phase17LastForm;
+    if (previous) this.phase17DraftValues.set(previous.method, {
+      ...this.phase17DraftValues.get(previous.method),
+      ...this.readPhase17Values(previous.method, previous.structure),
+    });
+    const method = this.currentPhase17Method();
+    const structure = this.currentPhase17Structure();
+    this.phase17LastForm = { method, structure };
+    setElHidden(this.phase17PanelEl.querySelector("#phase17-tune-structure-field"), method === "direct");
+    const help = this.phase17PanelEl.querySelector("#phase17-tune-help");
+    if (help) {
+      const description = PHASE17_TUNING_METHODS.find(({ id }) => id === method)?.description ?? "";
+      help.textContent = description;
+    }
+    const saved = this.phase17DraftValues.get(method) ?? {};
+    const dt = this.shell.getSisoWorkspace().getActivePlantDt();
+    const inputs = method === "crossover" && dt !== null && saved.omega_gc === undefined
+      ? { ...saved, omega_gc: String(Number(Math.min(2, 0.2 * Math.PI / dt).toPrecision(6))) }
+      : saved;
+    this.phase17FieldsEl.innerHTML = phase17TuningFieldsHtml(method, structure, inputs);
+  }
+
+  private invalidatePhase17Result(): void {
+    this.phase17RequestGeneration++;
+    if (this.phase17ResultEl) this.phase17ResultEl.innerHTML = "";
+    if (this.phase17StatusEl) this.phase17StatusEl.textContent = this.phase17Busy
+      ? "Parâmetros alterados. O cálculo anterior será descartado."
+      : "";
+  }
+
+  private isPhase17LoopDelayFree(): boolean {
+    const input = this.delayEl?.value.trim() ?? "0";
+    return input.length > 0 && Number(input) === 0 && this.shell.getSisoWorkspace().getDelay() === 0;
+  }
+
+  private syncPhase17Plant(plant: RegisteredTypedObject | null, isMimo: boolean, sign: "negative" | "positive"): void {
+    if (!this.phase17PanelEl) return;
+    const projectId = this.shell.getLqrWorkspace().getProjectId();
+    const domain = this.phase17PanelEl.querySelector("#phase17-tune-domain");
+    const dt = this.shell.getSisoWorkspace().getActivePlantDt();
+    const isDiscrete = dt !== null && dt > 0;
+    const delayFree = this.isPhase17LoopDelayFree();
+    const key = plant ? JSON.stringify([projectId, plant.id, plant.revision, dt, sign, delayFree]) : null;
+    if (key !== this.phase17PlantKey) {
+      this.phase17PlantKey = key;
+      this.invalidatePhase17Result();
+    }
+    if (this.phase17MethodEl && isDiscrete !== this.phase17IsDiscrete) {
+      const previous = this.currentPhase17Method();
+      this.phase17IsDiscrete = isDiscrete;
+      this.phase17MethodEl.innerHTML = phase17TuningMethodOptions(isDiscrete);
+      this.phase17MethodEl.value = isDiscrete && PHASE17_TUNING_METHODS.find(({ id }) => id === previous)?.continuousOnly
+        ? "manual"
+        : previous;
+      this.updatePhase17Form();
+    }
+    if (domain) {
+      const feedback = sign === "negative" ? "negativa" : "positiva";
+      domain.textContent = !plant || isMimo
+        ? "Selecione uma planta SISO no Workspace para calcular."
+        : !delayFree
+          ? "Esta sintonia não incorpora o atraso de transporte da análise. Ajuste Atraso puro τ na seção de parâmetros de frequência para 0 antes de calcular. Regras de curva de reação têm um campo separado para o atraso do modelo reduzido."
+          : isDiscrete
+          ? `Projeto em z · Tₛ = ${formatNumericDisplay(dt, this.shell.getDisplayDecimals(), { trimTrailingZeros: true })} s · realimentação ${feedback}. Não há conversão implícita. Para PI/PID, a integração usa Euler implícito e o PID usa derivada filtrada. Regras de curva de reação estão disponíveis apenas no contínuo.`
+          : `Projeto em s · realimentação ${feedback}. PID usa derivada filtrada. Métodos dependem das hipóteses da planta.`;
+    }
+    if (this.phase17SubmitEl) this.phase17SubmitEl.disabled = !plant || isMimo || !delayFree || this.phase17Busy;
+  }
+
+  private isMatchingPhase17Plant(ref: CanonicalObjectRef, projectId: string, feedbackSign: "negative" | "positive"): boolean {
+    if (this.shell.getLqrWorkspace().getProjectId() !== projectId) return false;
+    const siso = this.shell.getSisoWorkspace();
+    if (siso.getFeedbackSign() !== feedbackSign || !this.isPhase17LoopDelayFree()) return false;
+    const active = this.shell.getTypedWorkspace().getEffectiveSelection("frequencyPlant")?.ref;
+    return active?.id === ref.id && active.revision === ref.revision;
+  }
+
+  private async handlePhase17Tune(): Promise<void> {
+    if (this.phase17Busy || !this.phase17ResultEl) return;
+    this.invalidatePhase17Result();
+    if (!this.isPhase17LoopDelayFree()) {
+      throw new ControlLabBridgeError("VALIDATION_ERROR", "Zere o atraso de transporte da análise para calcular nesta sintonia.");
+    }
+    const siso = this.shell.getSisoWorkspace();
+    const { ref } = siso.resolveActivePlant();
+    const lqr = this.shell.getLqrWorkspace();
+    const projectId = lqr.getProjectId();
+    const feedbackSign = siso.getFeedbackSign();
+    const dt = siso.getActivePlantDt();
+    const method = this.currentPhase17Method();
+    const structure = this.currentPhase17Structure();
+    const parameters = phase17TuningInput(method, structure, dt, this.readPhase17Values(method, structure));
+    if (method === "crossover" && dt !== null && Number(parameters.omega_gc) >= Math.PI / dt) {
+      throw new ControlLabBridgeError("VALIDATION_ERROR", "O cruzamento precisa ficar abaixo de π/Tₛ no projeto em z.");
+    }
+    const generation = this.phase17RequestGeneration;
+    this.phase17Busy = true;
+    if (this.phase17SubmitEl) this.phase17SubmitEl.disabled = true;
+    if (this.phase17StatusEl) this.phase17StatusEl.textContent = "Calculando no motor científico…";
+    try {
+      const response = await this.executeRawSisoRpc(
+        "frequency.tune_siso",
+        { project_id: projectId, project_revision: lqr.getProjectRevision() },
+        { plant_ref: ref, method, structure, parameters, feedback_sign: feedbackSign },
+      );
+      if (generation !== this.phase17RequestGeneration || !this.isMatchingPhase17Plant(ref, projectId, feedbackSign)) {
+        if (this.phase17StatusEl) this.phase17StatusEl.textContent = "Resultado descartado: a configuração mudou durante o cálculo.";
+        return;
+      }
+      if (response.status === "failure" || !isPlainObject(response.result)) {
+        const err = response.error ?? { code: "VALIDATION_ERROR" as const, message: "O motor não retornou uma sintonia válida." };
+        throw new ControlLabBridgeError(err.code, err.message, {
+          parameters: err.parameters,
+          next_step: err.next_step,
+          details: err.details,
+        });
+      }
+      const res = response.result as SisoCompensatorDesignResult;
+      if (!isPlainObject(res.controller) || res.controller.kind !== "DynamicController") {
+        throw new ControlLabBridgeError("VALIDATION_ERROR", "A resposta não trouxe um controlador dinâmico canônico.");
+      }
+      const dto = structuredClone(res.controller);
+      const tf = isPlainObject(res.controller_tf) ? res.controller_tf : null;
+      const rawNum = extractSisoPoly1d(tf?.num);
+      const rawDen = extractSisoPoly1d(tf?.den);
+      const num = rawNum && tf?.poly_order === "ascending" ? [...rawNum].reverse() : rawNum;
+      const den = rawDen && tf?.poly_order === "ascending" ? [...rawDen].reverse() : rawDen;
+      const applicable = num !== null && den !== null && tf?.dt === dt;
+      const decimals = this.shell.getDisplayDecimals();
+      const variable = dt === null ? "s" : "z";
+      const expression = applicable
+        ? `C(${variable}) = (${formatPolyExpression(num, decimals, variable)}) / (${formatPolyExpression(den, decimals, variable)})`
+        : "Realização dinâmica disponível";
+      const margin = extractMarginsSnapshot(res.margins_after) ?? extractMarginsSnapshot(res);
+      const actual = (value: number | null | undefined): string => value === null || value === undefined
+        ? "N/D"
+        : formatNumericDisplay(value, decimals);
+      const targetRow = (label: string, target: string, measured: string): string =>
+        `<tr><th scope="row">${escapeHtml(label)}</th><td>${escapeHtml(target)}</td><td>${escapeHtml(measured)}</td></tr>`;
+      const goal = method === "crossover" ? `<table class="accessible-data-table" aria-label="Cruzamento e margem alvo versus obtidos"><thead><tr><th scope="col">Métrica</th><th scope="col">Alvo</th><th scope="col">Obtido</th></tr></thead><tbody>${
+        targetRow("Margem de fase (°)", actual(Number(parameters.target_phase_margin_deg)), actual(margin?.pmDeg))}${
+        targetRow("Frequência de cruzamento (rad/s)", actual(Number(parameters.omega_gc)), actual(margin?.omegaGc))}</tbody></table>` : "";
+      const name = PHASE17_TUNING_METHODS.find(({ id }) => id === method)?.label ?? method;
+      const stable = typeof response.diagnostics?.closed_loop_stable === "boolean"
+        ? response.diagnostics.closed_loop_stable : margin?.stable;
+      const stability = stable === null || stable === undefined ? "Estabilidade interna inconclusiva"
+        : stable ? "Estável no modelo analisado" : "Instável no modelo analisado";
+      const warnings = Array.isArray(response.warnings) ? response.warnings
+        .map((w) => isPlainObject(w) && typeof w.message === "string" ? `<li>${escapeHtml(w.message)}</li>` : "")
+        .filter(Boolean).join("") : "";
+      this.phase17ResultEl.innerHTML = [
+        '<div class="siso-design-result-card subcard">',
+        `<h5>${escapeHtml(name)} · ${escapeHtml(String(res.structure ?? (method === "direct" ? "Dinâmico" : structure)))}</h5>`,
+        `<p class="siso-design-tf-expr"><code>${escapeHtml(expression)}</code></p>`,
+        `<p>${escapeHtml(stability)}. Uma simulação nominal não certifica robustez.</p>`,
+        goal,
+        phase17TuningEvidenceHtml({
+          ...(isPlainObject(res.parameters) ? res.parameters : {}),
+          ...(isPlainObject(res.evidence) ? res.evidence : {}),
+        }, decimals),
+        warnings ? `<ul aria-label="Avisos da sintonia">${warnings}</ul>` : "",
+        `<button type="button" class="touch-control btn-primary" id="btn-phase17-register-controller">Registrar no Workspace${applicable ? " e aplicar à malha" : ""}</button>`,
+        '<p id="phase17-register-status" role="status"></p></div>',
+      ].join("");
+      const registerButton = this.phase17ResultEl.querySelector<HTMLButtonElement>("#btn-phase17-register-controller");
+      registerButton?.addEventListener("click", () => {
+        if (registerButton.disabled || generation !== this.phase17RequestGeneration
+          || !this.isMatchingPhase17Plant(ref, projectId, feedbackSign)) return;
+        registerButton.disabled = true;
+        void (async () => {
+          const registered = await this.shell.getTypedWorkspace().registerTypedObject(dto, { persistToIndexedDB: true });
+          const stillCurrent = this.isMatchingPhase17Plant(ref, projectId, feedbackSign)
+            && generation === this.phase17RequestGeneration;
+          if (stillCurrent && applicable) {
+            siso.setCompensatorGain(1);
+            siso.setCompensatorTf(num, den, "tf");
+          }
+          const message = `Controlador ${registered.id}#r${registered.revision} registrado no Workspace${stillCurrent && applicable ? " e aplicado à malha" : ""}.`;
+          const status = this.phase17ResultEl?.querySelector("#phase17-register-status");
+          if (status && stillCurrent) status.textContent = message;
+          this.shell.getAnnouncer().announce(message, "polite", "status");
+        })().catch((error: unknown) => {
+          registerButton.disabled = false;
+          this.shell.presentError(error);
+        });
+      });
+      if (this.phase17StatusEl) this.phase17StatusEl.textContent = "Cálculo concluído. Revise o resultado antes de registrar.";
+    } catch (error) {
+      if (generation === this.phase17RequestGeneration) throw error;
+      if (this.phase17StatusEl) this.phase17StatusEl.textContent = "Cálculo anterior descartado.";
+    } finally {
+      this.phase17Busy = false;
+      const plant = this.shell.getTypedWorkspace().getEffectiveSelection("frequencyPlant")?.object ?? null;
+      this.syncPhase17Plant(plant, detectPlantDimensions(plant).isMimo, siso.getFeedbackSign());
+    }
   }
 
   private async executeRawSisoRpc(

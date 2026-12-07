@@ -4058,3 +4058,17 @@ textarea {
   .experiment-dialog { padding: 0.65rem; }
   .experiment-dialog .modal-header { gap: 0.4rem; }
 }
+
+/* Workspace closed-loop inspection (Phase 17). */
+.phase17-diagram { margin: 0.8rem 0; }
+.phase17-diagram svg { width: 100%; height: auto; background: var(--surface-alt); }
+.phase17-diagram svg rect { fill: var(--surface); stroke: var(--text-primary); stroke-width: 1.5; }
+.phase17-diagram svg text { fill: var(--text-primary); font-size: 13px; }
+.phase17-diagram svg marker path { fill: var(--text-primary); }
+.phase17-diagram .phase17-wire { stroke: var(--text-primary); stroke-width: 1.5; fill: none; }
+.phase17-edge-list { padding-inline-start: 1.4rem; }
+.phase17-edge-list li { margin-block: 0.35rem; }
+.phase17-loop-dialog [hidden].tool-field, #experiment-grid-wrap[hidden] { display: none; }
+
+#phase17-tune-result { min-width: 0; overflow-wrap: anywhere; }
+#phase17-tune-result dd { margin-inline-start: 1rem; }

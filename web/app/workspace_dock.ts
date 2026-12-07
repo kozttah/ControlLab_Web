@@ -13,6 +13,7 @@
  */
 
 import { isCandidateController } from "./experiment_comparison.ts";
+import { isLoopController, Phase17LoopController, renderPhase17LoopModalHtml } from "./phase17_loop.ts";
 import {
   ControlLabBridgeError,
   generateUuid,
@@ -645,6 +646,7 @@ export function renderWorkspaceDockHtml(): string {
     `<div class="dock-tools-bar" aria-label="Ferramentas de composição e importação passiva">`,
     `<button type="button" id="btn-workspace-interconnect" class="touch-control btn-secondary btn-small" data-action="open-workspace-interconnect">Interconectar</button>`,
     `<button type="button" id="btn-workspace-compare" class="touch-control btn-secondary btn-small">Comparar controladores</button>`,
+    `<button type="button" id="btn-workspace-loop" class="touch-control btn-secondary btn-small">Ver malha fechada</button>`,
     `<button type="button" id="btn-workspace-import-pvm" class="touch-control btn-secondary btn-small" data-action="open-workspace-import-pvm">Importar .pvm</button>`,
     `</div>`,
     `<div id="workspace-dock-content" class="dock-content"></div>`,
@@ -673,6 +675,7 @@ export function renderWorkspaceInterconnectModalHtml(): string {
     `<div id="interconnect-ts-warning" class="warning-callout" role="note" hidden>Para sistemas TS ou não lineares, o princípio da separação não garante estabilidade da composição. Na prévia nominal as regras agendadas não são executadas.</div>`,
     `<div id="interconnect-result" class="workspace-modal-result" role="status" aria-live="polite"></div>`,
     `</section>`,
+    renderPhase17LoopModalHtml(),
   ].join("\n");
 }
 
@@ -928,6 +931,7 @@ export class WorkspaceDockController {
   private readonly csvContentEl: HTMLTextAreaElement | null;
 
   // Phase 15 — System Interconnection & Passive .pvm Import modals
+  private readonly loop: Phase17LoopController;
   private readonly openInterconnectBtnEl: HTMLElement | null;
   private readonly interconnectModalEl: HTMLElement | null;
   private readonly interconnectCloseBtnEl: HTMLElement | null;
@@ -1048,6 +1052,7 @@ export class WorkspaceDockController {
       ].join("\n");
     }
 
+    this.loop = new Phase17LoopController(this.shell, this.container);
     this.openInterconnectBtnEl = this.container.querySelector<HTMLElement>("#btn-workspace-interconnect");
     this.interconnectModalEl = this.container.querySelector<HTMLElement>("#workspace-interconnect-modal");
     this.interconnectCloseBtnEl = this.container.querySelector<HTMLElement>("#workspace-interconnect-modal-close");
@@ -3136,6 +3141,7 @@ export class WorkspaceDockController {
 
   public render(): void {
     this.syncVisibility();
+    this.loop.render();
     if (!this.dockContentEl) return;
 
     const typed = this.shell.getTypedWorkspace();
@@ -3410,6 +3416,9 @@ export class WorkspaceDockController {
           isCandidateController(dynCtrl)
             ? `<button type="button" class="touch-control btn-secondary btn-small" data-experiment-controller-key="${escapeHtml(dynCtrl.key)}">Comparar em ensaio</button>`
             : "",
+          isLoopController(dynCtrl)
+            ? `<button type="button" class="touch-control btn-secondary btn-small" data-loop-controller-key="${escapeHtml(dynCtrl.key)}">Ver malha fechada</button>`
+            : "",
 
           `</div>`,
           `</div>`,
@@ -3455,6 +3464,10 @@ export class WorkspaceDockController {
           bubbles: true, detail: { controllerKey: btn.getAttribute("data-experiment-controller-key") },
         }));
       });
+    }
+
+    for (const btn of Array.from(this.dockContentEl.querySelectorAll<HTMLElement>("[data-loop-controller-key]"))) {
+      btn.addEventListener("click", () => this.loop.open(btn, btn.getAttribute("data-loop-controller-key") ?? undefined));
     }
 
     const removeButtons = Array.from(

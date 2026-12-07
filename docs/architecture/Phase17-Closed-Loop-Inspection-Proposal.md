@@ -1,6 +1,6 @@
 # Fase 17 — Inspeção da malha fechada e simulação rápida
 
-**Estado:** proposta para decisão. Não abre WorkPackages nem altera critérios das Fases 15 e 16. Subordinada ao [CL-DIR-001](../../ControlLab_Web_Documento_Diretor_v1.0.md), ao [Workspace-First (ADR-014)](./ADR-014-workspace-centralized-system-definition.md) e à [ADR-013](./ADR-013-pvm-nonlinear-boundary-and-pathsim-export.md).
+**Estado:** escopo aprovado para execução, em validação. Não altera os critérios das Fases 15 e 16. Subordinada ao [CL-DIR-001](../../ControlLab_Web_Documento_Diretor_v1.0.md), ao [Workspace-First (ADR-014)](./ADR-014-workspace-centralized-system-definition.md) e à [ADR-013](./ADR-013-pvm-nonlinear-boundary-and-pathsim-export.md).
 
 ## O que a fase resolve
 
@@ -46,3 +46,33 @@ Para o perfil de regulação do [ADR-016](./ADR-016-nonlinear-dynamic-controller
 - Cobrir ausência de referência em regulação, revisões desatualizadas, portas/dimensões incompatíveis, períodos divergentes e malha algébrica singular. Se o perfil permite simular uma malha sabidamente instável, avisar sem inferir estabilidade da janela finita.
 - No primeiro perfil PDC + observador não linear, testar no Workspace móvel a partir de estados iniciais distintos. Confrontar a trajetória da planta e da estimativa com um oráculo independente em que os pesos variem, verificando `y`, `u` e `x − x̂` dentro da tolerância acordada. Verificar que não se pede referência, não se entrega o estado verdadeiro da planta ao controlador como entrada extra além de `y` e que uma saída do domínio é diagnosticada sem trocar para a prévia nominal.
 - Para variantes com saturação ou observador, verificar a fiação e a correspondência entre sinais. Para variantes exportáveis, abrir o arquivo no PathView oficial e comparar resultados sob a mesma configuração. A F9 verifica paridade no navegador e acessibilidade por teclado antes do aceite.
+
+## Ampliação aprovada: ensaios contínuos e projeto SISO
+
+A aprovação cobre a implementação e a validação destes perfis; não dispensa o parecer F9, os gates A–G, nem o fechamento documental. O motor Python é a fonte dos resultados; o Worker resolve referências exatas, e a interface mostra as hipóteses em vez de recalcular.
+
+### Comparar controladores em SISO LTI contínuo
+
+O foco inicial é realimentação negativa unitária, planta estritamente própria, dois controladores LTI contínuos próprios, intervalo de saída explícito e sinais por partes constantes. Reutilizar revisões, requisitos, CSV, relatório e replay da Fase 16. A grade de observação não discretiza os modelos: a evolução do estado contínuo é calculada para o intervalo real (por exemplo, por exponencial matricial na malha linear), sem Euler implícito. Apresentar IAE e outras métricas como medidas na grade; o ensaio inicial não oferece saturação contínua. No modo discreto, a grade é o próprio período, sem mudança na convenção legada. Arquivos legados que omitem o domínio continuam discretos; builds anteriores à extensão não reconhecem ensaios contínuos. Incompatibilidades são diagnósticos, não resultados zeros.
+
+### Estrutura, domínio e método de sintonia
+
+Na Aba 2 são escolhas distintas:
+
+- **Estrutura:** PI (sem derivada) ou PID próprio com filtro. Exibir a convenção paralela e os ganhos efetivos. Regras publicadas na forma série/interagente precisam de conversão explícita e testada.
+- **Domínio:** parametrização e sintonia diretamente em s ou z, a partir da revisão selecionada. No discreto, explicitar Ts e as diferenças do integrador e do filtro. Não converter uma planta discreta de volta para contínuo nem discretizar a saída do projeto sem pedido explícito. Se uma rota de projeto em s seguida de discretização for oferecida, expor método, período e verificação na planta discreta; ela não substitui o projeto digital nativo.
+- **Método:** ganhos manuais; estimativa por cruzamento (explicar a heurística legada, meta e valor alcançado); [SIMC](https://skoge.folk.ntnu.no/publications/2003/tuningPID/), Cohen–Coon, Ziegler–Nichols ou [AMIGO](https://portal.research.lu.se/en/publications/revisiting-the-ziegler-nichols-step-response-method-for-pid-contr/) somente nas variantes e hipóteses auditadas. Explicitar se é curva de reação ou outra variante; modelo reduzido e sua proveniência, atraso, constantes, faixa admissível e parâmetros. Não inventar equivalentes PI/PID ou métodos em z para regras publicadas em s.
+- **Otimização:** IAE, ISE ou ITAE em malha fechada, partindo de controlador inicial estabilizante e com ganhos/estruturas definidos. Exibir objetivo, horizonte, esforço, limite, melhora obtida, convergência e comparação com o candidato inicial. Não inferir robustez de um traço finito, nem declarar ótimo global.
+
+### Síntese direta
+
+Uma rota distinta recebe um alvo nominal de malha fechada e sintetiza `C=T_d/[G(1-T_d)]` para realimentação negativa unitária. Começar por alvos parametrizados de ordem baixa, em s ou z, e devolver um controlador dinâmico quando a realização for admissível. Recusar inversão de atraso puro, cancelamento de polos/zeros instáveis, inadequação do grau relativo, laço algébrico ou falta de estabilidade interna; mostrar diagnóstico e alvo/resultado. O método não é um modo de forçar uma estrutura PID.
+
+### Gates adicionais de aceite
+
+- **T-PH17-01 — malha única:** descritor, sinais e interfaces compatíveis compartilham revisões e orientação. Oráculo contínuo já descrito e caso discreto da Fase 16; perfis não simuláveis são indicados sem promessa de execução equivalente.
+- **T-PH17-02 — A/B contínuo:** comparar `G(s)=1/(s+1)` com dois ganhos por solução fechada, respeitar degraus nos instantes da grade, manter arquivos legados, validar rejeições de modelo/grades e replay sem substituir a evidência.
+- **T-PH17-03 — PID/PI:** validar respostas em frequência independentes em s e z, ganho/fase no cruzamento, forma de implementação e tratamento do alvo inviável; conferir variante de cada regra contra referência publicada e ensaio na planta de projeto.
+- **T-PH17-04 — projeto além das regras:** comparar IAE/ISE/ITAE ao candidato inicial na mesma grade, recusar inviáveis e confrontar (T) com (T_d) por oráculo independente; reprovar cancelamento instável.
+- **T-PH17-05 — jornada:** navegador real, teclado e telefone; projetar/registrar, inspecionar e simular, comparar e reabrir. Regulação não linear testa condições iniciais separadas, observador verdadeiro (não a prévia nominal), premissas variáveis e diagnóstico fora do domínio.
+- **Fechamento:** parecer F9 com CI A–G e atualização de README, índice, Wiki e manual MD/PDF, incluindo o método e as limitações tal como exibidos. Não declarar a fase concluída com variantes pendentes.

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://controllab-web.local/schemas/v1.0.0/experiment_definition.schema.json",
   "title": "ControlLab ExperimentDefinition v1.0.0",
-  "description": "Closed-loop, single-rate discrete SISO; negative unit feedback and strictly proper plant. n_steps is the number of updates, with n_steps+1 displayed samples. Semantic validation is also required for identities, finitude, periods, compatible units, and relationships among field values.",
+  "description": "Closed-loop SISO, negative unit feedback, strictly proper plant. Legacy definitions omit time_domain (discrete, single rate). For continuous realizations dt is only output spacing in seconds, not model sampling; the saturated continuous profile is not supported. n_steps is the number of intervals, with n_steps+1 displayed samples. Semantic validation is also required for identities, finitude, periods, compatible units, and relationships among field values.",
   "type": "object",
   "additionalProperties": false,
   "required": ["kind", "id", "revision", "schema_version", "dt", "n_steps", "plant_ref", "controller_refs", "scenarios", "units", "metrics_version"],
@@ -11,6 +11,7 @@
     "id": {"type": "string", "minLength": 1},
     "revision": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
     "schema_version": {"const": "1.0.0"},
+    "time_domain": {"enum": ["discrete", "continuous"]},
     "dt": {"type": "number", "exclusiveMinimum": 0},
     "n_steps": {"type": "integer", "minimum": 2, "maximum": 10000},
     "plant_ref": {"$ref": "#/$defs/plantRef"},
@@ -26,6 +27,10 @@
     },
     "metrics_version": {"const": "1.0.0"}
   },
+  "allOf": [{
+    "if": {"required": ["time_domain"], "properties": {"time_domain": {"const": "continuous"}}},
+    "then": {"properties": {"scenarios": {"items": {"properties": {"saturation": {"type": "null"}}}}}}
+  }],
   "$defs": {
     "identity": {
       "type": "object",

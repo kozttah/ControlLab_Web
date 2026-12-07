@@ -1,8 +1,9 @@
-"""Scientific motor for synchronous, single-rate discrete SISO experiments (Phase 16).
+"""Scientific motor for discrete and nominal continuous SISO experiments.
 
 No model conversion, port reinterpretation, resampling, or hidden anti-windup
 is performed here. The bridge resolves pinned model references before calling
-this module.
+this module. Continuous models stay continuous; the uniform grid defines output
+observations and the event times of piecewise constant references and loads.
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
+from scipy.linalg import expm
 
 from control_lab.core.controllers import DynamicController
 from control_lab.core.models import StateSpace
@@ -42,10 +44,10 @@ def _real(value: Any, name: str) -> float:
     return resolved
 
 
-def _period(value: Any) -> float:
-    dt = _real(value, "Ts")
+def _period(value: Any, name: str = "Ts") -> float:
+    dt = _real(value, name)
     if dt <= 0.0:
-        raise ValidationError("Ts precisa ser estritamente positivo.")
+        raise ValidationError(f"{name} precisa ser estritamente positivo.")
     return dt
 
 
@@ -96,7 +98,9 @@ def build_experiment_pi(
     )
 
 
-def _validate_pair(plant: StateSpace, controller: DynamicController, dt: float) -> None:
+def _validate_pair(
+    plant: StateSpace, controller: DynamicController, dt: float, *, continuous: bool,
+) -> None:
     if not isinstance(plant, StateSpace) or not isinstance(controller, DynamicController):
         raise UnsupportedModelError(
             "O ensaio requer uma planta StateSpace e um DynamicController linear."
@@ -105,7 +109,12 @@ def _validate_pair(plant: StateSpace, controller: DynamicController, dt: float) 
         raise DimensionMismatchError("Planta e controlador do ensaio precisam ser SISO.")
     if plant.n_states > MAX_STATES or controller.n_states > MAX_STATES:
         raise ValidationError(f"Cada realização pode ter no máximo {MAX_STATES} estados.")
-    if plant.dt != dt or controller.dt != dt:
+    if continuous and (plant.dt is not None or controller.dt is not None):
+        raise HypothesisViolatedError(
+            "Planta e controlador do ensaio contínuo precisam ser contínuos.",
+            next_step="Selecione realizações contínuas, sem conversão implícita.",
+        )
+    if not continuous and (plant.dt != dt or controller.dt != dt):
         raise HypothesisViolatedError(
             "Planta, controlador e ensaio precisam ter o mesmo período discreto.",
             next_step="Selecione revisões com o mesmo Ts, sem reamostragem implícita.",
@@ -264,8 +273,8 @@ def _trajectory_metrics(
     return metrics
 
 
-def _unsaturated_spectral_radius(plant: StateSpace, controller: DynamicController) -> float:
-    """Poles of the associated LTI loop (never a saturated-system certificate)."""
+def _strictly_proper_loop_matrix(plant: StateSpace, controller: DynamicController) -> np.ndarray:
+    """Use the declared state coordinates; no pole-zero cancellation or reduction."""
     a, b, c = plant.A, plant.B, plant.C
     with np.errstate(over="ignore", invalid="ignore"):
         acl = np.block([
@@ -274,16 +283,106 @@ def _unsaturated_spectral_radius(plant: StateSpace, controller: DynamicControlle
         ])
     if not np.all(np.isfinite(acl)):
         raise NumericalInconclusiveError("A matriz de malha fechada não é finita.")
+    return acl
+
+
+def _generate_continuous_series(
+    plant: StateSpace,
+    controller: DynamicController,
+    *,
+    dt: float,
+    x: np.ndarray,
+    r: np.ndarray,
+    d: np.ndarray,
+    check_cancelled: Callable[[], None],
+) -> dict[str, np.ndarray]:
+    """Exact linear flow between input jumps; observations use right limits."""
+    check_cancelled()
+    a = _strictly_proper_loop_matrix(plant, controller)
+    n = a.shape[0]
+    state = np.concatenate((x, np.zeros(controller.n_states, dtype=np.float64)))
+    # xdot = Acl x + Br r + Bd d. The block exponential avoids Acl^-1
+    # and works for singular Acl (e.g. marginal modes) as well.
+    augmented = np.zeros((n + 2, n + 2), dtype=np.float64)
+    augmented[:n, :n] = a
+    with np.errstate(over="ignore", invalid="ignore", under="ignore"):
+        augmented[:plant.n_states, n:n + 1] = plant.B @ controller.Dc
+        augmented[plant.n_states:n, n:n + 1] = controller.Bc
+        augmented[:plant.n_states, n + 1:n + 2] = plant.B
+        scaled = augmented * dt
+        if not np.all(np.isfinite(scaled)):
+            raise NumericalInconclusiveError("O fluxo contínuo excedeu a faixa numérica suportada.")
+        try:
+            flow = expm(scaled)[:n]
+        except (ValueError, OverflowError, np.linalg.LinAlgError) as exc:
+            raise NumericalInconclusiveError("Não foi possível calcular o fluxo contínuo.") from exc
+        if not np.all(np.isfinite(flow)):
+            raise NumericalInconclusiveError("O fluxo contínuo não é finito.")
+        check_cancelled()
+
+        phi, gamma = flow[:, :n], flow[:, n:]
+        t = np.arange(len(r), dtype=np.float64) * dt
+        y, u = np.empty_like(t), np.empty_like(t)
+        c, cc, dc = plant.C[0, :], controller.Cc[0, :], float(controller.Dc[0, 0])
+        for k in range(len(r)):
+            if k % 64 == 0:
+                check_cancelled()
+            y[k] = c @ state[:plant.n_states]
+            err = float(r[k]) - float(y[k])
+            u[k] = cc @ state[plant.n_states:] + dc * err
+            if not all(math.isfinite(value) for value in (y[k], err, u[k])):
+                raise NumericalInconclusiveError(
+                    f"Trajetória contínua não finita na amostra k={k}.",
+                    parameters={"sample_index": k},
+                )
+            if k + 1 < len(r):
+                state = phi @ state + gamma[:, 0] * r[k] + gamma[:, 1] * d[k]
+                if not np.all(np.isfinite(state)):
+                    raise NumericalInconclusiveError(
+                        f"Estado contínuo não finito ao avançar para k={k + 1}.",
+                        parameters={"sample_index": k + 1},
+                    )
+    return {"t": t, "r": r, "y": y, "u": u, "v": u, "d": d}
+
+
+def _unsaturated_poles(plant: StateSpace, controller: DynamicController) -> np.ndarray:
+    """Poles of the associated LTI loop (never a saturated-system certificate)."""
+    acl = _strictly_proper_loop_matrix(plant, controller)
     if acl.size == 0:
-        return 0.0
+        return np.empty(0, dtype=np.complex128)
     try:
         eig = np.linalg.eigvals(acl)
     except np.linalg.LinAlgError as exc:
         raise NumericalInconclusiveError("O cálculo de polos da malha linear não convergiu.") from exc
-    spectral_radius = float(np.max(np.abs(eig)))
-    if not math.isfinite(spectral_radius):
-        raise NumericalInconclusiveError("O raio espectral da malha linear não é finito.")
-    return spectral_radius
+    if not np.all(np.isfinite(eig)):
+        raise NumericalInconclusiveError("Os polos da malha linear não são finitos.")
+    return eig
+
+
+def _stability_diagnostic(
+    plant: StateSpace, controller: DynamicController, *, continuous: bool, saturated: bool,
+) -> dict[str, str] | None:
+    eig = _unsaturated_poles(plant, controller)
+    if continuous:
+        if eig.size == 0:
+            return None
+        spectral_abscissa = float(np.max(eig.real))
+        coefficient, limit = spectral_abscissa, 0.0
+        evidence = f"maior parte real {spectral_abscissa:.12g} s⁻¹"
+    else:
+        spectral_radius = float(np.max(np.abs(eig))) if eig.size else 0.0
+        if not math.isfinite(spectral_radius):
+            raise NumericalInconclusiveError("O raio espectral da malha linear não é finito.")
+        coefficient, limit = spectral_radius, 1.0
+        evidence = f"raio espectral {spectral_radius:.12g}"
+    if coefficient < limit - 1e-9:
+        return None
+    mode = "instável" if coefficient > limit + 1e-9 else "próxima do limite de estabilidade"
+    scope = " sem saturação" if saturated else ""
+    return {
+        "code": "UNSATURATED_LOOP_NOT_ASYMPTOTICALLY_STABLE",
+        "message": f"Malha LTI{scope} {mode} ({evidence}).",
+    }
 
 
 @dataclass(frozen=True)
@@ -474,8 +573,10 @@ def _validate_cell(
     controller: DynamicController,
     dt: float,
     units: Mapping[str, Any],
+    *,
+    continuous: bool,
 ) -> np.ndarray:
-    _validate_pair(plant, controller, dt)
+    _validate_pair(plant, controller, dt, continuous=continuous)
     _check_experiment_units(units, plant, controller)
     return _vector_x0(scenario.x0, plant.n_states)
 
@@ -490,16 +591,22 @@ def _execute_cell(
     n_steps: int,
     units: Mapping[str, Any],
     check_cancelled: Callable[[], None],
+    continuous: bool,
 ) -> dict[str, Any]:
     cell: dict[str, Any] = {
         "scenario_id": s.id, "controller_ref": controller_ref, "plant_ref": s.plant_ref,
     }
     try:
-        x = _validate_cell(s, plant, controller, dt, units)
-        series = _generate_series(
-            plant, controller, dt=dt, n_samples=n_steps + 1,
-            x=x, r=s.r, d=s.d, limits=s.limits, check_cancelled=check_cancelled,
-        )
+        x = _validate_cell(s, plant, controller, dt, units, continuous=continuous)
+        if continuous:
+            series = _generate_continuous_series(
+                plant, controller, dt=dt, x=x, r=s.r, d=s.d, check_cancelled=check_cancelled,
+            )
+        else:
+            series = _generate_series(
+                plant, controller, dt=dt, n_samples=n_steps + 1,
+                x=x, r=s.r, d=s.d, limits=s.limits, check_cancelled=check_cancelled,
+            )
         metrics = _trajectory_metrics(
             series, dt=dt, reference_before=s.reference_before, reference_after=s.reference_after,
             reference_index=s.reference_index, disturbance_index=s.disturbance_index,
@@ -521,14 +628,11 @@ def _execute_cell(
                     "code": "LOAD_RECOVERY_TIME",
                     "message": f"Retornou à faixa {load_time:.12g} s após o degrau de carga.",
                 })
-        rho = _unsaturated_spectral_radius(plant, controller)
-        if rho >= 1.0 - 1e-9:
-            mode = "instável" if rho > 1.0 + 1e-9 else "próxima do limite de estabilidade"
-            scope = " sem saturação" if s.limits is not None else ""
-            diagnostics.append({
-                "code": "UNSATURATED_LOOP_NOT_ASYMPTOTICALLY_STABLE",
-                "message": f"Malha LTI{scope} {mode} (raio espectral {rho:.12g}).",
-            })
+        stability = _stability_diagnostic(
+            plant, controller, continuous=continuous, saturated=s.limits is not None,
+        )
+        if stability is not None:
+            diagnostics.append(stability)
         if s.limits is not None:
             diagnostics.append({
                 "code": "SATURATION_WITHOUT_ANTI_WINDUP",
@@ -554,9 +658,13 @@ def _read_bindings(
     plants: Mapping[tuple[str, int], StateSpace],
     controllers: Mapping[tuple[str, int], DynamicController],
 ) -> tuple[
-    float, int, list[dict[str, Any]], list[_Scenario], Mapping[str, Any],
+    float, int, list[dict[str, Any]], list[_Scenario], Mapping[str, Any], bool,
 ]:
-    dt = _period(definition.get("dt"))
+    domain = definition.get("time_domain", "discrete")
+    if not isinstance(domain, str) or domain not in ("discrete", "continuous"):
+        raise ValidationError("time_domain deve ser discrete ou continuous.")
+    continuous = domain == "continuous"
+    dt = _period(definition.get("dt"), "Passo da grade (s)" if continuous else "Ts")
     n_steps = _integer(definition.get("n_steps"), "Número de passos", 2, MAX_SAMPLES - 1)
     if not math.isfinite(n_steps * dt):
         raise ValidationError("A grade temporal excede a faixa numérica suportada.")
@@ -571,6 +679,11 @@ def _read_bindings(
         _parse_scenario(s, nominal_ref, n_steps) for s in
         _bounded_list(definition.get("scenarios"), "Cenários", 1, 3)
     ]
+    if continuous and any(s.limits is not None for s in scenarios):
+        raise UnsupportedModelError(
+            "O ensaio contínuo nominal não inclui saturação.",
+            next_step="Remova os limites de atuação para executar a comparação contínua.",
+        )
     if scenarios[0].plant_ref != nominal_ref:
         raise ValidationError("O primeiro cenário deve usar a revisão da planta nominal.")
     if len({s.id for s in scenarios}) != len(scenarios):
@@ -586,7 +699,7 @@ def _read_bindings(
         c = controllers.get(c_key)
         if not isinstance(c, DynamicController) or (c.id, c.revision) != c_key:
             raise ValidationError(f"Revisão exata do controlador não encontrada: {c_key!r}.")
-    return dt, n_steps, candidate_refs, scenarios, units
+    return dt, n_steps, candidate_refs, scenarios, units, continuous
 
 
 def validate_experiment_bindings(
@@ -600,11 +713,14 @@ def validate_experiment_bindings(
     before replacing a live session. At execution time, a separate failure of
     one pair still leaves the other trajectories available.
     """
-    dt, _, candidate_refs, scenarios, units = _read_bindings(definition, plants, controllers)
+    dt, _, candidate_refs, scenarios, units, continuous = _read_bindings(definition, plants, controllers)
     for controller_ref in candidate_refs:
         controller = controllers[_ref_key(controller_ref)]
         for scenario in scenarios:
-            _validate_cell(scenario, plants[_ref_key(scenario.plant_ref)], controller, dt, units)
+            _validate_cell(
+                scenario, plants[_ref_key(scenario.plant_ref)], controller, dt, units,
+                continuous=continuous,
+            )
 
 
 def run_experiment(
@@ -625,7 +741,7 @@ def run_experiment(
         if cancelled is not None and cancelled():
             raise CancelledError("O ensaio foi cancelado.")
 
-    dt, n_steps, candidate_refs, scenarios, units = _read_bindings(definition, plants, controllers)
+    dt, n_steps, candidate_refs, scenarios, units, continuous = _read_bindings(definition, plants, controllers)
     total = len(candidate_refs) * len(scenarios)
     cells: list[dict[str, Any]] = []
     check_cancelled()
@@ -638,6 +754,7 @@ def run_experiment(
             cells.append(_execute_cell(
                 scenario, controller_ref, plants[_ref_key(scenario.plant_ref)], controller,
                 dt=dt, n_steps=n_steps, units=units, check_cancelled=check_cancelled,
+                continuous=continuous,
             ))
             if progress is not None:
                 progress(len(cells), total)

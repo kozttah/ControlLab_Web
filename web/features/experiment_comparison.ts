@@ -1,4 +1,4 @@
-/** Presentation-only adapters for phase 16. All scientific outputs come from the worker. */
+/** Presentation-only adapters for reproducible discrete and continuous experiments. All scientific outputs come from the worker. */
 import { escapeHtml } from "../app/accessibility.ts";
 import { ControlLabBridgeError, computeCanonicalSha256, isPlainObject } from "../bridge/protocol.ts";
 import type {
@@ -63,6 +63,7 @@ export function experimentSourceFingerprint(sources: readonly Record<string, unk
 export function readExperimentDefinition(raw: unknown): ExperimentDefinitionView {
   if (!isPlainObject(raw) || raw.kind !== "ExperimentDefinition" || !isRef({ kind: raw.kind, id: raw.id, revision: raw.revision }) ||
       raw.schema_version !== "1.0.0" || raw.metrics_version !== "1.0.0" ||
+      (raw.time_domain !== undefined && raw.time_domain !== "discrete" && raw.time_domain !== "continuous") ||
       typeof raw.dt !== "number" || !Number.isFinite(raw.dt) || raw.dt <= 0 ||
       !Number.isSafeInteger(raw.n_steps) || Number(raw.n_steps) < 2 || Number(raw.n_steps) > 10000 ||
       !isRef(raw.plant_ref) || raw.plant_ref.kind !== "StateSpace" ||
@@ -78,6 +79,7 @@ export function readExperimentDefinition(raw: unknown): ExperimentDefinitionView
     if (!isPlainObject(sc) || typeof sc.id !== "string" || !sc.id || ids.has(sc.id) ||
         !Array.isArray(sc.x0) || !sc.x0.every((v) => typeof v === "number" && Number.isFinite(v)) ||
         !isPlainObject(sc.reference) ||
+        (raw.time_domain === "continuous" && sc.saturation != null) ||
         (sc.plant_ref !== undefined && (!isRef(sc.plant_ref) || sc.plant_ref.kind !== "StateSpace"))) {
       return invalid();
     }
@@ -130,17 +132,18 @@ function csvField(value: string | number): string {
 }
 
 export function buildExperimentCsv(def: ExperimentDefinitionView, result: ExperimentResultView): string {
+  const continuous = def.time_domain === "continuous";
   const out = [
     ["ensaio", "revisao_ensaio", "resultado", "revisao_resultado", "motor", "versao_metricas", "cenario",
       "controlador", "revisao_controlador", "planta", "revisao_planta", "tempo_s", "r", "y", "u", "v", "d",
-      "unidade_r_y", "unidade_u_v_d"].map(csvField).join(","),
+      "unidade_r_y", "unidade_u_v_d", ...(continuous ? ["dominio", "intervalo_grade_s"] : [])].map(csvField).join(","),
   ];
   for (const c of result.cells) {
     const s = c.series;
     if (!s) continue;
     const prefix = [def.id, def.revision, result.id, result.revision, result.engine_version, result.metrics_version,
       c.scenario_id, c.controller_ref.id, c.controller_ref.revision, c.plant_ref.id, c.plant_ref.revision].map(csvField).join(",");
-    const unitSuffix = [def.units.output, def.units.input].map(csvField).join(",");
+    const unitSuffix = [def.units.output, def.units.input, ...(continuous ? ["continuo", def.dt] : [])].map(csvField).join(",");
     s.t.forEach((t, i) => out.push(prefix + "," + [t, s.r[i], s.y[i], s.u[i], s.v[i], s.d[i]].map((x) => String(x)).join(",") + "," + unitSuffix));
   }
   return out.join("\r\n") + "\r\n";
@@ -166,7 +169,9 @@ export function experimentReportRows(def: ExperimentDefinitionView, result: Expe
       parameters: {
         ensaio: referenceLabel(def), resultado: referenceLabel(result),
         planta: referenceLabel(cell.plant_ref), controlador: referenceLabel(cell.controller_ref),
-        cenário: scenario, T_s: def.dt, passos: def.n_steps, unidades: def.units,
+        cenário: scenario, domínio: def.time_domain === "continuous" ? "contínuo" : "discreto",
+        ...(def.time_domain === "continuous" ? { grade_de_saída_s: def.dt } : { T_s: def.dt }),
+        passos: def.n_steps, unidades: def.units,
         versão_motor: result.engine_version, versão_métricas: result.metrics_version,
       },
       notes: [cell.diagnostics.map(({ code, message }) => `${code}: ${message}`).join(" "),

@@ -850,6 +850,8 @@ export interface ExperimentDefinitionDto extends Record<string, unknown> {
   id: string;
   revision: number;
   schema_version: "1.0.0";
+  /** Missing means legacy single-rate discrete. Continuous uses dt only as an output grid. */
+  time_domain?: "continuous" | "discrete";
   dt: number;
   n_steps: number;
   plant_ref: ExperimentObjectRef<"StateSpace">;
@@ -916,6 +918,9 @@ export function checkExperimentResponse(request: RpcRequest, response: RpcRespon
   };
   if (!isPlainObject(definition) || !isPlainObject(result) || result.kind !== "ExperimentResult" ||
       !validRef(returnedDefinition, definition) || !validRef(result.definition_ref, definition) ||
+      !isPlainObject(returnedDefinition) ||
+      (returnedDefinition.time_domain ?? "discrete") !== (definition.time_domain ?? "discrete") ||
+      returnedDefinition.dt !== definition.dt || returnedDefinition.n_steps !== definition.n_steps ||
       !Array.isArray(definition.controller_refs) || !Array.isArray(definition.scenarios) ||
       !Array.isArray(result.cells) || result.cells.length !== definition.scenarios.length * definition.controller_refs.length) {
     return invalid();

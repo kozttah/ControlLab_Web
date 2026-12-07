@@ -2755,8 +2755,15 @@ export class WorkspaceDockController {
           `<div class="subcard workspace-modal-result-card">`,
           `<span class="badge badge-experimental">PDC + Observador TS</span> `,
           `<strong>${escapeHtml(reg.id)}#r${reg.revision}</strong>`,
-          `<p>${nonlinear ? "Lei dinâmica não linear registrada" : "Controlador nominal registrado"} no Workspace.</p><p>${escapeHtml(warning)}</p></div>`,
+          `<p>${nonlinear ? "Lei dinâmica não linear registrada" : "Controlador nominal registrado"} no Workspace.</p><p>${escapeHtml(warning)}</p>
+          ${nonlinear ? `<button type="button" class="touch-control btn-primary" id="btn-workspace-simulate-composition">Ver e simular a malha composta</button>` : ""}</div>`,
         ].join("");
+        this.interconnectResultEl.querySelector<HTMLElement>("#btn-workspace-simulate-composition")?.addEventListener("click", () => {
+          this.shell.closeModal("modal-workspace-interconnect");
+          const trigger = Array.from(this.container.querySelectorAll<HTMLElement>("[data-loop-controller-key]")).find(
+            (button) => button.getAttribute("data-loop-controller-key") === reg.key);
+          this.loop.open(trigger ?? this.container.querySelector<HTMLElement>("#btn-workspace-loop") ?? this.container, reg.key);
+        });
       }
       this.shell.getAnnouncer().announce(`Controlador composto ${reg.id} registrado; estabilidade conjunta não verificada.`, "polite", "status");
     } finally {
@@ -3371,6 +3378,9 @@ export class WorkspaceDockController {
         dynCtrl.kind === "DynamicController" &&
         isPlainObject(dynCtrl.value.provenance) &&
         isPlainObject(dynCtrl.value.provenance.ts_observer);
+      const tsObserverMeta = isPlainObject(dynCtrl.value.provenance) &&
+        isPlainObject(dynCtrl.value.provenance.ts_observer) ? dynCtrl.value.provenance.ts_observer : null;
+      const observerExperimental = isTsObserver && tsObserverMeta?.perturbation_coverage !== "analytic_interval";
       const isNonlinear = dynCtrl.kind === "NonlinearDynamicController";
       const isTsComposite = isNonlinear || (dynCtrl.kind === "DynamicController" && isCompositeTsController(dynCtrl.value));
       const isLtiObserver =
@@ -3382,7 +3392,7 @@ export class WorkspaceDockController {
         : dynCtrl.kind === "PDCController"
           ? "PDC (K[i])"
           : isTsObserver
-            ? "Observador TS (L[i])"
+            ? (observerExperimental ? "Observador TS (L[i]) · cobertura não certificada" : "Observador TS (L[i])")
             : isLtiObserver
               ? "Observador (L)"
               : dynCtrl.kind === "StateFeedbackController"
@@ -3407,7 +3417,7 @@ export class WorkspaceDockController {
           `<div class="dock-item" data-dock-item-key="${escapeHtml(dynCtrl.key)}">`,
           `<div class="dock-item-head">`,
           `<button type="button" class="dock-item-link" data-dock-action="inspect-object" data-object-key="${escapeHtml(dynCtrl.key)}" title="${escapeHtml(dynCtrl.id)}#r${dynCtrl.revision}">${renderDockCardTitleHtml(dynCtrl.id, dynCtrl.revision)}</button>`,
-          `<span class="badge ${isTsComposite ? "badge-experimental" : "badge-exact"}">${escapeHtml(ctrlBadge)}</span>`,
+          `<span class="badge ${isTsComposite || observerExperimental ? "badge-experimental" : "badge-exact"}">${escapeHtml(ctrlBadge)}</span>`,
           `<button type="button" class="touch-control btn-secondary btn-small dock-remove-btn" data-action="dock-remove-item" data-obj-id="${escapeHtml(dynCtrl.id)}" data-obj-rev="${dynCtrl.revision}" aria-label="Remover ${escapeHtml(dynCtrl.id)} revisão ${dynCtrl.revision}" title="Remover item">×</button>`,
           `</div>`,
           `<div class="dock-item-summary">${escapeHtml(dynCtrl.summary)}</div>`,

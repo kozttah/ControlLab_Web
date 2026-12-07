@@ -842,9 +842,10 @@ export class SisoView {
     this.phase17StructureEl?.addEventListener("change", changePhase17Form);
     this.phase17FieldsEl?.addEventListener("input", () => this.invalidatePhase17Result());
     this.phase17FieldsEl?.addEventListener("change", (event) => {
-      if ((event.target as HTMLSelectElement | null)?.id === "phase17-tune-field-target_mode") {
+      const id = (event.target as HTMLSelectElement | null)?.id;
+      if (id === "phase17-tune-field-target_mode" || id === "phase17-tune-field-reduction_mode") {
         this.updatePhase17Form();
-        this.phase17FieldsEl?.querySelector<HTMLSelectElement>("#phase17-tune-field-target_mode")?.focus();
+        this.phase17FieldsEl?.querySelector<HTMLSelectElement>(`#${id}`)?.focus();
       }
     });
     this.phase17SubmitEl?.addEventListener("click", () => {
@@ -1837,6 +1838,7 @@ export class SisoView {
   private readPhase17Values(method: Phase17TuningMethod, structure: Phase17TuningStructure): Record<string, string> {
     const keys = phase17TuningFields(method, structure).map(({ key }) => key);
     if (method === "optimize") keys.push("index");
+    keys.push("reduction_mode");
     if (method === "direct") keys.push("target_mode", "target_num", "target_den");
     const values: Record<string, string> = {};
     for (const key of keys) {

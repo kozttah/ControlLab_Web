@@ -40,7 +40,13 @@ from control_lab.diagnostics import (
 
 from .controllers import DynamicController, PDCController, StateFeedbackController
 from .experiments import (
-    EXPERIMENT_SCHEMA_VERSION, ExperimentDefinition, ExperimentResult, RefKey, experiment_object_key,
+    EXPERIMENT_PLANT_KINDS,
+    EXPERIMENT_SCHEMA_VERSION,
+    ExperimentDefinition,
+    ExperimentPlant,
+    ExperimentResult,
+    RefKey,
+    experiment_object_key,
 )
 from .interconnect import interconnect, validate_interconnection
 from .models import (
@@ -1552,7 +1558,7 @@ def _handle_build_experiment_pi(req: dict[str, Any], store: Any) -> dict[str, An
 
     payload = req["payload"]
     if set(payload) != {"kp", "ki", "dt"} or req["options"]:
-        raise ValidationError("A construção de PI discreto requer kp, ki, dt e options vazio.")
+        raise ValidationError("A construção de P/PI requer kp, ki, dt (nulo ou Ts) e options vazio.")
     controller = build_experiment_pi(payload["kp"], payload["ki"], payload["dt"])
     return _build_rpc_response(
         request_id=req["request_id"], project_id=req["project_id"],
@@ -1567,11 +1573,13 @@ def _experiment_store_object(store: Any, project_id: str, key: RefKey) -> Any:
     _, obj_id, revision = key
     if isinstance(store, Mapping):
         # Unlike older operations, never resolve an unscoped global object by ID.
-        scoped = store.get((project_id, obj_id, revision))
-        if scoped is not None:
-            return scoped
+        for scoped_key in ((project_id, *key), (project_id, obj_id, revision)):
+            if scoped_key in store:
+                return store[scoped_key]
         bucket = store.get(project_id)
-        return bucket.get((obj_id, revision)) if isinstance(bucket, Mapping) else None
+        if isinstance(bucket, Mapping):
+            return bucket[key] if key in bucket else bucket.get((obj_id, revision))
+        return None
     resolver = store if callable(store) else getattr(store, "get", None)
     if callable(resolver):
         try:
@@ -1583,14 +1591,16 @@ def _experiment_store_object(store: Any, project_id: str, key: RefKey) -> Any:
 
 def _experiment_assets(
     payload: Mapping[str, Any], definition: ExperimentDefinition, store: Any, project_id: str,
-) -> tuple[dict[tuple[str, int], StateSpace], dict[tuple[str, int], DynamicController]]:
+) -> tuple[dict[RefKey, ExperimentPlant], dict[tuple[str, int], DynamicController]]:
     deps = definition.dependency_keys()
-    plants: dict[tuple[str, int], StateSpace] = {}
+    plants: dict[RefKey, ExperimentPlant] = {}
     ctrls: dict[tuple[str, int], DynamicController] = {}
-    for field, kind, cls in (
-        ("plants", "StateSpace", StateSpace), ("controllers", "DynamicController", DynamicController),
-    ):
-        required = {key for key in deps if key[0] == kind}
+    fields: tuple[tuple[str, tuple[str, ...], tuple[type, ...]], ...] = (
+        ("plants", EXPERIMENT_PLANT_KINDS, (StateSpace, TransferFunction)),
+        ("controllers", ("DynamicController",), (DynamicController,)),
+    )
+    for field, kinds, classes in fields:
+        required = {key for key in deps if key[0] in kinds}
         if field in payload:
             values = payload[field]
             if not isinstance(values, list) or len(values) != len(required):
@@ -1602,14 +1612,14 @@ def _experiment_assets(
             if isinstance(raw, Mapping) and "value" in raw and "kind" not in raw:
                 raw = raw["value"]
             obj = _restore_canonical_object(raw, field_name=field)
-            if not isinstance(obj, cls):
-                raise ValidationError(f"{field} só aceita objetos {kind}.")
+            if not isinstance(obj, classes):
+                raise ValidationError(f"{field} só aceita objetos {' ou '.join(kinds)}.")
             key = experiment_object_key(obj)
             if key not in required or key in found:
                 raise ValidationError(f"{field}: revisão ausente, incorreta ou ambígua: {key!r}.")
             found.add(key)
-            if isinstance(obj, StateSpace):
-                plants[(obj.id, obj.revision)] = obj
+            if isinstance(obj, (StateSpace, TransferFunction)):
+                plants[key] = obj
             elif isinstance(obj, DynamicController):
                 ctrls[(obj.id, obj.revision)] = obj
         if found != required:
@@ -1634,6 +1644,8 @@ def _handle_run_experiment(req: dict[str, Any], store: Any) -> dict[str, Any]:
     continuous = config.get("time_domain") == "continuous"
     plants, ctrls = _experiment_assets(payload, definition, store, req["project_id"])
     engine_out = run_experiment(config, plants, ctrls)
+    has_transfer_function = any(isinstance(p, TransferFunction) for p in plants.values())
+    experiment_version = "1.2.0" if has_transfer_function else "1.1.0" if continuous else "1.0.0"
     try:
         app_version = version("control-lab")
     except PackageNotFoundError:
@@ -1644,7 +1656,7 @@ def _handle_run_experiment(req: dict[str, Any], store: Any) -> dict[str, Any]:
         "id": f"experiment-run-{uuid4().hex}",
         "revision": 0,
         "definition_ref": {"kind": definition.kind, "id": definition.id, "revision": definition.revision},
-        "engine_version": f"control-lab {app_version} / experiment {'1.1.0' if continuous else '1.0.0'}",
+        "engine_version": f"control-lab {app_version} / experiment {experiment_version}",
         "metrics_version": config["metrics_version"],
         "provenance": build_provenance(req["operation"], model_revision=definition.revision).to_dict(),
         "cells": engine_out["cells"],
@@ -1695,7 +1707,7 @@ def _phase17_object(
             raise ValidationError(f"{ref_field}.revision excede o limite de inteiros seguros.")
         if "kind" in ref and ref["kind"] not in kinds:
             raise UnsupportedModelError(f"{ref_field} não aponta a um tipo aceito.")
-        raw = _experiment_store_object(store, project_id, (kinds[0], obj_id, revision))
+        raw = _experiment_store_object(store, project_id, (ref.get("kind", kinds[0]), obj_id, revision))
         raw = _to_python_native(raw)
         if isinstance(raw, Mapping) and "value" in raw and "kind" not in raw:
             raw = raw["value"]

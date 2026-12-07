@@ -269,6 +269,7 @@ def _resolve(plant: Plant | None, controller: Controller, feedback_sign: str | N
         nc = controller.n_states
     else:
         if isinstance(plant, TransferFunction) and isinstance(controller, DynamicController):
+            plant.reject_external_delay()
             realized = plant.to_state_space()
             state_basis = "transfer_function_realization"
         elif isinstance(plant, StateSpace):

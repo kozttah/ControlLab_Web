@@ -45,6 +45,7 @@ const refToken = (ref: ExperimentRef): string => JSON.stringify([ref.kind, ref.i
 const isRef = (ref: unknown): ref is ExperimentRef =>
   isPlainObject(ref) && typeof ref.kind === "string" && typeof ref.id === "string" &&
   ref.id.length > 0 && Number.isSafeInteger(ref.revision) && Number(ref.revision) >= 0;
+const isPlantKind = (kind: unknown): boolean => kind === "StateSpace" || kind === "TransferFunction";
 const invalid = (): never => {
   throw new ControlLabBridgeError("VALIDATION_ERROR", "O motor retornou um ensaio ou resultado incompatível.");
 };
@@ -66,7 +67,7 @@ export function readExperimentDefinition(raw: unknown): ExperimentDefinitionView
       (raw.time_domain !== undefined && raw.time_domain !== "discrete" && raw.time_domain !== "continuous") ||
       typeof raw.dt !== "number" || !Number.isFinite(raw.dt) || raw.dt <= 0 ||
       !Number.isSafeInteger(raw.n_steps) || Number(raw.n_steps) < 2 || Number(raw.n_steps) > 10000 ||
-      !isRef(raw.plant_ref) || raw.plant_ref.kind !== "StateSpace" ||
+      !isRef(raw.plant_ref) || !isPlantKind(raw.plant_ref.kind) ||
       !Array.isArray(raw.controller_refs) || raw.controller_refs.length !== 2 ||
       !raw.controller_refs.every((item) => isRef(item) && item.kind === "DynamicController") ||
       refToken(raw.controller_refs[0]) === refToken(raw.controller_refs[1]) ||
@@ -80,7 +81,7 @@ export function readExperimentDefinition(raw: unknown): ExperimentDefinitionView
         !Array.isArray(sc.x0) || !sc.x0.every((v) => typeof v === "number" && Number.isFinite(v)) ||
         !isPlainObject(sc.reference) ||
         (raw.time_domain === "continuous" && sc.saturation != null) ||
-        (sc.plant_ref !== undefined && (!isRef(sc.plant_ref) || sc.plant_ref.kind !== "StateSpace"))) {
+        (sc.plant_ref !== undefined && (!isRef(sc.plant_ref) || !isPlantKind(sc.plant_ref.kind)))) {
       return invalid();
     }
     ids.add(sc.id);

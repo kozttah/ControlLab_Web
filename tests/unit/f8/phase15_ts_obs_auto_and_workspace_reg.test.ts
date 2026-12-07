@@ -500,6 +500,7 @@ test("2 — Tab 7 #lmi-ts-unmeasured-panel: 3 methods, manual dA/dC wrapper visi
     status: "success",
     result: {
       method: req.payload.method ?? "dmvt_nonlinearity",
+      ts_model_ref: { id: "fixture", revision: 1, perturbation_coverage: "numerical_experimental", decomposition_target: "symbolic_original" },
       measured_A_vertices: [
         [[-1.0, 1.2], [-2.0, -3.0]],
         [[-1.5, 1.2], [-2.5, -3.5]],
@@ -558,6 +559,10 @@ test("2 — Tab 7 #lmi-ts-unmeasured-panel: 3 methods, manual dA/dC wrapper visi
 
     assert.ok(panel && methodSelect && manualWrap && daInput && dcInput && genBtn && editor);
     assert.equal(panel.hidden, false, "#lmi-ts-unmeasured-panel must be visible for ts_partially_observed");
+    assert.equal(root.querySelector("#ts-obs-panel-method"), null);
+    assert.equal(root.querySelector("#ts-obs-panel-da"), null);
+    const summary = root.querySelector("#lmi-ts-obs-auto-summary")?.innerHTML ?? "";
+    assert.match(summary, /N = 4.*Nm = 2.*K = 2.*experimental.*modelo simbólico original/);
 
     // Verify all 3 method options exist
     const optionValues = methodSelect.querySelectorAll("option").map((o) => o.getAttribute("value"));
@@ -581,6 +586,7 @@ test("2 — Tab 7 #lmi-ts-unmeasured-panel: 3 methods, manual dA/dC wrapper visi
     methodSelect.dispatchEvent("change");
     await flushAsync(60);
     assert.equal(manualWrap.hidden, true, "Manual dA/dC wrapper must be hidden in gradient_factorization mode");
+    assert.match(root.querySelector("#lmi-ts-obs-auto-summary")?.innerHTML ?? "", /Gradiente \+ SVD por amostragem \(experimental\)/);
     deriveReqs = spy.requests.filter((r) => r.operation === "fuzzy.derive_ts_unmeasured_observer_spec");
     assert.ok(
       deriveReqs.some((r) => r.payload.method === "gradient_factorization"),
@@ -612,6 +618,21 @@ test("2 — Tab 7 #lmi-ts-unmeasured-panel: 3 methods, manual dA/dC wrapper visi
     assert.match(dsl, /N\[i\] \* \(Cm\[j\] \+ dC\[k\]\).*N\[j\] \* \(Cm\[i\] \+ dC\[k\]\)/);
     assert.match(dsl, /Am\[i\] \+ Am\[j\] \+ 2\*dA\[k\]/);
     assert.match(root.querySelector("#lmi-expanded-blocks-badge")?.textContent ?? "", /7 blocos LMI/);
+    assert.match(root.querySelector("#lmi-sys-indices-summary")?.innerHTML ?? "", /i: 1\.\.Nm \(1\.\.2\).*k: 1\.\.K \(1\.\.2\)/);
+    editor.value = editor.value.replace("alpha = 0.2", "alpha = 0.37");
+    editor.dispatchEvent("input");
+    root.querySelector("#btn-lmi-sync-dsl")!.click();
+    assert.match(editor.value, /system ts \(unmeasured_observer\)/);
+    assert.match(editor.value, /alpha = 0\.37/);
+    assert.match(editor.value, /forall i, j, k where j > i:/);
+
+    methodSelect.value = "user_defined";
+    methodSelect.dispatchEvent("change");
+    daInput.value = "inválido";
+    daInput.dispatchEvent("input");
+    const unconfirmed = root.querySelector("#lmi-ts-obs-auto-summary")?.innerHTML ?? "";
+    assert.match(unconfirmed, /Nm e K aguardam confirmação do motor/);
+    assert.doesNotMatch(unconfirmed, /Nm = [\d]+/);
     assert.ok(
       dsl.includes("recover L[i] = inv(P) * N[i]"),
       "Generated TS observer DSL must contain recover L[i] = inv(P) * N[i]",
@@ -811,7 +832,7 @@ test("4a — Tab 7 PDC synthesis (K[1], K[2]) registers PDCController via #btn-l
   }
 });
 
-test("4b — Tab 7 LMI Editor TS Observer synthesis (L[1], L[2]) labels register button 'Registrar Observador no Workspace' and registers DynamicController in Workspace Dock", async () => {
+test("4b — Tab 7 LMI Editor TS Observer synthesis (L[1], L[2]) labels numerical observer as experimental and registers DynamicController in Workspace Dock", async () => {
   const spy = new SpyMockAdapter();
   spy.customHandlers.set("fuzzy.derive_ts_unmeasured_observer_spec", (req) => ({
     api_version: RPC_API_VERSION,
@@ -821,6 +842,7 @@ test("4b — Tab 7 LMI Editor TS Observer synthesis (L[1], L[2]) labels register
     status: "success",
     result: {
       method: req.payload.method ?? "dmvt_nonlinearity",
+      ts_model_ref: { id: "fixture", revision: 1, perturbation_coverage: "numerical_experimental", decomposition_target: "symbolic_original" },
       measured_A_vertices: [
         [[-1.0, 1.2], [-2.0, -3.0]],
         [[-1.5, 1.2], [-2.5, -3.5]],
@@ -906,11 +928,11 @@ test("4b — Tab 7 LMI Editor TS Observer synthesis (L[1], L[2]) labels register
     assert.equal(regBtn.disabled, false, "#btn-lmi-register-controller must be enabled after TS observer solve");
     assert.equal(
       regBtn.textContent.trim(),
-      "Registrar Observador no Workspace",
-      "Button label must switch to 'Registrar Observador no Workspace' for observer synthesis",
+      "Salvar observador experimental no Workspace",
+      "Numerical decomposition must not be presented as certified",
     );
     assert.ok(regRecoveredBtn, "#btn-lmi-register-recovered must exist");
-    assert.equal(regRecoveredBtn.textContent.trim(), "Salvar Observador no Workspace");
+    assert.equal(regRecoveredBtn.textContent.trim(), "Salvar observador experimental no Workspace");
 
     // Click to register observer in Workspace
     regBtn.click();

@@ -125,3 +125,28 @@ test("Loop export requires matching descriptor, evaluation conditions and byte i
   assert.throws(() => readLoopPvm({ ...result, scenario: { ...scenario, solver: "not RK4" } }, expected, request));
   assert.throws(() => readLoopPvm({ ...result, descriptor: { ...expected, plant_ref: { ...expected.plant_ref, revision: 4 } } }, expected, request));
 });
+
+test("A/B accepts native strictly proper SISO transfer functions in s, z and inverse powers", () => {
+  const poly = (data: number[]) => [[{ shape: [data.length], data }]];
+  const tf = (dt: number | null, variable: string, order: string, num: number[], den: number[]) =>
+    reg("TransferFunction", { dt, variable, poly_order: order, num: poly(num), den: poly(den) });
+  assert.ok(isCandidatePlant(tf(null, "s", "descending", [2], [1, 3]), "continuous"));
+  assert.ok(isCandidatePlant(tf(0.2, "z", "ascending", [0.2], [-0.7, 1]), "discrete"));
+  assert.ok(isCandidatePlant(tf(0.2, "z^-1", "ascending", [0, 0.2], [1, -0.7]), "discrete"));
+  assert.ok(isCandidatePlant(tf(0.2, "z^-1", "descending", [0.2, 0], [-0.7, 1]), "discrete"));
+  assert.ok(!isCandidatePlant(tf(null, "s", "descending", [1, 0], [1, 1]), "continuous"));
+  assert.ok(!isCandidatePlant(tf(0.2, "z^-1", "ascending", [0.2], [1, -0.7]), "discrete"));
+  assert.ok(!isCandidatePlant(tf(0.2, "z^-1", "ascending", [0, 0.2], [1, -0.7]), "continuous"));
+});
+
+test("An archived TF experiment preserves its source kind rather than claiming a StateSpace revision", () => {
+  const plant = { kind: "TransferFunction", id: "builtin-first-order", revision: 1 };
+  const def = {
+    kind: "ExperimentDefinition", id: "tf-ab", revision: 1, schema_version: "1.0.0", metrics_version: "1.0.0",
+    time_domain: "continuous", dt: 0.2, n_steps: 2, plant_ref: plant,
+    controller_refs: [{ kind: "DynamicController", id: "a", revision: 1 }, { kind: "DynamicController", id: "b", revision: 1 }],
+    scenarios: [{ id: "nominal", x0: [], reference: { initial: 0, final: 1, index: 0 } }],
+    units: { input: "1", output: "1" },
+  };
+  assert.deepEqual(readExperimentDefinition(def).plant_ref, plant);
+});

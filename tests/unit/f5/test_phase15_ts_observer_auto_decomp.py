@@ -405,7 +405,12 @@ def test_femt_derived_model_and_nonlinear_output_and_error_guards() -> None:
     ts_femt = TSStateSpace.from_dict(femt_res.data["ts_state_space"])
 
     spec_femt = derive_ts_unmeasured_observer_spec(ts_femt, method="gradient_factorization")
-    assert len(spec_femt.A_vertices) == 2
+    # y also depends on x2: marking x1 as measured does not make it recoverable
+    # from the existing sensor, so sin(x1) belongs to the residual.
+    assert len(spec_femt.A_vertices) == 1
+    callbacks = build_ts_observer_simulation_callbacks(ts_femt, spec_femt)
+    np.testing.assert_array_equal(callbacks["measured_premise_fn"](np.array([0.2]), np.array([0.6, -0.2])), [1.0])
+    np.testing.assert_array_equal(callbacks["measured_premise_fn"](np.array([0.2]), np.array([-0.6, 0.2])), [1.0])
     assert len(spec_femt.delta_C_vertices) == len(spec_femt.delta_A_vertices)
     # Como C tem termo não linear em x2 na única linha de saída, nenhum estado é isolado limpo
     assert spec_femt.measured_indices == ()
@@ -531,3 +536,82 @@ def test_tpmt_3state_multicolumn_unmeasured_telescoping_observer() -> None:
     )
     assert sim["converged"] is True
     assert sim["max_final_error"] < 1e-3
+
+
+
+@pytest.mark.parametrize("method", ["dmvt_nonlinearity", "gradient_factorization"])
+def test_sector_counts_only_axes_in_base_and_refuses_unknown_input_gain(method: str) -> None:
+    def build(b: str) -> TSStateSpace:
+        result = derive_ts_sector(
+            premises=[{"name": "z1", "expression": "x1", "measured": True},
+                      {"name": "z2", "expression": "x2", "measured": False}],
+            state_bounds={"x1": [-1.0, 1.0], "x2": [-1.0, 1.0]},
+            A_expr=[["-2", "1 + 0.2*z1*z2"], ["-1", "-3"]],
+            B_expr=[["0"], [b]], C_expr=[["1", "0"]],
+        )
+        assert result.data is not None, result.error
+        return TSStateSpace.from_dict(result.data["ts_state_space"])
+    plant = build("1")
+    spec = derive_ts_unmeasured_observer_spec(plant, method=method)
+    assert plant.n_vertices == 4
+    assert len(spec.A_vertices) == 1
+    np.testing.assert_allclose(spec.A_vertices[0], [[-2, 1], [-1, -3]])
+    # Even though z1 is absent from the base, it remains in the Jacobian of phi.
+    assert max(v[0, 1] for v in spec.delta_A_vertices) >= 0.4 - 1e-9
+    assert min(v[0, 1] for v in spec.delta_A_vertices) <= -0.4 + 1e-9
+    with pytest.raises(UnsupportedModelError, match=r"B\(x\)u"):
+        derive_ts_unmeasured_observer_spec(build("1 + 0.5*z2"), method=method)
+
+
+@pytest.mark.parametrize("derive", [derive_ts_femt, derive_ts_tpmt])
+def test_nonsector_symbolic_measured_base_reconstructs_off_grid(derive) -> None:
+    result = derive(
+        state_bounds={"x1": [-1.0, 1.0], "x2": [-1.0, 1.0]},
+        A_expr=[["-2 + 0.2*sin(x1)", "1 + 0.3*cos(x2)"],
+                ["-1 + 0.4*sin(x1)", "-3"]],
+        B_expr=[["0"], ["1"]], C_expr=[["1", "0"]],
+        measured_states={"x1": True, "x2": False}, grid_points=9,
+    )
+    assert result.data is not None, result.error
+    model = TSStateSpace.from_dict(result.data["ts_state_space"])
+    spec = derive_ts_unmeasured_observer_spec(model, method="dmvt_nonlinearity")
+    assert len(spec.A_vertices) == 2 < model.n_vertices
+    assert spec.ts_model_ref["decomposition_target"] == "symbolic_original"
+    assert spec.ts_model_ref["perturbation_coverage"] == "analytic_interval"
+    cb = build_ts_observer_simulation_callbacks(model, spec)
+    for y in (-0.91, -0.27, 0.37, 0.83):
+        w = cb["measured_premise_fn"](np.array([y]), np.array([-0.8, 0.6]))
+        np.testing.assert_array_equal(w, cb["measured_premise_fn"](np.array([y]), np.array([0.8, -0.6])))
+        expected = [[-2 + 0.2*math.sin(y), 1], [-1 + 0.4*math.sin(y), -3]]
+        np.testing.assert_allclose(np.tensordot(w, spec.A_vertices, axes=1), expected, atol=1e-14)
+
+
+def test_vertex_only_tpmt_uses_explicit_basis_order_not_binary_position() -> None:
+    recipe = derive_ts_tpmt(
+        state_bounds={"x1": [-1.0, 1.0], "x2": [-1.0, 1.0]},
+        A_expr=[["-2 + 0.5*x1", "1 + 0.25*x2"], ["-1", "-3 - 0.5*x2"]],
+        B_expr=[["0"], ["1"]], C_expr=[["1", "0"]],
+        measured_states={"x1": True, "x2": False}, grid_points=9,
+    )
+    assert recipe.data is not None, recipe.error
+    dto = recipe.data["ts_state_space"]
+    assert len(dto["vertices"]) == 4
+    perm = [0, 3, 2, 1]
+    before = dto["vertices"]
+    dto["vertices"] = [before[k] for k in perm]
+    functions = dto["membership_spec"]["functions"]
+    dto["membership_spec"]["functions"] = [functions[k] for k in perm]
+    # Imported rule-only data has no symbolic equation provenance. Set the
+    # analytically known constant input gain rather than use SVD roundoff.
+    dto["provenance"].pop("ts_derivation", None)
+    for v in dto["vertices"]:
+        v["B"]["data"] = [0.0, 1.0]
+    plant = TSStateSpace.from_dict(dto)
+    spec = derive_ts_unmeasured_observer_spec(plant, method="dmvt_nonlinearity")
+    assert spec.ts_model_ref["perturbation_coverage"] == "numerical_experimental"
+    assert len(spec.A_vertices) == 2
+    cb = build_ts_observer_simulation_callbacks(plant, spec)
+    for y in (-0.63, 0.31):
+        weights = cb["measured_premise_fn"](np.array([y]), np.array([0.45, -0.71]))
+        actual = np.tensordot(weights, spec.A_vertices, axes=1)
+        np.testing.assert_allclose(actual, [[-2 + 0.5*y, 1], [-1, -3]], atol=1e-12)

@@ -357,3 +357,32 @@ test("Phase 16 CPython-backed Worker cancellation at validating cannot return or
     assert.deepEqual(await store.listExperiments(project), []);
   } finally { client.dispose(); }
 });
+
+test("Native TF refs are materialized and pinned by original kind and revision", async () => {
+  const tf = {
+    kind: "TransferFunction", schema_version: "1.0.0", id: "native-tf", revision: 1, dt: 1,
+    variable: "z", poly_order: "descending", num: [[tensor([1], [1])]], den: [[tensor([2], [1, -0.5])]],
+    units: { time: "s", inputs: ["u"], outputs: ["y"] }, provenance: {},
+  };
+  const archived = { ...definition, id: "archived-native-tf", plant_ref: ref(tf, "TransferFunction"),
+    scenarios: definition.scenarios.map(s => ({ ...s, x0: [] })) };
+  const worker = new WorkerModelStore();
+  const store = new IndexedDBProjectStore({ dbName: "test-native-tf-pin", idbFactory: new InMemoryIDBFactory() });
+  for (const obj of [tf, a, b, archived]) {
+    worker.put(project, obj.id, obj.revision, obj);
+    await store.putObject(project, obj.id, obj.revision, obj);
+  }
+  const req = { project_id: project, operation: EXPERIMENT_OPERATIONS.run };
+  const replay = { experiment: archived };
+  assert.deepEqual(materializePayloadReferences(req, replay, worker).plants, [tf]);
+  const changed = { ...tf, num: [[tensor([1], [2])]] };
+  assert.throws(() => worker.put(project, tf.id, tf.revision, changed), /imutável/);
+  await assert.rejects(store.putObject(project, tf.id, tf.revision, changed), /imutável/);
+  const forged = { ...replay, plants: [changed] };
+  assert.throws(() => materializePayloadReferences(req, forged, worker), /não coincide/);
+  await assert.rejects(store.validateExperimentReplay(project, forged), /não coincide/);
+  const other = new WorkerModelStore();
+  other.put(project, tf.id, tf.revision, tf);
+  assert.throws(() => materializePayloadReferences(req, { experiment: { ...archived,
+    plant_ref: ref(tf, "StateSpace") } }, other), /exige StateSpace/);
+});

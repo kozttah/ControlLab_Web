@@ -551,6 +551,10 @@ class TransferFunction(_ImmutableModelBase):
     """Função de transferência contínua (s) ou discreta (z, z^-1), SISO e MIMO."""
 
     kind: str = "TransferFunction"
+    _EXTERNAL_DELAY_FIELDS = frozenset({
+        "delay", "delay_s", "delay_seconds", "delay_samples", "input_delay",
+        "output_delay", "transport_delay", "dead_time", "dead_time_s",
+    })
 
     def __init__(
         self,
@@ -781,6 +785,16 @@ class TransferFunction(_ImmutableModelBase):
             raise ValidationError(f"Denominador nulo no canal ({i}, {j}).")
         return num_ij, den_ij
 
+    def reject_external_delay(self) -> None:
+        """Guard realizations which cannot apply a separately declared delay."""
+        for key in sorted(self._EXTERNAL_DELAY_FIELDS.intersection(self._provenance)):
+            delay = self._provenance[key]
+            if delay is not None and (type(delay) not in (int, float) or delay != 0):
+                raise UnsupportedModelError(
+                    f"A FT declara atraso externo ({key}), não representado pelos polinômios.",
+                    next_step="Use uma FT sem atraso externo; atrasos discretos podem ser codificados em z^-1.",
+                )
+
     def to_state_space(self) -> StateSpace:
         """Converte TransferFunction própria (SISO ou MIMO) em StateSpace com detecção de mal condicionamento."""
         A_blocks: list[np.ndarray] = []
@@ -970,6 +984,11 @@ class TransferFunction(_ImmutableModelBase):
             raise ValidationError("TransferFunction deve ser um objeto JSON.")
         if data.get("kind") != "TransferFunction":
             raise UnsupportedModelError(f"kind esperado 'TransferFunction', recebido {data.get('kind')!r}.")
+        delay_fields = cls._EXTERNAL_DELAY_FIELDS.intersection(data)
+        if delay_fields:
+            raise UnsupportedModelError(
+                f"A FT canônica não possui campos de atraso externo: {', '.join(sorted(delay_fields))}.",
+            )
         for req in ("schema_version", "id", "revision", "dt", "variable", "poly_order", "num", "den", "units", "provenance"):
             if req not in data:
                 raise ValidationError(f"Campo obrigatório ausente em TransferFunction: {req!r}")

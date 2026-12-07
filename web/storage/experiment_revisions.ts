@@ -28,8 +28,10 @@ interface SourceRecord {
   value: Record<string, unknown>;
 }
 
+const isExperimentPlant = (kind: unknown): boolean => kind === "StateSpace" || kind === "TransferFunction";
+
 export function isReplaySourceChange(kind: string, value: Record<string, unknown>, existing?: SourceRecord | null): existing is SourceRecord {
-  return !!existing && (existing.kind === "StateSpace" || existing.kind === "DynamicController") &&
+  return !!existing && (isExperimentPlant(existing.kind) || existing.kind === "DynamicController") &&
     (kind !== existing.kind || computeCanonicalSha256(existing.value) !== computeCanonicalSha256(value));
 }
 
@@ -44,7 +46,7 @@ export function experimentPinsSource(
     return candidate.id === id && candidate.revision === revision && candidate.kind === kind;
   };
   const { plant_ref, scenarios, controller_refs } = definition.value;
-  return (kind === "StateSpace" && (matches(plant_ref) || (Array.isArray(scenarios) && scenarios.some(
+  return (isExperimentPlant(kind) && (matches(plant_ref) || (Array.isArray(scenarios) && scenarios.some(
     scenario => typeof scenario === "object" && scenario !== null && matches(scenario.plant_ref),
   )))) || (kind === "DynamicController" && Array.isArray(controller_refs) && controller_refs.some(matches));
 }
@@ -67,12 +69,15 @@ export function assertArchivedExperimentPayload(
     throw new ControlLabBridgeError("VALIDATION_ERROR", "A definição do ensaio arquivado é imutável.");
   }
   const records = Array.from(sources);
-  for (const [key, kind] of [["plants", "StateSpace"], ["controllers", "DynamicController"]]) {
+  for (const key of ["plants", "controllers"]) {
     const values = payload[key];
     if (!Array.isArray(values)) continue;
     for (const value of values) {
       if (typeof value !== "object" || value === null || typeof value.id !== "string" ||
-          typeof value.revision !== "number" || !experimentPinsSource(archived, value.id, value.revision, kind)) continue;
+          typeof value.revision !== "number" || typeof value.kind !== "string" ||
+          (key === "plants" ? !isExperimentPlant(value.kind) : value.kind !== "DynamicController") ||
+          !experimentPinsSource(archived, value.id, value.revision, value.kind)) continue;
+      const kind = value.kind;
       const source = records.find(record => record.kind === kind && record.value.id === value.id &&
         record.value.revision === value.revision);
       if (!source || isReplaySourceChange(kind, value, source)) {

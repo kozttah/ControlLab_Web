@@ -187,21 +187,22 @@ function materializeExperimentSources(
     if (Object.hasOwn(scenario, "plant_ref")) plantRefs.push(scenario.plant_ref);
   }
   const resolved = structuredClone(payload);
-  for (const [key, kind, refs] of [
-    ["plants", "StateSpace", plantRefs],
-    ["controllers", "DynamicController", definition.controller_refs],
+  for (const [key, allowedKinds, refs] of [
+    ["plants", ["StateSpace", "TransferFunction"], plantRefs],
+    ["controllers", ["DynamicController"], definition.controller_refs],
   ] as const) {
     if (Object.hasOwn(payload, key)) continue;
+    const kinds: readonly string[] = allowedKinds;
     const entries: Record<string, unknown>[] = [];
     const seen = new Set<string>();
     for (const ref of refs) {
       if (!isPlainObject(ref) || Object.keys(ref).length !== 3 ||
-          !Object.hasOwn(ref, "kind") || ref.kind !== kind || !Object.hasOwn(ref, "id") ||
+          !Object.hasOwn(ref, "kind") || typeof ref.kind !== "string" || !kinds.includes(ref.kind) || !Object.hasOwn(ref, "id") ||
           typeof ref.id !== "string" || ref.id.trim().length === 0 || !Object.hasOwn(ref, "revision") ||
           typeof ref.revision !== "number" || !Number.isSafeInteger(ref.revision) || ref.revision < 0) {
-        invalid(key, `Referência do ensaio exige somente {kind: ${kind}, id, revision}.`);
+        invalid(key, `Referência do ensaio exige somente {kind: ${kinds.join(" ou ")}, id, revision}.`);
       }
-      const identity = JSON.stringify([ref.id, ref.revision]);
+      const identity = JSON.stringify([ref.kind, ref.id, ref.revision]);
       if (seen.has(identity)) continue;
       seen.add(identity);
       const entry = store.get(projectId, ref.id, ref.revision);
@@ -210,8 +211,8 @@ function materializeExperimentSources(
           entry.value.revision !== ref.revision || entry.kind !== entry.value.kind) {
         invalid(key, `Revisão ${ref.id}#${ref.revision} não está registrada no projeto do ensaio.`);
       }
-      if (entry.kind !== kind) {
-        throw new ControlLabBridgeError("UNSUPPORTED_MODEL", `O ensaio exige ${kind}, recebido ${entry.kind}.`);
+      if (entry.kind !== ref.kind) {
+        throw new ControlLabBridgeError("UNSUPPORTED_MODEL", `O ensaio exige ${ref.kind}, recebido ${entry.kind}.`);
       }
       entries.push(structuredClone(entry.value));
     }

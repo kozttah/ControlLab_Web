@@ -390,7 +390,11 @@ export class Phase17LoopController {
     if (element) element.disabled = disabled;
   }
   private message(id: string, value: string): void { const element = this.el(id); if (element) element.textContent = value; }
-  private error(message: string): void { this.message("phase17-loop-error", message); this.hidden("phase17-loop-error", !message); }
+  private error(message: string): void {
+    this.message("phase17-loop-error", message);
+    this.hidden("phase17-loop-error", !message);
+    if (message) this.el("phase17-loop-error")?.scrollIntoView?.({ block: "nearest" });
+  }
   private items(): RegisteredTypedObject[] {
     return this.shell.getTypedWorkspace().listRegisteredObjects(["StateSpace", "TransferFunction", "StateFeedbackController", "DynamicController", "NonlinearDynamicController"]);
   }
@@ -560,7 +564,11 @@ export class Phase17LoopController {
   }
 
   private async invoke(simulate: boolean, exportFile = false): Promise<void> {
-    if (this.pending || this.shell.getLqrWorkspace().isFileImportPending()) return;
+    if (this.pending) return;
+    if (this.shell.getLqrWorkspace().isFileImportPending()) {
+      this.error("Aguarde a importação do projeto terminar antes de inspecionar ou simular.");
+      return;
+    }
     const selection = this.selection();
     if (!selection) return;
     const desc = this.descriptor;
@@ -607,6 +615,7 @@ export class Phase17LoopController {
       } else if (simulate && desc) {
         this.trajectory = readLoopTrajectory(response.result, desc);
         this.renderTrajectory(true);
+        this.el("phase17-loop-result")?.scrollIntoView?.({ block: "start" });
         this.message("phase17-loop-status", "Trajetória disponível para a configuração acima.");
       } else {
         const descriptor = readLoopDescriptor(response.result.descriptor);
@@ -616,6 +625,7 @@ export class Phase17LoopController {
         }
         this.descriptor = descriptor;
         this.renderDescriptor(descriptor);
+        if (descriptor.simulatable) this.el("phase17-loop-description")?.scrollIntoView?.({ block: "nearest" });
         this.message("phase17-loop-status", "Configuração inspecionada.");
       }
     } catch (e) {
@@ -660,7 +670,7 @@ export class Phase17LoopController {
     this.message("phase17-loop-c0-label", desc.controller_internal_structure === "ts_pdc_observer"
       ? "Estimativa inicial x̂(0) (vazio = valor do controlador)" : "Estado inicial do controlador (vazio = valor registrado)");
     this.message("phase17-loop-mode", desc.reference_available ? "Degrau de referência e condições iniciais."
-      : "Regulação por condição inicial; esta malha não recebe referência.");
+      : "Esta malha regula por condição inicial, sem referência. Para ver uma resposta, informe um estado inicial não nulo dentro do domínio do modelo.");
     this.set("phase17-loop-reference", Array<string>(desc.reference_dimension).fill("1").join(" "));
     this.set("phase17-loop-x0", ""); this.set("phase17-loop-c0", "");
   }

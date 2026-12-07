@@ -33,12 +33,12 @@ _PROFILES = {
     "manual": {"Kp", "Ki", "Kd", "N"},
     "crossover": {"omega_gc", "target_phase_margin_deg", "N"},
     "legacy_crossover": {"omega_gc", "target_phase_margin_deg", "N"},
-    "simc": {"process_gain", "tau1", "delay", "tau2", "tau_c", "N"},
-    "cohen_coon": {"process_gain", "tau1", "delay", "N"},
-    "ziegler_nichols": {"process_gain", "tau1", "delay", "N"},
-    "amigo": {"process_gain", "tau1", "delay", "N"},
+    "simc": {"reduction_mode", "process_gain", "tau1", "delay", "tau2", "tau_c", "N"},
+    "cohen_coon": {"reduction_mode", "process_gain", "tau1", "delay", "N"},
+    "ziegler_nichols": {"reduction_mode", "process_gain", "tau1", "delay", "N"},
+    "amigo": {"reduction_mode", "process_gain", "tau1", "delay", "N"},
     "optimize": {"Kp", "Ki", "Kd", "N", "index", "horizon", "control_limit"},
-    "direct": {"target_time_constant", "target_order", "target_tf"},
+    "direct": {"target_time_constant", "target_order", "target_dc_gain", "target_tf"},
 }
 _EMPIRICAL_SOURCES = {
     "simc": "https://skoge.folk.ntnu.no/publications/2003/tuningPID/",
@@ -202,6 +202,113 @@ def _crossover(
     }
 
 
+def _automatic_reduction(
+    ch: Mapping[str, Any], plant: StateSpace, order: int,
+) -> tuple[dict[str, float], dict[str, Any]]:
+    """Screen FOPDT/SOPDT models of stable, all-pole real-lag systems."""
+    poles = np.linalg.eigvals(plant.A)
+    if poles.size == 0 or np.any(np.abs(poles.imag) > 1e-4 * np.abs(poles.real)):
+        raise HypothesisViolatedError(
+            "A redução automática usa constantes de tempo reais; o modelo é estático ou tem polos oscilatórios.",
+            next_step="Informe um modelo reduzido validado ou selecione outro método.",
+        )
+    taus = np.sort(-1.0 / poles.real)[::-1]
+    if any(taus <= 0):
+        raise HypothesisViolatedError("A redução automática exige polos reais estritamente estáveis.")
+    scale = float(taus[0])
+    numerator = np.trim_zeros(ch["num"], "f")
+    all_pole = numerator.size == 1
+    if numerator.size > 1 and numerator[-1] != 0 and ch["source_kind"] == "StateSpace":
+        # ss2tf can leave leading roundoff coefficients on a real all-pole
+        # realization. Only admit StateSpace conversion noise at a scaled
+        # characteristic rate; original SS is still used in all fit checks.
+        active = np.flatnonzero(numerator[:-1])
+        scaled_coeff_logs = (
+            np.log(np.abs(numerator[active])) - np.log(abs(numerator[-1]))
+            - (len(numerator)-1-active)*np.log(scale)
+        )
+        all_pole = bool(np.all(scaled_coeff_logs <= np.log(64*np.finfo(float).eps)))
+    if not all_pole or plant.D[0, 0] != 0:
+        raise HypothesisViolatedError(
+            "A redução automática inicial exige uma planta sem zeros e estritamente própria.",
+            next_step="Informe um modelo reduzido manualmente ou selecione outro método.",
+        )
+    normalized = taus / scale
+    k = float((plant.D - plant.C @ np.linalg.solve(plant.A, plant.B))[0, 0])
+    if not math.isfinite(k) or k == 0.0:
+        raise NumericalInconclusiveError("Não foi possível confirmar o ganho estático da planta.")
+    # Use the unsimplified original state space for both error checks. Time
+    # normalization changes units here solely to choose a meaningful grid.
+    scaled_a, scaled_b = scale * plant.A, scale * plant.B
+    time = np.linspace(0, 8, 641)
+    _, y, _ = signal.lsim((scaled_a, scaled_b, plant.C, plant.D), U=np.ones_like(time), T=time)
+    omega = np.geomspace(0.1, 2.0, 61)
+    original = np.array([
+        (plant.C @ np.linalg.solve(1j*w * np.eye(plant.n_states) - scaled_a, scaled_b)
+         + plant.D)[0, 0] / k for w in omega
+    ])
+    candidates: dict[int, tuple[dict[str, float], dict[str, Any]]] = {}
+    step_limit, frequency_limit = 0.10, 0.15
+    for m in (1, 2):
+        if taus.size < m:
+            continue
+        lag = normalized[:m].copy()
+        # Skogestad half rule: the largest discarded lag is shared by the
+        # fastest retained lag and the effective delay. All faster lags go to delay.
+        theta = 0.0
+        if len(normalized) > m:
+            half = normalized[m] / 2
+            lag[-1] += half
+            theta = float(half + np.sum(normalized[m+1:]))
+        lag = np.sort(lag)[::-1]
+        active = np.maximum(time - theta, 0)
+        if m == 1:
+            step = -np.expm1(-active / lag[0])
+        elif abs(lag[0] - lag[1]) <= 1e-6 * lag[0]:
+            q = active / np.mean(lag)
+            step = -np.expm1(-q) - q * np.exp(-q)
+        else:
+            a, b = lag
+            step = (a * (-np.expm1(-active / a)) - b * (-np.expm1(-active / b))) / (a - b)
+        response = np.exp(-1j * omega * theta) / np.prod(1.0 + 1j * omega[:, None] * lag, axis=1)
+        step_error = float(np.max(np.abs(y / k - step)))
+        frequency_error = float(np.max(np.abs(response - original) / np.maximum(1e-9, np.abs(original))))
+        if not math.isfinite(step_error) or not math.isfinite(frequency_error):
+            raise NumericalInconclusiveError("A comparação entre planta e modelo reduzido não foi finita.")
+        model = {"process_gain": k, "tau1": float(scale * lag[0]), "delay": scale * theta}
+        if m == 2:
+            model["tau2"] = float(scale * lag[1])
+        candidates[m] = (model, {
+            "order": m, "step_error": step_error, "frequency_error": frequency_error,
+            "accepted": step_error <= step_limit and frequency_error <= frequency_limit,
+        })
+    recommended = next((m for m, (_, errors) in candidates.items() if errors["accepted"]), None)
+    chosen = candidates.get(order)
+    if chosen is None or not chosen[1]["accepted"]:
+        status = f"degrau {100*chosen[1]['step_error']:.1f}% e frequência {100*chosen[1]['frequency_error']:.1f}%" if chosen else "ordem indisponível"
+        suggestion = f" A triagem recomenda ordem {recommended}." if recommended is not None else ""
+        raise HypothesisViolatedError(
+            f"A regra exige modelo reduzido de ordem {order}; o ajuste automático não passou ({status}).{suggestion}",
+            parameters={
+                "required_order": order, "recommended_order": recommended,
+                "candidates": [errors for _, errors in candidates.values()],
+            },
+            next_step="Selecione uma regra compatível com a ordem sugerida ou informe um modelo reduzido validado.",
+        )
+    return chosen[0], {
+        "algorithm": "skogestad_half_rule",
+        "classification": "heuristic",
+        "selected_order": order,
+        "recommended_order": recommended,
+        "step_error_limit": step_limit,
+        "frequency_error_limit": frequency_limit,
+        "frequency_band_rad_s": [float(omega[0] / scale), float(omega[-1] / scale)],
+        "step_horizon_s": float(time[-1] * scale),
+        "effective_delay_origin": "neglected_lags_only",
+        "candidates": [errors for _, errors in candidates.values()],
+    }
+
+
 def _empirical(
     ch: Mapping[str, Any],
     plant: StateSpace,
@@ -212,14 +319,30 @@ def _empirical(
 ) -> tuple[tuple[float, float, float], dict[str, Any]]:
     if ch["dt"] is not None or sign != "negative":
         raise UnsupportedModelError("A variante publicada da regra pressupõe planta contínua e realimentação negativa.")
-    if not _strictly_stable(np.linalg.eigvals(plant.A), None) or not _is_minimum_phase(ch):
+    mode = params.get("reduction_mode", "manual")
+    if mode not in ("manual", "automatic"):
+        raise ValidationError("Selecione redução manual ou automática.")
+    if not _strictly_stable(np.linalg.eigvals(plant.A), None) or (
+        mode == "manual" and not _is_minimum_phase(ch)
+    ):
         raise HypothesisViolatedError("Esta variante requer planta estável, autorregulante e de fase mínima.")
+    reduction: dict[str, Any] | None = None
+    if mode == "automatic":
+        if {"process_gain", "tau1", "tau2", "delay"} & params.keys():
+            raise ValidationError("Não combine parâmetros do modelo manual com redução automática.")
+        model, reduction = _automatic_reduction(ch, plant, 2 if method == "simc" and structure == "PID" else 1)
+        params = {**params, **model}
     k = _number(params, "process_gain")
     tau = _positive(params, "tau1")
     delay = _number(params, "delay")
+    if mode == "automatic" and method != "simc" and delay <= 0.0:
+        raise HypothesisViolatedError(
+            "A redução automática encontrou atraso efetivo nulo; a regra selecionada exige atraso positivo.",
+            next_step="Use SIMC ou informe um modelo manual se houver atraso real conhecido.",
+        )
     if k == 0.0 or delay < 0.0 or (method != "simc" and delay <= 0.0):
         raise HypothesisViolatedError("Informe ganho não nulo e atraso positivo (SIMC também admite atraso zero).")
-    dc = complex(_at(ch, 0j)).real
+    dc = k if mode == "automatic" else complex(_at(ch, 0j)).real
     if dc == 0.0 or np.sign(dc) != np.sign(k):
         raise HypothesisViolatedError("O ganho da aproximação deve ter o mesmo sinal do ganho estático da planta.")
     pid = structure == "PID"
@@ -275,9 +398,12 @@ def _empirical(
         "algorithm": method,
         "classification": "heuristic",
         "description": (
-            "Ganhos da regra na aproximação informada; não houve identificação automática do modelo reduzido. "
-            "As margens a seguir são calculadas na planta original."
+            ("Ganhos da regra na aproximação calculada pela meia-regra de Skogestad. "
+             if reduction is not None else "Ganhos da regra na aproximação informada pelo usuário. ")
+            + "As margens a seguir são calculadas na planta original."
         ),
+        "model_source": mode,
+        **({"reduction": reduction} if reduction is not None else {}),
         "source": _EMPIRICAL_SOURCES[method],
         "equation": equation,
         "reduced_model": {"process_gain": k, "tau1": tau, "delay": delay, "tau2": td if series else None},
@@ -285,6 +411,44 @@ def _empirical(
         "recipe_parameters": {"Kc": kc, "Ti": ti, "Td": td},
         **extra,
     }
+
+
+def _remove_shared_numerator_factor(
+    target_num: np.ndarray, plant_num: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray, int]:
+    """Remove a common numerator factor, accepting only coefficient-level backward error.
+
+    Euclidean remainders suggest a candidate; no distance-based root
+    matching is used. If divisions cannot be verified, retain the original
+    polynomials and let the strict controller stability check reject the case.
+    """
+    originals = [np.trim_zeros(poly, "f") for poly in (target_num, plant_num)]
+    if any(poly.size == 0 for poly in originals):
+        raise HypothesisViolatedError("A planta e o alvo precisam ter numerador não nulo na síntese direta.")
+    scales = [float(np.max(np.abs(poly))) for poly in originals]
+    normalized = [poly/scale for poly, scale in zip(originals, scales, strict=True)]
+    first, second = sorted(normalized, key=len, reverse=True)
+    tol = 32.0*np.finfo(float).eps*max(map(len, normalized))
+    while len(second) > 1 and abs(second[0]) > tol:
+        def divide(poly: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+            q, r = np.polynomial.polynomial.polydiv(poly[::-1], second[::-1])
+            return q[::-1], np.trim_zeros(r[::-1], "f")
+
+        quotients = [divide(poly)[0] for poly in normalized]
+        verified = []
+        for poly, quotient in zip(normalized, quotients, strict=True):
+            reconstructed = np.polymul(quotient, second)
+            verified.append(
+                reconstructed.shape == poly.shape
+                and np.all(np.abs(reconstructed - poly) <= tol*np.maximum(np.abs(poly), np.abs(reconstructed)))
+            )
+        if all(verified):
+            return quotients[0]*scales[0], quotients[1]*scales[1], len(second)-1
+        remainder = divide(first)[1]
+        if not 0 < len(remainder) < len(second):
+            break
+        first, second = second, remainder/np.max(np.abs(remainder))
+    return originals[0], originals[1], 0
 
 
 def _direct(
@@ -296,10 +460,10 @@ def _direct(
     if sign != "negative":
         raise UnsupportedModelError("A síntese direta inicial só admite realimentação negativa unitária.")
     dt = plant.dt
-    if not _strictly_stable(np.linalg.eigvals(plant.A), dt) or not _is_minimum_phase(ch):
+    if not _strictly_stable(np.linalg.eigvals(plant.A), dt):
         raise HypothesisViolatedError(
-            "A inversão exata exige uma planta estável e de fase mínima neste perfil.",
-            next_step="Use outro método para evitar cancelar polos ou zeros instáveis ou marginais.",
+            "Este perfil de síntese direta exige a planta original estritamente estável em malha aberta.",
+            next_step="Escolha um método que não inverta o modelo.",
         )
     target: TransferFunction
     target_params: dict[str, Any]
@@ -307,26 +471,46 @@ def _direct(
         if set(params) != {"target_tf"} or not isinstance(params["target_tf"], Mapping):
             raise ValidationError("Forneça somente a função de transferência alvo ou os parâmetros do alvo padrão.")
         target = TransferFunction.from_dict(params["target_tf"])
+        target.reject_external_delay()
         target_params = {"target": "explicit_transfer_function"}
     else:
         tau = _positive(params, "target_time_constant")
+        target_dc_gain = _number(params, "target_dc_gain", 0.9)
+        if target_dc_gain == 0.0:
+            raise HypothesisViolatedError("O alvo padrão precisa de ganho DC não nulo.")
         order = params.get("target_order", 1)
         if isinstance(order, bool) or not isinstance(order, int) or order not in (1, 2):
             raise ValidationError("target_order deve ser 1 ou 2 no perfil de alvo padrão.")
         if dt is None:
-            target = _tf([1.0], np.polynomial.polynomial.polypow([1.0, tau], order)[::-1], None)
+            target = _tf([target_dc_gain], np.polynomial.polynomial.polypow([1.0, tau], order)[::-1], None)
         else:
             decay = math.exp(-dt / tau)
             gain = -math.expm1(-dt / tau)
-            target = _tf([gain ** order], np.polynomial.polynomial.polypow([-decay, 1.0], order)[::-1], dt)
-        target_params = {"target": "nominal_repeated_real_pole", "target_time_constant": tau, "target_order": order}
+            target = _tf([target_dc_gain * gain ** order], np.polynomial.polynomial.polypow([-decay, 1.0], order)[::-1], dt)
+        target_params = {
+            "target": "nominal_repeated_real_pole", "target_time_constant": tau,
+            "target_order": order, "target_dc_gain": target_dc_gain,
+        }
     if target.dt != dt or not target.is_siso:
         raise HypothesisViolatedError("O alvo deve ser SISO, no mesmo domínio e período da planta.")
     tn, td = target._channel_descending_z_or_s(0, 0)
     if len(td) > _PROFILE_LIMIT + 1 or not _strictly_stable(np.roots(td), dt):
         raise HypothesisViolatedError("O alvo precisa ser estritamente estável e de ordem até 32.")
-    num = np.polymul(tn, ch["den"])
-    den = np.polymul(np.polysub(td, tn), ch["num"])
+    # Retain the plant as-is for all physical internal stability/target checks.
+    # The common numerator factor belongs to the algebra for C and must not
+    # become an unstable hidden state of its transfer-function realization.
+    tn_reduced, gn_reduced, shared_degree = _remove_shared_numerator_factor(tn, ch["num"])
+    num = np.polymul(tn_reduced, ch["den"])
+    den = np.polymul(np.polysub(td, tn), gn_reduced)
+    den = np.trim_zeros(den, "f")
+    if den.size == 0 or not _strictly_stable(np.roots(den), dt):
+        raise HypothesisViolatedError(
+            "O controlador não é BIBO-estável: há polo marginal ou instável.",
+            next_step=(
+                "Preserve em T_d os zeros não mínimos da planta, com suas multiplicidades. "
+                "Ganho DC unitário em T_d pode exigir ação integral (polo marginal)."
+            ),
+        )
     controller = _tf(num, den, dt, {
         "source": "frequency.tune_siso", "method": "direct", "target_tf": target.to_dict(),
         "plant_ref": {"id": plant.id, "revision": plant.revision},
@@ -334,10 +518,15 @@ def _direct(
     return controller, target_params, {
         "algorithm": "direct_synthesis",
         "classification": "exact_nominal",
-        "description": "A malha nominal segue o alvo; a realização completa é verificada contra estabilidade interna.",
+        "description": (
+            "A malha nominal segue o alvo; o controlador precisa ser próprio e BIBO-estável. "
+            "A realização original da planta é mantida na verificação de estabilidade interna."
+        ),
         "equation": "C=Td/[G(1−Td)]",
         "target_tf": target.to_dict(),
-        "inverse_profile": "stable_minimum_phase_only",
+        "inverse_profile": "open_loop_stable_controller_bibo_and_internal_stability",
+        "controller_bibo_stable": True,
+        "shared_numerator_factor_degree": shared_degree,
     }, target
 
 
@@ -516,6 +705,8 @@ def tune_siso(
             raise UnsupportedModelError("Use uma planta SISO LTI (StateSpace ou TransferFunction).")
         if isinstance(plant, StateSpace) and plant.n_states > _PROFILE_LIMIT:
             raise ValidationError("A sintonia admite plantas com até 32 estados.")
+        if isinstance(plant, TransferFunction):
+            plant.reject_external_delay()
         ch = extract_siso_tf_channel(plant)
         if len(ch["den"]) > _PROFILE_LIMIT + 1:
             raise ValidationError("A sintonia admite plantas com até 32 estados.")
@@ -585,6 +776,8 @@ def tune_siso(
                     "tuning_evidence": evidence,
                 })
             controller, closed_loop = _loop(ss, tf, sign)
+            if method == "direct" and not _strictly_stable(np.linalg.eigvals(controller.Ac), dt):
+                raise HypothesisViolatedError("A realização do controlador não passou no teste de estabilidade BIBO.")
             stable = _strictly_stable(np.linalg.eigvals(closed_loop.A), dt)
             if not stable:
                 if method == "direct":

@@ -65,7 +65,7 @@ export function renderExperimentComparisonHtml(): string {
   return `<section id="experiment-comparison-modal" class="modal-dialog experiment-dialog" role="dialog" aria-modal="true" aria-labelledby="experiment-title" hidden>
     <header class="modal-header"><h2 id="experiment-title">Comparar controladores <span class="badge badge-experimental">Beta</span></h2>
     <button type="button" id="experiment-close" class="touch-control btn-secondary">Fechar</button></header>
-    <p>SISO LTI contínuo ou discreto de taxa única, planta estritamente própria e realimentação negativa unitária. Os dois candidatos usam as mesmas condições em cada cenário.</p>
+    <p>Escolha uma planta SISO estritamente própria (função de transferência ou espaço de estados) e dois controladores com entrada de erro. O ensaio usa realimentação negativa unitária e as mesmas condições para ambos.</p>
     <form id="experiment-configuration" novalidate>
     ${select("experiment-archive", "Ensaios e resultados arquivados")}
     <p id="experiment-historical" class="experiment-note" hidden></p>
@@ -81,8 +81,9 @@ export function renderExperimentComparisonHtml(): string {
     ${input("experiment-unit-input", "Unidade da atuação e da carga", "1", 'maxlength="48"', "text")}
     </div><p id="experiment-sample-time" aria-live="polite"></p>
     <p>As unidades precisam corresponder aos modelos. Onde o modelo não especifica unidade, informe o rótulo; o ensaio não converte valores.</p>
-    <details id="experiment-pi-builder"><summary>Construir controlador P ou PI discreto</summary>
-    <p>O motor usa o período da planta nominal selecionada. Use Ki=0 para P; não há discretização automática nem sintonia analógica.</p>
+    <p id="experiment-controller-help" class="experiment-note" aria-live="polite"></p>
+    <details id="experiment-pi-builder"><summary>Criar um candidato P ou PI aqui</summary>
+    <p>Use Ki=0 para P. O motor cria o controlador no domínio da planta, com o mesmo período no caso discreto.</p>
     <div class="experiment-fields">
     ${select("experiment-pi-slot", "Selecionar no candidato", '<option value="a">Controlador A</option><option value="b">Controlador B</option>')}
     ${input("experiment-pi-kp", "Ganho proporcional Kp", "0.25", 'step="any"')}
@@ -119,7 +120,9 @@ export function renderExperimentComparisonHtml(): string {
 }
 
 const objectRef = (item: RegisteredTypedObject): ExperimentRef => ({ kind: item.kind, id: item.id, revision: item.revision });
-const plantRef = (item: RegisteredTypedObject): ExperimentRef<"StateSpace"> => ({ ...objectRef(item), kind: "StateSpace" });
+const plantRef = (item: RegisteredTypedObject): ExperimentRef<"StateSpace" | "TransferFunction"> => ({
+  ...objectRef(item), kind: item.kind === "TransferFunction" ? "TransferFunction" : "StateSpace",
+});
 const controllerRef = (item: RegisteredTypedObject): ExperimentRef<"DynamicController"> => ({ ...objectRef(item), kind: "DynamicController" });
 const refKey = (r: ExperimentRef): string => encodeObjectRefKey(r);
 const selection = (value: string, label: string): string =>
@@ -138,12 +141,38 @@ const plantOrder = (plant: RegisteredTypedObject): number => {
 };
 export type ExperimentTimeDomain = "continuous" | "discrete";
 const isPositivePeriod = (dt: unknown): dt is number => typeof dt === "number" && Number.isFinite(dt) && dt > 0;
+function tfIsStrictlyProperSiso(plant: Record<string, unknown>): boolean {
+  const coefficients = (matrix: unknown): number[] | null => {
+    if (!Array.isArray(matrix) || matrix.length !== 1 || !Array.isArray(matrix[0]) || matrix[0].length !== 1) return null;
+    const cell = matrix[0][0];
+    return isPlainObject(cell) && Array.isArray(cell.data) && cell.data.length > 0 &&
+      cell.data.every((v) => typeof v === "number" && Number.isFinite(v)) ? cell.data : null;
+  };
+  const num = coefficients(plant.num), den = coefficients(plant.den);
+  if (!num || !den) return false;
+  // Degrees in s/z, or the first nonzero inverse-power coefficients at z=∞.
+  const compare = (poly: number[]): number => {
+    const constantFirst = plant.poly_order === "ascending";
+    const inverse = plant.variable === "z^-1";
+    const ordered = constantFirst === inverse ? poly : [...poly].reverse();
+    const first = ordered.findIndex((value) => value !== 0);
+    return first < 0 ? -Infinity : inverse ? -first : ordered.length - 1 - first;
+  };
+  const denDegree = compare(den);
+  const realizedOrder = denDegree + (plant.variable === "z^-1" ? Math.max(num.length, den.length) - 1 : 0);
+  const provenance = isPlainObject(plant.provenance) ? plant.provenance : {};
+  const delays = ["delay", "delay_s", "delay_seconds", "delay_samples", "input_delay", "output_delay", "transport_delay", "dead_time", "dead_time_s"];
+  const externalDelay = delays.some((field) => provenance[field] !== undefined && provenance[field] !== null && provenance[field] !== 0);
+  return !externalDelay && Number.isFinite(denDegree) && realizedOrder > 0 && compare(num) < denDegree;
+}
 export function isCandidatePlant(item: RegisteredTypedObject, domain?: ExperimentTimeDomain): boolean {
-  const d = isPlainObject(item.value.matrices) ? item.value.matrices.D : null;
-  return item.kind === "StateSpace" &&
-    (item.value.dt === null ? domain !== "discrete" : domain !== "continuous" && isPositivePeriod(item.value.dt)) &&
-    isPlainObject(d) && Array.isArray(d.shape) && d.shape[0] === 1 && d.shape[1] === 1 &&
-    Array.isArray(d.data) && d.data.length === 1 && d.data[0] === 0;
+  const { value } = item;
+  const timeMatches = value.dt === null ? domain !== "discrete" : domain !== "continuous" && isPositivePeriod(value.dt);
+  if (!timeMatches) return false;
+  if (item.kind === "TransferFunction") return tfIsStrictlyProperSiso(value);
+  const d = isPlainObject(value.matrices) ? value.matrices.D : null;
+  return item.kind === "StateSpace" && isPlainObject(d) && Array.isArray(d.shape) &&
+    d.shape[0] === 1 && d.shape[1] === 1 && Array.isArray(d.data) && d.data.length === 1 && d.data[0] === 0;
 }
 export function isCandidateController(item: RegisteredTypedObject): boolean {
   const dto = item.value;
@@ -178,6 +207,7 @@ export class ExperimentComparisonController {
   private epoch = 0;
   private sessionKey: string;
   private choicesKey = "";
+  private domainChosen = false;
   private page = 0;
 
   constructor(options: { shell: ControlLabShell; client: ControlLabEngineClient; container: HTMLElement;
@@ -208,9 +238,12 @@ export class ExperimentComparisonController {
     this.bind("experiment-page-prev", () => { this.page -= 1; this.renderTrajectory(); });
     this.bind("experiment-page-next", () => { this.page += 1; this.renderTrajectory(); });
     this.element<HTMLSelectElement>("experiment-domain")?.addEventListener("change", () => {
+      this.domainChosen = true;
       this.refreshOptions(true);
     });
     this.element<HTMLSelectElement>("experiment-plant")?.addEventListener("change", () => this.refreshOptions(true));
+    for (const n of [2, 3]) this.element<HTMLSelectElement>(`experiment-scenario-${n}-plant`)?.addEventListener("change", () => this.refreshOptions());
+    for (const slot of ["a", "b"]) this.element<HTMLSelectElement>("experiment-controller-" + slot)?.addEventListener("change", () => this.updateActionStates());
     for (const id of ["experiment-unit-input", "experiment-unit-output"]) {
       this.element(id)?.addEventListener("input", () => this.renderRequirementUnits());
     }
@@ -292,10 +325,18 @@ export class ExperimentComparisonController {
   }
   private refreshOptions(updateUnits = false): void {
     const all = this.objects();
+    if (!this.domainChosen && !this.archiveDef && !this.val("experiment-plant")) {
+      const active = this.shell.getTypedWorkspace().getEffectiveSelection("frequencyPlant")?.object;
+      const candidates = all.filter((item) => isCandidatePlant(item));
+      const preferred = candidates.find((item) =>
+        (active && active.kind === item.kind && active.id === item.id && active.revision === item.revision)) ??
+        candidates.find((item) => isCandidatePlant(item, this.domain())) ?? candidates[0];
+      if (preferred) this.put("experiment-domain", preferred.value.dt === null ? "continuous" : "discrete");
+    }
     const domain = this.domain();
     const continuous = domain === "continuous";
     const plants = all.filter((item) => isCandidatePlant(item, domain));
-    const plantOptions = plants.map((p) => selection(p.key, `${referenceLabel(objectRef(p))} · ${continuous ? "contínua" : `Tₛ=${p.value.dt} s`}`)).join("");
+    const plantOptions = plants.map((p) => selection(p.key, `${referenceLabel(objectRef(p))} · ${p.kind === "TransferFunction" ? "FT" : "EE"} · ${continuous ? "contínua" : `Tₛ=${p.value.dt} s`}`)).join("");
     this.setOptions("experiment-plant", plantOptions, plants[0]?.key);
     const plant = plants.find((p) => p.key === this.val("experiment-plant"));
     if (updateUnits && plant) {
@@ -304,14 +345,12 @@ export class ExperimentComparisonController {
     }
     const sample = this.element("experiment-sample-time");
     if (sample) sample.textContent = !plant
-      ? `Registre no Workspace uma planta SISO ${continuous ? "contínua" : "discreta"} estritamente própria (D=0).`
+      ? `Não há planta SISO ${continuous ? "contínua" : "discreta"} estritamente própria neste domínio. Troque o domínio ou carregue/crie uma planta no Workspace.`
       : continuous
-        ? "A planta e o controlador permanecem contínuos. Δt define a grade de saída e as métricas aproximadas; não é período de amostragem do modelo. Sem saturação neste perfil. Crie os controladores contínuos na bancada SISO."
+        ? "A planta e o controlador permanecem contínuos. Δt define a grade de saída e as métricas aproximadas; não é período de amostragem do modelo. Sem saturação neste perfil."
         : `Tₛ = ${plant.value.dt} s`;
-    for (const id of ["experiment-grid-wrap", "experiment-pi-builder"]) {
-      const el = this.element(id);
-      if (el) el.hidden = id === "experiment-grid-wrap" ? !continuous : continuous;
-    }
+    const grid = this.element("experiment-grid-wrap");
+    if (grid) grid.hidden = !continuous;
     for (const n of [1, 2, 3]) {
       const limits = this.element<HTMLFieldSetElement>(`experiment-scenario-${n}-saturation-fields`);
       if (limits) { limits.hidden = continuous; limits.disabled = continuous; }
@@ -319,12 +358,26 @@ export class ExperimentComparisonController {
       if (load) load.textContent = continuous ? "Carga na entrada da planta" : "Carga após o limitador";
     }
     const validControllers = all.filter((item) => isCandidateController(item) && item.value.dt === plant?.value.dt);
+    const help = this.element("experiment-controller-help");
+    if (help) help.textContent = !plant ? "Escolha a planta para filtrar os controladores." : validControllers.length < 2
+      ? "São necessários dois controladores diferentes no mesmo domínio e período. Crie P/PI aqui ou registre controladores na aba Frequência SISO." : "";
     const ctrlOptions = validControllers.map((c) => selection(c.key, referenceLabel(objectRef(c)))).join("");
     this.setOptions("experiment-controller-a", ctrlOptions, validControllers[0]?.key);
-    this.setOptions("experiment-controller-b", ctrlOptions, validControllers[1]?.key);
+    this.setOptions("experiment-controller-b", validControllers.length === 1 ? selection("", "Selecione outro candidato") + ctrlOptions : ctrlOptions, validControllers[1]?.key);
+    if (validControllers.length >= 2 && (!this.val("experiment-controller-b") || this.val("experiment-controller-a") === this.val("experiment-controller-b"))) {
+      this.put("experiment-controller-b", validControllers.find((c) => c.key !== this.val("experiment-controller-a"))!.key);
+    }
     const variants = selection("", "Usar planta nominal") + plants.filter((p) => p.value.dt === plant?.value.dt)
       .map((p) => selection(p.key, referenceLabel(objectRef(p)))).join("");
     for (const n of [2, 3]) this.setOptions(`experiment-scenario-${n}-plant`, variants);
+    for (const n of [1, 2, 3]) {
+      const selected = plants.find((p) => p.key === this.val(`experiment-scenario-${n}-plant`)) ?? plant;
+      const x0 = this.element<HTMLInputElement>(`experiment-scenario-${n}-x0`);
+      const label = x0?.parentElement?.querySelector("span");
+      if (x0) x0.disabled = selected?.kind === "TransferFunction";
+      if (label) label.textContent = selected?.kind === "TransferFunction"
+        ? "Função de transferência: repouso inicial, sem estados físicos" : "Estado inicial da planta (separe por espaços; vazio = zeros)";
+    }
     const archived = all.filter((item) => item.kind === "ExperimentDefinition" || item.kind === "ExperimentResult");
     this.setOptions("experiment-archive", selection("", "Novo ensaio / configuração editável") +
       archived.map((r) => selection(r.key, `${r.kind === "ExperimentDefinition" ? "Configuração" : "Resultado"}: ${referenceLabel(objectRef(r))}`)).join(""));
@@ -351,9 +404,10 @@ export class ExperimentComparisonController {
     else if (fallback) el.value = fallback;
   }
   private updateActionStates(): void {
-    this.disable("experiment-run", !!this.pending || this.saving || !this.val("experiment-plant") || !!this.archiveDef);
+    const a = this.val("experiment-controller-a"), b = this.val("experiment-controller-b");
+    this.disable("experiment-run", !!this.pending || this.saving || !this.val("experiment-plant") || !a || !b || a === b || !!this.archiveDef);
     this.disable("experiment-replay", !!this.pending || this.saving || !this.archiveDef);
-    this.disable("experiment-build-pi", !!this.pending || this.saving || !this.val("experiment-plant") || this.domain() === "continuous");
+    this.disable("experiment-build-pi", !!this.pending || this.saving || !this.val("experiment-plant"));
     this.disable("experiment-cancel", !this.pending);
     this.disable("experiment-save", !this.viewed || this.viewed.saved || !!this.pending || this.saving);
     this.disable("experiment-csv", !!this.pending || !this.viewed?.result.cells.some((c) => c.series !== null));
@@ -367,6 +421,7 @@ export class ExperimentComparisonController {
     if (this.shell.getOpenModalId() !== MODAL) this.shell.openModal(MODAL, trigger ?? "btn-workspace-compare");
     this.render();
     if (plantKey || controllerKey) {
+      this.domainChosen = true;
       this.put("experiment-archive", ""); this.archiveDef = null; this.updateHistorical(null);
     }
     if (plantKey) {
@@ -412,6 +467,8 @@ export class ExperimentComparisonController {
       this.archiveDef = null;
       this.viewed = null;
       this.choicesKey = "";
+      this.domainChosen = false;
+      this.put("experiment-plant", "");
       this.status(""); this.error(null); this.updateHistorical(null); this.renderResult();
       this.put("experiment-archive", "");
     }
@@ -526,7 +583,7 @@ export class ExperimentComparisonController {
       const scenarioPlant = !variantKey ? plant : objects.find((obj) => obj.key === variantKey && isCandidatePlant(obj, domain));
       if (!scenarioPlant || plant.value.dt !== scenarioPlant.value.dt) throw new Error(`A planta do cenário '${id}' não está disponível no domínio ou no período escolhido.`);
       const nStates = plantOrder(scenarioPlant);
-      const initial = this.val(p + "x0").trim();
+      const initial = scenarioPlant.kind === "TransferFunction" ? "" : this.val(p + "x0").trim();
       const x0 = initial ? initial.split(/[\s;]+/u).map((x) => Number(x.replace(",", "."))) : Array<number>(nStates).fill(0);
       if (x0.length !== nStates || !x0.every(Number.isFinite)) throw new Error(`Informe ${nStates} valores no estado inicial de '${id}'.`);
       const reference = {
@@ -608,12 +665,12 @@ export class ExperimentComparisonController {
     if (this.pending) return;
     let guard: Pending | null = null;
     try {
-      const plant = this.objects().find((item) => item.key === this.val("experiment-plant") && isCandidatePlant(item, "discrete"));
-      if (!plant) throw new Error("Selecione a planta discreta que fornece o período.");
+      const plant = this.objects().find((item) => item.key === this.val("experiment-plant") && isCandidatePlant(item, this.domain()));
+      if (!plant) throw new Error("Selecione a planta para definir o domínio do controlador.");
       const slot = this.val("experiment-pi-slot") === "b" ? "b" : "a";
       const params = {
         kp: this.number("experiment-pi-kp", "ganho Kp"), ki: this.number("experiment-pi-ki", "ganho Ki"),
-        dt: Number(plant.value.dt),
+        dt: plant.value.dt === null ? null : Number(plant.value.dt),
       };
       guard = this.start("Construindo a realização P/PI no motor…");
       const ctx = this.requestContext(guard);
@@ -623,11 +680,12 @@ export class ExperimentComparisonController {
           payload: params, options: {}, timeout_policy: { hard_timeout_ms: 30000 } }, { commitOnSuccess: false });
       if (!this.current(guard)) return;
       if (resp.status === "failure" || !isPlainObject(resp.result) || !isPlainObject(resp.result.controller)) {
-        throw new ControlLabBridgeError(resp.error?.code ?? "VALIDATION_ERROR", resp.error?.message ?? "O motor não devolveu um controlador discreto.");
+        throw new ControlLabBridgeError(resp.error?.code ?? "VALIDATION_ERROR", resp.error?.message ?? "O motor não devolveu um controlador compatível.");
       }
       const reg = await this.shell.getTypedWorkspace().registerTypedObject(resp.result.controller, { persistToIndexedDB: true });
       if (!this.current(guard)) return;
       this.refreshOptions(); this.put("experiment-controller-" + slot, reg.key);
+      if (slot === "a" && !this.val("experiment-controller-b")) this.put("experiment-pi-slot", "b");
       this.status(`Controlador ${referenceLabel(objectRef(reg))} registrado para o candidato ${slot.toUpperCase()}.`);
     } catch (err) {
       if (!guard || this.current(guard)) { this.error(err); this.status(""); }

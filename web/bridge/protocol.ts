@@ -834,7 +834,7 @@ export interface ExperimentStep {
 
 export interface ExperimentScenario {
   id: string;
-  plant_ref?: ExperimentObjectRef<"StateSpace">;
+  plant_ref?: ExperimentObjectRef<"StateSpace" | "TransferFunction">;
   x0: number[];
   reference: ExperimentStep;
   disturbance?: ExperimentStep;
@@ -854,7 +854,7 @@ export interface ExperimentDefinitionDto extends Record<string, unknown> {
   time_domain?: "continuous" | "discrete";
   dt: number;
   n_steps: number;
-  plant_ref: ExperimentObjectRef<"StateSpace">;
+  plant_ref: ExperimentObjectRef<"StateSpace" | "TransferFunction">;
   controller_refs: [ExperimentObjectRef<"DynamicController">, ExperimentObjectRef<"DynamicController">];
   scenarios: ExperimentScenario[];
   units: { output: string; input: string };
@@ -863,7 +863,7 @@ export interface ExperimentDefinitionDto extends Record<string, unknown> {
 
 export interface ExperimentCell {
   scenario_id: string;
-  plant_ref: ExperimentObjectRef<"StateSpace">;
+  plant_ref: ExperimentObjectRef<"StateSpace" | "TransferFunction">;
   controller_ref: ExperimentObjectRef<"DynamicController">;
   status: "success" | "failure";
   series: Record<"t" | "r" | "y" | "u" | "v" | "d", number[]> | null;
@@ -888,7 +888,7 @@ export interface ExperimentResultDto extends Record<string, unknown> {
   cells: ExperimentCell[];
 }
 
-export interface BuildExperimentPiPayload { kp: number; ki: number; dt: number; }
+export interface BuildExperimentPiPayload { kp: number; ki: number; dt: number | null; }
 export interface BuildExperimentPiResult extends Record<string, unknown> { controller: Record<string, unknown>; }
 
 export interface RunExperimentPayload {

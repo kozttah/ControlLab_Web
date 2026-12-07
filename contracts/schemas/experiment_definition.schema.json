@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://controllab-web.local/schemas/v1.0.0/experiment_definition.schema.json",
   "title": "ControlLab ExperimentDefinition v1.0.0",
-  "description": "Closed-loop SISO, negative unit feedback, strictly proper plant. Legacy definitions omit time_domain (discrete, single rate). For continuous realizations dt is only output spacing in seconds, not model sampling; the saturated continuous profile is not supported. n_steps is the number of intervals, with n_steps+1 displayed samples. Semantic validation is also required for identities, finitude, periods, compatible units, and relationships among field values.",
+  "description": "Closed-loop SISO, negative unit feedback, strictly proper StateSpace or TransferFunction plant (the latter always starts from rest, x0=[]). Legacy definitions omit time_domain (discrete, single rate). For continuous realizations dt is only output spacing in seconds, not model sampling; the saturated continuous profile is not supported. n_steps is the number of intervals, with n_steps+1 displayed samples. Semantic validation is also required for identities, finitude, periods, compatible units, and relationships among field values.",
   "type": "object",
   "additionalProperties": false,
   "required": ["kind", "id", "revision", "schema_version", "dt", "n_steps", "plant_ref", "controller_refs", "scenarios", "units", "metrics_version"],
@@ -30,6 +30,16 @@
   "allOf": [{
     "if": {"required": ["time_domain"], "properties": {"time_domain": {"const": "continuous"}}},
     "then": {"properties": {"scenarios": {"items": {"properties": {"saturation": {"type": "null"}}}}}}
+  }, {
+    "if": {"properties": {"plant_ref": {"properties": {"kind": {"const": "TransferFunction"}}}}},
+    "then": {"properties": {"scenarios": {"items": {
+      "if": {"not": {"required": ["plant_ref"]}},
+      "then": {"properties": {"x0": {"maxItems": 0}}}
+    }}}},
+    "else": {"properties": {"scenarios": {"items": {
+      "if": {"not": {"required": ["plant_ref"]}},
+      "then": {"properties": {"x0": {"minItems": 1}}}
+    }}}}
   }],
   "$defs": {
     "identity": {
@@ -37,14 +47,14 @@
       "additionalProperties": false,
       "required": ["kind", "id", "revision"],
       "properties": {
-        "kind": {"enum": ["StateSpace", "DynamicController", "ExperimentDefinition"]},
+        "kind": {"enum": ["StateSpace", "TransferFunction", "DynamicController", "ExperimentDefinition"]},
         "id": {"type": "string", "minLength": 1},
         "revision": {"type": "integer", "minimum": 0, "maximum": 9007199254740991}
       }
     },
     "plantRef": {
       "$ref": "#/$defs/identity",
-      "properties": {"kind": {"const": "StateSpace"}}
+      "properties": {"kind": {"enum": ["StateSpace", "TransferFunction"]}}
     },
     "controllerRef": {
       "$ref": "#/$defs/identity",
@@ -73,10 +83,17 @@
     },
     "scenario": {
       "type": "object", "additionalProperties": false, "required": ["id", "x0", "reference"],
+      "allOf": [{
+        "if": {"required": ["plant_ref"], "properties": {"plant_ref": {"properties": {"kind": {"const": "TransferFunction"}}}}},
+        "then": {"properties": {"x0": {"maxItems": 0}}}
+      }, {
+        "if": {"required": ["plant_ref"], "properties": {"plant_ref": {"properties": {"kind": {"const": "StateSpace"}}}}},
+        "then": {"properties": {"x0": {"minItems": 1}}}
+      }],
       "properties": {
         "id": {"type": "string", "minLength": 1},
         "plant_ref": {"$ref": "#/$defs/plantRef"},
-        "x0": {"type": "array", "minItems": 1, "maxItems": 128, "items": {"type": "number"}},
+        "x0": {"type": "array", "maxItems": 128, "items": {"type": "number"}},
         "reference": {"$ref": "#/$defs/step"},
         "disturbance": {"$ref": "#/$defs/step"},
         "saturation": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/saturation"}]},

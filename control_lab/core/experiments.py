@@ -9,7 +9,7 @@ from typing import Any, ClassVar
 from control_lab.diagnostics import ResourceLimitError, ValidationError, ensure_json_finite
 from control_lab.diagnostics import strict_json_dumps, strict_json_loads
 
-from .models import StateSpace, _ImmutableModelBase
+from .models import StateSpace, TransferFunction, _ImmutableModelBase
 from .controllers import DynamicController
 from .tensors import validate_non_empty_str
 
@@ -21,6 +21,8 @@ METRIC_NAMES = frozenset({"iae", "peak_u", "peak_v", "overshoot_percent", "settl
 _SERIES = frozenset({"t", "r", "y", "v", "u", "d"})
 _MAX_REQUIREMENTS = 32
 RefKey = tuple[str, str, int]
+ExperimentPlant = StateSpace | TransferFunction
+EXPERIMENT_PLANT_KINDS = ("StateSpace", "TransferFunction")
 
 
 def _strict_object(
@@ -61,12 +63,14 @@ def _list(value: Any, name: str, *, minimum: int = 0, maximum: int) -> list[Any]
     return value
 
 
-def experiment_ref_key(value: Any, expected_kind: str) -> RefKey:
+def experiment_ref_key(value: Any, expected_kind: str | tuple[str, ...]) -> RefKey:
     ref = _strict_object(value, {"kind", "id", "revision"}, "referência")
-    if ref["kind"] != expected_kind:
-        raise ValidationError(f"Referência deve apontar a {expected_kind}; recebido {ref['kind']!r}.")
+    kinds = (expected_kind,) if isinstance(expected_kind, str) else expected_kind
+    kind = ref["kind"]
+    if not isinstance(kind, str) or kind not in kinds:
+        raise ValidationError(f"Referência deve apontar a {' ou '.join(kinds)}; recebido {kind!r}.")
     return (
-        expected_kind,
+        kind,
         validate_non_empty_str(ref["id"], field_name="referência.id"),
         _index(ref["revision"], "referência.revision", 0, 2**53 - 1),
     )
@@ -144,7 +148,7 @@ class ExperimentDefinition(_ExperimentRecord):
         if _number(data["dt"], "dt") <= 0:
             raise ValidationError("dt deve ser positivo.")
         n_steps = _index(data["n_steps"], "n_steps", 2, MAX_EXPERIMENT_STEPS)
-        plant = experiment_ref_key(data["plant_ref"], "StateSpace")
+        plant = experiment_ref_key(data["plant_ref"], EXPERIMENT_PLANT_KINDS)
         candidates = [
             experiment_ref_key(ref, "DynamicController")
             for ref in _list(data["controller_refs"], "controller_refs", minimum=2, maximum=2)
@@ -165,11 +169,18 @@ class ExperimentDefinition(_ExperimentRecord):
             if name in seen:
                 raise ValidationError(f"Cenário duplicado: {name!r}.")
             seen.add(name)
+            scenario_plant = plant
             if "plant_ref" in scenario:
-                scenario_plant = experiment_ref_key(scenario["plant_ref"], "StateSpace")
+                scenario_plant = experiment_ref_key(scenario["plant_ref"], EXPERIMENT_PLANT_KINDS)
                 if index == 0 and scenario_plant != plant:
                     raise ValidationError("O primeiro cenário deve usar a planta nominal.")
-            for x in _list(scenario["x0"], "x0", minimum=1, maximum=MAX_STATE_DIMENSION):
+            x0 = _list(
+                scenario["x0"], "x0", minimum=0 if scenario_plant[0] == "TransferFunction" else 1,
+                maximum=MAX_STATE_DIMENSION,
+            )
+            if scenario_plant[0] == "TransferFunction" and x0:
+                raise ValidationError("Função de transferência exige repouso inicial: use x0=[].")
+            for x in x0:
                 _number(x, "x0")
             _check_signal(scenario["reference"], "reference", n_steps)
             if "disturbance" in scenario:
@@ -212,8 +223,8 @@ class ExperimentDefinition(_ExperimentRecord):
     def dependency_keys(self) -> set[RefKey]:
         data = self.to_dict()
         return {
-            experiment_ref_key(data["plant_ref"], "StateSpace"),
-            *(experiment_ref_key(s["plant_ref"], "StateSpace")
+            experiment_ref_key(data["plant_ref"], EXPERIMENT_PLANT_KINDS),
+            *(experiment_ref_key(s["plant_ref"], EXPERIMENT_PLANT_KINDS)
               for s in data["scenarios"] if "plant_ref" in s),
             *(experiment_ref_key(r, "DynamicController") for r in data["controller_refs"]),
         }
@@ -246,7 +257,7 @@ class ExperimentResult(_ExperimentRecord):
             }, "célula")
             validate_non_empty_str(cell["scenario_id"], field_name="scenario_id")
             experiment_ref_key(cell["controller_ref"], "DynamicController")
-            experiment_ref_key(cell["plant_ref"], "StateSpace")
+            experiment_ref_key(cell["plant_ref"], EXPERIMENT_PLANT_KINDS)
             if cell["status"] == "success":
                 series = _strict_object(cell["series"], set(_SERIES), "series")
                 columns = []
@@ -367,14 +378,25 @@ def validate_experiment_archive(
     from control_lab.statespace.experiment import validate_experiment_bindings
 
     available: dict[RefKey, Any] = {}
-    assets: list[StateSpace | DynamicController] = [x for x in models if isinstance(x, StateSpace)]
+    used_tf_refs = {
+        key for record in records if isinstance(record, ExperimentDefinition)
+        for key in record.dependency_keys() if key[0] == "TransferFunction"
+    }
+    assets: list[ExperimentPlant | DynamicController] = [
+        x for x in models if (
+            isinstance(x, StateSpace)
+            or (isinstance(x, TransferFunction) and experiment_object_key(x) in used_tf_refs)
+        )
+    ]
     assets.extend(x for x in controllers if isinstance(x, DynamicController))
     for obj in [*assets, *records]:
         key = experiment_object_key(obj)
         if key in available:
             raise ValidationError(f"Revisão duplicada no projeto de ensaio: {key!r}.")
         available[key] = obj
-    plants = {(x.id, x.revision): x for x in assets if isinstance(x, StateSpace)}
+    plants = {
+        experiment_object_key(x): x for x in assets if isinstance(x, (StateSpace, TransferFunction))
+    }
     ctrls = {(x.id, x.revision): x for x in assets if isinstance(x, DynamicController)}
     for record in records:
         if isinstance(record, ExperimentDefinition):

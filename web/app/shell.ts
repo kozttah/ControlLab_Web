@@ -62,6 +62,7 @@ import {
   type CommittedLqrSnapshot,
   type FeedbackSign,
   validateCanonicalStateSpace,
+  createDoubleIntegratorPlant,
 } from "../features/lqr_workspace.ts";
 import { readExperimentDefinition, readExperimentResult } from "../features/experiment_comparison.ts";
 import { ProjectTabsController } from "../features/project_tabs.ts";
@@ -913,9 +914,11 @@ export class ControlLabShell {
         provenance: structuredClone(committed.provenance), created_at: committed.committed_at,
       });
     }
-    const models: Record<string, unknown>[] = [activePlant as unknown as Record<string, unknown>];
+    const archiveOnly = !committed && this.hasExperimentArchive();
+    const placeholder = archiveOnly && computeCanonicalSha256(activePlant) === computeCanonicalSha256(createDoubleIntegratorPlant());
+    const models: Record<string, unknown>[] = placeholder ? [] : [activePlant as unknown as Record<string, unknown>];
     const controllers: Record<string, unknown>[] = controller ? [controller] : [];
-    const seenModelKeys = new Set([encodeObjectRefKey(activePlant)]);
+    const seenModelKeys = new Set(placeholder ? [] : [encodeObjectRefKey(activePlant)]);
     const seenCtrlKeys = new Set(controller ? [encodeObjectRefKey({ id: String(controller.id), revision: Number(controller.revision) })] : []);
     for (const reg of this.typedWorkspace.listRegisteredObjects()) {
       if (reg.kind === "ExperimentDefinition" || reg.kind === "ExperimentResult") {
@@ -1143,17 +1146,35 @@ export class ControlLabShell {
           throw new ControlLabBridgeError("VALIDATION_ERROR", "O arquivo de ensaio não tem identidade de projeto.");
         }
         const firstRef = definitions[0]!.plant_ref;
-        const preferred = project.models.find((item) => isPlainObject(item) && item.kind === "StateSpace" &&
+        const preferred = project.models.find((item) => isPlainObject(item) && item.kind === firstRef.kind &&
           item.id === firstRef.id && item.revision === firstRef.revision);
         if (!preferred) throw new ControlLabBridgeError("VALIDATION_ERROR", "Planta histórica do ensaio ausente.");
-        const active = validateCanonicalStateSpace(preferred as unknown as CanonicalStateSpaceModel);
+        // The legacy LQR pane still needs a neutral initial draft. It is not
+        // the FT realization or part of a native TF archive's replay inputs.
+        const lqrDraft = firstRef.kind === "StateSpace" ? preferred : project.models.find((item) =>
+          isPlainObject(item) && item.kind === "StateSpace");
+        const active = lqrDraft ? validateCanonicalStateSpace(lqrDraft as unknown as CanonicalStateSpaceModel) :
+          createDoubleIntegratorPlant();
         const records = [...project.models, ...project.controllers, ...typedExperiments]
           .filter((item) => isPlainObject(item) && typeof item.kind === "string" && isTypedObjectKind(item.kind))
           .map(validateTypedCanonicalDto);
         const originalId = manifest.project_id;
         const revision = Number(manifest.project_revision);
-        // An older archive must not overwrite a newer project already on this browser.
-        const id = this.client.getCommittedRevision(originalId) > revision ? `import-${generateUuid()}` : originalId;
+        // Preserve existing pinned revisions. An archive written by the engine
+        // can legitimately carry explicit defaults missing from the local DTO
+        // of the same historical asset. Keep it in a separate project rather
+        // than overwriting either snapshot or relaxing replay immutability.
+        let needsCopy = this.client.getCommittedRevision(originalId) > revision;
+        if (!needsCopy) {
+          for (const record of records) {
+            const existing = await this.client.getObject(originalId, record.id, record.revision);
+            if (existing && computeCanonicalSha256(existing) !== computeCanonicalSha256(record.dto)) {
+              needsCopy = true;
+              break;
+            }
+          }
+        }
+        const id = needsCopy ? `import-${generateUuid()}` : originalId;
         const outcome = await this.client.commitProject(id, revision, {
           require_strictly_greater: false,
           objects: records.map((item) => ({ object_id: item.id, revision: item.revision, kind: item.kind, value: item.dto })),
@@ -1164,6 +1185,7 @@ export class ControlLabShell {
         this.typedWorkspace.clearRegisteredObjects();
         this.lqr.restoreWithoutLqr(id, revision, active);
         this.typedWorkspace.adoptCommittedObjects(records.map((item) => item.dto), "imported");
+        if (firstRef.kind === "TransferFunction") this.typedWorkspace.selectRef("frequencyPlant", firstRef, { allowHistoricalDowngrade: true });
         this.experiments.length = 0;
         this.pendingRestoredLmiState = null;
         this.setPvmExportOptions({ controller_kind: "lqr", saturation: { enabled: false, u_min: -1, u_max: 1 } });

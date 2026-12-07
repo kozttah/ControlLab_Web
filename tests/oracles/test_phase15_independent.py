@@ -209,28 +209,33 @@ def test_core_interconnection_and_pvm_structural_extraction_not_code():
 def test_ts_base_and_joint_perturbations_from_authored_four_rules():
     # Order 00, 01, 10, 11: first index measured. The conditional means
     # and componentwise differences can be obtained by hand for each group.
-    plant = TSStateSpace(
-        kind="ts_partially_observed",
-        dt=None,
-        id="f9-authored-ts",
-        vertices=[
-            {"vertex_id": f"v{i}", "A": [[a]], "B": [[b]], "C": [[c]], "D": [[0]]}
-            for i, (a, b, c) in enumerate([(-4, 1, 2), (-2, 3, 4), (-8, 5, 6), (-6, 7, 8)])
-        ],
-        membership_spec={
-            "version": "1.0.0",
-            "premise_variables": ["z", "w"],
-            "sum_to_one_domain": True,
-            "functions": [{"bits": [i // 2, i % 2]} for i in range(4)],
-        },
-        premise_availability={
-            "mode": "partially_observed",
-            "measured_premises": ["z"],
-            "unmeasured_premises": ["w"],
-        },
-        domain={"bounds": {"z": [-1, 1], "w": [-1, 1]}},
-        state_names=["w"],
-    )
+    def authored_plant(input_gains):
+        return TSStateSpace(
+            kind="ts_partially_observed",
+            dt=None,
+            id="f9-authored-ts",
+            vertices=[
+                {"vertex_id": f"v{i}", "A": [[a]], "B": [[b]], "C": [[c]], "D": [[0]]}
+                for i, (a, b, c) in enumerate(zip((-4, -2, -8, -6), input_gains, (2, 4, 6, 8), strict=True))
+            ],
+            membership_spec={
+                "version": "1.0.0",
+                "premise_variables": ["z", "w"],
+                "sum_to_one_domain": True,
+                "functions": [{"bits": [i // 2, i % 2]} for i in range(4)],
+            },
+            premise_availability={
+                "mode": "partially_observed",
+                "measured_premises": ["z"],
+                "unmeasured_premises": ["w"],
+            },
+            domain={"bounds": {"z": [-1, 1], "w": [-1, 1]}},
+            state_names=["w"],
+        )
+
+    # Input gain can depend on measured z, but is constant across each
+    # unmeasured w group. The A/C means and deviations remain independent.
+    plant = authored_plant((2, 2, 6, 6))
     r = result(
         "fuzzy.derive_ts_unmeasured_observer_spec",
         ts_model=plant.to_dict(),
@@ -248,3 +253,14 @@ def test_ts_base_and_joint_perturbations_from_authored_four_rules():
         for a, c in zip(r["delta_A_vertices"], r["delta_C_vertices"], strict=True)
     }
     assert deltas == {(-1, -1), (-1, 1), (1, -1), (1, 1)}
+
+    # These have the very same conditional means, but B(x)u now varies
+    # with the unmeasured coordinate. An A/C-only box is insufficient.
+    rejected = rpc(
+        "fuzzy.derive_ts_unmeasured_observer_spec",
+        ts_model=authored_plant((1, 3, 5, 7)).to_dict(),
+        method="dmvt_nonlinearity",
+    )
+    assert rejected["status"] == "failure"
+    assert rejected["error"]["code"] == "UNSUPPORTED_MODEL"
+    assert "B(x)u" in rejected["error"]["message"]

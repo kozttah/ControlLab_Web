@@ -12,18 +12,20 @@ export const PHASE17_TUNING_METHODS: ReadonlyArray<{
 }> = [
   { id: "manual", label: "Ganhos manuais", description: "Monta o controlador a partir dos ganhos informados. Não sintoniza nem converte a planta." },
   { id: "crossover", label: "Por cruzamento", description: "Ajusta ganho e fase no ponto pedido com a estrutura selecionada, incluindo o filtro derivativo. Isso não garante que o ponto seja o cruzamento crítico; confira alvo e valores obtidos." },
-  { id: "simc", label: "SIMC (Skogestad)", continuousOnly: true, description: "SIMC requer realimentação negativa e planta estável de fase mínima. Informe um modelo reduzido (primeira ordem com atraso para PI; segunda ordem para PID). O resultado é avaliado na planta selecionada." },
+  { id: "simc", label: "SIMC (Skogestad)", continuousOnly: true, description: "SIMC requer realimentação negativa e planta estável de fase mínima. Use redução automática ou informe o modelo reduzido (primeira ordem com atraso para PI; segunda ordem com dois polos reais para PID). O resultado é avaliado na planta selecionada." },
   { id: "amigo", label: "AMIGO (Åström–Hägglund)", continuousOnly: true, description: "Regra para modelo de primeira ordem com atraso positivo, planta estável de fase mínima e realimentação negativa. Aqui se usa a versão de uma entrada de erro, sem ponderação adicional do ponto de ajuste." },
   { id: "cohen_coon", label: "Cohen–Coon", continuousOnly: true, description: "Regra de curva de reação: modelo de primeira ordem com atraso positivo, planta estável de fase mínima e realimentação negativa." },
   { id: "ziegler_nichols", label: "Ziegler–Nichols (curva de reação)", continuousOnly: true, description: "Variante de curva de reação, não ganho último. Requer modelo de primeira ordem com atraso positivo, planta estável de fase mínima e realimentação negativa." },
   { id: "optimize", label: "Otimização de IAE, ISE ou ITAE", description: "Refina um PI/PID inicial estabilizante no cenário nominal, a partir do degrau unitário. O índice obtido vale para o horizonte selecionado, não certifica robustez ou ótimo global." },
-  { id: "direct", label: "Síntese direta (controlador dinâmico)", description: "Para realimentação negativa unitária: C = T_d/[G(1 − T_d)]. O perfil exige planta estável de fase mínima e um alvo realizável. O motor verifica estabilidade interna; o resultado não é forçado a PI/PID." },
+  { id: "direct", label: "Síntese direta (controlador dinâmico)", description: "Para realimentação negativa unitária: C = T_d/[G(1 − T_d)]. O perfil exige planta estável, controlador próprio e BIBO-estável e estabilidade interna. Para planta de fase não mínima, informe T_d contendo os zeros não mínimos. Ganho unitário em regime normalmente exige um integrador e não satisfaz o perfil BIBO." },
 ];
 
 const kp: Field = { key: "Kp", label: "Kp", initial: "1" };
 const ki: Field = { key: "Ki", label: "Ki", initial: "0.2" };
 const kd: Field = { key: "Kd", label: "Kd", initial: "0.05" };
 const derivativeFilter: Field = { key: "N", label: "Filtro derivativo N (s⁻¹)", initial: "20", min: 0.000001 };
+export const isEmpiricalPhase17Method = (method: Phase17TuningMethod): boolean => ["simc", "amigo", "cohen_coon", "ziegler_nichols"].includes(method);
+const empiricalKeys = new Set(["process_gain", "tau1", "tau2", "delay"]);
 const empiricalFields: Field[] = [
   { key: "process_gain", label: "Ganho estático do modelo reduzido", initial: "1" },
   { key: "tau1", label: "Constante de tempo dominante τ₁ (s)", initial: "1", min: 0.000001 },
@@ -60,6 +62,7 @@ export function phase17TuningFields(method: Phase17TuningMethod, structure: Phas
       ];
     case "direct":
       return [
+        { key: "target_dc_gain", label: "Ganho DC da resposta desejada", initial: "0.9", optional: true },
         { key: "target_time_constant", label: "Constante de tempo desejada (s)", initial: "1", min: 0.000001 },
         { key: "target_order", label: "Ordem da resposta desejada (1 ou 2)", initial: "1", min: 1, max: 2, integer: true },
       ];
@@ -106,11 +109,21 @@ export function phase17TuningFieldsHtml(method: Phase17TuningMethod, structure: 
       `<div class="tool-field"><label for="phase17-tune-field-${key}">${key === "target_num" ? "Numerador" : "Denominador"} de T_d (ordem decrescente; separe por espaços)</label><input type="text" id="phase17-tune-field-${key}" data-tuning-param="${key}" class="touch-control" placeholder="${key === "target_num" ? "1" : "1 1"}" value="${escapeHtml(values[key] ?? "")}" required></div>`,
     ).join("");
   }
-  const numeric = phase17TuningFields(method, structure).map((field) => {
+  const empirical = isEmpiricalPhase17Method(method);
+  const automatic = empirical && values.reduction_mode === "automatic";
+  const reduction = empirical ? [
+    '<div class="tool-field"><label for="phase17-tune-field-reduction_mode">Modelo reduzido</label>',
+    '<select id="phase17-tune-field-reduction_mode" class="touch-control" data-tuning-param="reduction_mode">',
+    `<option value="manual"${automatic ? "" : " selected"}>Informar parâmetros</option>`,
+    `<option value="automatic"${automatic ? " selected" : ""}>Reduzir a planta selecionada</option>`,
+    '</select></div>',
+    ...(automatic ? ['<p>Redução para plantas contínuas compatíveis. A regra escolhida determina a ordem aceita; confira os erros do ajuste no resultado.</p>'] : []),
+  ].join("") : "";
+  const numeric = phase17TuningFields(method, structure).filter((field) => !automatic || !empiricalKeys.has(field.key)).map((field) => {
     const id = `phase17-tune-field-${field.key}`;
     return `<div class="tool-field"><label for="${id}">${escapeHtml(field.label)}</label><input type="number" id="${id}" data-tuning-param="${field.key}" class="touch-control" step="${field.integer ? "1" : "any"}" value="${escapeHtml(values[field.key] ?? field.initial)}"${field.min === undefined ? "" : ` min="${field.min}"`}${field.max === undefined ? "" : ` max="${field.max}"`}${field.optional ? "" : " required"}></div>`;
   }).join("");
-  if (method !== "optimize") return targetSelector + numeric;
+  if (method !== "optimize") return targetSelector + reduction + numeric;
   const selected = values.index ?? "IAE";
   return numeric + '<div class="tool-field"><label for="phase17-tune-field-index">Índice do erro</label>' +
     '<select id="phase17-tune-field-index" data-tuning-param="index" class="touch-control">' +
@@ -158,7 +171,10 @@ export function phase17TuningInput(
     };
   }
   const result: Record<string, string | number> = {};
+  const automatic = isEmpiricalPhase17Method(method) && values.reduction_mode === "automatic";
+  if (automatic) result.reduction_mode = "automatic";
   for (const field of phase17TuningFields(method, structure)) {
+    if (automatic && empiricalKeys.has(field.key)) continue;
     const raw = (values[field.key] ?? "").trim();
     if (!raw && field.optional) continue;
     const value = Number(raw);
@@ -183,6 +199,8 @@ const resultKeys: Record<string, string> = {
   omega_gc: "Cruzamento alvo (rad/s)", target_omega_gc: "Cruzamento alvo (rad/s)",
   achieved_omega_gc: "Cruzamento obtido (rad/s)", internally_stable: "Estabilidade interna",
   initial_value: "Índice inicial", final_value: "Índice final", initial_peak_u: "Pico de |u| inicial", final_peak_u: "Pico de |u| final",
+  model_source: "Origem do modelo reduzido", reduction: "Diagnóstico da redução", reduced_model: "Modelo reduzido usado",
+  target_dc_gain: "Ganho DC desejado", controller_bibo_stable: "Controlador BIBO-estável",
   equation: "Equação de sintonia", control_limit: "Limite para |u|",
   initial_cost: "Índice inicial", optimized_cost: "Índice após otimização", final_cost: "Índice após otimização",
   achieved_cost: "Índice obtido", index: "Índice selecionado", integral_method: "Método de integração",

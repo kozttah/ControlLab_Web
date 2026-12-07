@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 from jsonschema import Draft202012Validator
 
-from control_lab.core import StateSpace, dispatch
+from control_lab.core import StateSpace, TransferFunction, dispatch
 from control_lab.core.controllers import DynamicController
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -207,17 +207,25 @@ def test_direct_target_uses_exact_domain_and_rejects_hidden_unstable_cancellatio
     tau = 0.7
     args = {"target_time_constant": tau, "target_order": 2}
     out = _success(_tune(_plant(dt, pole=pole), "direct", args))
+    assert out["parameters"]["target_dc_gain"] == pytest.approx(0.9)
     c = out["controller_tf"]
+    controller_poles = np.roots(c["den"][0][0]["data"])
+    assert np.all(controller_poles.real < 0) if dt is None else np.all(np.abs(controller_poles) < 1)
     for omega in (0.13, 0.85, 2.1):
         point = complex(0, omega) if dt is None else np.exp(1j*dt*omega)
         if dt is None:
-            wanted = 1/(1+tau*point)**2
+            wanted = 0.9/(1+tau*point)**2
         else:
             a = exp(-dt/tau)
-            wanted = ((1-a)/(point-a))**2
+            wanted = 0.9*((1-a)/(point-a))**2
         open_loop = _transfer(c, point) / (point - pole)
         assert open_loop/(1 + open_loop) == pytest.approx(wanted, abs=2e-12, rel=0)
     assert _tune(_plant(dt, pole=1.3), "direct", args)["status"] == "failure"
+    # At unity DC, 1-T_d vanishes at s=0 (or z=1). The nominal closed loop
+    # can be stable while the standalone controller is not BIBO-stable.
+    bad = _tune(_plant(dt, pole=pole), "direct", {**args, "target_dc_gain": 1.0})
+    assert bad["status"] == "failure" and bad["error"]["code"] == "HYPOTHESIS_VIOLATED"
+    assert "BIBO" in bad["error"]["message"]
 
 
 @pytest.mark.parametrize("indice", ["IAE", "ISE", "ITAE"])
@@ -333,3 +341,17 @@ def test_positive_feedback_requires_signed_revision_and_reports_unstable_loop():
     known = [2*(exp(t) - 1) for t in out["time"]]
     assert np.asarray(out["signals"]["y"]).ravel() == pytest.approx(known, abs=2e-11, rel=0)
     assert any("STABLE" in item["code"] for item in out["diagnostics"])
+
+
+
+def test_direct_synthesis_and_inspection_do_not_erase_declared_transport_delays():
+    plant = TransferFunction([1], [1, 1], provenance={"transport_delay": 0.4}).to_dict()
+    target = TransferFunction([0.9], [1, 1], provenance={"transport_delay": 0.3}).to_dict()
+    tests = [
+        _tune(plant, "direct", {"target_time_constant": 1.0}),
+        _tune(_plant(), "direct", {"target_tf": target}),
+        _call("statespace.inspect_closed_loop", {"plant": plant, "controller": _static(2)}),
+    ]
+    for rejected in tests:
+        assert rejected["status"] == "failure" and rejected["error"]["code"] == "UNSUPPORTED_MODEL"
+        assert "atraso" in rejected["error"]["message"].lower()

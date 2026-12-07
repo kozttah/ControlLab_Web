@@ -11,13 +11,14 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 from scipy.linalg import expm
 
 from control_lab.core.controllers import DynamicController
-from control_lab.core.models import StateSpace
+from control_lab.core.experiments import EXPERIMENT_PLANT_KINDS, ExperimentPlant, RefKey
+from control_lab.core.models import StateSpace, TransferFunction
 from control_lab.diagnostics import (
     CancelledError,
     ControlLabError,
@@ -30,6 +31,9 @@ from control_lab.diagnostics import (
 
 MAX_SAMPLES = 10_001
 MAX_STATES = 128
+# The pair form remains for legacy Python callers. Internally resolved RPC and ZIP
+# objects always use the full kind/id/revision tuple.
+_PlantBindings = Mapping[RefKey, ExperimentPlant] | Mapping[tuple[str, int], ExperimentPlant]
 
 
 def _real(value: Any, name: str) -> float:
@@ -63,18 +67,21 @@ def _integer(value: Any, name: str, low: int, high: int) -> int:
 def build_experiment_pi(
     kp: float,
     ki: float,
-    dt: float,
+    dt: float | None,
     *,
     id: str | None = None,
     revision: int = 0,
 ) -> DynamicController:
     """Build an immutable causal P/PI whose input port is the error r - y."""
-    kp, ki, dt = _real(kp, "Kp"), _real(ki, "Ki"), _period(dt)
+    kp, ki = _real(kp, "Kp"), _real(ki, "Ki")
+    period = _period(dt) if dt is not None else None
     if ki == 0.0:
         a, b, c = np.empty((0, 0)), np.empty((0, 1)), np.empty((1, 0))
         names: list[str] = []
     else:
-        a, b, c = np.array([[1.0]]), np.array([[dt]]), np.array([[ki]])
+        a = np.array([[0.0 if period is None else 1.0]])
+        b = np.array([[1.0 if period is None else period]])
+        c = np.array([[ki]])
         names = ["integral_error"]
     return DynamicController(
         Ac=a,
@@ -83,16 +90,16 @@ def build_experiment_pi(
         Dc=[[kp]],
         feedback_sign="negative",
         interconnection_scheme="error_feedback",
-        dt=dt,
+        dt=period,
         id=id,
         revision=revision,
         state_names=names,
         provenance={
             "source": "statespace.build_experiment_pi",
-            "recipe": "phase16_euler_pi_v1",
+            "recipe": "phase17_continuous_pi_v1" if period is None else "phase16_euler_pi_v1",
             "kp": kp,
             "ki": ki,
-            "integrator": "forward_euler",
+            "integrator": "continuous" if period is None else "forward_euler",
             "anti_windup": False,
         },
     )
@@ -425,10 +432,12 @@ def _text(value: Any, label: str) -> str:
     return value
 
 
-def _ref(raw: Any, kind: str) -> dict[str, Any]:
+def _ref(raw: Any, expected_kind: str | tuple[str, ...]) -> dict[str, Any]:
     ref = _mapping(raw, "Revisão")
-    if ref.get("kind") != kind:
-        raise UnsupportedModelError(f"A referência do ensaio deve apontar para {kind}.")
+    kinds = (expected_kind,) if isinstance(expected_kind, str) else expected_kind
+    kind = ref.get("kind")
+    if not isinstance(kind, str) or kind not in kinds:
+        raise UnsupportedModelError(f"A referência do ensaio deve apontar para {' ou '.join(kinds)}.")
     return {
         "kind": kind,
         "id": _text(ref.get("id"), "Identidade do ativo"),
@@ -438,6 +447,61 @@ def _ref(raw: Any, kind: str) -> dict[str, Any]:
 
 def _ref_key(ref: Mapping[str, Any]) -> tuple[str, int]:
     return str(ref["id"]), int(ref["revision"])
+
+
+def _bound_plant(ref: Mapping[str, Any], plants: _PlantBindings) -> ExperimentPlant:
+    kind = str(ref["kind"])
+    identity = _ref_key(ref)
+    key: RefKey = (kind, *identity)
+    index = cast(Mapping[RefKey | tuple[str, int], ExperimentPlant], plants)
+    plant = index[key] if key in index else index.get(identity)
+    if (
+        not isinstance(plant, (StateSpace, TransferFunction))
+        or (plant.kind, plant.id, plant.revision) != key
+    ):
+        raise ValidationError(f"Revisão exata da planta não encontrada: {key!r}.")
+    return plant
+
+
+def _realize_transfer_function(plant: TransferFunction) -> StateSpace:
+    """Use an internal controllable companion realization, never an archived asset."""
+    if not plant.is_siso:
+        raise DimensionMismatchError("A função de transferência do ensaio precisa ser SISO.")
+    plant.reject_external_delay()
+    num, den = plant._channel_descending_z_or_s(0, 0)
+    n = len(den) - 1
+    if n <= 0 or (len(num) >= len(den) and np.any(num)):
+        raise HypothesisViolatedError(
+            "A função de transferência precisa ser estritamente própria (D=0), sem laço algébrico.",
+        )
+    if n > MAX_STATES:
+        raise ValidationError(f"Cada realização pode ter no máximo {MAX_STATES} estados.")
+    # Unlike tf2ss, do not trim small nonzero leading coefficients by a numerical
+    # threshold. This model uses denominator coefficients as declared, without
+    # pole-zero cancellations or substitutions of the original asset.
+    with np.errstate(over="ignore", invalid="ignore", divide="ignore", under="ignore"):
+        lead = den[0]
+        normalized_a = den[1:] / lead
+        normalized_b = num / lead
+    if (
+        not np.all(np.isfinite(normalized_a)) or not np.all(np.isfinite(normalized_b))
+        or np.any((den[1:] != 0) & (normalized_a == 0))
+        or np.any((num != 0) & (normalized_b == 0))
+    ):
+        raise NumericalInconclusiveError("Os coeficientes normalizados da FT excedem a faixa numérica.")
+    a: np.ndarray = np.zeros((n, n), dtype=np.float64)
+    b: np.ndarray = np.zeros((n, 1), dtype=np.float64)
+    c: np.ndarray = np.zeros((1, n), dtype=np.float64)
+    a[0, :] = -normalized_a
+    a[1:, :-1] = np.eye(n - 1)
+    b[0, 0] = 1.0
+    c[0, n - len(num):] = normalized_b
+    return StateSpace(
+        a, b, c, [[0.0]], dt=plant.dt, input_names=plant.input_names, output_names=plant.output_names,
+        units=plant.units, provenance={
+            "converted_from": {"kind": plant.kind, "id": plant.id, "revision": plant.revision},
+        },
+    )
 
 
 def _parse_requirements(raw: Any) -> tuple[tuple[str, str, float, float], ...]:
@@ -469,7 +533,7 @@ def _step(signal: Any, label: str, n_steps: int) -> tuple[float, float, int, np.
 
 def _parse_scenario(value: Any, nominal_ref: dict[str, Any], n_steps: int) -> _Scenario:
     scenario = _mapping(value, "Cenário")
-    ref = _ref(scenario["plant_ref"], "StateSpace") if "plant_ref" in scenario else nominal_ref
+    ref = _ref(scenario["plant_ref"], EXPERIMENT_PLANT_KINDS) if "plant_ref" in scenario else nominal_ref
     start, end, reference_index, r = _step(scenario.get("reference"), "Referência", n_steps)
     # For a constant reference, there is no step origin: the observation starts at k=0.
     if start == end:
@@ -569,22 +633,30 @@ def _judgments(
 
 def _validate_cell(
     scenario: _Scenario,
-    plant: StateSpace,
+    source: ExperimentPlant,
     controller: DynamicController,
     dt: float,
     units: Mapping[str, Any],
     *,
     continuous: bool,
-) -> np.ndarray:
+) -> tuple[StateSpace, np.ndarray]:
+    if isinstance(source, TransferFunction):
+        if not isinstance(scenario.x0, list) or scenario.x0:
+            raise ValidationError("Função de transferência exige repouso inicial: use x0=[].")
+        plant = _realize_transfer_function(source)
+        x0 = np.zeros(plant.n_states, dtype=np.float64)
+    else:
+        plant = source
+        x0 = _vector_x0(scenario.x0, plant.n_states)
     _validate_pair(plant, controller, dt, continuous=continuous)
     _check_experiment_units(units, plant, controller)
-    return _vector_x0(scenario.x0, plant.n_states)
+    return plant, x0
 
 
 def _execute_cell(
     s: _Scenario,
     controller_ref: dict[str, Any],
-    plant: StateSpace,
+    source: ExperimentPlant,
     controller: DynamicController,
     *,
     dt: float,
@@ -597,7 +669,7 @@ def _execute_cell(
         "scenario_id": s.id, "controller_ref": controller_ref, "plant_ref": s.plant_ref,
     }
     try:
-        x = _validate_cell(s, plant, controller, dt, units, continuous=continuous)
+        plant, x = _validate_cell(s, source, controller, dt, units, continuous=continuous)
         if continuous:
             series = _generate_continuous_series(
                 plant, controller, dt=dt, x=x, r=s.r, d=s.d, check_cancelled=check_cancelled,
@@ -655,7 +727,7 @@ def _execute_cell(
 
 def _read_bindings(
     definition: Mapping[str, Any],
-    plants: Mapping[tuple[str, int], StateSpace],
+    plants: _PlantBindings,
     controllers: Mapping[tuple[str, int], DynamicController],
 ) -> tuple[
     float, int, list[dict[str, Any]], list[_Scenario], Mapping[str, Any], bool,
@@ -668,7 +740,7 @@ def _read_bindings(
     n_steps = _integer(definition.get("n_steps"), "Número de passos", 2, MAX_SAMPLES - 1)
     if not math.isfinite(n_steps * dt):
         raise ValidationError("A grade temporal excede a faixa numérica suportada.")
-    nominal_ref = _ref(definition.get("plant_ref"), "StateSpace")
+    nominal_ref = _ref(definition.get("plant_ref"), EXPERIMENT_PLANT_KINDS)
     candidate_refs = [
         _ref(c, "DynamicController") for c in
         _bounded_list(definition.get("controller_refs"), "Controladores", 2, 2)
@@ -690,10 +762,7 @@ def _read_bindings(
         raise ValidationError("Os cenários devem ter identidades distintas.")
     units = _mapping(definition.get("units"), "Unidades")
     for s in scenarios:
-        key = _ref_key(s.plant_ref)
-        p = plants.get(key)
-        if not isinstance(p, StateSpace) or (p.id, p.revision) != key:
-            raise ValidationError(f"Revisão exata da planta não encontrada: {key!r}.")
+        _bound_plant(s.plant_ref, plants)
     for r in candidate_refs:
         c_key = _ref_key(r)
         c = controllers.get(c_key)
@@ -704,7 +773,7 @@ def _read_bindings(
 
 def validate_experiment_bindings(
     definition: Mapping[str, Any],
-    plants: Mapping[tuple[str, int], StateSpace],
+    plants: _PlantBindings,
     controllers: Mapping[tuple[str, int], DynamicController],
 ) -> None:
     """Reject inadmissible persisted bindings without computing a trajectory.
@@ -718,14 +787,14 @@ def validate_experiment_bindings(
         controller = controllers[_ref_key(controller_ref)]
         for scenario in scenarios:
             _validate_cell(
-                scenario, plants[_ref_key(scenario.plant_ref)], controller, dt, units,
+                scenario, _bound_plant(scenario.plant_ref, plants), controller, dt, units,
                 continuous=continuous,
             )
 
 
 def run_experiment(
     definition: Mapping[str, Any],
-    plants: Mapping[tuple[str, int], StateSpace],
+    plants: _PlantBindings,
     controllers: Mapping[tuple[str, int], DynamicController],
     *,
     progress: Callable[[int, int], None] | None = None,
@@ -752,7 +821,7 @@ def run_experiment(
         for scenario in scenarios:
             check_cancelled()
             cells.append(_execute_cell(
-                scenario, controller_ref, plants[_ref_key(scenario.plant_ref)], controller,
+                scenario, controller_ref, _bound_plant(scenario.plant_ref, plants), controller,
                 dt=dt, n_steps=n_steps, units=units, check_cancelled=check_cancelled,
                 continuous=continuous,
             ))

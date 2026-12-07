@@ -108,7 +108,7 @@ def test_direct_synthesis_realizes_nominal_target(dt):
             1.0 / (0.5*point+1.0)**2 if dt is None
             else ((1.0-np.exp(-dt/0.5))/(point-np.exp(-dt/0.5)))**2
         )
-        assert _tf_value(closed_tf.to_dict(), point) == pytest.approx(target)
+        assert _tf_value(closed_tf.to_dict(), point) == pytest.approx(0.9 * target)
     assert r.data["structure"] == "dynamic"
 
 
@@ -161,3 +161,131 @@ def test_validation_and_no_silent_method_override():
     assert tune_siso(plant, method="manual", parameters={"Ki": 1, "Kd": 1}).status == "failure"
     assert tune_siso(plant, method="manual", parameters={"Ki": 1, "delay": 1}).status == "failure"
     assert tune_siso(plant, method="simc", parameters={"process_gain": -1, "tau1": 2, "delay": 0.5}).status == "failure"
+
+
+@pytest.mark.parametrize("dt", [None, 0.2])
+def test_direct_synthesis_keeps_nonminimum_zero_in_target_not_controller(dt):
+    if dt is None:
+        plant = TransferFunction(num=[-1, 1], den=[1, 2, 1])
+        target = TransferFunction(num=[-0.5, 0.5], den=[1, 2, 1])
+    else:
+        plant = TransferFunction(num=[1, -2], den=[1, -1, 0.25], dt=dt)
+        target = TransferFunction(num=[0.1, -0.2], den=[1, -1, 0.25], dt=dt)
+    r = tune_siso(plant, method="direct", parameters={"target_tf": target.to_dict()})
+    assert r.data is not None, r.error
+    assert r.data["evidence"]["shared_numerator_factor_degree"] == 1
+    assert r.data["evidence"]["controller_bibo_stable"]
+    for matrix in (DynamicController.from_dict(r.data["controller"]).Ac,
+                   StateSpace.from_dict(r.data["closed_loop"]).A):
+        poles = np.linalg.eigvals(matrix)
+        assert np.all(poles.real < 0) if dt is None else np.all(np.abs(poles) < 1)
+    for point in (0.2+0.3j, 1j, 2.5):
+        expected = ((point+1)**2/(2*point**2+5*point+1) if dt is None else
+                    0.1*(point-0.5)**2/(point**2-1.1*point+0.45))
+        assert _tf_value(r.data["controller_tf"], point) == pytest.approx(expected, abs=1e-12)
+
+
+@pytest.mark.parametrize(("target_num", "passes"), [([0.1, -0.2, 0.1], True), ([0.1, -0.1], False),
+                                                  ([0.1, -0.2, 0.100000001], False)])
+def test_direct_synthesis_checks_multiplicity_and_rejects_nearby_zero(target_num, passes):
+    plant = TransferFunction(num=[1, -2, 1], den=[1, 3, 3, 1])
+    target = TransferFunction(num=target_num, den=[1, 3, 3, 1])
+    r = tune_siso(plant, method="direct", parameters={"target_tf": target.to_dict()})
+    if passes:
+        assert r.data is not None, r.error
+        assert r.data["evidence"]["shared_numerator_factor_degree"] == 2
+    else:
+        assert r.error is not None and "BIBO" in r.error.message
+
+
+@pytest.mark.parametrize("dt", [None, 0.2])
+def test_direct_synthesis_explicit_dc_gain_and_marginal_controller_gate(dt):
+    dc = 0 if dt is None else 1
+    plant = TransferFunction(num=[1], den=[1, 1] if dt is None else [1, -0.5], dt=dt)
+    parameters = {"target_time_constant": 1.0, "target_order": 1}
+    r = tune_siso(plant, method="direct", parameters={**parameters, "target_dc_gain": 0.6})
+    assert r.data is not None, r.error
+    closed_tf = TransferFunction.from_state_space(StateSpace.from_dict(r.data["closed_loop"]))
+    assert _tf_value(closed_tf.to_dict(), dc) == pytest.approx(0.6)
+    r = tune_siso(plant, method="direct", parameters={**parameters, "target_dc_gain": 1.0})
+    assert r.error is not None and "BIBO" in r.error.message
+
+
+def _real_lag_plant(taus, gain=2):
+    denominator = [1.0]
+    for tau in taus:
+        denominator = np.polymul(denominator, [tau, 1])
+    return TransferFunction(num=[gain], den=denominator)
+
+
+def test_empirical_automatic_real_lags_choose_simplest_qualified_model():
+    plant = _real_lag_plant([4, 0.2, 0.02], gain=-2)
+    r = tune_siso(plant, method="simc", parameters={"reduction_mode": "automatic"})
+    assert r.data is not None, r.error
+    evidence = r.data["evidence"]
+    assert evidence["model_source"] == "automatic"
+    assert evidence["reduced_model"] == pytest.approx({
+        "process_gain": -2, "tau1": 4.1, "delay": 0.12, "tau2": None,
+    })
+    assert evidence["reduction"]["recommended_order"] == 1
+    assert evidence["reduction"]["candidates"][0]["step_error"] == pytest.approx(0.0183, abs=0.002)
+    assert evidence["reduction"]["candidates"][0]["frequency_error"] == pytest.approx(0.042, abs=0.004)
+
+
+def test_empirical_automatic_recommends_second_order_but_does_not_switch_pi_to_pid():
+    plant = _real_lag_plant([4, 1, 0.2])
+    settings = {"reduction_mode": "automatic", "tau_c": 1.0}
+    r = tune_siso(plant, method="simc", parameters=settings)
+    assert r.error is not None and "recomenda ordem 2" in r.error.message
+    r = tune_siso(plant, method="simc", structure="PID", parameters=settings)
+    assert r.data is not None, r.error
+    evidence = r.data["evidence"]
+    assert evidence["reduced_model"] == pytest.approx({
+        "process_gain": 2, "tau1": 4, "tau2": 1.1, "delay": 0.1,
+    })
+    assert evidence["reduction"]["selected_order"] == evidence["reduction"]["recommended_order"] == 2
+    assert [row["accepted"] for row in evidence["reduction"]["candidates"]] == [False, True]
+
+
+@pytest.mark.parametrize("method", ["simc", "amigo", "cohen_coon", "ziegler_nichols"])
+def test_empirical_no_synthetic_delay_or_mixed_inputs(method):
+    plant = _real_lag_plant([4])
+    r = tune_siso(plant, method=method, parameters={"reduction_mode": "automatic"})
+    if method == "simc":
+        assert r.data is not None, r.error
+        assert r.data["evidence"]["reduced_model"]["delay"] == 0.0
+    else:
+        assert r.error is not None and "atraso efetivo nulo" in r.error.message
+    r = tune_siso(plant, method=method, parameters={"reduction_mode": "automatic", "delay": 0.1})
+    assert r.error is not None and "Não combine" in r.error.message
+
+
+def test_empirical_rejects_oscillatory_model_and_unsuitable_real_model_fit():
+    plant = TransferFunction(num=[2], den=[1, 1, 3])
+    r = tune_siso(plant, method="simc", parameters={"reduction_mode": "automatic"})
+    assert r.error is not None and "oscilatórios" in r.error.message
+    plant = _real_lag_plant([4, 3.8, 3.5, 3, 2.8, 2, 1.8, 1.5])
+    r = tune_siso(plant, method="simc", structure="PID", parameters={"reduction_mode": "automatic"})
+    assert r.error is not None and "não passou" in r.error.message
+
+
+def test_empirical_reorders_half_rule_lags_and_accepts_original_ss_realization():
+    plant = _real_lag_plant([4, 4, 0.2]).to_state_space()
+    r = tune_siso(plant, method="simc", structure="PID", parameters={"reduction_mode": "automatic"})
+    assert r.data is not None, r.error
+    assert r.data["evidence"]["reduced_model"] == pytest.approx({
+        "process_gain": 2, "tau1": 4.1, "tau2": 4, "delay": 0.1,
+    })
+
+
+@pytest.mark.parametrize("delay_in_target", [False, True])
+def test_direct_synthesis_does_not_discard_declared_external_transfer_delay(delay_in_target):
+    plant = TransferFunction(
+        num=[1], den=[1, 1], provenance={} if delay_in_target else {"transport_delay": 0.4},
+    )
+    target = TransferFunction(
+        num=[0.8], den=[1, 2], provenance={"transport_delay": 0.4} if delay_in_target else {},
+    )
+    out = tune_siso(plant, method="direct", parameters={"target_tf": target.to_dict()})
+    assert out.error is not None
+    assert "atraso externo" in out.error.message

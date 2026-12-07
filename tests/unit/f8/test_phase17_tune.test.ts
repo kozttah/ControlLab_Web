@@ -203,3 +203,14 @@ test("Fase 17: a sintonia não ignora um atraso da bancada", async () => {
   flow.delay.trigger("input");
   assert.equal(flow.el("#btn-phase17-siso-tune").disabled, false);
 });
+
+test("Empirical automatic reduction hides manual fields and submits only applicable method parameters", () => {
+  const automatic = { reduction_mode: "automatic", tau1: "999", process_gain: "999", delay: "999", tau_c: "2", N: "12" };
+  const html = phase17TuningFieldsHtml("simc", "PID", automatic);
+  assert.match(html, /<option value="automatic" selected>/);
+  assert.doesNotMatch(html, /data-tuning-param="(?:process_gain|tau1|tau2|delay)"/);
+  assert.deepEqual(phase17TuningInput("simc", "PID", null, automatic), { reduction_mode: "automatic", tau_c: 2, N: 12 });
+  assert.deepEqual(phase17TuningInput("direct", "PI", null, {
+    target_time_constant: "1", target_order: "2", target_dc_gain: "0.75",
+  }), { target_time_constant: 1, target_order: 2, target_dc_gain: 0.75 });
+});

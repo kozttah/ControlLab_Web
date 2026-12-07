@@ -41,7 +41,9 @@ from .symbolic_qlpv import (
     ExprNode,
     NumberNode,
     ParsedExpression,
+    UnaryOpNode,
     VarNode,
+    _interval_eval,
     build_parsed_expression,
     differentiate_expression,
     evaluate_scalar,
@@ -540,138 +542,196 @@ def _build_symbolic_vector_product(
     return out
 
 
+def _active_symbols(*grids: list[list[ParsedExpression]]) -> set[str]:
+    return {v for grid in grids for row in grid for cell in row for v in cell.active_variables}
+
+
+def _linear_symbolic_atoms(pe: ParsedExpression) -> tuple[float, dict[str, tuple[ParsedExpression, float]]]:
+    """Keep exact affine coefficients of shared subexpressions (keyed by AST text).
+
+    Distinct nonlinear atoms are independent coordinates of a bounding tensor,
+    never a regression of the original matrix entries.
+    """
+    atoms: dict[str, tuple[ParsedExpression, float]] = {}
+    constant = 0.0
+
+    def collect(node: ExprNode, gain: float) -> None:
+        nonlocal constant
+        parsed = build_parsed_expression(node)
+        if not parsed.active_variables:
+            constant += gain * evaluate_scalar(parsed, {})
+        elif isinstance(node, UnaryOpNode):
+            collect(node.operand, -gain if node.op == "-" else gain)
+        elif isinstance(node, BinaryOpNode) and node.op in ("+", "-"):
+            collect(node.left, gain)
+            collect(node.right, gain if node.op == "+" else -gain)
+        elif isinstance(node, BinaryOpNode) and node.op in ("*", "/"):
+            left, right = (build_parsed_expression(n) for n in (node.left, node.right))
+            if not right.active_variables:
+                scalar = evaluate_scalar(right, {})
+                if node.op == "/" and scalar == 0.0:
+                    raise ValidationError("Divisão por zero na base medida do observador.")
+                collect(node.left, gain * scalar if node.op == "*" else gain / scalar)
+            elif node.op == "*" and not left.active_variables:
+                collect(node.right, gain * evaluate_scalar(left, {}))
+            else:
+                add_atom(parsed, gain)
+        else:
+            add_atom(parsed, gain)
+
+    def add_atom(parsed: ParsedExpression, gain: float) -> None:
+        key = parsed.to_string()
+        atoms[key] = (parsed, atoms[key][1] + gain if key in atoms else gain)
+
+    collect(pe.ast, 1.0)
+    # ParsedExpression contains dict fields and is not hashable.
+    return constant, {key: (atom, gain) for key, (atom, gain) in atoms.items() if gain != 0.0}
+
+
+def _finite_interval(pe: ParsedExpression, bounds: Mapping[str, tuple[float, float]]) -> tuple[float, float] | None:
+    if any(v not in bounds for v in pe.active_variables):
+        return None
+    try:
+        result = _interval_eval(pe.ast, bounds)
+    except (OverflowError, ZeroDivisionError, ValueError):
+        return None
+    if result is None or not all(np.isfinite(result)) or result[0] > result[1]:
+        return None
+    return float(result[0]), float(result[1])
+
+
 def _extract_measured_vertices_from_direct_exprs(
     A_meas: list[list[ParsedExpression]],
     B_meas: list[list[ParsedExpression]],
     C_meas: list[list[ParsedExpression]],
     all_bounds: Mapping[str, tuple[float, float]],
+    max_vertices: int,
 ) -> tuple[
     tuple[np.ndarray, ...],
     tuple[np.ndarray, ...],
     tuple[np.ndarray, ...],
     list[tuple[ParsedExpression, float, float]],
 ]:
-    """Extrai vértices exatos para expressões medidas escritas diretamente em variáveis (ex.: TPMT/FEMT)."""
-    active_set: set[str] = set()
-    varying_cells: list[ParsedExpression] = []
-    for grid in (A_meas, B_meas, C_meas):
-        for row in grid:
-            for pe in row:
-                if len(pe.active_variables) > 0:
-                    varying_cells.append(pe)
-                    active_set.update(pe.active_variables)
+    """Reconstruct the measured symbolic map with an exact tensor basis.
 
-    if not active_set:
-        return (
-            (_eval_expr_grid_scalar(A_meas, {}),),
-            (_eval_expr_grid_scalar(B_meas, {}),),
-            (_eval_expr_grid_scalar(C_meas, {}),),
-            [],
-        )
+    Works for symbolic recipes behind non-sector derivations without assuming
+    that their imported/interpolated TS representation is exact off-grid.
+    Bounds can be conservative; coefficient decomposition is structural.
+    """
+    grids = (A_meas, B_meas, C_meas)
+    bases: list[np.ndarray] = [np.zeros((len(g), len(g[0])), dtype=np.float64) for g in grids]
+    coefficients: dict[str, tuple[ParsedExpression, list[np.ndarray]]] = {}
+    for gi, grid in enumerate(grids):
+        for i, row in enumerate(grid):
+            for j, pe in enumerate(row):
+                constant, atoms = _linear_symbolic_atoms(pe)
+                bases[gi][i, j] = constant
+                for key, (atom, gain) in atoms.items():
+                    if key not in coefficients:
+                        coefficients[key] = (atom, [np.zeros_like(m) for m in bases])
+                    coefficients[key][1][gi][i, j] = gain
 
-    act_vars = sorted(v for v in active_set if v in all_bounds)
-    d = len(act_vars)
-    lo = np.array([all_bounds[v][0] for v in act_vars], dtype=np.float64)
-    hi = np.array([all_bounds[v][1] for v in act_vars], dtype=np.float64)
-
-    if np.all(hi == lo):
-        pt_env = {act_vars[i]: float(lo[i]) for i in range(d)}
-        return (
-            (_eval_expr_grid_scalar(A_meas, pt_env),),
-            (_eval_expr_grid_scalar(B_meas, pt_env),),
-            (_eval_expr_grid_scalar(C_meas, pt_env),),
-            [],
-        )
-
-    sampler = qmc.Sobol(d=d, scramble=True, seed=20261205)
-    pts = lo + sampler.random_base2(m=8) * (hi - lo)
-    env_vec = {act_vars[i]: pts[:, i] for i in range(d)}
-    n_pts = pts.shape[0]
-
-    basis_exprs: list[ParsedExpression] = []
-    basis_cols: list[np.ndarray] = []
-
-    for pe in varying_cells:
-        vals = np.broadcast_to(evaluate_vectorized(pe, env_vec), (n_pts,)).astype(np.float64)
-        dv = vals - float(np.mean(vals))
-        scale = float(np.max(np.abs(dv)))
-        if scale <= 1e-13:
-            continue
-        if not basis_cols:
-            basis_exprs.append(pe)
-            basis_cols.append(dv)
-        else:
-            B_mat = np.column_stack(basis_cols)
-            coef, _, _, _ = scipy_linalg.lstsq(B_mat, dv)
-            res = float(np.max(np.abs(B_mat @ coef - dv)))
-            if res > 1e-10 * (1.0 + scale):
-                basis_exprs.append(pe)
-                basis_cols.append(dv)
-
-    if not basis_exprs:
-        mid_env = {act_vars[i]: 0.5 * float(lo[i] + hi[i]) for i in range(d)}
-        return (
-            (_eval_expr_grid_scalar(A_meas, mid_env),),
-            (_eval_expr_grid_scalar(B_meas, mid_env),),
-            (_eval_expr_grid_scalar(C_meas, mid_env),),
-            [],
-        )
-
-    bounds_seq = {k: [v[0], v[1]] for k, v in all_bounds.items()}
-    synth_prems: list[tuple[ParsedExpression, float, float]] = []
-    design_cols = [np.ones(n_pts, dtype=np.float64)]
-    for b_pe in basis_exprs:
-        ext = find_global_extrema(b_pe, bounds_seq, sobol_samples=4096)
-        b_min = float(ext["computed_min"])
-        b_max = float(ext["computed_max"])
-        if b_max - b_min <= 1e-13:
-            continue
-        synth_prems.append((b_pe, b_min, b_max))
-        design_cols.append(np.broadcast_to(evaluate_vectorized(b_pe, env_vec), (n_pts,)).astype(np.float64))
-
-    if not synth_prems:
-        mid_env = {act_vars[i]: 0.5 * float(lo[i] + hi[i]) for i in range(d)}
-        return (
-            (_eval_expr_grid_scalar(A_meas, mid_env),),
-            (_eval_expr_grid_scalar(B_meas, mid_env),),
-            (_eval_expr_grid_scalar(C_meas, mid_env),),
-            [],
-        )
-
-    X_design = np.column_stack(design_cols)  # (n_pts, 1 + q)
-    q_prem = len(synth_prems)
-    r_m = 1 << q_prem
-
-    def _fit_grid_vertices(grid: list[list[ParsedExpression]]) -> tuple[np.ndarray, ...]:
-        nr = len(grid)
-        nc = len(grid[0])
-        coeffs: np.ndarray = np.empty((nr, nc, 1 + q_prem), dtype=np.float64)
-        for i in range(nr):
-            for j in range(nc):
-                pe = grid[i][j]
-                if len(pe.active_variables) == 0:
-                    coeffs[i, j, 0] = evaluate_scalar(pe, {})
-                    coeffs[i, j, 1:] = 0.0
-                else:
-                    y_vec = np.broadcast_to(evaluate_vectorized(pe, env_vec), (n_pts,)).astype(np.float64)
-                    c_fit, _, _, _ = scipy_linalg.lstsq(X_design, y_vec)
-                    coeffs[i, j, :] = c_fit
-        verts: list[np.ndarray] = []
-        for r_idx in range(r_m):
-            bits = [(r_idx >> (q_prem - 1 - k)) & 1 for k in range(q_prem)]
-            z_vec = np.array(
-                [1.0] + [synth_prems[k][2] if bits[k] == 0 else synth_prems[k][1] for k in range(q_prem)],
-                dtype=np.float64,
+    axes: list[tuple[ParsedExpression, float, float]] = []
+    directions: list[list[np.ndarray]] = []
+    for atom, mats in coefficients.values():
+        interval = _finite_interval(atom, all_bounds)
+        if interval is None:
+            raise UnsupportedModelError(
+                message=f"Não foi possível limitar a base medida para {atom.to_string()}.",
+                next_step="Use uma expressão medida com faixa verificável ou um modelo setorial explícito.",
             )
-            verts.append(_readonly_float64(np.tensordot(coeffs, z_vec, axes=([2], [0]))))
-        return tuple(verts)
+        lo, hi = interval
+        if lo == hi:
+            for base, mat in zip(bases, mats):
+                base += lo * mat
+        else:
+            axes.append((atom, lo, hi))
+            directions.append(mats)
 
-    return (
-        _fit_grid_vertices(A_meas),
-        _fit_grid_vertices(B_meas),
-        _fit_grid_vertices(C_meas),
-        synth_prems,
-    )
+    n_rules = 1 << len(axes)
+    if n_rules > max_vertices:
+        raise UnsupportedModelError(
+            message=f"A base medida exige {n_rules} vértices (limite de {max_vertices}).",
+            next_step="Reduza o número de direções medidas independentes.",
+        )
+    outputs: list[list[np.ndarray]] = [[], [], []]
+    for i in range(n_rules):
+        vertex = [b.copy() for b in bases]
+        for k, ((_, lo, hi), mats) in enumerate(zip(axes, directions)):
+            z = lo if (i >> (len(axes) - 1 - k)) & 1 else hi
+            for out, direction in zip(vertex, mats):
+                out += z * direction
+        for collection, mat in zip(outputs, vertex):
+            collection.append(_readonly_float64(mat))
+    return tuple(outputs[0]), tuple(outputs[1]), tuple(outputs[2]), axes
+
+
+def _measured_symbolic_plan(
+    grids: tuple[list[list[ParsedExpression]], list[list[ParsedExpression]], list[list[ParsedExpression]]],
+    sector_prems: Sequence[Mapping[str, Any]],
+    premise_exprs: Mapping[str, ParsedExpression],
+    bounds: Mapping[str, tuple[float, float]],
+    max_vertices: int,
+) -> tuple[
+    tuple[np.ndarray, ...],
+    tuple[np.ndarray, ...],
+    tuple[np.ndarray, ...],
+    list[tuple[ParsedExpression, float, float]],
+]:
+    active = _active_symbols(*grids)
+    if active - premise_exprs.keys() or any(
+        not _is_zero_expr(differentiate_expression(differentiate_expression(cell, name), name))
+        for grid in grids for row in grid for cell in row for name in cell.active_variables
+    ):
+        substituted = tuple([[substitute_variables(c, premise_exprs) for c in row] for row in grid] for grid in grids)
+        return _extract_measured_vertices_from_direct_exprs(
+            substituted[0], substituted[1], substituted[2], bounds, max_vertices
+        )
+    used = [sp for sp in sector_prems if sp["measured"] and sp["name"] in active]
+    if len(used) != len(active):
+        raise ValidationError("A base medida depende de uma premissa que não é mensurada.")
+    if (1 << len(used)) > max_vertices:
+        raise UnsupportedModelError("A base medida excede o limite de vértices.")
+    outputs: list[list[np.ndarray]] = [[], [], []]
+    for i in range(1 << len(used)):
+        env = {sp["name"]: float(sp["min"] if (i >> (len(used) - 1 - k)) & 1 else sp["max"])
+               for k, sp in enumerate(used)}
+        for out, grid in zip(outputs, grids):
+            out.append(_eval_expr_grid_scalar(grid, env))
+    axes = [(sp["parsed"], float(sp["min"]), float(sp["max"])) for sp in used]
+    return tuple(outputs[0]), tuple(outputs[1]), tuple(outputs[2]), axes
+
+
+def _exact_sensor_coordinates(
+    output_grid: list[list[ParsedExpression]],
+    excluded: set[int],
+) -> dict[int, tuple[int, float]]:
+    """Only a constant pure output row supports recovering a state from y."""
+    sensor: dict[int, tuple[int, float]] = {}
+    for i, row in enumerate(output_grid):
+        if any(cell.active_variables for cell in row):
+            continue
+        coefficients = [evaluate_scalar(cell, {}) for cell in row]
+        nonzero = [j for j, coef in enumerate(coefficients) if coef != 0.0]
+        if len(nonzero) == 1 and nonzero[0] not in excluded:
+            j = nonzero[0]
+            sensor.setdefault(j, (i, coefficients[j]))
+    return sensor
+
+
+def _allowed_measured_symbols(
+    state_names: Sequence[str],
+    measured: Sequence[int],
+    sector_prems: Sequence[Mapping[str, Any]],
+    external_bounds: Mapping[str, tuple[float, float]],
+) -> frozenset[str]:
+    available = {state_names[j] for j in measured}
+    # This observer interface has y and u only, no varying separate schedule.
+    available.update(name for name, (lo, hi) in external_bounds.items() if lo == hi)
+    allowed = available - {sp["name"] for sp in sector_prems}
+    allowed.update(sp["name"] for sp in sector_prems
+                   if sp["measured"] and set(sp["parsed"].active_variables) <= available)
+    return frozenset(allowed)
 
 
 def _safe_derivative_extrema(
@@ -681,19 +741,20 @@ def _safe_derivative_extrema(
     domain_bounds: Mapping[str, tuple[float, float]],
     *,
     n_sample_points: int,
-) -> tuple[float, float]:
-    """Certifica [min, max] de d(func_expr)/d(var_name) em domain_bounds com fallback seguro na fronteira."""
-    if _is_zero_expr(deriv_expr):
-        return (0.0, 0.0)
-    if len(deriv_expr.active_variables) == 0:
+) -> tuple[float, float, bool]:
+    """Return interval evidence when available, otherwise numerical evidence only."""
+    if not deriv_expr.active_variables:
         cval = evaluate_scalar(deriv_expr, {})
-        return (cval, cval)
+        return cval, cval, True
+    interval = _finite_interval(deriv_expr, domain_bounds)
+    if interval is not None:
+        return interval[0], interval[1], True
 
     bounds_seq = {k: [v[0], v[1]] for k, v in domain_bounds.items()}
     sobol_n = max(2048, n_sample_points * 8)
     try:
         ext = find_global_extrema(deriv_expr, bounds_seq, sobol_samples=sobol_n)
-        return (float(ext["computed_min"]), float(ext["computed_max"]))
+        return (float(ext["computed_min"]), float(ext["computed_max"]), False)
     except ValidationError:
         # Fallback interior caso a derivada tenha singularidade exatamente na fronteira (ex.: sqrt(x) em x=0)
         shrunk_bounds: dict[str, list[float]] = {}
@@ -702,19 +763,19 @@ def _safe_derivative_extrema(
             shrunk_bounds[k] = [lo + eps_b, hi - eps_b] if hi - lo > 4.0 * eps_b else [lo, hi]
         try:
             ext2 = find_global_extrema(deriv_expr, shrunk_bounds, sobol_samples=sobol_n)
-            return (float(ext2["computed_min"]), float(ext2["computed_max"]))
+            return (float(ext2["computed_min"]), float(ext2["computed_max"]), False)
         except ValidationError:
             # Diferenças finitas centrais vetorizadas no interior
             act = [v for v in func_expr.active_variables if v in domain_bounds]
             if var_name not in act:
-                return (0.0, 0.0)
+                return (0.0, 0.0, False)
             d = len(act)
             lo_a = np.array([domain_bounds[v][0] for v in act], dtype=np.float64)
             hi_a = np.array([domain_bounds[v][1] for v in act], dtype=np.float64)
             v_idx = act.index(var_name)
             span_v = float(hi_a[v_idx] - lo_a[v_idx])
             if span_v <= 1e-14:
-                return (0.0, 0.0)
+                return (0.0, 0.0, False)
             h_fd = max(1e-7, 1e-6 * span_v)
             sampler = qmc.Sobol(d=d, scramble=True, seed=42)
             pts = lo_a + (0.001 + 0.998 * sampler.random_base2(m=10)) * (hi_a - lo_a)
@@ -726,7 +787,7 @@ def _safe_derivative_extrema(
             fp = evaluate_vectorized(func_expr, {act[i]: pts_p[:, i] for i in range(d)})
             fm = evaluate_vectorized(func_expr, {act[i]: pts_m[:, i] for i in range(d)})
             df_vals = (fp - fm) / denom
-            return (float(np.min(df_vals)), float(np.max(df_vals)))
+            return (float(np.min(df_vals)), float(np.max(df_vals)), False)
 
 
 def _canonicalize_svd_modes(vt_rows: np.ndarray) -> np.ndarray:
@@ -1141,8 +1202,13 @@ def _group_vertex_only_rules(
         res_dc = [v["C"] - c_mean for v in verts]
         return (a_mean,), (b_mean,), (c_mean,), res_da, res_dc, [list(range(n_rules))]
 
+    # An explicit tensor axis layout takes precedence over the rule count,
+    # which can match 2**n_prem even when the vertex order isn't binary.
+    has_tensor_indices = isinstance(funcs, Sequence) and any(
+        isinstance(f, Mapping) and "axis_basis_indices" in f for f in funcs
+    )
     # 3. Hipercubo binário padrão R = 2^{n_prem}
-    if n_prem >= 1 and n_rules == (1 << n_prem):
+    if n_prem >= 1 and n_rules == (1 << n_prem) and not has_tensor_indices:
         rule_bits: list[tuple[int, ...]] = []
         has_explicit_bits = (
             isinstance(funcs, Sequence)
@@ -1351,6 +1417,11 @@ def derive_ts_unmeasured_observer_spec(
         else (_GRADIENT_FACTORIZATION_REFERENCES if method_norm == "gradient_factorization" else _USER_DEFINED_REFERENCES)
     )
 
+    coverage = "user_supplied" if method_norm == "user_defined" else "numerical_experimental"
+    active_measured_axes: list[str] | None = None
+    if any(np.any(v["D"] != 0.0) for v in ts_obj.vertices):
+        raise UnsupportedModelError("O observador TS com premissas não medidas exige D=0 neste perfil.")
+
     if has_symbolic:
         assert isinstance(ts_deriv, Mapping)
         state_bounds = _normalize_bounds_dict(ts_deriv.get("state_bounds"))
@@ -1420,27 +1491,18 @@ def derive_ts_unmeasured_observer_spec(
                 if len(sp_state_vars) == 1 and sp_state_vars[0] in state_var_names:
                     explicitly_unmeas_states.add(state_var_names.index(sp_state_vars[0]))
 
-        # Determina conjunto de símbolos medidos permitidos em A_meas / B_meas / C_meas
-        allowed_meas_symbols: set[str] = set()
-        for sp in sector_prems_clean:
-            if sp["measured"]:
-                allowed_meas_symbols.add(sp["name"])
-        for j_st, s_nm in enumerate(state_var_names):
-            if s_nm in meas_prem_set and j_st not in explicitly_unmeas_states:
-                allowed_meas_symbols.add(s_nm)
-        for e_nm in external_bounds:
-            if e_nm in meas_prem_set or (e_nm not in unmeas_prem_set and not sector_prems_clean):
-                allowed_meas_symbols.add(e_nm)
+        sensors = _exact_sensor_coordinates(C_parsed, explicitly_unmeas_states)
+        if measured_indices is not None:
+            measured_tup, unmeasured_tup = _resolve_measured_indices((plant_C[0],), n_states, measured_indices)
+            if any(j not in sensors for j in measured_tup):
+                raise HypothesisViolatedError("O observador exige uma saída constante isolada para cada estado medido.")
+        else:
+            measured_tup = tuple(sorted(sensors))
+            unmeasured_tup = tuple(j for j in range(n_states) if j not in sensors)
 
-        # Também inclui estados isolados em linhas constantes de C_parsed sem símbolos não medidos
-        for gamma in range(n_outputs):
-            row_c = C_parsed[gamma]
-            if all(len(cell.active_variables) == 0 for cell in row_c):
-                nz = [j for j in range(n_states) if abs(evaluate_scalar(row_c[j], {})) > 1e-12]
-                if len(nz) == 1 and nz[0] not in explicitly_unmeas_states:
-                    allowed_meas_symbols.add(state_var_names[nz[0]])
-
-        allowed_frozen = frozenset(allowed_meas_symbols)
+        allowed_frozen = _allowed_measured_symbols(
+            state_var_names, measured_tup, sector_prems_clean, external_bounds
+        )
 
         def _split_grid(
             grid: list[list[ParsedExpression]],
@@ -1462,54 +1524,20 @@ def derive_ts_unmeasured_observer_spec(
         B_meas_ast, B_unmeas_ast = _split_grid(B_parsed)
         C_meas_ast, C_unmeas_ast = _split_grid(C_parsed)
 
-        # Avalia matrizes medidas (A_bar_i, B_bar_i, C_bar_i) em ordem binária canônica
-        a_bar_tuple: tuple[np.ndarray, ...]
-        b_bar_tuple: tuple[np.ndarray, ...]
-        c_bar_tuple: tuple[np.ndarray, ...]
-        if sector_prems_clean:
-            meas_sp = [sp for sp in sector_prems_clean if sp["measured"]]
-            # Verifica se há variáveis de estado medidas diretas fora de sector_prems
-            direct_meas_vars: set[str] = set()
-            for grid in (A_meas_ast, B_meas_ast, C_meas_ast):
-                for row in grid:
-                    for pe in row:
-                        for v in pe.active_variables:
-                            if v not in prem_expr_map:
-                                direct_meas_vars.add(v)
-
-            if len(meas_sp) == 0 and not direct_meas_vars:
-                a_bar_tuple = (_eval_expr_grid_scalar(A_meas_ast, {}),)
-                b_bar_tuple = (_eval_expr_grid_scalar(B_meas_ast, {}),)
-                c_bar_tuple = (_eval_expr_grid_scalar(C_meas_ast, {}),)
-            elif not direct_meas_vars:
-                m_p = len(meas_sp)
-                r_m = 1 << m_p
-                a_m_list: list[np.ndarray] = []
-                b_m_list: list[np.ndarray] = []
-                c_m_list: list[np.ndarray] = []
-                for r_idx in range(r_m):
-                    bits = [(r_idx >> (m_p - 1 - k)) & 1 for k in range(m_p)]
-                    z_env = {
-                        meas_sp[k]["name"]: float(meas_sp[k]["max"] if bits[k] == 0 else meas_sp[k]["min"])
-                        for k in range(m_p)
-                    }
-                    a_m_list.append(_eval_expr_grid_scalar(A_meas_ast, z_env))
-                    b_m_list.append(_eval_expr_grid_scalar(B_meas_ast, z_env))
-                    c_m_list.append(_eval_expr_grid_scalar(C_meas_ast, z_env))
-                a_bar_tuple = tuple(a_m_list)
-                b_bar_tuple = tuple(b_m_list)
-                c_bar_tuple = tuple(c_m_list)
-            else:
-                A_m_sub = [[substitute_variables(c, prem_expr_map) for c in row] for row in A_meas_ast]
-                B_m_sub = [[substitute_variables(c, prem_expr_map) for c in row] for row in B_meas_ast]
-                C_m_sub = [[substitute_variables(c, prem_expr_map) for c in row] for row in C_meas_ast]
-                a_bar_tuple, b_bar_tuple, c_bar_tuple, _ = _extract_measured_vertices_from_direct_exprs(
-                    A_m_sub, B_m_sub, C_m_sub, all_domain_bounds
-                )
-        else:
-            a_bar_tuple, b_bar_tuple, c_bar_tuple, _ = _extract_measured_vertices_from_direct_exprs(
-                A_meas_ast, B_meas_ast, C_meas_ast, all_domain_bounds
+        if method_norm != "user_defined" and any(
+            cell.active_variables or evaluate_scalar(cell, {}) != 0.0
+            for row in B_unmeas_ast for cell in row
+        ):
+            raise UnsupportedModelError(
+                message="A matriz B depende de premissas não medidas. A decomposição automática não limita a derivada de B(x)u.",
+                next_step="Informe vértices manuais que incluam a variação de B(x)u no domínio de entrada.",
             )
+
+        a_bar_tuple, b_bar_tuple, c_bar_tuple, axes = _measured_symbolic_plan(
+            (A_meas_ast, B_meas_ast, C_meas_ast), sector_prems_clean,
+            prem_expr_map, all_domain_bounds, max_verts_int,
+        )
+        active_measured_axes = [expr.to_string() for expr, _, _ in axes]
 
         # Substitui identificadores de premissas pelas expressões de estado em A_unmeas / C_unmeas
         A_unmeas_state = (
@@ -1522,18 +1550,8 @@ def derive_ts_unmeasured_observer_spec(
             if prem_expr_map
             else C_unmeas_ast
         )
-        _ = B_unmeas_ast  # usado pela simulação simbólica fiel
-
         phi_expr = _build_symbolic_vector_product(A_unmeas_state, state_var_names)
         psi_expr = _build_symbolic_vector_product(C_unmeas_state, state_var_names)
-        out_has_nl = [not _is_zero_expr(psi_expr[g]) for g in range(n_outputs)]
-
-        if measured_indices is not None:
-            measured_tup, unmeasured_tup = _resolve_measured_indices(c_bar_tuple, n_states, measured_indices)
-        else:
-            measured_tup, unmeasured_tup, _ = _infer_sensor_isolated_states(
-                c_bar_tuple, out_has_nl, explicitly_unmeas_states
-            )
 
         diff_cols = unmeasured_tup if len(unmeasured_tup) > 0 else tuple(range(n_states))
         zero_cols = measured_tup if len(unmeasured_tup) > 0 else ()
@@ -1561,43 +1579,25 @@ def derive_ts_unmeasured_observer_spec(
                 j_c_min = np.zeros((n_outputs, n_states), dtype=np.float64)
                 j_c_max = np.zeros((n_outputs, n_states), dtype=np.float64)
 
+                bounded_analytically = True
                 for b_col in diff_cols:
                     b_nm = state_var_names[b_col]
                     for a_row in range(n_states):
-                        lo_v, hi_v = _safe_derivative_extrema(
-                            phi_expr[a_row],
-                            dphi_table[(a_row, b_col)],
-                            b_nm,
-                            all_domain_bounds,
-                            n_sample_points=n_samples_int,
+                        lo_v, hi_v, analytic = _safe_derivative_extrema(
+                            phi_expr[a_row], dphi_table[(a_row, b_col)], b_nm,
+                            all_domain_bounds, n_sample_points=n_samples_int,
                         )
-                        if abs(hi_v - lo_v) <= 1e-14:
-                            mid_v = 0.5 * (lo_v + hi_v)
-                            if abs(mid_v) <= 1e-15:
-                                mid_v = 0.0
-                            j_a_min[a_row, b_col] = mid_v
-                            j_a_max[a_row, b_col] = mid_v
-                        else:
-                            j_a_min[a_row, b_col] = lo_v
-                            j_a_max[a_row, b_col] = hi_v
-
+                        j_a_min[a_row, b_col], j_a_max[a_row, b_col] = lo_v, hi_v
+                        bounded_analytically &= analytic
                     for g_row in range(n_outputs):
-                        lo_v, hi_v = _safe_derivative_extrema(
-                            psi_expr[g_row],
-                            dpsi_table[(g_row, b_col)],
-                            b_nm,
-                            all_domain_bounds,
-                            n_sample_points=n_samples_int,
+                        lo_v, hi_v, analytic = _safe_derivative_extrema(
+                            psi_expr[g_row], dpsi_table[(g_row, b_col)], b_nm,
+                            all_domain_bounds, n_sample_points=n_samples_int,
                         )
-                        if abs(hi_v - lo_v) <= 1e-14:
-                            mid_v = 0.5 * (lo_v + hi_v)
-                            if abs(mid_v) <= 1e-15:
-                                mid_v = 0.0
-                            j_c_min[g_row, b_col] = mid_v
-                            j_c_max[g_row, b_col] = mid_v
-                        else:
-                            j_c_min[g_row, b_col] = lo_v
-                            j_c_max[g_row, b_col] = hi_v
+                        j_c_min[g_row, b_col], j_c_max[g_row, b_col] = lo_v, hi_v
+                        bounded_analytically &= analytic
+                if bounded_analytically:
+                    coverage = "analytic_interval"
 
                 j_min_stacked = np.vstack([j_a_min, j_c_min])
                 j_max_stacked = np.vstack([j_a_max, j_c_max])
@@ -1628,9 +1628,16 @@ def derive_ts_unmeasured_observer_spec(
 
     else:
         # Caso 2: TSStateSpace puramente por vértices (sem A_expr simbólica em provenance)
-        a_bar_tuple, b_bar_tuple, c_bar_tuple, res_da, res_dc, _ = _group_vertex_only_rules(
+        a_bar_tuple, b_bar_tuple, c_bar_tuple, res_da, res_dc, groups = _group_vertex_only_rules(
             ts_obj, prem_vars, meas_prem_set
         )
+
+        if method_norm != "user_defined" and any(
+            not np.array_equal(plant_B[grp[0]], plant_B[r]) for grp in groups for r in grp
+        ):
+            raise UnsupportedModelError(
+                "A matriz B varia com regras não medidas; não foi limitada a contribuição de B(x)u."
+            )
 
         explicitly_unmeas_vo: set[int] = set()
         for j_st, s_nm in enumerate(ts_obj.state_names):
@@ -1694,6 +1701,9 @@ def derive_ts_unmeasured_observer_spec(
         "n_plant_rules": ts_obj.n_vertices,
         "n_measured_rules": len(a_bar_tuple),
         "decomposition_source": decomp_source,
+        "decomposition_target": "symbolic_original" if has_symbolic else "vertex_model",
+        "perturbation_coverage": coverage,
+        "active_measured_axes": active_measured_axes,
     }
 
     return TSUnmeasuredObserverSpec(
@@ -1925,19 +1935,14 @@ def build_ts_observer_simulation_callbacks(
             else C_parsed
         )
 
-        allowed_meas_symbols: set[str] = set()
-        for sp in sector_prems_clean:
-            if sp["measured"]:
-                allowed_meas_symbols.add(sp["name"])
-        for j_m in spec.measured_indices:
-            allowed_meas_symbols.add(state_var_names[j_m])
-        for s_nm in state_var_names:
-            if s_nm in meas_prem_set:
-                allowed_meas_symbols.add(s_nm)
-        for e_nm in external_bounds:
-            if e_nm in meas_prem_set or (e_nm not in unmeas_prem_set and not sector_prems_clean):
-                allowed_meas_symbols.add(e_nm)
-        allowed_frozen = frozenset(allowed_meas_symbols)
+        sensor_map = _exact_sensor_coordinates(
+            C_parsed, set(range(n_states)) - set(spec.measured_indices)
+        )
+        if set(sensor_map) != set(spec.measured_indices):
+            raise ValidationError("A composição não dispõe de saídas isoladas para o agendamento medido.")
+        allowed_frozen = _allowed_measured_symbols(
+            state_var_names, spec.measured_indices, sector_prems_clean, external_bounds
+        )
 
         A_meas_ast = [[split_additive_by_variables(c, allowed_frozen)[0] for c in row] for row in A_parsed]
         B_meas_ast = [[split_additive_by_variables(c, allowed_frozen)[0] for c in row] for row in B_parsed]
@@ -1975,12 +1980,17 @@ def build_ts_observer_simulation_callbacks(
         psi_expr = _build_symbolic_vector_product(C_unmeas_state, state_var_names)
         b_unmeas_has_terms = any(not _is_zero_expr(c) for row in B_unmeas_state for c in row)
 
-        meas_sp = [sp for sp in sector_prems_clean if sp["measured"]]
-        synth_meas_prems: list[tuple[ParsedExpression, float, float]] = []
-        if not sector_prems_clean:
-            _, _, _, synth_meas_prems = _extract_measured_vertices_from_direct_exprs(
-                A_meas_ast, B_meas_ast, C_meas_ast, all_domain_bounds
+        if any(lo != hi for name, (lo, hi) in external_bounds.items()
+               if name in _active_symbols(A_true_state, B_true_state, C_true_state)):
+            raise UnsupportedModelError(
+                "A simulação não recebe séries de premissas externas variáveis."
             )
+        _, _, _, active_prems = _measured_symbolic_plan(
+            (A_meas_ast, B_meas_ast, C_meas_ast), sector_prems_clean,
+            prem_expr_map, all_domain_bounds, r_m,
+        )
+        if (1 << len(active_prems)) != r_m:
+            raise ValidationError("A base medida e seus pesos têm cardinalidades incompatíveis.")
 
         def _reconstruct_tilde_x_sym(y_val: np.ndarray, x_hat: np.ndarray) -> np.ndarray:
             xt = x_hat.copy()
@@ -1993,12 +2003,7 @@ def build_ts_observer_simulation_callbacks(
                 return np.ones(1, dtype=np.float64)
             xt = _reconstruct_tilde_x_sym(y_val, x_hat)
             env_m = {**ext_mid_env, **{state_var_names[i]: float(xt[i]) for i in range(n_states)}}
-            active_prems: list[tuple[ParsedExpression, float, float]] = (
-                [(sp["parsed"], sp["min"], sp["max"]) for sp in meas_sp] if meas_sp else synth_meas_prems
-            )
             m_p = len(active_prems)
-            if m_p == 0 or (1 << m_p) != r_m:
-                return np.full(r_m, 1.0 / float(r_m), dtype=np.float64)
             w0_l: list[float] = []
             w1_l: list[float] = []
             for p_pe, z_lo, z_hi in active_prems:

@@ -284,6 +284,7 @@ export class MockWorkerAdapter extends BaseEngineClient {
       runtime_id: `mock-worker-gen-${this.workerGeneration}`,
       operations: [
         "core.interconnect",
+        "core.compose_pdc_observer",
         "statespace.design_lqr",
         "statespace.design_lqi",
         "statespace.design_pole_placement",
@@ -334,6 +335,7 @@ export class MockWorkerAdapter extends BaseEngineClient {
       max_memory_bytes: this.workerStore.getStats().max_bytes,
       maturity: {
         "core.interconnect": "beta",
+        "core.compose_pdc_observer": "beta",
         "statespace.design_lqr": "beta",
         "statespace.design_lqi": "beta",
         "statespace.design_pole_placement": "beta",
@@ -863,6 +865,24 @@ export class MockWorkerAdapter extends BaseEngineClient {
       request.operation === "identification.generate_prbs"
     ) {
       return this.runMockIdentificationPhase15(request, responseRevision, payload);
+    }
+
+    if (request.operation === "core.compose_pdc_observer") {
+      if (
+        Object.keys(payload).some(key => key !== "pdc" && key !== "observer") ||
+        Object.keys(request.options).length !== 0 ||
+        !isPlainObject(payload.pdc) || payload.pdc.kind !== "PDCController" ||
+        !isPlainObject(payload.observer) || payload.observer.kind !== "DynamicController"
+      ) {
+        throw new ControlLabBridgeError(
+          "VALIDATION_ERROR",
+          "A composição exige PDCController e DynamicController canônicos e options vazio.",
+        );
+      }
+      throw new ControlLabBridgeError(
+        "SOLVER_UNAVAILABLE",
+        "A composição de PDC e observador TS precisa do motor científico; o Mock não fabrica controladores.",
+      );
     }
 
     if (request.operation === "fuzzy.derive_ts_unmeasured_observer_spec") {

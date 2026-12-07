@@ -705,6 +705,46 @@ export interface InterconnectModelsResult extends Record<string, unknown> {
   closed_loop: Record<string, unknown>;
 }
 
+/** Exactly one source per controller. Canonical inline DTOs are validated by F1. */
+export type ComposePdcObserverPayload = (
+  | { pdc: Record<string, unknown>; pdc_ref?: never }
+  | { pdc?: never; pdc_ref: ObjectRef }
+) & (
+  | { observer: Record<string, unknown>; observer_ref?: never }
+  | { observer?: never; observer_ref: ObjectRef }
+);
+
+export interface ComposedPdcObserverController extends Record<string, unknown> {
+  kind: "DynamicController";
+  schema_version: "1.0.0";
+  id: string;
+  revision: number;
+  dt: number | null;
+  feedback_sign: FeedbackSign;
+  interconnection_scheme: "observer_based";
+  Ac: RealTensor;
+  Bc: RealTensor;
+  Cc: RealTensor;
+  Dc: RealTensor;
+  initial_state: RealTensor;
+  state_names: string[];
+  ports: {
+    inputs: [{ name: "y"; role: "y"; size: number }];
+    outputs: [{ name: "u"; role: "u"; size: number }];
+  };
+  provenance: Record<string, unknown> & {
+    ts_observer_pdc_composite: Record<string, unknown> & {
+      nominal_only: true;
+      closed_loop_verified: false;
+    };
+  };
+}
+
+export interface ComposePdcObserverResult extends Record<string, unknown> {
+  controller: ComposedPdcObserverController;
+  separation_warning: string;
+}
+
 export interface ImportPvmPayload {
   bytes_base64: string;
 }

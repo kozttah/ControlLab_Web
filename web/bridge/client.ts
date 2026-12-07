@@ -16,6 +16,8 @@ import {
   type CheckPbhResult,
   type CheckPersistenceOfExcitationPayload,
   type CheckPersistenceOfExcitationResult,
+  type ComposePdcObserverPayload,
+  type ComposePdcObserverResult,
   type ComputeGramiansPayload,
   type ComputeGramiansResult,
   type DatasetToCsvPayload,
@@ -360,6 +362,11 @@ export interface ControlLabEngineClient {
     options?: ExecuteOptions,
   ): Promise<TypedRpcResponse<SolveSylvesterResult>>;
   // Phase 15 — Core / IO
+  composePdcObserver?(
+    context: RpcCallContext,
+    payload: ComposePdcObserverPayload,
+    options?: ExecuteOptions,
+  ): Promise<TypedRpcResponse<ComposePdcObserverResult>>;
   interconnectModels?(
     context: RpcCallContext,
     payload: InterconnectModelsPayload,
@@ -1237,6 +1244,19 @@ export abstract class BaseEngineClient implements TsModelingEngineClient {
     );
   }
 
+  public composePdcObserver(
+    context: RpcCallContext,
+    payload: ComposePdcObserverPayload,
+    options?: ExecuteOptions,
+  ): Promise<TypedRpcResponse<ComposePdcObserverResult>> {
+    return this.executeTyped<ComposePdcObserverResult>(
+      "core.compose_pdc_observer",
+      context,
+      payload,
+      options,
+    );
+  }
+
   public interconnectModels(
     context: RpcCallContext,
     payload: InterconnectModelsPayload,
@@ -1670,6 +1690,8 @@ export abstract class BaseEngineClient implements TsModelingEngineClient {
 
 export { RPC_API_VERSION };
 export type {
+  ComposePdcObserverPayload,
+  ComposePdcObserverResult,
   CheckPbhPayload,
   CheckPbhResult,
   CheckPersistenceOfExcitationPayload,

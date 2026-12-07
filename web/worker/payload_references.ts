@@ -54,6 +54,12 @@ function sources(operation: string, payload: Record<string, unknown>): readonly 
   if (operation === "io.dataset_to_csv") {
     return [{ target: "dataset", inline: ["dataset"], refs: ["dataset_ref"], kinds: ["Dataset"] }];
   }
+  if (operation === "core.compose_pdc_observer") {
+    return [
+      { target: "pdc", inline: ["pdc"], refs: ["pdc_ref"], kinds: ["PDCController"] },
+      { target: "observer", inline: ["observer"], refs: ["observer_ref"], kinds: ["DynamicController"] },
+    ];
+  }
   if (operation === "core.reuse_model") {
     return [{ target: "model", inline: ["model"], refs: ["model_ref"], kinds: REUSABLE }];
   }

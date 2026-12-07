@@ -20,6 +20,7 @@ null fields. Every group is checked for ambiguity before any store lookup.
 | Operation | Accepted inline source / reference aliases | Canonical target | Referenced DTO kinds |
 | --- | --- | --- | --- |
 | `core.reuse_model` | `model` / `model_ref` | `model` | StateSpace, TransferFunction, IdentifiedModel, and the three TS discriminants below |
+| `core.compose_pdc_observer` | `pdc` / `pdc_ref`; independently `observer` / `observer_ref` | `pdc`, `observer` | PDCController and DynamicController, respectively |
 | `identification.fit_arx`, `fit_oe`, `fit_subspace` | `dataset` / `dataset_ref`; independently `val_dataset` / `val_dataset_ref` | `dataset`, `val_dataset` | Dataset |
 | `identification.validate_model` | `model` or `plant` / `model_ref` or `plant_ref` | `model` | StateSpace, TransferFunction, IdentifiedModel |
 | `identification.validate_model` | `val_dataset` or `dataset` / `val_dataset_ref` or `dataset_ref`; independently `train_dataset` / `train_dataset_ref` | `val_dataset`, `train_dataset` | Dataset |

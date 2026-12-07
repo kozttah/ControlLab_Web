@@ -1,8 +1,8 @@
-# Handoff F8/F9 — WP-PH15-05F
+# Handoff F8/F9 — WP-PH15-05F-F8-LMI-DSL-3INDEX-FORALL-AND-NONLINEAR-OUTPUT-OBS
 
 **Base:** `498075717490ecfced2cd0cba61dea5e8f1f1c54`.
 **Data:** 2026-12-07 (UTC).
-**Parecer inicial F9:** `blocked_by_gate` até a execução MATLAB/YALMIP. A evidência numérica de runtime foi obtida abaixo; o aceite formal no estado do projeto ainda não foi registrado.
+**Parecer inicial F9:** `blocked_by_gate` até a execução MATLAB/YALMIP. A evidência numérica de runtime foi obtida abaixo; o encerramento desse bloqueio está na seção 5.
 
 ## Escopo
 
@@ -43,4 +43,10 @@ Aba 7: ampliação de `forall` a três ou mais índices, com limites independent
 | 9. Maturidade | Sem promoção de maturidade ou alteração de método experimental. |
 | 10. Limitação | Evidência de runtime acima, no mesmo código exportado do candidato. |
 
-Este registro não altera a `main` nem marca `ACCEPTED_BY_F9` no estado do projeto.
+## 5. Registro de aceite
+
+- Revisor independente: F9 (revisão científica e parecer inicial); Maestro (registro da execução que encerra o bloqueio).
+- Commit SHA auditado: `3ea04d6b9387e6b84f12b1b7dc31ace7a1ae0dba` (implementação científica inalterada desde o candidato `a1ec7bbf23784ad55489c8fd253edeaaa21b22bd`).
+- Data (UTC): 2026-12-07.
+- Veredito F9: accepted.
+- Escopo: **T-PH15-05F aprovado**. A execução dos sete blocos em MATLAB Online/YALMIP satisfez a única ressalva do parecer inicial. Este aceite não encerra a Fase 15 nem altera o CI.

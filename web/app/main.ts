@@ -1004,6 +1004,7 @@ export function mountControlLabApp(
         });
       } else if (
         reg.kind === "DynamicController" ||
+        reg.kind === "NonlinearDynamicController" ||
         String(reg.kind) === "StateFeedbackController" ||
         String(reg.kind) === "PDCController"
       ) {

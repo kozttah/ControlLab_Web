@@ -32,6 +32,7 @@ import zlib
 import numpy as np
 
 from control_lab.core.controllers import DynamicController, PDCController, StateFeedbackController
+from control_lab.core.nonlinear_controller import NonlinearDynamicController
 from control_lab.core.models import (
     Dataset,
     FuzzySystem,
@@ -801,6 +802,8 @@ def _infer_capabilities(
     for c in controllers:
         if isinstance(c, StateFeedbackController):
             _add_req("core.state_feedback_controller")
+        elif isinstance(c, NonlinearDynamicController):
+            _add_req("core.nonlinear_dynamic_controller")
         elif isinstance(c, DynamicController):
             _add_req("core.dynamic_controller")
         elif isinstance(c, PDCController):

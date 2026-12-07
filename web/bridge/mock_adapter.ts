@@ -285,6 +285,8 @@ export class MockWorkerAdapter extends BaseEngineClient {
       operations: [
         "core.interconnect",
         "core.compose_pdc_observer",
+        "core.compose_nonlinear_pdc_observer",
+        "core.evaluate_nonlinear_controller",
         "statespace.design_lqr",
         "statespace.design_lqi",
         "statespace.design_pole_placement",
@@ -336,6 +338,8 @@ export class MockWorkerAdapter extends BaseEngineClient {
       maturity: {
         "core.interconnect": "beta",
         "core.compose_pdc_observer": "beta",
+        "core.compose_nonlinear_pdc_observer": "beta",
+        "core.evaluate_nonlinear_controller": "beta",
         "statespace.design_lqr": "beta",
         "statespace.design_lqi": "beta",
         "statespace.design_pole_placement": "beta",
@@ -867,7 +871,7 @@ export class MockWorkerAdapter extends BaseEngineClient {
       return this.runMockIdentificationPhase15(request, responseRevision, payload);
     }
 
-    if (request.operation === "core.compose_pdc_observer") {
+    if (["core.compose_pdc_observer", "core.compose_nonlinear_pdc_observer", "core.evaluate_nonlinear_controller"].includes(request.operation)) {
       if (
         Object.keys(payload).some(key => key !== "pdc" && key !== "observer") ||
         Object.keys(request.options).length !== 0 ||

@@ -2,13 +2,30 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://controllab-web.local/schemas/v1.0.0/controller.schema.json",
   "title": "Canonical Controller Hierarchy Schema v1.0.0",
-  "description": "Controladores distintos conforme ADR-005, Seção 4.1, Seção 4.2 e Apêndice B: StateFeedbackController, DynamicController e PDCController.",
+  "description": "Controladores distintos conforme ADR-005, Seção 4.1, Seção 4.2 e Apêndice B: StateFeedbackController, DynamicController, PDCController e NonlinearDynamicController.",
   "oneOf": [
     { "$ref": "#/$defs/StateFeedbackController" },
     { "$ref": "#/$defs/DynamicController" },
-    { "$ref": "#/$defs/PDCController" }
+    { "$ref": "#/$defs/PDCController" },
+    { "$ref": "#/$defs/NonlinearDynamicController" }
   ],
   "$defs": {
+    "NonlinearDynamicController": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "schema_version", "id", "revision", "profile", "plant", "pdc", "observer", "provenance"],
+      "properties": {
+        "kind": { "const": "NonlinearDynamicController" },
+        "schema_version": { "const": "1.0.0" },
+        "id": { "type": "string", "minLength": 1 },
+        "revision": { "type": "integer", "minimum": 0 },
+        "profile": { "const": "ts_pdc_sector_observer_explicit_v1" },
+        "plant": { "$ref": "ts_state_space.schema.json" },
+        "pdc": { "$ref": "#/$defs/PDCController" },
+        "observer": { "$ref": "#/$defs/DynamicController" },
+        "provenance": { "type": "object" }
+      }
+    },
     "FeedbackSign": {
       "type": "string",
       "enum": ["negative", "positive"]

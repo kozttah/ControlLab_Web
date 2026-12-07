@@ -49,6 +49,7 @@ from .models import (
     TSStateSpace,
     TransferFunction,
 )
+from .nonlinear_controller import NonlinearDynamicController
 from .serialization import restore_model
 from .tensors import array_to_tensor, ensure_finite_float64, pair_to_complex, tensor_to_array
 
@@ -87,6 +88,8 @@ SUPPORTED_OPERATIONS: frozenset[str] = frozenset(
         "io.export_pathsim_script",
         "core.interconnect",
         "core.compose_pdc_observer",
+        "core.compose_nonlinear_pdc_observer",
+        "core.evaluate_nonlinear_controller",
         "core.validate_interconnection",
         "statespace.design_lqr",
         "statespace.design_lqi",
@@ -561,6 +564,7 @@ def _restore_canonical_object(raw_obj: Any, *, field_name: str = "model") -> Any
             Experiment,
             StateFeedbackController,
             DynamicController,
+            NonlinearDynamicController,
             PDCController,
         ),
     ):
@@ -932,6 +936,35 @@ def _handle_compose_pdc_observer(req: dict[str, Any], store: Any) -> dict[str, A
         assumptions={"nominal_only": True}, diagnostics={"closed_loop_verified": False},
         provenance=result.provenance, warnings=[SEPARATION_WARNING], error=None,
         fallback_algorithm="core.compose_pdc_observer",
+    )
+
+
+def _handle_core_nonlinear_controller(req: dict[str, Any], store: Any) -> dict[str, Any]:
+    from .composite import SEPARATION_WARNING
+
+    payload, operation = req["payload"], req["operation"]
+    if req["options"]:
+        raise ValidationError("A operação de controle não linear exige options vazio.")
+    if operation == "core.compose_nonlinear_pdc_observer":
+        if set(payload) != {"plant", "pdc", "observer"}:
+            raise ValidationError("Forneça os DTOs canônicos inline plant, pdc e observer.")
+        objects = tuple(_restore_canonical_object(payload[k], field_name=k) for k in ("plant", "pdc", "observer"))
+        ctrl = NonlinearDynamicController(*objects)
+        value = {"controller": ctrl.to_dict(), "separation_warning": SEPARATION_WARNING}
+    else:
+        if set(payload) != {"controller", "x_hat", "y"}:
+            raise ValidationError("A avaliação exige controller, x_hat e y.")
+        ctrl = _restore_canonical_object(payload["controller"], field_name="controller")
+        if not isinstance(ctrl, NonlinearDynamicController):
+            raise ValidationError("A avaliação exige um NonlinearDynamicController.")
+        value = ctrl.evaluate(
+            _coerce_array(payload["x_hat"], name="x_hat", ndim=1),
+            _coerce_array(payload["y"], name="y", ndim=1),
+        )
+    return _build_rpc_response(
+        request_id=req["request_id"], project_id=req["project_id"], project_revision=req["project_revision"],
+        status="warning", result=value, assumptions={"closed_loop_verified": False}, diagnostics={},
+        provenance=ctrl.provenance, warnings=[SEPARATION_WARNING], error=None, fallback_algorithm=operation,
     )
 
 
@@ -4308,6 +4341,8 @@ _DISPATCH_TABLE = {
     "rpc.capabilities": _handle_capabilities,
     "core.interconnect": _handle_core_interconnect,
     "core.compose_pdc_observer": _handle_compose_pdc_observer,
+    "core.compose_nonlinear_pdc_observer": _handle_core_nonlinear_controller,
+    "core.evaluate_nonlinear_controller": _handle_core_nonlinear_controller,
     "core.validate_interconnection": _handle_core_interconnect,
     "statespace.design_lqr": _handle_statespace_design_lqr,
     "statespace.design_lqi": _handle_statespace_design_lqi,

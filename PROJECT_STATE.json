@@ -39,7 +39,7 @@
       "2026-12-04": 2,
       "2026-12-05": 5,
       "2026-12-06": 2,
-      "2026-12-07": 3
+      "2026-12-07": 4
     }
   },
   "audit_reference": {
@@ -8741,11 +8741,14 @@
         "T-PH15-05"
       ],
       "acceptance_cmd": "npm --prefix web run typecheck && node scripts/run_web_tests.mjs --scope f8 && npm --prefix web run build",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/Phase15-Engine-To-UI-Feature-Parity.md",
       "acceptance_requirements": [
         "Disponibilizar no Workspace Dock (modal de composição/interconexão) a seleção de um PDCController e de um Observador TS (medido ou não medido) registrados no Workspace, verificando compatibilidade de dimensões/dt, exibindo o aviso do princípio da separação e registrando o DynamicController composto resultante no Workspace Dock com badge dedicado."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-PH15-05I-F8-WORKSPACE-COMPOSE-PDC-OBSERVER-UI.md",
+      "acceptance_scope": "f8_workspace_pdc_observer_composition_with_validation_persistence_and_limit_warning"
     },
     {
       "wp_id": "WP-PH15-06-F8-PHASE15-MANUAL-UPDATE",

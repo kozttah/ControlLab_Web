@@ -39,7 +39,7 @@
       "2026-12-04": 2,
       "2026-12-05": 5,
       "2026-12-06": 2,
-      "2026-12-07": 12
+      "2026-12-07": 13
     }
   },
   "audit_reference": {
@@ -9107,13 +9107,16 @@
         "T-PH16-05"
       ],
       "acceptance_cmd": "ruff check control_lab tests && python -m pytest tests/oracles/ tests/security/ -q && python -m pytest tests/e2e/test_phase16_experiments.py -q && python scripts/project_governance.py",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/Phase16-Comparable-Reproducible-Experiments.md",
       "acceptance_requirements": [
         "Entregar roteiro e exemplo auditados no manual, repetir a jornada em Chromium e Firefox e verificar rastreabilidade de revisões, reabertura/reexecução, tolerâncias, acessibilidade, recursos e falhas explícitas.",
         "Como última etapa, revisar e sincronizar README principal, índice documental, Wiki e manuais (Markdown e PDF quando afetado) com a versão validada. Registrar no parecer os links ou revisões e justificar superfícies sem alterações, conforme a regra de fechamento do AGENTS.md.",
         "Publicar parecer independente com evidência dos cinco critérios no build candidato, incluindo CI A–G. Não iniciar a Fase 17 automaticamente."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-PH16-07-F9-ENSAIO-GATE.md",
+      "acceptance_scope": "phase16_integrated_reproducible_experiments_and_documentation_closure"
     }
   ],
   "audit_history": [

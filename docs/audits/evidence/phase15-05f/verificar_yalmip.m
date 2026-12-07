@@ -3,7 +3,8 @@ run(fullfile(fileparts(mfilename('fullpath')), 'observador.m'));
 expected = [1, 0, 0; -0.4, 32, 0; 5.6, 36, 0; 5.6, 0, 36; ...
             11.6, 0, 40; 5.2, 36, 32; 17.2, 40, 36];
 tol = 1e-9;
-assert(numel(Constraints) == 7 && numel(block_names) == 7);
+% O objeto lmi é escalar; length(Constraints) conta as restrições que contém.
+assert(length(Constraints) == 7 && numel(block_names) == 7);
 assign(x, zeros(3, 1));
 origin = check(Constraints);
 origin = origin(:);

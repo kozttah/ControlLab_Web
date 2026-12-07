@@ -2,7 +2,7 @@
 
 **Base:** `498075717490ecfced2cd0cba61dea5e8f1f1c54`.
 **Data:** 2026-12-07 (UTC).
-**Parecer F9 independente:** `blocked_by_gate`. T-PH15-05F ainda não aprovado: falta executar a exportação MATLAB/YALMIP, não apenas revisar sua estrutura.
+**Parecer inicial F9:** `blocked_by_gate` até a execução MATLAB/YALMIP. A evidência numérica de runtime foi obtida abaixo; o aceite formal no estado do projeto ainda não foi registrado.
 
 ## Escopo
 
@@ -15,11 +15,18 @@ Aba 7: ampliação de `forall` a três ou mais índices, com limites independent
 - `npm --prefix web run typecheck` e build de produção (46 artefatos locais): passaram. A suíte dedicada F8 cobre a prévia, fusão, fluxo da Aba 7 e a execução do CVXPY com 7 e 10 blocos.
 - [DSL](../evidence/phase15-05f/observador.lmi), [CVXPY](../evidence/phase15-05f/observador.py) e [YALMIP](../evidence/phase15-05f/observador.m) foram capturados sem edição na mesma sessão. Os blocos seguem a ordem `P`, `(i,k)=(1,1),(1,2),(2,1),(2,2)`, `(i,j,k)=(1,2,1),(1,2,2)`.
 - `python docs/audits/evidence/phase15-05f/verificar_cvxpy.py`: executado com CVXPY 1.9.4, sem solver; 7 cones, margem na origem de `-1e-4` em todos, erro absoluto máximo medido `0` nos vetores unitários.
-- MATLAB/YALMIP indisponível no ambiente utilizado. A estrutura foi revisada, mas não conta como execução. De um MATLAB com o YALMIP no path, rode a partir da raiz:
-  ```matlab
-  run('docs/audits/evidence/phase15-05f/verificar_yalmip.m')
+- **MATLAB Online/YALMIP (T-PH15-05F): passou numericamente.** MATLAB R2026b Update 2 (`26.2.0.3468271`), YALMIP `R20250626_fix2`, e `observador.m` sem edição do commit candidato `a1ec7bbf23784ad55489c8fd253edeaaa21b22bd`. A execução montou sete restrições. As sete folgas na origem foram `-0.0001`; os coeficientes nos vetores unitários coincidiram com a tabela de referência (erro absoluto máximo `0`, tolerância `1e-9`), sem chamar solver. A única correção no verificador foi contar as restrições com `length(Constraints)`, pois `numel` conta o objeto YALMIP, não as restrições que ele agrega. Nenhum workflow foi alterado.
+  ```text
+  lmi_0                  -0.0001    1.0    0    0
+  lmi_1_i=1,k=1          -0.0001   -0.4   32    0
+  lmi_2_i=1,k=2          -0.0001    5.6   36    0
+  lmi_3_i=2,k=1          -0.0001    5.6    0   36
+  lmi_4_i=2,k=2          -0.0001   11.6    0   40
+  lmi_5_i=1,j=2,k=1      -0.0001    5.2   36   32
+  lmi_6_i=1,j=2,k=2      -0.0001   17.2   40   36
+  T-PH15-05F YALMIP: erro máximo 0; MATLAB 26.2.0.3468271 (R2026b) Update 2
   ```
-  O verificador não chama o solver. Ele testa as sete folgas na origem e nos vetores unitários, compara a margem e os coeficientes a `1e-9` e imprime a versão MATLAB. Anexe a saída, a versão/revisão do YALMIP e o SHA do commit candidato.
+  Para repetir, com o YALMIP disponível no path: `run('docs/audits/evidence/phase15-05f/verificar_yalmip.m')`.
 
 ## Checklist do Apêndice E
 
@@ -30,10 +37,10 @@ Aba 7: ampliação de `forall` a três ou mais índices, com limites independent
 | 3. Caso analítico | [Tabela de referência escrita antes da implementação](../../architecture/Phase15-Engine-To-UI-Feature-Parity.md#t-ph15-05f--oráculo-independente-dos-termos-cruzados-do-observador-ts). |
 | 4. Oráculo independente | Comparação F9 com cálculo analítico escalar e matricial; scripts não fornecem os valores de referência. |
 | 5. Ownership e ouro | Código e testes de produto restritos à F8; handoff/evidência pelo Maestro. Sem alterações em contratos, fixtures ouro ou oráculos F9. |
-| 6. CPython / Pyodide | Decomposição real na Aba 7 e exportação CVXPY executada fora do navegador; MATLAB/YALMIP pendente. |
+| 6. CPython / Pyodide | Decomposição real na Aba 7 e exportação CVXPY executada fora do navegador; MATLAB Online/YALMIP executado com erro máximo 0. |
 | 7. Versões e schemas | Sem mudança de schema/RPC. Compatibilidade do limite legado verificada. |
 | 8. Evidência anexa | DSL e scripts originais, comandos e verificadores numéricos acima. |
 | 9. Maturidade | Sem promoção de maturidade ou alteração de método experimental. |
-| 10. Limitação | Falta o runtime MATLAB/YALMIP para o teste obrigatório, documentado neste handoff. |
+| 10. Limitação | Evidência de runtime acima, no mesmo código exportado do candidato. |
 
-Não marcar `ACCEPTED_BY_F9` nem encerrar a Fase 15 até anexar a evidência do MATLAB/YALMIP ao commit integrado.
+Este registro não altera a `main` nem marca `ACCEPTED_BY_F9` no estado do projeto.

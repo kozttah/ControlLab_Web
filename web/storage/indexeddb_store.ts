@@ -372,9 +372,11 @@ class InMemoryIDBTransaction implements IDBTransactionLike {
       if (!orig) {
         throw new Error(`ObjectStore '${name}' não existe.`);
       }
-      const copiedRecords = new Map<string, unknown>();
-      for (const [k, v] of orig.records.entries()) {
-        copiedRecords.set(k, cloneRecord(v));
+      // Read requests already clone the returned record; do not eagerly clone
+      // every unrelated DTO for a single-key preflight lookup.
+      const copiedRecords = new Map(orig.records);
+      if (mode !== "readonly") {
+        for (const [k, v] of copiedRecords) copiedRecords.set(k, cloneRecord(v));
       }
       this.stagedStores.set(name, {
         keyPath: orig.keyPath,
@@ -482,10 +484,7 @@ class InMemoryIDBTransaction implements IDBTransactionLike {
       return;
     }
     this.scheduledFinalize = true;
-    // A browser transaction stays active for the whole request task, including
-    // promise continuations. Finalizing in a microtask can close it between
-    // awaited helper calls while a following write is still in flight.
-    setTimeout(() => {
+    queueMicrotask(() => {
       this.scheduledFinalize = false;
       if (this.aborted || this.finished || this.pendingOps > 0) {
         return;
@@ -982,7 +981,12 @@ export class IndexedDBProjectStore {
 
     await this.runTransaction(["objects"], "readwrite", async (tx) => {
       const store = tx.objectStore("objects");
-      await this.assertObjectRevision(store, projectId, objectId, revision, kind, record.value);
+      const previous = (await idbReqToPromise(store.get(record.storage_key))) as StoredObjectRecord | undefined;
+      assertReplayArchiveRevision(objectId, revision, kind, record.value, previous);
+      if (isReplaySourceChange(kind, record.value, previous)) {
+        const rows = (await idbReqToPromise(store.index("by_project").getAll(projectId))) as StoredObjectRecord[];
+        assertReplaySourceRevision(objectId, revision, previous.kind, rows);
+      }
       await idbReqToPromise(store.put(record));
     });
     return record;
@@ -1173,7 +1177,12 @@ export class IndexedDBProjectStore {
               content_hash: computeCanonicalSha256(cleanVal),
               created_at: now,
             };
-            await this.assertObjectRevision(objectsStore, input.project_id, objInput.object_id, objInput.revision, kind, cleanVal);
+            const previous = (await idbReqToPromise(objectsStore.get(objRec.storage_key))) as StoredObjectRecord | undefined;
+            assertReplayArchiveRevision(objInput.object_id, objInput.revision, kind, cleanVal, previous);
+            if (isReplaySourceChange(kind, cleanVal, previous)) {
+              const rows = (await idbReqToPromise(objectsStore.index("by_project").getAll(input.project_id))) as StoredObjectRecord[];
+              assertReplaySourceRevision(objInput.object_id, objInput.revision, previous.kind, rows);
+            }
             await idbReqToPromise(objectsStore.put(objRec));
           }
         }

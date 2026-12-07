@@ -12,6 +12,7 @@ import {
   isPlainObject,
   isPyProxyLike,
 } from "../bridge/protocol.ts";
+import { assertReplayArchiveRevision, assertReplaySourceRevision, experimentPinsSource, isReplaySourceChange } from "../storage/experiment_revisions.ts";
 import type { StoredProjectSnapshot } from "../storage/indexeddb_store.ts";
 
 export interface ModelKey {
@@ -224,6 +225,11 @@ export class WorkerModelStore {
     }
 
     const existing = this.entries.get(compositeKey);
+    assertReplayArchiveRevision(objectId, revision, options?.kind, cleanValue, existing);
+    if (isReplaySourceChange(kind, cleanValue, existing)) {
+      assertReplaySourceRevision(objectId, revision, existing.kind,
+        Array.from(this.entries.values()).filter(entry => entry.project_id === projectId));
+    }
     const existingBytes = existing ? existing.byte_size : 0;
     const neededAdditionalBytes = byteSize - existingBytes;
     const neededAdditionalEntries = existing ? 0 : 1;
@@ -236,11 +242,16 @@ export class WorkerModelStore {
     const toEvict: StoredModelEntry[] = [];
     if (projectedBytes > this.maxBytes || projectedCount > this.maxEntries) {
       // Ordena apenas entradas de projetos NÃO pinados em ordem LRU (Map mantém ordem de acesso)
+      const deferredSources: StoredModelEntry[] = [];
       for (const entry of this.entries.values()) {
         if (entry.key === compositeKey) {
           continue;
         }
         if (this.pinnedProjects.has(entry.project_id)) {
+          continue;
+        }
+        if (this.hasSourcePin(entry, toEvict)) {
+          deferredSources.push(entry);
           continue;
         }
         toEvict.push(entry);
@@ -252,6 +263,13 @@ export class WorkerModelStore {
         ) {
           break;
         }
+      }
+      for (const entry of deferredSources) {
+        if (projectedBytes <= this.maxBytes && projectedCount <= this.maxEntries) break;
+        if (this.hasSourcePin(entry, toEvict)) continue;
+        toEvict.push(entry);
+        projectedBytes -= entry.byte_size;
+        projectedCount -= 1;
       }
     }
 
@@ -357,7 +375,7 @@ export class WorkerModelStore {
   ): boolean {
     const key = makeCompositeModelKey(projectId, objectId, revision);
     const existing = this.entries.get(key);
-    if (!existing) {
+    if (!existing || this.hasSourcePin(existing)) {
       return false;
     }
     this.entries.delete(key);
@@ -474,6 +492,15 @@ export class WorkerModelStore {
       restored += 1;
     }
     return restored;
+  }
+
+  private hasSourcePin(source: StoredModelEntry, evicted: StoredModelEntry[] = []): boolean {
+    if (source.kind !== "StateSpace" && source.kind !== "DynamicController") return false;
+    for (const entry of this.entries.values()) {
+      if (entry.project_id === source.project_id && experimentPinsSource(entry,
+        source.object_id, source.revision, source.kind) && !evicted.includes(entry)) return true;
+    }
+    return false;
   }
 
   private cloneEntry(entry: StoredModelEntry): StoredModelEntry {

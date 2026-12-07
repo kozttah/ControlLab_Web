@@ -14,6 +14,7 @@ from control_lab.diagnostics import (
 )
 
 from .controllers import DynamicController, PDCController, StateFeedbackController
+from .experiments import ExperimentDefinition, ExperimentResult
 from .interconnect import TSClosedLoop
 from .models import (
     Dataset,
@@ -44,6 +45,8 @@ def serialize_model(obj: Any) -> dict[str, Any]:
             NonlinearDynamicController,
             PDCController,
             Experiment,
+            ExperimentDefinition,
+            ExperimentResult,
             TSClosedLoop,
             Result,
         ),
@@ -104,6 +107,10 @@ def restore_model(payload: Mapping[str, Any] | str | bytes) -> Any:
         return PDCController.from_dict(data)
     if kind == "Experiment":
         return Experiment.from_dict(data)
+    if kind == "ExperimentDefinition":
+        return ExperimentDefinition.from_dict(data)
+    if kind == "ExperimentResult":
+        return ExperimentResult.from_dict(data)
     if kind == "TSClosedLoop":
         return TSClosedLoop.from_dict(data)
 

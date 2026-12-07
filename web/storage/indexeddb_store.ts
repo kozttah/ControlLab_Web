@@ -15,6 +15,8 @@ import {
   type RpcResponse,
 } from "../bridge/protocol.ts";
 
+import { assertArchivedExperimentPayload, assertReplayArchiveRevision, assertReplaySourceRevision, isReplaySourceChange } from "./experiment_revisions.ts";
+
 export const IDB_DEFAULT_DB_NAME = "controllab_web_projects" as const;
 export const IDB_SCHEMA_VERSION = 1 as const;
 export const IDB_STORES = [
@@ -480,7 +482,10 @@ class InMemoryIDBTransaction implements IDBTransactionLike {
       return;
     }
     this.scheduledFinalize = true;
-    queueMicrotask(() => {
+    // A browser transaction stays active for the whole request task, including
+    // promise continuations. Finalizing in a microtask can close it between
+    // awaited helper calls while a following write is still in flight.
+    setTimeout(() => {
       this.scheduledFinalize = false;
       if (this.aborted || this.finished || this.pendingOps > 0) {
         return;
@@ -894,6 +899,43 @@ export class IndexedDBProjectStore {
     return result;
   }
 
+  private async assertObjectRevision(
+    store: IDBObjectStoreLike, projectId: string, objectId: string, revision: number,
+    kind: string, value: Record<string, unknown>,
+  ): Promise<void> {
+    const previous = (await idbReqToPromise(store.get(makeObjectStorageKey(projectId, objectId, revision)))) as StoredObjectRecord | undefined;
+    assertReplayArchiveRevision(objectId, revision, kind, value, previous);
+    if (isReplaySourceChange(kind, value, previous)) {
+      const rows = (await idbReqToPromise(store.index("by_project").getAll(projectId))) as StoredObjectRecord[];
+      assertReplaySourceRevision(objectId, revision, previous.kind, rows);
+    }
+  }
+
+  public async validateExperimentReplay(projectId: string, payload: Record<string, unknown>): Promise<void> {
+    const experiment = payload.experiment;
+    if (typeof experiment !== "object" || experiment === null || Array.isArray(experiment)) return;
+    const { id, revision } = experiment as Record<string, unknown>;
+    if (typeof id !== "string" || !id || typeof revision !== "number" || !Number.isSafeInteger(revision) || revision < 0) return;
+    await this.runTransaction(["objects"], "readonly", async tx => {
+      const store = tx.objectStore("objects");
+      const archived = (await idbReqToPromise(store.get(makeObjectStorageKey(projectId, id, revision)))) as StoredObjectRecord | undefined;
+      if (archived?.kind !== "ExperimentDefinition") return;
+      const rows = (await idbReqToPromise(store.index("by_project").getAll(projectId))) as StoredObjectRecord[];
+      assertArchivedExperimentPayload(payload, archived, rows);
+    });
+  }
+
+  /** Preflight before talking to the Worker, even on cache-only registration. */
+  public async validateObjectRegistration(
+    projectId: string, objectId: string, revision: number, value: Record<string, unknown>, kind?: string,
+  ): Promise<void> {
+    const clean = ensureFiniteJson(value, "$.object.value");
+    await this.runTransaction(["objects"], "readonly", tx => this.assertObjectRevision(
+      tx.objectStore("objects"), projectId, objectId, revision,
+      kind ?? (typeof clean.kind === "string" && clean.kind.length > 0 ? clean.kind : "GenericObject"), clean,
+    ));
+  }
+
   public async putObject(
     projectId: string,
     objectId: string,
@@ -940,6 +982,7 @@ export class IndexedDBProjectStore {
 
     await this.runTransaction(["objects"], "readwrite", async (tx) => {
       const store = tx.objectStore("objects");
+      await this.assertObjectRevision(store, projectId, objectId, revision, kind, record.value);
       await idbReqToPromise(store.put(record));
     });
     return record;
@@ -1130,6 +1173,7 @@ export class IndexedDBProjectStore {
               content_hash: computeCanonicalSha256(cleanVal),
               created_at: now,
             };
+            await this.assertObjectRevision(objectsStore, input.project_id, objInput.object_id, objInput.revision, kind, cleanVal);
             await idbReqToPromise(objectsStore.put(objRec));
           }
         }

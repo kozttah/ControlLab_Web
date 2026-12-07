@@ -22,6 +22,8 @@ import {
   markBufferTransferred,
   rehydrateBufferRefsInRecord,
   RPC_API_VERSION,
+  EXPERIMENT_OPERATIONS,
+  EXPERIMENT_PROGRESS_STAGES,
   validateRpcResponse,
   verifyPostTransferDetachment,
   type CapabilityDescriptor,
@@ -43,6 +45,7 @@ import type {
   WorkerRuntimeOptions,
 } from "../worker/pyodide_worker.ts";
 import type { PyProxyRegistryStats } from "../worker/pyproxy_guard.ts";
+
 
 export type WorkerTransportFactory = () => {
   worker: WorkerLikeTransport;
@@ -67,7 +70,7 @@ interface PendingRpcEntry {
   cancelTimer?: ReturnType<typeof setTimeout>;
   bridgeTransferMs: number;
   timedOut: boolean;
-  tsCancelled?: boolean;
+  cooperativeCancelled?: boolean;
   interrupt?: Uint8Array;
 }
 
@@ -416,6 +419,8 @@ export class PyodideEngineClient extends BaseEngineClient {
       );
     }
 
+    await this.store.validateObjectRegistration(projectId, objectId, revision, value, options?.kind);
+
     await this.sendControlAndWait(
       {
         kind: "register_object",
@@ -512,8 +517,8 @@ export class PyodideEngineClient extends BaseEngineClient {
       return true;
     }
 
-    if (isTsModelingOperation(pending.request.operation)) {
-      pending.tsCancelled = true;
+    if (isTsModelingOperation(pending.request.operation) || pending.request.operation === EXPERIMENT_OPERATIONS.run) {
+      pending.cooperativeCancelled = true;
       if (pending.interrupt) {
         // Pyodide consumes byte 0. Byte 1 remains set for the Worker to
         // discard a result when a native call could not be interrupted.
@@ -666,7 +671,7 @@ export class PyodideEngineClient extends BaseEngineClient {
         ? performance.now()
         : Date.now();
 
-    const interruptBuffer = isTsModelingOperation(request.operation) &&
+    const interruptBuffer = (isTsModelingOperation(request.operation) || request.operation === EXPERIMENT_OPERATIONS.run) &&
       globalThis.crossOriginIsolated === true && typeof SharedArrayBuffer !== "undefined"
       ? new SharedArrayBuffer(2)
       : undefined;
@@ -938,10 +943,25 @@ export class PyodideEngineClient extends BaseEngineClient {
     if (!isPlainObject(rawData)) {
       return;
     }
+    if (rawData.type === "experiment_progress") {
+      const requestId = rawData.request_id;
+      const pending = typeof requestId === "string" ? this.pendingRpc.get(requestId) : undefined;
+      if (typeof requestId === "string" && pending && !pending.cooperativeCancelled && !pending.timedOut &&
+        pending.request.operation === EXPERIMENT_OPERATIONS.run &&
+        !this.coordinator.isStaleRevision(pending.request.project_id, pending.request.project_revision) &&
+        isPlainObject(rawData.progress)) {
+        const { stage, elapsed_ms } = rawData.progress;
+        const acceptedStage = EXPERIMENT_PROGRESS_STAGES.find(value => value === stage);
+        if (acceptedStage && typeof elapsed_ms === "number" && Number.isFinite(elapsed_ms) && elapsed_ms >= 0) {
+          this.emitExperimentProgress({ request_id: requestId, progress: { stage: acceptedStage, elapsed_ms } });
+        }
+      }
+      return;
+    }
     if (rawData.type === "ts_modeling_progress") {
       const requestId = rawData.request_id;
       const pending = typeof requestId === "string" ? this.pendingRpc.get(requestId) : undefined;
-      if (typeof requestId === "string" && pending && !pending.tsCancelled && !pending.timedOut &&
+      if (typeof requestId === "string" && pending && !pending.cooperativeCancelled && !pending.timedOut &&
         isTsModelingOperation(pending.request.operation) &&
         !this.coordinator.isStaleRevision(pending.request.project_id, pending.request.project_revision) &&
         isPlainObject(rawData.progress)) {
@@ -1071,7 +1091,7 @@ export class PyodideEngineClient extends BaseEngineClient {
 
       try {
         const valid = validateRpcResponse(rawResp);
-        if (pending.timedOut && (valid.error?.code === "CANCELLED" || pending.tsCancelled)) {
+        if (pending.timedOut && (valid.error?.code === "CANCELLED" || pending.cooperativeCancelled)) {
           pending.resolve({
             response: buildFailureRpcResponse({
               request_id: pending.request.request_id,
@@ -1090,14 +1110,14 @@ export class PyodideEngineClient extends BaseEngineClient {
           });
           return;
         }
-        if (pending.tsCancelled && valid.error?.code !== "CANCELLED") {
+        if (pending.cooperativeCancelled && valid.error?.code !== "CANCELLED") {
           pending.resolve({
             response: buildFailureRpcResponse({
               request_id: pending.request.request_id,
               project_id: pending.request.project_id,
               project_revision: pending.request.project_revision,
               code: "CANCELLED",
-              message: "A solicitação de modelagem TS foi cancelada.",
+              message: "A solicitação científica foi cancelada.",
               algorithm: pending.request.operation,
               lib_versions: this.getCapabilities().lib_versions,
             }),

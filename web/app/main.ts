@@ -41,6 +41,7 @@ import {
   getTabPanelAriaAttributes,
 } from "./accessibility.ts";
 import { ControlLabShell } from "./shell.ts";
+import { ExperimentComparisonController, renderExperimentComparisonHtml } from "./experiment_comparison.ts";
 import {
   PROJECT_TAB_IDS,
   PROJECT_TAB_METADATA,
@@ -303,7 +304,7 @@ export function mountControlLabApp(
     const attrStr = Object.entries(attrs)
       .map(([k, v]) => `${k}="${escapeHtml(v)}"`)
       .join(" ");
-    return `<button type="button" class="touch-control" data-tab-id="${escapeHtml(tabId)}" ${attrStr}>${escapeHtml(meta.label)}</button>`;
+    return `<button type="button" class="touch-control" data-tab-id="${escapeHtml(tabId)}" aria-label="${escapeHtml(meta.label)}" title="${escapeHtml(meta.label)}" ${attrStr}>${escapeHtml(meta.shortLabel)}</button>`;
   }).join("");
 
   container.innerHTML = [
@@ -424,6 +425,7 @@ export function mountControlLabApp(
     renderNewObjectModalHtml(),
     renderWorkspaceExamplesModalHtml(),
     renderWorkspaceInterconnectModalHtml(),
+    renderExperimentComparisonHtml(),
     renderWorkspaceImportPvmModalHtml(),
     renderStatespaceJsonModalHtml(),
     `<div id="controllab-live-polite" class="sr-only" aria-live="polite"></div>`,
@@ -559,6 +561,12 @@ export function mountControlLabApp(
     },
   });
 
+  const experimentCompare = new ExperimentComparisonController({
+    shell, client, container,
+    download: (blob, filename) => { if (doc) triggerBlobDownload(blob, filename, doc); },
+    report: () => btnExportSessionReportEl?.click(),
+  });
+
   const identificationView = new IdentificationView({ shell, container });
   const sisoView = new SisoView({ shell, container });
   const statespaceView = new StatespaceView({
@@ -658,8 +666,9 @@ export function mountControlLabApp(
       revSummaryEl.textContent = `Rev. Projeto: ${lqr.getProjectRevision()} | Rev. Modelo: ${lqr.getPlant().revision}`;
     }
     if (btnHeaderExportCtrlabEl) {
-      btnHeaderExportCtrlabEl.disabled = !exportGuard.allowed;
-      if (exportGuard.allowed) btnHeaderExportCtrlabEl.removeAttribute("aria-disabled");
+      const canSaveProject = shell.canExportCtrlLab();
+      btnHeaderExportCtrlabEl.disabled = !canSaveProject;
+      if (canSaveProject) btnHeaderExportCtrlabEl.removeAttribute("aria-disabled");
       else btnHeaderExportCtrlabEl.setAttribute("aria-disabled", "true");
     }
     if (btnHeaderExportPvmEl) {
@@ -905,6 +914,7 @@ export function mountControlLabApp(
     }
 
     workspaceDock.render();
+    experimentCompare.render();
     inspectorDrawer.render();
   };
 
@@ -1017,12 +1027,12 @@ export function mountControlLabApp(
           feedback_sign: sign,
           summary: reg.summary,
         });
-      } else {
+      } else if (reg.kind !== "ExperimentDefinition" && reg.kind !== "ExperimentResult") {
         addSystemFromObject(reg.id, reg.revision, reg.kind, reg.value, reg.summary);
       }
     }
 
-    const certificates: SessionReportCertificateItem[] = [];
+    const certificates: SessionReportCertificateItem[] = experimentCompare.reportEntries();
     const committedLqr = lqr.getCommittedSnapshot();
     if (committedLqr) {
       if (committedLqr.controller_ref) {
@@ -1806,11 +1816,11 @@ export function mountControlLabApp(
             lastExportPayload.requestId,
             lastExportPayload.configurationRevision,
           );
-        } else if (!lastExportPayload.offlineDesign) {
+        } else if (!lastExportPayload.offlineDesign && !lastExportPayload.nativeExperimentArchive) {
           lqr.assertExportAllowed();
         }
         if (
-          lastExportPayload.pvmControllerKind !== "dynamic" &&
+          lastExportPayload.pvmControllerKind !== "dynamic" && !lastExportPayload.nativeExperimentArchive &&
           lastExportPayload.projectRevision !== undefined &&
           (lastExportPayload.projectRevision !== lqr.getCommittedSnapshot()?.project_revision ||
             lastExportPayload.projectId !== lqr.getCommittedSnapshot()?.project_id ||
@@ -2014,6 +2024,7 @@ export function mountControlLabApp(
       }
       unsubShell();
       unsubAnnouncer();
+      experimentCompare.dispose();
       shell.dispose();
       client.dispose();
     },

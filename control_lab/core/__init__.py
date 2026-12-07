@@ -15,6 +15,7 @@ from .controllers import (
     PDCController,
     StateFeedbackController,
 )
+from .experiments import ExperimentDefinition, ExperimentResult
 from .interconnect import (
     TSClosedLoop,
     get_closed_loop_matrix,
@@ -62,6 +63,8 @@ __all__ = [
     "Dataset",
     "DynamicController",
     "Experiment",
+    "ExperimentDefinition",
+    "ExperimentResult",
     "FuzzySystem",
     "IdentifiedModel",
     "PDCController",

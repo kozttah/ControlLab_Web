@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://controllab-web.local/schemas/v1.0.0/experiment_definition.schema.json",
+  "title": "ControlLab ExperimentDefinition v1.0.0",
+  "description": "Closed-loop, single-rate discrete SISO; negative unit feedback and strictly proper plant. n_steps is the number of updates, with n_steps+1 displayed samples. Semantic validation is also required for identities, finitude, periods, compatible units, and relationships among field values.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["kind", "id", "revision", "schema_version", "dt", "n_steps", "plant_ref", "controller_refs", "scenarios", "units", "metrics_version"],
+  "properties": {
+    "kind": {"const": "ExperimentDefinition"},
+    "id": {"type": "string", "minLength": 1},
+    "revision": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
+    "schema_version": {"const": "1.0.0"},
+    "dt": {"type": "number", "exclusiveMinimum": 0},
+    "n_steps": {"type": "integer", "minimum": 2, "maximum": 10000},
+    "plant_ref": {"$ref": "#/$defs/plantRef"},
+    "controller_refs": {
+      "type": "array", "minItems": 2, "maxItems": 2, "uniqueItems": true,
+      "items": {"$ref": "#/$defs/controllerRef"}
+    },
+    "scenarios": {"type": "array", "minItems": 1, "maxItems": 3, "items": {"$ref": "#/$defs/scenario"}},
+    "units": {
+      "type": "object", "additionalProperties": false, "required": ["output", "input"],
+      "description": "Shared channel labels. Metrics derive their units from these labels: IAE output×seconds, peaks input, overshoot percent, settling seconds.",
+      "properties": {"output": {"type": "string"}, "input": {"type": "string"}}
+    },
+    "metrics_version": {"const": "1.0.0"}
+  },
+  "$defs": {
+    "identity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "id", "revision"],
+      "properties": {
+        "kind": {"enum": ["StateSpace", "DynamicController", "ExperimentDefinition"]},
+        "id": {"type": "string", "minLength": 1},
+        "revision": {"type": "integer", "minimum": 0, "maximum": 9007199254740991}
+      }
+    },
+    "plantRef": {
+      "$ref": "#/$defs/identity",
+      "properties": {"kind": {"const": "StateSpace"}}
+    },
+    "controllerRef": {
+      "$ref": "#/$defs/identity",
+      "properties": {"kind": {"const": "DynamicController"}}
+    },
+    "metric": {"enum": ["iae", "peak_u", "peak_v", "overshoot_percent", "settling_time"]},
+    "step": {
+      "type": "object", "additionalProperties": false, "required": ["initial", "final", "index"],
+      "properties": {
+        "initial": {"type": "number"}, "final": {"type": "number"},
+        "index": {"type": "integer", "minimum": 0, "maximum": 10000}
+      }
+    },
+    "saturation": {
+      "type": "object", "additionalProperties": false, "required": ["lower", "upper"],
+      "properties": {"lower": {"type": "number"}, "upper": {"type": "number"}}
+    },
+    "requirement": {
+      "type": "object", "additionalProperties": false, "required": ["metric", "sense", "limit", "tolerance"],
+      "properties": {
+        "metric": {"$ref": "#/$defs/metric"},
+        "sense": {"enum": ["upper", "lower"]},
+        "limit": {"type": "number"},
+        "tolerance": {"type": "number", "minimum": 0}
+      }
+    },
+    "scenario": {
+      "type": "object", "additionalProperties": false, "required": ["id", "x0", "reference"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "plant_ref": {"$ref": "#/$defs/plantRef"},
+        "x0": {"type": "array", "minItems": 1, "maxItems": 128, "items": {"type": "number"}},
+        "reference": {"$ref": "#/$defs/step"},
+        "disturbance": {"$ref": "#/$defs/step"},
+        "saturation": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/saturation"}]},
+        "requirements": {"type": "array", "maxItems": 32, "items": {"$ref": "#/$defs/requirement"}},
+        "settling_fraction": {"type": "number", "exclusiveMinimum": 0, "maximum": 1},
+        "settling_absolute": {"type": ["number", "null"], "exclusiveMinimum": 0},
+        "settling_window": {"type": "integer", "minimum": 2, "maximum": 10001}
+      }
+    }
+  }
+}

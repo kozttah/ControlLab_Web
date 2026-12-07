@@ -1,0 +1,338 @@
+{
+  "kind": "ExperimentResult",
+  "schema_version": "1.0.0",
+  "id": "f9-ab-result",
+  "revision": 1,
+  "definition_ref": {
+    "kind": "ExperimentDefinition",
+    "id": "f9-ab-compare",
+    "revision": 1
+  },
+  "engine_version": "f9-manual-reference",
+  "metrics_version": "1.0.0",
+  "provenance": {
+    "oracle": "direct rational recurrence; examples only"
+  },
+  "cells": [
+    {
+      "scenario_id": "nominal",
+      "plant_ref": {
+        "kind": "StateSpace",
+        "id": "f9-plant",
+        "revision": 1
+      },
+      "controller_ref": {
+        "kind": "DynamicController",
+        "id": "f9-p025",
+        "revision": 1
+      },
+      "status": "success",
+      "series": {
+        "t": [
+          0.0,
+          1.0,
+          2.0,
+          3.0
+        ],
+        "r": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "y": [
+          0.0,
+          0.25,
+          0.3125,
+          0.328125
+        ],
+        "v": [
+          0.25,
+          0.1875,
+          0.171875,
+          0.16796875
+        ],
+        "u": [
+          0.25,
+          0.1875,
+          0.171875,
+          0.16796875
+        ],
+        "d": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "metrics": {
+        "iae": 2.4375,
+        "peak_u": 0.25,
+        "peak_v": null,
+        "overshoot_percent": 0.0,
+        "settling_time": null
+      },
+      "requirements": [
+        {
+          "metric": "iae",
+          "status": "not_met",
+          "value": 2.4375,
+          "reason": "Acima do limite."
+        },
+        {
+          "metric": "peak_u",
+          "status": "met",
+          "value": 0.25,
+          "reason": "Dentro do limite."
+        },
+        {
+          "metric": "settling_time",
+          "status": "not_met",
+          "value": null,
+          "reason": "Não acomodou no horizonte."
+        }
+      ],
+      "diagnostics": []
+    },
+    {
+      "scenario_id": "variant-load",
+      "plant_ref": {
+        "kind": "StateSpace",
+        "id": "f9-plant",
+        "revision": 2
+      },
+      "controller_ref": {
+        "kind": "DynamicController",
+        "id": "f9-p025",
+        "revision": 1
+      },
+      "status": "success",
+      "series": {
+        "t": [
+          0.0,
+          1.0,
+          2.0,
+          3.0
+        ],
+        "r": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "y": [
+          0.0,
+          0.1875,
+          0.05859375,
+          0.018310546875
+        ],
+        "v": [
+          0.25,
+          0.203125,
+          0.2353515625,
+          0.24542236328125
+        ],
+        "u": [
+          0.25,
+          0.203125,
+          0.2353515625,
+          0.24542236328125
+        ],
+        "d": [
+          0.0,
+          -0.25,
+          -0.25,
+          -0.25
+        ]
+      },
+      "metrics": {
+        "iae": 2.75390625,
+        "peak_u": 0.25,
+        "peak_v": 0.25,
+        "overshoot_percent": 0.0,
+        "settling_time": null
+      },
+      "requirements": [
+        {
+          "metric": "iae",
+          "status": "not_met",
+          "value": 2.75390625,
+          "reason": "Acima do limite."
+        },
+        {
+          "metric": "peak_u",
+          "status": "met",
+          "value": 0.25,
+          "reason": "Dentro do limite."
+        },
+        {
+          "metric": "settling_time",
+          "status": "not_met",
+          "value": null,
+          "reason": "Não acomodou no horizonte."
+        }
+      ],
+      "diagnostics": []
+    },
+    {
+      "scenario_id": "nominal",
+      "plant_ref": {
+        "kind": "StateSpace",
+        "id": "f9-plant",
+        "revision": 1
+      },
+      "controller_ref": {
+        "kind": "DynamicController",
+        "id": "f9-p05",
+        "revision": 1
+      },
+      "status": "success",
+      "series": {
+        "t": [
+          0.0,
+          1.0,
+          2.0,
+          3.0
+        ],
+        "r": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "y": [
+          0.0,
+          0.5,
+          0.5,
+          0.5
+        ],
+        "v": [
+          0.5,
+          0.25,
+          0.25,
+          0.25
+        ],
+        "u": [
+          0.5,
+          0.25,
+          0.25,
+          0.25
+        ],
+        "d": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "metrics": {
+        "iae": 2.0,
+        "peak_u": 0.5,
+        "peak_v": null,
+        "overshoot_percent": 0.0,
+        "settling_time": null
+      },
+      "requirements": [
+        {
+          "metric": "iae",
+          "status": "met",
+          "value": 2.0,
+          "reason": "Dentro do limite."
+        },
+        {
+          "metric": "peak_u",
+          "status": "not_met",
+          "value": 0.5,
+          "reason": "Acima do limite."
+        },
+        {
+          "metric": "settling_time",
+          "status": "not_met",
+          "value": null,
+          "reason": "Não acomodou no horizonte."
+        }
+      ],
+      "diagnostics": []
+    },
+    {
+      "scenario_id": "variant-load",
+      "plant_ref": {
+        "kind": "StateSpace",
+        "id": "f9-plant",
+        "revision": 2
+      },
+      "controller_ref": {
+        "kind": "DynamicController",
+        "id": "f9-p05",
+        "revision": 1
+      },
+      "status": "success",
+      "series": {
+        "t": [
+          0.0,
+          1.0,
+          2.0,
+          3.0
+        ],
+        "r": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "y": [
+          0.0,
+          0.1875,
+          0.09375,
+          0.046875
+        ],
+        "v": [
+          0.5,
+          0.40625,
+          0.453125,
+          0.4765625
+        ],
+        "u": [
+          0.25,
+          0.25,
+          0.25,
+          0.25
+        ],
+        "d": [
+          0.0,
+          -0.25,
+          -0.25,
+          -0.25
+        ]
+      },
+      "metrics": {
+        "iae": 2.71875,
+        "peak_u": 0.25,
+        "peak_v": 0.5,
+        "overshoot_percent": 0.0,
+        "settling_time": null
+      },
+      "requirements": [
+        {
+          "metric": "iae",
+          "status": "not_met",
+          "value": 2.71875,
+          "reason": "Acima do limite."
+        },
+        {
+          "metric": "peak_u",
+          "status": "met",
+          "value": 0.25,
+          "reason": "Dentro do limite."
+        },
+        {
+          "metric": "settling_time",
+          "status": "not_met",
+          "value": null,
+          "reason": "Não acomodou no horizonte."
+        }
+      ],
+      "diagnostics": []
+    }
+  ]
+}

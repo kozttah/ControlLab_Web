@@ -1,0 +1,682 @@
+{
+  "fixture_id": "T-PH16-02-siso-rational-samples",
+  "schema_version": "1.0.0",
+  "absolute_tolerance": 1e-10,
+  "provenance": "Exact Fraction implementation in tests/oracles/test_phase16_experiment_reference.py; no producer imported.",
+  "cases": [
+    {
+      "id": "P025",
+      "problem": {
+        "plant": {
+          "a": 0.5,
+          "b": 1,
+          "c": 1,
+          "x0": 0
+        },
+        "sample_time": 1,
+        "samples": 4,
+        "reference": {
+          "index": 0,
+          "before": 0,
+          "after": 1
+        },
+        "disturbance": {
+          "index": 0,
+          "before": 0,
+          "after": 0
+        },
+        "bounds": null,
+        "settling": {
+          "mode": "percent",
+          "width": 2,
+          "min_samples": 2
+        },
+        "gains": [
+          0.25,
+          0
+        ]
+      },
+      "series": {
+        "t": [
+          0.0,
+          1.0,
+          2.0,
+          3.0
+        ],
+        "r": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "y": [
+          0.0,
+          0.25,
+          0.3125,
+          0.328125
+        ],
+        "v": [
+          0.25,
+          0.1875,
+          0.171875,
+          0.16796875
+        ],
+        "u": [
+          0.25,
+          0.1875,
+          0.171875,
+          0.16796875
+        ],
+        "d": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "metrics": {
+        "iae": 2.4375,
+        "peak_u": 0.25,
+        "peak_v": 0.25,
+        "overshoot_pct": 0.0,
+        "settling_s": null,
+        "load_return_s": null
+      }
+    },
+    {
+      "id": "P05",
+      "problem": {
+        "plant": {
+          "a": 0.5,
+          "b": 1,
+          "c": 1,
+          "x0": 0
+        },
+        "sample_time": 1,
+        "samples": 4,
+        "reference": {
+          "index": 0,
+          "before": 0,
+          "after": 1
+        },
+        "disturbance": {
+          "index": 0,
+          "before": 0,
+          "after": 0
+        },
+        "bounds": null,
+        "settling": {
+          "mode": "percent",
+          "width": 2,
+          "min_samples": 2
+        },
+        "gains": [
+          0.5,
+          0
+        ]
+      },
+      "series": {
+        "t": [
+          0.0,
+          1.0,
+          2.0,
+          3.0
+        ],
+        "r": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "y": [
+          0.0,
+          0.5,
+          0.5,
+          0.5
+        ],
+        "v": [
+          0.5,
+          0.25,
+          0.25,
+          0.25
+        ],
+        "u": [
+          0.5,
+          0.25,
+          0.25,
+          0.25
+        ],
+        "d": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "metrics": {
+        "iae": 2.0,
+        "peak_u": 0.5,
+        "peak_v": 0.5,
+        "overshoot_pct": 0.0,
+        "settling_s": null,
+        "load_return_s": null
+      }
+    },
+    {
+      "id": "P05-clipped",
+      "problem": {
+        "plant": {
+          "a": 0.5,
+          "b": 1,
+          "c": 1,
+          "x0": 0
+        },
+        "sample_time": 1,
+        "samples": 4,
+        "reference": {
+          "index": 0,
+          "before": 0,
+          "after": 1
+        },
+        "disturbance": {
+          "index": 0,
+          "before": 0,
+          "after": 0
+        },
+        "bounds": [
+          -1,
+          0.25
+        ],
+        "settling": {
+          "mode": "percent",
+          "width": 2,
+          "min_samples": 2
+        },
+        "gains": [
+          0.5,
+          0
+        ]
+      },
+      "series": {
+        "t": [
+          0.0,
+          1.0,
+          2.0,
+          3.0
+        ],
+        "r": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "y": [
+          0.0,
+          0.25,
+          0.375,
+          0.4375
+        ],
+        "v": [
+          0.5,
+          0.375,
+          0.3125,
+          0.28125
+        ],
+        "u": [
+          0.25,
+          0.25,
+          0.25,
+          0.25
+        ],
+        "d": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "metrics": {
+        "iae": 2.375,
+        "peak_u": 0.25,
+        "peak_v": 0.5,
+        "overshoot_pct": 0.0,
+        "settling_s": null,
+        "load_return_s": null
+      }
+    },
+    {
+      "id": "PI-Euler",
+      "problem": {
+        "plant": {
+          "a": 0.5,
+          "b": 1,
+          "c": 1,
+          "x0": 0
+        },
+        "sample_time": 0.5,
+        "samples": 6,
+        "reference": {
+          "index": 0,
+          "before": 0,
+          "after": 1
+        },
+        "disturbance": {
+          "index": 0,
+          "before": 0,
+          "after": 0
+        },
+        "bounds": null,
+        "settling": {
+          "mode": "percent",
+          "width": 2,
+          "min_samples": 2
+        },
+        "gains": [
+          1,
+          0.5
+        ]
+      },
+      "series": {
+        "t": [
+          0.0,
+          0.5,
+          1.0,
+          1.5,
+          2.0,
+          2.5
+        ],
+        "r": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "y": [
+          0.0,
+          1.0,
+          0.75,
+          0.875,
+          0.875,
+          0.90625
+        ],
+        "v": [
+          1.0,
+          0.25,
+          0.5,
+          0.4375,
+          0.46875,
+          0.46875
+        ],
+        "u": [
+          1.0,
+          0.25,
+          0.5,
+          0.4375,
+          0.46875,
+          0.46875
+        ],
+        "d": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "metrics": {
+        "iae": 0.75,
+        "peak_u": 1.0,
+        "peak_v": 1.0,
+        "overshoot_pct": 0.0,
+        "settling_s": null,
+        "load_return_s": null
+      }
+    },
+    {
+      "id": "PI-postlimiter-load-variant",
+      "problem": {
+        "plant": {
+          "a": 0.5,
+          "b": 0.75,
+          "c": 1,
+          "x0": 0
+        },
+        "sample_time": 0.5,
+        "samples": 6,
+        "reference": {
+          "index": 0,
+          "before": 0,
+          "after": 1
+        },
+        "disturbance": {
+          "index": 2,
+          "before": 0,
+          "after": -0.25
+        },
+        "bounds": [
+          -0.25,
+          0.5
+        ],
+        "settling": {
+          "mode": "percent",
+          "width": 2,
+          "min_samples": 2
+        },
+        "gains": [
+          1,
+          0.5
+        ]
+      },
+      "series": {
+        "t": [
+          0.0,
+          0.5,
+          1.0,
+          1.5,
+          2.0,
+          2.5
+        ],
+        "r": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "y": [
+          0.0,
+          0.375,
+          0.5625,
+          0.46875,
+          0.421875,
+          0.3984375
+        ],
+        "v": [
+          1.0,
+          0.875,
+          0.84375,
+          1.046875,
+          1.2265625,
+          1.39453125
+        ],
+        "u": [
+          0.5,
+          0.5,
+          0.5,
+          0.5,
+          0.5,
+          0.5
+        ],
+        "d": [
+          0.0,
+          0.0,
+          -0.25,
+          -0.25,
+          -0.25,
+          -0.25
+        ]
+      },
+      "metrics": {
+        "iae": 1.5859375,
+        "peak_u": 0.5,
+        "peak_v": 1.39453125,
+        "overshoot_pct": 0.0,
+        "settling_s": null,
+        "load_return_s": null
+      }
+    },
+    {
+      "id": "negative-step-terminal-overshoot",
+      "problem": {
+        "plant": {
+          "a": 0.5,
+          "b": 1,
+          "c": 1,
+          "x0": 0
+        },
+        "sample_time": 0.25,
+        "samples": 5,
+        "reference": {
+          "index": 1,
+          "before": 0,
+          "after": -1
+        },
+        "disturbance": {
+          "index": 0,
+          "before": 0,
+          "after": 0
+        },
+        "bounds": null,
+        "settling": {
+          "mode": "percent",
+          "width": 2,
+          "min_samples": 2
+        },
+        "gains": [
+          1.25,
+          0
+        ]
+      },
+      "series": {
+        "t": [
+          0.0,
+          0.25,
+          0.5,
+          0.75,
+          1.0
+        ],
+        "r": [
+          0.0,
+          -1.0,
+          -1.0,
+          -1.0,
+          -1.0
+        ],
+        "y": [
+          0.0,
+          0.0,
+          -1.25,
+          -0.3125,
+          -1.015625
+        ],
+        "v": [
+          0.0,
+          -1.25,
+          0.3125,
+          -0.859375,
+          0.01953125
+        ],
+        "u": [
+          0.0,
+          -1.25,
+          0.3125,
+          -0.859375,
+          0.01953125
+        ],
+        "d": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "metrics": {
+        "iae": 0.484375,
+        "peak_u": 1.25,
+        "peak_v": 1.25,
+        "overshoot_pct": 25.0,
+        "settling_s": null,
+        "load_return_s": null
+      }
+    },
+    {
+      "id": "constant-reference-with-absolute-band",
+      "problem": {
+        "plant": {
+          "a": 0.5,
+          "b": 1,
+          "c": 1,
+          "x0": 0
+        },
+        "sample_time": 1,
+        "samples": 5,
+        "reference": {
+          "index": 0,
+          "before": 0,
+          "after": 0
+        },
+        "disturbance": {
+          "index": 0,
+          "before": 0,
+          "after": 0
+        },
+        "bounds": null,
+        "settling": {
+          "mode": "absolute",
+          "width": 0.1,
+          "min_samples": 2
+        },
+        "gains": [
+          0.5,
+          0
+        ]
+      },
+      "series": {
+        "t": [
+          0.0,
+          1.0,
+          2.0,
+          3.0,
+          4.0
+        ],
+        "r": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "y": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "v": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "u": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "d": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "metrics": {
+        "iae": 0.0,
+        "peak_u": 0.0,
+        "peak_v": 0.0,
+        "overshoot_pct": null,
+        "settling_s": 0.0,
+        "load_return_s": null
+      }
+    },
+    {
+      "id": "PI-settles-with-final-window",
+      "problem": {
+        "plant": {
+          "a": 0.5,
+          "b": 1,
+          "c": 1,
+          "x0": 0
+        },
+        "sample_time": 0.5,
+        "samples": 4,
+        "reference": {
+          "index": 0,
+          "before": 0,
+          "after": 1
+        },
+        "disturbance": {
+          "index": 0,
+          "before": 0,
+          "after": 0
+        },
+        "bounds": null,
+        "settling": {
+          "mode": "percent",
+          "width": 2,
+          "min_samples": 2
+        },
+        "gains": [
+          1,
+          1
+        ]
+      },
+      "series": {
+        "t": [
+          0.0,
+          0.5,
+          1.0,
+          1.5
+        ],
+        "r": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "y": [
+          0.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "v": [
+          1.0,
+          0.5,
+          0.5,
+          0.5
+        ],
+        "u": [
+          1.0,
+          0.5,
+          0.5,
+          0.5
+        ],
+        "d": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "metrics": {
+        "iae": 0.5,
+        "peak_u": 1.0,
+        "peak_v": 1.0,
+        "overshoot_pct": 0.0,
+        "settling_s": 0.5,
+        "load_return_s": null
+      }
+    }
+  ]
+}

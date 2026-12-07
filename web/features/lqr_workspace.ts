@@ -832,6 +832,36 @@ export class LqrWorkspaceController {
     this.notify();
   }
 
+  /** Activate an audited project without implying it has a confirmed LQR solution. */
+  public restoreWithoutLqr(projectId: string, revision: number, rawPlant: CanonicalStateSpaceModel): void {
+    if (!this.fileImportPending || !projectId || !Number.isSafeInteger(revision) || revision < 0) {
+      throw new ControlLabBridgeError("VALIDATION_ERROR", "Identidade da sessão importada inválida.");
+    }
+    const plant = validateCanonicalStateSpace(rawPlant);
+    const n = plant.matrices.A.shape[0];
+    const m = plant.matrices.B.shape[1];
+    this.invalidatePendingExecution();
+    this.projectId = projectId;
+    this.projectRevision = revision;
+    this.latestCommitRevision = revision;
+    this.plant = plant;
+    this.plantHistory.clear();
+    this.plantHistory.set(plant.revision, structuredClone(plant));
+    this.Q = makeIdentityTensor(n, 1);
+    this.R = makeIdentityTensor(m, 1);
+    this.x0 = { shape: [n, 1], dtype: "float64", order: "C", data: Array<number>(n).fill(0) };
+    this.feedbackSign = "negative";
+    this.currentQScale = 1;
+    this.currentRScale = 1;
+    this.committedSnapshot = null;
+    this.openLoopPoles = null;
+    this.controllerInvalidated = false;
+    this.invalidationReason = null;
+    this.lastError = null;
+    this.undoStack.length = 0;
+    this.notify();
+  }
+
   public updatePlant(nextModel: CanonicalStateSpaceModel): CanonicalStateSpaceModel {
     this.assertEditable();
     if (this.previewState.active) {

@@ -138,6 +138,7 @@ export interface StatespaceExportModalRequest {
   requestId?: string;
   configurationRevision?: number;
   pvmControllerKind?: "lqr" | "dynamic";
+  nativeExperimentArchive?: boolean;
 }
 
 export interface StatespaceViewOptions {
@@ -1658,6 +1659,8 @@ export class StatespaceView {
           requestId: file.request_id,
           configurationRevision: file.configuration_revision,
           pvmControllerKind: file.pvm_controller_kind,
+          nativeExperimentArchive: file.assert_download_allowed !== undefined,
+          assertDownloadAllowed: file.assert_download_allowed,
           content: `${file.filename} · ${file.bytes.length} bytes · SHA-256 ${file.sha256}`,
         },
         trigger,
@@ -3255,8 +3258,9 @@ export class StatespaceView {
     }
 
     for (const btn of this.exportButtons) {
-      btn.disabled = !exportGuard.allowed;
-      if (exportGuard.allowed) {
+      const allowed = btn.id === "btn-export-ctrlab" ? this.shell.canExportCtrlLab() : exportGuard.allowed;
+      btn.disabled = !allowed;
+      if (allowed) {
         btn.removeAttribute("aria-disabled");
       } else {
         btn.setAttribute("aria-disabled", "true");

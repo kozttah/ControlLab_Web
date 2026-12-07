@@ -15,6 +15,9 @@ import {
   isPlainObject,
   rehydrateBinaryBufferToTensor,
   RPC_API_VERSION,
+  checkExperimentResponse,
+  EXPERIMENT_OPERATIONS,
+  type ExperimentProgressEvent,
   validateRpcRequest,
   validateRpcResponse,
   validateWireBinaryBuffer,
@@ -199,6 +202,11 @@ export interface WorkerProgressMessage {
 export interface WorkerTsModelingProgressMessage extends TsModelingProgressEvent {
   type: "ts_modeling_progress";
 }
+
+export interface WorkerExperimentProgressMessage extends ExperimentProgressEvent {
+  type: "experiment_progress";
+}
+
 
 export interface WorkerRuntimeOptions {
   origin?: string;
@@ -406,7 +414,7 @@ export class PyodideWorkerRuntime {
     };
   }
 
-  private emit(message: WorkerOutboundMessage | WorkerProgressMessage | WorkerTsModelingProgressMessage, transfer?: ArrayBuffer[]): void {
+  private emit(message: WorkerOutboundMessage | WorkerProgressMessage | WorkerTsModelingProgressMessage | WorkerExperimentProgressMessage, transfer?: ArrayBuffer[]): void {
     safeWorkerPostMessage(
       this.postFn,
       message,
@@ -838,8 +846,10 @@ export class PyodideWorkerRuntime {
     }
 
     const tsModeling = isTsModelingOperation(request.operation);
+    const experiment = request.operation === EXPERIMENT_OPERATIONS.run;
+    const reportsProgress = tsModeling || experiment;
     const shared = msg.interrupt_buffer;
-    const interrupt = tsModeling && typeof SharedArrayBuffer !== "undefined" &&
+    const interrupt = reportsProgress && typeof SharedArrayBuffer !== "undefined" &&
       shared instanceof SharedArrayBuffer && shared.byteLength === 2 ? new Uint8Array(shared) : undefined;
     const abortController = new AbortController();
     this.activeRequests.set(request.request_id, {
@@ -854,19 +864,19 @@ export class PyodideWorkerRuntime {
     const cancelled = () => abortController.signal.aborted || (interrupt !== undefined && Atomics.load(interrupt, 1) !== 0);
     const progress = (stage: WorkerTsModelingProgressMessage["progress"]["stage"]) => {
       this.emit({
-        type: "ts_modeling_progress",
+        type: experiment ? "experiment_progress" : "ts_modeling_progress",
         request_id: request.request_id,
         progress: { stage, elapsed_ms: Math.max(0, nowMs() - execStart) },
       });
     };
     try {
-      if (tsModeling) {
+      if (reportsProgress) {
         progress("validating");
-        checkTsModelingEnvelope(request.operation, request.payload);
+        if (tsModeling) checkTsModelingEnvelope(request.operation, request.payload);
         // Give the Worker queue a task boundary to process a cancellation
         // before synchronous NumPy/SciPy dispatch, even without shared memory.
         await delayWithSignal(1, abortController.signal);
-        if (cancelled()) throw new ControlLabBridgeError("CANCELLED", "Modelagem TS cancelada antes do cálculo.");
+        if (cancelled()) throw new ControlLabBridgeError("CANCELLED", "Solicitação cancelada antes do cálculo.");
       }
       const simError = request.options.__simulate_error;
       if (typeof simError === "string") {
@@ -932,15 +942,16 @@ export class PyodideWorkerRuntime {
         abortController.signal,
         packedBuffers,
         interrupt,
-        tsModeling ? () => progress("computing") : undefined,
+        reportsProgress ? () => progress("computing") : undefined,
       );
-      if (cancelled()) throw new ControlLabBridgeError("CANCELLED", "Modelagem TS cancelada durante o cálculo.");
+      if (cancelled()) throw new ControlLabBridgeError("CANCELLED", "Solicitação cancelada durante o cálculo.");
 
       const tSer0 = nowMs();
       const parsedResponse = validateRpcResponse(rawResult);
       if (parsedResponse.request_id !== request.request_id || parsedResponse.project_id !== request.project_id || parsedResponse.project_revision !== request.project_revision) {
         throw new ControlLabBridgeError("VALIDATION_ERROR", "Dispatcher retornou identidade/revisão divergente da requisição.");
       }
+      checkExperimentResponse(dispatchRequest, parsedResponse);
       const validResponse: RpcResponse = { ...parsedResponse, diagnostics: {
         ...parsedResponse.diagnostics,
         worker_id: this.workerId,
@@ -950,7 +961,7 @@ export class PyodideWorkerRuntime {
       const execElapsed = Math.max(0, tSer0 - execStart);
       const serElapsed = Math.max(0, tSer1 - tSer0);
 
-      if (tsModeling && (validResponse.status === "success" || validResponse.status === "warning")) {
+      if (reportsProgress && (validResponse.status === "success" || validResponse.status === "warning")) {
         progress("completed");
       }
 

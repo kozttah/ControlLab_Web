@@ -61,11 +61,14 @@ import {
   type CanonicalStateSpaceModel,
   type CommittedLqrSnapshot,
   type FeedbackSign,
+  validateCanonicalStateSpace,
 } from "../features/lqr_workspace.ts";
+import { readExperimentDefinition, readExperimentResult } from "../features/experiment_comparison.ts";
 import { ProjectTabsController } from "../features/project_tabs.ts";
 import {
   encodeObjectRefKey,
   isTypedObjectKind,
+  validateTypedCanonicalDto,
   TypedObjectWorkspace,
   type CanonicalObjectRef,
 } from "../features/typed_workspace.ts";
@@ -226,6 +229,7 @@ export interface NativeFileExport {
   response: RpcResponse;
   configuration_revision?: number;
   pvm_controller_kind?: "lqr" | "dynamic";
+  assert_download_allowed?: () => void;
 }
 
 export interface PvmExportOptions {
@@ -870,39 +874,54 @@ export class ControlLabShell {
       project_id: identity.project_id, response, configuration_revision: configurationRevision };
   }
 
+  private hasExperimentArchive(): boolean {
+    return this.typedWorkspace.hasRegisteredObjectsOfKinds(["ExperimentDefinition", "ExperimentResult"]);
+  }
+
+  public canExportCtrlLab(): boolean {
+    return this.lqr.canExport().allowed || (this.hasExperimentArchive() && this.getEngineState() === "ready" &&
+      !this.lqr.isFileImportPending() && !this.lqr.isPendingCommit() && !this.lqr.getPreviewState().active);
+  }
+
+  private archiveExportToken(): string {
+    const registered = this.typedWorkspace.listRegisteredObjects();
+    return JSON.stringify([this.lqr.getProjectId(), this.lqr.getProjectRevision(), this.typedWorkspace.getSessionGeneration(),
+      this.pvmExportRevision, registered.map((obj) => [obj.kind, obj.id, obj.revision]),
+      this.lqr.getPlant().id, this.lqr.getPlant().revision, this.lqr.getCommittedSnapshot()?.request_id]);
+  }
+
   public async exportCtrlLab(): Promise<NativeFileExport> {
-    this.lqr.assertExportAllowed();
-    const committed = this.lqr.getCommittedSnapshot()!;
-    const controller = this.canonicalController();
-    if (!this.pvmExportOptions) {
+    if (!this.canExportCtrlLab()) this.lqr.assertExportAllowed();
+    const committed = this.lqr.canExport().allowed ? this.lqr.getCommittedSnapshot() : null;
+    const controller = committed ? this.canonicalController() : null;
+    if (committed && !this.pvmExportOptions) {
       throw new ControlLabBridgeError("VALIDATION_ERROR", "Corrija a configuração PVM antes de salvar o projeto.");
     }
-    const experiment = {
-      schema_version: "1.0.0", kind: "Experiment", id: `ui-lqr-${committed.project_revision}`,
-      revision: committed.project_revision, method: "statespace.design_lqr",
-      model_ref: { id: this.lqr.getPlant().id, revision: committed.model_revision },
-      controller_ref: committed.controller_ref,
-      parameters: { workspace: this.lqr.getWeights(), snapshot: committed,
-        comparisons: structuredClone(this.experiments),
-        pvm_export_options: structuredClone(this.pvmExportOptions),
-        lmi_state: this.lmiStateGetter ? structuredClone(this.lmiStateGetter()) : null },
-      tolerances: {}, results: null, data_source: null,
-      provenance: structuredClone(committed.provenance), created_at: committed.committed_at,
-    };
     const activePlant = this.lqr.getPlant();
+    const experiments: Record<string, unknown>[] = [];
+    if (committed) {
+      experiments.push({
+        schema_version: "1.0.0", kind: "Experiment", id: `ui-lqr-${committed.project_revision}`,
+        revision: committed.project_revision, method: "statespace.design_lqr",
+        model_ref: { id: activePlant.id, revision: committed.model_revision },
+        controller_ref: committed.controller_ref,
+        parameters: { workspace: this.lqr.getWeights(), snapshot: committed,
+          comparisons: structuredClone(this.experiments),
+          pvm_export_options: structuredClone(this.pvmExportOptions),
+          lmi_state: this.lmiStateGetter ? structuredClone(this.lmiStateGetter()) : null },
+        tolerances: {}, results: null, data_source: null,
+        provenance: structuredClone(committed.provenance), created_at: committed.committed_at,
+      });
+    }
     const models: Record<string, unknown>[] = [activePlant as unknown as Record<string, unknown>];
-    const controllers: Record<string, unknown>[] = [controller];
-    const seenModelKeys = new Set<string>([
-      encodeObjectRefKey({ id: activePlant.id, revision: activePlant.revision }),
-    ]);
-    const seenCtrlKeys = new Set<string>([
-      encodeObjectRefKey({
-        id: String(controller.id),
-        revision: Number(controller.revision),
-      }),
-    ]);
+    const controllers: Record<string, unknown>[] = controller ? [controller] : [];
+    const seenModelKeys = new Set([encodeObjectRefKey(activePlant)]);
+    const seenCtrlKeys = new Set(controller ? [encodeObjectRefKey({ id: String(controller.id), revision: Number(controller.revision) })] : []);
     for (const reg of this.typedWorkspace.listRegisteredObjects()) {
-      if (reg.kind === "DynamicController") {
+      if (reg.kind === "ExperimentDefinition" || reg.kind === "ExperimentResult") {
+        experiments.push(structuredClone(reg.value));
+      } else if (reg.kind === "DynamicController" || reg.kind === "NonlinearDynamicController" ||
+          reg.kind === "PDCController" || reg.kind === "StateFeedbackController") {
         if (!seenCtrlKeys.has(reg.key)) {
           seenCtrlKeys.add(reg.key);
           controllers.push(structuredClone(reg.value));
@@ -912,12 +931,30 @@ export class ControlLabShell {
         models.push(structuredClone(reg.value));
       }
     }
+    const projectId = this.lqr.getProjectId();
+    const projectRevision = committed?.project_revision ??
+      Math.max(this.lqr.getProjectRevision(), this.client.getCommittedRevision(projectId));
     const project = {
-      project_id: committed.project_id, project_revision: committed.project_revision,
-      models, controllers, experiments: [experiment],
-      created_at: committed.committed_at, provenance: structuredClone(committed.provenance),
+      project_id: projectId, project_revision: projectRevision, models, controllers, experiments,
+      created_at: committed?.committed_at ?? new Date().toISOString(),
+      provenance: committed ? structuredClone(committed.provenance) : { source: "workspace_experiment_archive" },
     };
-    return this.exportFile("io.export_ctrlab", { project }, "ctrlab", this.pvmExportRevision);
+    if (!this.hasExperimentArchive()) {
+      return this.exportFile("io.export_ctrlab", { project }, "ctrlab", this.pvmExportRevision);
+    }
+    const token = this.archiveExportToken();
+    const assert = (): void => {
+      if (!this.canExportCtrlLab() || token !== this.archiveExportToken()) {
+        throw new ControlLabBridgeError("CANCELLED", "O Workspace mudou. Gere o arquivo .ctrlab novamente.");
+      }
+    };
+    const context = { project_id: projectId, project_revision: projectRevision };
+    const response = await this.fileRequest("io.export_ctrlab", { project }, context);
+    assert();
+    return {
+      ...this.decodeNativeFile(response, { ...context, request_id: response.request_id }, "ctrlab"),
+      assert_download_allowed: assert,
+    };
   }
 
   public registerLmiPersistence(
@@ -1071,6 +1108,17 @@ export class ControlLabShell {
           "VALIDATION_ERROR", "Projeto importado sem estrutura passiva válida.",
         );
       }
+      const typedExperiments = project.experiments.filter((item) => isPlainObject(item) &&
+        (item.kind === "ExperimentDefinition" || item.kind === "ExperimentResult"));
+      const definitions = typedExperiments.filter((item) => isPlainObject(item) && item.kind === "ExperimentDefinition")
+        .map(readExperimentDefinition);
+      for (const item of typedExperiments) {
+        if (!isPlainObject(item) || item.kind !== "ExperimentResult" || !isPlainObject(item.definition_ref)) continue;
+        const ref = item.definition_ref;
+        const corresponding = definitions.find((def) => def.id === ref.id && def.revision === ref.revision);
+        if (!corresponding) throw new ControlLabBridgeError("VALIDATION_ERROR", "Arquivo de ensaio não contém a definição histórica.");
+        readExperimentResult(item, corresponding);
+      }
       const experiment = project.experiments.find(
         (item) => isPlainObject(item) && item.method === "statespace.design_lqr",
       );
@@ -1088,6 +1136,40 @@ export class ControlLabShell {
         isPlainObject(item) && item.id === snapshot.controller_ref?.id &&
         item.revision === snapshot.controller_ref?.revision,
       ) : null;
+      if (!experiment && definitions.length > 0) {
+        const manifest = project.manifest;
+        if (!isPlainObject(manifest) || typeof manifest.project_id !== "string" || !manifest.project_id ||
+            !Number.isSafeInteger(manifest.project_revision) || Number(manifest.project_revision) < 0) {
+          throw new ControlLabBridgeError("VALIDATION_ERROR", "O arquivo de ensaio não tem identidade de projeto.");
+        }
+        const firstRef = definitions[0]!.plant_ref;
+        const preferred = project.models.find((item) => isPlainObject(item) && item.kind === "StateSpace" &&
+          item.id === firstRef.id && item.revision === firstRef.revision);
+        if (!preferred) throw new ControlLabBridgeError("VALIDATION_ERROR", "Planta histórica do ensaio ausente.");
+        const active = validateCanonicalStateSpace(preferred as unknown as CanonicalStateSpaceModel);
+        const records = [...project.models, ...project.controllers, ...typedExperiments]
+          .filter((item) => isPlainObject(item) && typeof item.kind === "string" && isTypedObjectKind(item.kind))
+          .map(validateTypedCanonicalDto);
+        const originalId = manifest.project_id;
+        const revision = Number(manifest.project_revision);
+        // An older archive must not overwrite a newer project already on this browser.
+        const id = this.client.getCommittedRevision(originalId) > revision ? `import-${generateUuid()}` : originalId;
+        const outcome = await this.client.commitProject(id, revision, {
+          require_strictly_greater: false,
+          objects: records.map((item) => ({ object_id: item.id, revision: item.revision, kind: item.kind, value: item.dto })),
+        });
+        if (outcome.project.committed_revision !== revision) {
+          throw new ControlLabBridgeError("CANCELLED", "Uma revisão mais recente impediu a abertura desse arquivo.");
+        }
+        this.typedWorkspace.clearRegisteredObjects();
+        this.lqr.restoreWithoutLqr(id, revision, active);
+        this.typedWorkspace.adoptCommittedObjects(records.map((item) => item.dto), "imported");
+        this.experiments.length = 0;
+        this.pendingRestoredLmiState = null;
+        this.setPvmExportOptions({ controller_kind: "lqr", saturation: { enabled: false, u_min: -1, u_max: 1 } });
+        this.notify();
+        return;
+      }
       if (!parameters || !snapshot || !isPlainObject(plant) || !isPlainObject(controller) ||
           !isPlainObject(project.manifest) ||
           project.manifest.project_id !== snapshot.project_id ||
@@ -1128,8 +1210,8 @@ export class ControlLabShell {
           source: "imported",
         });
       }
-      for (const item of project.controllers) {
-        if (!isPlainObject(item) || item.kind !== "DynamicController") continue;
+      for (const item of [...project.controllers, ...typedExperiments]) {
+        if (!isPlainObject(item) || typeof item.kind !== "string" || !isTypedObjectKind(item.kind)) continue;
         await this.typedWorkspace.registerTypedObject(structuredClone(item), {
           source: "imported",
         });

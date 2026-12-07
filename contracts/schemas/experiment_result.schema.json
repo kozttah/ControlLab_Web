@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://controllab-web.local/schemas/v1.0.0/experiment_result.schema.json",
+  "title": "ControlLab ExperimentResult v1.0.0",
+  "description": "One cell per candidate × scenario in candidate-major order. At most 6 cells × 6 signals × 10,001 samples (360,036 floats; under 2.75 MiB float64 signal values). Runtime validation binds dimensions, common grid, keys, finitude and evidence to the exact definition revision.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["kind", "id", "revision", "schema_version", "definition_ref", "engine_version", "metrics_version", "cells"],
+  "properties": {
+    "kind": {"const": "ExperimentResult"},
+    "id": {"type": "string", "minLength": 1},
+    "revision": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
+    "schema_version": {"const": "1.0.0"},
+    "definition_ref": {
+      "$ref": "experiment_definition.schema.json#/$defs/identity",
+      "properties": {"kind": {"const": "ExperimentDefinition"}}
+    },
+    "engine_version": {"type": "string", "minLength": 1},
+    "metrics_version": {"const": "1.0.0"},
+    "provenance": {"type": "object"},
+    "cells": {"type": "array", "minItems": 2, "maxItems": 6, "items": {"$ref": "#/$defs/cell"}}
+  },
+  "$defs": {
+    "signal": {"type": "array", "minItems": 3, "maxItems": 10001, "items": {"type": "number"}},
+    "series": {
+      "type": "object", "additionalProperties": false, "required": ["t", "r", "y", "u", "v", "d"],
+      "properties": {
+        "t": {"$ref": "#/$defs/signal"}, "r": {"$ref": "#/$defs/signal"}, "y": {"$ref": "#/$defs/signal"},
+        "u": {"$ref": "#/$defs/signal"}, "v": {"$ref": "#/$defs/signal"}, "d": {"$ref": "#/$defs/signal"}
+      }
+    },
+    "nonnegativeOrNull": {"type": ["number", "null"], "minimum": 0},
+    "metrics": {
+      "type": "object", "additionalProperties": false,
+      "required": ["iae", "peak_u", "peak_v", "overshoot_percent", "settling_time"],
+      "properties": {
+        "iae": {"$ref": "#/$defs/nonnegativeOrNull"}, "peak_u": {"$ref": "#/$defs/nonnegativeOrNull"},
+        "peak_v": {"$ref": "#/$defs/nonnegativeOrNull"}, "overshoot_percent": {"$ref": "#/$defs/nonnegativeOrNull"},
+        "settling_time": {"$ref": "#/$defs/nonnegativeOrNull"}
+      }
+    },
+    "requirement": {
+      "type": "object", "additionalProperties": false, "required": ["metric", "status", "value", "reason"],
+      "properties": {
+        "metric": {"$ref": "experiment_definition.schema.json#/$defs/metric"},
+        "status": {"enum": ["met", "not_met", "not_applicable", "no_result"]},
+        "value": {"type": ["number", "null"]},
+        "reason": {"type": "string"}
+      },
+      "allOf": [
+        {"if": {"properties": {"status": {"enum": ["not_applicable", "no_result"]}}},
+         "then": {"properties": {"value": {"type": "null"}, "reason": {"minLength": 1}}}},
+        {"if": {"properties": {"status": {"const": "met"}}},
+         "then": {"properties": {"value": {"type": "number"}}}}
+      ]
+    },
+    "diagnostic": {
+      "type": "object", "additionalProperties": false, "required": ["code", "message"],
+      "properties": {"code": {"type": "string", "minLength": 1}, "message": {"type": "string", "minLength": 1}}
+    },
+    "cell": {
+      "type": "object", "additionalProperties": false,
+      "required": ["scenario_id", "controller_ref", "plant_ref", "status", "series", "metrics", "requirements", "diagnostics"],
+      "properties": {
+        "scenario_id": {"type": "string", "minLength": 1},
+        "controller_ref": {"$ref": "experiment_definition.schema.json#/$defs/controllerRef"},
+        "plant_ref": {"$ref": "experiment_definition.schema.json#/$defs/plantRef"},
+        "status": {"enum": ["success", "failure"]},
+        "series": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/series"}]},
+        "metrics": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/metrics"}]},
+        "requirements": {"type": "array", "maxItems": 32, "items": {"$ref": "#/$defs/requirement"}},
+        "diagnostics": {"type": "array", "maxItems": 64, "items": {"$ref": "#/$defs/diagnostic"}}
+      },
+      "if": {"properties": {"status": {"const": "failure"}}},
+      "then": {
+        "properties": {
+          "series": {"type": "null"}, "metrics": {"type": "null"}, "diagnostics": {"minItems": 1},
+          "requirements": {"items": {"properties": {"status": {"const": "no_result"}}}}
+        }
+      },
+      "else": {"properties": {"series": {"$ref": "#/$defs/series"}, "metrics": {"$ref": "#/$defs/metrics"}}}
+    }
+  }
+}

@@ -76,9 +76,9 @@ O bloco de positividade tem coeficientes $(1,0,0)$. São **7 blocos** no caso pr
 
 1. Na raiz do repositório, rode o [teste automatizado da F9](../../tests/oracles/phase15_ts_observer_cross.test.mjs) com Node 24:
    ```sh
-   node --test tests/oracles/phase15_ts_observer_cross.test.mjs
+   CL_REQUIRE_PHASE15_05F=1 node --test tests/oracles/phase15_ts_observer_cross.test.mjs
    ```
-   Ele compara a contagem da prévia e todos os coeficientes e margens dos blocos nos formatos denso e *packed*, sem chamar um solver. A autochecagem usa uma formulação expandida e demonstra que trocar os índices de saída ou fixar a contribuição de $\Delta C_k$ é detectado. O teste quantificado deve passar; rodar apenas a autochecagem não satisfaz o critério.
+   Ele compara a contagem da prévia e todos os coeficientes e margens dos blocos nos formatos denso e *packed*, sem chamar um solver. A autochecagem usa uma formulação expandida e demonstra que trocar os índices de saída ou fixar a contribuição de $\Delta C_k$ é detectado. O teste quantificado deve passar. A suíte geral roda a autochecagem sem a condição futura; rodar apenas a autochecagem não satisfaz o critério, e a variável acima é obrigatória no comando de aceite.
 2. Na Aba 7, crie ou carregue uma planta TS parcialmente observada de quatro regras na ordem binária `00, 01, 10, 11`, primeira premissa medida. Use $(A,C)=(-2,4),(0,6),(-5,6),(-3,8)$, com $B=1,D=0$ em todas as regras. As médias por premissa medida reproduzem $\bar A$ e $\bar C$ do caso. No modo manual (`user_defined`), informe `[[[1]], [[-2]]]` em `dA` e `[[[11]], [[13]]]` em `dC`. Gere a DSL pelo botão do observador, sem editar as restrições, confira os **7 blocos** na prévia e exporte a DSL como `observador.lmi`. Valide o texto produzido pela própria interface:
    ```sh
    TS_OBS_05F_DSL=observador.lmi node --test tests/oracles/phase15_ts_observer_cross.test.mjs

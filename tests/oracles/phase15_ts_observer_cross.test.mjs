@@ -135,10 +135,14 @@ test("autochecagem F9: o oráculo confere a forma não quantificada e rejeita te
   assert.throws(() => verify(frozenK, 2), /bloco esperado/);
 });
 
-test("T-PH15-05F: prévia e coeficientes da DSL com Nm=2, K=2 e K=3", () => {
-  verify(referenceDsl, 2);
-  verify(referenceDsl, 3); // K ≠ Nm: não permite reutilizar o limite errado.
-});
+// A suíte geral executa a autochecagem. A condição futura, obrigatória
+// nos acceptance_cmd do 05F/fechamento, não bloqueia a main antes do 05F.
+if (process.env.CL_REQUIRE_PHASE15_05F === "1" || process.env.TS_OBS_05F_DSL) {
+  test("T-PH15-05F: prévia e coeficientes da DSL com Nm=2, K=2 e K=3", () => {
+    verify(referenceDsl, 2);
+    verify(referenceDsl, 3); // K ≠ Nm: não permite reutilizar o limite errado.
+  });
+}
 
 if (process.env.TS_OBS_05F_DSL) {
   test("T-PH15-05F: DSL gerada pela Aba 7", () => {

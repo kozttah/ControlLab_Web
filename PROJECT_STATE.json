@@ -8640,7 +8640,7 @@
         "T-PH15-05",
         "T-PH15-05F"
       ],
-      "acceptance_cmd": "node --test tests/oracles/phase15_ts_observer_cross.test.mjs && npm --prefix web run typecheck && node scripts/run_web_tests.mjs --scope f8 && npm --prefix web run build",
+      "acceptance_cmd": "CL_REQUIRE_PHASE15_05F=1 node --test tests/oracles/phase15_ts_observer_cross.test.mjs && npm --prefix web run typecheck && node scripts/run_web_tests.mjs --scope f8 && npm --prefix web run build",
       "status": "PENDING",
       "origin_ref": "docs/architecture/Phase15-Engine-To-UI-Feature-Parity.md",
       "acceptance_requirements": [
@@ -8808,13 +8808,272 @@
         "T-PH15-06",
         "T-PH15-05F"
       ],
-      "acceptance_cmd": "node --test tests/oracles/phase15_ts_observer_cross.test.mjs && ruff check control_lab tests && pytest tests/oracles/ tests/security/ -q && python scripts/project_governance.py",
+      "acceptance_cmd": "CL_REQUIRE_PHASE15_05F=1 node --test tests/oracles/phase15_ts_observer_cross.test.mjs && ruff check control_lab tests && pytest tests/oracles/ tests/security/ -q && python scripts/project_governance.py",
       "status": "PENDING",
       "origin_ref": "docs/architecture/Phase15-Engine-To-UI-Feature-Parity.md",
       "acceptance_requirements": [
         "Validar oráculos independentes para os novos fluxos RPC/UI (seleção de ordem, PID/Lead/Lag, PBH/Gramianos/LQI/Kalman/CARE-DARE-Lyapunov-Sylvester, Interconnect, extração LTI passiva de .pvm e Observador TS não medido).",
         "Adicionar suíte E2E Playwright da Fase 15 garantindo 0 regressões em Chromium/Firefox (Jobs E/G) e emitir parecer de fechamento da Fase 15.",
         "Bloquear o fechamento da Fase 15 sem aprovação de T-PH15-05F no candidato, incluindo as exportações CVXPY e YALMIP."
+      ]
+    },
+    {
+      "wp_id": "WP-PH16-01-F9-ENSAIO-CONTRACT-ORACLE",
+      "front": "f9-integration-qa",
+      "phase": "Phase16-Comparable-Reproducible-Experiments",
+      "title": "Congelar contrato, casos de referência e oráculo independente dos ensaios",
+      "allowed_paths": [
+        "contracts/schemas/",
+        "contracts/fixtures/",
+        "contracts/examples/",
+        "tests/oracles/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-PH15-07-F9-PHASE15-PARITY-AUDIT-AND-E2E"
+      ],
+      "requirement_ids": [
+        "R-02",
+        "R-03",
+        "R-04",
+        "R-19",
+        "R-21",
+        "R-23",
+        "R-24",
+        "R-27",
+        "R-28"
+      ],
+      "normative_tests": [
+        "T-PH16-01",
+        "T-PH16-02"
+      ],
+      "acceptance_cmd": "ruff check tests/oracles && python -m pytest tests/oracles/test_phase16_experiment_reference.py -q && python scripts/project_governance.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/Phase16-Comparable-Reproducible-Experiments.md",
+      "acceptance_requirements": [
+        "Definir schemas versionados de ensaio/resultado, referências fixas, grade e cotas; congelar a interface Python a consumir pela F1. Testar validade e insumos inválidos sem depender da implementação produtora.",
+        "Fixar as trajetórias analíticas, métricas e tolerâncias, incluindo PI dinâmico, carga, saturação e caso sem acomodação. A autochecagem do oráculo não exige funções produtivas ainda inexistentes."
+      ]
+    },
+    {
+      "wp_id": "WP-PH16-03-F2-SISO-ENSAIO-ENGINE",
+      "front": "f2-statespace",
+      "phase": "Phase16-Comparable-Reproducible-Experiments",
+      "title": "Executar comparação LTI SISO discreta e calcular métricas no motor",
+      "allowed_paths": [
+        "control_lab/statespace/",
+        "tests/unit/f2/"
+      ],
+      "dependencies": [
+        "WP-PH16-01-F9-ENSAIO-CONTRACT-ORACLE"
+      ],
+      "requirement_ids": [
+        "R-02",
+        "R-04",
+        "R-07",
+        "R-23",
+        "R-27",
+        "R-28"
+      ],
+      "normative_tests": [
+        "T-PH16-02"
+      ],
+      "acceptance_cmd": "ruff check control_lab/statespace tests/unit/f2 && mypy control_lab/statespace && python -m pytest tests/unit/f2 -q",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/Phase16-Comparable-Reproducible-Experiments.md",
+      "acceptance_requirements": [
+        "Executar dois candidatos por cenário no mesmo período, com carga após o limitador, sem conversões ou anti-windup implícitos, e recusar laços algébricos, valores não finitos e incompatibilidades.",
+        "Construir PI digital a partir de Kp, Ki e Ts explícitos, sem chamar a ferramenta analógica nem exigir sintonia automática. Validar trajetórias e métricas contra a referência independente."
+      ]
+    },
+    {
+      "wp_id": "WP-PH16-02-F1-ENSAIO-PERSISTENCE",
+      "front": "f1-core-io",
+      "phase": "Phase16-Comparable-Reproducible-Experiments",
+      "title": "Registrar objetos de ensaio, persistir no .ctrlab e expor operações Python",
+      "allowed_paths": [
+        "control_lab/core/",
+        "control_lab/io/",
+        "control_lab/diagnostics/",
+        "tests/unit/f1/"
+      ],
+      "dependencies": [
+        "WP-PH16-01-F9-ENSAIO-CONTRACT-ORACLE",
+        "WP-PH16-03-F2-SISO-ENSAIO-ENGINE"
+      ],
+      "requirement_ids": [
+        "R-02",
+        "R-03",
+        "R-04",
+        "R-06",
+        "R-19",
+        "R-21",
+        "R-27"
+      ],
+      "normative_tests": [
+        "T-PH16-01",
+        "T-PH16-03"
+      ],
+      "acceptance_cmd": "ruff check control_lab/core control_lab/io control_lab/diagnostics tests/unit/f1 && mypy control_lab/core control_lab/io control_lab/diagnostics && python -m pytest tests/unit/f1 -q",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/Phase16-Comparable-Reproducible-Experiments.md",
+      "acceptance_requirements": [
+        "Expor handlers Python que chamam o motor F2 para construção de PI e execução do ensaio, validando referências, schemas, cotas e erros de forma tipada.",
+        "Arquivar insumos/resultados por revisão e com dependências completas. Garantir ida e volta .ctrlab, compatibilidade anterior, proteção passiva e rollback da importação inválida."
+      ]
+    },
+    {
+      "wp_id": "WP-PH16-04-F7-ENSAIO-RPC-BRIDGE",
+      "front": "f7-worker-bridge",
+      "phase": "Phase16-Comparable-Reproducible-Experiments",
+      "title": "Integrar RPC, Worker local e persistência web dos ensaios",
+      "allowed_paths": [
+        "web/bridge/",
+        "web/worker/",
+        "web/storage/",
+        "tests/unit/f7/"
+      ],
+      "dependencies": [
+        "WP-PH16-02-F1-ENSAIO-PERSISTENCE",
+        "WP-PH16-03-F2-SISO-ENSAIO-ENGINE"
+      ],
+      "requirement_ids": [
+        "R-01",
+        "R-02",
+        "R-16",
+        "R-17",
+        "R-19",
+        "R-21",
+        "R-22",
+        "R-28"
+      ],
+      "normative_tests": [
+        "T-PH16-03"
+      ],
+      "acceptance_cmd": "npm --prefix web run typecheck && node scripts/run_web_tests.mjs --scope f7 && npm --prefix web run build",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/Phase16-Comparable-Reproducible-Experiments.md",
+      "acceptance_requirements": [
+        "Tipar operações, resolução de revisões, mensagens de progresso/cancelamento, falha parcial e persistência/reidratação. Usar fixtures independentes no mock, sem recálculo científico em TypeScript.",
+        "Demonstrar igualdade do payload científico entre a ponte e o executor Python e não misturar resultados de candidatos em caso de corrida ou cancelamento."
+      ]
+    },
+    {
+      "wp_id": "WP-PH16-05-F8-WORKSPACE-COMPARISON",
+      "front": "f8-ui-charts",
+      "phase": "Phase16-Comparable-Reproducible-Experiments",
+      "title": "Abrir comparação A/B no Workspace e expor resultados, CSV e relatório",
+      "allowed_paths": [
+        "web/features/",
+        "web/charts/",
+        "web/app/",
+        "tests/unit/f8/"
+      ],
+      "dependencies": [
+        "WP-PH16-04-F7-ENSAIO-RPC-BRIDGE"
+      ],
+      "requirement_ids": [
+        "R-03",
+        "R-07",
+        "R-18",
+        "R-19",
+        "R-26",
+        "R-27",
+        "R-28"
+      ],
+      "normative_tests": [
+        "T-PH16-04"
+      ],
+      "acceptance_cmd": "npm --prefix web run typecheck && node scripts/run_web_tests.mjs --scope f8 && npm --prefix web run build",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/Phase16-Comparable-Reproducible-Experiments.md",
+      "acceptance_requirements": [
+        "Selecionar revisões, construir PIs discretos com ganhos explícitos, editar cenários e requisitos, exibir r/y/u, índices e estados honestos. Estender relatório e CSV existentes; não acrescentar aba nem substituir o comparador LQR.",
+        "Preservar a configuração e revisão histórica na reabertura; tornar navegação e comparação acessíveis por teclado e toque. Rótulos curtos mantêm ordem, IDs, nome acessível e título por extenso."
+      ]
+    },
+    {
+      "wp_id": "WP-PH16-06-F8-GUIDED-ARX-FLOW",
+      "front": "f8-ui-charts",
+      "phase": "Phase16-Comparable-Reproducible-Experiments",
+      "title": "Integrar roteiro guiado da Identificação ARX à comparação",
+      "allowed_paths": [
+        "web/features/",
+        "web/charts/",
+        "web/app/",
+        "tests/unit/f8/"
+      ],
+      "dependencies": [
+        "WP-PH16-05-F8-WORKSPACE-COMPARISON"
+      ],
+      "requirement_ids": [
+        "R-06",
+        "R-07",
+        "R-19",
+        "R-26",
+        "R-27"
+      ],
+      "normative_tests": [
+        "T-PH16-04",
+        "T-PH16-05"
+      ],
+      "acceptance_cmd": "npm --prefix web run typecheck && node scripts/run_web_tests.mjs --scope f8 && npm --prefix web run build",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/Phase16-Comparable-Reproducible-Experiments.md",
+      "acceptance_requirements": [
+        "Aproveitar a Galeria e os componentes da Identificação. Transferir modelo ARX validado de ordem e atraso declarados (nk ≥ 1 no roteiro) com revisão e Ts explícitos.",
+        "Distinguir treino/holdout e manter plantas, PIs e cenários por revisão. Verificar o roteiro até o relatório e preservar confirmação para substituição de sessão."
+      ]
+    },
+    {
+      "wp_id": "WP-PH16-07-F9-ENSAIO-GATE",
+      "front": "f9-integration-qa",
+      "phase": "Phase16-Comparable-Reproducible-Experiments",
+      "title": "Auditar roteiro, replay offline e fechar Fase 16 após os cinco critérios",
+      "allowed_paths": [
+        "contracts/examples/",
+        "tests/oracles/",
+        "tests/e2e/",
+        "tests/wasm/",
+        "tests/security/",
+        "tests/performance/",
+        "docs/manual/",
+        "docs/audits/handoffs/",
+        "docs/README.md"
+      ],
+      "dependencies": [
+        "WP-PH16-06-F8-GUIDED-ARX-FLOW"
+      ],
+      "requirement_ids": [
+        "R-01",
+        "R-02",
+        "R-03",
+        "R-04",
+        "R-06",
+        "R-07",
+        "R-16",
+        "R-19",
+        "R-21",
+        "R-22",
+        "R-23",
+        "R-24",
+        "R-26",
+        "R-27",
+        "R-28"
+      ],
+      "normative_tests": [
+        "T-PH16-01",
+        "T-PH16-02",
+        "T-PH16-03",
+        "T-PH16-04",
+        "T-PH16-05"
+      ],
+      "acceptance_cmd": "ruff check control_lab tests && python -m pytest tests/oracles/ tests/security/ -q && python -m pytest tests/e2e/test_phase16_experiments.py -q && python scripts/project_governance.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/Phase16-Comparable-Reproducible-Experiments.md",
+      "acceptance_requirements": [
+        "Entregar roteiro e exemplo auditados no manual, repetir a jornada em Chromium e Firefox e verificar rastreabilidade de revisões, reabertura/reexecução, tolerâncias, acessibilidade, recursos e falhas explícitas.",
+        "Publicar parecer independente com evidência dos cinco critérios no build candidato, incluindo CI A–G. Não iniciar a Fase 17 automaticamente."
       ]
     }
   ],

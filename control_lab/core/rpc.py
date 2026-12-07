@@ -86,6 +86,7 @@ SUPPORTED_OPERATIONS: frozenset[str] = frozenset(
         "io.dataset_to_csv",
         "io.export_pathsim_script",
         "core.interconnect",
+        "core.compose_pdc_observer",
         "core.validate_interconnection",
         "statespace.design_lqr",
         "statespace.design_lqi",
@@ -880,6 +881,57 @@ def _handle_core_reuse_model(req: dict[str, Any], store: Any) -> dict[str, Any]:
     return _result_to_rpc_response(
         res, request_id=req["request_id"], project_id=req["project_id"],
         project_revision=req["project_revision"], fallback_algorithm="core.reuse_model",
+    )
+
+
+def _handle_compose_pdc_observer(req: dict[str, Any], store: Any) -> dict[str, Any]:
+    from .composite import SEPARATION_WARNING, compose_pdc_observer_controller
+
+    payload = req["payload"]
+    if set(payload) - {"pdc", "pdc_ref", "observer", "observer_ref"} or req["options"]:
+        raise ValidationError("core.compose_pdc_observer aceita apenas pdc/pdc_ref, observer/observer_ref e options vazio.")
+
+    def resolve(name: str) -> Any:
+        ref_key = f"{name}_ref"
+        if (name in payload) == (ref_key in payload):
+            raise ValidationError(f"Forneça exatamente um de {name} ou {ref_key}.")
+        if name in payload:
+            return _restore_canonical_object(payload[name], field_name=name)
+        ref = payload[ref_key]
+        ident, revision = _parse_ref(ref, field_name=ref_key)
+        if set(ref) != {"id", "revision"}:
+            raise ValidationError(f"{ref_key} contém campos desconhecidos.")
+        project = req["project_id"]
+        if isinstance(store, Mapping):
+            found = store.get((project, ident, revision))
+            if found is None and isinstance(store.get(project), Mapping):
+                found = _lookup_store({project: store[project]}, project, ident, revision)
+        else:
+            resolver = store if callable(store) else getattr(store, "get", None)
+            found = None
+            if callable(resolver):
+                try:
+                    found = resolver(project, ident, revision)
+                except TypeError as exc:
+                    raise ValidationError("Resolver exige o escopo (project_id, id, revision).") from exc
+        if isinstance(found, Mapping) and "value" in found and "kind" not in found:
+            found = found["value"]
+        if found is None:
+            raise ValidationError(f"{ref_key} não encontrado no projeto e revisão solicitados.")
+        obj = _restore_canonical_object(found, field_name=ref_key)
+        if obj.id != ident or obj.revision != revision:
+            raise ValidationError(f"{ref_key} diverge da identidade canônica.")
+        return obj
+
+    pdc = resolve("pdc")
+    observer = resolve("observer")
+    result = compose_pdc_observer_controller(pdc, observer)
+    return _build_rpc_response(
+        request_id=req["request_id"], project_id=req["project_id"], project_revision=req["project_revision"],
+        status="warning", result={"controller": result.to_dict(), "separation_warning": SEPARATION_WARNING},
+        assumptions={"nominal_only": True}, diagnostics={"closed_loop_verified": False},
+        provenance=result.provenance, warnings=[SEPARATION_WARNING], error=None,
+        fallback_algorithm="core.compose_pdc_observer",
     )
 
 
@@ -3698,6 +3750,7 @@ def _handle_optimization_ts_unmeasured_observer_lmi(req: dict[str, Any], store: 
     l_nom: np.ndarray = sum(gains_l, l_zero_nom) / float(len(gains_l))
     ac_obs: np.ndarray = a_nom - (l_nom @ c_nom)
 
+    b_full_obs: list[np.ndarray] | None = None
     if b_list is not None and len(b_list) > 0 and b_list[0].shape[1] >= 1:
         b_full_obs = b_list if len(b_list) == len(a_list) else [b_list[0] for _ in a_list]
         m_in = int(b_full_obs[0].shape[1])
@@ -3747,6 +3800,7 @@ def _handle_optimization_ts_unmeasured_observer_lmi(req: dict[str, Any], store: 
             "P_min_eigenvalue": p_min_eig,
             "measured_A_vertices": meas_a_ser,
             "measured_C_vertices": meas_c_ser,
+            **({"measured_B_vertices": [value.tolist() for value in b_full_obs]} if b_full_obs else {}),
             "delta_A_vertices": da_ser,
             "delta_C_vertices": dc_ser,
             "measured_premises": meas_prems_out,
@@ -4253,6 +4307,7 @@ _DISPATCH_TABLE = {
     "core.capabilities": _handle_capabilities,
     "rpc.capabilities": _handle_capabilities,
     "core.interconnect": _handle_core_interconnect,
+    "core.compose_pdc_observer": _handle_compose_pdc_observer,
     "core.validate_interconnection": _handle_core_interconnect,
     "statespace.design_lqr": _handle_statespace_design_lqr,
     "statespace.design_lqi": _handle_statespace_design_lqi,

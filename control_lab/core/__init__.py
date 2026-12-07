@@ -2,6 +2,7 @@
 
 from control_lab.diagnostics import Result
 
+from .composite import compose_pdc_observer_controller
 from .controllers import (
     ALLOWED_PDC_TS_KINDS,
     FEEDBACK_SIGNS,
@@ -71,6 +72,7 @@ __all__ = [
     "TransferFunction",
     "array_to_tensor",
     "complex_to_pair",
+    "compose_pdc_observer_controller",
     "dispatch",
     "dispatch_rpc",
     "ensure_finite_float64",

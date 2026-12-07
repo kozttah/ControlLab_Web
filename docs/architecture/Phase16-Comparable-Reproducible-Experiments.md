@@ -60,9 +60,19 @@ Por cenário, cada requisito declara métrica, unidade, sentido, limite e toler�
 | WP-PH16-04-F7-ENSAIO-RPC-BRIDGE | F7 conecta bridge, Worker e persistência web, com cancelamento e erros tipados. Depende de 02 e 03. |
 | WP-PH16-05-F8-WORKSPACE-COMPARISON | F8 implementa fluxo A/B, resultado, visualização, rótulos e integração com relatório/CSV. Depende de 04. |
 | WP-PH16-06-F8-GUIDED-ARX-FLOW | F8 conecta o percurso de Identificação à comparação e à Galeria; reutiliza dados e exemplos sob contratos. Depende de 05. |
-| WP-PH16-07-F9-ENSAIO-GATE | F9 fecha roteiro/documentação e exemplos auditados, oráculos, E2E e parecer. Depende de 06 e exige os cinco critérios. |
+| WP-PH16-07-F9-ENSAIO-GATE | F9 audita roteiro, exemplos, oráculos e E2E; revisa README, Wiki e manuais como última etapa e publica o parecer de fechamento. Depende de 06 e exige os cinco critérios. |
 
 Permissões por caminho e comandos no registro prevalecem. Fixtures ouro e exemplos em contracts são da F9. As frentes produtoras não alteram valores esperados; a F9 não conserta algoritmos de produção para passar o gate. F3/F4/F5/F6 não têm pacotes obrigatórios: esta fase reutiliza o que já foi entregue. Nenhum aceite desta fase ativa automaticamente a Fase 17.
+
+### Checklist documental do fechamento
+
+Executar no **WP-PH16-07**, com base na versão que passar pelos cinco critérios de aceite. É a primeira aplicação da [regra geral de fechamento](../../AGENTS.md#5-fechamento-documental-de-fase), não um pacote extra nem uma tarefa de início de fase.
+
+- No README principal e no índice da documentação, registrar o recurso de comparação e apontar para o roteiro.
+- Na Wiki, ajustar a navegação e as páginas afetadas para encaminhar à documentação canônica.
+- Nos manuais, registrar o roteiro ARX → dois controladores → ensaio → relatório e os limites efetivamente demonstrados; alinhar o Markdown e o PDF publicado quando afetado.
+
+A F9 confere os links e o conteúdo contra a versão validada e registra as evidências ou a justificativa de ausência de mudança no parecer da fase.
 
 ## 8. Referências de produto
 

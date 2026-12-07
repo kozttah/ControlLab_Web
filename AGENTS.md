@@ -34,3 +34,13 @@ A cada execução na nuvem, siga estritamente estes passos:
 
 ## 4. Decisões do coordenador ADR-009 e ADR-010
 As ADRs em docs/architecture integram a fonte normativa via adendo do Documento Diretor. Governança em arquivos/CI e auditoria F9 substituem a exigência de proteção do servidor da conta pessoal. O solver SDP nativo NumPy/SciPy assume a produção Pyodide com verificação obrigatória e exportações offline. A implementação educacional mantém sua API experimental.
+
+## 5. Fechamento documental de fase
+
+A partir da Fase 16, o último WorkPackage de cada fase deve incluir a revisão documental antes do aceite de fechamento pela F9. Planeje essa etapa nas dependências e nos caminhos permitidos do pacote; use como referência o candidato auditado, não funcionalidades ainda planejadas.
+
+- **README principal e índice documental:** refletir o que foi entregue, o estado da fase e onde começar; conferir os links para os guias.
+- **Wiki do GitHub:** sincronizar as páginas e a navegação afetadas, apontando para os manuais canônicos em vez de duplicar instruções.
+- **Manuais do projeto:** atualizar os roteiros, exemplos, capturas e limitações que mudaram; regenerar as versões publicadas (inclusive o PDF, quando afetado) e conferir que correspondem ao Markdown e à interface.
+
+O handoff de fechamento deve registrar o que foi atualizado em cada superfície, os links ou revisões verificáveis (incluindo a Wiki) e, quando não houver mudanças em uma delas, o motivo. Se não for possível verificar ou publicar uma atualização necessária, registrar o bloqueio, sem declarar a documentação concluída. A regra não reabre fases já encerradas.

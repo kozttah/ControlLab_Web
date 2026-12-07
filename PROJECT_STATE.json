@@ -9048,7 +9048,7 @@
       "wp_id": "WP-PH16-07-F9-ENSAIO-GATE",
       "front": "f9-integration-qa",
       "phase": "Phase16-Comparable-Reproducible-Experiments",
-      "title": "Auditar roteiro, replay offline e fechar Fase 16 após os cinco critérios",
+      "title": "Auditar roteiro e replay offline, revisar documentação e fechar a Fase 16",
       "allowed_paths": [
         "contracts/examples/",
         "tests/oracles/",
@@ -9058,7 +9058,8 @@
         "tests/performance/",
         "docs/manual/",
         "docs/audits/handoffs/",
-        "docs/README.md"
+        "docs/README.md",
+        "README.md"
       ],
       "dependencies": [
         "WP-PH16-06-F8-GUIDED-ARX-FLOW"
@@ -9092,6 +9093,7 @@
       "origin_ref": "docs/architecture/Phase16-Comparable-Reproducible-Experiments.md",
       "acceptance_requirements": [
         "Entregar roteiro e exemplo auditados no manual, repetir a jornada em Chromium e Firefox e verificar rastreabilidade de revisões, reabertura/reexecução, tolerâncias, acessibilidade, recursos e falhas explícitas.",
+        "Como última etapa, revisar e sincronizar README principal, índice documental, Wiki e manuais (Markdown e PDF quando afetado) com a versão validada. Registrar no parecer os links ou revisões e justificar superfícies sem alterações, conforme a regra de fechamento do AGENTS.md.",
         "Publicar parecer independente com evidência dos cinco critérios no build candidato, incluindo CI A–G. Não iniciar a Fase 17 automaticamente."
       ]
     }

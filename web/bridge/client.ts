@@ -6,11 +6,18 @@
 
 import {
   buildFailureRpcResponse,
+  checkExperimentResponse,
   ControlLabBridgeError,
   RPC_API_VERSION,
+  EXPERIMENT_OPERATIONS,
   validateRpcRequest,
   validateRpcResponse,
   type BinaryTensorInput,
+  type BuildExperimentPiPayload,
+  type BuildExperimentPiResult,
+  type ExperimentProgressEvent,
+  type RunExperimentPayload,
+  type RunExperimentResult,
   type CapabilityDescriptor,
   type CheckPbhPayload,
   type CheckPbhResult,
@@ -119,6 +126,7 @@ import type {
   CommitProjectRevisionOutput,
   IndexedDBProjectStore,
   PortableProjectSnapshot,
+  StoredProjectSnapshot,
 } from "../storage/indexeddb_store.ts";
 
 export interface EngineInitOptions {
@@ -362,6 +370,9 @@ export interface ControlLabEngineClient {
     options?: ExecuteOptions,
   ): Promise<TypedRpcResponse<SolveSylvesterResult>>;
   // Phase 15 — Core / IO
+  buildExperimentPi?(context: RpcCallContext, payload: BuildExperimentPiPayload, options?: ExecuteOptions): Promise<TypedRpcResponse<BuildExperimentPiResult>>;
+  runExperiment?(context: RpcCallContext, payload: RunExperimentPayload, options?: ExecuteOptions): Promise<TypedRpcResponse<RunExperimentResult>>;
+  subscribeExperimentProgress?(listener: (event: ExperimentProgressEvent) => void): () => void;
   composePdcObserver?(
     context: RpcCallContext,
     payload: ComposePdcObserverPayload,
@@ -723,6 +734,8 @@ export abstract class BaseEngineClient implements TsModelingEngineClient {
     request: RpcRequest,
     options?: ExecuteOptions,
   ): Promise<{ response: RpcResponse; bridgeTransferMs?: number }>;
+  /** A delta is sent only after the durable commit succeeds. */
+  protected async refreshCommittedObjects(_delta: StoredProjectSnapshot): Promise<void> {}
   public abstract cancel(
     requestId: string,
     options?: CancelOptions,
@@ -778,6 +791,19 @@ export abstract class BaseEngineClient implements TsModelingEngineClient {
     return () => {
       this.progressListeners.delete(listener);
     };
+  }
+
+  private readonly experimentProgress = new Set<(event: ExperimentProgressEvent) => void>();
+
+  public subscribeExperimentProgress(listener: (event: ExperimentProgressEvent) => void): () => void {
+    this.experimentProgress.add(listener);
+    return () => { this.experimentProgress.delete(listener); };
+  }
+
+  protected emitExperimentProgress(event: ExperimentProgressEvent): void {
+    for (const listener of this.experimentProgress) {
+      try { listener(event); } catch { /* Presentation callbacks do not interrupt scientific requests. */ }
+    }
   }
 
   public subscribeTsModelingProgress(listener: TsModelingProgressListener): () => void {
@@ -1244,6 +1270,14 @@ export abstract class BaseEngineClient implements TsModelingEngineClient {
     );
   }
 
+  public buildExperimentPi(context: RpcCallContext, payload: BuildExperimentPiPayload, options?: ExecuteOptions): Promise<TypedRpcResponse<BuildExperimentPiResult>> {
+    return this.executeTyped(EXPERIMENT_OPERATIONS.buildPi, context, payload, options);
+  }
+
+  public runExperiment(context: RpcCallContext, payload: RunExperimentPayload, options?: ExecuteOptions): Promise<TypedRpcResponse<RunExperimentResult>> {
+    return this.executeTyped(EXPERIMENT_OPERATIONS.run, context, payload, options);
+  }
+
   public composePdcObserver(
     context: RpcCallContext,
     payload: ComposePdcObserverPayload,
@@ -1458,6 +1492,19 @@ export abstract class BaseEngineClient implements TsModelingEngineClient {
 
     let dispatched: { response: RpcResponse; bridgeTransferMs?: number };
     try {
+      if (request.operation === EXPERIMENT_OPERATIONS.run) {
+        try {
+          await this.store.validateExperimentReplay(request.project_id, request.payload);
+        } catch (error: unknown) {
+          if (!(error instanceof ControlLabBridgeError)) throw error;
+          return buildFailureRpcResponse({
+            request_id: request.request_id, project_id: request.project_id,
+            project_revision: request.project_revision, code: error.code, message: error.message,
+            algorithm: request.operation, lib_versions: this.getCapabilities().lib_versions,
+            diagnostics: { committed: false },
+          });
+        }
+      }
       dispatched = await this.dispatchRpc(request, options);
     } finally {
       this.coordinator.finishRequest(request.request_id);
@@ -1470,6 +1517,17 @@ export abstract class BaseEngineClient implements TsModelingEngineClient {
     const elapsedMs = Math.max(0, t1 - t0);
 
     const validatedResp = validateRpcResponse(dispatched.response);
+    try {
+      checkExperimentResponse(request, validatedResp);
+    } catch (error: unknown) {
+      if (!(error instanceof ControlLabBridgeError)) throw error;
+      return buildFailureRpcResponse({
+        request_id: request.request_id, project_id: request.project_id,
+        project_revision: request.project_revision, code: error.code, message: error.message,
+        algorithm: request.operation, lib_versions: this.getCapabilities().lib_versions,
+        diagnostics: { committed: false },
+      });
+    }
     this.recordCallMetrics(
       request.request_id,
       elapsedMs,
@@ -1633,6 +1691,23 @@ export abstract class BaseEngineClient implements TsModelingEngineClient {
         revision,
         res.project.last_committed_result,
       );
+      if (res.committed && input?.objects?.length) {
+        const staged = new Set(input.objects.map(item => JSON.stringify([item.object_id, item.revision])));
+        const delta = res.snapshot.objects
+          .filter(item => staged.has(JSON.stringify([item.object_id, item.revision])))
+          .sort((a, b) => Number(a.kind === "ExperimentDefinition") - Number(b.kind === "ExperimentDefinition"));
+        if (delta.length) {
+          try {
+            await this.refreshCommittedObjects({ ...res.snapshot, objects: delta, pinned: false, experiments: [], committed_result: null });
+          } catch (error: unknown) {
+            // Durable data is already committed. Recovery errors are visible but
+            // must not misreport the successful transaction as rolled back.
+            const bridgeError = error instanceof ControlLabBridgeError ? error :
+              new ControlLabBridgeError("INTERNAL_ERROR", error instanceof Error ? error.message : String(error));
+            this.emitEvent({ type: "error", error: bridgeError, timestamp: new Date().toISOString() });
+          }
+        }
+      }
       return res;
     });
   }
@@ -1690,6 +1765,11 @@ export abstract class BaseEngineClient implements TsModelingEngineClient {
 
 export { RPC_API_VERSION };
 export type {
+  BuildExperimentPiPayload,
+  BuildExperimentPiResult,
+  ExperimentProgressEvent,
+  RunExperimentPayload,
+  RunExperimentResult,
   ComposePdcObserverPayload,
   ComposePdcObserverResult,
   CheckPbhPayload,

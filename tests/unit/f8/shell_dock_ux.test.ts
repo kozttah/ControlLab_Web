@@ -11,6 +11,7 @@
  * - Dicionário de tradução semântica (CL-UX-DIR-001 Seção 2) preservando data-action, #id e invariantes R-23
  */
 
+import { waitForState } from "./wait_for_state.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -363,7 +364,9 @@ test("WP-UX-REFACTOR-01-SHELL-DOCK: modal guiado + Novo cria TransferFunction, S
   root.querySelector<FakeElement>("#new-tf-dt")!.value = "";
   root.querySelector('[data-action="submit-new-tf"]')!.dispatchEvent("click");
 
-  await new Promise((r) => setTimeout(r, 30));
+  await waitForState("modal closes after registering tf-modal-01", () =>
+    modal.hasAttribute("hidden") && app.shell.getTypedWorkspace()
+      .listRegisteredObjects(["TransferFunction"]).some((obj) => obj.id === "tf-modal-01"));
   assert.equal(modal.hasAttribute("hidden"), true);
   const tfEntry = app.shell
     .getTypedWorkspace()
@@ -382,7 +385,9 @@ test("WP-UX-REFACTOR-01-SHELL-DOCK: modal guiado + Novo cria TransferFunction, S
   root.querySelector<FakeElement>("#new-ss-d")!.value = "0";
   root.querySelector('[data-action="submit-new-ss"]')!.dispatchEvent("click");
 
-  await new Promise((r) => setTimeout(r, 30));
+  await waitForState("modal closes after registering ss-modal-01", () =>
+    modal.hasAttribute("hidden") && app.shell.getTypedWorkspace()
+      .listRegisteredObjects(["StateSpace"]).some((obj) => obj.id === "ss-modal-01"));
   assert.equal(modal.hasAttribute("hidden"), true);
   const ssEntry = app.shell
     .getTypedWorkspace()
@@ -398,7 +403,9 @@ test("WP-UX-REFACTOR-01-SHELL-DOCK: modal guiado + Novo cria TransferFunction, S
   root.querySelector<FakeElement>("#new-csv-train-fraction")!.value = "0.6";
   root.querySelector('[data-action="submit-new-csv"]')!.dispatchEvent("click");
 
-  await new Promise((r) => setTimeout(r, 30));
+  await waitForState("modal closes after registering ds-modal-csv-train", () =>
+    modal.hasAttribute("hidden") && app.shell.getTypedWorkspace()
+      .listRegisteredObjects(["Dataset"]).some((obj) => obj.id === "ds-modal-csv-train"));
   assert.equal(modal.hasAttribute("hidden"), true);
   const dsTrain = app.shell
     .getTypedWorkspace()

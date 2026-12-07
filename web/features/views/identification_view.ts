@@ -13,6 +13,7 @@
  */
 
 import {
+  computeCanonicalSha256,
   ControlLabBridgeError,
   isPlainObject,
   RPC_API_VERSION,
@@ -33,6 +34,14 @@ import {
   renderTimeResponseSvg,
 } from "../../charts/scientific_chart.ts";
 import type { IdentificationReportView } from "../identification_workspace.ts";
+import {
+  confirmArxHoldout,
+  equalArxRefs,
+  readGuidedArxFit,
+  requireExperimentPlant,
+  requireValidatedArxResult,
+  type GuidedArxFit,
+} from "../experiment_arx_flow.ts";
 
 export interface IdentificationViewOptions {
   shell: ControlLabShell;
@@ -456,6 +465,13 @@ export function renderIdentificationViewHtml(): string {
     `<button type="button" id="btn-id-reuse-to-lqr" class="touch-control btn-secondary" data-action="id-reuse-to-lqr">Enviar para SS / LQR →</button>`,
     `</div>`,
     `</div>`,
+    `<section class="subcard" aria-labelledby="id-guided-arx-title">`,
+    `<h4 id="id-guided-arx-title">Roteiro: do ARX ao ensaio A/B</h4>`,
+    `<p>Na Galeria, abra <strong>Identificação ARX e Subespaços</strong> ou carregue o benchmark PRBS. Selecione trechos distintos de treino e holdout e estime um ARX SISO com nk ≥ 1, sem remoção de tendência.</p>`,
+    `<p>Valide no holdout sem reestimar. Depois, registre dois PIs discretos com o mesmo Tₛ no comparador e execute o ensaio até o relatório.</p>`,
+    `<div class="panel-actions"><button type="button" id="btn-id-compare-arx" class="touch-control btn-primary" aria-describedby="id-guided-arx-status" disabled>Validar ARX e comparar controladores →</button></div>`,
+    `<p id="id-guided-arx-status" role="status">Estime um ARX para preparar a comparação.</p>`,
+    `</section>`,
     `<div id="id-diagnostics-panel" class="diagnostics-panel" aria-live="polite"></div>`,
     `<div id="id-subspace-svd-card" class="id-diag-card subcard" aria-label="SVD de Hankel e Indicação de Ordem (Subespaços)" aria-live="polite" hidden></div>`,
     `<div class="ident-charts-grid">`,
@@ -553,6 +569,13 @@ export class IdentificationView {
   private lastBoardRenderKey = "";
   private lastOrderSelectionResult: SelectModelOrderResult | null = null;
   private lastSvdRenderKey = "";
+  private guidedArxFit: GuidedArxFit | null = null;
+  private guidedArxFitGeneration = -1;
+  private guidedArxMessage = "Estime um ARX para preparar a comparação.";
+  private guidedArxFitSequence = 0;
+  private guidedArxBusy = false;
+  private readonly guidedArxButton: HTMLButtonElement | null;
+  private readonly guidedArxStatus: HTMLElement | null;
 
   constructor(options: IdentificationViewOptions) {
     this.shell = options.shell;
@@ -575,6 +598,8 @@ export class IdentificationView {
 
     this.modelsSessionListEl = this.container.querySelector<HTMLElement>("#id-models-session-list");
     this.diagnosticsPanelEl = this.container.querySelector<HTMLElement>("#id-diagnostics-panel");
+    this.guidedArxButton = this.container.querySelector<HTMLButtonElement>("#btn-id-compare-arx");
+    this.guidedArxStatus = this.container.querySelector<HTMLElement>("#id-guided-arx-status");
     this.subspaceSvdCardEl = this.container.querySelector<HTMLElement>("#id-subspace-svd-card");
     this.responseChartSlotEl = this.container.querySelector<HTMLElement>("#id-response-chart-slot");
     this.residualsChartSlotEl = this.container.querySelector<HTMLElement>("#id-residuals-chart-slot");
@@ -617,6 +642,19 @@ export class IdentificationView {
     const tabsCtrl = this.shell.getTabsController();
     const lqr = this.shell.getLqrWorkspace();
     const idWorkspace = this.shell.getIdentificationWorkspace();
+    const workspace = this.shell.getTypedWorkspace();
+    const arx = toolId === "identification.fit_arx";
+    const generation = workspace.getSessionGeneration();
+    const signature = arx || toolId === "identification.fit_subspace"
+      ? ++this.guidedArxFitSequence
+      : this.guidedArxFitSequence;
+    const training = arx ? workspace.getEffectiveSelection("dataset") : null;
+    const holdout = arx ? workspace.getEffectiveSelection("valDataset") : null;
+    if (toolId !== "identification.validate_model") {
+      this.guidedArxFit = null;
+      this.guidedArxMessage = arx ? "Estimando o ARX…" : "Estime um ARX para preparar a comparação.";
+      this.renderGuidedArx();
+    }
 
     try {
       if (params && Object.keys(params).length > 0) {
@@ -627,6 +665,11 @@ export class IdentificationView {
       const record = await tabsCtrl.executeTool(toolId, {
         project_id: projectId,
         project_revision: execRev,
+        // Bind both references before asynchronous estimation so a user
+        // selection made while the worker is running cannot change this fit.
+        extraPayload: training && holdout && !equalArxRefs(training.ref, holdout.ref)
+          ? { dataset_ref: training.ref, val_dataset_ref: holdout.ref }
+          : undefined,
         commitOnSuccess: false,
       });
       if (record.response.status === "failure" || !record.response.result) {
@@ -640,14 +683,128 @@ export class IdentificationView {
           details: err.details,
         });
       }
+      if (arx && signature === this.guidedArxFitSequence && !lqr.isFileImportPending() &&
+          generation === workspace.getSessionGeneration() &&
+          lqr.getProjectId() === projectId && lqr.getProjectRevision() === execRev) {
+        const evaluation = readGuidedArxFit(
+          record.response.result, training?.object.value ?? null, holdout?.object.value ?? null,
+          params?.detrend,
+        );
+        this.guidedArxFit = evaluation.fit;
+        this.guidedArxFitGeneration = generation;
+        this.guidedArxMessage = evaluation.reason ?? "";
+      }
       idWorkspace.ingestExecutionRecord(record);
+      this.renderGuidedArx();
     } catch (err: unknown) {
+      if (arx && signature === this.guidedArxFitSequence) {
+        this.guidedArxMessage = "A estimação não produziu um ARX para este roteiro.";
+        this.renderGuidedArx();
+      }
       this.shell.presentError(err);
+    }
+  }
+
+  private checkGuidedArxSelections(fit: GuidedArxFit): string | null {
+    const workspace = this.shell.getTypedWorkspace();
+    if (workspace.getSessionGeneration() !== this.guidedArxFitGeneration) {
+      return "O Workspace mudou. Estime o ARX novamente nesta sessão.";
+    }
+    const train = workspace.getEffectiveSelection("dataset");
+    const val = workspace.getEffectiveSelection("valDataset");
+    if (!train || !val || !equalArxRefs(train.ref, fit.trainRef) ||
+        !equalArxRefs(val.ref, fit.holdoutRef)) {
+      return "A seleção de treino ou holdout mudou. Estime novamente com as duas revisões escolhidas.";
+    }
+    return confirmArxHoldout(train.object.value, val.object.value, fit.dt);
+  }
+
+  private renderGuidedArx(): void {
+    const fit = this.guidedArxFit;
+    const incompatible = fit ? this.checkGuidedArxSelections(fit) : this.guidedArxMessage;
+    const label = this.guidedArxBusy ? "Validando no holdout e registrando a planta…" :
+      incompatible || this.guidedArxMessage ||
+      `ARX (na=${fit?.order.na}, nb=${fit?.order.nb}, nk=${fit?.order.nk}) · Tₛ=${fit?.dt} s · ` +
+      `treino ${fit?.trainRef.id}#r${fit?.trainRef.revision} · holdout ${fit?.holdoutRef.id}#r${fit?.holdoutRef.revision}.`;
+    if (this.guidedArxButton) {
+      this.guidedArxButton.disabled = this.guidedArxBusy || !fit || !!incompatible;
+    }
+    if (this.guidedArxStatus && this.guidedArxStatus.textContent !== label) {
+      this.guidedArxStatus.textContent = label;
+    }
+  }
+
+  private async compareGuidedArx(): Promise<void> {
+    const fit = this.guidedArxFit;
+    if (!fit || this.guidedArxBusy || this.checkGuidedArxSelections(fit)) return;
+    const workspace = this.shell.getTypedWorkspace();
+    const project = this.shell.getLqrWorkspace();
+    const projectId = project.getProjectId();
+    const projectRevision = project.getProjectRevision();
+    const assertCurrent = (): void => {
+      if (this.guidedArxFit !== fit || project.isFileImportPending() || project.getProjectId() !== projectId ||
+          project.getProjectRevision() !== projectRevision || this.checkGuidedArxSelections(fit)) {
+        throw new ControlLabBridgeError("VALIDATION_ERROR",
+          "A sessão ou as partições mudaram. Confirme as revisões antes de preparar o ensaio.");
+      }
+    };
+
+    this.guidedArxBusy = true;
+    this.guidedArxMessage = "";
+    this.renderGuidedArx();
+    try {
+      const alreadyRegistered = workspace.getRegisteredObject(fit.ref);
+      if (!alreadyRegistered) {
+        await workspace.registerTypedObject(fit.model, { source: "identified_result" });
+      } else if (computeCanonicalSha256(alreadyRegistered.value) !== computeCanonicalSha256(fit.model)) {
+        throw new ControlLabBridgeError("VALIDATION_ERROR",
+          "A revisão registrada não corresponde ao ARX estimado neste roteiro.");
+      }
+      assertCurrent();
+      const record = await this.shell.getTabsController().executeTool("identification.validate_model", {
+        project_id: projectId, project_revision: projectRevision, commitOnSuccess: false,
+        extraPayload: { model_ref: fit.ref, train_dataset_ref: fit.trainRef, val_dataset_ref: fit.holdoutRef },
+      });
+      assertCurrent();
+      const { response } = record;
+      if ((response.status !== "success" && response.status !== "warning") || !response.result) {
+        throw new ControlLabBridgeError(
+          response.error?.code ?? "VALIDATION_ERROR",
+          response.error?.message ?? "Não foi possível validar o ARX no holdout.",
+        );
+      }
+      const validated = requireValidatedArxResult(response.result, fit);
+      const registered = await workspace.registerTypedObject(validated, { source: "identified_result" });
+      assertCurrent();
+      this.shell.getIdentificationWorkspace().ingestExecutionRecord(record);
+      const ref = { id: registered.id, revision: registered.revision };
+      const reused = await workspace.reuseModel({ sourceRef: ref, targetKind: "StateSpace" });
+      assertCurrent();
+      if (!equalArxRefs(reused.sourceRef, ref)) {
+        throw new ControlLabBridgeError("VALIDATION_ERROR", "A conversão retornou outra revisão do ARX.");
+      }
+      requireExperimentPlant(reused.derivedModel, fit.dt);
+      const plant = await workspace.registerTypedObject(reused.derivedModel, { source: "derived_reuse" });
+      assertCurrent();
+      this.guidedArxMessage = `ARX validado sem reestimar; planta ${plant.id}#r${plant.revision} · Tₛ=${fit.dt} s.`;
+      (this.guidedArxButton ?? this.container).dispatchEvent(new CustomEvent("controllab:open-comparison", {
+        detail: { plantKey: plant.key }, bubbles: true,
+      }));
+    } catch (err: unknown) {
+      this.guidedArxMessage = err instanceof Error ? err.message : "Não foi possível preparar o ensaio ARX.";
+      this.shell.presentError(err);
+    } finally {
+      this.guidedArxBusy = false;
+      this.renderGuidedArx();
     }
   }
 
   private bindEvents(): void {
     const idWorkspace = this.shell.getIdentificationWorkspace();
+
+    this.guidedArxButton?.addEventListener("click", () => {
+      void this.compareGuidedArx();
+    });
 
     this.csvFileInputEl?.addEventListener("change", () => {
       const files = (this.csvFileInputEl as unknown as { files?: FileList })?.files;
@@ -1562,6 +1719,7 @@ export class IdentificationView {
     this.syncSessionModels(activeIdReport);
     this.updatePipelineBar(activeIdReport);
     this.renderSessionModelsBoard(decimals);
+    this.renderGuidedArx();
 
     const focusedReport =
       this.sessionModels.find((m) => m.entryId === this.activeFocusedEntryId)?.report ??

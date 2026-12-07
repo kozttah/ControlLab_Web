@@ -39,7 +39,7 @@
       "2026-12-04": 2,
       "2026-12-05": 5,
       "2026-12-06": 2,
-      "2026-12-07": 7
+      "2026-12-07": 12
     }
   },
   "audit_reference": {
@@ -8901,12 +8901,15 @@
         "T-PH16-02"
       ],
       "acceptance_cmd": "ruff check control_lab/statespace tests/unit/f2 && mypy control_lab/statespace && python -m pytest tests/unit/f2 -q",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/Phase16-Comparable-Reproducible-Experiments.md",
       "acceptance_requirements": [
         "Executar dois candidatos por cenário no mesmo período, com carga após o limitador, sem conversões ou anti-windup implícitos, e recusar laços algébricos, valores não finitos e incompatibilidades.",
         "Construir PI digital a partir de Kp, Ki e Ts explícitos, sem chamar a ferramenta analógica nem exigir sintonia automática. Validar trajetórias e métricas contra a referência independente."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-PH16-03-F2-SISO-ENSAIO-ENGINE.md",
+      "acceptance_scope": "phase16_siso_discrete_engine_pi_and_independent_numeric_oracles"
     },
     {
       "wp_id": "WP-PH16-02-F1-ENSAIO-PERSISTENCE",
@@ -8937,12 +8940,15 @@
         "T-PH16-03"
       ],
       "acceptance_cmd": "ruff check control_lab/core control_lab/io control_lab/diagnostics tests/unit/f1 && mypy control_lab/core control_lab/io control_lab/diagnostics && python -m pytest tests/unit/f1 -q",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/Phase16-Comparable-Reproducible-Experiments.md",
       "acceptance_requirements": [
         "Expor handlers Python que chamam o motor F2 para construção de PI e execução do ensaio, validando referências, schemas, cotas e erros de forma tipada.",
         "Arquivar insumos/resultados por revisão e com dependências completas. Garantir ida e volta .ctrlab, compatibilidade anterior, proteção passiva e rollback da importação inválida."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-PH16-02-F1-ENSAIO-PERSISTENCE.md",
+      "acceptance_scope": "phase16_canonical_experiment_rpc_archive_and_fixed_revision_replay"
     },
     {
       "wp_id": "WP-PH16-04-F7-ENSAIO-RPC-BRIDGE",
@@ -8973,12 +8979,15 @@
         "T-PH16-03"
       ],
       "acceptance_cmd": "npm --prefix web run typecheck && node scripts/run_web_tests.mjs --scope f7 && npm --prefix web run build",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/Phase16-Comparable-Reproducible-Experiments.md",
       "acceptance_requirements": [
         "Tipar operações, resolução de revisões, mensagens de progresso/cancelamento, falha parcial e persistência/reidratação. Usar fixtures independentes no mock, sem recálculo científico em TypeScript.",
         "Demonstrar igualdade do payload científico entre a ponte e o executor Python e não misturar resultados de candidatos em caso de corrida ou cancelamento."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-PH16-04-F7-ENSAIO-RPC-BRIDGE.md",
+      "acceptance_scope": "phase16_worker_parity_progress_cancellation_and_pinned_archive_replay"
     },
     {
       "wp_id": "WP-PH16-05-F8-WORKSPACE-COMPARISON",
@@ -9007,12 +9016,15 @@
         "T-PH16-04"
       ],
       "acceptance_cmd": "npm --prefix web run typecheck && node scripts/run_web_tests.mjs --scope f8 && npm --prefix web run build",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/Phase16-Comparable-Reproducible-Experiments.md",
       "acceptance_requirements": [
         "Selecionar revisões, construir PIs discretos com ganhos explícitos, editar cenários e requisitos, exibir r/y/u, índices e estados honestos. Estender relatório e CSV existentes; não acrescentar aba nem substituir o comparador LQR.",
         "Preservar a configuração e revisão histórica na reabertura; tornar navegação e comparação acessíveis por teclado e toque. Rótulos curtos mantêm ordem, IDs, nome acessível e título por extenso."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-PH16-05-F8-WORKSPACE-COMPARISON.md",
+      "acceptance_scope": "phase16_accessible_workspace_ab_csv_report_and_ctrlab_replay"
     },
     {
       "wp_id": "WP-PH16-06-F8-GUIDED-ARX-FLOW",
@@ -9040,12 +9052,15 @@
         "T-PH16-05"
       ],
       "acceptance_cmd": "npm --prefix web run typecheck && node scripts/run_web_tests.mjs --scope f8 && npm --prefix web run build",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/Phase16-Comparable-Reproducible-Experiments.md",
       "acceptance_requirements": [
         "Aproveitar a Galeria e os componentes da Identificação. Transferir modelo ARX validado de ordem e atraso declarados (nk ≥ 1 no roteiro) com revisão e Ts explícitos.",
         "Distinguir treino/holdout e manter plantas, PIs e cenários por revisão. Verificar o roteiro até o relatório e preservar confirmação para substituição de sessão."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-PH16-06-F8-GUIDED-ARX-FLOW.md",
+      "acceptance_scope": "phase16_real_browser_arx_holdout_to_reproducible_experiment_report"
     },
     {
       "wp_id": "WP-PH16-07-F9-ENSAIO-GATE",

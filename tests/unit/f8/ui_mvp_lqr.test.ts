@@ -2148,7 +2148,10 @@ test("G0D Node transport: DynamicController usa confirmação Python sem LQR e b
 test("R19 Node transport: .ctrlab preserva opções PVM e aceita projetos anteriores sem o campo", async () => {
   const { store, client } = createMockSetup();
   await client.init();
-  const shell = new ControlLabShell({ client, project_id: "pvm-options-roundtrip" });
+  const activePlant = createDoubleIntegratorPlant({ id: "pvm-options-restored-active", revision: 3 });
+  const shell = new ControlLabShell({ client, project_id: "pvm-options-roundtrip", lqrWorkspace:
+    new LqrWorkspaceController({ client, project_id: "pvm-options-roundtrip", plant: activePlant }),
+  });
   try {
     await shell.getLqrWorkspace().commitCurrentDesign();
     const configured = {
@@ -2157,9 +2160,42 @@ test("R19 Node transport: .ctrlab preserva opções PVM e aceita projetos anteri
       saturation: { enabled: true, u_min: [-0.2], u_max: [0.3] },
     };
     shell.setPvmExportOptions(configured);
+    const extraPlant = createDoubleIntegratorPlant({ id: "pvm-options-extra" });
+    await shell.getTypedWorkspace().registerTypedObject(extraPlant);
+    shell.registerLmiPersistence(() => ({ marker: "restored-lmi" }), () => undefined);
     const file = await shell.exportCtrlLab();
     const payload = JSON.parse(new TextDecoder().decode(file.bytes));
     assert.deepEqual(payload.project.experiments[0].parameters.pvm_export_options, configured);
+
+    // Catch the actual browser race deterministically: a freshly opened shell
+    // observes every notification, not only the state after import resolves.
+    const reopened = new ControlLabShell({ client, project_id: "pvm-options-roundtrip" });
+    const observations: Array<{ options: unknown; extra: boolean; active: unknown; selection: unknown; lmiReady: boolean }> = [];
+    let lmiReady = false;
+    reopened.registerLmiPersistence(() => null, (state) => { lmiReady = state.marker === "restored-lmi"; });
+    const unsubscribe = reopened.subscribe(() => {
+      if (!reopened.getLqrWorkspace().getCommittedSnapshot()) return;
+      observations.push({
+        options: reopened.getPvmExportOptions(),
+        extra: reopened.getTypedWorkspace().listRegisteredObjects(["StateSpace"]).some((obj) => obj.id === extraPlant.id),
+        active: reopened.getTypedWorkspace().getSelectableObject({ id: activePlant.id, revision: activePlant.revision })?.value,
+        selection: reopened.getTypedWorkspace().getSelectedRef("statespacePlant"),
+        lmiReady,
+      });
+    });
+    try {
+      await reopened.importCtrlLab(file.bytes);
+      assert.ok(observations.length > 0);
+      assert.ok(observations.every(({extra}) => extra), "Reopened LQR snapshot must never publish before archive objects.");
+      for (const observation of observations) {
+        assert.deepEqual(observation.options, configured, "Reopened LQR snapshot must never publish with default PVM options.");
+        assert.deepEqual(observation.active, activePlant, "Mirror must match the reopened active plant at the first observation.");
+        assert.deepEqual(observation.selection, { id: extraPlant.id, revision: extraPlant.revision });
+        assert.equal(observation.lmiReady, true, "Published snapshot must accompany restored LMI settings.");
+      }
+    } finally {
+      unsubscribe(); reopened.dispose();
+    }
     shell.setPvmExportOptions({ controller_kind: "lqr", saturation: { enabled: false, u_min: -1, u_max: 1 } });
     await shell.importCtrlLab(file.bytes);
     assert.deepEqual(shell.getPvmExportOptions(), configured);

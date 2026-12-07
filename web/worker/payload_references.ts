@@ -1,6 +1,7 @@
 /** Explicit transport aliases. Scientific validation remains in Python. */
-import { ControlLabBridgeError, isPlainObject } from "../bridge/protocol.ts";
+import { ControlLabBridgeError, EXPERIMENT_OPERATIONS, isPlainObject } from "../bridge/protocol.ts";
 import type { RpcRequest } from "../bridge/protocol.ts";
+import { assertArchivedExperimentPayload } from "../storage/experiment_revisions.ts";
 import type { WorkerModelStore } from "./model_store.ts";
 
 interface SourceGroup {
@@ -152,6 +153,66 @@ function invalid(field: string, message: string): never {
   });
 }
 
+/** Nested refs here belong only to the frozen experiment definition, never provenance. */
+function materializeExperimentSources(
+  projectId: string,
+  payload: Record<string, unknown>,
+  store: WorkerModelStore,
+): Record<string, unknown> {
+  const definition = payload.experiment;
+  if (!isPlainObject(definition) || definition.kind !== "ExperimentDefinition") {
+    invalid("experiment", "Um ExperimentDefinition canônico é obrigatório.");
+  }
+  if (!Array.isArray(definition.scenarios) || definition.scenarios.length < 1 || definition.scenarios.length > 3 ||
+      !Array.isArray(definition.controller_refs) || definition.controller_refs.length !== 2) {
+    invalid("experiment", "O ensaio exige dois candidatos e de um a três cenários.");
+  }
+  if (typeof definition.id === "string" && definition.id && typeof definition.revision === "number" &&
+      Number.isSafeInteger(definition.revision) && definition.revision >= 0) {
+    const archived = store.peek(projectId, definition.id, definition.revision);
+    if (archived?.kind === "ExperimentDefinition") {
+      assertArchivedExperimentPayload(payload, archived, store.listEntries(projectId));
+    }
+  }
+  const plantRefs = [definition.plant_ref];
+  for (const scenario of definition.scenarios) {
+    if (!isPlainObject(scenario)) invalid("scenarios", "Cenário inválido no ensaio.");
+    if (Object.hasOwn(scenario, "plant_ref")) plantRefs.push(scenario.plant_ref);
+  }
+  const resolved = structuredClone(payload);
+  for (const [key, kind, refs] of [
+    ["plants", "StateSpace", plantRefs],
+    ["controllers", "DynamicController", definition.controller_refs],
+  ] as const) {
+    if (Object.hasOwn(payload, key)) continue;
+    const entries: Record<string, unknown>[] = [];
+    const seen = new Set<string>();
+    for (const ref of refs) {
+      if (!isPlainObject(ref) || Object.keys(ref).length !== 3 ||
+          !Object.hasOwn(ref, "kind") || ref.kind !== kind || !Object.hasOwn(ref, "id") ||
+          typeof ref.id !== "string" || ref.id.trim().length === 0 || !Object.hasOwn(ref, "revision") ||
+          typeof ref.revision !== "number" || !Number.isSafeInteger(ref.revision) || ref.revision < 0) {
+        invalid(key, `Referência do ensaio exige somente {kind: ${kind}, id, revision}.`);
+      }
+      const identity = JSON.stringify([ref.id, ref.revision]);
+      if (seen.has(identity)) continue;
+      seen.add(identity);
+      const entry = store.get(projectId, ref.id, ref.revision);
+      if (!entry || entry.project_id !== projectId || entry.object_id !== ref.id ||
+          entry.revision !== ref.revision || entry.value.id !== ref.id ||
+          entry.value.revision !== ref.revision || entry.kind !== entry.value.kind) {
+        invalid(key, `Revisão ${ref.id}#${ref.revision} não está registrada no projeto do ensaio.`);
+      }
+      if (entry.kind !== kind) {
+        throw new ControlLabBridgeError("UNSUPPORTED_MODEL", `O ensaio exige ${kind}, recebido ${entry.kind}.`);
+      }
+      entries.push(structuredClone(entry.value));
+    }
+    resolved[key] = entries;
+  }
+  return resolved;
+}
+
 /** Resolves only known top-level aliases, never arbitrary provenance/user fields.
  * Preflight all source groups before any lookup. The caller's input and stored
  * DTOs remain unchanged; the scientific result is never registered here.
@@ -161,6 +222,9 @@ export function materializePayloadReferences(
   payload: Record<string, unknown>,
   store: WorkerModelStore,
 ): Record<string, unknown> {
+  if (request.operation === EXPERIMENT_OPERATIONS.run) {
+    return materializeExperimentSources(request.project_id, payload, store);
+  }
   const groups = sources(request.operation, payload);
   for (const group of groups) {
     const supplied = [...group.inline, ...group.refs].filter(key => Object.hasOwn(payload, key));

@@ -39,6 +39,9 @@ from control_lab.diagnostics import (
 )
 
 from .controllers import DynamicController, PDCController, StateFeedbackController
+from .experiments import (
+    EXPERIMENT_SCHEMA_VERSION, ExperimentDefinition, ExperimentResult, RefKey, experiment_object_key,
+)
 from .interconnect import interconnect, validate_interconnection
 from .models import (
     Dataset,
@@ -106,6 +109,8 @@ SUPPORTED_OPERATIONS: frozenset[str] = frozenset(
         "statespace.solve_sylvester",
         "statespace.discretize_zoh",
         "statespace.simulate_lti",
+        "statespace.build_experiment_pi",
+        "statespace.run_experiment",
         "frequency.eval_response",
         "frequency.bode",
         "frequency.stability_margins",
@@ -562,6 +567,8 @@ def _restore_canonical_object(raw_obj: Any, *, field_name: str = "model") -> Any
             Dataset,
             IdentifiedModel,
             Experiment,
+            ExperimentDefinition,
+            ExperimentResult,
             StateFeedbackController,
             DynamicController,
             NonlinearDynamicController,
@@ -1533,6 +1540,120 @@ def _handle_statespace_equations(req: dict[str, Any], store: Any) -> dict[str, A
         project_id=req["project_id"],
         project_revision=req["project_revision"],
         fallback_algorithm=op,
+    )
+
+
+def _handle_build_experiment_pi(req: dict[str, Any], store: Any) -> dict[str, Any]:
+    from control_lab.statespace.experiment import build_experiment_pi
+
+    payload = req["payload"]
+    if set(payload) != {"kp", "ki", "dt"} or req["options"]:
+        raise ValidationError("A construção de PI discreto requer kp, ki, dt e options vazio.")
+    controller = build_experiment_pi(payload["kp"], payload["ki"], payload["dt"])
+    return _build_rpc_response(
+        request_id=req["request_id"], project_id=req["project_id"],
+        project_revision=req["project_revision"], status="success",
+        result={"controller": controller.to_dict()}, assumptions={"feedback": "negative_unity"},
+        diagnostics=None, provenance=None, warnings=None, error=None,
+        fallback_algorithm=req["operation"],
+    )
+
+
+def _experiment_store_object(store: Any, project_id: str, key: RefKey) -> Any:
+    _, obj_id, revision = key
+    if isinstance(store, Mapping):
+        # Unlike older operations, never resolve an unscoped global object by ID.
+        scoped = store.get((project_id, obj_id, revision))
+        if scoped is not None:
+            return scoped
+        bucket = store.get(project_id)
+        return bucket.get((obj_id, revision)) if isinstance(bucket, Mapping) else None
+    resolver = store if callable(store) else getattr(store, "get", None)
+    if callable(resolver):
+        try:
+            return resolver(project_id, obj_id, revision)
+        except TypeError as exc:
+            raise ValidationError("Resolver requer project_id, id e revision explícitos.") from exc
+    return None
+
+
+def _experiment_assets(
+    payload: Mapping[str, Any], definition: ExperimentDefinition, store: Any, project_id: str,
+) -> tuple[dict[tuple[str, int], StateSpace], dict[tuple[str, int], DynamicController]]:
+    deps = definition.dependency_keys()
+    plants: dict[tuple[str, int], StateSpace] = {}
+    ctrls: dict[tuple[str, int], DynamicController] = {}
+    for field, kind, cls in (
+        ("plants", "StateSpace", StateSpace), ("controllers", "DynamicController", DynamicController),
+    ):
+        required = {key for key in deps if key[0] == kind}
+        if field in payload:
+            values = payload[field]
+            if not isinstance(values, list) or len(values) != len(required):
+                raise ValidationError(f"{field} deve incluir todas e somente as revisões do ensaio.")
+        else:
+            values = [_experiment_store_object(store, project_id, key) for key in sorted(required)]
+        found: set[RefKey] = set()
+        for raw in values:
+            if isinstance(raw, Mapping) and "value" in raw and "kind" not in raw:
+                raw = raw["value"]
+            obj = _restore_canonical_object(raw, field_name=field)
+            if not isinstance(obj, cls):
+                raise ValidationError(f"{field} só aceita objetos {kind}.")
+            key = experiment_object_key(obj)
+            if key not in required or key in found:
+                raise ValidationError(f"{field}: revisão ausente, incorreta ou ambígua: {key!r}.")
+            found.add(key)
+            if isinstance(obj, StateSpace):
+                plants[(obj.id, obj.revision)] = obj
+            elif isinstance(obj, DynamicController):
+                ctrls[(obj.id, obj.revision)] = obj
+        if found != required:
+            raise ValidationError(f"As dependências de {field} não estão completas.")
+    return plants, ctrls
+
+
+def _handle_run_experiment(req: dict[str, Any], store: Any) -> dict[str, Any]:
+    from importlib.metadata import PackageNotFoundError, version
+    from uuid import uuid4
+
+    from control_lab.statespace.experiment import run_experiment
+
+    payload = req["payload"]
+    if "experiment" not in payload or set(payload) - {"experiment", "plants", "controllers"} or req["options"]:
+        raise ValidationError("O ensaio requer experiment e revisões exatas de plants e controllers.")
+    raw = payload["experiment"]
+    if not isinstance(raw, Mapping):
+        raise ValidationError("experiment deve ser ExperimentDefinition canônico.")
+    definition = ExperimentDefinition.from_dict(raw)
+    plants, ctrls = _experiment_assets(payload, definition, store, req["project_id"])
+    engine_out = run_experiment(definition.to_dict(), plants, ctrls)
+    try:
+        app_version = version("control-lab")
+    except PackageNotFoundError:
+        app_version = "1.0.0"
+    result = ExperimentResult.from_dict({
+        "kind": "ExperimentResult",
+        "schema_version": EXPERIMENT_SCHEMA_VERSION,
+        "id": f"experiment-run-{uuid4().hex}",
+        "revision": 0,
+        "definition_ref": {"kind": definition.kind, "id": definition.id, "revision": definition.revision},
+        "engine_version": f"control-lab {app_version} / experiment 1.0.0",
+        "metrics_version": definition.to_dict()["metrics_version"],
+        "provenance": build_provenance(req["operation"], model_revision=definition.revision).to_dict(),
+        "cells": engine_out["cells"],
+    })
+    result.validate_for_definition(definition)
+    cells = result.to_dict()["cells"]
+    failures = sum(cell["status"] == "failure" for cell in cells)
+    return _build_rpc_response(
+        request_id=req["request_id"], project_id=req["project_id"],
+        project_revision=req["project_revision"], status="warning" if failures else "success",
+        result={"experiment": definition.to_dict(), "result": result.to_dict()},
+        assumptions={"feedback": "negative_unity", "profile": "discrete_siso"},
+        diagnostics={"failed_cells": failures, "total_cells": len(cells)},
+        provenance=None, warnings=["Há células sem resultado no ensaio."] if failures else None,
+        error=None, fallback_algorithm=req["operation"],
     )
 
 
@@ -4359,6 +4480,8 @@ _DISPATCH_TABLE = {
     "statespace.solve_sylvester": _handle_statespace_equations,
     "statespace.discretize_zoh": _handle_statespace_sim_discretize,
     "statespace.simulate_lti": _handle_statespace_sim_discretize,
+    "statespace.build_experiment_pi": _handle_build_experiment_pi,
+    "statespace.run_experiment": _handle_run_experiment,
     "frequency.eval_response": _handle_frequency,
     "frequency.bode": _handle_frequency,
     "frequency.stability_margins": _handle_frequency,

@@ -16,6 +16,7 @@
  * e verbatimModuleSyntax.
  */
 
+import { readExperimentDefinition } from "./experiment_comparison.ts";
 import type { ControlLabEngineClient } from "../bridge/client.ts";
 import {
   ControlLabBridgeError,
@@ -51,6 +52,8 @@ export const TYPED_OBJECT_KINDS = [
   "FuzzySystem",
   "DynamicController",
   "NonlinearDynamicController",
+  "ExperimentDefinition",
+  "ExperimentResult",
   "StateFeedbackController",
   "PDCController",
   ...TS_MODEL_KINDS,
@@ -663,7 +666,7 @@ export function validateTypedCanonicalDto(raw: unknown): {
   assertSchemaVersion(clean.schema_version, `${rawKind}.schema_version`);
   const id = assertNonEmptyStr(clean.id, `${rawKind}.id`);
   const revision = assertRevisionInt(clean.revision, `${rawKind}.revision`);
-  if (!isPlainObject(clean.provenance)) {
+  if (rawKind !== "ExperimentDefinition" && rawKind !== "ExperimentResult" && !isPlainObject(clean.provenance)) {
     throw new ControlLabBridgeError(
       "VALIDATION_ERROR",
       `${rawKind}.provenance deve ser um objeto.`,
@@ -691,6 +694,17 @@ export function validateTypedCanonicalDto(raw: unknown): {
     summary = validateFuzzySystemDto(clean);
   } else if (rawKind === "IdentifiedModel") {
     summary = validateIdentifiedModelDto(clean);
+  } else if (rawKind === "ExperimentDefinition") {
+    const definition = readExperimentDefinition(clean);
+    summary = `Ensaio SISO discreto · ${definition.scenarios.length} cenário(s), Tₛ=${definition.dt} s`;
+  } else if (rawKind === "ExperimentResult") {
+    if (!isPlainObject(clean.definition_ref) || clean.definition_ref.kind !== "ExperimentDefinition" ||
+        typeof clean.definition_ref.id !== "string" || !Number.isSafeInteger(clean.definition_ref.revision) ||
+        !Array.isArray(clean.cells) || clean.cells.length < 2 || clean.cells.length > 6 ||
+        typeof clean.engine_version !== "string" || clean.metrics_version !== "1.0.0") {
+      throw new ControlLabBridgeError("VALIDATION_ERROR", "Objeto de resultado de ensaio incompatível.");
+    }
+    summary = `Resultado de ensaio · ${clean.cells.length} combinações`;
   } else if (rawKind === "NonlinearDynamicController") {
     const allowed = ["kind", "schema_version", "id", "revision", "profile", "plant", "pdc", "observer", "provenance"];
     if (Object.keys(clean).some(key => !allowed.includes(key)) ||
@@ -848,6 +862,7 @@ export class TypedObjectWorkspace {
   private readonly onError?: (err: unknown) => void;
 
   private readonly objects = new Map<string, RegisteredTypedObject>();
+  private sessionGeneration = 0;
   private readonly selectedRefs: Record<TypedSelectionRole, CanonicalObjectRef | null> = {
     statespacePlant: null,
     frequencyPlant: null,
@@ -964,6 +979,7 @@ export class TypedObjectWorkspace {
   ): Promise<RegisteredTypedObject> {
     const validated = validateTypedCanonicalDto(rawDto);
     const projectId = this.projectIdProvider();
+    const generationAtStart = this.sessionGeneration;
     const persistToIndexedDB = options?.persistToIndexedDB ?? true;
     const targetRole = options?.selectRole;
     const roleVersionSnapshot = targetRole
@@ -982,6 +998,9 @@ export class TypedObjectWorkspace {
       },
     );
 
+    if (generationAtStart !== this.sessionGeneration || projectId !== this.projectIdProvider()) {
+      throw new ControlLabBridgeError("CANCELLED", "A sessão foi substituída durante o registro do objeto.");
+    }
     const key = encodeObjectRefKey({ id: validated.id, revision: validated.revision });
     const entry: RegisteredTypedObject = {
       key,
@@ -1008,29 +1027,7 @@ export class TypedObjectWorkspace {
         this.selectRef(targetRole, ref);
       }
     } else {
-      const maybeAutoSelect = (role: TypedSelectionRole) => {
-        if (this.selectedRefs[role] === null) {
-          this.selectedRefs[role] = ref;
-          this.selectionVersionByRole[role] += 1;
-        }
-      };
-      if (entry.kind === "Dataset") {
-        maybeAutoSelect("dataset");
-      } else if (entry.kind === "FuzzySystem") {
-        maybeAutoSelect("fuzzySystem");
-      } else if (isTsModelKind(entry.kind)) {
-        maybeAutoSelect("tsModel");
-        maybeAutoSelect("reuseSource");
-      } else if (entry.kind === "TransferFunction") {
-        maybeAutoSelect("frequencyPlant");
-        maybeAutoSelect("reuseSource");
-        maybeAutoSelect("validationModel");
-      } else if (entry.kind === "IdentifiedModel") {
-        maybeAutoSelect("reuseSource");
-        maybeAutoSelect("validationModel");
-      } else if (entry.kind === "StateSpace") {
-        maybeAutoSelect("statespacePlant");
-      }
+      this.autoSelectRegisteredObject(entry.kind, ref);
     }
 
     this.announcer?.announce(
@@ -1088,6 +1085,13 @@ export class TypedObjectWorkspace {
     }
     return restored;
   }
+
+  public hasRegisteredObjectsOfKinds(kinds: readonly TypedObjectKind[]): boolean {
+    for (const item of this.objects.values()) if (kinds.includes(item.kind)) return true;
+    return false;
+  }
+
+  public listRegisteredObjectKeys(): string[] { return [...this.objects.keys()]; }
 
   public listRegisteredObjects(
     filterKinds?: readonly TypedObjectKind[],
@@ -1179,7 +1183,53 @@ export class TypedObjectWorkspace {
     return true;
   }
 
-  public clearRegisteredObjects(options?: { keepActiveLqrPlant?: boolean }): void {
+  private autoSelectRegisteredObject(kind: TypedObjectKind, ref: CanonicalObjectRef): void {
+    const maybeAutoSelect = (role: TypedSelectionRole): void => {
+      if (this.selectedRefs[role] === null) {
+        this.selectedRefs[role] = ref;
+        this.selectionVersionByRole[role] += 1;
+      }
+    };
+    if (kind === "Dataset") {
+      maybeAutoSelect("dataset");
+    } else if (kind === "FuzzySystem") {
+      maybeAutoSelect("fuzzySystem");
+    } else if (isTsModelKind(kind)) {
+      maybeAutoSelect("tsModel");
+      maybeAutoSelect("reuseSource");
+    } else if (kind === "TransferFunction") {
+      maybeAutoSelect("frequencyPlant");
+      maybeAutoSelect("reuseSource");
+      maybeAutoSelect("validationModel");
+    } else if (kind === "IdentifiedModel") {
+      maybeAutoSelect("reuseSource");
+      maybeAutoSelect("validationModel");
+    } else if (kind === "StateSpace") {
+      maybeAutoSelect("statespacePlant");
+    }
+  }
+
+  /** Install a set already validated and committed atomically by F7, without rewriting IndexedDB. */
+  public adoptCommittedObjects(
+    rawObjects: readonly unknown[],
+    source: RegisteredTypedObject["source"] = "manual",
+    options?: { silent?: boolean; selectDefaults?: boolean },
+  ): void {
+    const entries = rawObjects.map(validateTypedCanonicalDto);
+    const now = new Date().toISOString();
+    for (const item of entries) {
+      const key = encodeObjectRefKey(item);
+      this.objects.set(key, { key, id: item.id, kind: item.kind, revision: item.revision,
+        summary: item.summary, value: structuredClone(item.dto), persisted: true, registered_at: now, source });
+      if (options?.selectDefaults) this.autoSelectRegisteredObject(item.kind, { id: item.id, revision: item.revision });
+    }
+    if (!options?.silent) this.notify();
+  }
+
+  public getSessionGeneration(): number { return this.sessionGeneration; }
+
+  public clearRegisteredObjects(options?: { keepActiveLqrPlant?: boolean; silent?: boolean }): void {
+    this.sessionGeneration += 1;
     const keepLqr = options?.keepActiveLqrPlant === true;
     const mirrorKey = keepLqr ? (this.activeLqrMirror?.key ?? null) : null;
     const preservedLqrEntry = mirrorKey ? this.objects.get(mirrorKey) : undefined;
@@ -1207,12 +1257,14 @@ export class TypedObjectWorkspace {
     this.pendingDerivedModel = null;
     this.lastReuseOutcome = null;
 
-    this.announcer?.announce(
-      "Objetos registrados da sessão foram limpos.",
-      "polite",
-      "status",
-    );
-    this.notify();
+    if (!options?.silent) {
+      this.announcer?.announce(
+        "Objetos registrados da sessão foram limpos.",
+        "polite",
+        "status",
+      );
+      this.notify();
+    }
   }
 
   public selectRef(

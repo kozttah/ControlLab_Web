@@ -12,6 +12,7 @@
  * 100% compatível com erasableSyntaxOnly, verbatimModuleSyntax e FakeElement/FakeDocument.
  */
 
+import { isCandidateController } from "./experiment_comparison.ts";
 import {
   ControlLabBridgeError,
   generateUuid,
@@ -643,6 +644,7 @@ export function renderWorkspaceDockHtml(): string {
     `</div>`,
     `<div class="dock-tools-bar" aria-label="Ferramentas de composição e importação passiva">`,
     `<button type="button" id="btn-workspace-interconnect" class="touch-control btn-secondary btn-small" data-action="open-workspace-interconnect">Interconectar</button>`,
+    `<button type="button" id="btn-workspace-compare" class="touch-control btn-secondary btn-small">Comparar controladores</button>`,
     `<button type="button" id="btn-workspace-import-pvm" class="touch-control btn-secondary btn-small" data-action="open-workspace-import-pvm">Importar .pvm</button>`,
     `</div>`,
     `<div id="workspace-dock-content" class="dock-content"></div>`,
@@ -3405,6 +3407,10 @@ export class WorkspaceDockController {
           `<div class="dock-item-summary">${escapeHtml(dynCtrl.summary)}</div>`,
           `<div class="dock-item-actions">`,
           `<button type="button" class="touch-control btn-secondary btn-small" data-dock-action="${escapeHtml(ctrlAction)}">${escapeHtml(ctrlActionLabel)}</button>`,
+          isCandidateController(dynCtrl)
+            ? `<button type="button" class="touch-control btn-secondary btn-small" data-experiment-controller-key="${escapeHtml(dynCtrl.key)}">Comparar em ensaio</button>`
+            : "",
+
           `</div>`,
           `</div>`,
         ].join(""),
@@ -3440,6 +3446,14 @@ export class WorkspaceDockController {
         if (action) {
           void this.handleDockAction(action, key);
         }
+      });
+    }
+
+    for (const btn of Array.from(this.dockContentEl.querySelectorAll<HTMLElement>("[data-experiment-controller-key]"))) {
+      btn.addEventListener("click", () => {
+        btn.dispatchEvent(new CustomEvent("controllab:open-comparison", {
+          bubbles: true, detail: { controllerKey: btn.getAttribute("data-experiment-controller-key") },
+        }));
       });
     }
 

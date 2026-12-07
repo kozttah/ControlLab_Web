@@ -21,6 +21,7 @@
  * 5. Segurança R-21: proibição absoluta de avaliação dinâmica de código.
  */
 
+import { waitForState } from "./wait_for_state.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -872,11 +873,14 @@ test("WP-TSMOD-06: Fluxo E2E Aba 6 (Modelo TS FEMT) -> Aba 7 (LMI PDC / LTI) -> 
   cellA00.dispatchEvent("change");
 
   root.querySelector<FakeElement>("#btn-ts-derive")!.click();
-  await flushAsync(120);
+  await waitForState("FEMT derive enables registration", () =>
+    !root.querySelector<FakeElement>("#btn-ts-register-open-lmi")!.disabled);
 
   // Registrar e abrir diretamente na Aba 7 (LMIs)
   root.querySelector<FakeElement>("#btn-ts-register-open-lmi")!.click();
-  await flushAsync(60);
+  await waitForState("registered TS model in LMI workspace", () =>
+    app.shell.getActiveTab() === "optimization_lmi" &&
+    app.shell.getTypedWorkspace().listRegisteredObjects(["ts_measured"]).length === 1);
   assert.equal(app.shell.getActiveTab(), "optimization_lmi");
 
   const registeredTs = app.shell.getTypedWorkspace().listRegisteredObjects(["ts_measured"]);
@@ -895,7 +899,9 @@ test("WP-TSMOD-06: Fluxo E2E Aba 6 (Modelo TS FEMT) -> Aba 7 (LMI PDC / LTI) -> 
   );
 
   root.querySelector<FakeElement>("#btn-lmi-solve")!.click();
-  await flushAsync(150);
+  await waitForState("validated LMI solution enables PDC registration", () =>
+    !regCtrlBtn.disabled &&
+    root.querySelector<FakeElement>("#lmi-certificate-dims")!.textContent.includes("validated_dual"));
 
   const certText = root.querySelector<FakeElement>("#lmi-certificate-dims")!.textContent;
   assert.ok(certText.includes("validated_dual"), `Certificado esperado validated_dual, obtido: ${certText}`);
@@ -904,7 +910,9 @@ test("WP-TSMOD-06: Fluxo E2E Aba 6 (Modelo TS FEMT) -> Aba 7 (LMI PDC / LTI) -> 
 
   // 3. Registrar PDCController no Workspace (validando contra motor Python via core.validate_interconnection)
   regCtrlBtn.click();
-  await flushAsync(80);
+  await waitForState("FEMT PDC persists and updates the gain panel", async () =>
+    root.querySelector<FakeElement>("#lmi-recovered-gain")!.textContent.includes("pdc-ts-coupled-2d#r1") &&
+    await app.client.getObject(projectId, "pdc-ts-coupled-2d", 1) !== null);
 
   const storedPdc = await app.client.getObject(projectId, "pdc-ts-coupled-2d", 1);
   assert.ok(storedPdc !== null, "PDCController deve ser persistido no Workspace");
@@ -923,7 +931,8 @@ test("WP-TSMOD-06: Fluxo E2E Aba 6 (Modelo TS FEMT) -> Aba 7 (LMI PDC / LTI) -> 
 
   // 4. Exportar Simulação PathSim (.py) pelo botão da Aba 7
   exportPathSimBtn.click();
-  await flushAsync(80);
+  await waitForState("PathSim export opens a generated script", () =>
+    root.querySelector<FakeElement>("#export-modal-content")!.textContent.includes("def ts_pdc_rhs("));
 
   const exportTitle = root.querySelector<FakeElement>("#export-modal-title")!.textContent;
   const scriptContent = root.querySelector<FakeElement>("#export-modal-content")!.textContent;

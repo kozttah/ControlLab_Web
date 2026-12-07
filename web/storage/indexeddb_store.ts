@@ -15,6 +15,8 @@ import {
   type RpcResponse,
 } from "../bridge/protocol.ts";
 
+import { assertArchivedExperimentPayload, assertReplayArchiveRevision, assertReplaySourceRevision, isReplaySourceChange } from "./experiment_revisions.ts";
+
 export const IDB_DEFAULT_DB_NAME = "controllab_web_projects" as const;
 export const IDB_SCHEMA_VERSION = 1 as const;
 export const IDB_STORES = [
@@ -370,9 +372,11 @@ class InMemoryIDBTransaction implements IDBTransactionLike {
       if (!orig) {
         throw new Error(`ObjectStore '${name}' não existe.`);
       }
-      const copiedRecords = new Map<string, unknown>();
-      for (const [k, v] of orig.records.entries()) {
-        copiedRecords.set(k, cloneRecord(v));
+      // Read requests already clone the returned record; do not eagerly clone
+      // every unrelated DTO for a single-key preflight lookup.
+      const copiedRecords = new Map(orig.records);
+      if (mode !== "readonly") {
+        for (const [k, v] of copiedRecords) copiedRecords.set(k, cloneRecord(v));
       }
       this.stagedStores.set(name, {
         keyPath: orig.keyPath,
@@ -894,6 +898,43 @@ export class IndexedDBProjectStore {
     return result;
   }
 
+  private async assertObjectRevision(
+    store: IDBObjectStoreLike, projectId: string, objectId: string, revision: number,
+    kind: string, value: Record<string, unknown>,
+  ): Promise<void> {
+    const previous = (await idbReqToPromise(store.get(makeObjectStorageKey(projectId, objectId, revision)))) as StoredObjectRecord | undefined;
+    assertReplayArchiveRevision(objectId, revision, kind, value, previous);
+    if (isReplaySourceChange(kind, value, previous)) {
+      const rows = (await idbReqToPromise(store.index("by_project").getAll(projectId))) as StoredObjectRecord[];
+      assertReplaySourceRevision(objectId, revision, previous.kind, rows);
+    }
+  }
+
+  public async validateExperimentReplay(projectId: string, payload: Record<string, unknown>): Promise<void> {
+    const experiment = payload.experiment;
+    if (typeof experiment !== "object" || experiment === null || Array.isArray(experiment)) return;
+    const { id, revision } = experiment as Record<string, unknown>;
+    if (typeof id !== "string" || !id || typeof revision !== "number" || !Number.isSafeInteger(revision) || revision < 0) return;
+    await this.runTransaction(["objects"], "readonly", async tx => {
+      const store = tx.objectStore("objects");
+      const archived = (await idbReqToPromise(store.get(makeObjectStorageKey(projectId, id, revision)))) as StoredObjectRecord | undefined;
+      if (archived?.kind !== "ExperimentDefinition") return;
+      const rows = (await idbReqToPromise(store.index("by_project").getAll(projectId))) as StoredObjectRecord[];
+      assertArchivedExperimentPayload(payload, archived, rows);
+    });
+  }
+
+  /** Preflight before talking to the Worker, even on cache-only registration. */
+  public async validateObjectRegistration(
+    projectId: string, objectId: string, revision: number, value: Record<string, unknown>, kind?: string,
+  ): Promise<void> {
+    const clean = ensureFiniteJson(value, "$.object.value");
+    await this.runTransaction(["objects"], "readonly", tx => this.assertObjectRevision(
+      tx.objectStore("objects"), projectId, objectId, revision,
+      kind ?? (typeof clean.kind === "string" && clean.kind.length > 0 ? clean.kind : "GenericObject"), clean,
+    ));
+  }
+
   public async putObject(
     projectId: string,
     objectId: string,
@@ -940,6 +981,12 @@ export class IndexedDBProjectStore {
 
     await this.runTransaction(["objects"], "readwrite", async (tx) => {
       const store = tx.objectStore("objects");
+      const previous = (await idbReqToPromise(store.get(record.storage_key))) as StoredObjectRecord | undefined;
+      assertReplayArchiveRevision(objectId, revision, kind, record.value, previous);
+      if (isReplaySourceChange(kind, record.value, previous)) {
+        const rows = (await idbReqToPromise(store.index("by_project").getAll(projectId))) as StoredObjectRecord[];
+        assertReplaySourceRevision(objectId, revision, previous.kind, rows);
+      }
       await idbReqToPromise(store.put(record));
     });
     return record;
@@ -1104,7 +1151,11 @@ export class IndexedDBProjectStore {
           }
         }
 
-        // Persistir objetos novos dentro da mesma transação
+        // Validate the complete delta before writing anything. The overlay keeps
+        // duplicate identities and newly staged definitions visible in order.
+        const stagedObjects = new Map<string, StoredObjectRecord>();
+        const validExpResp = input.experiment ? validateRpcResponse(input.experiment.response) : undefined;
+        const metadata = input.metadata === undefined ? existingProj?.metadata : ensureFiniteJson(input.metadata, "$.metadata");
         if (input.objects) {
           for (const objInput of input.objects) {
             const cleanVal = ensureFiniteJson(
@@ -1130,13 +1181,23 @@ export class IndexedDBProjectStore {
               content_hash: computeCanonicalSha256(cleanVal),
               created_at: now,
             };
-            await idbReqToPromise(objectsStore.put(objRec));
+            const previous = stagedObjects.get(objRec.storage_key) ??
+              (await idbReqToPromise(objectsStore.get(objRec.storage_key))) as StoredObjectRecord | undefined;
+            assertReplayArchiveRevision(objInput.object_id, objInput.revision, kind, cleanVal, previous);
+            if (isReplaySourceChange(kind, cleanVal, previous)) {
+              const rows = (await idbReqToPromise(objectsStore.index("by_project").getAll(input.project_id))) as StoredObjectRecord[];
+              assertReplaySourceRevision(objInput.object_id, objInput.revision, previous.kind,
+                [...rows, ...stagedObjects.values()]);
+            }
+            stagedObjects.set(objRec.storage_key, objRec);
           }
+        }
+        for (const objRec of stagedObjects.values()) {
+          await idbReqToPromise(objectsStore.put(objRec));
         }
 
         // Persistir experimento dentro da mesma transação
-        if (input.experiment) {
-          const validExpResp = validateRpcResponse(input.experiment.response);
+        if (input.experiment && validExpResp) {
           const expRec: StoredExperimentRecord = {
             experiment_key: makeExperimentKey(
               input.project_id,
@@ -1195,10 +1256,7 @@ export class IndexedDBProjectStore {
           last_committed_result: effectiveResult,
           active_object_refs: activeObjectRefs,
           updated_at: now,
-          metadata:
-            input.metadata !== undefined
-              ? ensureFiniteJson(input.metadata, "$.metadata")
-              : existingProj?.metadata,
+          metadata,
         };
         await idbReqToPromise(projectsStore.put(projectRecord));
 

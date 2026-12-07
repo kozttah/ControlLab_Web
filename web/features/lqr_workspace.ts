@@ -10,7 +10,7 @@
  * 100% compatível com navegador, Node 24 TypeScript stripping e erasableSyntaxOnly.
  */
 
-import type { ControlLabEngineClient } from "../bridge/client.ts";
+import type { CommitProjectInput, ControlLabEngineClient } from "../bridge/client.ts";
 import {
   ControlLabBridgeError,
   ensureFiniteJson,
@@ -780,6 +780,10 @@ export class LqrWorkspaceController {
     Q: RealTensor;
     R: RealTensor;
     x0: RealTensor;
+    /** Native project records committed in the same storage transaction as the LQR snapshot. */
+    stagedObjects?: NonNullable<CommitProjectInput["objects"]>;
+    /** Apply already-validated ancillary state synchronously before notifying observers. */
+    beforePublish?: () => void;
   }): Promise<void> {
     if (!this.fileImportPending || this.pendingCommit || this.previewState.active) {
       throw new ControlLabBridgeError(
@@ -804,7 +808,7 @@ export class LqrWorkspaceController {
     const outcome = await this.client.commitProject(snapshot.project_id, snapshot.project_revision, {
       committed_result: snapshot.response,
       objects: [{ object_id: plant.id, revision: plant.revision, kind: plant.kind,
-        value: plant as unknown as Record<string, unknown> }],
+        value: plant as unknown as Record<string, unknown> }, ...(input.stagedObjects ?? [])],
       require_strictly_greater: false,
     });
     if (outcome.project.committed_revision !== snapshot.project_revision) {
@@ -825,6 +829,37 @@ export class LqrWorkspaceController {
     this.currentRScale = 1;
     this.committedSnapshot = snapshot;
     this.openLoopPoles = snapshot.open_loop_poles;
+    this.controllerInvalidated = false;
+    this.invalidationReason = null;
+    this.lastError = null;
+    this.undoStack.length = 0;
+    input.beforePublish?.();
+    this.notify();
+  }
+
+  /** Activate an audited project without implying it has a confirmed LQR solution. */
+  public restoreWithoutLqr(projectId: string, revision: number, rawPlant: CanonicalStateSpaceModel): void {
+    if (!this.fileImportPending || !projectId || !Number.isSafeInteger(revision) || revision < 0) {
+      throw new ControlLabBridgeError("VALIDATION_ERROR", "Identidade da sessão importada inválida.");
+    }
+    const plant = validateCanonicalStateSpace(rawPlant);
+    const n = plant.matrices.A.shape[0];
+    const m = plant.matrices.B.shape[1];
+    this.invalidatePendingExecution();
+    this.projectId = projectId;
+    this.projectRevision = revision;
+    this.latestCommitRevision = revision;
+    this.plant = plant;
+    this.plantHistory.clear();
+    this.plantHistory.set(plant.revision, structuredClone(plant));
+    this.Q = makeIdentityTensor(n, 1);
+    this.R = makeIdentityTensor(m, 1);
+    this.x0 = { shape: [n, 1], dtype: "float64", order: "C", data: Array<number>(n).fill(0) };
+    this.feedbackSign = "negative";
+    this.currentQScale = 1;
+    this.currentRScale = 1;
+    this.committedSnapshot = null;
+    this.openLoopPoles = null;
     this.controllerInvalidated = false;
     this.invalidationReason = null;
     this.lastError = null;

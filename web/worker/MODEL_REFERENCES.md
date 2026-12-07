@@ -88,6 +88,36 @@ allowlist are not resolved; no support is inferred from a suffix.
 The preexisting project revision/cancellation checks, transfer ownership,
 snapshot/restart mechanism, LRU and PyProxy cleanup remain unchanged.
 
+### Ensaios comparáveis (WP-PH16-04)
+
+`statespace.build_experiment_pi` receives the three scalars `kp`, `ki`, and
+`dt` and performs no reference lookup. For `statespace.run_experiment`,
+`experiment.plant_ref`, the optional `scenarios[].plant_ref` override, and
+`experiment.controller_refs` are explicit exceptions to the top-level rule.
+Only these definition fields may be resolved. If `plants` or `controllers`
+is omitted, the bridge materializes the appropriate array exactly once per
+unique kind/ID/revision in the request's project. Supplied arrays are returned
+unchanged for authoritative comparison against the definition in Python.
+No lookup is performed inside provenance, requirement text, or unknown fields.
+
+The inherited stale-revision rule also applies to experiment progress and
+results. Whole-batch stages (`validating`, `computing`, `completed`) are
+transport diagnostics, not cell computation. In isolated contexts, the
+request-private two-byte interrupt buffer uses SIGINT plus a persistent cancel
+flag; elsewhere, the Worker yields before dispatch and the client still drops
+a late result after cancellation. The association guard checks the
+candidate-major grid and exact result references before any archive commit.
+The bridge never computes scientific values. The Mock consumes only exact
+normalized-input matches to SHA-256-pinned independent fixtures supplied at
+construction, otherwise returning a typed unavailable error.
+
+Neither named method archives results automatically. Following explicit
+registration, an identical archived DTO revision is idempotent and modified
+contents at the same identity/revision are rejected by both IndexedDB and
+Worker cache. Confirmed project snapshots rehydrate definition, result and
+dependency revisions together; rerunning creates a different result identity.
+
+
 ## Producer verification
 
 ```sh

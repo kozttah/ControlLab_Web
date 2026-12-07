@@ -10,6 +10,7 @@
  *    sanitização estrita `escapeHtml` contra payloads XSS.
  */
 
+import { waitForState } from "./wait_for_state.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 
@@ -463,9 +464,11 @@ test("Phase 14 Tab 7: .pvm export UI supports TPMT, FEMT, feedforward/integral t
     tplSelect.dispatchEvent("change");
 
     root.querySelector<FakeElement>("#btn-lmi-solve")!.click();
-    await flushAsync(40);
+    await waitForState("TPMT solve enables controller registration", () =>
+      !root.querySelector<FakeElement>("#btn-lmi-register-controller")!.disabled);
     root.querySelector<FakeElement>("#btn-lmi-register-controller")!.click();
-    await flushAsync(40);
+    await waitForState("registered TPMT controller enables PathView export", () =>
+      !root.querySelector<FakeElement>("#btn-lmi-export-pathview")!.disabled);
 
     const pvBtn = root.querySelector<FakeElement>("#btn-lmi-export-pathview")!;
     assert.equal(pvBtn.disabled, false, "TPMT must enable #btn-lmi-export-pathview");
@@ -491,7 +494,8 @@ test("Phase 14 Tab 7: .pvm export UI supports TPMT, FEMT, feedforward/integral t
     root.querySelector<FakeElement>("#lmi-pathview-nbar")!.value = "[[2.0]]";
 
     pvBtn.click();
-    await flushAsync(40);
+    await waitForState("TPMT PathView export opens its modal", () =>
+      root.querySelector<FakeElement>("#export-modal-title")!.textContent.includes("Feedforward"));
 
     assert.equal(capturedPvmPayloads.length, 1);
     const scen1 = capturedPvmPayloads[0].scenario as TsPdcExportScenario;
@@ -520,9 +524,11 @@ test("Phase 14 Tab 7: .pvm export UI supports TPMT, FEMT, feedforward/integral t
     sysSelect.value = regFemt.key;
     sysSelect.dispatchEvent("change");
     root.querySelector<FakeElement>("#btn-lmi-solve")!.click();
-    await flushAsync(40);
+    await waitForState("FEMT solve enables controller registration", () =>
+      !root.querySelector<FakeElement>("#btn-lmi-register-controller")!.disabled);
     root.querySelector<FakeElement>("#btn-lmi-register-controller")!.click();
-    await flushAsync(40);
+    await waitForState("registered FEMT controller enables PathView export", () =>
+      !root.querySelector<FakeElement>("#btn-lmi-export-pathview")!.disabled);
 
     const metaText = root.querySelector<FakeElement>("#lmi-pathview-meta")!.textContent;
     assert.match(metaText, /FEMT/);
@@ -547,7 +553,8 @@ test("Phase 14 Tab 7: .pvm export UI supports TPMT, FEMT, feedforward/integral t
     root.querySelector<FakeElement>("#lmi-pathview-integral-x0")!.value = "0.0";
 
     pvBtn.click();
-    await flushAsync(40);
+    await waitForState("FEMT PathView export opens its modal", () =>
+      root.querySelector<FakeElement>("#export-modal-title")!.textContent.includes("Integral"));
 
     assert.equal(capturedPvmPayloads.length, 2);
     const scen2 = capturedPvmPayloads[1].scenario as TsPdcExportScenario;

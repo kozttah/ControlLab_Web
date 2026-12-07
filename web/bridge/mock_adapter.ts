@@ -22,6 +22,9 @@ import {
   isPlainObject,
   rehydrateBinaryBufferToTensor,
   RPC_API_VERSION,
+  EXPERIMENT_OPERATIONS,
+  computeCanonicalSha256,
+  type ExperimentProgressEvent,
   sha256Hex,
   strictJsonParse,
   validateRpcResponse,
@@ -45,6 +48,7 @@ import { makeMockTsModelingResult } from "./mock_ts_modeling.ts";
 import {
   IndexedDBProjectStore,
   type IndexedDBProjectStoreOptions,
+  type StoredProjectSnapshot,
 } from "../storage/indexeddb_store.ts";
 import { materializePayloadReferences } from "../worker/payload_references.ts";
 import {
@@ -52,6 +56,7 @@ import {
   type WorkerModelStoreOptions,
   type WorkerModelStoreStats,
 } from "../worker/model_store.ts";
+
 
 export interface GoldenFixtureInput {
   rawJson: string;
@@ -72,6 +77,8 @@ export interface MockWorkerAdapterOptions {
   latencyByOperation?: Record<string, number>;
   latencyResolver?: (request: RpcRequest) => number;
   fixtures?: MockFixtureBundle;
+  /** F9-authored golden fixtures only; no synthesized result for unrecognized inputs. */
+  experimentFixtures?: Record<string, GoldenFixtureInput & { expectedSha256: string }>;
   libVersions?: Record<string, string>;
 }
 
@@ -224,6 +231,7 @@ export class MockWorkerAdapter extends BaseEngineClient {
   private readonly workerStoreOptions?: WorkerModelStoreOptions;
   private readonly libVersions: Record<string, string>;
   private readonly fixtures = new Map<string, ParsedGoldenFixture>();
+  private readonly experimentFixtures = new Map<string, ParsedGoldenFixture>();
   private workerStore: WorkerModelStore;
   private workerGeneration = 0;
   private readonly inFlight = new Map<
@@ -245,6 +253,18 @@ export class MockWorkerAdapter extends BaseEngineClient {
     this.fixtures.set("B-CARE-02", BUILTIN_B_CARE_02);
     if (options?.fixtures) {
       this.loadCertifiedFixtures(options.fixtures);
+    }
+    for (const [id, input] of Object.entries(options?.experimentFixtures ?? {})) {
+      if (typeof input.expectedSha256 !== "string" || !/^[a-f0-9]{64}$/i.test(input.expectedSha256)) {
+        throw new ControlLabBridgeError("VALIDATION_ERROR", `Fixture de ensaio '${id}' exige SHA-256 pinado.`);
+      }
+      const fixture = parseCertifiedFixture(id, input);
+      const { operation, payload, expected } = fixture.data;
+      if ((operation !== EXPERIMENT_OPERATIONS.buildPi && operation !== EXPERIMENT_OPERATIONS.run) ||
+          !isPlainObject(payload) || !isPlainObject(expected)) {
+        throw new ControlLabBridgeError("VALIDATION_ERROR", `Fixture de ensaio '${id}' inválida.`);
+      }
+      this.experimentFixtures.set(operation + ":" + computeCanonicalSha256(payload), fixture);
     }
   }
 
@@ -284,6 +304,7 @@ export class MockWorkerAdapter extends BaseEngineClient {
       runtime_id: `mock-worker-gen-${this.workerGeneration}`,
       operations: [
         "core.interconnect",
+        ...Object.values(EXPERIMENT_OPERATIONS),
         "core.compose_pdc_observer",
         "core.compose_nonlinear_pdc_observer",
         "core.evaluate_nonlinear_controller",
@@ -337,6 +358,8 @@ export class MockWorkerAdapter extends BaseEngineClient {
       max_memory_bytes: this.workerStore.getStats().max_bytes,
       maturity: {
         "core.interconnect": "beta",
+        [EXPERIMENT_OPERATIONS.buildPi]: "beta",
+        [EXPERIMENT_OPERATIONS.run]: "beta",
         "core.compose_pdc_observer": "beta",
         "core.compose_nonlinear_pdc_observer": "beta",
         "core.evaluate_nonlinear_controller": "beta",
@@ -409,6 +432,15 @@ export class MockWorkerAdapter extends BaseEngineClient {
     }
   }
 
+  protected override async refreshCommittedObjects(delta: StoredProjectSnapshot): Promise<void> {
+    if (this.getLifecycleState() === "uninitialized") return;
+    try {
+      this.workerStore.rehydrateFromIndexedDBSnapshot(delta, { pinProject: false });
+    } catch {
+      await this.resetWorker("committed_objects_cache_refresh");
+    }
+  }
+
   public async registerObject(
     projectId: string,
     objectId: string,
@@ -422,6 +454,7 @@ export class MockWorkerAdapter extends BaseEngineClient {
     if (options?.pinProject !== false) {
       this.workerStore.pinProject(projectId);
     }
+    await this.store.validateObjectRegistration(projectId, objectId, revision, value, options?.kind);
     this.workerStore.put(projectId, objectId, revision, value, {
       kind: options?.kind,
     });
@@ -597,11 +630,17 @@ export class MockWorkerAdapter extends BaseEngineClient {
     }, hardTimeoutMs);
 
     const isTsModeling = isTsModelingOperation(request.operation);
+    const experiment = request.operation === EXPERIMENT_OPERATIONS.run;
+    const emitExperiment = (stage: ExperimentProgressEvent["progress"]["stage"], elapsed_ms: number) => {
+      this.emitExperimentProgress({ request_id: request.request_id, progress: { stage, elapsed_ms } });
+    };
     try {
+      if (experiment) emitExperiment("validating", 0);
       if (isTsModeling) {
         this.emitTsModelingProgress({ request_id: request.request_id, progress: { stage: "validating", elapsed_ms: 0 } });
       }
       await delayCancellable(configuredLatency, abortController.signal);
+      if (experiment && !abortController.signal.aborted) emitExperiment("computing", configuredLatency);
       if (isTsModeling && !abortController.signal.aborted) {
         this.emitTsModelingProgress({
           request_id: request.request_id,
@@ -651,6 +690,10 @@ export class MockWorkerAdapter extends BaseEngineClient {
           request_id: request.request_id,
           progress: { stage: "completed", elapsed_ms: configuredLatency },
         });
+        if (abortController.signal.aborted) throw abortController.signal.reason;
+      }
+      if (experiment && response.status !== "failure") {
+        emitExperiment("completed", configuredLatency);
         if (abortController.signal.aborted) throw abortController.signal.reason;
       }
       return { response: validateRpcResponse(response), bridgeTransferMs };
@@ -731,6 +774,24 @@ export class MockWorkerAdapter extends BaseEngineClient {
     responseRevision: number,
     payload: Record<string, unknown>,
   ): RpcResponse {
+    if (request.operation === EXPERIMENT_OPERATIONS.buildPi || request.operation === EXPERIMENT_OPERATIONS.run) {
+      const fixture = this.experimentFixtures.get(request.operation + ":" + computeCanonicalSha256(payload));
+      if (!fixture || !isPlainObject(fixture.data.expected)) {
+        throw new ControlLabBridgeError("SOLVER_UNAVAILABLE", "Sem fixture independente para estes insumos; execute no motor Python.");
+      }
+      return {
+        api_version: RPC_API_VERSION, request_id: request.request_id, project_id: request.project_id,
+        project_revision: responseRevision, status: fixture.data.status === "warning" ? "warning" : "success",
+        result: structuredClone(fixture.data.expected), assumptions: { fixture_only: true },
+        diagnostics: { mock: true, fixture_only: true },
+        provenance: {
+          algorithm: request.operation, lib_versions: { ...this.libVersions },
+          fixture_id: fixture.fixture_id, fixture_sha256: fixture.sha256,
+        },
+        warnings: [], error: null,
+      };
+    }
+
     if (isTsModelingOperation(request.operation)) {
       return {
         api_version: RPC_API_VERSION,

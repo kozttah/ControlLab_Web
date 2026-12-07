@@ -32,6 +32,7 @@ import zlib
 import numpy as np
 
 from control_lab.core.controllers import DynamicController, PDCController, StateFeedbackController
+from control_lab.core.experiments import validate_experiment_archive
 from control_lab.core.nonlinear_controller import NonlinearDynamicController
 from control_lab.core.models import (
     Dataset,
@@ -968,12 +969,11 @@ def _prepare_ctrlab_package(
     ser_exps = [serialize_model(e) for e in raw_exps]
 
     # Validar compatibilidade restaurável antes de gerar o ZIP
-    for m_dict in ser_models:
-        restore_model(m_dict)
-    for c_dict in ser_ctrls:
-        restore_model(c_dict)
-    for e_dict in ser_exps:
-        restore_model(e_dict)
+    validate_experiment_archive(
+        [restore_model(m_dict) for m_dict in ser_models],
+        [restore_model(c_dict) for c_dict in ser_ctrls],
+        [restore_model(e_dict) for e_dict in ser_exps],
+    )
 
     member_bytes: dict[str, bytes] = {
         "models.json": (
@@ -1309,6 +1309,7 @@ def _load_ctrlab_internal(
     models_obj = _parse_collection("models.json")
     controllers_obj = _parse_collection("controllers.json")
     experiments_obj = _parse_collection("experiments.json")
+    validate_experiment_archive(models_obj, controllers_obj, experiments_obj)
 
     datasets_out: dict[str, dict[str, Any]] = {}
     artifacts_out: dict[str, dict[str, Any]] = {}

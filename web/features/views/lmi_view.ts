@@ -79,6 +79,7 @@ import {
   type LmiMeasuredVertexMatrices,
   type LmiVertexMatrices,
 } from "./lmi_dsl_compiler.ts";
+import { exportCompiledQuantifiedLmi } from "./lmi_dsl_compiled_export.ts";
 import {
   evaluateAllRecoveries,
   type DenseMatrixValue,
@@ -177,6 +178,7 @@ interface LastSolveContext {
   projectId: string;
   systemRefKey: string;
   dsl: string;
+  observerSpecKey: string | null;
 }
 
 export interface SynthesizedControllerExtraction {
@@ -190,6 +192,7 @@ export interface SynthesizedControllerExtraction {
 
 interface DerivedTsObserverSpecCacheEntry {
   cacheKey: string;
+  source: "derived" | "preview";
   method: TsUnmeasuredObserverMethod;
   measuredVertices: LmiMeasuredVertexMatrices[];
   deltaVertices: LmiDeltaVertexMatrices[];
@@ -1687,6 +1690,7 @@ export class LmiView {
 
     return {
       cacheKey,
+      source: "preview",
       method,
       measuredVertices,
       deltaVertices,
@@ -1731,7 +1735,7 @@ export class LmiView {
     const { daRaw, dcRaw } = this.getCurrentManualDeltaText();
     const manualDa = parseDeltaMatrixListJson(daRaw);
     const manualDc = parseDeltaMatrixListJson(dcRaw);
-    if (method === "user_defined" && (!manualDa || manualDa.length === 0)) {
+    if (method === "user_defined" && (!manualDa || manualDa.length === 0 || (dcRaw.trim() && !manualDc))) {
       return this.computeFallbackTsObserverSpec(selectedObj, desc, method);
     }
 
@@ -1810,6 +1814,7 @@ export class LmiView {
         }));
         const entry: DerivedTsObserverSpecCacheEntry = {
           cacheKey,
+          source: "derived",
           method,
           measuredVertices,
           deltaVertices,
@@ -2093,6 +2098,7 @@ export class LmiView {
         const obsDsl = [
           "system ts (unmeasured_observer)",
           "index i in 1..Nm",
+          "index j in 1..Nm",
           "index k in 1..K",
           "param alpha = 0.2",
           "var P sym(n)",
@@ -2100,6 +2106,11 @@ export class LmiView {
           "P > 0",
           "forall i, k:",
           "  He(P * (Am[i] + dA[k]) - N[i] * (Cm[i] + dC[k])) + 2*alpha*P < 0",
+          // Cross coefficient G_ijk + G_jik uses the same perturbation
+          // vertex in both terms. Interchanging the measured output
+          // matrices here changes the condition even if it stays feasible.
+          "forall i, j, k where j > i:",
+          "  He(P * (Am[i] + Am[j] + 2*dA[k]) - N[i] * (Cm[j] + dC[k]) - N[j] * (Cm[i] + dC[k])) + 4*alpha*P < 0",
           "recover L[i] = inv(P) * N[i]",
         ].join("\n");
         this.loadDsl(obsDsl);
@@ -3169,12 +3180,22 @@ export class LmiView {
     }
   }
 
+  private confirmedObserverKey(dsl: string): string | null {
+    if (!/\b(?:Am|Cm|Bm|dA|dC)\s*\[|\bunmeasured_observer\b|\.\.\s*(?:Nm|N_m|Rm)\b/i.test(dsl)) return null;
+    const selected = this.resolveSelectedWorkspaceObject();
+    return selected.kind === "ts_partially_observed" || selected.kind === "ts_measured"
+      ? this.buildTsObsSpecCacheKey(selected, this.tsObsMethod)
+      : null;
+  }
+
   public async solveLmi(): Promise<void> {
     const requestId = `lmi-${generateUuid()}`;
-    const solveContext = {
+    const dsl = this.codeEditorEl?.value ?? this.currentDsl;
+    const solveContext: LastSolveContext = {
       projectId: this.shell.getLqrWorkspace().getProjectId(),
       systemRefKey: this.resolveSelectedWorkspaceObject().key,
-      dsl: this.codeEditorEl?.value ?? this.currentDsl,
+      dsl,
+      observerSpecKey: this.confirmedObserverKey(dsl),
     };
     this.activeSolveRequestId = requestId;
     this.updateControllerActionButtons();
@@ -3194,7 +3215,14 @@ export class LmiView {
     try {
       const currentRawDsl = this.codeEditorEl?.value ?? this.currentDsl;
       if (/\b(?:Am|Cm|Bm|dA|dC)\s*\[|\bunmeasured_observer\b|\.\.\s*(?:Nm|N_m|Rm)\b/i.test(currentRawDsl)) {
-        await this.ensureAutoTsObserverSpec();
+        const spec = await this.ensureAutoTsObserverSpec();
+        if (this.activeSolveRequestId !== requestId || !this.matchesSolveContext(solveContext)) {
+          throw new ControlLabBridgeError("CANCELLED", "A planta ou a condição LMI mudou. Resolva novamente.");
+        }
+        if (solveContext.observerSpecKey && spec?.source !== "derived") {
+          throw new ControlLabBridgeError("VALIDATION_ERROR",
+            "A base medida e os vértices do observador não foram confirmados pelo motor. Confira os dados antes de resolver.");
+        }
         this.currentDsl = this.codeEditorEl?.value ?? this.currentDsl;
         this.parsed = parseLmiDsl(this.currentDsl, this.buildParseOptions());
       }
@@ -3291,18 +3319,46 @@ export class LmiView {
     trigger: HTMLElement | null,
   ): Promise<void> {
     try {
+      const selected = this.resolveSelectedWorkspaceObject();
       const desc = this.getSelectedSystemDescriptor();
+      const dsl = this.codeEditorEl?.value ?? this.currentDsl;
+      const usesTsBase = /\b(?:Am|Cm|Bm|dA|dC)\s*\[|\bunmeasured_observer\b|\.\.\s*(?:Nm|N_m|Rm)\b/i.test(dsl);
+      if (usesTsBase && (selected.kind === "ts_partially_observed" || selected.kind === "ts_measured")) {
+        const key = this.buildTsObsSpecCacheKey(selected, this.tsObsMethod);
+        const spec = await this.ensureAutoTsObserverSpec();
+        if (
+          key !== this.buildTsObsSpecCacheKey(this.resolveSelectedWorkspaceObject(), this.tsObsMethod) ||
+          dsl !== (this.codeEditorEl?.value ?? this.currentDsl)
+        ) {
+          throw new ControlLabBridgeError("CANCELLED",
+            "A planta ou a condição LMI mudou. Exporte novamente usando a seleção atual.");
+        }
+        if (!spec || spec.source !== "derived") {
+          throw new ControlLabBridgeError("VALIDATION_ERROR",
+            "A base medida e os vértices do observador não foram confirmados pelo motor. Confira os dados antes de exportar.");
+        }
+      }
+
+      // Reparse even when the editor text did not change: measured and
+      // perturbation cardinalities can change after async decomposition.
+      this.currentDsl = dsl;
+      this.parsed = parseLmiDsl(dsl, this.buildParseOptions());
+      const source = this.prepareProblemSource();
       const hasQuantifiers = this.parsed.constraints.some((c) => Boolean(c.quantifier));
-      if (
+      const hasMultiIndex = this.parsed.constraints.some((c) => (c.quantifier?.vars.length ?? 0) >= 3);
+      if (source.kind === "compiled" && (
         hasQuantifiers ||
         desc.systemClass === "polytopic" ||
         desc.systemClass === "ts" ||
         this.parsed.systemSpec?.systemClass === "polytopic" ||
         this.parsed.systemSpec?.systemClass === "ts"
-      ) {
+      )) {
+        // Legacy templates retain their symbolic exports. The new quantified
+        // observer path exports the very same affine SDP sent to the solver.
         const ctx = this.buildQuantifiedExportContext();
-        const content =
-          format === "cvxpy"
+        const content = usesTsBase || hasMultiIndex
+          ? exportCompiledQuantifiedLmi(format, source.parsed, source.compileCtx)
+          : format === "cvxpy"
             ? generateQuantifiedCvxpySnippet(this.parsed, ctx)
             : generateQuantifiedYalmipSnippet(this.parsed, ctx);
         const ext = format === "cvxpy" ? "py" : "m";
@@ -3345,7 +3401,8 @@ export class LmiView {
   private matchesSolveContext(context: LastSolveContext): boolean {
     return context.projectId === this.shell.getLqrWorkspace().getProjectId() &&
       context.systemRefKey === this.resolveSelectedWorkspaceObject().key &&
-      context.dsl === (this.codeEditorEl?.value ?? this.currentDsl);
+      context.dsl === (this.codeEditorEl?.value ?? this.currentDsl) &&
+      context.observerSpecKey === this.confirmedObserverKey(context.dsl);
   }
 
   public extractSynthesizedControllerGains(): SynthesizedControllerExtraction | null {

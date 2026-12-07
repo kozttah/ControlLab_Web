@@ -607,6 +607,11 @@ test("2 — Tab 7 #lmi-ts-unmeasured-panel: 3 methods, manual dA/dC wrapper visi
     assert.ok(dsl.includes("Cm[i]"), "Generated TS observer DSL must reference Cm[i]");
     assert.ok(dsl.includes("dA[k]"), "Generated TS observer DSL must reference dA[k]");
     assert.ok(dsl.includes("dC[k]"), "Generated TS observer DSL must reference dC[k]");
+    assert.match(dsl, /index j in 1\.\.Nm/);
+    assert.match(dsl, /forall i, j, k where j > i:/);
+    assert.match(dsl, /N\[i\] \* \(Cm\[j\] \+ dC\[k\]\).*N\[j\] \* \(Cm\[i\] \+ dC\[k\]\)/);
+    assert.match(dsl, /Am\[i\] \+ Am\[j\] \+ 2\*dA\[k\]/);
+    assert.match(root.querySelector("#lmi-expanded-blocks-badge")?.textContent ?? "", /7 blocos LMI/);
     assert.ok(
       dsl.includes("recover L[i] = inv(P) * N[i]"),
       "Generated TS observer DSL must contain recover L[i] = inv(P) * N[i]",

@@ -14,8 +14,8 @@
 import type { PackedSparseCooPayload } from "../../bridge/protocol.ts";
 import {
   parseLmiDsl,
+  expandLmiIndexBindings,
   type LmiDslParseResult,
-  type LmiDslQuantifier,
   type LmiDslVariable,
 } from "./lmi_dsl_parser.ts";
 
@@ -130,6 +130,7 @@ export interface LmiCompileResult {
   problem: CanonicalSDPProblemJson;
   nVars: number;
   blockCount: number;
+  blockOrigins: Array<{ constraintIndex: number; binding: Record<string, number> }>;
   variableNames: string[];
   fusionStats: LmiFusionStats;
 }
@@ -758,46 +759,6 @@ function resolveDimToken(
   throw new Error(`Dimensão de variável inválida '${rawTok}'.`);
 }
 
-function expandQuantifierBindings(
-  q: LmiDslQuantifier | undefined,
-  N: number,
-  indexRanges?: ReadonlyMap<string, { start: number; end: number }>,
-): Array<Record<string, number>> {
-  if (!q || q.vars.length === 0) return [{}];
-  const getRange = (v: string): { start: number; end: number } => {
-    return indexRanges?.get(v) ?? { start: 1, end: N };
-  };
-  const bindings: Array<Record<string, number>> = [];
-  if (q.vars.length === 1) {
-    const v0 = q.vars[0];
-    const r0 = getRange(v0);
-    for (let i = r0.start; i <= r0.end; i += 1) {
-      bindings.push({ [v0]: i });
-    }
-    return bindings;
-  }
-  const [v0, v1] = q.vars;
-  const r0 = getRange(v0);
-  const r1 = getRange(v1);
-  const norm = (q.condition ?? "").replace(/\s+/g, "").toLowerCase();
-  const l0 = v0.toLowerCase();
-  const l1 = v1.toLowerCase();
-  for (let i = r0.start; i <= r0.end; i += 1) {
-    for (let j = r1.start; j <= r1.end; j += 1) {
-      let ok = true;
-      if (norm === `${l1}>${l0}` || norm === `${l0}<${l1}`) ok = j > i;
-      else if (norm === `${l1}>=${l0}` || norm === `${l0}<=${l1}`) ok = j >= i;
-      else if (norm === `${l0}>${l1}` || norm === `${l1}<${l0}`) ok = i > j;
-      else if (norm === `${l0}>=${l1}` || norm === `${l1}<=${l0}`) ok = i >= j;
-      else if (norm === `${l0}!=${l1}` || norm === `${l1}!=${l0}`) ok = i !== j;
-      if (ok) {
-        bindings.push({ [v0]: i, [v1]: j });
-      }
-    }
-  }
-  return bindings;
-}
-
 class ExprEvaluator {
   private readonly tokens: Token[];
   private pos = 0;
@@ -1377,8 +1338,6 @@ export function compileLmiDslToCanonicalSdp(
 
   const strictMargin = ctx.strictMargin ?? paramMap.get("eps") ?? 1e-4;
   const systemN = Math.max(1, ctx.vertices?.length ?? parsed.effectiveSystemN);
-  const measuredN = Math.max(1, ctx.measuredVertices?.length ?? systemN);
-  const deltaN = Math.max(1, ctx.deltaVertices?.length ?? systemN);
   const indexRanges = new Map<string, { start: number; end: number }>();
   for (const decl of parsed.indices) {
     const upperEnd = decl.rangeEndExpr.toUpperCase();
@@ -1386,23 +1345,18 @@ export function compileLmiDslToCanonicalSdp(
     let resolvedEnd: number;
     if (/^\d+$/.test(decl.rangeEndExpr)) {
       resolvedEnd = decl.resolvedEnd;
-    } else if (upperEnd === "K" && ctx.deltaVertices && ctx.deltaVertices.length > 0) {
-      resolvedEnd = deltaN;
-    } else if (isMeasCountToken) {
-      resolvedEnd = measuredN;
-    } else if (
-      upperEnd === "N" &&
-      parsed.systemSpec?.unmeasuredObserver &&
-      ctx.measuredVertices &&
-      ctx.measuredVertices.length > 0
-    ) {
-      resolvedEnd = measuredN;
+    } else if (upperEnd === "K") {
+      resolvedEnd = ctx.deltaVertices?.length ?? decl.resolvedEnd;
+    } else if (isMeasCountToken || (upperEnd === "N" && parsed.systemSpec?.unmeasuredObserver)) {
+      resolvedEnd = ctx.measuredVertices?.length ?? decl.resolvedEnd;
+    } else if (upperEnd === "N") {
+      resolvedEnd = systemN;
     } else if (paramMap.has(decl.rangeEndExpr)) {
       resolvedEnd = Math.round(paramMap.get(decl.rangeEndExpr)!);
     } else {
       resolvedEnd = systemN;
     }
-    indexRanges.set(decl.name, { start: decl.rangeStart, end: Math.max(decl.rangeStart, resolvedEnd) });
+    indexRanges.set(decl.name, { start: decl.rangeStart, end: resolvedEnd });
   }
 
   // Allocate decision variables
@@ -1473,19 +1427,8 @@ export function compileLmiDslToCanonicalSdp(
 
   for (const v of parsed.variables) {
     if (v.indexedBy && v.indexedBy.length > 0) {
-      if (v.indexedBy.length === 1) {
-        const r = indexRanges.get(v.indexedBy[0]) ?? { start: 1, end: systemN };
-        for (let idx = r.start; idx <= r.end; idx += 1) {
-          allocateSingleVar(`${v.name}[${idx}]`, v);
-        }
-      } else {
-        const r0 = indexRanges.get(v.indexedBy[0]) ?? { start: 1, end: systemN };
-        const r1 = indexRanges.get(v.indexedBy[1]) ?? { start: 1, end: systemN };
-        for (let i = r0.start; i <= r0.end; i += 1) {
-          for (let j = r1.start; j <= r1.end; j += 1) {
-            allocateSingleVar(`${v.name}[${i},${j}]`, v);
-          }
-        }
+      for (const binding of expandLmiIndexBindings(v.indexedBy, null, systemN, indexRanges)) {
+        allocateSingleVar(`${v.name}[${v.indexedBy.map((name) => binding[name]).join(",")}]`, v);
       }
     } else {
       allocateSingleVar(v.name, v);
@@ -1519,29 +1462,45 @@ export function compileLmiDslToCanonicalSdp(
 
   // Constraints -> PSD blocks
   const blocks: CanonicalSDPBlockJson[] = [];
+  const blockOrigins: LmiCompileResult["blockOrigins"] = [];
   let blockCounter = 0;
   let originalBlocks = 0;
   let eliminatedSymmetricPairs = 0;
 
-  for (const con of parsed.constraints) {
-    const bindings = expandQuantifierBindings(con.quantifier, systemN, indexRanges);
+  const indexDomains = new Map(parsed.indices.map(({ name, rangeEndExpr }) => {
+    const end = rangeEndExpr.toUpperCase();
+    const domain = end === "N_M" || end === "RM" || end === "NM" ||
+      (end === "N" && parsed.systemSpec?.unmeasuredObserver) ? "NM"
+      : end === "N" || end === "K" ? end : rangeEndExpr;
+    return [name, domain] as const;
+  }));
+  const domainOf = (name: string) => indexDomains.get(name) ?? "N";
 
-    // Check if eligible for automatic symmetric double-sum fusion (Tuan et al. 2001; Sala & Ariño 2007):
-    // Doubly-quantified constraint (v0, v1) with identical index bounds and no asymmetric guard.
-    let canCheckSymmetricFusion = false;
-    let symVar0 = "";
-    let symVar1 = "";
-    if (con.quantifier && con.quantifier.vars.length === 2 && !con.quantifier.condition) {
-      const [v0, v1] = con.quantifier.vars;
-      const r0 = indexRanges.get(v0) ?? { start: 1, end: systemN };
-      const r1 = indexRanges.get(v1) ?? { start: 1, end: systemN };
-      if (r0.start === r1.start && r0.end === r1.end && r0.end > r0.start) {
-        canCheckSymmetricFusion = true;
-        symVar0 = v0;
-        symVar1 = v1;
+  for (const con of parsed.constraints) {
+    const vars = con.quantifier?.vars ?? [];
+    const condition = con.quantifier?.condition ?? null;
+    const bindings = expandLmiIndexBindings(vars, condition, systemN, indexRanges);
+
+    // Preserve PDC fusion across one eligible axis pair. Other axes are
+    // spectators: even identical matrices at different spectator tuples
+    // cannot eliminate one another. A guard disables automatic fusion.
+    const rangeOf = (name: string) => indexRanges.get(name) ?? { start: 1, end: systemN };
+    let mirrorPair: readonly [string, string] | undefined;
+    if (condition === null) {
+      for (let a = 0; a < vars.length && !mirrorPair; a += 1) {
+        const r0 = rangeOf(vars[a]);
+        if (r0.end <= r0.start) continue;
+        for (let b = a + 1; b < vars.length; b += 1) {
+          const r1 = rangeOf(vars[b]);
+          if (domainOf(vars[a]) === domainOf(vars[b]) && r0.start === r1.start && r0.end === r1.end) {
+            mirrorPair = [vars[a], vars[b]];
+            break;
+          }
+        }
       }
     }
-    const upperTriangleCache = canCheckSymmetricFusion ? new Map<string, AffineMatrix>() : null;
+    const upperTriangleCache = mirrorPair ? new Map<string, AffineMatrix>() : null;
+    const spectators = mirrorPair ? vars.filter((name) => !mirrorPair!.includes(name)) : [];
 
     for (const binding of bindings) {
       const lhs = evalExpr(con.lhsRaw, binding);
@@ -1569,13 +1528,14 @@ export function compileLmiDslToCanonicalSdp(
       const blocksForThisBinding = con.operator === "==" ? 2 : 1;
       originalBlocks += blocksForThisBinding;
 
-      if (upperTriangleCache) {
-        const iVal = binding[symVar0];
-        const jVal = binding[symVar1];
+      if (upperTriangleCache && mirrorPair) {
+        const iVal = binding[mirrorPair[0]];
+        const jVal = binding[mirrorPair[1]];
+        const spectator = spectators.map((name) => binding[name]).join(",");
         if (iVal < jVal) {
-          upperTriangleCache.set(`${iVal},${jVal}`, diff);
+          upperTriangleCache.set(`${iVal},${jVal};${spectator}`, diff);
         } else if (iVal > jVal) {
-          const mirrorDiff = upperTriangleCache.get(`${jVal},${iVal}`);
+          const mirrorDiff = upperTriangleCache.get(`${jVal},${iVal};${spectator}`);
           if (mirrorDiff && areSymmetrizedAffinesEqual(diff, mirrorDiff)) {
             eliminatedSymmetricPairs += 1;
             continue;
@@ -1598,6 +1558,7 @@ export function compileLmiDslToCanonicalSdp(
           .join(",");
         const blkName = `lmi_${blockCounter}${bindTag ? `_${bindTag}` : ""}${suffix}`;
         blockCounter += 1;
+        blockOrigins.push({ constraintIndex: con.index, binding });
 
         const sortedKs = Array.from(matAff.terms.keys()).sort((a, b) => a - b);
 
@@ -1749,6 +1710,7 @@ export function compileLmiDslToCanonicalSdp(
     problem,
     nVars,
     blockCount: blocks.length,
+    blockOrigins,
     variableNames,
     fusionStats: {
       originalBlocks,

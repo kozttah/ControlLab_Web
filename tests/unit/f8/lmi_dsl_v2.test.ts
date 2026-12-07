@@ -1279,7 +1279,7 @@ test("WP-ROADMAP-TS-UNMEASURED-OBS: Observador TS com premissas não medidas (DS
   assert.ok(editorEl.value.includes("system ts (unmeasured_observer)"));
   assert.ok(editorEl.value.includes("recover L[i] = inv(P) * N[i]"));
   assert.equal(root.querySelector("#lmi-syntax-badge")!.textContent, "Sintaxe OK");
-  assert.ok(root.querySelector("#lmi-expanded-blocks-badge")!.textContent.includes("5 blocos LMI"));
+  assert.ok(root.querySelector("#lmi-expanded-blocks-badge")!.textContent.includes("7 blocos LMI"));
 
   root.querySelector('[data-action="lmi-solve"]')!.dispatchEvent("click");
   await donePromise;

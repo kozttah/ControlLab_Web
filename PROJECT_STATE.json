@@ -8637,14 +8637,16 @@
       ],
       "normative_tests": [
         "T-UI-01",
-        "T-PH15-05"
+        "T-PH15-05",
+        "T-PH15-05F"
       ],
-      "acceptance_cmd": "npm --prefix web run typecheck && node scripts/run_web_tests.mjs --scope f8 && npm --prefix web run build",
+      "acceptance_cmd": "node --test tests/oracles/phase15_ts_observer_cross.test.mjs && npm --prefix web run typecheck && node scripts/run_web_tests.mjs --scope f8 && npm --prefix web run build",
       "status": "PENDING",
       "origin_ref": "docs/architecture/Phase15-Engine-To-UI-Feature-Parity.md",
       "acceptance_requirements": [
         "Estender lmi_dsl_parser.ts, lmi_dsl_compiler.ts e prévia/exportação CVXPY/YALMIP em lmi_view.ts para suportar quantificadores forall com 3 ou mais índices (ex.: forall i, j, k: e forall i, j, k where j > i:), com cálculo exato de cardinalidade, fusão de blocos e loops aninhados nos scripts exportados.",
-        "Atualizar o gerador #btn-lmi-generate-ts-observer em lmi_view.ts para emitir o somatório duplo exato entre N[i]/N[j] e (Cm[j]+dC[k])/(Cm[i]+dC[k]) via forall i, j, k where j > i: além dos blocos diagonais forall i, k:, garantindo correção matemática quando a equação de saída C(z_m) é não linear/variante."
+        "Atualizar o gerador #btn-lmi-generate-ts-observer em lmi_view.ts para emitir o somatório duplo exato entre N[i]/N[j] e (Cm[j]+dC[k])/(Cm[i]+dC[k]) via forall i, j, k where j > i: além dos blocos diagonais forall i, k:, garantindo correção matemática quando a equação de saída C(z_m) é não linear/variante.",
+        "Cumprir T-PH15-05F com o oráculo independente de coeficientes e evidências da DSL gerada e das duas exportações offline."
       ]
     },
     {
@@ -8803,14 +8805,16 @@
         "T-PH15-03",
         "T-PH15-04",
         "T-PH15-05",
-        "T-PH15-06"
+        "T-PH15-06",
+        "T-PH15-05F"
       ],
-      "acceptance_cmd": "ruff check control_lab tests && pytest tests/oracles/ tests/security/ -q && python scripts/project_governance.py",
+      "acceptance_cmd": "node --test tests/oracles/phase15_ts_observer_cross.test.mjs && ruff check control_lab tests && pytest tests/oracles/ tests/security/ -q && python scripts/project_governance.py",
       "status": "PENDING",
       "origin_ref": "docs/architecture/Phase15-Engine-To-UI-Feature-Parity.md",
       "acceptance_requirements": [
         "Validar oráculos independentes para os novos fluxos RPC/UI (seleção de ordem, PID/Lead/Lag, PBH/Gramianos/LQI/Kalman/CARE-DARE-Lyapunov-Sylvester, Interconnect, extração LTI passiva de .pvm e Observador TS não medido).",
-        "Adicionar suíte E2E Playwright da Fase 15 garantindo 0 regressões em Chromium/Firefox (Jobs E/G) e emitir parecer de fechamento da Fase 15."
+        "Adicionar suíte E2E Playwright da Fase 15 garantindo 0 regressões em Chromium/Firefox (Jobs E/G) e emitir parecer de fechamento da Fase 15.",
+        "Bloquear o fechamento da Fase 15 sem aprovação de T-PH15-05F no candidato, incluindo as exportações CVXPY e YALMIP."
       ]
     }
   ],

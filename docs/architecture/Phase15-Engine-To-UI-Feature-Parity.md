@@ -55,7 +55,37 @@ A Fase 15 elimina essas lacunas de paridade sem reimplementar matemática no fro
 | T-PH15-03 | Aba 1 expõe seleção automática de ordem (com tabela recolhível e indicação SVD de subespaços), pré-processamento/split, checagem PE, gerador PRBS e exportação CSV; Aba 2 expõe síntese analítica PID/Lead/Lag/Lead-Lag com registro no Workspace. |
 | T-PH15-04 | Aba 3 expõe alocação de polos, LQI, Kalman, discretização ZOH, painel PBH/Gramianos e calculadora CARE/DARE/Lyapunov/Sylvester com testes F8. |
 | T-PH15-05 | Workspace expõe Interconexão e importação passiva `.pvm` + extração LTI; Aba 7 decompõe automaticamente $(\bar{A}_i, \bar{C}_i)$ e $(\Delta A_k, \Delta C_k)$ nos modos DMVT e Fatoração do Gradiente (além do modo manual `user_defined`), registra `PDCController` e Observadores TS no Workspace Dock e expõe presets LMI $\mathcal{D}$-estabilidade e $H_\infty$ BRL. |
+| T-PH15-05F | **Obrigatório para aceitar o WP-PH15-05F e encerrar a Fase 15 pela F9.** A prévia, os blocos canônicos e as exportações CVXPY/YALMIP do observador TS devem reproduzir o caso analítico abaixo. Viabilidade do solver não substitui essa evidência. |
 | T-PH15-06 | Oráculos independentes F9, suíte Playwright E2E da Fase 15, regressões de segurança/passividade e manual Markdown/PDF atualizados e aprovados no CI (Jobs A–G). |
+
+### T-PH15-05F — Oráculo independente dos termos cruzados do observador TS
+
+**Caso de referência (aritmético, não um projeto de observador).** Use um estado, uma entrada, uma saída, duas regras medidas e dois vértices de perturbação: $\bar A=(-1,-4)$, $\bar C=(5,7)$, $\Delta A=(1,-2)$, $\Delta C=(11,13)$ e $\alpha=0.2$. A planta bruta tem quatro regras; há apenas dois ganhos de decisão, $N_1$ e $N_2$. O teste também usa um terceiro vértice $(\Delta A_3,\Delta C_3)=(2,17)$ para distinguir $K$ de $N_m$.
+
+Defina $G_{ijk}=\operatorname{He}(P(\bar A_i+\Delta A_k)-N_j(\bar C_i+\Delta C_k))+2\alpha P$. As desigualdades são $P>0$, $G_{iik}<0$ e $G_{ijk}+G_{jik}<0$ para $j>i$. Os termos da tabela estão no sinal do cone PSD e na ordem $(P,N_1,N_2)$, **sem** o deslocamento da margem estrita:
+
+| Bloco | $k=1$ | $k=2$ | $k=3$ (caso adicional) |
+| --- | --- | --- | --- |
+| $-G_{11k}$ | $(-0.4,32,0)$ | $(5.6,36,0)$ | $(-2.4,44,0)$ |
+| $-G_{22k}$ | $(5.6,0,36)$ | $(11.6,0,40)$ | $(3.6,0,48)$ |
+| $-(G_{12k}+G_{21k})$ | $(5.2,36,32)$ | $(17.2,40,36)$ | $(1.2,48,44)$ |
+
+O bloco de positividade tem coeficientes $(1,0,0)$. São **7 blocos** no caso principal e **10** com três vértices, incluindo $P>0$. É válida a normalização que divide a soma cruzada inteira por dois, desde que aplicada a todos os vértices e preservada nas exportações. Não são equivalentes: trocar os índices de $\bar C$ nos termos cruzados, congelar $k$ ou omitir a contribuição duplicada de $\Delta A_k$ na soma completa.
+
+**Execução e evidência obrigatórias:**
+
+1. Na raiz do repositório, rode o [teste automatizado da F9](../../tests/oracles/phase15_ts_observer_cross.test.mjs) com Node 24:
+   ```sh
+   node --test tests/oracles/phase15_ts_observer_cross.test.mjs
+   ```
+   Ele compara a contagem da prévia e todos os coeficientes e margens dos blocos nos formatos denso e *packed*, sem chamar um solver. A autochecagem usa uma formulação expandida e demonstra que trocar os índices de saída ou fixar a contribuição de $\Delta C_k$ é detectado. O teste quantificado deve passar; rodar apenas a autochecagem não satisfaz o critério.
+2. Na Aba 7, crie ou carregue uma planta TS parcialmente observada de quatro regras na ordem binária `00, 01, 10, 11`, primeira premissa medida. Use $(A,C)=(-2,4),(0,6),(-5,6),(-3,8)$, com $B=1,D=0$ em todas as regras. As médias por premissa medida reproduzem $\bar A$ e $\bar C$ do caso. No modo manual (`user_defined`), informe `[[[1]], [[-2]]]` em `dA` e `[[[11]], [[13]]]` em `dC`. Gere a DSL pelo botão do observador, sem editar as restrições, confira os **7 blocos** na prévia e exporte a DSL como `observador.lmi`. Valide o texto produzido pela própria interface:
+   ```sh
+   TS_OBS_05F_DSL=observador.lmi node --test tests/oracles/phase15_ts_observer_cross.test.mjs
+   ```
+3. Exporte **CVXPY** e **YALMIP** da mesma sessão. Execute os scripts offline até a montagem das restrições, sem chamar o solver. Se a exportação trouxer espaços reservados para as matrizes, preencha apenas os dados do caso; não corrija índices, laços ou desigualdades nos arquivos gerados. Para cada formato, avalie a folga escalar de cada uma das sete restrições com $(P,N_1,N_2)=(0,0,0)$ e com os três vetores unitários. Pode-se usar `constraint.args[0].value` em cones PSD do CVXPY (ou lado direito menos o esquerdo em uma desigualdade `<=`) e `assign` / `check(Constraints)` para as restrições escalares no YALMIP. Subtraia a avaliação na origem para isolar cada coeficiente; compare com o cone canônico, com erro absoluto máximo $10^{-9}$. Na origem, confira separadamente o sinal e o valor da margem declarada pelo exportador. Registre a normalização efetivamente usada e a correspondência dos sete blocos. Executar o MATLAB/YALMIP é parte da evidência de fechamento; se não estiver disponível, registre a pendência em vez de dar o critério por satisfeito.
+
+O handoff do 05F deve anexar o resultado do oráculo e a evidência das exportações. O parecer de encerramento da Fase 15 deve repetir ou referenciar essas evidências no commit candidato e registrar **T-PH15-05F aprovado**; ausência de evidência ou qualquer divergência impede o fechamento.
 
 ## WorkPackages
 

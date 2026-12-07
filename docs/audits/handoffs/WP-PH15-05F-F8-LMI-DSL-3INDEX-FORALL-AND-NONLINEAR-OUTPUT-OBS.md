@@ -43,10 +43,14 @@ Aba 7: ampliação de `forall` a três ou mais índices, com limites independent
 | 9. Maturidade | Sem promoção de maturidade ou alteração de método experimental. |
 | 10. Limitação | Evidência de runtime acima, no mesmo código exportado do candidato. |
 
+## Regressão verificada antes da integração
+
+O navegador real confirmou que uma base sem premissas medidas e com vértices idênticos tem um ganho e um vértice de perturbação nulo. O editor agora aceita esse retorno certificado pelo motor sem substituí-lo por uma prévia. Passaram os dois E2E no Chromium: exemplo TS/observador com dois ganhos e cadastro pelo Workspace sem premissas medidas com um ganho. O caso manual do oráculo e os arquivos exportados não foram alterados.
+
 ## 5. Registro de aceite
 
 - Revisor independente: F9 (revisão científica e parecer inicial); Maestro (registro da execução que encerra o bloqueio).
-- Commit SHA auditado: `3ea04d6b9387e6b84f12b1b7dc31ace7a1ae0dba` (implementação científica inalterada desde o candidato `a1ec7bbf23784ad55489c8fd253edeaaa21b22bd`).
+- Commit SHA auditado: `cac1aec883226c0ef386127eededacb760509099` (regressão de interface corrigida). O snapshot MATLAB auditado permanece byte a byte igual ao do candidato `a1ec7bbf23784ad55489c8fd253edeaaa21b22bd`.
 - Data (UTC): 2026-12-07.
 - Veredito F9: accepted.
 - Escopo: **T-PH15-05F aprovado**. A execução dos sete blocos em MATLAB Online/YALMIP satisfez a única ressalva do parecer inicial. Este aceite não encerra a Fase 15 nem altera o CI.

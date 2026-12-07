@@ -6,6 +6,7 @@ import math
 from typing import Any, Sequence
 
 import numpy as np
+from numpy.typing import NDArray
 
 from control_lab.core.controllers import DynamicController, StateFeedbackController
 from control_lab.core.models import StateSpace, TransferFunction
@@ -399,6 +400,7 @@ def eval_siso_Clean_phase_and_mag(
     mag_safe = np.maximum(mag, 1e-15)
     mag_db = 20.0 * np.log10(mag_safe)
 
+    phase_rad: NDArray[np.floating[Any]]
     # Cálculo de fase contínua: decomposição em fatores para evitar salto espúrio em s=0
     if dt is None:
         # Conta zeros e polos exatos na origem (s=0)

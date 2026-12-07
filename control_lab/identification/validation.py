@@ -915,7 +915,7 @@ def validate_model(
         "reports_both_prediction_and_free_simulation": True,
     }
     diagnostics: dict[str, Any] = {}
-    warnings_out: list[WarningItem] = []
+    warnings_out: list[str | WarningItem] = []
 
     try:
         info = _extract_model_structure(model)

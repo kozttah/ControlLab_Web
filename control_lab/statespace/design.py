@@ -321,7 +321,7 @@ def design_lqi(
         z0_vec: np.ndarray | None = None
         if x0 is not None or xi0 is not None:
             if x0 is None:
-                x0_v = np.zeros((n,), dtype=np.float64)
+                x0_v: np.ndarray = np.zeros((n,), dtype=np.float64)
                 xi0_v = validate_x0_vector(xi0, p_i)
                 z0_vec = np.concatenate([x0_v, xi0_v])
             else:
@@ -380,7 +380,7 @@ def design_lqi(
         )
 
         # Planta aumentada e malha fechada rastreando r -> y
-        Ca_zeros = np.zeros((p, p_i), dtype=np.float64)
+        Ca_zeros: np.ndarray = np.zeros((p, p_i), dtype=np.float64)
         aug_plant = StateSpace(
             A=Aa,
             B=Ba,
@@ -395,7 +395,7 @@ def design_lqi(
 
         Acl = Aa - Ba @ K_lqr
         Ccl = np.hstack([plant.C - plant.D @ K_x, -plant.D @ K_i])
-        Dcl = np.zeros((p, p_i), dtype=np.float64)
+        Dcl: np.ndarray = np.zeros((p, p_i), dtype=np.float64)
         cl_ss = StateSpace(
             A=Acl,
             B=Br,
@@ -1239,7 +1239,7 @@ def design_lqg(
         Ac = plant.A - L_kf @ plant.C - (plant.B - L_kf @ plant.D) @ K_lqr
         Bc = L_kf
         Cc = K_lqr if sign_str == "negative" else -K_lqr
-        Dc = np.zeros((m, p), dtype=np.float64)
+        Dc: np.ndarray = np.zeros((m, p), dtype=np.float64)
 
         prov_ok = build_provenance(
             "statespace.design_lqg",
@@ -1266,6 +1266,10 @@ def design_lqg(
         )
 
         cl_ss = interconnect(plant, ctrl, sign_convention=sign_str)
+        if not isinstance(cl_ss, StateSpace):
+            raise UnsupportedModelError(
+                "A síntese LQG exige uma realização linear da malha fechada."
+            )
         eigs_reg = sort_complex_eigs(np.linalg.eigvals(plant.A - plant.B @ K_lqr))
         eigs_obs = sort_complex_eigs(np.linalg.eigvals(plant.A - L_kf @ plant.C))
         eigs_cl = sort_complex_eigs(np.linalg.eigvals(cl_ss.A))

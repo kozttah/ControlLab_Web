@@ -103,7 +103,12 @@ test("CVXPY executes the scalar cone probes without a solver", async (t) => {
   const opts = { encoding: "utf8", timeout: 30_000 };
   const available = spawnSync("python3", ["-c", "import importlib.util; raise SystemExit(importlib.util.find_spec('cvxpy') is None)"], opts);
   if (available.status === 1 && available.stderr === "") {
-    t.skip("CVXPY is not installed in python3");
+    const processModule = "node:process";
+    const { env } = (await import(processModule)) as { env: Record<string, string | undefined> };
+    if (["true", "1"].includes(env.CI ?? "") || env.CL_REQUIRE_CVXPY === "1") {
+      assert.fail("CVXPY is mandatory in CI; install scripts/requirements-ci.lock for python3");
+    }
+    t.skip("CVXPY unavailable locally (set CL_REQUIRE_CVXPY=1 to require the numerical probes)");
     return;
   }
   assert.equal(available.status, 0, available.stderr);

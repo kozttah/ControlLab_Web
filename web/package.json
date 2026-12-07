@@ -5,6 +5,8 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint:dom-sinks": "node ../scripts/check_web_dom_sinks.mjs",
+    "pretest": "npm run lint:dom-sinks",
     "test": "node ../scripts/run_web_tests.mjs",
     "test:unit:f7": "node ../scripts/run_web_tests.mjs --scope f7",
     "build": "node ../scripts/build_web.mjs"

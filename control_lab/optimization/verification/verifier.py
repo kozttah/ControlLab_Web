@@ -16,6 +16,7 @@ import numpy as np
 from control_lab.core.tensors import ensure_finite_float64, tensor_to_array
 from control_lab.diagnostics import (
     ControlLabError,
+    InternalError,
     NumericalInconclusiveError,
     Provenance,
     Result,
@@ -551,22 +552,25 @@ def _compute_conditioning(
     if x_vec is not None:
         for vname, vmeta in problem.variable_map.items():
             if vmeta.get("symmetric") and int(vmeta["shape"][0]) >= 2:
+                M = problem.reconstruct_variable(vname, x_vec)
                 try:
-                    M = problem.reconstruct_variable(vname, x_vec)
                     svals = np.linalg.svd(M, compute_uv=False)
-                    s_max = float(svals[0])
-                    s_min = float(svals[-1])
-                    if s_min <= 1e-15 * max(1.0, s_max):
-                        cond_val = None
-                        break
-                    c_m = s_max / s_min
-                    if math.isfinite(c_m):
-                        cond_val = max(cond_val or 1.0, c_m)
-                    else:
-                        cond_val = None
-                        break
-                except Exception:
-                    pass
+                except np.linalg.LinAlgError:
+                    # Without singular values there is no conditioning estimate.
+                    # Keep the independent feasibility/certificate audit intact.
+                    cond_val = None
+                    break
+                s_max = float(svals[0])
+                s_min = float(svals[-1])
+                if s_min <= 1e-15 * max(1.0, s_max):
+                    cond_val = None
+                    break
+                c_m = s_max / s_min
+                if math.isfinite(c_m):
+                    cond_val = max(cond_val or 1.0, c_m)
+                else:
+                    cond_val = None
+                    break
 
     min_eig_overall = float("inf")
     if primal_audit is not None and primal_audit.get("block_min_eigs"):
@@ -1010,9 +1014,15 @@ def verify(
             error=exc.to_typed_error(),
         )
     except Exception as exc:
+        # At the public Result boundary, distinguish a numerical failure from
+        # an implementation fault. The original cause is available on raise.
+        err: ControlLabError = (
+            NumericalInconclusiveError(f"Falha de álgebra linear durante verificação SDP: {exc}")
+            if isinstance(exc, np.linalg.LinAlgError)
+            else InternalError("Erro interno durante verificação SDP.")
+        )
         if raise_on_error:
-            raise NumericalInconclusiveError(f"Erro interno durante verificação SDP: {exc}") from exc
-        err = NumericalInconclusiveError(f"Erro interno durante verificação SDP: {exc}")
+            raise err from exc
         return Result(
             status="failure",
             data=None,

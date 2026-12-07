@@ -451,14 +451,14 @@ def _build_decoupler_candidate(
     n_w = w_arr.size
     if order == 0:
         W0 = _build_static_w0(G_mats, W0_list, D_targets, m)
-        W1_model: StateSpace | TransferFunction = StateSpace(
+        W1_ss = StateSpace(
             A=np.zeros((0, 0), dtype=np.float64),
             B=np.zeros((0, m), dtype=np.float64),
             C=np.zeros((m, 0), dtype=np.float64),
             D=W0,
             dt=eff_dt,
         )
-        W1_ss = W1_model
+        W1_model: StateSpace | TransferFunction = W1_ss
     elif n_w == 1 and order == 1 and prefer_single_freq_fo:
         W0 = W0_list[0]
         omega_c = 5.0 * max(w_rep, 1.0)

@@ -216,7 +216,11 @@ def _sample(
             segment["pole_imag"] = piece.pole.imag
         segments.append(segment)
 
-    if not np.isclose(prior_endpoint, first_endpoint, rtol=2e-7, atol=2e-8):
+    if (
+        prior_endpoint is None
+        or first_endpoint is None
+        or not np.isclose(prior_endpoint, first_endpoint, rtol=2e-7, atol=2e-8)
+    ):
         return [], None, None
     # The joins above are duplicates of the same domain point. No straight
     # segment from the end to the beginning is used to establish any winding.

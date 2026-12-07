@@ -10,6 +10,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 
+# Historical generator: never overwrite the current governance or project files.
+if (ROOT / "PROJECT_STATE.json").exists() or (ROOT / "AGENTS.md").exists():
+    raise SystemExit(
+        "Bootstrap histórico: este checkout já foi inicializado; nenhum arquivo foi alterado. "
+        "Use as instruções de instalação do README.md."
+    )
+
 # 1. Criar árvore de diretórios da Seção 3.2 do Documento Diretor v1.0
 DIRS = [
     "control_lab/core",

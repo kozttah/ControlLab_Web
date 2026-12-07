@@ -6,7 +6,7 @@ import hashlib
 import json
 import math
 import re
-from typing import Any, Mapping, Sequence
+from typing import Any, Literal, Mapping, Sequence
 
 import numpy as np
 
@@ -129,12 +129,17 @@ def array_to_tensor(
             parameters={"ndim": arr_np.ndim},
         )
 
+    resolved_order: Literal["C", "F"]
     if order is None:
-        resolved_order = "F" if (arr_np.flags.f_contiguous and not arr_np.flags.c_contiguous) else "C"
+        resolved_order = (
+            "F" if (arr_np.flags.f_contiguous and not arr_np.flags.c_contiguous) else "C"
+        )
+    elif order == "C":
+        resolved_order = "C"
+    elif order == "F":
+        resolved_order = "F"
     else:
-        if order not in ("C", "F"):
-            raise ValidationError(f"Ordem de memória inválida: {order!r}. Use 'C' ou 'F'.")
-        resolved_order = order
+        raise ValidationError(f"Ordem de memória inválida: {order!r}. Use 'C' ou 'F'.")
 
     if dtype is None:
         if arr_np.dtype == np.float64:

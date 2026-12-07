@@ -68,12 +68,12 @@ def discretize_zoh(
         n, m, p = plant.n_states, plant.n_inputs, plant.n_outputs
         if n == 0:
             A_d: np.ndarray = np.zeros((0, 0), dtype=np.float64)
-            B_d = np.zeros((0, m), dtype=np.float64)
+            B_d: np.ndarray = np.zeros((0, m), dtype=np.float64)
             bottom_err = 0.0
             eigs_d = np.array([], dtype=np.complex128)
             rho = None
         else:
-            M = np.zeros((n + m, n + m), dtype=np.float64)
+            M: np.ndarray = np.zeros((n + m, n + m), dtype=np.float64)
             M[:n, :n] = plant.A * resolved_dt
             if m > 0:
                 M[:n, n:] = plant.B * resolved_dt
@@ -347,7 +347,7 @@ def simulate_lti(
                     is_uniform = bool(np.max(np.abs(diffs - diffs[0])) <= 1e-12 * max(1.0, float(diffs[0])))
                     if is_uniform:
                         dt_step = float(diffs[0])
-                        M = np.zeros((n + m, n + m), dtype=np.float64)
+                        M: np.ndarray = np.zeros((n + m, n + m), dtype=np.float64)
                         M[:n, :n] = A * dt_step
                         if m > 0:
                             M[:n, n:] = B * dt_step

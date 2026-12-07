@@ -113,8 +113,8 @@ def sinc_rad(u: float | np.ndarray) -> float | np.ndarray:
         return np.where(small, taylor, direct)
     val = float(u)
     if abs(val) < 1e-4:
-        u2 = val * val
-        return 1.0 - (u2 / 6.0) + (u2 * u2 / 120.0)
+        val2 = val * val
+        return 1.0 - (val2 / 6.0) + (val2 * val2 / 120.0)
     return math.sin(val) / val
 
 
@@ -133,8 +133,8 @@ def cos1m_div_u(u: float | np.ndarray) -> float | np.ndarray:
         return np.where(small, taylor, direct)
     val = float(u)
     if abs(val) < 1e-4:
-        u2 = val * val
-        return val * (0.5 - (u2 / 24.0) + (u2 * u2 / 720.0))
+        val2 = val * val
+        return val * (0.5 - (val2 / 24.0) + (val2 * val2 / 720.0))
     return (1.0 - math.cos(val)) / val
 
 
@@ -153,8 +153,8 @@ def dsinc_rad(u: float | np.ndarray) -> float | np.ndarray:
         return np.where(small, taylor, direct)
     val = float(u)
     if abs(val) < 1e-3:
-        u2 = val * val
-        return val * (-1.0 / 3.0 + (u2 / 30.0) - (u2 * u2 / 840.0))
+        val2 = val * val
+        return val * (-1.0 / 3.0 + (val2 / 30.0) - (val2 * val2 / 840.0))
     return (math.cos(val) - math.sin(val) / val) / val
 
 
@@ -173,8 +173,8 @@ def dcos1m_div_u(u: float | np.ndarray) -> float | np.ndarray:
         return np.where(small, taylor, direct)
     val = float(u)
     if abs(val) < 1e-3:
-        u2 = val * val
-        return 0.5 - (u2 / 8.0) + (u2 * u2 / 144.0) - (u2 * u2 * u2 / 5760.0)
+        val2 = val * val
+        return 0.5 - (val2 / 8.0) + (val2 * val2 / 144.0) - (val2 * val2 * val2 / 5760.0)
     return (math.sin(val) - (1.0 - math.cos(val)) / val) / val
 
 

@@ -261,8 +261,8 @@ def fit_arx(
 
         u_work = ds_train.u.copy()
         y_work = ds_train.y.copy()
-        u_offset = np.zeros(m, dtype=np.float64)
-        y_offset = np.zeros(p, dtype=np.float64)
+        u_offset: np.ndarray = np.zeros(m, dtype=np.float64)
+        y_offset: np.ndarray = np.zeros(p, dtype=np.float64)
         if detrend_mode in ("mean", "constant"):
             u_offset = np.mean(u_work, axis=0)
             y_offset = np.mean(y_work, axis=0)

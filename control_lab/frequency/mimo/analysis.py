@@ -269,7 +269,7 @@ def singular_values(
     prov = build_provenance("frequency.mimo.singular_values", model_revision=getattr(plant, "revision", None))
     assumptions: dict[str, Any] = {}
     diagnostics: dict[str, Any] = {}
-    warnings_out: list[WarningItem] = []
+    warnings_out: list[str | WarningItem] = []
 
     try:
         resp_res = eval_mimo_response(

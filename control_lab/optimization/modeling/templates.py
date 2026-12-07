@@ -20,7 +20,7 @@ from control_lab.core.tensors import array_to_tensor, ensure_finite_float64, ten
 from control_lab.diagnostics import DimensionMismatchError, HypothesisViolatedError, UnsupportedModelError, ValidationError
 
 from .canonical import CanonicalSDPProblem, compile
-from .dsl import bmat, sdpvar, trace
+from .dsl import AffineExpr, bmat, sdpvar, trace
 
 
 def _extract_lti_matrices(plant_or_A: Any, B: Any = None) -> tuple[np.ndarray, np.ndarray, StateSpace | None]:
@@ -316,6 +316,8 @@ def hinf_brl_lmi(
     if qb is not None:
         cons.append(Q <= qb[1] * I_n)
 
+    gamma_nw: AffineExpr | np.ndarray
+    gamma_nz: AffineExpr | np.ndarray
     if gamma_fixed is None:
         gamma_var = sdpvar((1, 1), name="gamma")
         cons.append(gamma_var >= eps_g)

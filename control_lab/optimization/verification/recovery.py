@@ -127,7 +127,7 @@ def _failure_result(
     provenance: Provenance,
     diagnostics: Mapping[str, Any] | None = None,
     assumptions: Mapping[str, Any] | None = None,
-    warnings_out: Sequence[WarningItem] = (),
+    warnings_out: Sequence[str | WarningItem] = (),
     raise_on_error: bool = False,
 ) -> Result:
     if raise_on_error:
@@ -156,7 +156,7 @@ def recover_controller(
     prov = build_provenance("optimization.verification.recover_controller")
     diagnostics: dict[str, Any] = {"controller_validity": "not_assessed"}
     assumptions: dict[str, Any] = {}
-    warnings_out: list[WarningItem] = []
+    warnings_out: list[str | WarningItem] = []
 
     try:
         if not isinstance(problem, CanonicalSDPProblem):

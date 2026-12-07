@@ -22,7 +22,10 @@ import scipy.linalg
 from control_lab.core.models import Dataset, IdentifiedModel, StateSpace
 from control_lab.core.tensors import array_to_tensor, complex_to_pair
 from control_lab.diagnostics import (
+    ControlLabError,
     HypothesisViolatedError,
+    InternalError,
+    NumericalInconclusiveError,
     Provenance,
     Result,
     ValidationError,
@@ -351,7 +354,7 @@ def fit_subspace(
         )
         innov_tr = ds_train.y - y_free_tr
         # Resíduo de estado x(k+1) - A x(k) - B u(k) correlacionado com inovação
-        K_kalman = np.zeros((n_est, p), dtype=np.float64)
+        K_kalman: np.ndarray = np.zeros((n_est, p), dtype=np.float64)
         if n_samples > n_est + 2 and np.linalg.norm(innov_tr, ord="fro") > 1e-12:
             # Em sistemas com ruído de processo/medição, aproxima K_kalman via DARE se observável
             try:
@@ -363,8 +366,22 @@ def fit_subspace(
                 K_cand = scipy.linalg.solve(S_innov.T, (A_est @ P_dare @ C_est.T).T, assume_a="pos").T
                 if np.max(np.abs(np.linalg.eigvals(A_est - K_cand @ C_est))) < 0.999:
                     K_kalman = K_cand
-            except Exception:
-                K_kalman = np.zeros((n_est, p), dtype=np.float64)
+                else:
+                    warnings_out.append(
+                        WarningItem(
+                            code="KALMAN_GAIN_NOT_ESTIMATED",
+                            message="Ganho de inovação descartado por estabilidade; predição usa ganho zero.",
+                            details={"reason": "UNSTABLE_INNOVATION_DYNAMICS"},
+                        )
+                    )
+            except np.linalg.LinAlgError:
+                warnings_out.append(
+                    WarningItem(
+                        code="KALMAN_GAIN_NOT_ESTIMATED",
+                        message="Não foi possível calcular o ganho de inovação; predição usa ganho zero.",
+                        details={"reason": "INNOVATION_NUMERICAL_FAILURE"},
+                    )
+                )
 
         model_structure = {
             "family": "SUBSPACE",
@@ -577,8 +594,23 @@ def fit_subspace(
             error=None,
         )
     except Exception as exc:
+        typed: Exception
+        if isinstance(exc, (ControlLabError, ValueError)) and not isinstance(
+            exc, np.linalg.LinAlgError
+        ):
+            typed = exc
+        elif isinstance(exc, np.linalg.LinAlgError):
+            typed = NumericalInconclusiveError(
+                "A decomposição numérica da identificação não convergiu."
+            )
+        else:
+            typed = InternalError(
+                "Falha interna inesperada durante a identificação por subespaços."
+            )
+        if raise_on_error and typed is not exc:
+            raise typed from exc
         return handle_id_failure(
-            exc,
+            typed,
             prov=prov,
             assumptions=assumptions,
             diagnostics=diagnostics,

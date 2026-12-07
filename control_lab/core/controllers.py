@@ -7,6 +7,7 @@ from abc import ABC, abstractmethod
 from typing import Any, Mapping, Sequence
 
 import numpy as np
+from numpy.typing import NDArray
 
 from control_lab.diagnostics import (
     DimensionMismatchError,
@@ -637,6 +638,7 @@ class DynamicController(Controller):
 
         clean_ports = _validate_ports(ports, nu_c=nu_c, ny_c=ny_c)
 
+        x0_arr: NDArray[np.float64]
         if initial_state is None:
             x0_arr = np.zeros((nc,), dtype=np.float64)
         elif isinstance(initial_state, Mapping) and "shape" in initial_state and "data" in initial_state:

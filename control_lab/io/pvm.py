@@ -337,18 +337,18 @@ def _build_simulation_settings(
             return sc[key]
         return default
 
-    is_disc = plant.dt is not None
-    default_dt = str(plant.dt) if is_disc else "0.01"
+    plant_dt = plant.dt
+    is_disc = plant_dt is not None
+    default_dt = str(plant_dt) if is_disc else "0.01"
     default_solver = "Discrete" if is_disc else "RKCK54"
     default_adaptive = not is_disc
 
     dt_str, dt_num = _validate_sim_number_or_str(_pick("dt", default_dt), key="dt", allow_empty=False)
     assert dt_num is not None
-    if is_disc:
-        if not math.isclose(dt_num, float(plant.dt), rel_tol=1e-12, abs_tol=1e-15):
-            raise DimensionMismatchError(
-                f"simulationSettings.dt ({dt_str}) incompatível com plant.dt ({plant.dt})."
-            )
+    if plant_dt is not None and not math.isclose(dt_num, plant_dt, rel_tol=1e-12, abs_tol=1e-15):
+        raise DimensionMismatchError(
+            f"simulationSettings.dt ({dt_str}) incompatível com plant.dt ({plant_dt})."
+        )
 
     duration_str, _ = _validate_sim_number_or_str(_pick("duration", "10"), key="duration")
     atol_str, _ = _validate_sim_number_or_str(_pick("atol", "1e-6"), key="atol")
@@ -2427,12 +2427,17 @@ def export_pvm(
     pvm_json = strict_json_dumps(pvm_dict, indent=2, sort_keys=True) + "\n"
     raw = pvm_json.encode("utf-8")
     if runtime_profile == TS_PDC_RUNTIME_PROFILE and len(raw) > DEFAULT_MAX_PVM_BYTES:
-        error = ResourceLimitError(f"Arquivo .pvm TS/PDC excede {DEFAULT_MAX_PVM_BYTES} bytes.")
+        size_error = ResourceLimitError(
+            f"Arquivo .pvm TS/PDC excede {DEFAULT_MAX_PVM_BYTES} bytes."
+        )
         if raise_on_error:
-            raise error
+            raise size_error
         return Result(
-            status="failure", error=error.to_typed_error(), assumptions=res.assumptions,
-            diagnostics=res.diagnostics, provenance=res.provenance,
+            status="failure",
+            error=size_error.to_typed_error(),
+            assumptions=res.assumptions,
+            diagnostics=res.diagnostics,
+            provenance=res.provenance,
         )
     sha256 = hashlib.sha256(raw).hexdigest()
     data_out: dict[str, Any] = {

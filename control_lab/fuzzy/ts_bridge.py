@@ -742,8 +742,14 @@ def make_pdc_spec(
         }
 
         if gains is not None:
+            if isinstance(gains, np.ndarray):
+                pdc_gains: Sequence[Any] = list(
+                    ensure_finite_float64(gains, ndim=3, shape=(r, m, n), name="K_i")
+                )
+            else:
+                pdc_gains = gains
             pdc_ctrl = PDCController(
-                K_i=gains,
+                K_i=pdc_gains,
                 feedback_sign=feedback_sign,
                 membership_ref=membership_ref,
                 measurement_requirements=measurement_requirements,

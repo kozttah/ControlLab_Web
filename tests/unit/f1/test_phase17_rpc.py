@@ -202,3 +202,75 @@ def test_phase17_external_export_refuses_noneligible_plant_without_silently_chan
     assert descriptor["exportable"] is False and descriptor["export_reason"]
     outcome = _request("statespace.export_closed_loop_pvm", payload)
     assert outcome["status"] == "failure" and outcome["error"]["code"] == "UNSUPPORTED_MODEL"
+
+
+def test_phase17_routes_keep_dispatch_registration_and_use_independent_adapters():
+    from control_lab.core import RPC_API_VERSION, SUPPORTED_OPERATIONS
+    from control_lab.core import rpc, rpc_workflows
+
+    assert RPC_API_VERSION == "1.0"
+    routes = {
+        "statespace.build_experiment_pi": "_handle_build_experiment_pi",
+        "statespace.run_experiment": "_handle_run_experiment",
+        "statespace.inspect_closed_loop": "_handle_phase17_closed_loop",
+        "statespace.simulate_closed_loop": "_handle_phase17_closed_loop",
+        "statespace.export_closed_loop_pvm": "_handle_phase17_closed_loop",
+        "frequency.tune_siso": "_handle_phase17_tune_siso",
+    }
+    assert set(routes) <= SUPPORTED_OPERATIONS
+    for operation, handler_name in routes.items():
+        handler = getattr(rpc_workflows, handler_name)
+        assert getattr(rpc, handler_name) is handler
+        assert rpc._DISPATCH_TABLE[operation] is handler
+
+
+@pytest.mark.parametrize(("dt", "a", "b"), [(None, 0.0, 1.0), (0.25, 1.0, 0.25)])
+def test_phase17_pi_adapter_preserves_public_envelope_and_integrator(dt, a, b):
+    op = "statespace.build_experiment_pi"
+    reply = _request(op, {"kp": 2.0, "ki": 3.0, "dt": dt})
+    assert set(reply) == {
+        "api_version",
+        "request_id",
+        "project_id",
+        "project_revision",
+        "status",
+        "result",
+        "assumptions",
+        "diagnostics",
+        "provenance",
+        "warnings",
+        "error",
+    }
+    assert {
+        key: reply[key]
+        for key in (
+            "api_version",
+            "request_id",
+            "project_id",
+            "project_revision",
+            "status",
+            "assumptions",
+            "diagnostics",
+            "warnings",
+            "error",
+        )
+    } == {
+        "api_version": "1.0",
+        "request_id": f"test-{op}",
+        "project_id": "phase17",
+        "project_revision": 3,
+        "status": "success",
+        "assumptions": {"feedback": "negative_unity"},
+        "diagnostics": {},
+        "warnings": [],
+        "error": None,
+    }
+    ctrl = restore_model(reply["result"]["controller"])
+    assert ctrl.dt == dt
+    assert ctrl.Ac.tolist() == [[a]] and ctrl.Bc.tolist() == [[b]]
+    assert ctrl.Cc.tolist() == [[3.0]] and ctrl.Dc.tolist() == [[2.0]]
+
+    denied = _request(op, {"kp": 2.0, "ki": 3.0, "dt": dt}, options={"project": "other"})
+    assert denied["status"] == "failure" and denied["result"] is None
+    assert denied["error"]["code"] == "VALIDATION_ERROR"
+    assert denied["request_id"] == reply["request_id"]

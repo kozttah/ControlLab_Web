@@ -8,6 +8,7 @@ Historical evidence is accepted in both numbered and descriptive Markdown.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -117,14 +118,65 @@ def corrective(wp):
     return bool(re.match(r"^WP-AUDIT\d*-FIX-", wp["wp_id"]))
 
 
+def archived_assessments(state, root):
+    """Read the passive evidence ledger, checking its identity and record names."""
+    ref = state.get("assessments_archive")
+    if ref is None:
+        return {"gates": {}, "work_packages": {}}
+    require(isinstance(ref, dict), "Assessment archive reference must be an object")
+    path_value, digest = ref.get("path"), ref.get("sha256")
+    require(
+        isinstance(path_value, str)
+        and path_value.startswith("docs/audits/history/")
+        and path_value.endswith(".json"),
+        "Assessment archive must be JSON in docs/audits/history",
+    )
+    path = evidence_file(Path(root), path_value)
+    require(
+        path.is_relative_to((Path(root) / "docs/audits/history").resolve()),
+        "Assessment archive escapes the audit history directory",
+    )
+    raw = path.read_bytes()
+    require(
+        isinstance(digest, str) and hashlib.sha256(raw).hexdigest() == digest,
+        "Assessment archive checksum mismatch",
+    )
+    try:
+        history = json.loads(raw)
+    except (ValueError, UnicodeError) as exc:
+        raise GovernanceError("Invalid JSON assessment archive") from exc
+    require(
+        isinstance(history, dict)
+        and history.get("format_version") == 1
+        and isinstance(history.get("base_commit"), str)
+        and bool(re.fullmatch(r"[0-9a-f]{40}", history["base_commit"])),
+        "Invalid assessment archive identity",
+    )
+    allowed = {
+        "gates": set(state.get("gates", {})),
+        "work_packages": {w["wp_id"] for w in state.get("work_packages", [])},
+    }
+    for group, ids in allowed.items():
+        entries = history.get(group)
+        require(
+            isinstance(entries, dict)
+            and set(entries) <= ids
+            and all(isinstance(v, list) for v in entries.values()),
+            f"Invalid assessment archive group: {group}",
+        )
+    return history
+
+
 def validate_state(state, root=ROOT):
     root = Path(root)
+    require(state.get("release_status", "beta") in {"beta", "stable"}, "Unknown release status")
     require(state.get("document_id") == "CL-DIR-001", "Unknown normative document")
     require(set(state.get("gates", {})) == GATES, "Missing or unknown mandatory gate")
     wps = state.get("work_packages", [])
     require(isinstance(wps, list) and bool(wps), "WorkPackage queue required")
     by_id = {w["wp_id"]: w for w in wps}
     require(len(by_id) == len(wps), "Duplicate WorkPackage ID")
+    archived_assessments(state, root)
     visited, visiting = set(), set()
 
     def visit(wp_id):
@@ -261,11 +313,20 @@ def validate_state(state, root=ROOT):
             require(all(native["cases"][case].get("passed") is True for case in cases),
                     "ADR-010 native ladder failed")
             exports = evidence.get("exports", [])
-            require(len(exports) >= 2 and all(e.get("offline_recommended") and e.get("python_syntax") and e.get("yalmip_syntax") for e in exports),
-                    "ADR-010 fallback export checks failed")
-        require(len(browsers - {""}) >= 2 and len(builds) == 1 and None not in builds,
-                "ADR-010 requires two browsers on the same release build")
-
+            require(
+                len(exports) >= 2
+                and all(
+                    e.get("offline_recommended")
+                    and e.get("python_syntax")
+                    and e.get("yalmip_syntax")
+                    for e in exports
+                ),
+                "ADR-010 fallback export checks failed",
+            )
+        require(
+            len(browsers - {""}) >= 2 and len(builds) == 1 and None not in builds,
+            "ADR-010 requires two browsers on the same release build",
+        )
 
     covered = {finding for wp in wps if corrective(wp) for finding in wp.get("findings", [])}
     require(
@@ -307,6 +368,30 @@ def select_next_work_package(state):
 
 def validate_transition(previous, current, root=ROOT):
     validate_state(current, root)
+    current_history = archived_assessments(current, root)
+    old_ref = previous.get("assessments_archive")
+    if old_ref is not None:
+        require(
+            current.get("assessments_archive") == old_ref,
+            "Existing assessment archive reference must remain immutable",
+        )
+    for group, old_entries, current_entries in (
+        ("gates", previous["gates"], current["gates"]),
+        (
+            "work_packages",
+            {w["wp_id"]: w for w in previous["work_packages"]},
+            {w["wp_id"]: w for w in current["work_packages"]},
+        ),
+    ):
+        for name, old in old_entries.items():
+            if "previous_assessments" in old:
+                now = current_entries.get(name, {}).get("previous_assessments")
+                archived = current_history[group].get(name)
+                prior = old["previous_assessments"]
+                preserved = archived == prior or (
+                    isinstance(now, list) and isinstance(prior, list) and now[: len(prior)] == prior
+                )
+                require(preserved, f"{name}: previous assessments may not be lost")
     for name, old in previous["gates"].items():
         new = current["gates"][name]
         if old["status"] == "ACCEPTED_BY_F9" and new["status"] != "ACCEPTED_BY_F9":

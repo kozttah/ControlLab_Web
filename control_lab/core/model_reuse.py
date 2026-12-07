@@ -9,7 +9,7 @@ using their project-scoped store before sending its ModelRef to other operations
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, TypedDict
 
 from control_lab.diagnostics import (
     ControlLabError,
@@ -27,6 +27,22 @@ from .tensors import compute_canonical_sha256
 
 MODEL_REUSE_VERSION = "1.0.0"
 _IDENTITY_POLICY = "derived_new_identity_revision_zero"
+
+
+class _ModelRef(TypedDict):
+    id: str
+    revision: int
+
+
+class _Derivation(TypedDict):
+    source_ref: _ModelRef
+    source_model_ref: _ModelRef
+    source_kind: str
+    source_model_kind: str
+    target_kind: str
+    representation_changed: bool
+    time_domain_changed: bool
+    registration_required: bool
 
 
 def reuse_model(
@@ -74,9 +90,9 @@ def reuse_model(
             output = TransferFunction.from_dict(conversion_input).to_state_space()
         else:
             output = inner
-        source_ref = {"id": source.id, "revision": source.revision}
-        inner_ref = {"id": inner.id, "revision": inner.revision}
-        derivation = {
+        source_ref: _ModelRef = {"id": source.id, "revision": source.revision}
+        inner_ref: _ModelRef = {"id": inner.id, "revision": inner.revision}
+        derivation: _Derivation = {
             "source_ref": source_ref,
             "source_model_ref": inner_ref,
             "source_kind": source.kind,

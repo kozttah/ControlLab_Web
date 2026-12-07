@@ -173,7 +173,7 @@ def solve_sdp_educational(
         )
 
         raw_out = backend_obj.solve_raw(problem, options=options)
-        warnings_list: list[WarningItem] = list(raw_out.get("warnings", ()))
+        warnings_list: list[str | WarningItem] = list(raw_out.get("warnings", ()))
         warnings_list.append(
             WarningItem(
                 code="EXPERIMENTAL_EDUCATIONAL_SOLVER",

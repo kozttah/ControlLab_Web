@@ -53,5 +53,10 @@ line-length = 100
 target-version = "py312"
 
 [tool.mypy]
-follow_imports = "skip"
+follow_imports = "normal"
 ignore_missing_imports = true
+
+# External packages may lack stubs; internal package boundaries may not.
+[[tool.mypy.overrides]]
+module = ["control_lab", "control_lab.*"]
+ignore_missing_imports = false

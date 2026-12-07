@@ -25,7 +25,7 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p reports
-          ruff format --check scripts/build_release.py scripts/lock_pyodide.py scripts/ci_gate.py scripts/check_reproducible.py scripts/ci_math.py scripts/check_python_lock.py tests/oracles/test_build_pipeline.py 2>&1 | tee reports/A-3.log
+          python scripts/check_python_format.py 2>&1 | tee reports/A-3.log
       - shell: bash
         run: |
           set -o pipefail
@@ -35,16 +35,13 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p reports
-          mypy scripts/build_release.py scripts/lock_pyodide.py scripts/ci_gate.py scripts/check_reproducible.py scripts/ci_math.py scripts/check_python_lock.py 2>&1 | tee reports/A-5.log
+          mypy scripts/check_python_format.py scripts/build_release.py scripts/lock_pyodide.py scripts/ci_gate.py scripts/check_reproducible.py scripts/ci_math.py scripts/check_python_lock.py 2>&1 | tee reports/A-5.log
       - shell: bash
         run: |
           set -o pipefail
           mkdir -p reports
-          # control_lab is a PEP 420 namespace package; checking control_lab/io separately avoids shadowing stdlib `io` in mypy.
-          {
-            mypy $(find control_lab -mindepth 1 -maxdepth 1 -not -name io -not -name __pycache__ | sort) &&
-            mypy control_lab/io
-          } 2>&1 | tee reports/A-6.log
+          # Package mode keeps PEP 420 namespace names and checks imports across fronts.
+          python -m mypy -p control_lab 2>&1 | tee reports/A-6.log
       - shell: bash
         run: |
           set -o pipefail

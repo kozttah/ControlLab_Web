@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import copy
 import math
-from typing import Any, Mapping
+from typing import Any, Mapping, Sequence
 
 import numpy as np
 import scipy.linalg
@@ -57,7 +57,7 @@ def handle_id_failure(
     prov: Provenance,
     assumptions: Mapping[str, Any] | None = None,
     diagnostics: Mapping[str, Any] | None = None,
-    warnings: list[WarningItem] | tuple[WarningItem, ...] = (),
+    warnings: Sequence[str | WarningItem] = (),
     raise_on_error: bool = False,
 ) -> Result:
     """Converte exceção em Result(status='failure') ou propaga se raise_on_error=True."""
@@ -506,7 +506,13 @@ def evaluate_pe_for_estimator(
             cond_warn_threshold=cond_warn_threshold,
         )
         pe_satisfied = bool(pe_res.assumptions.get("pe_satisfied", False))
-        return pe_satisfied, dict(pe_res.diagnostics), list(pe_res.warnings)
+        warnings = [
+            item
+            if isinstance(item, WarningItem)
+            else WarningItem(code="PE_DIAGNOSTIC", message=item)
+            for item in pe_res.warnings
+        ]
+        return pe_satisfied, dict(pe_res.diagnostics), warnings
 
     u_std = np.std(u_mat, axis=0)
     is_const_ch = [bool(s <= 1e-14 * max(1.0, float(np.max(np.abs(u_mat[:, j]))))) for j, s in enumerate(u_std)]
@@ -814,7 +820,7 @@ def split_train_validation(
         "disjoint_partitions": True,
     }
     diagnostics: dict[str, Any] = {}
-    warnings_out: list[WarningItem] = []
+    warnings_out: list[str | WarningItem] = []
 
     try:
         ds_full = resolve_dataset_inputs(

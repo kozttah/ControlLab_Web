@@ -12,6 +12,7 @@ import json
 import numpy as np
 import pytest
 
+from control_lab.diagnostics import InternalError
 from control_lab.experimental.sdp_educational import (
     EducationalPrimalDualSDPBackend,
     make_educational_barrier_backend,
@@ -161,3 +162,75 @@ def test_educational_capabilities_are_registered_not_guessed() -> None:
     ).capabilities()
     assert attempted_promotion["maturity"] == "experimental"
     assert attempted_promotion["certified"] is False
+
+
+def _make_conditioning_problem() -> CanonicalSDPProblem:
+    return CanonicalSDPProblem(
+        c=np.zeros(3),
+        blocks=[SDPBlock("constant", np.eye(2), {}, n_vars=3)],
+        variable_map={
+            "Q": {
+                "shape": [2, 2],
+                "symmetric": True,
+                "offset": 0,
+                "size": 3,
+                "coords": [[0, 0], [0, 1], [1, 1]],
+            },
+        },
+    )
+
+
+def test_conditioning_svd_nonconvergence_reports_loss_not_healthy(monkeypatch) -> None:
+    problem = _make_conditioning_problem()
+    solution = {"x": [3.0, 0.0, 2.0]}
+    before = verify(problem, solution, claimed_status="optimal")
+    assert before.data is not None
+    assert before.data["conditioning"]["condition_number"] == pytest.approx(1.5)
+    assert before.data["conditioning"]["status"] == "well_conditioned"
+    svd = np.linalg.svd
+
+    def fail_only_on_q(matrix, *args, **kwargs):
+        if np.array_equal(matrix, np.diag([3.0, 2.0])):
+            raise np.linalg.LinAlgError("SVD did not converge")
+        return svd(matrix, *args, **kwargs)
+
+    monkeypatch.setattr(np.linalg, "svd", fail_only_on_q)
+    result = verify(problem, solution, claimed_status="optimal", raise_on_error=True)
+    assert result.status == "warning"
+    assert result.data is not None
+    assert result.data["conditioning"]["condition_number"] is None
+    assert result.data["conditioning"]["status"] == "ill_conditioned"
+    assert result.data["conditioning"]["loss_of_significance"] is True
+    for key in ("audit_feasibility", "certificate_status", "residuals"):
+        assert result.data[key] == before.data[key]
+
+
+@pytest.mark.parametrize("fault_at", ["reconstruction", "svd"])
+def test_conditioning_programming_fault_is_typed_internal(monkeypatch, fault_at) -> None:
+    problem = _make_conditioning_problem()
+    fault = RuntimeError("injected verifier defect")
+
+    def broken(*args, **kwargs):
+        raise fault
+
+    if fault_at == "reconstruction":
+        monkeypatch.setattr(CanonicalSDPProblem, "reconstruct_variable", broken)
+    else:
+        svd = np.linalg.svd
+
+        def fail_only_on_q(matrix, *args, **kwargs):
+            if np.array_equal(matrix, np.diag([3.0, 2.0])):
+                raise fault
+            return svd(matrix, *args, **kwargs)
+
+        monkeypatch.setattr(np.linalg, "svd", fail_only_on_q)
+
+    solution = {"x": [3.0, 0.0, 2.0]}
+    result = verify(problem, solution, claimed_status="optimal")
+    assert result.status == "failure"
+    assert result.data is None
+    assert result.error is not None
+    assert result.error.code == "INTERNAL_ERROR"
+    with pytest.raises(InternalError) as exc:
+        verify(problem, solution, claimed_status="optimal", raise_on_error=True)
+    assert exc.value.__cause__ is fault

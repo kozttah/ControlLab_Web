@@ -5,6 +5,9 @@ evidence. They do not claim to execute those scientific/browser scenarios.
 """
 
 import copy
+import hashlib
+import subprocess
+import sys
 import json
 from pathlib import Path
 
@@ -271,3 +274,56 @@ def test_external_blockage_cannot_be_pending_in_standard_agent_queue(state, tmp_
     )
     assert standard_selection is ready
     assert select_next_work_package(state) is standard_selection
+
+
+def test_previous_assessments_keep_contents_and_archive_integrity(state, tmp_path):
+    old = copy.deepcopy(state)
+    historical = [{"status": "CHANGES_REQUESTED", "previous_assessments": [{"number": 1}]}]
+    old["gates"]["G-0A"]["previous_assessments"] = historical
+    removed = copy.deepcopy(state)
+    with pytest.raises(GovernanceError, match="may not be lost"):
+        validate_transition(old, removed, tmp_path)
+
+    appended = copy.deepcopy(old)
+    appended["gates"]["G-0A"]["previous_assessments"].append({"number": 2})
+    validate_transition(old, appended, tmp_path)
+
+    path = tmp_path / "docs/audits/history/ledger.json"
+    path.parent.mkdir(parents=True)
+    ledger = {
+        "format_version": 1,
+        "base_commit": SHA,
+        "gates": {"G-0A": historical},
+        "work_packages": {},
+    }
+    path.write_text(json.dumps(ledger))
+    removed["assessments_archive"] = {
+        "path": path.relative_to(tmp_path).as_posix(),
+        "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+    }
+    validate_transition(old, removed, tmp_path)
+
+    no_archive = copy.deepcopy(removed)
+    no_archive.pop("assessments_archive")
+    with pytest.raises(GovernanceError, match="immutable"):
+        validate_transition(removed, no_archive, tmp_path)
+
+    path.write_text(json.dumps({**ledger, "gates": {}}))
+    with pytest.raises(GovernanceError, match="checksum mismatch"):
+        validate_transition(old, removed, tmp_path)
+    removed["assessments_archive"]["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+    with pytest.raises(GovernanceError, match="may not be lost"):
+        validate_transition(old, removed, tmp_path)
+
+
+def test_bootstrap_cannot_overwrite_an_initialized_checkout(tmp_path):
+    root = Path(__file__).resolve().parents[2]
+    copied = tmp_path / "setup_repo.py"
+    copied.write_bytes((root / "setup_repo.py").read_bytes())
+    state = tmp_path / "PROJECT_STATE.json"
+    state.write_text('{"preserve": true}\n')
+    run = subprocess.run([sys.executable, str(copied)], capture_output=True, text=True, check=False)
+    assert run.returncode != 0
+    assert "nenhum arquivo foi alterado" in run.stderr
+    assert state.read_text() == '{"preserve": true}\n'
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["PROJECT_STATE.json", "setup_repo.py"]

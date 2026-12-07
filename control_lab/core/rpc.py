@@ -16,7 +16,7 @@ import math
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
-from typing import Any, Callable, TypeGuard
+from typing import Any, Callable
 
 import numpy as np
 
@@ -24,7 +24,6 @@ from control_lab.diagnostics import (
     ControlLabError,
     DimensionMismatchError,
     HypothesisViolatedError,
-    Provenance,
     ResourceLimitError,
     Result,
     SchemaUnsupportedError,
@@ -38,31 +37,33 @@ from control_lab.diagnostics import (
     strict_json_loads,
 )
 
-from .controllers import DynamicController, PDCController, StateFeedbackController
-from .experiments import (
-    EXPERIMENT_PLANT_KINDS,
-    EXPERIMENT_SCHEMA_VERSION,
-    ExperimentDefinition,
-    ExperimentPlant,
-    ExperimentResult,
-    RefKey,
-    experiment_object_key,
-)
+from .controllers import DynamicController, PDCController
 from .interconnect import interconnect, validate_interconnection
 from .models import (
     Dataset,
-    Experiment,
     FuzzySystem,
-    IdentifiedModel,
     StateSpace,
     TSStateSpace,
-    TransferFunction,
 )
 from .nonlinear_controller import NonlinearDynamicController
+from .rpc_support import (
+    RPC_API_VERSION as RPC_API_VERSION,
+    _build_rpc_response,
+    _is_non_bool_int,
+    _normalize_provenance_dict as _normalize_provenance_dict,
+    _parse_ref,
+    _restore_canonical_object,
+    _result_to_rpc_response,
+    _to_python_native,
+)
+from .rpc_workflows import (
+    _handle_build_experiment_pi,
+    _handle_phase17_closed_loop,
+    _handle_phase17_tune_siso,
+    _handle_run_experiment,
+)
 from .serialization import restore_model
 from .tensors import array_to_tensor, ensure_finite_float64, pair_to_complex, tensor_to_array
-
-RPC_API_VERSION = "1.0"
 
 _OPERATION_RE = re.compile(r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$")
 _REQUIRED_REQUEST_KEYS = frozenset(
@@ -77,7 +78,6 @@ _REQUIRED_REQUEST_KEYS = frozenset(
         "timeout_policy",
     }
 )
-_RESPONSE_STATUSES = frozenset({"success", "warning", "inconclusive", "failure"})
 _UNSET: Any = object()
 
 SUPPORTED_OPERATIONS: frozenset[str] = frozenset(
@@ -168,18 +168,6 @@ SUPPORTED_OPERATIONS: frozenset[str] = frozenset(
 )
 
 
-def _is_non_bool_int(val: Any) -> TypeGuard[int]:
-    return isinstance(val, int) and not isinstance(val, bool)
-
-
-def _to_python_native(obj: Any) -> Any:
-    """Converte JsProxy do Pyodide (se aplicável) para objetos Python puros."""
-    to_py = getattr(obj, "to_py", None)
-    if callable(to_py) and not isinstance(obj, (dict, list, tuple, set, str, bytes)):
-        return to_py()
-    return obj
-
-
 def _extract_fallback_envelope(raw: Any) -> tuple[str, str, int]:
     req_id = "invalid-request"
     proj_id = "invalid-project"
@@ -195,123 +183,6 @@ def _extract_fallback_envelope(raw: Any) -> tuple[str, str, int]:
         if _is_non_bool_int(cand_rev) and cand_rev >= 0:
             proj_rev = int(cand_rev)
     return req_id, proj_id, proj_rev
-
-
-def _normalize_provenance_dict(
-    prov: Provenance | Mapping[str, Any] | None,
-    *,
-    algorithm: str,
-    model_revision: int | None = None,
-) -> dict[str, Any]:
-    if isinstance(prov, Provenance):
-        out = prov.to_dict()
-    elif isinstance(prov, Mapping):
-        out = dict(prov)
-        alg = out.get("algorithm")
-        if not isinstance(alg, str) or not alg.strip():
-            out["algorithm"] = algorithm
-        libs = out.get("lib_versions")
-        if not isinstance(libs, Mapping) or not libs:
-            out["lib_versions"] = default_lib_versions()
-        else:
-            out["lib_versions"] = {str(k): str(v) for k, v in libs.items()}
-    else:
-        out = build_provenance(algorithm, model_revision=model_revision).to_dict()
-
-    if model_revision is not None and out.get("model_revision") is None:
-        out["model_revision"] = model_revision
-    return ensure_json_finite(out, path="$.provenance")
-
-
-def _build_rpc_response(
-    *,
-    request_id: str,
-    project_id: str,
-    project_revision: int,
-    status: str,
-    result: dict[str, Any] | None,
-    assumptions: Mapping[str, Any] | None,
-    diagnostics: Mapping[str, Any] | None,
-    provenance: Provenance | Mapping[str, Any] | None,
-    warnings: list[Any] | tuple[Any, ...] | None,
-    error: TypedError | Mapping[str, Any] | None,
-    fallback_algorithm: str,
-) -> dict[str, Any]:
-    if status not in _RESPONSE_STATUSES:
-        status = "failure"
-
-    if status == "failure":
-        clean_result = None
-        if isinstance(error, TypedError):
-            clean_error: dict[str, Any] | None = error.to_dict()
-        elif isinstance(error, Mapping):
-            clean_error = TypedError.from_dict(error).to_dict()
-        else:
-            clean_error = TypedError(
-                code="INTERNAL_ERROR",
-                message="Falha científica ou operacional sem detalhes tipados.",
-            ).to_dict()
-    else:
-        clean_result = ensure_json_finite(dict(result or {}), path="$.result")
-        if status == "inconclusive" and error is not None:
-            clean_error = (
-                error.to_dict()
-                if isinstance(error, TypedError)
-                else TypedError.from_dict(error).to_dict()
-            )
-        else:
-            clean_error = None
-
-    clean_assumptions = ensure_json_finite(dict(assumptions or {}), path="$.assumptions")
-    clean_diagnostics = ensure_json_finite(dict(diagnostics or {}), path="$.diagnostics")
-    clean_provenance = _normalize_provenance_dict(provenance, algorithm=fallback_algorithm)
-
-    clean_warnings: list[Any] = []
-    for item in warnings or ():
-        if isinstance(item, WarningItem):
-            clean_warnings.append(item.to_dict())
-        elif isinstance(item, Mapping):
-            clean_warnings.append(WarningItem.from_dict(item).to_dict())
-        elif isinstance(item, str) and item.strip():
-            clean_warnings.append(item)
-
-    response = {
-        "api_version": RPC_API_VERSION,
-        "request_id": request_id,
-        "project_id": project_id,
-        "project_revision": project_revision,
-        "status": status,
-        "result": clean_result,
-        "assumptions": clean_assumptions,
-        "diagnostics": clean_diagnostics,
-        "provenance": clean_provenance,
-        "warnings": clean_warnings,
-        "error": clean_error,
-    }
-    return ensure_json_finite(response, path="$.rpc_response")
-
-
-def _result_to_rpc_response(
-    res: Result,
-    *,
-    request_id: str,
-    project_id: str,
-    project_revision: int,
-    fallback_algorithm: str,
-) -> dict[str, Any]:
-    return _build_rpc_response(
-        request_id=request_id,
-        project_id=project_id,
-        project_revision=project_revision,
-        status=res.status,
-        result=res.data,
-        assumptions=res.assumptions,
-        diagnostics=res.diagnostics,
-        provenance=res.provenance,
-        warnings=res.warnings,
-        error=res.error,
-        fallback_algorithm=fallback_algorithm,
-    )
 
 
 def _error_to_rpc_response(
@@ -469,18 +340,6 @@ def _validate_request_envelope(raw_input: Any, store: Any) -> tuple[dict[str, An
 # ---------------------------------------------------------------------------
 
 
-def _parse_ref(ref: Any, *, field_name: str = "ref") -> tuple[str, int]:
-    if not isinstance(ref, Mapping):
-        raise ValidationError(f"{field_name} deve ser um objeto com 'id' e 'revision'.")
-    obj_id = ref.get("id")
-    rev = ref.get("revision")
-    if not isinstance(obj_id, str) or not obj_id.strip():
-        raise ValidationError(f"{field_name}.id deve ser string não vazia.")
-    if not _is_non_bool_int(rev) or rev < 0:
-        raise ValidationError(f"{field_name}.revision deve ser inteiro >= 0.")
-    return obj_id, int(rev)
-
-
 def _lookup_store(store: Any, project_id: str, obj_id: str, revision: int) -> Any:
     if store is None:
         return None
@@ -563,34 +422,6 @@ def _store_put_object(store: Any, project_id: str, obj: Any) -> None:
                 continue
     elif isinstance(store, dict):
         store[(project_id, obj_id, obj_rev)] = obj
-
-
-def _restore_canonical_object(raw_obj: Any, *, field_name: str = "model") -> Any:
-    raw_obj = _to_python_native(raw_obj)
-    if isinstance(
-        raw_obj,
-        (
-            StateSpace,
-            TransferFunction,
-            TSStateSpace,
-            FuzzySystem,
-            Dataset,
-            IdentifiedModel,
-            Experiment,
-            ExperimentDefinition,
-            ExperimentResult,
-            StateFeedbackController,
-            DynamicController,
-            NonlinearDynamicController,
-            PDCController,
-        ),
-    ):
-        return raw_obj
-    if isinstance(raw_obj, Mapping):
-        if "kind" not in raw_obj:
-            raise ValidationError(f"Objeto {field_name} deve conter campo canônico 'kind'.")
-        return restore_model(raw_obj)
-    raise ValidationError(f"Objeto {field_name} inválido: esperado modelo canônico ou dict.")
 
 
 def _resolve_from_store_or_inline(
@@ -1550,341 +1381,6 @@ def _handle_statespace_equations(req: dict[str, Any], store: Any) -> dict[str, A
         project_id=req["project_id"],
         project_revision=req["project_revision"],
         fallback_algorithm=op,
-    )
-
-
-def _handle_build_experiment_pi(req: dict[str, Any], store: Any) -> dict[str, Any]:
-    from control_lab.statespace.experiment import build_experiment_pi
-
-    payload = req["payload"]
-    if set(payload) != {"kp", "ki", "dt"} or req["options"]:
-        raise ValidationError("A construção de P/PI requer kp, ki, dt (nulo ou Ts) e options vazio.")
-    controller = build_experiment_pi(payload["kp"], payload["ki"], payload["dt"])
-    return _build_rpc_response(
-        request_id=req["request_id"], project_id=req["project_id"],
-        project_revision=req["project_revision"], status="success",
-        result={"controller": controller.to_dict()}, assumptions={"feedback": "negative_unity"},
-        diagnostics=None, provenance=None, warnings=None, error=None,
-        fallback_algorithm=req["operation"],
-    )
-
-
-def _experiment_store_object(store: Any, project_id: str, key: RefKey) -> Any:
-    _, obj_id, revision = key
-    if isinstance(store, Mapping):
-        # Unlike older operations, never resolve an unscoped global object by ID.
-        for scoped_key in ((project_id, *key), (project_id, obj_id, revision)):
-            if scoped_key in store:
-                return store[scoped_key]
-        bucket = store.get(project_id)
-        if isinstance(bucket, Mapping):
-            return bucket[key] if key in bucket else bucket.get((obj_id, revision))
-        return None
-    resolver = store if callable(store) else getattr(store, "get", None)
-    if callable(resolver):
-        try:
-            return resolver(project_id, obj_id, revision)
-        except TypeError as exc:
-            raise ValidationError("Resolver requer project_id, id e revision explícitos.") from exc
-    return None
-
-
-def _experiment_assets(
-    payload: Mapping[str, Any], definition: ExperimentDefinition, store: Any, project_id: str,
-) -> tuple[dict[RefKey, ExperimentPlant], dict[tuple[str, int], DynamicController]]:
-    deps = definition.dependency_keys()
-    plants: dict[RefKey, ExperimentPlant] = {}
-    ctrls: dict[tuple[str, int], DynamicController] = {}
-    fields: tuple[tuple[str, tuple[str, ...], tuple[type, ...]], ...] = (
-        ("plants", EXPERIMENT_PLANT_KINDS, (StateSpace, TransferFunction)),
-        ("controllers", ("DynamicController",), (DynamicController,)),
-    )
-    for field, kinds, classes in fields:
-        required = {key for key in deps if key[0] in kinds}
-        if field in payload:
-            values = payload[field]
-            if not isinstance(values, list) or len(values) != len(required):
-                raise ValidationError(f"{field} deve incluir todas e somente as revisões do ensaio.")
-        else:
-            values = [_experiment_store_object(store, project_id, key) for key in sorted(required)]
-        found: set[RefKey] = set()
-        for raw in values:
-            if isinstance(raw, Mapping) and "value" in raw and "kind" not in raw:
-                raw = raw["value"]
-            obj = _restore_canonical_object(raw, field_name=field)
-            if not isinstance(obj, classes):
-                raise ValidationError(f"{field} só aceita objetos {' ou '.join(kinds)}.")
-            key = experiment_object_key(obj)
-            if key not in required or key in found:
-                raise ValidationError(f"{field}: revisão ausente, incorreta ou ambígua: {key!r}.")
-            found.add(key)
-            if isinstance(obj, (StateSpace, TransferFunction)):
-                plants[key] = obj
-            elif isinstance(obj, DynamicController):
-                ctrls[(obj.id, obj.revision)] = obj
-        if found != required:
-            raise ValidationError(f"As dependências de {field} não estão completas.")
-    return plants, ctrls
-
-
-def _handle_run_experiment(req: dict[str, Any], store: Any) -> dict[str, Any]:
-    from importlib.metadata import PackageNotFoundError, version
-    from uuid import uuid4
-
-    from control_lab.statespace.experiment import run_experiment
-
-    payload = req["payload"]
-    if "experiment" not in payload or set(payload) - {"experiment", "plants", "controllers"} or req["options"]:
-        raise ValidationError("O ensaio requer experiment e revisões exatas de plants e controllers.")
-    raw = payload["experiment"]
-    if not isinstance(raw, Mapping):
-        raise ValidationError("experiment deve ser ExperimentDefinition canônico.")
-    definition = ExperimentDefinition.from_dict(raw)
-    config = definition.to_dict()
-    continuous = config.get("time_domain") == "continuous"
-    plants, ctrls = _experiment_assets(payload, definition, store, req["project_id"])
-    engine_out = run_experiment(config, plants, ctrls)
-    has_transfer_function = any(isinstance(p, TransferFunction) for p in plants.values())
-    experiment_version = "1.2.0" if has_transfer_function else "1.1.0" if continuous else "1.0.0"
-    try:
-        app_version = version("control-lab")
-    except PackageNotFoundError:
-        app_version = "1.0.0"
-    result = ExperimentResult.from_dict({
-        "kind": "ExperimentResult",
-        "schema_version": EXPERIMENT_SCHEMA_VERSION,
-        "id": f"experiment-run-{uuid4().hex}",
-        "revision": 0,
-        "definition_ref": {"kind": definition.kind, "id": definition.id, "revision": definition.revision},
-        "engine_version": f"control-lab {app_version} / experiment {experiment_version}",
-        "metrics_version": config["metrics_version"],
-        "provenance": build_provenance(req["operation"], model_revision=definition.revision).to_dict(),
-        "cells": engine_out["cells"],
-    })
-    result.validate_for_definition(definition)
-    cells = result.to_dict()["cells"]
-    failures = sum(cell["status"] == "failure" for cell in cells)
-    return _build_rpc_response(
-        request_id=req["request_id"], project_id=req["project_id"],
-        project_revision=req["project_revision"], status="warning" if failures else "success",
-        result={"experiment": config, "result": result.to_dict()},
-        assumptions={
-            "feedback": "negative_unity",
-            "profile": "continuous_siso" if continuous else "discrete_siso",
-            **({"dt_role": "output_grid_seconds"} if continuous else {}),
-        },
-        diagnostics={"failed_cells": failures, "total_cells": len(cells)},
-        provenance=None, warnings=["Há células sem resultado no ensaio."] if failures else None,
-        error=None, fallback_algorithm=req["operation"],
-    )
-
-
-def _phase17_object(
-    payload: Mapping[str, Any],
-    field: str,
-    kinds: tuple[str, ...],
-    store: Any,
-    project_id: str,
-    *,
-    required: bool = True,
-) -> Any:
-    """Resolve one canonical value or an exact same-project identity and revision."""
-    ref_field = f"{field}_ref"
-    if field in payload and ref_field in payload:
-        raise ValidationError(f"Forneça somente {field} ou {ref_field}, não ambos.")
-    if field not in payload and ref_field not in payload:
-        if required:
-            raise ValidationError(f"Forneça {field} ou {ref_field}.")
-        return None
-    if field in payload:
-        obj = _restore_canonical_object(payload[field], field_name=field)
-    else:
-        ref = payload[ref_field]
-        if not isinstance(ref, Mapping) or set(ref) not in ({"id", "revision"}, {"kind", "id", "revision"}):
-            raise ValidationError(f"{ref_field} deve conter id, revision e opcionalmente kind.")
-        obj_id, revision = _parse_ref(ref, field_name=ref_field)
-        if revision > 2**53 - 1:
-            raise ValidationError(f"{ref_field}.revision excede o limite de inteiros seguros.")
-        if "kind" in ref and ref["kind"] not in kinds:
-            raise UnsupportedModelError(f"{ref_field} não aponta a um tipo aceito.")
-        raw = _experiment_store_object(store, project_id, (ref.get("kind", kinds[0]), obj_id, revision))
-        raw = _to_python_native(raw)
-        if isinstance(raw, Mapping) and "value" in raw and "kind" not in raw:
-            raw = raw["value"]
-        if raw is None:
-            raise ValidationError(
-                f"{ref_field} (id={obj_id!r}, revision={revision}) não encontrado no projeto."
-            )
-        obj = _restore_canonical_object(raw, field_name=ref_field)
-        if (obj.id, obj.revision) != (obj_id, revision) or (
-            "kind" in ref and obj.kind != ref["kind"]
-        ):
-            raise ValidationError(f"{ref_field} diverge da identidade, revisão ou tipo armazenado.")
-    if obj.kind not in kinds:
-        raise UnsupportedModelError(f"{field}: tipo {obj.kind!r} não aceito.")
-    return obj
-
-
-def _phase17_export_descriptor(
-    descriptor: Mapping[str, Any], plant: Any, controller: Any,
-) -> dict[str, Any]:
-    exportable = (
-        isinstance(plant, StateSpace)
-        and isinstance(controller, DynamicController)
-        and plant.dt is None and controller.dt is None and plant.n_states > 0
-        and (plant.n_inputs, plant.n_outputs, controller.n_inputs, controller.n_outputs) == (1, 1, 1, 1)
-        and float(plant.D[0, 0]) == 0.0
-        and descriptor["scheme"] == "error_feedback"
-        and descriptor["feedback_sign"] == "negative"
-        and descriptor["simulatable"] is True
-    )
-    return {
-        **descriptor,
-        "exportable": exportable,
-        "export_reason": None if exportable else (
-            "A exportação desta malha exige StateSpace contínuo SISO estritamente próprio, "
-            "realimentação negativa por erro e controlador dinâmico SISO compatível."
-        ),
-    }
-
-
-def _phase17_export_loop(
-    plant: StateSpace, controller: DynamicController, kwargs: Mapping[str, Any],
-) -> Result:
-    from control_lab.io.pvm import DEFAULT_MAX_PVM_BYTES, export_pvm
-    from control_lab.statespace.phase17_loop import inspect_closed_loop, simulate_closed_loop
-
-    inspected = inspect_closed_loop(plant, controller, feedback_sign=kwargs.get("feedback_sign"))
-    descriptor = _phase17_export_descriptor(inspected, plant, controller)
-    if not descriptor["exportable"]:
-        raise UnsupportedModelError(descriptor["export_reason"])
-
-    # Reuse F2's interpretation and validation of the exact snapshot and input.
-    # The solver below belongs to the generated external simulation only; no
-    # code from the generated graph or an imported file is executed here.
-    trajectory = simulate_closed_loop(plant, controller, **kwargs)
-    time, signals = trajectory["time"], trajectory["signals"]
-    horizon = time[-1]
-    n_steps = len(time) - 1
-    plant_x0 = signals["x"][0]
-    ctrl_x0 = signals["controller_state"][0] if controller.n_states else []
-    reference = signals["r"][0]
-    scenario = {
-        "x0": plant_x0,
-        "controller_x0": ctrl_x0,
-        "reference": reference,
-        "horizon": horizon,
-        "n_steps": n_steps,
-        "dt": horizon / n_steps,
-        "solver": "RK4",
-        "adaptive": False,
-    }
-    # The generic exporter reads controller.initial_state. An override is local
-    # to the scenario (not registered as a different revision in the project).
-    controller_data = controller.to_dict()
-    controller_data["initial_state"] = array_to_tensor(np.asarray(ctrl_x0, dtype=np.float64))
-    export_controller = DynamicController.from_dict(controller_data)
-    result = export_pvm(
-        plant, export_controller,
-        scenario={
-            "x0": plant_x0,
-            "reference": {"type": "step", "value": reference},
-            "sign_convention": descriptor["feedback_sign"],
-            "simulationSettings": {
-                "duration": horizon,
-                "dt": scenario["dt"],
-                "solver": scenario["solver"],
-                "adaptive": scenario["adaptive"],
-            },
-        },
-        name="ControlLab_Phase17_ClosedLoop",
-        raise_on_error=True,
-    )
-    assert result.data is not None
-    raw = result.data["pvm_json"].encode("utf-8")
-    if len(raw) > DEFAULT_MAX_PVM_BYTES:
-        raise ResourceLimitError(f"O arquivo .pvm ultrapassa {DEFAULT_MAX_PVM_BYTES} bytes.")
-    return replace(result, data={
-        "bytes_base64": base64.b64encode(raw).decode("ascii"),
-        "size_bytes": len(raw),
-        "media_type": "application/json",
-        "sha256": result.data["sha256"],
-        "descriptor": descriptor,
-        "scenario": scenario,
-    })
-
-
-def _handle_phase17_closed_loop(req: dict[str, Any], store: Any) -> dict[str, Any]:
-    from control_lab.statespace.phase17_loop import inspect_closed_loop, simulate_closed_loop
-
-    payload = req["payload"]
-    op = req["operation"]
-    simulate = op == "statespace.simulate_closed_loop"
-    export = op == "statespace.export_closed_loop_pvm"
-    model_fields = {"plant", "plant_ref", "controller", "controller_ref"}
-    scalar_fields = {"feedback_sign"}
-    if simulate or export:
-        scalar_fields |= {"x0", "controller_x0", "horizon", "n_steps", "reference"}
-    if set(payload) - model_fields - scalar_fields or req["options"]:
-        raise ValidationError(f"Campos ou options não suportados em {op}.")
-    plant = _phase17_object(
-        payload, "plant", ("StateSpace", "TransferFunction", "ts_measured", "ts_partially_observed",
-                           "polytopic_uncertain"),
-        store, req["project_id"], required=False,
-    )
-    controller = _phase17_object(
-        payload, "controller", ("DynamicController", "StateFeedbackController", "NonlinearDynamicController"),
-        store, req["project_id"],
-    )
-    if plant is None and not isinstance(controller, NonlinearDynamicController):
-        raise ValidationError("O perfil linear exige uma planta ou referência explícita.")
-    kwargs = {k: payload[k] for k in scalar_fields if k in payload}
-    if export:
-        if not isinstance(plant, StateSpace) or not isinstance(controller, DynamicController):
-            raise UnsupportedModelError("A exportação exige StateSpace contínuo e DynamicController compatíveis.")
-        result = _phase17_export_loop(plant, controller, kwargs)
-        return _result_to_rpc_response(
-            result, request_id=req["request_id"], project_id=req["project_id"],
-            project_revision=req["project_revision"], fallback_algorithm=op,
-        )
-    if simulate:
-        trajectory = simulate_closed_loop(plant, controller, **kwargs)
-        data = {**trajectory, "descriptor": _phase17_export_descriptor(trajectory["descriptor"], plant, controller)}
-    else:
-        inspected = inspect_closed_loop(plant, controller, **kwargs)
-        data = {"descriptor": _phase17_export_descriptor(inspected, plant, controller)}
-    return _build_rpc_response(
-        request_id=req["request_id"], project_id=req["project_id"],
-        project_revision=req["project_revision"], status="success", result=data,
-        assumptions={"nominal": True, "stability_certificate": False},
-        diagnostics=None, warnings=None, error=None, provenance=None, fallback_algorithm=op,
-    )
-
-
-def _handle_phase17_tune_siso(req: dict[str, Any], store: Any) -> dict[str, Any]:
-    from control_lab.frequency.siso.phase17_tuning import tune_siso
-
-    payload = req["payload"]
-    allowed = {"plant", "plant_ref", "method", "structure", "parameters", "feedback_sign"}
-    if set(payload) - allowed or "method" not in payload or req["options"]:
-        raise ValidationError("frequency.tune_siso exige method, uma planta canônica e options vazio.")
-    for label in ("method", "structure", "feedback_sign"):
-        if label in payload and not isinstance(payload[label], str):
-            raise ValidationError(f"{label} deve ser texto.")
-    parameters = payload.get("parameters")
-    if parameters is not None and not isinstance(parameters, Mapping):
-        raise ValidationError("parameters deve ser um objeto.")
-    plant = _phase17_object(
-        payload, "plant", ("StateSpace", "TransferFunction"), store, req["project_id"],
-    )
-    res = tune_siso(
-        plant, method=payload["method"], structure=payload.get("structure", "PI"),
-        parameters=parameters, feedback_sign=payload.get("feedback_sign", "negative"),
-        raise_on_error=False,
-    )
-    return _result_to_rpc_response(
-        res, request_id=req["request_id"], project_id=req["project_id"],
-        project_revision=req["project_revision"], fallback_algorithm=req["operation"],
     )
 
 
@@ -3729,7 +3225,7 @@ def _handle_ts_derivation(req: dict[str, Any], store: Any) -> dict[str, Any]:
 
     del store
     operation = req["operation"]
-    engines = {
+    engines: dict[str, Callable[..., Result]] = {
         "fuzzy.analyze_sector_premises": analyze_sector_premises,
         "fuzzy.derive_ts_sector": derive_ts_sector,
         "fuzzy.derive_ts_tpmt": derive_ts_tpmt,

@@ -2598,7 +2598,12 @@ class Experiment(_ImmutableModelBase):
         return self.with_revision(rev, **updates)
 
     def to_dict(self) -> dict[str, Any]:
-        res_dict = self._results.to_dict() if isinstance(self._results, Result) else copy.deepcopy(self._results)
+        if isinstance(self._results, Result):
+            res_dict: dict[str, Any] | None = self._results.to_dict()
+        elif self._results is None:
+            res_dict = None
+        else:
+            res_dict = copy.deepcopy(self._results)
         payload: dict[str, Any] = {
             "schema_version": self._schema_version,
             "id": self._id,

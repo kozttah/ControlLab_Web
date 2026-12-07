@@ -135,7 +135,7 @@ class TSClosedLoop(_ImmutableModelBase):
         """Retorna A_i + sign * B_i @ K_j para o par de índices (i, j)."""
         return readonly_copy(self._cross_terms[i][j]["A"])
 
-    def evaluate_at_weights(self, h: Sequence[float]) -> StateSpace:
+    def evaluate_at_weights(self, h: Sequence[float] | np.ndarray) -> StateSpace:
         """Avalia o sistema instantâneo exato sum_i sum_j h_i h_j (A_i + sign*B_i K_j)."""
         h_arr = ensure_finite_float64(h, ndim=1, shape=(self.n_vertices,), name="h")
         if np.any(h_arr < -1e-12):
@@ -862,7 +862,7 @@ def validate_interconnection(
             },
             diagnostics=diag,
             provenance=prov,
-            warnings=warns,
+            warnings=tuple(warns),
             error=None,
         )
     except ControlLabError as exc:
@@ -874,7 +874,7 @@ def validate_interconnection(
             assumptions={"well_posed": False},
             diagnostics={},
             provenance=prov,
-            warnings=[],
+            warnings=(),
             error=exc.to_typed_error(),
         )
 
@@ -935,7 +935,7 @@ def make_closed_loop(
             assumptions={"dt_compatible": True, "well_posed": True},
             diagnostics=diag,
             provenance=prov,
-            warnings=warns,
+            warnings=tuple(warns),
             error=None,
         )
     except ControlLabError as exc:
@@ -945,6 +945,6 @@ def make_closed_loop(
             assumptions={"well_posed": False},
             diagnostics={},
             provenance=prov,
-            warnings=[],
+            warnings=(),
             error=exc.to_typed_error(),
         )

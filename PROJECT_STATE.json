@@ -39,7 +39,7 @@
       "2026-12-04": 2,
       "2026-12-05": 5,
       "2026-12-06": 2,
-      "2026-12-07": 2
+      "2026-12-07": 3
     }
   },
   "audit_reference": {
@@ -8708,11 +8708,14 @@
         "T-PH15-05"
       ],
       "acceptance_cmd": "npm --prefix web run typecheck && node scripts/run_web_tests.mjs --scope f7",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/Phase15-Engine-To-UI-Feature-Parity.md",
       "acceptance_requirements": [
         "Exportar ComposePdcObserverPayload e ComposePdcObserverResult em protocol.ts, adicionar composePdcObserver em client.ts, registrar core.compose_pdc_observer (maturidade 'beta') em mock_adapter.ts e materializar pdc_ref/observer_ref em payload_references.ts com testes CPython + Mock em tests/unit/f7/."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-PH15-05H-F7-COMPOSE-PDC-OBSERVER-BRIDGE.md",
+      "acceptance_scope": "f7_pdc_observer_client_beta_project_scoped_refs_cpython_real_wasm"
     },
     {
       "wp_id": "WP-PH15-05I-F8-WORKSPACE-COMPOSE-PDC-OBSERVER-UI",

@@ -39,7 +39,7 @@
       "2026-12-04": 2,
       "2026-12-05": 5,
       "2026-12-06": 2,
-      "2026-12-07": 6
+      "2026-12-07": 7
     }
   },
   "audit_reference": {
@@ -8867,12 +8867,15 @@
         "T-PH16-02"
       ],
       "acceptance_cmd": "ruff check tests/oracles && python -m pytest tests/oracles/test_phase16_experiment_reference.py -q && python scripts/project_governance.py",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/Phase16-Comparable-Reproducible-Experiments.md",
       "acceptance_requirements": [
         "Definir schemas versionados de ensaio/resultado, referências fixas, grade e cotas; congelar a interface Python a consumir pela F1. Testar validade e insumos inválidos sem depender da implementação produtora.",
         "Fixar as trajetórias analíticas, métricas e tolerâncias, incluindo PI dinâmico, carga, saturação e caso sem acomodação. A autochecagem do oráculo não exige funções produtivas ainda inexistentes."
-      ]
+      ],
+      "f9_review": "accepted",
+      "acceptance_scope": "phase16_passive_contract_examples_and_independent_scalar_oracle",
+      "handoff_ref": "docs/audits/handoffs/WP-PH16-01-F9-ENSAIO-CONTRACT-ORACLE.md"
     },
     {
       "wp_id": "WP-PH16-03-F2-SISO-ENSAIO-ENGINE",

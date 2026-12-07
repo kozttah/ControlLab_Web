@@ -24,6 +24,7 @@ from .models import (
     TSStateSpace,
     TransferFunction,
 )
+from .nonlinear_controller import NonlinearDynamicController
 from .tensors import validate_schema_version
 
 
@@ -40,6 +41,7 @@ def serialize_model(obj: Any) -> dict[str, Any]:
             FuzzySystem,
             StateFeedbackController,
             DynamicController,
+            NonlinearDynamicController,
             PDCController,
             Experiment,
             TSClosedLoop,
@@ -96,6 +98,8 @@ def restore_model(payload: Mapping[str, Any] | str | bytes) -> Any:
         return StateFeedbackController.from_dict(data)
     if kind == "DynamicController":
         return DynamicController.from_dict(data)
+    if kind == "NonlinearDynamicController":
+        return NonlinearDynamicController.from_dict(data)
     if kind == "PDCController":
         return PDCController.from_dict(data)
     if kind == "Experiment":

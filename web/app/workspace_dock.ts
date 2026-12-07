@@ -19,6 +19,7 @@ import {
   RPC_API_VERSION,
   type ExtractLtiFromPvmResult,
   type ComposePdcObserverPayload,
+  type NonlinearDynamicControllerDto,
   type FeedbackSign,
   type ImportPvmResult,
   type InterconnectModelsResult,
@@ -660,14 +661,14 @@ export function renderWorkspaceInterconnectModalHtml(): string {
     `<div class="typed-tf-builder-grid">`,
     `<div class="tool-field"><label id="interconnect-model-a-label" for="interconnect-model-a">Modelo A / Planta</label><select id="interconnect-model-a" class="touch-control" aria-label="Selecionar Modelo A para interconexão"></select></div>`,
     `<div class="tool-field"><label id="interconnect-model-b-label" for="interconnect-model-b">Modelo B / Controlador</label><select id="interconnect-model-b" class="touch-control" aria-label="Selecionar Modelo B ou Controlador para interconexão"></select></div>`,
-    `<div class="tool-field"><label for="interconnect-scheme">Esquema de Interconexão</label><select id="interconnect-scheme" class="touch-control" aria-label="Esquema de interconexão"><option value="series">Série (Cascata)</option><option value="parallel">Paralelo (Soma)</option><option value="feedback">Realimentação (Malha Fechada)</option><option value="pdc_observer">Compor PDC + Observador TS</option></select></div>`,
+    `<div class="tool-field"><label for="interconnect-scheme">Esquema de Interconexão</label><select id="interconnect-scheme" class="touch-control" aria-label="Esquema de interconexão"><option value="series">Série (Cascata)</option><option value="parallel">Paralelo (Soma)</option><option value="feedback">Realimentação (Malha Fechada)</option><option value="pdc_observer_nonlinear">Compor PDC + Observador TS (não linear)</option><option value="pdc_observer">PDC + Observador TS (prévia nominal)</option></select></div>`,
     `<div id="interconnect-feedback-sign-wrap" class="tool-field" hidden><label for="interconnect-feedback-sign">Sinal de Realimentação</label><select id="interconnect-feedback-sign" class="touch-control" aria-label="Sinal da realimentação"><option value="negative">Negativa (u = r − y)</option><option value="positive">Positiva (u = r + y)</option></select></div>`,
     `<div class="tool-field"><label for="interconnect-output-id">ID do modelo resultante (opcional)</label><input id="interconnect-output-id" type="text" class="touch-control" placeholder="ex: cl-interconectado" aria-label="ID opcional do modelo composto" /></div>`,
     `</div>`,
     `<div class="panel-actions">`,
     `<button type="button" id="btn-interconnect-run" class="touch-control btn-primary" data-action="interconnect-run">Interconectar e Registrar</button>`,
     `</div>`,
-    `<div id="interconnect-ts-warning" class="warning-callout" role="note" hidden>A realização é nominal. Para sistemas TS ou não lineares, o princípio da separação não garante estabilidade da composição; verifique ou simule a malha fechada.</div>`,
+    `<div id="interconnect-ts-warning" class="warning-callout" role="note" hidden>Para sistemas TS ou não lineares, o princípio da separação não garante estabilidade da composição. Na prévia nominal as regras agendadas não são executadas.</div>`,
     `<div id="interconnect-result" class="workspace-modal-result" role="status" aria-live="polite"></div>`,
     `</section>`,
   ].join("\n");
@@ -2492,7 +2493,7 @@ export class WorkspaceDockController {
   }
 
   private populateInterconnectSelectors(): void {
-    const composing = this.interconnectSchemeEl?.value === "pdc_observer";
+    const composing = this.interconnectSchemeEl?.value?.startsWith("pdc_observer") ?? false;
     const typed = this.shell.getTypedWorkspace();
     const listA = composing ? typed.listRegisteredObjects(["PDCController"]) : this.listInterconnectCandidates(false);
     const listB = composing
@@ -2531,7 +2532,7 @@ export class WorkspaceDockController {
   private syncInterconnectFeedbackSignVisibility(): void {
     const scheme = this.interconnectSchemeEl?.value ?? "series";
     setElHidden(this.interconnectFeedbackSignWrapEl, scheme !== "feedback");
-    const composing = scheme === "pdc_observer";
+    const composing = scheme.startsWith("pdc_observer");
     setElHidden(this.container.querySelector<HTMLElement>("#interconnect-ts-warning"), !composing);
     const labelA = composing ? "Controlador PDC" : "Modelo A / Planta";
     const labelB = composing ? "Observador TS" : "Modelo B / Controlador";
@@ -2654,6 +2655,7 @@ export class WorkspaceDockController {
   private async composeTsController(
     pdc: RegisteredTypedObject,
     observer: RegisteredTypedObject,
+    nonlinear: boolean,
   ): Promise<void> {
     if (this.composingTsController) return;
     if (pdc.kind !== "PDCController" || !isRegisteredTsObserver(observer)) {
@@ -2682,6 +2684,11 @@ export class WorkspaceDockController {
       throw new ControlLabBridgeError("HYPOTHESIS_VIOLATED", "Os dois objetos precisam pertencer à mesma revisão da planta TS.");
     }
 
+    const plant = nonlinear ? this.shell.getTypedWorkspace().listRegisteredObjects()
+      .find(obj => isTsModelKind(obj.kind) && obj.id === model.id && obj.revision === model.revision) : undefined;
+    if (nonlinear && !plant) {
+      throw new ControlLabBridgeError("VALIDATION_ERROR", "Registre a revisão exata da planta TS para compor a lei não linear.");
+    }
     const client = this.shell.getClient();
     const lqr = this.shell.getLqrWorkspace();
     const context = { request_id: `compose-ts-${generateUuid()}`, project_id: lqr.getProjectId(), project_revision: lqr.getProjectRevision() };
@@ -2691,20 +2698,27 @@ export class WorkspaceDockController {
     };
     const customId = this.interconnectOutputIdEl?.value.trim() ?? "";
     const generation = this.interconnectModalGeneration;
+    const scheme = nonlinear ? "pdc_observer_nonlinear" : "pdc_observer";
     const sameModal = () => generation === this.interconnectModalGeneration &&
       this.shell.getOpenModalId() === "modal-workspace-interconnect";
     const contextMatches = () => sameModal() && lqr.getProjectId() === context.project_id &&
       lqr.getProjectRevision() === context.project_revision &&
-      this.interconnectSchemeEl?.value === "pdc_observer" &&
+      this.interconnectSchemeEl?.value === scheme &&
       this.interconnectModelAEl?.value === pdc.key && this.interconnectModelBEl?.value === observer.key &&
       (this.interconnectOutputIdEl?.value.trim() ?? "") === customId &&
-      !!this.findDockObjectByKey(pdc.key) && !!this.findDockObjectByKey(observer.key);
+      !!this.findDockObjectByKey(pdc.key) && !!this.findDockObjectByKey(observer.key) &&
+      (!plant || !!this.findDockObjectByKey(plant.key));
 
     this.composingTsController = true;
     this.syncInterconnectFeedbackSignVisibility();
     try {
-      const resp = typeof client.composePdcObserver === "function"
-        ? await client.composePdcObserver(context, payload, { commitOnSuccess: false })
+      const resp = nonlinear && plant
+        ? await client.execute({
+            ...context, api_version: RPC_API_VERSION, operation: "core.compose_nonlinear_pdc_observer",
+            payload: { plant: structuredClone(plant.value), pdc: structuredClone(p), observer: structuredClone(o) },
+            options: {}, timeout_policy: { hard_timeout_ms: 30000, cancel_on_supersede: false },
+          }, { commitOnSuccess: false })
+        : typeof client.composePdcObserver === "function" ? await client.composePdcObserver(context, payload, { commitOnSuccess: false })
         : await client.execute({
             ...context, api_version: RPC_API_VERSION, operation: "core.compose_pdc_observer", payload, options: {},
             timeout_policy: { hard_timeout_ms: 30000, cancel_on_supersede: false },
@@ -2716,12 +2730,15 @@ export class WorkspaceDockController {
       }
       const raw = resp.result?.controller;
       const warning = resp.result?.separation_warning;
-      if (!isPlainObject(raw) || raw.kind !== "DynamicController" || typeof raw.id !== "string" ||
-          !isCompositeTsController(raw) || typeof warning !== "string" || warning.length === 0) {
+      const correctKind = isPlainObject(raw) && (nonlinear
+        ? raw.kind === "NonlinearDynamicController" && raw.profile === "ts_pdc_sector_observer_explicit_v1"
+        : raw.kind === "DynamicController" && isCompositeTsController(raw));
+      if (!correctKind || !isPlainObject(raw) || typeof raw.id !== "string" ||
+          typeof warning !== "string" || warning.length === 0) {
         throw new ControlLabBridgeError("INTERNAL_ERROR", "O motor não retornou o controlador TS composto com aviso de estabilidade.");
       }
       const id = customId || raw.id;
-      const dto = { ...raw, id, revision: this.resolveNextRevision(id) };
+      const dto = { ...(nonlinear ? raw as NonlinearDynamicControllerDto : raw), id, revision: this.resolveNextRevision(id) };
       const reg = await this.shell.getTypedWorkspace().registerTypedObject(dto, {
         source: "manual", persistToIndexedDB: true,
       });
@@ -2731,7 +2748,7 @@ export class WorkspaceDockController {
           `<div class="subcard workspace-modal-result-card">`,
           `<span class="badge badge-experimental">PDC + Observador TS</span> `,
           `<strong>${escapeHtml(reg.id)}#r${reg.revision}</strong>`,
-          `<p>Controlador nominal registrado no Workspace.</p><p>${escapeHtml(warning)}</p></div>`,
+          `<p>${nonlinear ? "Lei dinâmica não linear registrada" : "Controlador nominal registrado"} no Workspace.</p><p>${escapeHtml(warning)}</p></div>`,
         ].join("");
       }
       this.shell.getAnnouncer().announce(`Controlador composto ${reg.id} registrado; estabilidade conjunta não verificada.`, "polite", "status");
@@ -2755,8 +2772,8 @@ export class WorkspaceDockController {
       }
 
       const rawScheme = this.interconnectSchemeEl?.value ?? "series";
-      if (rawScheme === "pdc_observer") {
-        await this.composeTsController(modelA, modelB);
+      if (rawScheme === "pdc_observer" || rawScheme === "pdc_observer_nonlinear") {
+        await this.composeTsController(modelA, modelB, rawScheme === "pdc_observer_nonlinear");
         return;
       }
       const scheme: "series" | "parallel" | "feedback" =
@@ -3142,6 +3159,7 @@ export class WorkspaceDockController {
 
     const dynamicCtrls = typed.listRegisteredObjects([
       "DynamicController",
+      "NonlinearDynamicController",
       "StateFeedbackController",
       "PDCController",
     ]);
@@ -3345,13 +3363,14 @@ export class WorkspaceDockController {
         dynCtrl.kind === "DynamicController" &&
         isPlainObject(dynCtrl.value.provenance) &&
         isPlainObject(dynCtrl.value.provenance.ts_observer);
-      const isTsComposite = dynCtrl.kind === "DynamicController" && isCompositeTsController(dynCtrl.value);
+      const isNonlinear = dynCtrl.kind === "NonlinearDynamicController";
+      const isTsComposite = isNonlinear || (dynCtrl.kind === "DynamicController" && isCompositeTsController(dynCtrl.value));
       const isLtiObserver =
         !isTsObserver && !isTsComposite &&
         dynCtrl.kind === "DynamicController" &&
         dynCtrl.value.interconnection_scheme === "observer_based";
       const ctrlBadge =
-        isTsComposite ? "PDC + Observador TS"
+        isNonlinear ? "PDC + Observador TS · não linear" : isTsComposite ? "PDC + Observador TS"
         : dynCtrl.kind === "PDCController"
           ? "PDC (K[i])"
           : isTsObserver

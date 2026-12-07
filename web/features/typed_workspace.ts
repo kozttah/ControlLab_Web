@@ -50,6 +50,7 @@ export const TYPED_OBJECT_KINDS = [
   "IdentifiedModel",
   "FuzzySystem",
   "DynamicController",
+  "NonlinearDynamicController",
   "StateFeedbackController",
   "PDCController",
   ...TS_MODEL_KINDS,
@@ -690,6 +691,20 @@ export function validateTypedCanonicalDto(raw: unknown): {
     summary = validateFuzzySystemDto(clean);
   } else if (rawKind === "IdentifiedModel") {
     summary = validateIdentifiedModelDto(clean);
+  } else if (rawKind === "NonlinearDynamicController") {
+    const allowed = ["kind", "schema_version", "id", "revision", "profile", "plant", "pdc", "observer", "provenance"];
+    if (Object.keys(clean).some(key => !allowed.includes(key)) ||
+        clean.profile !== "ts_pdc_sector_observer_explicit_v1" ||
+        !isPlainObject(clean.plant) || typeof clean.plant.kind !== "string" || !isTsModelKind(clean.plant.kind) ||
+        !isPlainObject(clean.pdc) || clean.pdc.kind !== "PDCController" ||
+        !isPlainObject(clean.observer) || clean.observer.kind !== "DynamicController") {
+      throw new ControlLabBridgeError("VALIDATION_ERROR", "Receita inválida para controlador dinâmico não linear.");
+    }
+    // Reuse each registered DTO validator; the engine remains authoritative for compatibility.
+    const plant = validateTypedCanonicalDto(clean.plant);
+    validateTypedCanonicalDto(clean.pdc);
+    validateTypedCanonicalDto(clean.observer);
+    summary = `Lei não linear PDC + Observador TS · ${plant.id}#r${plant.revision}`;
   } else if (rawKind === "DynamicController") {
     const ac = validateTensorDescriptor(clean.Ac, "DynamicController.Ac");
     validateTensorDescriptor(clean.Bc, "DynamicController.Bc");

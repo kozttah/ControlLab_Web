@@ -33,6 +33,7 @@ from .models import (
     TSStateSpace,
     TransferFunction,
 )
+from .nonlinear_controller import NonlinearDynamicController
 from .rpc import RPC_API_VERSION, SUPPORTED_OPERATIONS, dispatch, dispatch_rpc
 from .model_reuse import MODEL_REUSE_VERSION, reuse_model
 from .serialization import load_model, restore_model, serialize_model
@@ -64,6 +65,7 @@ __all__ = [
     "FuzzySystem",
     "IdentifiedModel",
     "PDCController",
+    "NonlinearDynamicController",
     "Result",
     "StateFeedbackController",
     "StateSpace",

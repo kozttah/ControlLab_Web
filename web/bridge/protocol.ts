@@ -745,6 +745,19 @@ export interface ComposePdcObserverResult extends Record<string, unknown> {
   separation_warning: string;
 }
 
+/** Passive native law; distinct from the optional nominal linear preview. */
+export interface NonlinearDynamicControllerDto extends Record<string, unknown> {
+  kind: "NonlinearDynamicController";
+  schema_version: "1.0.0";
+  id: string;
+  revision: number;
+  profile: "ts_pdc_sector_observer_explicit_v1";
+  plant: Record<string, unknown>;
+  pdc: Record<string, unknown>;
+  observer: Record<string, unknown>;
+  provenance: Record<string, unknown>;
+}
+
 export interface ImportPvmPayload {
   bytes_base64: string;
 }

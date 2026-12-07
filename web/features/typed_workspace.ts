@@ -1219,7 +1219,7 @@ export class TypedObjectWorkspace {
 
   public getSessionGeneration(): number { return this.sessionGeneration; }
 
-  public clearRegisteredObjects(options?: { keepActiveLqrPlant?: boolean }): void {
+  public clearRegisteredObjects(options?: { keepActiveLqrPlant?: boolean; silent?: boolean }): void {
     this.sessionGeneration += 1;
     const keepLqr = options?.keepActiveLqrPlant === true;
     const mirrorKey = keepLqr ? (this.activeLqrMirror?.key ?? null) : null;
@@ -1248,12 +1248,14 @@ export class TypedObjectWorkspace {
     this.pendingDerivedModel = null;
     this.lastReuseOutcome = null;
 
-    this.announcer?.announce(
-      "Objetos registrados da sessão foram limpos.",
-      "polite",
-      "status",
-    );
-    this.notify();
+    if (!options?.silent) {
+      this.announcer?.announce(
+        "Objetos registrados da sessão foram limpos.",
+        "polite",
+        "status",
+      );
+      this.notify();
+    }
   }
 
   public selectRef(

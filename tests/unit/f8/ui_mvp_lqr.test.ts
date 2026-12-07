@@ -2157,9 +2157,33 @@ test("R19 Node transport: .ctrlab preserva opções PVM e aceita projetos anteri
       saturation: { enabled: true, u_min: [-0.2], u_max: [0.3] },
     };
     shell.setPvmExportOptions(configured);
+    const extraPlant = createDoubleIntegratorPlant({ id: "pvm-options-extra" });
+    await shell.getTypedWorkspace().registerTypedObject(extraPlant);
     const file = await shell.exportCtrlLab();
     const payload = JSON.parse(new TextDecoder().decode(file.bytes));
     assert.deepEqual(payload.project.experiments[0].parameters.pvm_export_options, configured);
+
+    // Catch the actual browser race deterministically: a freshly opened shell
+    // observes every notification, not only the state after import resolves.
+    const reopened = new ControlLabShell({ client, project_id: "pvm-options-roundtrip" });
+    const observations: Array<{ options: unknown; extra: boolean }> = [];
+    const unsubscribe = reopened.subscribe(() => {
+      if (!reopened.getLqrWorkspace().getCommittedSnapshot()) return;
+      observations.push({
+        options: reopened.getPvmExportOptions(),
+        extra: reopened.getTypedWorkspace().listRegisteredObjects(["StateSpace"]).some((obj) => obj.id === extraPlant.id),
+      });
+    });
+    try {
+      await reopened.importCtrlLab(file.bytes);
+      assert.ok(observations.length > 0);
+      assert.ok(observations.every(({extra}) => extra), "Reopened LQR snapshot must never publish before archive objects.");
+      for (const { options } of observations) {
+        assert.deepEqual(options, configured, "Reopened LQR snapshot must never publish with default PVM options.");
+      }
+    } finally {
+      unsubscribe(); reopened.dispose();
+    }
     shell.setPvmExportOptions({ controller_kind: "lqr", saturation: { enabled: false, u_min: -1, u_max: 1 } });
     await shell.importCtrlLab(file.bytes);
     assert.deepEqual(shell.getPvmExportOptions(), configured);

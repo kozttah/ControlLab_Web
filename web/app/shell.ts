@@ -1186,51 +1186,37 @@ export class ControlLabShell {
       const pvmOptions = parameters.pvm_export_options === undefined
         ? { controller_kind: "lqr" as const, saturation: { enabled: false, u_min: -1, u_max: 1 } }
         : validatePvmExportOptions(parameters.pvm_export_options);
+      const activePlantKey = encodeObjectRefKey({ id: String(plant.id), revision: Number(plant.revision) });
+      const records = [...project.models, ...project.controllers, ...typedExperiments]
+        .filter((item) => isPlainObject(item) && typeof item.kind === "string" && isTypedObjectKind(item.kind))
+        .map(validateTypedCanonicalDto)
+        .filter((item) => !(item.kind === "StateSpace" && encodeObjectRefKey(item) === activePlantKey));
+      const comparisons = Array.isArray(parameters.comparisons) ?
+        structuredClone(parameters.comparisons) as CommittedExperimentEntry[] : [];
+      const lmiState = isPlainObject(parameters.lmi_state) ? structuredClone(parameters.lmi_state) : null;
       await this.lqr.restoreProject({
         plant: plant as unknown as CanonicalStateSpaceModel, snapshot,
         Q: workspace.Q as RealTensor, R: workspace.R as RealTensor, x0: workspace.x0 as RealTensor,
+        stagedObjects: records.map((item) => ({ object_id: item.id, revision: item.revision, kind: item.kind, value: item.dto })),
+        beforePublish: () => {
+          // The snapshot, ancillary options, and imported objects become observable
+          // in the same turn; a slow IDB/Worker registration cannot expose defaults.
+          this.pvmExportOptions = pvmOptions;
+          this.pvmExportRevision += 1;
+          this.dynamicPvmConfirmation = null;
+          this.manualPresentedError = null;
+          this.experiments.length = 0;
+          this.experiments.push(...comparisons);
+          this.pendingRestoredLmiState = lmiState;
+          this.typedWorkspace.clearRegisteredObjects({ silent: true });
+          this.typedWorkspace.adoptCommittedObjects(records.map((item) => item.dto), "imported");
+          if (this.pendingRestoredLmiState && this.lmiStateSetter) {
+            const pending = this.pendingRestoredLmiState;
+            this.pendingRestoredLmiState = null;
+            this.lmiStateSetter(pending);
+          }
+        },
       });
-      this.typedWorkspace.clearRegisteredObjects({ keepActiveLqrPlant: true });
-      const activePlantKey = encodeObjectRefKey({
-        id: String(plant.id),
-        revision: Number(plant.revision),
-      });
-      for (const item of project.models) {
-        if (!isPlainObject(item) || typeof item.kind !== "string" || !isTypedObjectKind(item.kind)) {
-          continue;
-        }
-        if (
-          typeof item.id === "string" &&
-          typeof item.revision === "number" &&
-          encodeObjectRefKey({ id: item.id, revision: item.revision }) === activePlantKey
-        ) {
-          continue;
-        }
-        await this.typedWorkspace.registerTypedObject(structuredClone(item), {
-          source: "imported",
-        });
-      }
-      for (const item of [...project.controllers, ...typedExperiments]) {
-        if (!isPlainObject(item) || typeof item.kind !== "string" || !isTypedObjectKind(item.kind)) continue;
-        await this.typedWorkspace.registerTypedObject(structuredClone(item), {
-          source: "imported",
-        });
-      }
-      this.setPvmExportOptions(pvmOptions);
-      this.experiments.length = 0;
-      if (Array.isArray(parameters.comparisons)) {
-        this.experiments.push(...structuredClone(parameters.comparisons) as CommittedExperimentEntry[]);
-      }
-      this.pendingRestoredLmiState = null;
-      if (isPlainObject(parameters.lmi_state)) {
-        this.pendingRestoredLmiState = structuredClone(parameters.lmi_state);
-        if (this.lmiStateSetter) {
-          const pending = this.pendingRestoredLmiState;
-          this.pendingRestoredLmiState = null;
-          this.lmiStateSetter(pending);
-        }
-      }
-      this.notify();
     } finally {
       this.lqr.endFileImport();
     }

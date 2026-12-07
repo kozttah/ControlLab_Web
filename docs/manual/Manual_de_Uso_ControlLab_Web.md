@@ -1,6 +1,6 @@
 # Manual de Uso Ilustrado — ControlLab Web
 
-**Edição de dezembro de 2026 · Fase 15**
+**Edição de dezembro de 2026 · Fase 16**
 
 Bem-vindo ao **ControlLab Web**, uma bancada científica integrada de modelagem, identificação, análise clássica/multivariável, controle nebuloso Takagi–Sugeno e síntese convexa via Desigualdades Matriciais Lineares (**LMIs / SDPs**) que executa **100% localmente no navegador** sobre **WebAssembly (`Pyodide`)**, sem necessidade de instalar Python ou servidores externos na máquina do usuário.
 
@@ -15,6 +15,7 @@ Bem-vindo ao **ControlLab Web**, uma bancada científica integrada de modelagem,
 | Projetar a partir de dados | Comece na **Aba 1**, registre um modelo validado no **Workspace** e abra a análise na **Aba 2**, na **Aba 3** ou na **Aba 4**. |
 | Comparar inferência fuzzy com ajuste por dados | Na **Aba 5**, edite as regras, avalie a superfície de controle e treine um ANFIS a partir de um CSV com uma ou mais saídas. |
 | Controlar uma planta não linear | Derive o modelo TS na **Aba 6**, projete o PDC na **Aba 7** e escolha o [diagrama TS/PDC no PathView](#10-fase-14--expansão-tspdc-para-pathview-identificação-consolidada-galeria-de-exemplos-e-relatório-da-sessão) (Setor, TPMT, FEMT, rastreamento ou discreto) ou o script **PathSim**. |
+| Comparar dois controladores | Siga o [ensaio A/B reproduzível](#13-fase-16--comparar-controladores-em-um-ensaio-reproduzível), da identificação ARX ao relatório. |
 | Explorar exemplos prontos e documentar | Carregue qualquer projeto da **Galeria de Exemplos Prontos** no Workspace Dock em 1 clique e exporte o **Relatório Técnico da Sessão (HTML / PDF A4)**. |
 
 ---
@@ -423,7 +424,29 @@ Para trazer um diagrama, abra **Importar .pvm**, selecione o arquivo ou cole o J
 ### 12.6 Composição PDC com observador TS (Workspace)
 
 1. Registre, a partir da Aba 7, um `PDCController` e um **Observador TS** da mesma revisão da planta. Os dois projetos devem compartilhar coordenadas de estado, dimensões de entrada/saída compatíveis e o mesmo domínio temporal.
-2. Abra **Workspace → Interconectar**, escolha **Compor PDC + Observador TS**, selecione as duas revisões e clique em **Compor e registrar**. O Workspace mostra o selo **PDC + Observador TS**. Se o motor recusar a composição, reveja as revisões, premissas, dimensões e período de amostragem.
+2. Abra **Workspace → Interconectar**, escolha **PDC + Observador TS (prévia nominal)**, selecione as duas revisões e clique em **Compor e registrar**. O Workspace mostra o selo **PDC + Observador TS**. Se o motor recusar a composição, reveja as revisões, premissas, dimensões e período de amostragem.
 3. Inspecione o `DynamicController` registrado. As matrizes descrevem apenas a **realização nominal** com entrada y, estado estimado e saída u; a proveniência preserva referências e dados por regra. Isso não executa a lei não linear composta nem verifica estimação de premissas ou estabilidade conjunta. Na lei agendada, u é calculado pelo PDC e usado tanto na saída quanto na atualização do observador. Para validar a malha TS real, configure um ensaio que execute explicitamente essa lei ou faça a verificação conjunta: o princípio da separação linear não a certifica.
 
+
+Na mesma tela, **Compor PDC + Observador TS (não linear)** registra a lei dinâmica setorial explícita, quando as revisões e hipóteses são compatíveis. O Workspace guarda um único `NonlinearDynamicController`, não uma matriz linear nominal. Essa opção não executa uma trajetória da planta: a [Fase 17](../architecture/Phase17-Closed-Loop-Inspection-Proposal.md) propõe a futura simulação de regulação.
+
 ![Modal de interconexão em modo PDC + observador TS, com a indicação de realização nominal.](./assets/24_fase15_composicao_pdc_observador.jpg)
+
+---
+
+## 13. Fase 16 — Comparar controladores em um ensaio reproduzível
+
+O ensaio faz a mesma pergunta aos dois controladores: **como se comportam na mesma planta, com a mesma referência e as mesmas condições?** As duas execuções de um cenário têm a mesma grade discreta e começam do mesmo estado da planta; cada controlador começa em repouso.
+
+1. Na **Galeria de Exemplos**, abra **Identificação ARX e Subespaços**. Se a sessão já contém objetos, confirme a troca ou cancele para preservá-la. Na Aba **Identificação**, parta do PRBS do roteiro e use **Particionar Dataset Selecionado**. Treino e *holdout* devem ser conjuntos temporais distintos.
+2. Ajuste um `ARX(1,1,1)` sem retirar tendência e use **Estimar ARX**. O comando que encaminha à comparação usa o modelo ajustado no treino e verifica esse mesmo modelo no holdout, sem reestimar com os dados de validação. Ele registra a revisão validada em espaço de estados, com o mesmo período de amostragem. Consulte o diagnóstico e não trate uma validação ruim como aprovação do modelo.
+3. Em **Comparar controladores**, confirme planta e revisão. Use os campos de PI para criar os candidatos A e B com ganhos distintos (por exemplo, A: `Kp=0,25`, `Ki=0,05`; B: `Kp=0,5`, `Ki=0,1`). O período é o da planta; não há sintonia automática. Um ganho integral nulo gera um controlador P.
+4. Configure o cenário nominal: condição inicial, número de passos e degrau de referência. Se quiser, inclua cenários com degrau de carga, outra planta compatível ou saturação. A carga é somada **depois** do limitador; o esforço aplicado `u` pode diferir do comando `v`, e o PI não recebe anti-windup implícito. Cada cenário é executado nas mesmas condições para A e B.
+5. Execute e compare referência, saída e atuação. Use a tabela para conferir séries, métricas e requisitos. Uma falha isolada fica associada ao seu candidato e cenário; não se torna resultado do outro. **Sem acomodação no horizonte** não é atendimento de um requisito de acomodação. A trajetória finita não certifica estabilidade ou robustez.
+6. Salve o resultado e exporte o **CSV** para as séries e o **Relatório Técnico da Sessão** para a matriz de comparação. Para levar o ensaio e as revisões a outra sessão, use **Salvar .ctrlab**. Na sessão reaberta, preserve o resultado arquivado e use **Reexecutar** para gerar outra execução. Alterar uma planta registrada depois do ensaio não altera a revisão já utilizada.
+
+![Resultado de um ensaio A/B no Workspace, com matriz de métricas e seletor de trajetória.](./assets/25_fase16_ensaio_ab.png)
+
+**Ensaio rápido de conferência.** Para a planta $x_{k+1}=0,5x_k+u_k$, $y_k=x_k$, repouso inicial, degrau unitário e sem carga, com P de 0,25 e 0,5, as quatro primeiras saídas são, respectivamente, `0; 0,25; 0,3125; 0,328125` e `0; 0,5; 0,5; 0,5`. Se limitar a atuação do controlador com ganho 0,5 a 0,25, espere `0; 0,25; 0,375; 0,4375`. Veja o [contrato do ensaio](../architecture/Phase16-Comparable-Reproducible-Experiments.md) para grades e métricas.
+
+**Limite deste roteiro:** plantas LTI SISO discretas estritamente próprias, taxa única e realimentação negativa unitária. Não use a comparação para o controlador PDC + observador não linear; a inspeção e a simulação geral da malha pertencem à [proposta da Fase 17](../architecture/Phase17-Closed-Loop-Inspection-Proposal.md).

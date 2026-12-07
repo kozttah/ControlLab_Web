@@ -17,6 +17,8 @@ Abra o laboratório e aguarde **Motor: ready**. O Workspace reúne os modelos, o
 | Expansão Fase 14 (TPMT/FEMT, Galeria e Relatório) | Exporte malhas `.pvm` para TPMT, FEMT, rastreamento e tempo discreto (`SampleHold`), carregue exemplos em 1 clique e gere o Relatório Técnico da Sessão. | [Seção 10 — Fase 14](./manual/Manual_de_Uso_ControlLab_Web.md#10-fase-14--expansão-tspdc-para-pathview-identificação-consolidada-galeria-de-exemplos-e-relatório-da-sessão) |
 | Paridade motor–interface (Fase 15) | Da escolha da ordem e síntese ao observador TS, à DSL quantificada e à composição nominal PDC + observador. | [Seção 12 — Roteiros da Fase 15](./manual/Manual_de_Uso_ControlLab_Web.md#12-fase-15--roteiros-de-paridade-entre-motor-e-interface) |
 
+| Ensaios comparáveis e reproduzíveis (Fase 16) | Compare dois P/PIs em cenários compartilhados, arquive as revisões e reexecute sem substituir a evidência. | [Roteiro ARX → ensaio → relatório](./manual/Manual_de_Uso_ControlLab_Web.md#13-fase-16--comparar-controladores-em-um-ensaio-reproduzível) |
+
 ## Documentos diretores
 
 | Documento | Versão | O que estabelece |
@@ -35,9 +37,8 @@ O [PROJECT_STATE.json](../PROJECT_STATE.json) registra o estado dos gates e dos 
 
 A [Fase 12](./architecture/Phase12-TS-PDC-PathView.md) registra o escopo e os ensaios da exportação TS/PDC para o PathView. A política vigente de geração de código e importação está na [ADR-013 revisada](./architecture/ADR-013-pvm-nonlinear-boundary-and-pathsim-export.md).
 
-As entregas recentes estão registradas na [Fase 13 — Higiene Estática e Endurecimento Numérico](./architecture/Phase13-Code-Hygiene-And-Static-Quality.md) e na [Fase 14 — Expansão TS/PDC, Consolidação da Identificação e Ergonomia Didática](./architecture/Phase14-PDC-Expansion-Id-And-Didactic-UX.md). A [Fase 15 — Paridade Motor → Interface](./architecture/Phase15-Engine-To-UI-Feature-Parity.md) precede os pacotes da Fase 16.
+As entregas recentes estão registradas na [Fase 13 — Higiene Estática e Endurecimento Numérico](./architecture/Phase13-Code-Hygiene-And-Static-Quality.md) e na [Fase 14 — Expansão TS/PDC, Consolidação da Identificação e Ergonomia Didática](./architecture/Phase14-PDC-Expansion-Id-And-Didactic-UX.md). A [Fase 15 — Paridade Motor → Interface](./architecture/Phase15-Engine-To-UI-Feature-Parity.md) tem [parecer de fechamento](./audits/handoffs/WP-PH15-07-F9-PHASE15-PARITY-AUDIT-AND-E2E.md).
 
 ## Próximas fases
 
-- **Fase 16 (na fila, após o aceite da Fase 15):** [Ensaios comparáveis e reproduzíveis](./architecture/Phase16-Comparable-Reproducible-Experiments.md). Os pacotes estão no `PROJECT_STATE.json`; sua inclusão não muda o estado ou o aceite da Fase 15.
 - **Fase 17 (proposta, sem pacotes abertos):** [Inspeção da malha fechada e simulação rápida](./architecture/Phase17-Closed-Loop-Inspection-Proposal.md).

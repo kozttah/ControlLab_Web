@@ -1,6 +1,6 @@
 # Manual de Uso Ilustrado — ControlLab Web
 
-**Edição de dezembro de 2026 · Fase 16**
+**Edição de dezembro de 2026 · Fase 17**
 
 Bem-vindo ao **ControlLab Web**, uma bancada científica integrada de modelagem, identificação, análise clássica/multivariável, controle nebuloso Takagi–Sugeno e síntese convexa via Desigualdades Matriciais Lineares (**LMIs / SDPs**) que executa **100% localmente no navegador** sobre **WebAssembly (`Pyodide`)**, sem necessidade de instalar Python ou servidores externos na máquina do usuário.
 
@@ -16,6 +16,7 @@ Bem-vindo ao **ControlLab Web**, uma bancada científica integrada de modelagem,
 | Comparar inferência fuzzy com ajuste por dados | Na **Aba 5**, edite as regras, avalie a superfície de controle e treine um ANFIS a partir de um CSV com uma ou mais saídas. |
 | Controlar uma planta não linear | Derive o modelo TS na **Aba 6**, projete o PDC na **Aba 7** e escolha o [diagrama TS/PDC no PathView](#10-fase-14--expansão-tspdc-para-pathview-identificação-consolidada-galeria-de-exemplos-e-relatório-da-sessão) (Setor, TPMT, FEMT, rastreamento ou discreto) ou o script **PathSim**. |
 | Comparar dois controladores | Siga o [ensaio A/B reproduzível](#13-fase-16--comparar-controladores-em-um-ensaio-reproduzível), da identificação ARX ao relatório. |
+| Inspecionar uma malha e experimentar sintonias | Use a [jornada da Fase 17](#14-fase-17--inspecionar-a-malha-sintonizar-e-comparar), incluindo PI/PID discreto e ensaio A/B contínuo. |
 | Explorar exemplos prontos e documentar | Carregue qualquer projeto da **Galeria de Exemplos Prontos** no Workspace Dock em 1 clique e exporte o **Relatório Técnico da Sessão (HTML / PDF A4)**. |
 
 ---
@@ -450,3 +451,34 @@ O ensaio faz a mesma pergunta aos dois controladores: **como se comportam na mes
 **Ensaio rápido de conferência.** Para a planta $x_{k+1}=0,5x_k+u_k$, $y_k=x_k$, repouso inicial, degrau unitário e sem carga, com P de 0,25 e 0,5, as quatro primeiras saídas são, respectivamente, `0; 0,25; 0,3125; 0,328125` e `0; 0,5; 0,5; 0,5`. Se limitar a atuação do controlador com ganho 0,5 a 0,25, espere `0; 0,25; 0,375; 0,4375`. Veja o [contrato do ensaio](../architecture/Phase16-Comparable-Reproducible-Experiments.md) para grades e métricas.
 
 **Limite deste roteiro:** plantas LTI SISO discretas estritamente próprias, taxa única e realimentação negativa unitária. Não use a comparação para o controlador PDC + observador não linear; a inspeção e a simulação geral da malha pertencem à [proposta da Fase 17](../architecture/Phase17-Closed-Loop-Inspection-Proposal.md).
+
+## 14. Fase 17 — Inspecionar a malha, sintonizar e comparar
+
+### Da Aba 2 ao Workspace
+
+![Inspeção da malha no Workspace com as revisões e uma trajetória nominal.](./assets/27_fase17_malha.png)
+
+1. Na **Frequência SISO**, selecione uma planta LTI SISO, por exemplo $G(s)=1/(s+1)$. Em **Sintonia PI/PID e síntese direta**, escolha primeiro a estrutura e o método. Para obter números de conferência, selecione **PI → Ganhos manuais**, informe $K_p=K_i=1{,}25$ e registre o controlador. Repita com ambos iguais a $2{,}5$.
+2. Use **Ver malha fechada** no Workspace, selecione a planta e um controlador e confirme as revisões e o sinal. Um PI em realimentação negativa unitária recebe $e=r-y$. O diagrama e a lista acessível descrevem a mesma configuração. Uma realização equivalente aparece como bloco; o sistema não inventa sua estrutura interna.
+3. Use **Simular esta malha** com degrau unitário, condição inicial nula e horizonte de $1$ s. Para $K_p=K_i=k$ neste exemplo, a referência independente é $y(t)=1-\exp(-kt)$ e $u(t)=1+(k-1)\exp(-kt)$. Na primeira sintonia, $y(1)\approx0{,}7135$; na segunda, $y(1)\approx0{,}9179$. Troque o sinal na inspeção só como exercício: a equação da malha e a trajetória mudam, e um traço finito não é um certificado de estabilidade.
+4. Abra **Comparar controladores**, escolha **Contínuo** e fixe a mesma planta e os dois PI. Uma grade com $\Delta t=0{,}2$ s e cinco intervalos produz seis amostras. A grade serve para observar e calcular métricas; os modelos continuam contínuos. Salve os resultados e exporte o projeto `.ctrlab` para reabrir ou repetir por revisão. Saturação não está habilitada no A/B contínuo inicial.
+
+### O que significam os métodos de sintonia
+
+![Sintonia de PI discreto por cruzamento, com os valores pedidos e obtidos.](./assets/26_fase17_sintonia.png)
+
+| Método | Dados e verificações |
+| --- | --- |
+| Ganhos manuais | Informa $K_p$ e $K_i$; o PID filtrado acrescenta $K_d$ e o filtro. Não é sintonia automática. |
+| Por cruzamento | Frequência desejada e margem de fase. Exibe as medidas obtidas e o diagnóstico de estabilidade. A estimativa legada é uma regra separada, contínua, que usa 2 rad/s se a frequência ficar em branco; ela não escolhe o cruzamento a partir dos dados. |
+| SIMC, Cohen–Coon, Ziegler–Nichols e AMIGO | Regras contínuas para as hipóteses publicadas, com modelo reduzido fornecido pelo usuário. Ziegler–Nichols usa a curva de reação. A bancada mostra a fórmula, a forma de ganhos e a avaliação na planta original; não identifica automaticamente a aproximação com atraso. |
+| Otimização | Parte de PI/PID estabilizante e compara IAE, ISE ou ITAE no mesmo horizonte, com limite de pico opcional. Um resultado pode ser apenas o melhor candidato viável encontrado até o limite da busca, não um ótimo global. |
+| Síntese direta | Usa um alvo de malha fechada padrão ou uma função de transferência alvo própria. O resultado é um controlador dinâmico que não precisa ser PI/PID. A primeira versão requer planta estável e de fase mínima e rejeita alvo irrealizável. |
+
+No discreto, o domínio e o período vêm da planta. A forma digital do novo PI/PID usa Euler para trás, distinta do construtor PI explícito da Fase 16. Compare os controladores efetivamente registrados; não compare somente valores de $K_p,K_i,K_d$ entre convenções diferentes. Para a sintonia nova, mantenha zerado o atraso adicional configurado no painel de frequência, que não faz parte da revisão canônica; as regras empíricas recebem o atraso do modelo reduzido em campo separado.
+
+### Regulação e exportação
+
+Para **PDC + observador TS (não linear)**, inspecione a planta já associada ao objeto. A receita de regulação não tem porta de referência: escolha $x(0)$ e $\hat x(0)$ separadamente e compare $y$, $u$ e $x-\hat x$. O sinal $u$ atua na planta e atualiza o observador; a planta simulada não entrega seu estado verdadeiro como medição adicional. Uma saída do domínio interrompe a trajetória com diagnóstico.
+
+**Exportar para PathView** só aparece no perfil auditado: malha contínua SISO estritamente própria em espaço de estados, com controlador dinâmico LTI em realimentação negativa do erro. O arquivo preserva as revisões e a configuração do ensaio nominal e usa RK4 com passo fixo na grade escolhida. Abra e execute o arquivo explicitamente no PathView. A integração externa pode divergir da trajetória exata do ControlLab pela tolerância do método; refine a grade se necessário. Não confunda esse perfil com montar uma topologia livre ou com simulação multirate.

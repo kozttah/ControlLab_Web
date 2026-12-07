@@ -18,6 +18,7 @@ Abra o laboratório e aguarde **Motor: ready**. O Workspace reúne os modelos, o
 | Paridade motor–interface (Fase 15) | Da escolha da ordem e síntese ao observador TS, à DSL quantificada e à composição nominal PDC + observador. | [Seção 12 — Roteiros da Fase 15](./manual/Manual_de_Uso_ControlLab_Web.md#12-fase-15--roteiros-de-paridade-entre-motor-e-interface) |
 
 | Ensaios comparáveis e reproduzíveis (Fase 16) | Compare dois P/PIs em cenários compartilhados, arquive as revisões e reexecute sem substituir a evidência. | [Roteiro ARX → ensaio → relatório](./manual/Manual_de_Uso_ControlLab_Web.md#13-fase-16--comparar-controladores-em-um-ensaio-reproduzível) |
+| Inspeção e projeto SISO (Fase 17) | Veja a configuração selecionada, simule ou compare dois controladores e confira as hipóteses de sintonia. | [Roteiro da Fase 17](../docs/manual/Manual_de_Uso_ControlLab_Web.md#14-fase-17--inspecionar-a-malha-sintonizar-e-comparar) |
 
 ## Documentos diretores
 
@@ -41,4 +42,4 @@ As entregas recentes estão registradas na [Fase 13 — Higiene Estática e Endu
 
 ## Próximas fases
 
-- **Fase 17 (proposta, sem pacotes abertos):** [Inspeção da malha fechada e simulação rápida](./architecture/Phase17-Closed-Loop-Inspection-Proposal.md).
+- **Fase 17 (escopo e limites):** [Inspeção da malha fechada e simulação rápida](./architecture/Phase17-Closed-Loop-Inspection-Proposal.md).

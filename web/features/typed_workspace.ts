@@ -1027,29 +1027,7 @@ export class TypedObjectWorkspace {
         this.selectRef(targetRole, ref);
       }
     } else {
-      const maybeAutoSelect = (role: TypedSelectionRole) => {
-        if (this.selectedRefs[role] === null) {
-          this.selectedRefs[role] = ref;
-          this.selectionVersionByRole[role] += 1;
-        }
-      };
-      if (entry.kind === "Dataset") {
-        maybeAutoSelect("dataset");
-      } else if (entry.kind === "FuzzySystem") {
-        maybeAutoSelect("fuzzySystem");
-      } else if (isTsModelKind(entry.kind)) {
-        maybeAutoSelect("tsModel");
-        maybeAutoSelect("reuseSource");
-      } else if (entry.kind === "TransferFunction") {
-        maybeAutoSelect("frequencyPlant");
-        maybeAutoSelect("reuseSource");
-        maybeAutoSelect("validationModel");
-      } else if (entry.kind === "IdentifiedModel") {
-        maybeAutoSelect("reuseSource");
-        maybeAutoSelect("validationModel");
-      } else if (entry.kind === "StateSpace") {
-        maybeAutoSelect("statespacePlant");
-      }
+      this.autoSelectRegisteredObject(entry.kind, ref);
     }
 
     this.announcer?.announce(
@@ -1205,16 +1183,47 @@ export class TypedObjectWorkspace {
     return true;
   }
 
+  private autoSelectRegisteredObject(kind: TypedObjectKind, ref: CanonicalObjectRef): void {
+    const maybeAutoSelect = (role: TypedSelectionRole): void => {
+      if (this.selectedRefs[role] === null) {
+        this.selectedRefs[role] = ref;
+        this.selectionVersionByRole[role] += 1;
+      }
+    };
+    if (kind === "Dataset") {
+      maybeAutoSelect("dataset");
+    } else if (kind === "FuzzySystem") {
+      maybeAutoSelect("fuzzySystem");
+    } else if (isTsModelKind(kind)) {
+      maybeAutoSelect("tsModel");
+      maybeAutoSelect("reuseSource");
+    } else if (kind === "TransferFunction") {
+      maybeAutoSelect("frequencyPlant");
+      maybeAutoSelect("reuseSource");
+      maybeAutoSelect("validationModel");
+    } else if (kind === "IdentifiedModel") {
+      maybeAutoSelect("reuseSource");
+      maybeAutoSelect("validationModel");
+    } else if (kind === "StateSpace") {
+      maybeAutoSelect("statespacePlant");
+    }
+  }
+
   /** Install a set already validated and committed atomically by F7, without rewriting IndexedDB. */
-  public adoptCommittedObjects(rawObjects: readonly unknown[], source: RegisteredTypedObject["source"] = "manual"): void {
+  public adoptCommittedObjects(
+    rawObjects: readonly unknown[],
+    source: RegisteredTypedObject["source"] = "manual",
+    options?: { silent?: boolean; selectDefaults?: boolean },
+  ): void {
     const entries = rawObjects.map(validateTypedCanonicalDto);
     const now = new Date().toISOString();
     for (const item of entries) {
       const key = encodeObjectRefKey(item);
       this.objects.set(key, { key, id: item.id, kind: item.kind, revision: item.revision,
         summary: item.summary, value: structuredClone(item.dto), persisted: true, registered_at: now, source });
+      if (options?.selectDefaults) this.autoSelectRegisteredObject(item.kind, { id: item.id, revision: item.revision });
     }
-    this.notify();
+    if (!options?.silent) this.notify();
   }
 
   public getSessionGeneration(): number { return this.sessionGeneration; }

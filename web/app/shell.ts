@@ -1209,7 +1209,7 @@ export class ControlLabShell {
           this.experiments.push(...comparisons);
           this.pendingRestoredLmiState = lmiState;
           this.typedWorkspace.clearRegisteredObjects({ silent: true });
-          this.typedWorkspace.adoptCommittedObjects(records.map((item) => item.dto), "imported");
+          this.typedWorkspace.adoptCommittedObjects(records.map((item) => item.dto), "imported", { silent: true, selectDefaults: true });
           if (this.pendingRestoredLmiState && this.lmiStateSetter) {
             const pending = this.pendingRestoredLmiState;
             this.pendingRestoredLmiState = null;

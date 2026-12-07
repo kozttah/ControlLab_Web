@@ -48,6 +48,7 @@ import { makeMockTsModelingResult } from "./mock_ts_modeling.ts";
 import {
   IndexedDBProjectStore,
   type IndexedDBProjectStoreOptions,
+  type StoredProjectSnapshot,
 } from "../storage/indexeddb_store.ts";
 import { materializePayloadReferences } from "../worker/payload_references.ts";
 import {
@@ -428,6 +429,15 @@ export class MockWorkerAdapter extends BaseEngineClient {
     } catch (err: unknown) {
       this.setLifecycleState("error", err instanceof Error ? err.message : String(err));
       throw err;
+    }
+  }
+
+  protected override async refreshCommittedObjects(delta: StoredProjectSnapshot): Promise<void> {
+    if (this.getLifecycleState() === "uninitialized") return;
+    try {
+      this.workerStore.rehydrateFromIndexedDBSnapshot(delta, { pinProject: false });
+    } catch {
+      await this.resetWorker("committed_objects_cache_refresh");
     }
   }
 

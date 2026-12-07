@@ -35,6 +35,7 @@ import { isTsModelingOperation, TS_MODELING_PROGRESS_STAGES } from "./ts_modelin
 import {
   IndexedDBProjectStore,
   type IndexedDBProjectStoreOptions,
+  type StoredProjectSnapshot,
 } from "../storage/indexeddb_store.ts";
 import type { WorkerModelStoreStats } from "../worker/model_store.ts";
 import type {
@@ -399,6 +400,22 @@ export class PyodideEngineClient extends BaseEngineClient {
       pyproxy: PyProxyRegistryStats;
       active_request_ids: string[];
     };
+  }
+
+  protected override async refreshCommittedObjects(delta: StoredProjectSnapshot): Promise<void> {
+    if (!this.worker || this.getLifecycleState() === "uninitialized") return;
+    try {
+      await this.sendControlAndWait({
+        kind: "rehydrate_snapshot",
+        msg_id: `commit-refresh-${generateUuid()}`,
+        snapshots: [delta],
+        pin_projects: false,
+      }, 10000);
+    } catch {
+      // A fresh Worker cannot serve old bytes, including after a partial sync
+      // or a lost control acknowledgement. Confirmed state rehydrates from DB.
+      await this.resetWorker("committed_objects_cache_refresh");
+    }
   }
 
   public async registerObject(

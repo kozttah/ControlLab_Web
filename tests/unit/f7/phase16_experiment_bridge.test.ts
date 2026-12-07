@@ -149,6 +149,41 @@ test("Phase 16 only freezes archived source revisions in persistent storage and 
   assert.equal(lru.has(project, newer.id, newer.revision), false);
 });
 
+test("Authoritative object commits refresh legacy same-revision and new refs in the Worker", async () => {
+  const client = new PyodideEngineClient({
+    storeOptions: { dbName: "phase16-committed-refresh", idbFactory: new InMemoryIDBFactory() },
+    workerFactory: () => createMessageChannelWorkerTransport({ pyodideLoader: cpythonLoader }),
+  });
+  const stage = (item: Record<string, unknown> & { id: string; revision: number }) =>
+    ({ object_id: item.id, revision: item.revision, value: item });
+  const corrected = { ...plant, matrices: { ...plant.matrices, B: mat(3) } };
+  const bad = { ...plant, matrices: { ...plant.matrices, B: mat(7) } };
+  const phaseDefinition = { ...definition, id: "archive-before-plant-alphabetically" };
+  try {
+    await client.init();
+    // Warm only the old plant; no getObject between commit and scientific RPC.
+    await client.registerObject(project, plant.id, plant.revision, plant);
+    const workerId = (await client.getWorkerStats()).worker_id;
+    await client.commitProject(project, 1, { objects: [corrected, a, b, phaseDefinition].map(stage) });
+    assert.equal((await client.getWorkerStats()).worker_id, workerId);
+    const referenceOnly = await client.runExperiment(context(2), { experiment: phaseDefinition });
+    assert.equal(referenceOnly.status, "success", JSON.stringify(referenceOnly.error));
+    assert.equal(referenceOnly.result?.result.cells[0].series?.y[1], 0.75);
+    assert.deepEqual(await client.getObject(project, plant.id, plant.revision), corrected);
+
+    // An archive protects this source now; failed IDB batch must not touch RAM.
+    const dropped = { ...explant, id: "rolled-back" };
+    await assert.rejects(client.commitProject(project, 2, { objects: [stage(dropped), stage(bad)] }), /imutável/);
+    assert.equal(await client.getObject(project, dropped.id, dropped.revision), null);
+    assert.deepEqual(await client.getObject(project, plant.id, plant.revision), corrected);
+    const good = await client.runExperiment(context(3), { experiment: phaseDefinition });
+    assert.equal(good.status, "success");
+    assert.equal(good.result?.result.cells[0].series?.y[1], 0.75);
+  } finally {
+    client.dispose();
+  }
+});
+
 test("Phase 16 Worker/CPython uses exact historical refs and produces the same scientific cells as direct Python", async () => {
   const db = new InMemoryIDBFactory();
   const client = new PyodideEngineClient({

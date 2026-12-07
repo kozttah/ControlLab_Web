@@ -126,6 +126,7 @@ import type {
   CommitProjectRevisionOutput,
   IndexedDBProjectStore,
   PortableProjectSnapshot,
+  StoredProjectSnapshot,
 } from "../storage/indexeddb_store.ts";
 
 export interface EngineInitOptions {
@@ -733,6 +734,8 @@ export abstract class BaseEngineClient implements TsModelingEngineClient {
     request: RpcRequest,
     options?: ExecuteOptions,
   ): Promise<{ response: RpcResponse; bridgeTransferMs?: number }>;
+  /** A delta is sent only after the durable commit succeeds. */
+  protected async refreshCommittedObjects(_delta: StoredProjectSnapshot): Promise<void> {}
   public abstract cancel(
     requestId: string,
     options?: CancelOptions,
@@ -1688,6 +1691,23 @@ export abstract class BaseEngineClient implements TsModelingEngineClient {
         revision,
         res.project.last_committed_result,
       );
+      if (res.committed && input?.objects?.length) {
+        const staged = new Set(input.objects.map(item => JSON.stringify([item.object_id, item.revision])));
+        const delta = res.snapshot.objects
+          .filter(item => staged.has(JSON.stringify([item.object_id, item.revision])))
+          .sort((a, b) => Number(a.kind === "ExperimentDefinition") - Number(b.kind === "ExperimentDefinition"));
+        if (delta.length) {
+          try {
+            await this.refreshCommittedObjects({ ...res.snapshot, objects: delta, pinned: false, experiments: [], committed_result: null });
+          } catch (error: unknown) {
+            // Durable data is already committed. Recovery errors are visible but
+            // must not misreport the successful transaction as rolled back.
+            const bridgeError = error instanceof ControlLabBridgeError ? error :
+              new ControlLabBridgeError("INTERNAL_ERROR", error instanceof Error ? error.message : String(error));
+            this.emitEvent({ type: "error", error: bridgeError, timestamp: new Date().toISOString() });
+          }
+        }
+      }
       return res;
     });
   }

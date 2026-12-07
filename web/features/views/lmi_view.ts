@@ -1780,28 +1780,9 @@ export class LmiView {
           return fb;
         }
 
-        const hasSymbolicDerivation =
-          isPlainObject(selectedObj.value.provenance) &&
-          isPlainObject(selectedObj.value.provenance.ts_derivation) &&
-          selectedObj.value.provenance.ts_derivation.A_expr !== undefined;
-        const isZeroDelta =
-          deltaA.every((m) => m.every((row) => row.every((v) => Math.abs(v) <= 1e-14))) &&
-          (!deltaC || deltaC.every((m) => m.every((row) => row.every((v) => Math.abs(v) <= 1e-14))));
-
-        if (
-          method !== "user_defined" &&
-          !hasSymbolicDerivation &&
-          desc.measuredPremises.length === 0 &&
-          desc.vertices.length >= 2 &&
-          measA.length === 1 &&
-          deltaA.length === 1 &&
-          isZeroDelta
-        ) {
-          const fb = this.computeFallbackTsObserverSpec(selectedObj, desc, method);
-          this.derivedTsObsSpecCache.set(cacheKey, fb);
-          return fb;
-        }
-
+        // A single zero perturbation is a legitimate engine result (e.g.
+        // identical raw rules with no measured premise). Do not replace that
+        // exact decomposition with unverified preview vertices.
         const measuredVertices: LmiMeasuredVertexMatrices[] = measA.map((Am, idx) => ({
           Am,
           Cm: measC[idx],

@@ -39,7 +39,7 @@
       "2026-12-04": 2,
       "2026-12-05": 5,
       "2026-12-06": 2,
-      "2026-12-07": 5
+      "2026-12-07": 6
     }
   },
   "audit_reference": {
@@ -8825,13 +8825,16 @@
         "T-PH15-05F"
       ],
       "acceptance_cmd": "CL_REQUIRE_PHASE15_05F=1 node --test tests/oracles/phase15_ts_observer_cross.test.mjs && ruff check control_lab tests && pytest tests/oracles/ tests/security/ -q && python scripts/project_governance.py",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/Phase15-Engine-To-UI-Feature-Parity.md",
       "acceptance_requirements": [
         "Validar oráculos independentes para os novos fluxos RPC/UI (seleção de ordem, PID/Lead/Lag, PBH/Gramianos/LQI/Kalman/CARE-DARE-Lyapunov-Sylvester, Interconnect, extração LTI passiva de .pvm e Observador TS não medido).",
         "Adicionar suíte E2E Playwright da Fase 15 garantindo 0 regressões em Chromium/Firefox (Jobs E/G) e emitir parecer de fechamento da Fase 15.",
         "Bloquear o fechamento da Fase 15 sem aprovação de T-PH15-05F no candidato, incluindo as exportações CVXPY e YALMIP."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-PH15-07-F9-PHASE15-PARITY-AUDIT-AND-E2E.md",
+      "acceptance_scope": "phase15_motor_ui_parity_browser_oracles_and_external_t_ph15_05f"
     },
     {
       "wp_id": "WP-PH16-01-F9-ENSAIO-CONTRACT-ORACLE",

@@ -18,6 +18,7 @@ import {
   isPlainObject,
   RPC_API_VERSION,
   type ExtractLtiFromPvmResult,
+  type ComposePdcObserverPayload,
   type FeedbackSign,
   type ImportPvmResult,
   type InterconnectModelsResult,
@@ -39,6 +40,16 @@ import {
 } from "./accessibility.ts";
 import { EXAMPLE_PROJECT_CATALOG } from "../storage/example_gallery.ts";
 import { bytesToBase64, type ControlLabShell } from "./shell.ts";
+
+function isCompositeTsController(raw: Record<string, unknown>): boolean {
+  return isPlainObject(raw.provenance) && isPlainObject(raw.provenance.ts_observer_pdc_composite);
+}
+
+function isRegisteredTsObserver(obj: RegisteredTypedObject): boolean {
+  const raw = obj.value;
+  return obj.kind === "DynamicController" && raw.interconnection_scheme === "observer_based" &&
+    isPlainObject(raw.provenance) && isPlainObject(raw.provenance.ts_observer) && !isCompositeTsController(raw);
+}
 
 export type NewObjectModalMode = "tf" | "ss" | "polytopic" | "ts" | "csv";
 
@@ -645,17 +656,18 @@ export function renderWorkspaceInterconnectModalHtml(): string {
     `<h2 id="workspace-interconnect-modal-title">Interconexão de Sistemas</h2>`,
     `<button type="button" id="workspace-interconnect-modal-close" class="touch-control btn-secondary btn-small" data-action="close-workspace-interconnect">Fechar</button>`,
     `</div>`,
-    `<p class="json-format-hint">Componha dois modelos do Workspace em série, paralelo ou realimentação via <code>core.interconnect</code> e registre o sistema composto na sessão.</p>`,
+    `<p class="json-format-hint">Componha dois modelos do Workspace em série, paralelo ou realimentação, ou combine um PDC e um observador TS.</p>`,
     `<div class="typed-tf-builder-grid">`,
-    `<div class="tool-field"><label for="interconnect-model-a">Modelo A / Planta</label><select id="interconnect-model-a" class="touch-control" aria-label="Selecionar Modelo A para interconexão"></select></div>`,
-    `<div class="tool-field"><label for="interconnect-model-b">Modelo B / Controlador</label><select id="interconnect-model-b" class="touch-control" aria-label="Selecionar Modelo B ou Controlador para interconexão"></select></div>`,
-    `<div class="tool-field"><label for="interconnect-scheme">Esquema de Interconexão</label><select id="interconnect-scheme" class="touch-control" aria-label="Esquema de interconexão"><option value="series">Série (Cascata)</option><option value="parallel">Paralelo (Soma)</option><option value="feedback">Realimentação (Malha Fechada)</option></select></div>`,
+    `<div class="tool-field"><label id="interconnect-model-a-label" for="interconnect-model-a">Modelo A / Planta</label><select id="interconnect-model-a" class="touch-control" aria-label="Selecionar Modelo A para interconexão"></select></div>`,
+    `<div class="tool-field"><label id="interconnect-model-b-label" for="interconnect-model-b">Modelo B / Controlador</label><select id="interconnect-model-b" class="touch-control" aria-label="Selecionar Modelo B ou Controlador para interconexão"></select></div>`,
+    `<div class="tool-field"><label for="interconnect-scheme">Esquema de Interconexão</label><select id="interconnect-scheme" class="touch-control" aria-label="Esquema de interconexão"><option value="series">Série (Cascata)</option><option value="parallel">Paralelo (Soma)</option><option value="feedback">Realimentação (Malha Fechada)</option><option value="pdc_observer">Compor PDC + Observador TS</option></select></div>`,
     `<div id="interconnect-feedback-sign-wrap" class="tool-field" hidden><label for="interconnect-feedback-sign">Sinal de Realimentação</label><select id="interconnect-feedback-sign" class="touch-control" aria-label="Sinal da realimentação"><option value="negative">Negativa (u = r − y)</option><option value="positive">Positiva (u = r + y)</option></select></div>`,
     `<div class="tool-field"><label for="interconnect-output-id">ID do modelo resultante (opcional)</label><input id="interconnect-output-id" type="text" class="touch-control" placeholder="ex: cl-interconectado" aria-label="ID opcional do modelo composto" /></div>`,
     `</div>`,
     `<div class="panel-actions">`,
     `<button type="button" id="btn-interconnect-run" class="touch-control btn-primary" data-action="interconnect-run">Interconectar e Registrar</button>`,
     `</div>`,
+    `<div id="interconnect-ts-warning" class="warning-callout" role="note" hidden>A realização é nominal. Para sistemas TS ou não lineares, o princípio da separação não garante estabilidade da composição; verifique ou simule a malha fechada.</div>`,
     `<div id="interconnect-result" class="workspace-modal-result" role="status" aria-live="polite"></div>`,
     `</section>`,
   ].join("\n");
@@ -922,8 +934,10 @@ export class WorkspaceDockController {
   private readonly interconnectFeedbackSignWrapEl: HTMLElement | null;
   private readonly interconnectFeedbackSignEl: HTMLSelectElement | null;
   private readonly interconnectOutputIdEl: HTMLInputElement | null;
-  private readonly interconnectRunBtnEl: HTMLElement | null;
+  private readonly interconnectRunBtnEl: HTMLButtonElement | null;
   private readonly interconnectResultEl: HTMLElement | null;
+  private composingTsController = false;
+  private interconnectModalGeneration = 0;
 
   private readonly openImportPvmBtnEl: HTMLElement | null;
   private readonly importPvmModalEl: HTMLElement | null;
@@ -1040,7 +1054,7 @@ export class WorkspaceDockController {
     this.interconnectFeedbackSignWrapEl = this.container.querySelector<HTMLElement>("#interconnect-feedback-sign-wrap");
     this.interconnectFeedbackSignEl = this.container.querySelector<HTMLSelectElement>("#interconnect-feedback-sign");
     this.interconnectOutputIdEl = this.container.querySelector<HTMLInputElement>("#interconnect-output-id");
-    this.interconnectRunBtnEl = this.container.querySelector<HTMLElement>("#btn-interconnect-run");
+    this.interconnectRunBtnEl = this.container.querySelector<HTMLButtonElement>("#btn-interconnect-run");
     this.interconnectResultEl = this.container.querySelector<HTMLElement>("#interconnect-result");
 
     this.openImportPvmBtnEl = this.container.querySelector<HTMLElement>("#btn-workspace-import-pvm");
@@ -1280,7 +1294,9 @@ export class WorkspaceDockController {
       }
     });
     this.interconnectSchemeEl?.addEventListener("change", () => {
+      this.populateInterconnectSelectors();
       this.syncInterconnectFeedbackSignVisibility();
+      if (this.interconnectResultEl) this.interconnectResultEl.textContent = "";
     });
     this.interconnectRunBtnEl?.addEventListener("click", () => {
       void this.runInterconnect();
@@ -2455,7 +2471,8 @@ export class WorkspaceDockController {
       ])
       .filter((ctrl) => {
         if (ctrl.kind !== "DynamicController") return true;
-        if (isPlainObject(ctrl.value.provenance) && isPlainObject(ctrl.value.provenance.ts_observer)) {
+        if (isCompositeTsController(ctrl.value) ||
+            (isPlainObject(ctrl.value.provenance) && isPlainObject(ctrl.value.provenance.ts_observer))) {
           return false;
         }
         const ports = isPlainObject(ctrl.value.ports) ? ctrl.value.ports : null;
@@ -2475,8 +2492,12 @@ export class WorkspaceDockController {
   }
 
   private populateInterconnectSelectors(): void {
-    const listA = this.listInterconnectCandidates(false);
-    const listB = this.listInterconnectCandidates(true);
+    const composing = this.interconnectSchemeEl?.value === "pdc_observer";
+    const typed = this.shell.getTypedWorkspace();
+    const listA = composing ? typed.listRegisteredObjects(["PDCController"]) : this.listInterconnectCandidates(false);
+    const listB = composing
+      ? typed.listRegisteredObjects(["DynamicController"]).filter(isRegisteredTsObserver)
+      : this.listInterconnectCandidates(true);
     const buildOptions = (items: readonly RegisteredTypedObject[], prev: string): { html: string; selected: string } => {
       if (items.length === 0) {
         return { html: `<option value="">— Nenhum modelo disponível —</option>`, selected: "" };
@@ -2510,9 +2531,26 @@ export class WorkspaceDockController {
   private syncInterconnectFeedbackSignVisibility(): void {
     const scheme = this.interconnectSchemeEl?.value ?? "series";
     setElHidden(this.interconnectFeedbackSignWrapEl, scheme !== "feedback");
+    const composing = scheme === "pdc_observer";
+    setElHidden(this.container.querySelector<HTMLElement>("#interconnect-ts-warning"), !composing);
+    const labelA = composing ? "Controlador PDC" : "Modelo A / Planta";
+    const labelB = composing ? "Observador TS" : "Modelo B / Controlador";
+    const labels = [
+      [this.container.querySelector<HTMLElement>("#interconnect-model-a-label"), this.interconnectModelAEl, labelA],
+      [this.container.querySelector<HTMLElement>("#interconnect-model-b-label"), this.interconnectModelBEl, labelB],
+    ] as const;
+    for (const [label, field, text] of labels) {
+      if (label) label.textContent = text;
+      field?.setAttribute("aria-label", text);
+    }
+    if (this.interconnectRunBtnEl) {
+      this.interconnectRunBtnEl.textContent = composing ? "Compor e registrar" : "Interconectar e Registrar";
+      this.interconnectRunBtnEl.disabled = this.composingTsController;
+    }
   }
 
   public openInterconnectModal(trigger?: HTMLElement | string): void {
+    this.interconnectModalGeneration += 1;
     this.populateInterconnectSelectors();
     this.syncInterconnectFeedbackSignVisibility();
     if (this.interconnectResultEl) {
@@ -2524,6 +2562,7 @@ export class WorkspaceDockController {
   }
 
   public closeInterconnectModal(): void {
+    this.interconnectModalGeneration += 1;
     setElHidden(this.interconnectModalEl, true);
     if (this.shell.getOpenModalId() === "modal-workspace-interconnect") {
       this.shell.closeModal("modal-workspace-interconnect");
@@ -2612,6 +2651,96 @@ export class WorkspaceDockController {
     };
   }
 
+  private async composeTsController(
+    pdc: RegisteredTypedObject,
+    observer: RegisteredTypedObject,
+  ): Promise<void> {
+    if (this.composingTsController) return;
+    if (pdc.kind !== "PDCController" || !isRegisteredTsObserver(observer)) {
+      throw new ControlLabBridgeError("VALIDATION_ERROR", "Selecione um PDC e um observador TS registrados.");
+    }
+    const p = pdc.value;
+    const o = observer.value;
+    if ((p.dt ?? null) !== (o.dt ?? null)) {
+      throw new ControlLabBridgeError("HYPOTHESIS_VIOLATED", "PDC e observador devem ter o mesmo período de amostragem.");
+    }
+    const firstK = Array.isArray(p.K_i) ? p.K_i[0] : null;
+    const dims = (raw: unknown): unknown[] => isPlainObject(raw) && Array.isArray(raw.shape) ? raw.shape : [];
+    const [m, n] = dims(firstK);
+    const [states, columns] = dims(o.Ac);
+    const ports = isPlainObject(o.ports) && Array.isArray(o.ports.inputs) ? o.ports.inputs : [];
+    const u = ports.find(port => isPlainObject(port) && port.role === "u_ff");
+    const y = ports.find(port => isPlainObject(port) && port.role === "y");
+    if (typeof m !== "number" || typeof n !== "number" || n !== states || n !== columns ||
+        !isPlainObject(u) || u.size !== m || !isPlainObject(y) || typeof y.size !== "number") {
+      throw new ControlLabBridgeError("DIMENSION_MISMATCH", "Dimensões do PDC e das portas do observador são incompatíveis.");
+    }
+    const provenance = isPlainObject(o.provenance) && isPlainObject(o.provenance.ts_observer) ? o.provenance.ts_observer : {};
+    const model = isPlainObject(provenance.plant_ref) ? provenance.plant_ref : {};
+    const membership = isPlainObject(p.membership_ref) ? p.membership_ref : {};
+    if (model.id !== membership.model_id || model.revision !== membership.model_revision) {
+      throw new ControlLabBridgeError("HYPOTHESIS_VIOLATED", "Os dois objetos precisam pertencer à mesma revisão da planta TS.");
+    }
+
+    const client = this.shell.getClient();
+    const lqr = this.shell.getLqrWorkspace();
+    const context = { request_id: `compose-ts-${generateUuid()}`, project_id: lqr.getProjectId(), project_revision: lqr.getProjectRevision() };
+    const payload: ComposePdcObserverPayload = {
+      pdc_ref: { id: pdc.id, revision: pdc.revision },
+      observer_ref: { id: observer.id, revision: observer.revision },
+    };
+    const customId = this.interconnectOutputIdEl?.value.trim() ?? "";
+    const generation = this.interconnectModalGeneration;
+    const sameModal = () => generation === this.interconnectModalGeneration &&
+      this.shell.getOpenModalId() === "modal-workspace-interconnect";
+    const contextMatches = () => sameModal() && lqr.getProjectId() === context.project_id &&
+      lqr.getProjectRevision() === context.project_revision &&
+      this.interconnectSchemeEl?.value === "pdc_observer" &&
+      this.interconnectModelAEl?.value === pdc.key && this.interconnectModelBEl?.value === observer.key &&
+      (this.interconnectOutputIdEl?.value.trim() ?? "") === customId &&
+      !!this.findDockObjectByKey(pdc.key) && !!this.findDockObjectByKey(observer.key);
+
+    this.composingTsController = true;
+    this.syncInterconnectFeedbackSignVisibility();
+    try {
+      const resp = typeof client.composePdcObserver === "function"
+        ? await client.composePdcObserver(context, payload, { commitOnSuccess: false })
+        : await client.execute({
+            ...context, api_version: RPC_API_VERSION, operation: "core.compose_pdc_observer", payload, options: {},
+            timeout_policy: { hard_timeout_ms: 30000, cancel_on_supersede: false },
+          }, { commitOnSuccess: false });
+      if (!contextMatches()) return;
+      if (resp.status === "failure") {
+        throw new ControlLabBridgeError(resp.error?.code ?? "VALIDATION_ERROR",
+          resp.error?.message ?? "Falha ao compor PDC e observador.");
+      }
+      const raw = resp.result?.controller;
+      const warning = resp.result?.separation_warning;
+      if (!isPlainObject(raw) || raw.kind !== "DynamicController" || typeof raw.id !== "string" ||
+          !isCompositeTsController(raw) || typeof warning !== "string" || warning.length === 0) {
+        throw new ControlLabBridgeError("INTERNAL_ERROR", "O motor não retornou o controlador TS composto com aviso de estabilidade.");
+      }
+      const id = customId || raw.id;
+      const dto = { ...raw, id, revision: this.resolveNextRevision(id) };
+      const reg = await this.shell.getTypedWorkspace().registerTypedObject(dto, {
+        source: "manual", persistToIndexedDB: true,
+      });
+      this.render();
+      if (this.interconnectResultEl && sameModal()) {
+        this.interconnectResultEl.innerHTML = [
+          `<div class="subcard workspace-modal-result-card">`,
+          `<span class="badge badge-experimental">PDC + Observador TS</span> `,
+          `<strong>${escapeHtml(reg.id)}#r${reg.revision}</strong>`,
+          `<p>Controlador nominal registrado no Workspace.</p><p>${escapeHtml(warning)}</p></div>`,
+        ].join("");
+      }
+      this.shell.getAnnouncer().announce(`Controlador composto ${reg.id} registrado; estabilidade conjunta não verificada.`, "polite", "status");
+    } finally {
+      this.composingTsController = false;
+      this.syncInterconnectFeedbackSignVisibility();
+    }
+  }
+
   private async runInterconnect(): Promise<void> {
     try {
       const keyA = this.interconnectModelAEl?.value?.trim() ?? "";
@@ -2626,6 +2755,10 @@ export class WorkspaceDockController {
       }
 
       const rawScheme = this.interconnectSchemeEl?.value ?? "series";
+      if (rawScheme === "pdc_observer") {
+        await this.composeTsController(modelA, modelB);
+        return;
+      }
       const scheme: "series" | "parallel" | "feedback" =
         rawScheme === "parallel" || rawScheme === "feedback" ? rawScheme : "series";
       const feedbackSign: FeedbackSign =
@@ -3212,12 +3345,14 @@ export class WorkspaceDockController {
         dynCtrl.kind === "DynamicController" &&
         isPlainObject(dynCtrl.value.provenance) &&
         isPlainObject(dynCtrl.value.provenance.ts_observer);
+      const isTsComposite = dynCtrl.kind === "DynamicController" && isCompositeTsController(dynCtrl.value);
       const isLtiObserver =
-        !isTsObserver &&
+        !isTsObserver && !isTsComposite &&
         dynCtrl.kind === "DynamicController" &&
         dynCtrl.value.interconnection_scheme === "observer_based";
       const ctrlBadge =
-        dynCtrl.kind === "PDCController"
+        isTsComposite ? "PDC + Observador TS"
+        : dynCtrl.kind === "PDCController"
           ? "PDC (K[i])"
           : isTsObserver
             ? "Observador TS (L[i])"
@@ -3227,11 +3362,13 @@ export class WorkspaceDockController {
                 ? "Realim. Estados (K)"
                 : "LQG / Dinâmico";
       const ctrlAction =
-        dynCtrl.kind === "PDCController" || isTsObserver || isLtiObserver
+        isTsComposite ? "inspect-object"
+        : dynCtrl.kind === "PDCController" || isTsObserver || isLtiObserver
           ? "focus-lmi-controller"
           : "focus-lqr-controller";
       const ctrlActionLabel =
-        dynCtrl.kind === "PDCController"
+        isTsComposite ? "Inspecionar composição"
+        : dynCtrl.kind === "PDCController"
           ? "→ LMI/PDC"
           : isTsObserver
             ? "→ LMI/Obs. TS"
@@ -3243,7 +3380,7 @@ export class WorkspaceDockController {
           `<div class="dock-item" data-dock-item-key="${escapeHtml(dynCtrl.key)}">`,
           `<div class="dock-item-head">`,
           `<button type="button" class="dock-item-link" data-dock-action="inspect-object" data-object-key="${escapeHtml(dynCtrl.key)}" title="${escapeHtml(dynCtrl.id)}#r${dynCtrl.revision}">${renderDockCardTitleHtml(dynCtrl.id, dynCtrl.revision)}</button>`,
-          `<span class="badge badge-exact">${escapeHtml(ctrlBadge)}</span>`,
+          `<span class="badge ${isTsComposite ? "badge-experimental" : "badge-exact"}">${escapeHtml(ctrlBadge)}</span>`,
           `<button type="button" class="touch-control btn-secondary btn-small dock-remove-btn" data-action="dock-remove-item" data-obj-id="${escapeHtml(dynCtrl.id)}" data-obj-rev="${dynCtrl.revision}" aria-label="Remover ${escapeHtml(dynCtrl.id)} revisão ${dynCtrl.revision}" title="Remover item">×</button>`,
           `</div>`,
           `<div class="dock-item-summary">${escapeHtml(dynCtrl.summary)}</div>`,

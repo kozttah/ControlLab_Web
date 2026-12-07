@@ -1214,7 +1214,7 @@ test("WP-ROADMAP-TS-UNMEASURED-OBS: Observador TS com premissas não medidas (DS
   const vars = resObj.variables as Record<string, { shape: number[]; data: number[] }>;
   assert.ok(vars?.P && vars?.["N[1]"] && vars?.["N[2]"]);
 
-  // 2. LmiView UI: #lmi-ts-unmeasured-panel visibility, #btn-lmi-generate-ts-observer, and E2E L[1]/L[2] display
+  // 2. LmiView UI: #lmi-ts-unmeasured-panel visibility, #btn-lmi-generate-ts-observer, and a single recovered gain when no premise is measured
   let resolveDone: (() => void) | null = null;
   const donePromise = new Promise<void>((r) => {
     resolveDone = r;
@@ -1279,14 +1279,14 @@ test("WP-ROADMAP-TS-UNMEASURED-OBS: Observador TS com premissas não medidas (DS
   assert.ok(editorEl.value.includes("system ts (unmeasured_observer)"));
   assert.ok(editorEl.value.includes("recover L[i] = inv(P) * N[i]"));
   assert.equal(root.querySelector("#lmi-syntax-badge")!.textContent, "Sintaxe OK");
-  assert.ok(root.querySelector("#lmi-expanded-blocks-badge")!.textContent.includes("7 blocos LMI"));
+  assert.ok(root.querySelector("#lmi-expanded-blocks-badge")!.textContent.includes("2 blocos LMI"));
 
   root.querySelector('[data-action="lmi-solve"]')!.dispatchEvent("click");
   await donePromise;
 
   const gainText = root.querySelector("#lmi-recovered-gain")!.textContent;
   assert.ok(gainText.includes("L[1]"), `Esperado L[1] em '${gainText}'`);
-  assert.ok(gainText.includes("L[2]"), `Esperado L[2] em '${gainText}'`);
+  assert.ok(!gainText.includes("L[2]"), `Inesperado L[2] em '${gainText}'`);
 
   app.destroy();
 });

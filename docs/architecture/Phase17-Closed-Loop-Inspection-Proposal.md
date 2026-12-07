@@ -1,6 +1,6 @@
 # Fase 17 — Inspeção da malha fechada e simulação rápida
 
-**Estado:** escopo aprovado para execução, em validação. Não altera os critérios das Fases 15 e 16. Subordinada ao [CL-DIR-001](../../ControlLab_Web_Documento_Diretor_v1.0.md), ao [Workspace-First (ADR-014)](./ADR-014-workspace-centralized-system-definition.md) e à [ADR-013](./ADR-013-pvm-nonlinear-boundary-and-pathsim-export.md).
+**Estado:** [fase encerrada nos perfis auditados](../audits/handoffs/WP-PH17-09-F9-GATE.md). Não altera os critérios das Fases 15 e 16. Subordinada ao [CL-DIR-001](../../ControlLab_Web_Documento_Diretor_v1.0.md), ao [Workspace-First (ADR-014)](./ADR-014-workspace-centralized-system-definition.md) e à [ADR-013](./ADR-013-pvm-nonlinear-boundary-and-pathsim-export.md).
 
 ## O que a fase resolve
 

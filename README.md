@@ -30,7 +30,7 @@ A versão publicada é destinada a uso e validação em estágio beta, preservan
 
 ## Estado atual
 
-**Fase 17: implementação validada no CI e integrada à `main`.** O fechamento documental e o registro de aceite estão em andamento. A Fase 16 é a última fase já encerrada. O produto continua em estágio **beta**.
+**Última fase concluída: [Fase 17 — Inspeção de malha e sintonia SISO](./docs/audits/handoffs/WP-PH17-09-F9-GATE.md).** O produto continua em estágio **beta**; o parecer descreve os perfis de inspeção, simulação, sintonia, comparação e exportação efetivamente aceitos.
 
 | Gate / Marco | Resultado | Capacidade verificada |
 | --- | --- | --- |
@@ -47,7 +47,7 @@ A versão publicada é destinada a uso e validação em estágio beta, preservan
 | **Fase 14** | Encerrada | Expansão da exportação TS/PDC, consolidação da Identificação, Galeria de Exemplos e Relatório Técnico da Sessão. [Parecer F9](./docs/audits/handoffs/WP-PH14-06-F9-PHASE14-ORACLES-E2E-AND-CLOSURE.md). |
 | **Fase 15** | Encerrada | Paridade entre o motor e a interface em identificação, síntese, observadores TS, DSL e composição de controladores. [Parecer F9](./docs/audits/handoffs/WP-PH15-07-F9-PHASE15-PARITY-AUDIT-AND-E2E.md). |
 | **Fase 16** | Encerrada | Comparação A/B de controladores P/PI para plantas LTI SISO discretas de taxa única, com cenários, requisitos, relatório, CSV e reexecução por revisão. [Parecer F9](./docs/audits/handoffs/WP-PH16-07-F9-ENSAIO-GATE.md). |
-| **Fase 17** | Implementação validada | Inspeção passiva, simulação nominal, ensaio A/B SISO contínuo, PI/PID em s/z, otimização e síntese direta em perfis auditados. [CI de validação](https://github.com/kozttah/ControlLab_Web/actions/runs/47868629797). |
+| **Fase 17** | Encerrada | Inspeção passiva, simulação nominal, ensaio A/B SISO contínuo, PI/PID em s/z, otimização e síntese direta em perfis auditados. [Parecer F9](./docs/audits/handoffs/WP-PH17-09-F9-GATE.md). |
 
 O [CI de aceite da Fase 16](https://github.com/kozttah/ControlLab_Web/actions/runs/47845623646) passou em todos os jobs A–G, com dois perfis matemáticos e testes reais em Chromium e Firefox. O job H confirma separadamente a publicação no GitHub Pages. A [execução da Fase 9](https://github.com/kozttah/ControlLab_Web/actions/runs/45083984167) permanece como referência histórica, não como retrato da cobertura atual.
 

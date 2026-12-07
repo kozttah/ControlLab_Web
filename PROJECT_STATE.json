@@ -39,7 +39,7 @@
       "2026-12-04": 2,
       "2026-12-05": 5,
       "2026-12-06": 2,
-      "2026-12-07": 13
+      "2026-12-07": 22
     }
   },
   "audit_reference": {
@@ -9117,6 +9117,258 @@
       "f9_review": "accepted",
       "handoff_ref": "docs/audits/handoffs/WP-PH16-07-F9-ENSAIO-GATE.md",
       "acceptance_scope": "phase16_integrated_reproducible_experiments_and_documentation_closure"
+    },
+    {
+      "wp_id": "WP-PH17-01-F9-CONTRACT",
+      "front": "f9-integration-qa",
+      "phase": "Phase17-Closed-Loop-Inspection-and-SISO-Tuning",
+      "title": "Contratos passivos e oráculos independentes da Fase 17",
+      "allowed_paths": [
+        "contracts/schemas/",
+        "contracts/operations/",
+        "tests/oracles/",
+        "docs/architecture/"
+      ],
+      "dependencies": [
+        "WP-PH16-07-F9-ENSAIO-GATE"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python -m pytest tests/oracles/test_phase17_contracts.py -q",
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/Phase17-Closed-Loop-Inspection-Proposal.md",
+      "acceptance_requirements": [
+        "Validar evolução aditiva do arquivo de ensaio e referências independentes, preservando a Fase 16."
+      ],
+      "normative_tests": [
+        "T-PH17-01",
+        "T-PH17-02",
+        "T-PH17-03",
+        "T-PH17-04"
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-PH17-01-F9-CONTRACT.md",
+      "acceptance_scope": "passive_contracts_and_independent_oracles"
+    },
+    {
+      "wp_id": "WP-PH17-02-F2-LOOP",
+      "front": "f2-statespace",
+      "phase": "Phase17-Closed-Loop-Inspection-and-SISO-Tuning",
+      "title": "Descritor e execução da mesma malha fechada",
+      "allowed_paths": [
+        "control_lab/statespace/",
+        "tests/unit/f2/"
+      ],
+      "dependencies": [
+        "WP-PH17-01-F9-CONTRACT"
+      ],
+      "acceptance_cmd": "ruff check control_lab/statespace tests/unit/f2 && python -m pytest tests/unit/f2 -q",
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/Phase17-Closed-Loop-Inspection-Proposal.md",
+      "acceptance_requirements": [
+        "Validar simulação e descritor em s/z, referências/portas e regulação PDC com observador não linear."
+      ],
+      "normative_tests": [
+        "T-PH17-01",
+        "T-PH17-05"
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-PH17-02-F2-LOOP.md",
+      "acceptance_scope": "same_descriptor_nominal_lti_and_ts_observer"
+    },
+    {
+      "wp_id": "WP-PH17-03-F2-CONTINUOUS-AB",
+      "front": "f2-statespace",
+      "phase": "Phase17-Closed-Loop-Inspection-and-SISO-Tuning",
+      "title": "Ensaios A/B SISO LTI contínuos",
+      "allowed_paths": [
+        "control_lab/statespace/",
+        "tests/unit/f2/"
+      ],
+      "dependencies": [
+        "WP-PH17-01-F9-CONTRACT"
+      ],
+      "acceptance_cmd": "ruff check control_lab/statespace tests/unit/f2 && python -m pytest tests/unit/f2 -q",
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/Phase17-Closed-Loop-Inspection-Proposal.md",
+      "acceptance_requirements": [
+        "Executar os mesmos cenários por revisão em tempo contínuo sem converter o modelo nem quebrar o perfil discreto."
+      ],
+      "normative_tests": [
+        "T-PH17-02"
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-PH17-03-F2-CONTINUOUS-AB.md",
+      "acceptance_scope": "continuous_siso_ab_and_historical_replay"
+    },
+    {
+      "wp_id": "WP-PH17-04-F3-SISO-TUNING",
+      "front": "f3-frequency",
+      "phase": "Phase17-Closed-Loop-Inspection-and-SISO-Tuning",
+      "title": "Sintonia SISO PI/PID em s e z e síntese direta",
+      "allowed_paths": [
+        "control_lab/frequency/siso/",
+        "tests/unit/f3/"
+      ],
+      "dependencies": [
+        "WP-PH17-01-F9-CONTRACT"
+      ],
+      "acceptance_cmd": "ruff check control_lab/frequency/siso tests/unit/f3 && python -m pytest tests/unit/f3 -q",
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/Phase17-Closed-Loop-Inspection-Proposal.md",
+      "acceptance_requirements": [
+        "Separar estrutura, método e domínio; verificar regras publicadas, otimização por índice e síntese direta sem inversões inadmissíveis."
+      ],
+      "normative_tests": [
+        "T-PH17-03",
+        "T-PH17-04"
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-PH17-04-F3-SISO-TUNING.md",
+      "acceptance_scope": "siso_pi_pid_tuning_and_direct_synthesis_audited_profiles"
+    },
+    {
+      "wp_id": "WP-PH17-05-F1-RPC",
+      "front": "f1-core-io",
+      "phase": "Phase17-Closed-Loop-Inspection-and-SISO-Tuning",
+      "title": "Contratos canônicos e operações da Fase 17",
+      "allowed_paths": [
+        "control_lab/core/",
+        "control_lab/io/",
+        "tests/unit/f1/"
+      ],
+      "dependencies": [
+        "WP-PH17-02-F2-LOOP",
+        "WP-PH17-03-F2-CONTINUOUS-AB",
+        "WP-PH17-04-F3-SISO-TUNING"
+      ],
+      "acceptance_cmd": "ruff check control_lab/core tests/unit/f1 && python -m pytest tests/unit/f1 -q",
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/Phase17-Closed-Loop-Inspection-Proposal.md",
+      "acceptance_requirements": [
+        "Despachar somente operações tipadas e validar revisões, hipóteses e arquivos legados sem execução de conteúdo importado."
+      ],
+      "normative_tests": [
+        "T-PH17-01",
+        "T-PH17-02",
+        "T-PH17-03"
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-PH17-05-F1-RPC.md",
+      "acceptance_scope": "canonical_rpc_and_passive_inspected_export"
+    },
+    {
+      "wp_id": "WP-PH17-06-F7-BRIDGE",
+      "front": "f7-worker-bridge",
+      "phase": "Phase17-Closed-Loop-Inspection-and-SISO-Tuning",
+      "title": "Worker e referências exatas nos novos comandos",
+      "allowed_paths": [
+        "web/bridge/",
+        "web/worker/",
+        "web/storage/",
+        "tests/unit/f7/"
+      ],
+      "dependencies": [
+        "WP-PH17-05-F1-RPC"
+      ],
+      "acceptance_cmd": "npm --prefix web run typecheck && node scripts/run_web_tests.mjs --scope f7",
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/Phase17-Closed-Loop-Inspection-Proposal.md",
+      "acceptance_requirements": [
+        "Materializar referências exatas apenas no projeto de origem, sem armazenamento implícito de resultados."
+      ],
+      "normative_tests": [
+        "T-PH17-05"
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-PH17-06-F7-BRIDGE.md",
+      "acceptance_scope": "scoped_worker_references_and_archive_integrity"
+    },
+    {
+      "wp_id": "WP-PH17-07-F8-WORKSPACE",
+      "front": "f8-ui-charts",
+      "phase": "Phase17-Closed-Loop-Inspection-and-SISO-Tuning",
+      "title": "Inspeção, simulação e A/B contínuo no Workspace",
+      "allowed_paths": [
+        "web/app/",
+        "web/features/",
+        "tests/unit/f8/"
+      ],
+      "dependencies": [
+        "WP-PH17-06-F7-BRIDGE"
+      ],
+      "acceptance_cmd": "npm --prefix web run typecheck && node scripts/run_web_tests.mjs --scope f8",
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/Phase17-Closed-Loop-Inspection-Proposal.md",
+      "acceptance_requirements": [
+        "Listar conexões em tela móvel e encaminhar a mesma configuração para execução e, quando compatível, comparação."
+      ],
+      "normative_tests": [
+        "T-PH17-05"
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-PH17-07-F8-WORKSPACE.md",
+      "acceptance_scope": "workspace_mobile_inspection_and_comparison"
+    },
+    {
+      "wp_id": "WP-PH17-08-F8-TUNING",
+      "front": "f8-ui-charts",
+      "phase": "Phase17-Closed-Loop-Inspection-and-SISO-Tuning",
+      "title": "Estrutura, método e diagnóstico de sintonia na Aba 2",
+      "allowed_paths": [
+        "web/features/",
+        "web/app/",
+        "tests/unit/f8/"
+      ],
+      "dependencies": [
+        "WP-PH17-06-F7-BRIDGE"
+      ],
+      "acceptance_cmd": "npm --prefix web run typecheck && node scripts/run_web_tests.mjs --scope f8",
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/Phase17-Closed-Loop-Inspection-Proposal.md",
+      "acceptance_requirements": [
+        "Explicar a heurística e as regras, selecionar PI/PID, registrar o controlador e mostrar diagnósticos com hipóteses explícitas."
+      ],
+      "normative_tests": [
+        "T-PH17-05"
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-PH17-08-F8-TUNING.md",
+      "acceptance_scope": "siso_tuning_interface_and_explicit_registration"
+    },
+    {
+      "wp_id": "WP-PH17-09-F9-GATE",
+      "front": "f9-integration-qa",
+      "phase": "Phase17-Closed-Loop-Inspection-and-SISO-Tuning",
+      "title": "Auditoria integrada e fechamento documental da Fase 17",
+      "allowed_paths": [
+        "tests/oracles/",
+        "tests/e2e/",
+        "tests/wasm/",
+        "tests/security/",
+        "docs/manual/",
+        "docs/audits/handoffs/",
+        "README.md",
+        "docs/README.md"
+      ],
+      "dependencies": [
+        "WP-PH17-07-F8-WORKSPACE",
+        "WP-PH17-08-F8-TUNING"
+      ],
+      "acceptance_cmd": "ruff check control_lab tests && python -m pytest tests/oracles/ tests/security/ tests/e2e/test_phase17_workflows.py -q && python scripts/project_governance.py",
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/Phase17-Closed-Loop-Inspection-Proposal.md",
+      "acceptance_requirements": [
+        "Registrar CI A–G, navegador real, parecer independente, README, índice, Wiki e manuais MD/PDF."
+      ],
+      "normative_tests": [
+        "T-PH17-01",
+        "T-PH17-02",
+        "T-PH17-03",
+        "T-PH17-04",
+        "T-PH17-05"
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-PH17-09-F9-GATE.md",
+      "acceptance_scope": "phase17_integrated_audit_and_documentation_closure"
     }
   ],
   "audit_history": [

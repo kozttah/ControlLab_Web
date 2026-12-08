@@ -772,9 +772,9 @@ test("WP-UX-REFACTOR-02: StatespaceView (KPIs, badges PBH, filtros matriciais e 
   await app.shell.getLqrWorkspace().commitCurrentDesign();
   const kpiCards = root.querySelector<FakeElement>("#lqr-kpi-cards")!;
   assert.ok(kpiCards.textContent.includes("Ganho Ótimo K"));
-  assert.ok(kpiCards.textContent.includes("[2.0000, 3.0000]"));
+  assert.ok(kpiCards.textContent.includes("[2,0000, 3,0000]"));
   assert.ok(kpiCards.textContent.includes("Custo Ótimo J*"));
-  assert.ok(kpiCards.textContent.includes("13.0000"));
+  assert.ok(kpiCards.textContent.includes("13,0000"));
 
   root.querySelector('[data-action="analyze-open-loop"]')!.dispatchEvent("click");
   await new Promise((r) => setTimeout(r, 30));

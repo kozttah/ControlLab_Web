@@ -1,3 +1,4 @@
+import { decimalInputText } from "./decimal_input.ts";
 /**
  * Contrato declarativo ToolDescriptor, registro dinâmico de ferramentas e
  * renderizador declarativo integrado com CapabilityDescriptor e selos de maturidade
@@ -729,7 +730,7 @@ function renderToolViewModelToHtml(vm: Omit<RenderedToolViewModel, "toHtml">): s
             : c.type === "integer"
               ? ' step="1"'
               : ' step="any"';
-        controlHtml = `<input id="${cid}" type="number" class="touch-control" style="min-height:${c.touchTarget.minTouchTargetPx}px" data-tool-id="${safeId}" data-param-name="${safeParamName}" data-param-type="${escapeHtml(c.type)}"${minAttr}${maxAttr}${stepAttr} value="${escapeHtml(valStr)}" aria-invalid="${c.error ? "true" : "false"}" />`;
+        controlHtml = `<input id="${cid}" ${c.type === "integer" ? 'type="number"' : 'type="text" inputmode="decimal" data-decimal'} class="touch-control" style="min-height:${c.touchTarget.minTouchTargetPx}px" data-tool-id="${safeId}" data-param-name="${safeParamName}" data-param-type="${escapeHtml(c.type)}"${minAttr}${maxAttr}${stepAttr} value="${escapeHtml(decimalInputText(valStr))}" aria-invalid="${c.error ? "true" : "false"}" />`;
       } else if (c.type === "matrix" || c.type === "vector" || c.type === "json") {
         const placeholderAttr = c.shape_hint
           ? ` placeholder="${escapeHtml(c.shape_hint)}"`

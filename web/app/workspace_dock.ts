@@ -1,3 +1,4 @@
+import { parseDecimalInput, decimalInputText, numericInputTokens, numericInputListText, numericInputMatrixText } from "./decimal_input.ts";
 /**
  * Dock lateral esquerdo persistente (Workspace Dock) + Modal guiado "+ Novo" / "Editar"
  * seguindo CL-UX-DIR-001 v1.0.0 (`WP-UX-REFACTOR-01-SHELL-DOCK`) e
@@ -192,8 +193,7 @@ function readUploadedTextFile(file: File): Promise<string> {
 }
 
 function parseCoeffList(raw: string, fieldLabel: string): number[] {
-  const parts = raw
-    .split(/[\s,;]+/)
+  const parts = numericInputTokens(raw)
     .map((s) => s.trim())
     .filter((s) => s.length > 0);
   if (parts.length === 0) {
@@ -202,7 +202,7 @@ function parseCoeffList(raw: string, fieldLabel: string): number[] {
       `${fieldLabel} deve conter ao menos um coeficiente numérico.`,
     );
   }
-  const nums = parts.map((p) => Number(p));
+  const nums = parts.map((p) => parseDecimalInput(p));
   if (nums.some((v) => !Number.isFinite(v))) {
     throw new ControlLabBridgeError(
       "VALIDATION_ERROR",
@@ -260,11 +260,10 @@ function parseMatrixText(raw: string, matrixName: string): number[][] {
     );
   }
   const matrix = rowStrings.map((rowStr) =>
-    rowStr
-      .split(/[\s,]+/)
+    numericInputTokens(rowStr)
       .map((c) => c.trim())
       .filter((c) => c.length > 0)
-      .map((c) => Number(c)),
+      .map((c) => parseDecimalInput(c)),
   );
   const cols = matrix[0]?.length ?? 0;
   if (
@@ -285,7 +284,7 @@ function parseMatrixText(raw: string, matrixName: string): number[][] {
 function parseOptionalSampleTime(raw: string): number | null {
   const trimmed = raw.trim();
   if (trimmed === "") return null;
-  const val = Number(trimmed);
+  const val = parseDecimalInput(trimmed);
   if (!Number.isFinite(val) || val <= 0) {
     throw new ControlLabBridgeError(
       "VALIDATION_ERROR",
@@ -702,7 +701,7 @@ export class WorkspaceDockController {
     if (this.ssBwEl && !this.ssBwEl.value) this.ssBwEl.value = "[[0], [1]]";
     if (this.ssDywEl && !this.ssDywEl.value) this.ssDywEl.value = "[[0]]";
     if (this.ssCzEl && !this.ssCzEl.value) this.ssCzEl.value = "[[1, 0], [0, 1]]";
-    if (this.ssDzuEl && !this.ssDzuEl.value) this.ssDzuEl.value = "[[0], [0.1]]";
+    if (this.ssDzuEl && !this.ssDzuEl.value) this.ssDzuEl.value = "0; 0,1";
     if (this.ssDzwEl && !this.ssDzwEl.value) this.ssDzwEl.value = "[[0], [0]]";
 
     this.polyIdEl = this.container.querySelector<HTMLInputElement>("#new-poly-id");
@@ -854,11 +853,11 @@ export class WorkspaceDockController {
       const preset = DOCK_SS_PRESETS[this.ssPresetEl?.value ?? ""];
       if (!preset) return;
       if (this.ssIdEl) this.ssIdEl.value = `ss-${preset.id}`;
-      if (this.ssDtEl) this.ssDtEl.value = preset.dt === null ? "" : String(preset.dt);
-      if (this.ssAEl) this.ssAEl.value = JSON.stringify(preset.A);
-      if (this.ssBEl) this.ssBEl.value = JSON.stringify(preset.B);
-      if (this.ssCEl) this.ssCEl.value = JSON.stringify(preset.C);
-      if (this.ssDEl) this.ssDEl.value = JSON.stringify(preset.D);
+      if (this.ssDtEl) this.ssDtEl.value = preset.dt === null ? "" : decimalInputText(preset.dt);
+      if (this.ssAEl) this.ssAEl.value = numericInputMatrixText(preset.A);
+      if (this.ssBEl) this.ssBEl.value = numericInputMatrixText(preset.B);
+      if (this.ssCEl) this.ssCEl.value = numericInputMatrixText(preset.C);
+      if (this.ssDEl) this.ssDEl.value = numericInputMatrixText(preset.D);
     });
 
     const syncSsGenVisibility = (): void => {
@@ -1039,7 +1038,7 @@ export class WorkspaceDockController {
 
   private generatePolytopicFromActivePlant(): void {
     const mats = this.getActivePlant2D();
-    const rawDelta = Number(this.polyDeltaEl?.value ?? "15");
+    const rawDelta = parseDecimalInput(this.polyDeltaEl?.value ?? "15");
     const deltaPct = Number.isFinite(rawDelta) ? Math.max(1, Math.min(80, rawDelta)) : 15;
     const delta = deltaPct / 100;
     const count = Math.max(2, this.polyVerticesState.length);
@@ -1133,8 +1132,8 @@ export class WorkspaceDockController {
         [
           `<div class="lmi-premise-row" data-ts-premise-idx="${idx}">`,
           `<label class="lmi-mf-field">Variável <input type="text" class="touch-control lmi-mf-input" data-ts-premise-field="name" data-ts-premise-idx="${idx}" value="${escapeHtml(p.name)}" aria-label="Nome da premissa ${idx + 1}" /></label>`,
-          `<label class="lmi-mf-field">z_min <input type="number" step="any" class="touch-control lmi-mf-input" data-ts-premise-field="min" data-ts-premise-idx="${idx}" value="${escapeHtml(p.minText)}" aria-label="Limite inferior z_min da premissa ${idx + 1}" /></label>`,
-          `<label class="lmi-mf-field">z_max <input type="number" step="any" class="touch-control lmi-mf-input" data-ts-premise-field="max" data-ts-premise-idx="${idx}" value="${escapeHtml(p.maxText)}" aria-label="Limite superior z_max da premissa ${idx + 1}" /></label>`,
+          `<label class="lmi-mf-field">z_min <input type="text" inputmode="decimal" data-decimal step="any" class="touch-control lmi-mf-input" data-ts-premise-field="min" data-ts-premise-idx="${idx}" value="${escapeHtml(decimalInputText(p.minText))}" aria-label="Limite inferior z_min da premissa ${idx + 1}" /></label>`,
+          `<label class="lmi-mf-field">z_max <input type="text" inputmode="decimal" data-decimal step="any" class="touch-control lmi-mf-input" data-ts-premise-field="max" data-ts-premise-idx="${idx}" value="${escapeHtml(decimalInputText(p.maxText))}" aria-label="Limite superior z_max da premissa ${idx + 1}" /></label>`,
           `<div class="lmi-premise-actions">`,
           `<label class="lmi-check-label"><input type="checkbox" data-ts-premise-field="measured" data-ts-premise-idx="${idx}"${p.measured ? " checked" : ""} /> Medida</label>`,
           canRemove
@@ -1235,8 +1234,8 @@ export class WorkspaceDockController {
     return validateConvexMembershipFunctions(
       this.tsPremisesState.map((p) => ({
         name: p.name,
-        min: p.minText.trim() === "" ? Number.NaN : Number(p.minText),
-        max: p.maxText.trim() === "" ? Number.NaN : Number(p.maxText),
+        min: p.minText.trim() === "" ? Number.NaN : parseDecimalInput(p.minText),
+        max: p.maxText.trim() === "" ? Number.NaN : parseDecimalInput(p.maxText),
       })),
       this.tsMfState.map((m, idx) => ({
         label: `h${formatSubscript(idx + 1)}(z)`,
@@ -1398,30 +1397,30 @@ export class WorkspaceDockController {
       const num = val.num as Array<Array<{ data?: number[] }>> | undefined;
       const den = val.den as Array<Array<{ data?: number[] }>> | undefined;
       if (this.tfNumEl && num?.[0]?.[0]?.data) {
-        this.tfNumEl.value = num[0][0].data.join(", ");
+        this.tfNumEl.value = numericInputListText(num[0][0].data);
       }
       if (this.tfDenEl && den?.[0]?.[0]?.data) {
-        this.tfDenEl.value = den[0][0].data.join(", ");
+        this.tfDenEl.value = numericInputListText(den[0][0].data);
       }
       if (this.tfDtEl) {
-        this.tfDtEl.value = typeof val.dt === "number" ? String(val.dt) : "";
+        this.tfDtEl.value = typeof val.dt === "number" ? decimalInputText(val.dt) : "";
       }
     } else if (targetObj.kind === "StateSpace") {
       this.modalMode = "ss";
       if (this.ssPresetEl) this.ssPresetEl.value = "custom";
       if (this.ssIdEl) this.ssIdEl.value = targetObj.id;
       if (this.ssDtEl) {
-        this.ssDtEl.value = typeof val.dt === "number" ? String(val.dt) : "";
+        this.ssDtEl.value = typeof val.dt === "number" ? decimalInputText(val.dt) : "";
       }
       const mats = val.matrices as Record<string, unknown> | undefined;
       const A = tensorTo2D(mats?.A) ?? [[0, 1], [0, 0]];
       const B = tensorTo2D(mats?.B) ?? [[0], [1]];
       const C = tensorTo2D(mats?.C) ?? [[1, 0]];
       const D = tensorTo2D(mats?.D) ?? [[0]];
-      if (this.ssAEl) this.ssAEl.value = JSON.stringify(A);
-      if (this.ssBEl) this.ssBEl.value = JSON.stringify(B);
-      if (this.ssCEl) this.ssCEl.value = JSON.stringify(C);
-      if (this.ssDEl) this.ssDEl.value = JSON.stringify(D);
+      if (this.ssAEl) this.ssAEl.value = numericInputMatrixText(A);
+      if (this.ssBEl) this.ssBEl.value = numericInputMatrixText(B);
+      if (this.ssCEl) this.ssCEl.value = numericInputMatrixText(C);
+      if (this.ssDEl) this.ssDEl.value = numericInputMatrixText(D);
 
       const gen = extractGeneralizedChannels(val.provenance);
       const enW = Boolean(gen?.enable_w);
@@ -1429,20 +1428,20 @@ export class WorkspaceDockController {
       if (this.ssEnableWEl) this.ssEnableWEl.checked = enW;
       if (this.ssEnableZEl) this.ssEnableZEl.checked = enZ;
       setElHidden(this.ssGenPanelEl, !(enW || enZ));
-      if (this.ssBwEl && gen?.Bw) this.ssBwEl.value = JSON.stringify(gen.Bw);
-      if (this.ssDywEl && gen?.Dyw) this.ssDywEl.value = JSON.stringify(gen.Dyw);
-      if (this.ssCzEl && gen?.Cz) this.ssCzEl.value = JSON.stringify(gen.Cz);
-      if (this.ssDzuEl && gen?.Dzu) this.ssDzuEl.value = JSON.stringify(gen.Dzu);
-      if (this.ssDzwEl && gen?.Dzw) this.ssDzwEl.value = JSON.stringify(gen.Dzw);
+      if (this.ssBwEl && gen?.Bw) this.ssBwEl.value = numericInputMatrixText(gen.Bw);
+      if (this.ssDywEl && gen?.Dyw) this.ssDywEl.value = numericInputMatrixText(gen.Dyw);
+      if (this.ssCzEl && gen?.Cz) this.ssCzEl.value = numericInputMatrixText(gen.Cz);
+      if (this.ssDzuEl && gen?.Dzu) this.ssDzuEl.value = numericInputMatrixText(gen.Dzu);
+      if (this.ssDzwEl && gen?.Dzw) this.ssDzwEl.value = numericInputMatrixText(gen.Dzw);
     } else if (targetObj.kind === "polytopic_uncertain") {
       this.modalMode = "polytopic";
       if (this.polyIdEl) this.polyIdEl.value = targetObj.id;
       if (this.polyDtEl) {
-        this.polyDtEl.value = typeof val.dt === "number" ? String(val.dt) : "";
+        this.polyDtEl.value = typeof val.dt === "number" ? decimalInputText(val.dt) : "";
       }
       const prov = isPlainObject(val.provenance) ? val.provenance : {};
       if (this.polyDeltaEl && typeof prov.delta_pct === "number") {
-        this.polyDeltaEl.value = String(prov.delta_pct);
+        this.polyDeltaEl.value = decimalInputText(prov.delta_pct);
       }
       const rawVerts = Array.isArray(val.vertices) ? val.vertices : [];
       this.polyVerticesState = rawVerts.map((v, idx) => {
@@ -1464,7 +1463,7 @@ export class WorkspaceDockController {
       this.modalMode = "ts";
       if (this.tsIdEl) this.tsIdEl.value = targetObj.id;
       if (this.tsDtEl) {
-        this.tsDtEl.value = typeof val.dt === "number" ? String(val.dt) : "";
+        this.tsDtEl.value = typeof val.dt === "number" ? decimalInputText(val.dt) : "";
       }
       const ms = isPlainObject(val.membership_spec) ? val.membership_spec : {};
       const pa = isPlainObject(val.premise_availability) ? val.premise_availability : {};
@@ -1817,7 +1816,7 @@ export class WorkspaceDockController {
       this.clearModalError();
       const id = (this.polyIdEl?.value?.trim() ?? "") || "poly-planta";
       const dtVal = parseOptionalSampleTime(this.polyDtEl?.value ?? "");
-      const rawDelta = Number(this.polyDeltaEl?.value ?? "15");
+      const rawDelta = parseDecimalInput(this.polyDeltaEl?.value ?? "15");
       const deltaPct = Number.isFinite(rawDelta) ? rawDelta : 15;
       const { n, m, p, vertices } = validateAndParseVertexRows(
         this.polyVerticesState,
@@ -1903,8 +1902,8 @@ export class WorkspaceDockController {
           );
         }
         seenPremises.add(name);
-        const lo = Number(pRow.minText);
-        const hi = Number(pRow.maxText);
+        const lo = parseDecimalInput(pRow.minText);
+        const hi = parseDecimalInput(pRow.maxText);
         if (!Number.isFinite(lo) || !Number.isFinite(hi) || lo > hi) {
           throw new ControlLabBridgeError(
             "VALIDATION_ERROR",
@@ -1981,7 +1980,7 @@ export class WorkspaceDockController {
     try {
       this.clearModalError();
       const id = (this.csvIdEl?.value?.trim() ?? "") || "ds-ensaio";
-      const fracRaw = Number(this.csvTrainFracEl?.value ?? "0.7");
+      const fracRaw = parseDecimalInput(this.csvTrainFracEl?.value ?? "0.7");
       const trainFraction = Number.isFinite(fracRaw) ? fracRaw : 0.7;
       const csvText = this.csvContentEl?.value ?? "";
       await this.shell.getIdentificationWorkspace().importCsvDataset(csvText, {

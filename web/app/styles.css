@@ -1749,9 +1749,11 @@ textarea {
 .mimo-synthesis-col select,
 .mimo-synthesis-col input[type="text"],
 .mimo-synthesis-col input[type="number"],
+.mimo-synthesis-col input[data-decimal],
 .mimo-hinf-weights-grid select,
 .mimo-hinf-weights-grid input[type="text"],
-.mimo-hinf-weights-grid input[type="number"] {
+.mimo-hinf-weights-grid input[type="number"],
+.mimo-hinf-weights-grid input[data-decimal] {
   width: 100%;
   max-width: 100%;
   min-width: 0;

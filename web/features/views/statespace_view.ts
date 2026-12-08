@@ -1,3 +1,4 @@
+import { parseDecimalInput, decimalInputText, numericInputTokens } from "../../app/decimal_input.ts";
 /**
  * Bancada da Aba 3 — Espaço de Estados & Síntese LQR
  * seguindo CL-UX-DIR-001 v1.0.0 Seção 4.3 (`WP-UX-REFACTOR-02-IDENT-SISO-LQR`).
@@ -295,17 +296,17 @@ export function parseObserverPolesInput(
   raw: string,
 ): Array<{ real: number; imag: number }> {
   const tokens = raw
-    .split(/[,;]+/)
+    .split(/;|,(?=\s)/u)
     .map((t) => t.replace(/\s+/g, ""))
     .filter((t) => t.length > 0);
   if (tokens.length === 0) {
     throw new ControlLabBridgeError(
       "VALIDATION_ERROR",
-      "Informe os polos desejados do observador (ex: -4, -5).",
+      "Informe os polos desejados do observador (ex: -4; -5).",
     );
   }
   return tokens.map((tok) => {
-    const normalized = tok.replace(/i/gi, "j");
+    const normalized = tok.replace(/i/gi, "j").replace(/,/g, ".");
     if (!normalized.includes("j")) {
       const re = Number(normalized);
       if (!Number.isFinite(re)) {
@@ -321,7 +322,7 @@ export function parseObserverPolesInput(
     if (!match) {
       throw new ControlLabBridgeError(
         "VALIDATION_ERROR",
-        `Polo complexo inválido para observador: '${tok}'. Use ex: -3+2j, -3-2j.`,
+        `Polo complexo inválido para observador: '${tok}'. Use ex: -3+2j; -3-2j.`,
       );
     }
     const rePart = match[1];
@@ -358,16 +359,24 @@ export function parseNumericVectorInput(
   expectedLen: number,
   label: string,
 ): number[] {
-  const cleaned = raw.replace(/[\[\]]/g, "").trim();
+  const text = raw.trim();
+  if (text.startsWith("[") && text.endsWith("]")) {
+    // Explicit JSON vectors retain JSON comma semantics.
+    try {
+      const json: unknown = JSON.parse(text);
+      if (Array.isArray(json) && json.length && json.every((value) => typeof value === "number" && Number.isFinite(value)) &&
+          (expectedLen === 0 || expectedLen === json.length)) return json as number[];
+    } catch { /* A bracketed localized vector still uses the loose grammar below. */ }
+  }
+  const cleaned = text.replace(/[\[\]]/g, "").trim();
   if (cleaned.length === 0) {
     return new Array<number>(expectedLen).fill(0);
   }
-  const tokens = cleaned
-    .split(/[,;\s]+/)
+  const tokens = numericInputTokens(cleaned)
     .map((t) => t.trim())
     .filter((t) => t.length > 0);
   const vals = tokens.map((tok) => {
-    const v = Number(tok);
+    const v = parseDecimalInput(tok);
     if (!Number.isFinite(v)) {
       throw new ControlLabBridgeError(
         "VALIDATION_ERROR",
@@ -538,7 +547,7 @@ function renderMatrixGridBlockHtml(
       const idx = r * cols + c;
       const val = Number.isFinite(data[idx]) ? data[idx] : 0;
       cells.push(
-        `<input type="number" step="any" class="lqr-matrix-cell" data-matrix="${matrixName}" data-row="${r}" data-col="${c}" value="${escapeHtml(String(val))}" aria-label="${escapeHtml(matrixName)}[${r}][${c}]" />`,
+        `<input type="text" inputmode="decimal" data-decimal step="any" class="lqr-matrix-cell" data-matrix="${matrixName}" data-row="${r}" data-col="${c}" value="${escapeHtml(decimalInputText(String(val)))}" aria-label="${escapeHtml(matrixName)}[${r}][${c}]" />`,
       );
     }
   }
@@ -647,7 +656,7 @@ export function renderStatespaceViewHtml(initialDims: { n: number; m: number; p:
     `<div class="tool-field"><label for="lqr-dim-n">Estados n (1–6)</label><input id="lqr-dim-n" type="number" min="1" max="6" step="1" class="touch-control" value="${initialDims.n}" aria-label="Dimensão n de estados" /></div>`,
     `<div class="tool-field"><label for="lqr-dim-m">Entradas m (1–4)</label><input id="lqr-dim-m" type="number" min="1" max="4" step="1" class="touch-control" value="${initialDims.m}" aria-label="Dimensão m de entradas" /></div>`,
     `<div class="tool-field"><label for="lqr-dim-p">Saídas p (1–4)</label><input id="lqr-dim-p" type="number" min="1" max="4" step="1" class="touch-control" value="${initialDims.p}" aria-label="Dimensão p de saídas" /></div>`,
-    `<div class="tool-field"><label for="lqr-dim-dt">dt (vazio = contínuo)</label><input id="lqr-dim-dt" type="number" min="0" step="any" placeholder="contínuo" class="touch-control" aria-label="Passo de amostragem dt" /></div>`,
+    `<div class="tool-field"><label for="lqr-dim-dt">dt (vazio = contínuo)</label><input id="lqr-dim-dt" type="text" inputmode="decimal" data-decimal min="0" step="any" placeholder="contínuo" class="touch-control" aria-label="Passo de amostragem dt" /></div>`,
     `</div>`,
     `<div class="lqr-matrix-filter-bar" role="group" aria-label="Filtro do editor matricial">`,
     `<button type="button" id="btn-lqr-filter-all" class="touch-control btn-primary btn-small" data-matrix-filter="all" aria-pressed="true">Todas</button>`,
@@ -673,16 +682,16 @@ export function renderStatespaceViewHtml(initialDims: { n: number; m: number; p:
     `<div id="obs-kalman-fields" class="lqr-matrix-dims">`,
     `<div class="tool-field">`,
     `<label for="obs-qn-scale">Escala Qn (Ruído de Processo)</label>`,
-    `<input id="obs-qn-scale" type="number" min="0" step="any" value="0.1" class="touch-control" aria-label="Escala Qn (Ruído de Processo)" />`,
+    `<input id="obs-qn-scale" type="text" inputmode="decimal" data-decimal min="0" step="any" value="0,1" class="touch-control" aria-label="Escala Qn (Ruído de Processo)" />`,
     `</div>`,
     `<div class="tool-field">`,
     `<label for="obs-rn-scale">Escala Rn (Ruído de Medição)</label>`,
-    `<input id="obs-rn-scale" type="number" min="0" step="any" value="0.05" class="touch-control" aria-label="Escala Rn (Ruído de Medição)" />`,
+    `<input id="obs-rn-scale" type="text" inputmode="decimal" data-decimal min="0" step="any" value="0,05" class="touch-control" aria-label="Escala Rn (Ruído de Medição)" />`,
     `</div>`,
     `</div>`,
     `<div id="obs-luenberger-fields" class="tool-field" hidden>`,
-    `<label for="obs-poles-input">Polos desejados de (A - LC), ex: -4, -5 ou -3+2j, -3-2j</label>`,
-    `<input id="obs-poles-input" type="text" value="-4, -5" class="touch-control" aria-label="Polos desejados de (A - LC)" />`,
+    `<label for="obs-poles-input">Polos desejados de (A - LC), ex: -4; -5 ou -3+2j; -3-2j</label>`,
+    `<input id="obs-poles-input" type="text" value="-4; -5" class="touch-control" aria-label="Polos desejados de (A - LC)" />`,
     `</div>`,
     `<div class="lqr-matrix-dims">`,
     `<div class="tool-field">`,
@@ -691,7 +700,7 @@ export function renderStatespaceViewHtml(initialDims: { n: number; m: number; p:
     `</div>`,
     `<div class="tool-field">`,
     `<label for="obs-t-final">Tempo de simulação (s)</label>`,
-    `<input id="obs-t-final" type="number" min="0.1" step="any" value="6" class="touch-control" aria-label="Tempo de simulação (s)" />`,
+    `<input id="obs-t-final" type="text" inputmode="decimal" data-decimal min="0.1" step="any" value="6" class="touch-control" aria-label="Tempo de simulação (s)" />`,
     `</div>`,
     `</div>`,
     `<div class="panel-actions">`,
@@ -1099,7 +1108,7 @@ export class StatespaceView {
         const cell = this.matrixGridsEl?.querySelector<HTMLInputElement>(
           `input[data-matrix="${matrixName}"][data-row="${r}"][data-col="${c}"]`,
         );
-        const val = cell ? Number(cell.value) : 0;
+        const val = cell ? parseDecimalInput(cell.value) : 0;
         if (!Number.isFinite(val)) {
           throw new ControlLabBridgeError(
             "VALIDATION_ERROR",
@@ -1139,7 +1148,7 @@ export class StatespaceView {
     if (this.dimMEl && doc?.activeElement !== this.dimMEl) this.dimMEl.value = String(this.editorDims.m);
     if (this.dimPEl && doc?.activeElement !== this.dimPEl) this.dimPEl.value = String(this.editorDims.p);
     if (this.dimDtEl && doc?.activeElement !== this.dimDtEl) {
-      this.dimDtEl.value = plant.dt === null ? "" : String(plant.dt);
+      this.dimDtEl.value = plant.dt === null ? "" : decimalInputText(plant.dt);
     }
     this.renderMatrixEditorGrids(this.editorDims, {
       A: plant.matrices.A.data,
@@ -1179,19 +1188,19 @@ export class StatespaceView {
       this.lastSyncedPhase15DimsKey = dimsKey;
       const { n, m, p } = this.editorDims;
       if (this.ppPolesInputEl && doc?.activeElement !== this.ppPolesInputEl) {
-        this.ppPolesInputEl.value = Array.from({ length: n }, (_, i) => String(-(i + 2))).join(", ");
+        this.ppPolesInputEl.value = Array.from({ length: n }, (_, i) => String(-(i + 2))).join("; ");
       }
       if (this.lqiQDiagInputEl && doc?.activeElement !== this.lqiQDiagInputEl) {
-        this.lqiQDiagInputEl.value = Array.from({ length: n + p }, () => "1").join(", ");
+        this.lqiQDiagInputEl.value = Array.from({ length: n + p }, () => "1").join("; ");
       }
       if (this.lqiRDiagInputEl && doc?.activeElement !== this.lqiRDiagInputEl) {
-        this.lqiRDiagInputEl.value = Array.from({ length: m }, () => "1").join(", ");
+        this.lqiRDiagInputEl.value = Array.from({ length: m }, () => "1").join("; ");
       }
       if (this.kalmanQnDiagInputEl && doc?.activeElement !== this.kalmanQnDiagInputEl) {
-        this.kalmanQnDiagInputEl.value = Array.from({ length: n }, () => "0.1").join(", ");
+        this.kalmanQnDiagInputEl.value = Array.from({ length: n }, () => "0,1").join("; ");
       }
       if (this.kalmanRnDiagInputEl && doc?.activeElement !== this.kalmanRnDiagInputEl) {
-        this.kalmanRnDiagInputEl.value = Array.from({ length: p }, () => "0.05").join(", ");
+        this.kalmanRnDiagInputEl.value = Array.from({ length: p }, () => "0,05").join("; ");
       }
       if (this.eqCTextareaEl && doc?.activeElement !== this.eqCTextareaEl) {
         const cMat = Array.from({ length: n }, (_, r) =>
@@ -1389,9 +1398,9 @@ export class StatespaceView {
     const handleDimChange = (): void => {
       const clampDim = (val: number, min: number, max: number, fallback: number): number =>
         Number.isInteger(val) ? Math.min(max, Math.max(min, val)) : fallback;
-      const nextN = clampDim(Number(this.dimNEl?.value ?? this.editorDims.n), 1, 6, this.editorDims.n);
-      const nextM = clampDim(Number(this.dimMEl?.value ?? this.editorDims.m), 1, 4, this.editorDims.m);
-      const nextP = clampDim(Number(this.dimPEl?.value ?? this.editorDims.p), 1, 4, this.editorDims.p);
+      const nextN = clampDim(parseDecimalInput(this.dimNEl?.value ?? this.editorDims.n), 1, 6, this.editorDims.n);
+      const nextM = clampDim(parseDecimalInput(this.dimMEl?.value ?? this.editorDims.m), 1, 4, this.editorDims.m);
+      const nextP = clampDim(parseDecimalInput(this.dimPEl?.value ?? this.editorDims.p), 1, 4, this.editorDims.p);
       const prevN = this.editorDims.n;
       const prevM = this.editorDims.m;
       const prevP = this.editorDims.p;
@@ -1462,7 +1471,7 @@ export class StatespaceView {
         try {
           const { n, m, p } = this.editorDims;
           const dtRaw = this.dimDtEl?.value?.trim() ?? "";
-          const dtVal = dtRaw === "" ? null : Number(dtRaw);
+          const dtVal = dtRaw === "" ? null : parseDecimalInput(dtRaw);
           if (dtVal !== null && (!Number.isFinite(dtVal) || dtVal <= 0)) {
             throw new ControlLabBridgeError(
               "VALIDATION_ERROR",
@@ -1841,8 +1850,8 @@ export class StatespaceView {
       const rev = Math.max(lqr.getProjectRevision(), client.getCommittedRevision(projectId));
 
       if (mode === "kalman_lqg") {
-        const qnScale = Number(this.obsQnScaleEl?.value ?? "0.1");
-        const rnScale = Number(this.obsRnScaleEl?.value ?? "0.05");
+        const qnScale = parseDecimalInput(this.obsQnScaleEl?.value ?? "0.1");
+        const rnScale = parseDecimalInput(this.obsRnScaleEl?.value ?? "0.05");
         if (!Number.isFinite(qnScale) || qnScale < 0) {
           throw new ControlLabBridgeError(
             "VALIDATION_ERROR",
@@ -2038,7 +2047,7 @@ export class StatespaceView {
         n,
         "x̂(0)",
       );
-      const tFinal = Number(this.obsTFinalEl?.value ?? "6");
+      const tFinal = parseDecimalInput(this.obsTFinalEl?.value ?? "6");
       if (!Number.isFinite(tFinal) || tFinal <= 0) {
         throw new ControlLabBridgeError(
           "VALIDATION_ERROR",
@@ -2633,7 +2642,7 @@ export class StatespaceView {
     const decimals = this.shell.getDisplayDecimals();
 
     try {
-      const dt = Number(this.zohDtInputEl?.value ?? "0.1");
+      const dt = parseDecimalInput(this.zohDtInputEl?.value ?? "0.1");
       if (!Number.isFinite(dt) || dt <= 0) {
         throw new ControlLabBridgeError(
           "VALIDATION_ERROR",
@@ -3159,7 +3168,7 @@ export class StatespaceView {
       const riccatiBadge =
         plant.dt === null
           ? `<span class="badge badge-stable" data-riccati-method="care">CARE (Contínuo)</span>`
-          : `<span class="badge badge-stable" data-riccati-method="dare">DARE (Discreto dt=${escapeHtml(String(plant.dt))} s)</span>`;
+          : `<span class="badge badge-stable" data-riccati-method="dare">DARE (Discreto dt=${escapeHtml(decimalInputText(plant.dt))} s)</span>`;
 
       const riccatiVerified = committed
         ? `<span class="badge badge-numeric_verified">Solução Riccati Verificada ✓</span>`

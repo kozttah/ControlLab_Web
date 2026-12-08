@@ -1,3 +1,4 @@
+import { parseDecimalInput, numericInputTokens } from "../../app/decimal_input.ts";
 /**
  * Bancada da Aba 4 — Análise MIMO na Frequência
  * seguindo CL-UX-DIR-001 v1.0.0 Seção 4.4 (`WP-UX-REFACTOR-03-MIMO-FUZZY-LMI`).
@@ -527,7 +528,7 @@ export function extractHinfControllerMatrices(
 function formatMatrixCopyBlock(name: string, mat: number[][] | null, decimals: number): string {
   if (!mat || mat.length === 0) return `${name} = []`;
   const rows = mat.map(
-    (row) => `  [${row.map((v) => formatNumericDisplay(v, decimals)).join(", ")}]`,
+    (row) => `  [${row.map((v) => formatNumericDisplay(v, decimals, { decimalSeparator: "." })).join(", ")}]`,
   );
   return `${name} = [\n${rows.join(",\n")}\n]`;
 }
@@ -678,9 +679,9 @@ export function renderMimoViewHtml(): string {
     `</div>`,
     `<div class="mimo-params-row panel-actions">`,
     `<label for="mimo-w-min">ω_min (rad/s)</label>`,
-    `<input type="number" id="mimo-w-min" class="touch-control id-param-input" min="0.0001" max="1000" step="0.01" value="0.01" aria-label="Frequência mínima MIMO" />`,
+    `<input type="text" inputmode="decimal" data-decimal id="mimo-w-min" class="touch-control id-param-input" min="0.0001" max="1000" step="0.01" value="0,01" aria-label="Frequência mínima MIMO" />`,
     `<label for="mimo-w-max">ω_max (rad/s)</label>`,
-    `<input type="number" id="mimo-w-max" class="touch-control id-param-input" min="0.1" max="100000" step="10" value="100" aria-label="Frequência máxima MIMO" />`,
+    `<input type="text" inputmode="decimal" data-decimal id="mimo-w-max" class="touch-control id-param-input" min="0.1" max="100000" step="10" value="100" aria-label="Frequência máxima MIMO" />`,
     `<label for="mimo-n-points">Pontos</label>`,
     `<input type="number" id="mimo-n-points" class="touch-control id-param-input" min="8" max="500" step="5" value="40" aria-label="Número de pontos MIMO" />`,
     `<label for="mimo-loop-select">Malha de Abertura</label>`,
@@ -729,8 +730,8 @@ export function renderMimoViewHtml(): string {
     `<div class="mimo-synthesis-col">`,
     `<h5>1. Desacoplador SVD</h5>`,
     `<div class="mimo-params-row panel-actions">`,
-    `<label for="mimo-decoupler-omega">Frequências alvo ω (rad/s, separadas por vírgula)</label>`,
-    `<input type="text" id="mimo-decoupler-omega" class="touch-control" value="0.1, 1.0, 10.0" placeholder="ex: 0.1, 1.0, 10.0" aria-label="Frequências alvo ω (rad/s, separadas por vírgula)" />`,
+    `<label for="mimo-decoupler-omega">Frequências alvo ω (rad/s, separadas por espaços)</label>`,
+    `<input type="text" id="mimo-decoupler-omega" class="touch-control" value="0,1 1,0 10,0" placeholder="ex: 0,1 1,0 10,0" aria-label="Frequências alvo ω (rad/s, separadas por espaços)" />`,
     `<label for="mimo-decoupler-mode">Ordem do Desacoplador</label>`,
     `<select id="mimo-decoupler-mode" class="touch-control" aria-label="Ordem de realização do desacoplador">`,
     `<option value="auto" selected>Automática (menor ordem própria)</option>`,
@@ -748,10 +749,10 @@ export function renderMimoViewHtml(): string {
     `<div class="mimo-synthesis-col">`,
     `<h5>2. Simulação em Malha Fechada (Degrau Canal-a-Canal)</h5>`,
     `<div class="mimo-params-row panel-actions">`,
-    `<label for="mimo-cl-gains">Ganhos diagonais K_diag (ex: 1.0, 1.0)</label>`,
-    `<input type="text" id="mimo-cl-gains" class="touch-control" value="1.0, 1.0" aria-label="Ganhos diagonais K_diag" />`,
+    `<label for="mimo-cl-gains">Ganhos diagonais K_diag (ex: 1,0 1,0)</label>`,
+    `<input type="text" id="mimo-cl-gains" class="touch-control" value="1,0 1,0" aria-label="Ganhos diagonais K_diag" />`,
     `<label for="mimo-cl-t-final">Tempo final (s)</label>`,
-    `<input type="number" id="mimo-cl-t-final" class="touch-control id-param-input" min="0.1" step="1" value="10.0" aria-label="Tempo final da simulação MIMO" />`,
+    `<input type="text" inputmode="decimal" data-decimal id="mimo-cl-t-final" class="touch-control id-param-input" min="0.1" step="1" value="10,0" aria-label="Tempo final da simulação MIMO" />`,
     `<label class="mimo-toggle-label"><input type="checkbox" id="mimo-cl-use-decoupler" /> Aplicar Desacoplador W₁(s) em série</label>`,
     `<label class="mimo-toggle-label"><input type="checkbox" id="mimo-cl-use-selected-ctrl" /> Usar controlador K(s) selecionado no topo</label>`,
     `<button type="button" id="btn-mimo-simulate-cl" class="touch-control btn-primary" data-action="mimo-simulate-cl">Simular Malha Fechada (Degrau Canal-a-Canal)</button>`,
@@ -764,12 +765,12 @@ export function renderMimoViewHtml(): string {
     `<div id="mimo-hinf-card" class="subcard mimo-hinf-card">`,
     `<h4>Síntese Robusta ℋ∞ com Planta Generalizada P(s)</h4>`,
     `<div class="mimo-hinf-weights-grid">`,
-    `<div class="tool-field"><label for="hinf-ws-dc">Ganho DC de W_S</label><input type="number" id="hinf-ws-dc" class="touch-control id-param-input" min="0.1" step="10" value="100" /></div>`,
-    `<div class="tool-field"><label for="hinf-ws-wb">Banda ω_B de W_S (rad/s)</label><input type="number" id="hinf-ws-wb" class="touch-control id-param-input" min="0.001" step="0.1" value="1.0" /></div>`,
-    `<div class="tool-field"><label for="hinf-ws-ms">Pico M_S de W_S</label><input type="number" id="hinf-ws-ms" class="touch-control id-param-input" min="0.1" step="0.1" value="2.0" /></div>`,
-    `<div class="tool-field"><label for="hinf-wu-gain">Peso de Controle W_U</label><input type="number" id="hinf-wu-gain" class="touch-control id-param-input" min="0.0001" step="0.01" value="0.05" /></div>`,
-    `<div class="tool-field"><label for="hinf-wt-wb">Corte ω_T de W_T (rad/s)</label><input type="number" id="hinf-wt-wb" class="touch-control id-param-input" min="0.01" step="1" value="10.0" /></div>`,
-    `<div class="tool-field"><label for="hinf-wt-mt">Pico M_T de W_T</label><input type="number" id="hinf-wt-mt" class="touch-control id-param-input" min="0.1" step="0.1" value="1.5" /></div>`,
+    `<div class="tool-field"><label for="hinf-ws-dc">Ganho DC de W_S</label><input type="text" inputmode="decimal" data-decimal id="hinf-ws-dc" class="touch-control id-param-input" min="0.1" step="10" value="100" /></div>`,
+    `<div class="tool-field"><label for="hinf-ws-wb">Banda ω_B de W_S (rad/s)</label><input type="text" inputmode="decimal" data-decimal id="hinf-ws-wb" class="touch-control id-param-input" min="0.001" step="0.1" value="1,0" /></div>`,
+    `<div class="tool-field"><label for="hinf-ws-ms">Pico M_S de W_S</label><input type="text" inputmode="decimal" data-decimal id="hinf-ws-ms" class="touch-control id-param-input" min="0.1" step="0.1" value="2,0" /></div>`,
+    `<div class="tool-field"><label for="hinf-wu-gain">Peso de Controle W_U</label><input type="text" inputmode="decimal" data-decimal id="hinf-wu-gain" class="touch-control id-param-input" min="0.0001" step="0.01" value="0,05" /></div>`,
+    `<div class="tool-field"><label for="hinf-wt-wb">Corte ω_T de W_T (rad/s)</label><input type="text" inputmode="decimal" data-decimal id="hinf-wt-wb" class="touch-control id-param-input" min="0.01" step="1" value="10,0" /></div>`,
+    `<div class="tool-field"><label for="hinf-wt-mt">Pico M_T de W_T</label><input type="text" inputmode="decimal" data-decimal id="hinf-wt-mt" class="touch-control id-param-input" min="0.1" step="0.1" value="1,5" /></div>`,
     `</div>`,
     `<div class="panel-actions">`,
     `<button type="button" id="btn-mimo-design-hinf" class="touch-control btn-primary" data-action="mimo-design-hinf">Sintetizar Controlador H∞ (Planta Generalizada P)</button>`,
@@ -911,7 +912,7 @@ export class MimoView {
       if (!this.rgaSliderEl || !this.snapshot) return;
       const idx = Math.max(
         0,
-        Math.min(this.snapshot.rgaEntries.length - 1, Math.round(Number(this.rgaSliderEl.value) || 0)),
+        Math.min(this.snapshot.rgaEntries.length - 1, Math.round(parseDecimalInput(this.rgaSliderEl.value) || 0)),
       );
       this.selectedRgaIndex = idx;
       this.renderRgaHeatmap();
@@ -1000,9 +1001,9 @@ export class MimoView {
         );
       }
 
-      const wMin = Number(this.wMinEl?.value ?? 0.01);
-      const wMax = Number(this.wMaxEl?.value ?? 100);
-      const nPoints = Math.round(Number(this.nPointsEl?.value ?? 40));
+      const wMin = parseDecimalInput(this.wMinEl?.value ?? 0.01);
+      const wMax = parseDecimalInput(this.wMaxEl?.value ?? 100);
+      const nPoints = Math.round(parseDecimalInput(this.nPointsEl?.value ?? 40));
       if (!Number.isFinite(wMin) || wMin <= 0 || !Number.isFinite(wMax) || wMax <= wMin) {
         throw new ControlLabBridgeError(
           "VALIDATION_ERROR",
@@ -1253,16 +1254,16 @@ export class MimoView {
         );
       }
 
-      const rawOmegaText = String(this.decouplerOmegaEl?.value ?? "0.1, 1.0, 10.0").trim();
-      const omegaTokens = rawOmegaText.split(/[\s,;]+/).filter((tok) => tok.length > 0);
-      const omegaList = omegaTokens.map((tok) => Number(tok));
+      const rawOmegaText = String(this.decouplerOmegaEl?.value ?? "0,1 1,0 10,0").trim();
+      const omegaTokens = numericInputTokens(rawOmegaText).filter((tok) => tok.length > 0);
+      const omegaList = omegaTokens.map((tok) => parseDecimalInput(tok));
       if (
         omegaList.length === 0 ||
         omegaList.some((w) => !Number.isFinite(w) || w < 0)
       ) {
         throw new ControlLabBridgeError(
           "VALIDATION_ERROR",
-          "Frequências alvo ω inválidas. Informe números finitos >= 0 separados por vírgula (ex: 0.1, 1.0, 10.0).",
+          "Frequências alvo ω inválidas. Informe números finitos >= 0 separados por espaços (ex: 0,1 1,0 10,0).",
         );
       }
       const omegaTarget = omegaList[Math.floor(omegaList.length / 2)];
@@ -1326,9 +1327,9 @@ export class MimoView {
       const decouplerRgaEntries: ParsedRgaEntry[] = [];
       if (decoupledPlantObj) {
         try {
-          const wMinVal = Number(this.wMinEl?.value ?? 0.01);
-          const wMaxVal = Number(this.wMaxEl?.value ?? 100);
-          const nPtsVal = Math.round(Number(this.nPointsEl?.value ?? 40));
+          const wMinVal = parseDecimalInput(this.wMinEl?.value ?? 0.01);
+          const wMaxVal = parseDecimalInput(this.wMaxEl?.value ?? 100);
+          const nPtsVal = Math.round(parseDecimalInput(this.nPointsEl?.value ?? 40));
           const safeWMin = Number.isFinite(wMinVal) && wMinVal > 0 ? wMinVal : 0.01;
           const safeWMax = Number.isFinite(wMaxVal) && wMaxVal > safeWMin ? wMaxVal : 100;
           const safeNPts = Number.isInteger(nPtsVal) && nPtsVal >= 2 && nPtsVal <= 500 ? nPtsVal : 40;
@@ -1451,7 +1452,7 @@ export class MimoView {
         );
       }
 
-      const tFinal = Number(this.clTFinalEl?.value ?? 10.0);
+      const tFinal = parseDecimalInput(this.clTFinalEl?.value ?? 10.0);
       if (!Number.isFinite(tFinal) || tFinal <= 0) {
         throw new ControlLabBridgeError("VALIDATION_ERROR", "Tempo final deve ser finito e > 0.");
       }
@@ -1471,15 +1472,14 @@ export class MimoView {
       if (useSelectedCtrl && selectedCtrlRef) {
         params.controller_ref = selectedCtrlRef;
       } else {
-        const rawGainsText = String(this.clGainsEl?.value ?? "1.0, 1.0").trim();
-        const parsedGains = rawGainsText
-          .split(/[\s,;]+/)
+        const rawGainsText = String(this.clGainsEl?.value ?? "1,0 1,0").trim();
+        const parsedGains = numericInputTokens(rawGainsText)
           .filter((tok) => tok.length > 0)
-          .map((tok) => Number(tok));
+          .map((tok) => parseDecimalInput(tok));
         if (parsedGains.length === 0 || parsedGains.some((g) => !Number.isFinite(g))) {
           throw new ControlLabBridgeError(
             "VALIDATION_ERROR",
-            "Ganhos diagonais K_diag inválidos. Informe números separados por vírgula (ex: 1.0, 1.0).",
+            "Ganhos diagonais K_diag inválidos. Informe números separados por espaços (ex: 1,0 1,0).",
           );
         }
         params.controller_gains = parsedGains;
@@ -1565,12 +1565,12 @@ export class MimoView {
         );
       }
 
-      const wsDc = Number(this.hinfWsDcEl?.value ?? 100);
-      const wsWb = Number(this.hinfWsWbEl?.value ?? 1.0);
-      const wsMs = Number(this.hinfWsMsEl?.value ?? 2.0);
-      const wuGain = Number(this.hinfWuGainEl?.value ?? 0.05);
-      const wtWb = Number(this.hinfWtWbEl?.value ?? 10.0);
-      const wtMt = Number(this.hinfWtMtEl?.value ?? 1.5);
+      const wsDc = parseDecimalInput(this.hinfWsDcEl?.value ?? 100);
+      const wsWb = parseDecimalInput(this.hinfWsWbEl?.value ?? 1.0);
+      const wsMs = parseDecimalInput(this.hinfWsMsEl?.value ?? 2.0);
+      const wuGain = parseDecimalInput(this.hinfWuGainEl?.value ?? 0.05);
+      const wtWb = parseDecimalInput(this.hinfWtWbEl?.value ?? 10.0);
+      const wtMt = parseDecimalInput(this.hinfWtMtEl?.value ?? 1.5);
 
       if (
         !Number.isFinite(wsDc) ||

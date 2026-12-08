@@ -1,3 +1,4 @@
+import { parseDecimalInput, numericInputTokens } from "../../app/decimal_input.ts";
 /**
  * Helpers e renderização HTML dos painéis da Fase 15 na Aba 3 (Espaço de Estados):
  * 1. Síntese Adicional: Alocação de Polos, LQI e Filtro de Kalman (#ss-advanced-synthesis-panel)
@@ -108,7 +109,7 @@ export function parseMatrixTextareaInput(raw: string, label: string): number[][]
   if (trimmed.length === 0) {
     throw new ControlLabBridgeError(
       "VALIDATION_ERROR",
-      `Informe a matriz ${label} (ex: [[0, 1], [-2, -0.5]] ou 0, 1; -2, -0.5).`,
+      `Informe a matriz ${label} (ex: 0 1; -2 -0,5 ou JSON).`,
     );
   }
 
@@ -172,8 +173,7 @@ export function parseMatrixTextareaInput(raw: string, label: string): number[][]
   const rows: number[][] = [];
   let expectedCols = -1;
   for (const r of rawRows) {
-    const tokens = r
-      .split(/[,\s]+/)
+    const tokens = numericInputTokens(r)
       .map((t) => t.trim())
       .filter((t) => t.length > 0);
     if (tokens.length === 0) continue;
@@ -185,7 +185,7 @@ export function parseMatrixTextareaInput(raw: string, label: string): number[][]
       );
     }
     const numRow = tokens.map((tok) => {
-      const v = Number(tok);
+      const v = parseDecimalInput(tok);
       if (!Number.isFinite(v)) {
         throw new ControlLabBridgeError(
           "VALIDATION_ERROR",
@@ -429,7 +429,7 @@ export function renderStatespacePhase15PanelsHtml(): string {
     `<h4>Alocação de Polos (<code>design_pole_placement</code>)</h4>`,
     `<div class="tool-field">`,
     `<label for="ss-pp-poles">Polos desejados (reais ou conjugados, ex: -2+2j, -2-2j ou -3, -4)</label>`,
-    `<input id="ss-pp-poles" type="text" class="touch-control" value="-2, -3" aria-label="Polos desejados para alocação de polos" />`,
+    `<input id="ss-pp-poles" type="text" class="touch-control" value="-2; -3" aria-label="Polos desejados para alocação de polos" />`,
     `</div>`,
     `<div class="panel-actions">`,
     `<button type="button" id="btn-ss-design-pole-placement" class="touch-control btn-primary btn-small" data-action="ss-design-pole-placement">Alocar Polos</button>`,
@@ -447,7 +447,7 @@ export function renderStatespacePhase15PanelsHtml(): string {
     `<div class="ss-phase15-fields-row">`,
     `<div class="tool-field">`,
     `<label for="ss-lqi-q-diag">Diagonal de Q aumentada [x; ξ]</label>`,
-    `<input id="ss-lqi-q-diag" type="text" class="touch-control" value="1, 1, 1" aria-label="Diagonal de Q aumentada para LQI" />`,
+    `<input id="ss-lqi-q-diag" type="text" class="touch-control" value="1 1 1" aria-label="Diagonal de Q aumentada para LQI" />`,
     `</div>`,
     `<div class="tool-field">`,
     `<label for="ss-lqi-r-diag">Diagonal de R</label>`,
@@ -470,11 +470,11 @@ export function renderStatespacePhase15PanelsHtml(): string {
     `<div class="ss-phase15-fields-row">`,
     `<div class="tool-field">`,
     `<label for="ss-kalman-qn-diag">Diagonal Qn (ruído de processo)</label>`,
-    `<input id="ss-kalman-qn-diag" type="text" class="touch-control" value="0.1, 0.1" aria-label="Diagonal Qn de ruído de processo" />`,
+    `<input id="ss-kalman-qn-diag" type="text" class="touch-control" value="0,1 0,1" aria-label="Diagonal Qn de ruído de processo" />`,
     `</div>`,
     `<div class="tool-field">`,
     `<label for="ss-kalman-rn-diag">Diagonal Rn (ruído de medição)</label>`,
-    `<input id="ss-kalman-rn-diag" type="text" class="touch-control" value="0.05" aria-label="Diagonal Rn de ruído de medição" />`,
+    `<input id="ss-kalman-rn-diag" type="text" class="touch-control" value="0,05" aria-label="Diagonal Rn de ruído de medição" />`,
     `</div>`,
     `</div>`,
     `<div class="panel-actions">`,
@@ -495,7 +495,7 @@ export function renderStatespacePhase15PanelsHtml(): string {
     `<div class="ss-phase15-inline-bar">`,
     `<div class="tool-field">`,
     `<label for="ss-zoh-dt">Período de amostragem Ts (s &gt; 0)</label>`,
-    `<input id="ss-zoh-dt" type="number" min="0" step="any" value="0.1" class="touch-control" aria-label="Período de amostragem Ts para discretização ZOH" />`,
+    `<input id="ss-zoh-dt" type="text" inputmode="decimal" data-decimal min="0" step="any" value="0,1" class="touch-control" aria-label="Período de amostragem Ts para discretização ZOH" />`,
     `</div>`,
     `<div class="panel-actions">`,
     `<button type="button" id="btn-ss-discretize-zoh" class="touch-control btn-primary btn-small" data-action="ss-discretize-zoh">Discretizar (ZOH)</button>`,

@@ -1,3 +1,4 @@
+import { decimalInputText, parseDecimalInput, numericInputTokens } from "./decimal_input.ts";
 /**
  * Adaptador DOM/browser enxuto para o ControlLab Web (alinhado com `/index.html`,
  * `/app/main.js` em `web/worker/service_worker.ts`, CL-DIR-001 e CL-UX-DIR-001).
@@ -179,8 +180,7 @@ function makeFloat64Tensor(shape: number[], data: number[]): RealTensor {
 }
 
 function parseCommaNumberList(raw: string, fieldName: string): number[] {
-  const parts = raw
-    .split(/[\s,;]+/)
+  const parts = numericInputTokens(raw)
     .map((s) => s.trim())
     .filter((s) => s.length > 0);
   if (parts.length === 0) {
@@ -189,7 +189,7 @@ function parseCommaNumberList(raw: string, fieldName: string): number[] {
       `${fieldName} deve conter ao menos um coeficiente numérico.`,
     );
   }
-  const nums = parts.map((p) => Number(p));
+  const nums = parts.map((p) => parseDecimalInput(p));
   if (nums.some((v) => !Number.isFinite(v))) {
     throw new ControlLabBridgeError(
       "VALIDATION_ERROR",
@@ -256,6 +256,14 @@ export function mountControlLabApp(
             packages: ["numpy", "scipy", BROWSER_RUNTIME_ASSETS.controlLabWheel],
           },
         }));
+
+  const normalizeDecimalField = (event: Event): void => {
+    const field = event.target as HTMLInputElement | null;
+    if (field?.matches?.("input[data-decimal]")) {
+      field.value = decimalInputText(field.value.trim());
+    }
+  };
+  container.addEventListener("focusout", normalizeDecimalField);
 
   const initialTabFromHash = readTabFromLocationHash();
   const shell = new ControlLabShell({
@@ -360,8 +368,8 @@ export function mountControlLabApp(
     `<div class="typed-tf-builder-grid">`,
     `<div class="tool-field"><label for="typed-tf-id">ID</label><input id="typed-tf-id" type="text" class="touch-control" value="tf-custom" aria-label="ID da TransferFunction" /></div>`,
     `<div class="tool-field"><label for="typed-tf-num">Numerador (ex: 1)</label><input id="typed-tf-num" type="text" class="touch-control" value="1" aria-label="Numerador da TransferFunction" /></div>`,
-    `<div class="tool-field"><label for="typed-tf-den">Denominador (ex: 1, 1)</label><input id="typed-tf-den" type="text" class="touch-control" value="1, 1" aria-label="Denominador da TransferFunction" /></div>`,
-    `<div class="tool-field"><label for="typed-tf-dt">dt (vazio = contínuo)</label><input id="typed-tf-dt" type="number" min="0" step="any" placeholder="contínuo" class="touch-control" aria-label="Passo dt da TransferFunction" /></div>`,
+    `<div class="tool-field"><label for="typed-tf-den">Denominador (ex.: 1 1)</label><input id="typed-tf-den" type="text" class="touch-control" value="1 1" aria-label="Denominador da TransferFunction" /></div>`,
+    `<div class="tool-field"><label for="typed-tf-dt">dt (vazio = contínuo)</label><input id="typed-tf-dt" type="text" inputmode="decimal" data-decimal min="0" step="any" placeholder="contínuo" class="touch-control" aria-label="Passo dt da TransferFunction" /></div>`,
     `</div>`,
     `<div class="panel-actions"><button type="button" id="btn-register-tf-builder" class="touch-control btn-primary" data-action="register-tf-builder">Registrar TransferFunction</button></div>`,
     `</div>`,
@@ -1575,7 +1583,7 @@ export function mountControlLabApp(
         );
       }
       const dtRaw = typedTfDtEl?.value?.trim() ?? "";
-      const dtVal = dtRaw === "" ? null : Number(dtRaw);
+      const dtVal = dtRaw === "" ? null : parseDecimalInput(dtRaw);
       if (dtVal !== null && (!Number.isFinite(dtVal) || dtVal <= 0)) {
         throw new ControlLabBridgeError(
           "VALIDATION_ERROR",
@@ -1864,7 +1872,7 @@ export function mountControlLabApp(
         "value" in target ? String((target as HTMLInputElement | HTMLSelectElement).value) : "";
       if (paramType === "number" || paramType === "integer") {
         tabsCtrl.setToolParameters(toolId, {
-          [paramName]: rawVal.trim() === "" ? "" : Number(rawVal),
+          [paramName]: rawVal.trim() === "" ? "" : parseDecimalInput(rawVal),
         });
       } else if (paramType === "json" || paramType === "matrix" || paramType === "vector") {
         if (rawVal.trim() === "") {
@@ -2019,6 +2027,7 @@ export function mountControlLabApp(
     shell,
     client,
     destroy: () => {
+      container.removeEventListener?.("focusout", normalizeDecimalField);
       if (typeof globalThis.removeEventListener === "function") {
         globalThis.removeEventListener("blur", onWindowBlur);
       }

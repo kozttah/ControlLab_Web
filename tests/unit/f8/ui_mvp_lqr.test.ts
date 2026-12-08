@@ -889,8 +889,8 @@ test("WCAG 2.2 AA: contraste (>=4.5:1 / >=3.0:1), toque >=44px, teclado, FocusRe
     const snap = await shell.getLqrWorkspace().commitCurrentDesign();
     assert.ok(snap !== null);
     const rawVal = 1.23456789012345;
-    assert.equal(formatNumericDisplay(rawVal, 2), "1.23");
-    assert.equal(formatNumericDisplay(rawVal, 6), "1.234568");
+    assert.equal(formatNumericDisplay(rawVal, 2), "1,23");
+    assert.equal(formatNumericDisplay(rawVal, 6), "1,234568");
     assert.equal(rawVal, 1.23456789012345);
 
     shell.setDisplayDecimals(2);
@@ -898,7 +898,7 @@ test("WCAG 2.2 AA: contraste (>=4.5:1 / >=3.0:1), toque >=44px, teclado, FocusRe
     shell.setDisplayDecimals(6);
     const comp = shell.compareExperiments();
     assert.equal(comp.length, 1);
-    assert.equal(comp[0].K_display?.[0][0], "2.000000");
+    assert.equal(comp[0].K_display?.[0][0], "2,000000");
     // Valor float64 interno permanece exato!
     assert.equal(shell.getLqrWorkspace().getCommittedSnapshot()?.K?.data[0], 2.0);
 

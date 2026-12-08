@@ -723,7 +723,7 @@ test("Phase 2: Coerência em Tempo Discreto (dt = 0.05) na Aba 2 SISO (C(z), G(z
     rootEl.querySelector<FakeElement>("#btn-siso-apply-comp")!.click();
     await flushMicrotasks();
 
-    assert.ok(loopBar.textContent.includes("z - 0.5") && loopBar.textContent.includes("z - 0.8"));
+    assert.ok(loopBar.textContent.includes("z - 0,5") && loopBar.textContent.includes("z - 0,8"));
 
     // Verifica que a avaliação de Bode limita ω_max à frequência de Nyquist π/dt
     const { bodeChart } = await siso.evaluateBodeAndMargins({ customWMax: 500 });

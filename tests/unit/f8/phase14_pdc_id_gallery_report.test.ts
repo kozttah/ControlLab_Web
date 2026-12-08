@@ -535,7 +535,7 @@ test("Phase 14 Tab 7: .pvm export UI supports TPMT, FEMT, feedforward/integral t
     assert.match(metaText, /SampleHold/);
     assert.equal(
       root.querySelector<FakeElement>("#lmi-pathview-step")!.value,
-      "0.05",
+      "0,05",
       "Discrete TS plant should default step to plant.dt",
     );
 
@@ -703,29 +703,29 @@ test("Phase 14 Tab 1: Identification tools promoted to stable & diagnostics card
 
     const icCard = root.querySelector<FakeElement>("#id-information-criteria-card")!;
     assert.ok(icCard, "#id-information-criteria-card must be rendered");
-    assert.match(icCard.textContent, /-412\.5/);
-    assert.match(icCard.textContent, /-411\.9/);
-    assert.match(icCard.textContent, /-401\.2/);
+    assert.match(icCard.textContent, /-412,5/);
+    assert.match(icCard.textContent, /-411,9/);
+    assert.match(icCard.textContent, /-401,2/);
     assert.match(icCard.textContent, /110/);
 
     const peCard = root.querySelector<FakeElement>("#id-pe-diagnostics-card")!;
     assert.ok(peCard, "#id-pe-diagnostics-card must be rendered");
     assert.match(peCard.textContent, /PE Satisfeita/);
-    assert.match(peCard.textContent, /12\.34/);
+    assert.match(peCard.textContent, /12,34/);
     assert.match(peCard.textContent, /8/);
 
     const residCard = root.querySelector<FakeElement>("#id-residual-diagnostics-card")!;
     assert.ok(residCard, "#id-residual-diagnostics-card must be rendered");
-    assert.match(residCard.textContent, /8\.42/);
-    assert.match(residCard.textContent, /0\.751/);
+    assert.match(residCard.textContent, /8,42/);
+    assert.match(residCard.textContent, /0,751/);
     assert.match(residCard.textContent, /Brancura OK/);
     assert.match(residCard.textContent, /Independência OK/);
 
     const tvCard = root.querySelector<FakeElement>("#id-train-val-metrics-card")!;
     assert.ok(tvCard, "#id-train-val-metrics-card must be rendered");
-    assert.match(tvCard.textContent, /96\.4/);
-    assert.match(tvCard.textContent, /0\.9987/);
-    assert.match(tvCard.textContent, /0\.072/);
+    assert.match(tvCard.textContent, /96,4/);
+    assert.match(tvCard.textContent, /0,9987/);
+    assert.match(tvCard.textContent, /0,072/);
   } finally {
     app.destroy();
   }

@@ -559,7 +559,7 @@ test("WP-ROADMAP-ANFIS-TAB5: card ANFIS na Aba 5 treina via fuzzy.fit_anfis, ren
   const trainBtn = root.querySelector<FakeElement>("#btn-fuzzy-train-anfis")!;
   assert.ok(nmfsEl && mftypeEl && epochsEl && lrEl && trainBtn);
   assert.equal(epochsEl.value, "25");
-  assert.equal(lrEl.value, "0.02");
+  assert.equal(lrEl.value, "0,02");
 
   // Treina com gaussian e 2 MFs
   nmfsEl.value = "2";

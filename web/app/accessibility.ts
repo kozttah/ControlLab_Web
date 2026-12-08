@@ -662,6 +662,7 @@ export class AriaLiveAnnouncer {
 export interface NumericFormatOptions {
   scientificThreshold?: number;
   trimTrailingZeros?: boolean;
+  decimalSeparator?: "," | ".";
 }
 
 /**
@@ -702,7 +703,7 @@ export function formatNumericDisplay(
       }
     }
   }
-  return formatted;
+  return options?.decimalSeparator === "." ? formatted : formatted.replace(".", ",");
 }
 
 export function formatMatrixDisplay(
@@ -710,13 +711,14 @@ export function formatMatrixDisplay(
   rows: number,
   cols: number,
   decimals = 4,
+  options?: NumericFormatOptions,
 ): string[][] {
   const out: string[][] = [];
   for (let r = 0; r < rows; r += 1) {
     const row: string[] = [];
     for (let c = 0; c < cols; c += 1) {
       const idx = r * cols + c;
-      row.push(idx < data.length ? formatNumericDisplay(data[idx], decimals) : "—");
+      row.push(idx < data.length ? formatNumericDisplay(data[idx], decimals, options) : "—");
     }
     out.push(row);
   }

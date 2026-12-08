@@ -6,6 +6,8 @@
 
 Abra o laboratório e aguarde **Motor: ready**. O Workspace reúne os modelos, os dados e os controladores usados nas sete bancadas.
 
+**Entrada numérica em português:** use vírgula decimal (`0,05`) e espaços entre os elementos de vetores (`0 0 0,05 0`). Em matrizes digitadas como texto, separe colunas com espaços e linhas com quebra de linha ou ponto e vírgula (`0 1; -2 -0,5`). Os campos numéricos também aceitam ponto decimal ao colar valores. Campos identificados como JSON e editores de código mantêm a sintaxe do formato; arquivos importados ou exportados não mudam.
+
 | Roteiro | O que exercitar | Material |
 | --- | --- | --- |
 | Identificação ARX e Subespaços | Estime modelos `ARX`, `OE` e `MOESP`/`N4SID` com critérios `AIC`/`AICc`/`BIC`/`FPE`, persistência de excitação (`PE`) e teste de Ljung-Box na Aba 1 consolidada. | [Seção 10.2](./manual/Manual_de_Uso_ControlLab_Web.md#102-bancada-de-identificação-consolidada-aba-1--status-estável) · [Projeto `.ctrlab`](./manual/assets/identificacao_arx_subespacos.ctrlab) |

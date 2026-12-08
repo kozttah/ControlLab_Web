@@ -1,3 +1,4 @@
+import { parseDecimalInput, decimalInputText } from "../../app/decimal_input.ts";
 /**
  * Bancada da Aba 7 — LMIs, SDPs e Síntese Robusta
  * seguindo CL-LMI-DSL-DIR-001 v1.0.0, CL-UX-DIR-001 v1.0.0 Seção 4.6, ADR-010 e ADR-014
@@ -499,19 +500,13 @@ function parseOptionalIntegralGainsJson(
 function parseOptionalVectorSpaces(raw: string, label: string): number[] | undefined {
   const trimmed = raw.trim();
   if (!trimmed) return undefined;
-  if (/[,;]/.test(trimmed)) {
-    throw new ControlLabBridgeError(
-      "VALIDATION_ERROR",
-      `${label}: use ponto decimal e separe os valores por espaços.`,
-    );
-  }
   const tokens = trimmed
     .replace(/^\[|\]$/g, "")
     .trim()
     .split(/\s+/)
     .filter(Boolean);
   if (tokens.length === 0) return undefined;
-  const nums = tokens.map((t) => Number(t));
+  const nums = tokens.map((t) => parseDecimalInput(t));
   if (nums.some((v) => !Number.isFinite(v))) {
     throw new ControlLabBridgeError(
       "VALIDATION_ERROR",
@@ -676,9 +671,9 @@ export function formatLmiMatricesCopyText(
     .map((item) => {
       const { mat, isScalar } = item;
       if ((isScalar || (mat.rows === 1 && mat.cols === 1)) && mat.data.length === 1) {
-        return `${item.label} = ${formatNumericDisplay(mat.data[0], decimals)}`;
+        return `${item.label} = ${formatNumericDisplay(mat.data[0], decimals, { decimalSeparator: "." })}`;
       }
-      const rows = formatMatrixDisplay(mat.data, mat.rows, mat.cols, decimals);
+      const rows = formatMatrixDisplay(mat.data, mat.rows, mat.cols, decimals, { decimalSeparator: "." });
       const body = rows.map((r) => `  [${r.join(", ")}]`).join(",\n");
       return `${item.label} = [\n${body}\n]`;
     })
@@ -766,13 +761,13 @@ export function renderLmiViewHtml(): string {
     `<div id="lmi-pathview-meta" class="lmi-pathview-meta"></div>`,
     `<div class="panel-actions lmi-pathview-scenario">`,
     `<label>Condição inicial <input id="lmi-pathview-x0" class="touch-control" type="text" aria-describedby="lmi-pathview-state-order" /></label>`,
-    `<label>Duração (s) <input id="lmi-pathview-duration" class="touch-control" type="number" step="any" value="5" /></label>`,
-    `<label>Passo fixo (s) <input id="lmi-pathview-step" class="touch-control" type="number" step="any" value="0.01" /></label>`,
+    `<label>Duração (s) <input id="lmi-pathview-duration" class="touch-control" type="text" inputmode="decimal" data-decimal step="any" value="5" /></label>`,
+    `<label>Passo fixo (s) <input id="lmi-pathview-step" class="touch-control" type="text" inputmode="decimal" data-decimal step="any" value="0,01" /></label>`,
     `<label>Modo de rastreamento <select id="lmi-pathview-tracking-mode" class="touch-control" aria-label="Modo de rastreamento TS/PDC"><option value="regulation">Regulação (x → 0)</option><option value="feedforward">Rastreamento Feedforward (N̄)</option><option value="integral">Rastreamento Integral (Kᵢ)</option></select></label>`,
     `</div>`,
     `<div id="lmi-pathview-tracking-fields" class="panel-actions lmi-pathview-scenario lmi-pathview-tracking-fields" hidden>`,
-    `<label>Referência r <input id="lmi-pathview-reference" class="touch-control" type="text" value="1" placeholder="1.0" aria-label="Referência r (escalar ou vetor separado por espaços)" /></label>`,
-    `<label>Instante degrau (s) <input id="lmi-pathview-step-time" class="touch-control" type="number" step="any" min="0" value="0" aria-label="Instante do degrau de referência em segundos" /></label>`,
+    `<label>Referência r <input id="lmi-pathview-reference" class="touch-control" type="text" value="1" placeholder="1,0" aria-label="Referência r (escalar ou vetor separado por espaços)" /></label>`,
+    `<label>Instante degrau (s) <input id="lmi-pathview-step-time" class="touch-control" type="text" inputmode="decimal" data-decimal step="any" min="0" value="0" aria-label="Instante do degrau de referência em segundos" /></label>`,
     `<label id="lmi-pathview-nbar-wrap" hidden>Ganho N̄ (JSON 2D, opcional) <input id="lmi-pathview-nbar" class="touch-control" type="text" placeholder="[[1]]" aria-label="Matriz de pré-compensação N_bar JSON opcional" /></label>`,
     `<label id="lmi-pathview-ki-wrap" hidden>Ganhos integrais Kᵢ (JSON, opcional) <input id="lmi-pathview-integral-gains" class="touch-control" type="text" placeholder="[[[0.5]]]" aria-label="Ganhos integrais K_i JSON opcional" /></label>`,
     `<label id="lmi-pathview-xi0-wrap" hidden>Estado integral inicial xᵢ₀ (opcional) <input id="lmi-pathview-integral-x0" class="touch-control" type="text" placeholder="0" aria-label="Estado integral inicial opcional" /></label>`,
@@ -786,12 +781,12 @@ export function renderLmiViewHtml(): string {
     `<summary>Observador TS: validação e simulação</summary>`,
     `<p class="json-format-hint">A decomposição é configurada na <a href="#lmi-system-characterization-card">Caracterização do Sistema</a>. Use este atalho para executar a condição padrão e simular o erro de estimação, sem alterar a LMI editável.</p>`,
     `<div class="typed-tf-builder-grid">`,
-    `<div class="tool-field"><label for="ts-obs-alpha">Taxa de decaimento α</label><input type="number" id="ts-obs-alpha" class="touch-control" step="any" min="0" value="0.5" aria-label="Taxa de decaimento alpha do observador TS" /></div>`,
-    `<div class="tool-field"><label for="ts-obs-lipschitz">Limitante Lipschitz / perturbação γ</label><input type="number" id="ts-obs-lipschitz" class="touch-control" step="any" min="0" value="0.1" aria-label="Limitante Lipschitz gamma do observador TS" /></div>`,
+    `<div class="tool-field"><label for="ts-obs-alpha">Taxa de decaimento α</label><input type="text" inputmode="decimal" data-decimal id="ts-obs-alpha" class="touch-control" step="any" min="0" value="0,5" aria-label="Taxa de decaimento alpha do observador TS" /></div>`,
+    `<div class="tool-field"><label for="ts-obs-lipschitz">Limitante Lipschitz / perturbação γ</label><input type="text" inputmode="decimal" data-decimal id="ts-obs-lipschitz" class="touch-control" step="any" min="0" value="0,1" aria-label="Limitante Lipschitz gamma do observador TS" /></div>`,
     `<div class="tool-field"><label for="ts-obs-x0">Estado inicial x₀</label><input type="text" id="ts-obs-x0" class="touch-control" value="1 0" aria-label="Vetor de estado inicial x0" /></div>`,
     `<div class="tool-field"><label for="ts-obs-xhat0">Estimativa inicial x̂₀</label><input type="text" id="ts-obs-xhat0" class="touch-control" value="0 0" aria-label="Vetor de estimativa inicial x_hat0" /></div>`,
-    `<div class="tool-field"><label for="ts-obs-duration">Duração da simulação (s)</label><input type="number" id="ts-obs-duration" class="touch-control" step="any" min="0.05" value="5.0" aria-label="Duração da simulação do observador TS" /></div>`,
-    `<div class="tool-field"><label for="ts-obs-dt">Passo dt (s)</label><input type="number" id="ts-obs-dt" class="touch-control" step="any" min="0.0001" value="0.02" aria-label="Passo de integração dt do observador TS" /></div>`,
+    `<div class="tool-field"><label for="ts-obs-duration">Duração da simulação (s)</label><input type="text" inputmode="decimal" data-decimal id="ts-obs-duration" class="touch-control" step="any" min="0.05" value="5,0" aria-label="Duração da simulação do observador TS" /></div>`,
+    `<div class="tool-field"><label for="ts-obs-dt">Passo dt (s)</label><input type="text" inputmode="decimal" data-decimal id="ts-obs-dt" class="touch-control" step="any" min="0.0001" value="0,02" aria-label="Passo de integração dt do observador TS" /></div>`,
     `</div>`,
     `<div class="panel-actions">`,
     `<button type="button" id="btn-ts-obs-solve" class="touch-control btn-primary" data-action="ts-obs-solve">Executar condição padrão</button>`,
@@ -2267,9 +2262,9 @@ export class LmiView {
       if (basePayload.ts_model && spec?.source !== "derived") {
         throw new ControlLabBridgeError("VALIDATION_ERROR", "Confirme a decomposição do observador na Caracterização do Sistema antes de validar.");
       }
-      const rawAlpha = Number(this.tsObsAlphaEl?.value ?? "0.5");
+      const rawAlpha = parseDecimalInput(this.tsObsAlphaEl?.value ?? "0.5");
       const alpha = Number.isFinite(rawAlpha) && rawAlpha >= 0 ? rawAlpha : 0.5;
-      const rawLipschitz = Number(this.tsObsLipschitzEl?.value ?? "0.1");
+      const rawLipschitz = parseDecimalInput(this.tsObsLipschitzEl?.value ?? "0.1");
       const lipschitz = Number.isFinite(rawLipschitz) && rawLipschitz >= 0 ? rawLipschitz : 0.1;
 
       const payload: Record<string, unknown> = {
@@ -2576,9 +2571,9 @@ export class LmiView {
       const x0 = parseVec(this.tsObsX0El?.value ?? "", defaultX0, "Estado inicial x₀");
       const xHat0 = parseVec(this.tsObsXhat0El?.value ?? "", defaultXhat0, "Estimativa inicial x̂₀");
 
-      const rawDur = Number(this.tsObsDurationEl?.value ?? "5.0");
+      const rawDur = parseDecimalInput(this.tsObsDurationEl?.value ?? "5.0");
       const duration = Number.isFinite(rawDur) && rawDur > 0 ? rawDur : 5.0;
-      const rawDt = Number(this.tsObsDtEl?.value ?? "0.02");
+      const rawDt = parseDecimalInput(this.tsObsDtEl?.value ?? "0.02");
       const dt = Number.isFinite(rawDt) && rawDt > 0 ? rawDt : 0.02;
 
       const payload: Record<string, unknown> = {
@@ -4032,7 +4027,7 @@ export class LmiView {
       this.pathViewPlantKey = plant.key;
       if (this.pathViewX0El) this.pathViewX0El.value = "";
       if (this.pathViewStepEl) {
-        this.pathViewStepEl.value = meta.dt !== null ? String(meta.dt) : "0.01";
+        this.pathViewStepEl.value = meta.dt !== null ? decimalInputText(meta.dt) : "0,01";
       }
     }
     if (!show) return;
@@ -4077,7 +4072,7 @@ export class LmiView {
           ? ` Planta discreta (dt=${meta.dt} s, SampleHold).`
           : "";
       this.pathViewStateOrderEl.textContent =
-        `Ordem dos estados: ${names}. Use ponto decimal e separe os valores por espaços.${stepNote}`;
+        `Ordem dos estados: ${names}. Use vírgula decimal e separe os valores por espaços.${stepNote}`;
     }
     for (const input of [
       this.pathViewX0El,
@@ -4135,14 +4130,10 @@ export class LmiView {
       if (!rawX0.replace(/[\[\]\s]/g, "")) {
         throw new ControlLabBridgeError("VALIDATION_ERROR", "Informe a condição inicial para a simulação TS/PDC.");
       }
-      if (/[,;]/.test(rawX0)) {
-        throw new ControlLabBridgeError("VALIDATION_ERROR",
-          "Use ponto decimal e separe os valores da condição inicial por espaços.");
-      }
       const n = this.getSelectedSystemDescriptor().n;
       const initialState = parseNumericVectorInput(rawX0, n, "condição inicial");
-      const duration = Number(rawDuration);
-      const dt = Number(rawStep);
+      const duration = parseDecimalInput(rawDuration);
+      const dt = parseDecimalInput(rawStep);
       if (!Number.isFinite(duration) || !Number.isFinite(dt) || dt <= 0 || duration < dt) {
         throw new ControlLabBridgeError("VALIDATION_ERROR",
           "Informe duração e passo finitos, com 0 < passo ≤ duração.");
@@ -4165,7 +4156,7 @@ export class LmiView {
           );
         }
         scenario.reference = refVec.length === 1 ? refVec[0] : refVec;
-        const stepTime = Number(rawStepTime || "0");
+        const stepTime = parseDecimalInput(rawStepTime || "0");
         if (!Number.isFinite(stepTime) || stepTime < 0) {
           throw new ControlLabBridgeError(
             "VALIDATION_ERROR",
@@ -4495,7 +4486,7 @@ export class LmiView {
       if (t === "n") return dims.n;
       if (t === "m") return dims.m;
       if (t === "p") return dims.p;
-      const num = Number(t);
+      const num = parseDecimalInput(t);
       return Number.isFinite(num) && num > 0 ? Math.round(num) : dims.n;
     };
     const extents = new Map(this.parsed.indices.map(({ name, rangeStart, resolvedEnd }) =>

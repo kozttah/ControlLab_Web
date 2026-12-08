@@ -1,3 +1,4 @@
+import { parseDecimalInput } from "../../app/decimal_input.ts";
 /**
  * Bancada da Aba 1 — Identificação de Sistemas (Estilo MATLAB `ident`)
  * seguindo CL-UX-DIR-001 v1.0.0 Seção 4.1 (`WP-UX-REFACTOR-02-IDENT-SISO-LQR`).
@@ -319,7 +320,7 @@ export function renderIdentificationViewHtml(): string {
     `<textarea id="id-csv-input" class="touch-control" rows="2" data-field="id-csv-input" aria-label="Conteúdo CSV do Dataset (t, u, y)"></textarea>`,
     `<div class="panel-actions">`,
     `<label for="id-train-fraction">Fração Treino (0.1–0.9)</label>`,
-    `<input type="number" id="id-train-fraction" class="touch-control" min="0.2" max="0.85" step="0.05" value="0.7" aria-label="Fração de treino para particionamento holdout" />`,
+    `<input type="text" inputmode="decimal" data-decimal id="id-train-fraction" class="touch-control" min="0.2" max="0.85" step="0.05" value="0,7" aria-label="Fração de treino para particionamento holdout" />`,
     `<button type="button" id="btn-id-import-csv" class="touch-control btn-primary" data-action="id-import-csv">Importar CSV + Particionar</button>`,
     `<button type="button" id="btn-id-load-prbs" class="touch-control btn-primary" data-action="id-load-prbs">Benchmark PRBS (Treino + Holdout)</button>`,
     `<button type="button" id="btn-id-load-const-pe" class="touch-control btn-secondary" data-action="id-load-const-pe">Dataset Entrada Constante (Sem Excitação)</button>`,
@@ -366,9 +367,9 @@ export function renderIdentificationViewHtml(): string {
     `<div class="id-param-field"><label for="id-prbs-n-samples">Amostras</label>`,
     `<input type="number" id="id-prbs-n-samples" class="touch-control id-param-input" min="16" max="10000" step="16" value="128" aria-label="Número de amostras PRBS" /></div>`,
     `<div class="id-param-field"><label for="id-prbs-dt">dt (s)</label>`,
-    `<input type="number" id="id-prbs-dt" class="touch-control id-param-input" min="0.0001" max="100" step="0.01" value="0.1" aria-label="Período de amostragem PRBS" /></div>`,
+    `<input type="text" inputmode="decimal" data-decimal id="id-prbs-dt" class="touch-control id-param-input" min="0.0001" max="100" step="0.01" value="0,1" aria-label="Período de amostragem PRBS" /></div>`,
     `<div class="id-param-field"><label for="id-prbs-amplitude">Amplitude</label>`,
-    `<input type="number" id="id-prbs-amplitude" class="touch-control id-param-input" min="0.01" max="1000" step="0.1" value="1" aria-label="Amplitude PRBS" /></div>`,
+    `<input type="text" inputmode="decimal" data-decimal id="id-prbs-amplitude" class="touch-control id-param-input" min="0.01" max="1000" step="0.1" value="1" aria-label="Amplitude PRBS" /></div>`,
     `<div class="id-param-field"><label for="id-prbs-register-length">Bits LFSR</label>`,
     `<input type="number" id="id-prbs-register-length" class="touch-control id-param-input" min="2" max="16" step="1" value="7" aria-label="Comprimento do registrador LFSR" /></div>`,
     `<div class="id-param-field"><label for="id-prbs-seed">Seed</label>`,
@@ -631,7 +632,7 @@ export class IdentificationView {
   }
 
   private getConfiguredTrainFraction(): number {
-    const raw = Number(this.trainFractionEl?.value ?? "0.7");
+    const raw = parseDecimalInput(this.trainFractionEl?.value ?? "0.7");
     return Number.isFinite(raw) ? raw : 0.7;
   }
 
@@ -918,8 +919,8 @@ export class IdentificationView {
       .querySelector<HTMLElement>('[data-action="id-svd-probe"]')
       ?.addEventListener("click", () => {
         const method = this.subMethodEl?.value === "n4sid" ? "n4sid" : "moesp";
-        const order = Number(this.subOrderEl?.value ?? "2");
-        const horizon = Number(this.subHorizonEl?.value ?? "8");
+        const order = parseDecimalInput(this.subOrderEl?.value ?? "2");
+        const horizon = parseDecimalInput(this.subHorizonEl?.value ?? "8");
         void this.executeQuickTool("identification.fit_subspace", {
           method,
           order: Number.isFinite(order) ? Math.max(1, Math.floor(order)) : 2,
@@ -936,9 +937,9 @@ export class IdentificationView {
     this.container
       .querySelector<HTMLElement>('[data-action="id-fit-arx"]')
       ?.addEventListener("click", () => {
-        const na = Number(this.arxNaEl?.value ?? "2");
-        const nb = Number(this.arxNbEl?.value ?? "2");
-        const nk = Number(this.arxNkEl?.value ?? "1");
+        const na = parseDecimalInput(this.arxNaEl?.value ?? "2");
+        const nb = parseDecimalInput(this.arxNbEl?.value ?? "2");
+        const nk = parseDecimalInput(this.arxNkEl?.value ?? "1");
         const detrend = (this.arxDetrendEl?.value ?? "none") as "none" | "mean" | "linear";
         void this.executeQuickTool("identification.fit_arx", {
           na: Number.isFinite(na) ? Math.floor(na) : 2,
@@ -952,8 +953,8 @@ export class IdentificationView {
       .querySelector<HTMLElement>('[data-action="id-fit-subspace"]')
       ?.addEventListener("click", () => {
         const method = this.subMethodEl?.value === "n4sid" ? "n4sid" : "moesp";
-        const order = Number(this.subOrderEl?.value ?? "2");
-        const horizon = Number(this.subHorizonEl?.value ?? "8");
+        const order = parseDecimalInput(this.subOrderEl?.value ?? "2");
+        const horizon = parseDecimalInput(this.subHorizonEl?.value ?? "8");
         void this.executeQuickTool("identification.fit_subspace", {
           method,
           order: Number.isFinite(order) ? Math.floor(order) : 2,
@@ -1385,7 +1386,7 @@ export class IdentificationView {
 
   private async handleCheckPe(): Promise<void> {
     const ds = this.requireSelectedDataset();
-    const rawOrder = Number(this.peOrderEl?.value ?? "4");
+    const rawOrder = parseDecimalInput(this.peOrderEl?.value ?? "4");
     const order = Number.isFinite(rawOrder) ? Math.max(1, Math.floor(rawOrder)) : 4;
     const resp = await this.invokePhase15Rpc<CheckPersistenceOfExcitationResult>(
       "identification.check_persistence_of_excitation",
@@ -1422,10 +1423,10 @@ export class IdentificationView {
   }
 
   private async handleGeneratePrbs(): Promise<void> {
-    const nSamples = Math.max(16, Math.floor(Number(this.prbsNSamplesEl?.value ?? "128") || 128));
-    const dt = Number(this.prbsDtEl?.value ?? "0.1");
-    const amplitude = Number(this.prbsAmplitudeEl?.value ?? "1");
-    const registerLength = Math.max(2, Math.min(16, Math.floor(Number(this.prbsRegLenEl?.value ?? "7") || 7)));
+    const nSamples = Math.max(16, Math.floor(parseDecimalInput(this.prbsNSamplesEl?.value ?? "128") || 128));
+    const dt = parseDecimalInput(this.prbsDtEl?.value ?? "0.1");
+    const amplitude = parseDecimalInput(this.prbsAmplitudeEl?.value ?? "1");
+    const registerLength = Math.max(2, Math.min(16, Math.floor(parseDecimalInput(this.prbsRegLenEl?.value ?? "7") || 7)));
     const seedRaw = this.prbsSeedEl?.value?.trim() ?? "";
     const seed = seedRaw.length > 0 && Number.isFinite(Number(seedRaw)) ? Math.floor(Number(seedRaw)) : 42;
     const datasetId = `ds-prbs-${nSamples}-s${seed}`;
@@ -1484,9 +1485,9 @@ export class IdentificationView {
     const subspaceMethod = rawFamily === "subspace_n4sid" ? "n4sid" : "moesp";
     const criterion = this.orderCriterionEl?.value ?? "bic";
 
-    const minOrd = Math.max(1, Math.floor(Number(this.orderMinEl?.value ?? "1") || 1));
-    const maxOrd = Math.max(minOrd, Math.floor(Number(this.orderMaxEl?.value ?? "5") || 5));
-    const nkVal = Math.max(0, Math.floor(Number(this.orderNkEl?.value ?? "1") || 1));
+    const minOrd = Math.max(1, Math.floor(parseDecimalInput(this.orderMinEl?.value ?? "1") || 1));
+    const maxOrd = Math.max(minOrd, Math.floor(parseDecimalInput(this.orderMaxEl?.value ?? "5") || 5));
+    const nkVal = Math.max(0, Math.floor(parseDecimalInput(this.orderNkEl?.value ?? "1") || 1));
     const range = Array.from({ length: maxOrd - minOrd + 1 }, (_, i) => minOrd + i);
 
     const payload: Record<string, unknown> = {
@@ -1499,7 +1500,7 @@ export class IdentificationView {
     if (family === "subspace") {
       payload.subspace_method = subspaceMethod;
       payload.order_range = range;
-      const horizonVal = Math.max(maxOrd + 2, Math.floor(Number(this.subHorizonEl?.value ?? "8") || 8));
+      const horizonVal = Math.max(maxOrd + 2, Math.floor(parseDecimalInput(this.subHorizonEl?.value ?? "8") || 8));
       payload.horizon = horizonVal;
     } else if (family === "oe") {
       payload.nb_range = range;

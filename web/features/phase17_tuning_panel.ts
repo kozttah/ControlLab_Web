@@ -1,3 +1,4 @@
+import { parseDecimalInput, decimalInputText } from "../app/decimal_input.ts";
 import { escapeHtml, formatNumericDisplay } from "../app/accessibility.ts";
 import { ControlLabBridgeError, isPlainObject } from "../bridge/protocol.ts";
 
@@ -121,7 +122,7 @@ export function phase17TuningFieldsHtml(method: Phase17TuningMethod, structure: 
   ].join("") : "";
   const numeric = phase17TuningFields(method, structure).filter((field) => !automatic || !empiricalKeys.has(field.key)).map((field) => {
     const id = `phase17-tune-field-${field.key}`;
-    return `<div class="tool-field"><label for="${id}">${escapeHtml(field.label)}</label><input type="number" id="${id}" data-tuning-param="${field.key}" class="touch-control" step="${field.integer ? "1" : "any"}" value="${escapeHtml(values[field.key] ?? field.initial)}"${field.min === undefined ? "" : ` min="${field.min}"`}${field.max === undefined ? "" : ` max="${field.max}"`}${field.optional ? "" : " required"}></div>`;
+    return `<div class="tool-field"><label for="${id}">${escapeHtml(field.label)}</label><input ${field.integer ? 'type="number"' : 'type="text" inputmode="decimal" data-decimal'} id="${id}" data-tuning-param="${field.key}" class="touch-control" step="${field.integer ? "1" : "any"}" value="${escapeHtml(decimalInputText(values[field.key] ?? field.initial))}"${field.min === undefined ? "" : ` min="${field.min}"`}${field.max === undefined ? "" : ` max="${field.max}"`}${field.optional ? "" : " required"}></div>`;
   }).join("");
   if (method !== "optimize") return targetSelector + reduction + numeric;
   const selected = values.index ?? "IAE";
@@ -144,11 +145,9 @@ export function phase17TuningInput(
   if (method === "direct" && values.target_mode === "transfer_function") {
     const parse = (text: string | undefined, label: string): number[] => {
       const tokens = (text ?? "").trim().split(/\s+/);
-      const nums = tokens.map(Number);
-      if (tokens.length > 33 || tokens.some((token) =>
-        !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?$/.test(token))
-        || nums.some((coefficient) => !Number.isFinite(coefficient))) {
-        throw new ControlLabBridgeError("VALIDATION_ERROR", `${label}: use até 33 coeficientes finitos, com ponto decimal, separados por espaços.`);
+      const nums = tokens.map(parseDecimalInput);
+      if (tokens.length > 33 || nums.some((coefficient) => !Number.isFinite(coefficient))) {
+        throw new ControlLabBridgeError("VALIDATION_ERROR", `${label}: use até 33 coeficientes finitos, com vírgula decimal, separados por espaços.`);
       }
       return nums.slice(nums.findIndex((coefficient) => coefficient !== 0) < 0
         ? nums.length - 1 : nums.findIndex((coefficient) => coefficient !== 0));
@@ -177,7 +176,7 @@ export function phase17TuningInput(
     if (automatic && empiricalKeys.has(field.key)) continue;
     const raw = (values[field.key] ?? "").trim();
     if (!raw && field.optional) continue;
-    const value = Number(raw);
+    const value = parseDecimalInput(raw);
     if (!raw || !Number.isFinite(value) || (field.integer && !Number.isInteger(value))
       || (field.min !== undefined && value < field.min) || (field.max !== undefined && value > field.max)) {
       throw new ControlLabBridgeError("VALIDATION_ERROR", `Informe um valor válido para ${field.label}.`);

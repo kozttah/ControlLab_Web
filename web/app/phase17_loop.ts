@@ -1,3 +1,4 @@
+import { parseDecimalInput } from "./decimal_input.ts";
 /** Workspace controls for inspecting and simulating the same passive loop descriptor. */
 import { escapeHtml } from "./accessibility.ts";
 import type { ControlLabShell } from "./shell.ts";
@@ -182,6 +183,7 @@ export function renderPhase17LoopModalHtml(): string {
     <form id="phase17-loop-simulation" novalidate hidden>
       <h3>Simulação nominal</h3>
       <p id="phase17-loop-mode"></p>
+      <p class="experiment-note">Use vírgula decimal e separe os componentes por espaços (ex.: 0 0 0,05 0).</p>
       <div class="experiment-fields">
         <label id="phase17-loop-reference-wrap" class="tool-field">Amplitude do degrau (componentes separados por espaços)
           <input id="phase17-loop-reference" class="touch-control" type="text" maxlength="4096" value="1"></label>
@@ -190,7 +192,7 @@ export function renderPhase17LoopModalHtml(): string {
         <label id="phase17-loop-c0-wrap" class="tool-field"><span id="phase17-loop-c0-label">Estado inicial do controlador</span>
           <input id="phase17-loop-c0" class="touch-control" type="text" maxlength="4096"></label>
         <label id="phase17-loop-horizon-wrap" class="tool-field">Horizonte (s)
-          <input id="phase17-loop-horizon" class="touch-control" type="number" step="any" min="0" value="5"></label>
+          <input id="phase17-loop-horizon" class="touch-control" type="text" inputmode="decimal" data-decimal step="any" min="0" value="5"></label>
         <label class="tool-field"><span id="phase17-loop-steps-label">Número de intervalos de saída</span>
           <input id="phase17-loop-steps" class="touch-control" type="number" min="2" max="${MAX_STEPS}" step="1" value="100"></label>
       </div>
@@ -527,7 +529,7 @@ export class Phase17LoopController {
   private vector(id: string, dimension: number, label: string): number[] | undefined {
     const raw = this.val(id).trim();
     if (!raw) return undefined;
-    const values = raw.split(/[\s;]+/u).map((item) => Number(item.replace(",", ".")));
+    const values = raw.split(/[\s;]+/u).map((item) => parseDecimalInput(item));
     if (values.length !== dimension || !values.every(isFiniteNumber)) {
       this.el(id)?.focus();
       throw new Error(`${label}: informe ${dimension} valor(es) finito(s), separados por espaços.`);
@@ -543,7 +545,7 @@ export class Phase17LoopController {
       throw new Error(`Informe entre 2 e ${MAX_STEPS} intervalos inteiros.`);
     }
     const continuous = desc.time_domain === "continuous";
-    const horizon = continuous ? Number(this.val("phase17-loop-horizon")) : null;
+    const horizon = continuous ? parseDecimalInput(this.val("phase17-loop-horizon")) : null;
     if (continuous && (!isFiniteNumber(horizon) || horizon <= 0)) {
       this.el("phase17-loop-horizon")?.focus();
       throw new Error("Informe um horizonte positivo e finito.");

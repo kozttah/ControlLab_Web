@@ -3050,7 +3050,10 @@ export interface AccessibleChartTable {
 export function buildAccessibleChartTable(
   chart: ScientificChartModel,
   decimals = 4,
+  decimalSeparator: "," | "." = ",",
 ): AccessibleChartTable {
+  const formatCell = (value: number, precision: number): string =>
+    formatNumericDisplay(value, precision, { decimalSeparator });
   if (chart.kind === "pole_zero") {
     const headers = ["Série", "Índice", "Parte Real", "Parte Imaginária", "Estabilidade", "Semântica"];
     const rows: string[][] = [];
@@ -3069,8 +3072,8 @@ export function buildAccessibleChartTable(
         rows.push([
           seriesName,
           String(i + 1),
-          formatNumericDisplay(re, decimals),
-          formatNumericDisplay(im, decimals),
+          formatCell(re, decimals),
+          formatCell(im, decimals),
           stab.label,
           sem,
         ]);
@@ -3101,7 +3104,7 @@ export function buildAccessibleChartTable(
 
   if (chart.kind === "bode" || chart.kind === "nyquist" || chart.kind === "root_locus") {
     const fmt = (v: number | undefined) =>
-      v === undefined ? "—" : formatNumericDisplay(v, decimals);
+      v === undefined ? "—" : formatCell(v, decimals);
     let headers: string[];
     const rows: string[][] = [];
     if (chart.kind === "bode") {
@@ -3162,8 +3165,8 @@ export function buildAccessibleChartTable(
     }
     const allLags = Array.from(new Set([...chart.cross_lags, ...chart.lags])).sort((a, b) => a - b);
     const rows: string[][] = [];
-    const b95Str = formatNumericDisplay(chart.bound_95, decimals);
-    const b99Str = formatNumericDisplay(chart.bound_99, decimals);
+    const b95Str = formatCell(chart.bound_95, decimals);
+    const b99Str = formatCell(chart.bound_99, decimals);
 
     for (const lag of allLags) {
       const ree = autoByLag.get(lag);
@@ -3172,8 +3175,8 @@ export function buildAccessibleChartTable(
       const rueOk = rue === undefined || Math.abs(rue) <= chart.bound_99;
       rows.push([
         String(lag),
-        ree !== undefined ? formatNumericDisplay(ree, decimals) : "—",
-        rue !== undefined ? formatNumericDisplay(rue, decimals) : "—",
+        ree !== undefined ? formatCell(ree, decimals) : "—",
+        rue !== undefined ? formatCell(rue, decimals) : "—",
         b95Str,
         b99Str,
         reeOk && rueOk ? "Sim" : "Não (Fora)",
@@ -3201,10 +3204,10 @@ export function buildAccessibleChartTable(
     ];
     const rows: string[][] = [];
     for (let i = 0; i < chart.omega.length; i += 1) {
-      const row = [formatNumericDisplay(chart.omega[i], decimals)];
+      const row = [formatCell(chart.omega[i], decimals)];
       for (const c of chart.curves) {
         row.push(
-          i < c.values_db.length ? formatNumericDisplay(c.values_db[i], decimals) : "—",
+          i < c.values_db.length ? formatCell(c.values_db[i], decimals) : "—",
         );
       }
       rows.push(row);
@@ -3227,8 +3230,8 @@ export function buildAccessibleChartTable(
     if (chart.axes.length === 1 || !chart.z_matrix || !chart.x1_grid) {
       const headers = [chart.axes[0] ?? "x0", chart.output_name];
       const rows = chart.x0_grid.map((x0, i) => [
-        formatNumericDisplay(x0, decimals),
-        formatNumericDisplay(chart.z_line?.[i] ?? 0, decimals),
+        formatCell(x0, decimals),
+        formatCell(chart.z_line?.[i] ?? 0, decimals),
       ]);
       return {
         caption: `${chart.title}`,
@@ -3245,11 +3248,11 @@ export function buildAccessibleChartTable(
     }
     const headers = [
       `${chart.axes[0]} \\ ${chart.axes[1]}`,
-      ...chart.x1_grid.map((x1) => formatNumericDisplay(x1, decimals)),
+      ...chart.x1_grid.map((x1) => formatCell(x1, decimals)),
     ];
     const rows = chart.x0_grid.map((x0, i) => [
-      formatNumericDisplay(x0, decimals),
-      ...(chart.z_matrix![i] ?? []).map((v) => formatNumericDisplay(v, decimals)),
+      formatCell(x0, decimals),
+      ...(chart.z_matrix![i] ?? []).map((v) => formatCell(v, decimals)),
     ]);
     return {
       caption: `${chart.title}`,
@@ -3269,7 +3272,7 @@ export function buildAccessibleChartTable(
     const headers = ["Bloco LMI", "λ_min(F_b(x*))", "Factibilidade Cone"];
     const rows = chart.block_min_eigs.map((lam, i) => [
       chart.block_labels[i] ?? `Bloco ${i + 1}`,
-      formatNumericDisplay(lam, decimals),
+      formatCell(lam, decimals),
       lam < -1e-9 ? "Violado (< 0)" : lam <= 1e-6 ? "Na Fronteira (≈ 0)" : "Estritamente Factível (> 0)",
     ]);
     return {
@@ -3292,10 +3295,10 @@ export function buildAccessibleChartTable(
   ];
   const rows: string[][] = [];
   for (let i = 0; i < chart.t.length; i += 1) {
-    const row: string[] = [formatNumericDisplay(chart.t[i], decimals)];
+    const row: string[] = [formatCell(chart.t[i], decimals)];
     for (const ch of chart.channels) {
       row.push(
-        i < ch.values.length ? formatNumericDisplay(ch.values[i], decimals) : "—",
+        i < ch.values.length ? formatCell(ch.values[i], decimals) : "—",
       );
     }
     rows.push(row);
@@ -3370,7 +3373,7 @@ export function exportChartToCsv(
   }
 
   const decimals = options?.decimals ?? 15;
-  const table = buildAccessibleChartTable(chart, decimals);
+  const table = buildAccessibleChartTable(chart, decimals, ".");
   const metaLines = [
     `# chart_id=${chart.chart_id}`,
     `# series_semantics=${chart.series_semantics}`,

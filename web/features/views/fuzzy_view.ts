@@ -1,3 +1,4 @@
+import { parseDecimalInput, decimalInputText } from "../../app/decimal_input.ts";
 /**
  * Bancada da Aba 5 — Controle Fuzzy e ANFIS
  * seguindo CL-UX-DIR-001 v1.0.0 Seção 4.5 (`WP-UX-REFACTOR-03-MIMO-FUZZY-LMI`)
@@ -595,7 +596,7 @@ export function renderFuzzyViewHtml(): string {
     `<button type="button" id="btn-fuzzy-add-term" class="touch-control btn-secondary btn-small" data-action="fuzzy-add-term">+ Novo Termo</button>`,
     `</div>`,
     `<div class="panel-actions"><button type="button" id="fuzzy-add-input" class="touch-control">+ Entrada</button><button type="button" id="fuzzy-add-output" class="touch-control">+ Saída</button><button type="button" id="fuzzy-remove-var" class="touch-control">Excluir variável selecionada</button></div>`,
-    `<div class="panel-actions"><label>Nome <input id="fuzzy-var-name" class="touch-control"></label><label>Mínimo <input type="number" step="any" id="fuzzy-var-lo" class="touch-control"></label><label>Máximo <input type="number" step="any" id="fuzzy-var-hi" class="touch-control"></label><button type="button" id="fuzzy-apply-var" class="touch-control">Aplicar variável</button></div>`,
+    `<div class="panel-actions"><label>Nome <input id="fuzzy-var-name" class="touch-control"></label><label>Mínimo <input type="text" inputmode="decimal" data-decimal step="any" id="fuzzy-var-lo" class="touch-control"></label><label>Máximo <input type="text" inputmode="decimal" data-decimal step="any" id="fuzzy-var-hi" class="touch-control"></label><button type="button" id="fuzzy-apply-var" class="touch-control">Aplicar variável</button></div>`,
     `<div id="fuzzy-mf-svg" class="fuzzy-mf-svg-slot chart-container" aria-label="Gráfico das funções de pertinência"></div>`,
     `<div id="fuzzy-mf-params-list" class="fuzzy-mf-params-list"></div>`,
     `</div>`,
@@ -653,9 +654,9 @@ export function renderFuzzyViewHtml(): string {
     `<section class="fuzzy-anfis-step" aria-labelledby="fuzzy-anfis-options-heading">`,
     `<h5 id="fuzzy-anfis-options-heading">Configurações do treino</h5>`,
     `<div class="fuzzy-anfis-fields">`,
-    `<label for="fuzzy-anfis-validation" class="tool-field">Fração para validação<input id="fuzzy-anfis-validation" type="number" min="0" max="0.79" step="0.01" value="0.2" class="touch-control" /></label>`,
+    `<label for="fuzzy-anfis-validation" class="tool-field">Fração para validação<input id="fuzzy-anfis-validation" type="text" inputmode="decimal" data-decimal min="0" max="0.79" step="0.01" value="0,2" class="touch-control" /></label>`,
     `<label for="fuzzy-anfis-epochs" class="tool-field">Épocas<input type="number" id="fuzzy-anfis-epochs" class="touch-control" min="1" max="500" step="1" value="25" /></label>`,
-    `<label for="fuzzy-anfis-lr" class="tool-field">Taxa de aprendizado<input type="number" id="fuzzy-anfis-lr" class="touch-control" min="0" max="1" step="any" value="0.02" /></label>`,
+    `<label for="fuzzy-anfis-lr" class="tool-field">Taxa de aprendizado<input type="text" inputmode="decimal" data-decimal id="fuzzy-anfis-lr" class="touch-control" min="0" max="1" step="any" value="0,02" /></label>`,
     `</div>`,
     `<p id="fuzzy-anfis-capacity" role="status"></p>`,
     `<button type="button" id="btn-fuzzy-train-anfis" class="touch-control btn-primary" data-action="fuzzy-train-anfis" aria-describedby="fuzzy-anfis-capacity">Treinar ANFIS</button>`,
@@ -777,7 +778,7 @@ export class FuzzyView {
       const field = (key: string) => this.container.querySelector<HTMLInputElement>(`#fuzzy-var-${key}`)?.value.trim() ?? "";
       try {
         const name = field("name");
-        editVariable(this.draft, v.role, v.name, name, Number.parseFloat(field("lo")), Number.parseFloat(field("hi")));
+        editVariable(this.draft, v.role, v.name, name, parseDecimalInput(field("lo")), parseDecimalInput(field("hi")));
         this.selectedVarName = name;
         this.refreshDimensions();
       } catch (err) {
@@ -980,7 +981,7 @@ export class FuzzyView {
 
       if (paramIdxAttr !== null) {
         const paramIdx = Number(paramIdxAttr);
-        const val = Number((target as HTMLInputElement).value);
+        const val = parseDecimalInput((target as HTMLInputElement).value);
         if (!Number.isFinite(val)) {
           this.mfParamError = "Parâmetro deve ser um número finito.";
           return;
@@ -1239,7 +1240,7 @@ export class FuzzyView {
       if (this.mfParamError) {
         throw new ControlLabBridgeError("VALIDATION_ERROR", this.mfParamError);
       }
-      const nPoints = Math.round(Number(this.surfaceNPointsEl?.value ?? 15));
+      const nPoints = Math.round(parseDecimalInput(this.surfaceNPointsEl?.value ?? 15));
       if (!Number.isInteger(nPoints) || nPoints < 2 || nPoints > 200) {
         throw new ControlLabBridgeError(
           "VALIDATION_ERROR",
@@ -1569,10 +1570,10 @@ export class FuzzyView {
       if (role !== "x") return;
       const field = this.container.querySelector<HTMLInputElement>(`#anfis-count-${index}`);
       const family = this.container.querySelector<HTMLSelectElement>(`#anfis-family-${index}`)?.value || "gaussian";
-      inputs.push({ index, count: field ? Number(field.value) : ANFIS_MIN_MFS, family, field });
+      inputs.push({ index, count: field ? parseDecimalInput(field.value) : ANFIS_MIN_MFS, family, field });
     });
     const rawSplit = this.container.querySelector<HTMLInputElement>("#fuzzy-anfis-validation")?.value ?? "0.2";
-    const validationSplit = rawSplit.trim() ? Number(rawSplit) : NaN;
+    const validationSplit = rawSplit.trim() ? parseDecimalInput(rawSplit) : NaN;
     const validSplit = validationSplit >= 0 && validationSplit < 0.8;
     const trainRows = validSplit ? anfisTrainSampleCount(table.rows.length, validationSplit) : table.rows.length;
     const coefficientsPerRule = inputs.length + 1;
@@ -1612,9 +1613,9 @@ export class FuzzyView {
     if (consequentColumns > trainRows) {
       invalidAnfis(`O ajuste dos consequentes tem ${consequentColumns} colunas para ${trainRows} amostras de treino. Reduza as pertinências ou disponibilize mais dados de treino.`);
     }
-    const maxEpochs = Number(this.anfisEpochsEl?.value ?? 25);
+    const maxEpochs = parseDecimalInput(this.anfisEpochsEl?.value ?? 25);
     if (!Number.isInteger(maxEpochs) || maxEpochs < 1 || maxEpochs > 500) invalidAnfis("Digite um número inteiro de épocas entre 1 e 500.");
-    const learningRate = Number(this.anfisLrEl?.value ?? 0.02);
+    const learningRate = parseDecimalInput(this.anfisLrEl?.value ?? 0.02);
     if (!(learningRate > 0 && learningRate <= 1)) invalidAnfis("A taxa de aprendizado deve ser maior que 0 e menor ou igual a 1.");
     return { table, inputs, outputs, maxEpochs, learningRate, validationSplit, rules, consequentColumns, trainRows };
   }
@@ -1844,7 +1845,7 @@ export class FuzzyView {
     if (selectedVar) {
       for (const [id, value] of [["name", selectedVar.name], ["lo", selectedVar.universe[0]], ["hi", selectedVar.universe[1]]]) {
         const field = this.container.querySelector<HTMLInputElement>(`#fuzzy-var-${id}`);
-        if (field) field.value = String(value);
+        if (field) field.value = decimalInputText(value);
       }
       const remove = this.container.querySelector<HTMLButtonElement>("#fuzzy-remove-var");
       if (remove) remove.disabled = this.draft[selectedVar.role === "input" ? "input_variables" : "output_variables"].length <= 1;
@@ -1888,7 +1889,7 @@ export class FuzzyView {
           const paramInputs = term.params
             .map((pVal, pIdx) => {
               const pLabel = paramNames[pIdx] ?? `p${pIdx + 1}`;
-              return `<label class="fuzzy-param-cell"><span>${escapeHtml(pLabel)}</span><input type="number" step="0.5" class="touch-control id-param-input" value="${pVal}" data-fuzzy-term-idx="${tIdx}" data-fuzzy-param-idx="${pIdx}" aria-label="${escapeHtml(term.name)} parâmetro ${escapeHtml(pLabel)}" /></label>`;
+              return `<label class="fuzzy-param-cell"><span>${escapeHtml(pLabel)}</span><input type="text" inputmode="decimal" data-decimal step="0.5" class="touch-control id-param-input" value="${escapeHtml(decimalInputText(pVal))}" data-fuzzy-term-idx="${tIdx}" data-fuzzy-param-idx="${pIdx}" aria-label="${escapeHtml(term.name)} parâmetro ${escapeHtml(pLabel)}" /></label>`;
             })
             .join("");
 
@@ -2038,7 +2039,7 @@ export class FuzzyView {
 
   private numericInput(selector: string, variable: FuzzyVariableSpec): number {
     const raw = this.container.querySelector<HTMLInputElement>(selector)?.value.trim();
-    const value = raw === undefined ? (variable.universe[0] + variable.universe[1]) / 2 : Number.parseFloat(raw);
+    const value = raw === undefined ? (variable.universe[0] + variable.universe[1]) / 2 : parseDecimalInput(raw);
     if (!Number.isFinite(value)) throw new ControlLabBridgeError("VALIDATION_ERROR", `Valor de '${variable.name}' deve ser finito.`);
     return value;
   }
@@ -2067,7 +2068,7 @@ export class FuzzyView {
     const points = this.container.querySelector<HTMLElement>("#fuzzy-point-fields");
     if (points) points.innerHTML = inputs.map((v, i) => {
       const value = v.name === "erro" ? 2.5 : v.name === "derivada" ? -1 : (v.universe[0] + v.universe[1]) / 2;
-      return `<label>${escapeHtml(v.name)} <input type="number" id="fuzzy-point-x${i}" class="touch-control id-param-input" step="any" value="${value}"></label>`;
+      return `<label>${escapeHtml(v.name)} <input type="text" inputmode="decimal" data-decimal id="fuzzy-point-x${i}" class="touch-control id-param-input" step="any" value="${escapeHtml(decimalInputText(value))}"></label>`;
     }).join("");
     const controls = this.container.querySelector<HTMLElement>("#fuzzy-slice-controls");
     if (!controls) return;
@@ -2077,7 +2078,7 @@ export class FuzzyView {
       `<label>Eixo X <select id="fuzzy-axis-x" class="touch-control">${options(inputs, 0)}</select></label>`,
       inputs.length > 1 ? `<label>Eixo Y <select id="fuzzy-axis-y" class="touch-control">${options(inputs, 1)}</select></label>` : "",
       `<label>Saída <select id="fuzzy-surface-output" class="touch-control">${options(outputs, 0)}</select></label>`,
-      ...inputs.map((v, i) => `<label id="fuzzy-fixed-label-${i}">${escapeHtml(v.name)} fixo <input id="fuzzy-fixed-${i}" class="touch-control" type="number" step="any" min="${v.universe[0]}" max="${v.universe[1]}" value="${(v.universe[0] + v.universe[1]) / 2}"></label>`),
+      ...inputs.map((v, i) => `<label id="fuzzy-fixed-label-${i}">${escapeHtml(v.name)} fixo <input id="fuzzy-fixed-${i}" class="touch-control" type="text" inputmode="decimal" data-decimal step="any" min="${v.universe[0]}" max="${v.universe[1]}" value="${escapeHtml(decimalInputText((v.universe[0] + v.universe[1]) / 2))}"></label>`),
     ].join("");
     const x = controls.querySelector<HTMLSelectElement>("#fuzzy-axis-x");
     const y = controls.querySelector<HTMLSelectElement>("#fuzzy-axis-y");

@@ -323,7 +323,7 @@ test("WP-UX11-04: helpers de extração e formatação de K∞ suportam DynamicC
   assert.ok(html.includes('id="mimo-hinf-controller-display"'));
   assert.ok(html.includes('id="btn-mimo-copy-hinf-matrices"'));
   assert.ok(html.includes("Discreto (dt=0.05 s)"));
-  assert.ok(html.includes("0.500"));
+  assert.ok(html.includes("0,500"));
 
   const copyText = formatHinfControllerCopyText(nestedCtrl, 2);
   assert.ok(copyText.includes("A_k = ["));
@@ -359,9 +359,9 @@ test("WP-UX11-04: Aba 4 exibe #mimo-hinf-controller-display (A_k, B_k, C_k, D_k)
   assert.deepEqual(matNames, ["A_k", "B_k", "C_k", "D_k"]);
 
   const displayHtml = root.querySelector<FakeElement>("#mimo-hinf-summary")!.innerHTML;
-  assert.ok(displayHtml.includes("-3.5000") && displayHtml.includes("-4.2000"), "Valores de A_k devem aparecer formatados");
-  assert.ok(displayHtml.includes("1.2000") && displayHtml.includes("1.4000"), "Valores de B_k devem aparecer formatados");
-  assert.ok(displayHtml.includes("0.8500") && displayHtml.includes("0.9200"), "Valores de C_k devem aparecer formatados");
+  assert.ok(displayHtml.includes("-3,5000") && displayHtml.includes("-4,2000"), "Valores de A_k devem aparecer formatados");
+  assert.ok(displayHtml.includes("1,2000") && displayHtml.includes("1,4000"), "Valores de B_k devem aparecer formatados");
+  assert.ok(displayHtml.includes("0,8500") && displayHtml.includes("0,9200"), "Valores de C_k devem aparecer formatados");
   assert.ok(displayHtml.includes("tabular-num"), "Células devem usar numerais tabulares");
 
   // Botão Copiar Matrizes K∞ funciona de forma segura sem navigator.clipboard e anuncia confirmação
@@ -478,8 +478,8 @@ test("WP-UX11-04: Aba 7 (LMI) renderiza cartões matriciais formatados (.lmi-mat
   assert.ok(matrixKeys.includes("Q"), "Cartão matricial da variável de decisão Q deve existir");
 
   const html = root.querySelector<FakeElement>("#lmi-recovered-gain")!.innerHTML;
-  assert.ok(html.includes("-2.0000") && html.includes("-3.0000"), "Valores de K=[-2, -3] devem aparecer em tabela");
-  assert.ok(html.includes("0.5000") && html.includes("0.2500"), "Valores de P=inv(Q) devem aparecer em tabela");
+  assert.ok(html.includes("-2,0000") && html.includes("-3,0000"), "Valores de K=[-2, -3] devem aparecer em tabela");
+  assert.ok(html.includes("0,5000") && html.includes("0,2500"), "Valores de P=inv(Q) devem aparecer em tabela");
 
   const copyBtn = root.querySelector<FakeElement>("#btn-lmi-copy-matrices");
   assert.ok(copyBtn !== null, "Botão #btn-lmi-copy-matrices deve existir");

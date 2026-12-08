@@ -332,7 +332,7 @@ test("WP-UX-REFACTOR-01-SHELL-DOCK: layout 3 zonas, Workspace Dock com categoria
   assert.equal(mainEl.className.split(/\s+/).includes("tab-identification"), false);
   await app.shell.getLqrWorkspace().commitCurrentDesign();
   const ctrlGroup = dockAside.querySelector<FakeElement>('[data-dock-group="controllers"]')!;
-  assert.ok(ctrlGroup.textContent.includes("K = [2.0000, 3.0000]"));
+  assert.ok(ctrlGroup.textContent.includes("K = [2,0000, 3,0000]"));
   assert.ok(ctrlGroup.textContent.includes("Confirmado"));
 
   app.destroy();

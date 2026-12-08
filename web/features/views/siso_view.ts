@@ -1,3 +1,4 @@
+import { parseDecimalInput, decimalInputText, numericInputTokens, numericInputListText } from "../../app/decimal_input.ts";
 /**
  * Bancada da Aba 2 — Análise e Projeto SISO na Frequência (Estilo MATLAB `sisotool`)
  * seguindo CL-UX-DIR-001 v1.0.0 Seção 4.2 (`WP-UX-REFACTOR-02-IDENT-SISO-LQR`).
@@ -263,13 +264,13 @@ export function renderSisoViewHtml(): string {
     `<label>Parâmetros de Resposta em Frequência (Bode / Nyquist / Margens)</label>`,
     `<div class="siso-params-compact-grid">`,
     `<div class="tool-field"><label for="siso-w-min">ω_min (rad/s)</label>`,
-    `<input type="number" id="siso-w-min" class="touch-control" min="0.0001" max="1000" step="0.01" value="0.01" aria-label="Frequência mínima ω_min" /></div>`,
+    `<input type="text" inputmode="decimal" data-decimal id="siso-w-min" class="touch-control" min="0.0001" max="1000" step="0.01" value="0,01" aria-label="Frequência mínima ω_min" /></div>`,
     `<div class="tool-field"><label for="siso-w-max">ω_max (rad/s)</label>`,
-    `<input type="number" id="siso-w-max" class="touch-control" min="0.1" max="100000" step="10" value="100" aria-label="Frequência máxima ω_max" /></div>`,
+    `<input type="text" inputmode="decimal" data-decimal id="siso-w-max" class="touch-control" min="0.1" max="100000" step="10" value="100" aria-label="Frequência máxima ω_max" /></div>`,
     `<div class="tool-field"><label for="siso-n-points">Pontos</label>`,
     `<input type="number" id="siso-n-points" class="touch-control" min="16" max="5000" step="10" value="200" aria-label="Número de pontos na grade de frequência" /></div>`,
     `<div class="tool-field"><label for="siso-delay">Atraso puro τ (s) — Exato e^{-jωτ}</label>`,
-    `<input type="number" id="siso-delay" class="touch-control" min="0" max="100" step="0.01" value="0" aria-label="Atraso de transporte em segundos" /></div>`,
+    `<input type="text" inputmode="decimal" data-decimal id="siso-delay" class="touch-control" min="0" max="100" step="0.01" value="0" aria-label="Atraso de transporte em segundos" /></div>`,
     `<div class="tool-field"><label for="siso-use-pade" class="checkbox-touch-label"><input type="checkbox" id="siso-use-pade" data-action="siso-toggle-pade" /> Aproximar via Padé</label></div>`,
     `<div class="tool-field"><label for="siso-pade-order">Ordem Padé</label>`,
     `<input type="number" id="siso-pade-order" class="touch-control" min="1" max="10" step="1" value="1" aria-label="Ordem da aproximação de Padé" /></div>`,
@@ -282,9 +283,9 @@ export function renderSisoViewHtml(): string {
     `<label>Parâmetros do Lugar das Raízes &amp; Guias <span class="badge badge-heuristic">[Heurístico]</span></label>`,
     `<div class="siso-params-compact-grid">`,
     `<div class="tool-field"><label for="siso-rl-kmax">K máx</label>`,
-    `<input type="number" id="siso-rl-kmax" class="touch-control" min="1" max="10000" step="10" value="100" aria-label="Ganho máximo K" /></div>`,
+    `<input type="text" inputmode="decimal" data-decimal id="siso-rl-kmax" class="touch-control" min="1" max="10000" step="10" value="100" aria-label="Ganho máximo K" /></div>`,
     `<div class="tool-field"><label for="siso-rl-zeta">Amortecimento ζ [Heurístico 2ª ordem]</label>`,
-    `<input type="number" id="siso-rl-zeta" class="touch-control" min="0.05" max="0.95" step="0.05" value="0.5" aria-label="Fator de amortecimento mínimo ζ" /></div>`,
+    `<input type="text" inputmode="decimal" data-decimal id="siso-rl-zeta" class="touch-control" min="0.05" max="0.95" step="0.05" value="0,5" aria-label="Fator de amortecimento mínimo ζ" /></div>`,
     `</div>`,
     `<div class="panel-actions">`,
     `<button type="button" id="btn-siso-eval-rl" class="touch-control btn-primary" data-action="siso-eval-rl">Avaliar Lugar das Raízes</button>`,
@@ -294,9 +295,9 @@ export function renderSisoViewHtml(): string {
     `<label>Resposta Temporal ao Degrau (frequency.step_response)</label>`,
     `<div class="siso-params-compact-grid">`,
     `<div class="tool-field"><label for="siso-step-amp">Amplitude</label>`,
-    `<input type="number" id="siso-step-amp" class="touch-control" min="-100" max="100" step="0.1" value="1" aria-label="Amplitude do degrau" /></div>`,
+    `<input type="text" inputmode="decimal" data-decimal id="siso-step-amp" class="touch-control" min="-100" max="100" step="0.1" value="1" aria-label="Amplitude do degrau" /></div>`,
     `<div class="tool-field"><label for="siso-step-tfinal">Tempo Final (s)</label>`,
-    `<input type="number" id="siso-step-tfinal" class="touch-control" min="0.1" max="1000" step="1" value="10" aria-label="Tempo final da simulação" /></div>`,
+    `<input type="text" inputmode="decimal" data-decimal id="siso-step-tfinal" class="touch-control" min="0.1" max="1000" step="1" value="10" aria-label="Tempo final da simulação" /></div>`,
     `</div>`,
     `<div class="panel-actions">`,
     `<button type="button" id="btn-siso-eval-step" class="touch-control btn-primary" data-action="siso-eval-step">Avaliar Degrau SISO</button>`,
@@ -316,22 +317,22 @@ export function renderSisoViewHtml(): string {
     `<option value="lead_lag">Avanço-Atraso (Lead-Lag)</option>`,
     `</select></div>`,
     `<div class="tool-field"><label for="siso-design-pm-deg">Margem de Fase Alvo (°)</label>`,
-    `<input type="number" id="siso-design-pm-deg" class="touch-control" min="5" max="89" step="1" value="55" aria-label="Margem de fase alvo em graus" /></div>`,
+    `<input type="text" inputmode="decimal" data-decimal id="siso-design-pm-deg" class="touch-control" min="5" max="89" step="1" value="55" aria-label="Margem de fase alvo em graus" /></div>`,
     `<div class="tool-field"><label for="siso-design-wc">ω_gc / Banda Alvo (rad/s, opcional)</label>`,
-    `<input type="number" id="siso-design-wc" class="touch-control" min="0.001" step="0.1" value="" placeholder="Auto" aria-label="Frequência de cruzamento alvo ω_gc" /></div>`,
+    `<input type="text" inputmode="decimal" data-decimal id="siso-design-wc" class="touch-control" min="0.001" step="0.1" value="" placeholder="Auto" aria-label="Frequência de cruzamento alvo ω_gc" /></div>`,
     `<div class="tool-field" id="siso-design-dc-boost-field" hidden><label for="siso-design-dc-boost">Reforço de Ganho DC (Lag / Lead-Lag)</label>`,
-    `<input type="number" id="siso-design-dc-boost" class="touch-control" min="1" max="1000" step="0.5" value="5" aria-label="Reforço de ganho DC" /></div>`,
+    `<input type="text" inputmode="decimal" data-decimal id="siso-design-dc-boost" class="touch-control" min="1" max="1000" step="0.5" value="5" aria-label="Reforço de ganho DC" /></div>`,
     `</div>`,
     `<p id="siso-legacy-pid-help">Estimativa legada: com Kp em branco, Ki/Kd digitados não são usados. Para PID, ωgc em branco usa 2 rad/s. A margem após o filtro pode diferir do alvo. Para selecionar PI/PID e outros métodos, use o painel de sintonia acima.</p>`,
     `<div id="siso-design-pid-gains-group" class="siso-params-compact-grid">`,
     `<div class="tool-field"><label for="siso-design-kp">Kp (opcional, vazio = auto)</label>`,
-    `<input type="number" id="siso-design-kp" class="touch-control" step="0.1" value="" placeholder="Auto" aria-label="Ganho proporcional Kp" /></div>`,
+    `<input type="text" inputmode="decimal" data-decimal id="siso-design-kp" class="touch-control" step="0.1" value="" placeholder="Auto" aria-label="Ganho proporcional Kp" /></div>`,
     `<div class="tool-field"><label for="siso-design-ki">Ki</label>`,
-    `<input type="number" id="siso-design-ki" class="touch-control" step="0.1" value="0" aria-label="Ganho integral Ki" /></div>`,
+    `<input type="text" inputmode="decimal" data-decimal id="siso-design-ki" class="touch-control" step="0.1" value="0" aria-label="Ganho integral Ki" /></div>`,
     `<div class="tool-field"><label for="siso-design-kd">Kd</label>`,
-    `<input type="number" id="siso-design-kd" class="touch-control" step="0.05" value="0" aria-label="Ganho derivativo Kd" /></div>`,
+    `<input type="text" inputmode="decimal" data-decimal id="siso-design-kd" class="touch-control" step="0.05" value="0" aria-label="Ganho derivativo Kd" /></div>`,
     `<div class="tool-field"><label for="siso-design-n">Filtro Derivativo N</label>`,
-    `<input type="number" id="siso-design-n" class="touch-control" min="0.1" step="1" value="20" aria-label="Coeficiente do filtro derivativo N" /></div>`,
+    `<input type="text" inputmode="decimal" data-decimal id="siso-design-n" class="touch-control" min="0.1" step="1" value="20" aria-label="Coeficiente do filtro derivativo N" /></div>`,
     `</div>`,
     `<div class="panel-actions">`,
     `<button type="button" id="btn-siso-analytical-design" class="touch-control btn-primary" data-action="siso-analytical-design">Sintetizar Compensador Analítico</button>`,
@@ -381,14 +382,14 @@ export function renderSisoViewHtml(): string {
     `<div id="siso-comp-modal-error" class="field-error" role="alert" hidden></div>`,
     `<div id="siso-comp-panel-tf" class="new-obj-panel">`,
     `<div class="typed-tf-builder-grid">`,
-    `<div class="tool-field"><label id="siso-comp-num-label" for="siso-comp-num">Numerador N_c(s) (ordem decrescente, ex: 1, 2)</label><input id="siso-comp-num" type="text" class="touch-control" value="1" /></div>`,
-    `<div class="tool-field"><label id="siso-comp-den-label" for="siso-comp-den">Denominador D_c(s) (ordem decrescente, ex: 1, 10)</label><input id="siso-comp-den" type="text" class="touch-control" value="1" /></div>`,
+    `<div class="tool-field"><label id="siso-comp-num-label" for="siso-comp-num">Numerador N_c(s) (ordem decrescente, ex.: 1 2)</label><input id="siso-comp-num" type="text" class="touch-control" value="1" /></div>`,
+    `<div class="tool-field"><label id="siso-comp-den-label" for="siso-comp-den">Denominador D_c(s) (ordem decrescente, ex.: 1 10)</label><input id="siso-comp-den" type="text" class="touch-control" value="1" /></div>`,
     `</div>`,
     `<p id="siso-comp-preview" class="dock-item-summary">C(s) = 1</p>`,
     `</div>`,
     `<div id="siso-comp-panel-zpk" class="new-obj-panel" hidden>`,
     `<p id="siso-comp-zpk-hint" class="dock-item-summary">Em tempo contínuo (s), polos estáveis ficam no semiplano esquerdo Re(s) &lt; 0 (ex: polo em -5, integrador em s = 0).</p>`,
-    `<div class="tool-field"><label for="siso-comp-zpk-gain">Ganho K</label><input id="siso-comp-zpk-gain" type="number" step="0.1" class="touch-control" value="1" /></div>`,
+    `<div class="tool-field"><label for="siso-comp-zpk-gain">Ganho K</label><input id="siso-comp-zpk-gain" type="text" inputmode="decimal" data-decimal step="0.1" class="touch-control" value="1" /></div>`,
     `<div class="panel-actions">`,
     `<button type="button" id="btn-siso-add-zero" class="touch-control btn-secondary btn-small" data-action="siso-add-zero">+ Adicionar Zero</button>`,
     `<button type="button" id="btn-siso-add-pole" class="touch-control btn-secondary btn-small" data-action="siso-add-pole">+ Adicionar Polo</button>`,
@@ -764,9 +765,9 @@ export class SisoView {
     this.lastObservedPlantDt = dt;
     if (isDiscrete && dt !== null && this.wMaxEl) {
       const nyquistW = Number((Math.PI / dt).toFixed(2));
-      const currentWMax = Number(this.wMaxEl.value);
+      const currentWMax = parseDecimalInput(this.wMaxEl.value);
       if (!Number.isFinite(currentWMax) || currentWMax > nyquistW) {
-        this.wMaxEl.value = String(nyquistW);
+        this.wMaxEl.value = decimalInputText(nyquistW);
       }
     }
   }
@@ -779,12 +780,12 @@ export class SisoView {
 
   private readEvalOptions() {
     return {
-      customWMin: this.wMinEl ? Number(this.wMinEl.value) : 0.01,
-      customWMax: this.wMaxEl ? Number(this.wMaxEl.value) : 100,
-      customNPoints: this.nPointsEl ? Number(this.nPointsEl.value) : 200,
-      customDelay: this.delayEl ? Number(this.delayEl.value) : 0,
+      customWMin: this.wMinEl ? parseDecimalInput(this.wMinEl.value) : 0.01,
+      customWMax: this.wMaxEl ? parseDecimalInput(this.wMaxEl.value) : 100,
+      customNPoints: this.nPointsEl ? parseDecimalInput(this.nPointsEl.value) : 200,
+      customDelay: this.delayEl ? parseDecimalInput(this.delayEl.value) : 0,
       customUsePade: this.usePadeEl ? this.usePadeEl.checked : false,
-      customPadeOrder: this.padeOrderEl ? Number(this.padeOrderEl.value) : 1,
+      customPadeOrder: this.padeOrderEl ? parseDecimalInput(this.padeOrderEl.value) : 1,
     };
   }
 
@@ -809,11 +810,10 @@ export class SisoView {
     const decimals = this.shell.getDisplayDecimals();
     const parseDraft = (raw: string | undefined): number[] => {
       if (!raw) return [1];
-      const nums = raw
-        .split(/[\s,;]+/)
+      const nums = numericInputTokens(raw)
         .map((s) => s.trim())
         .filter(Boolean)
-        .map(Number);
+        .map(parseDecimalInput);
       return nums.length > 0 && nums.every(Number.isFinite) ? nums : [1];
     };
     const numExpr = formatPolyExpression(parseDraft(this.compNumEl?.value), decimals, varSym);
@@ -870,10 +870,10 @@ export class SisoView {
     this.container
       .querySelector<HTMLElement>('[data-action="siso-eval-all"]')
       ?.addEventListener("click", () => {
-        const kMax = this.rlKMaxEl ? Number(this.rlKMaxEl.value) : 100;
-        const zeta = this.rlZetaEl ? Number(this.rlZetaEl.value) : 0.5;
-        const amp = this.stepAmpEl ? Number(this.stepAmpEl.value) : 1;
-        const tf = this.stepTFinalEl ? Number(this.stepTFinalEl.value) : 10;
+        const kMax = this.rlKMaxEl ? parseDecimalInput(this.rlKMaxEl.value) : 100;
+        const zeta = this.rlZetaEl ? parseDecimalInput(this.rlZetaEl.value) : 0.5;
+        const amp = this.stepAmpEl ? parseDecimalInput(this.stepAmpEl.value) : 1;
+        const tf = this.stepTFinalEl ? parseDecimalInput(this.stepTFinalEl.value) : 10;
         void (async () => {
           await sisoWorkspace.evaluateBodeAndMargins(this.readEvalOptions());
           await sisoWorkspace.evaluateRootLocus({
@@ -902,8 +902,8 @@ export class SisoView {
     this.container
       .querySelector<HTMLElement>('[data-action="siso-eval-rl"]')
       ?.addEventListener("click", () => {
-        const kMax = this.rlKMaxEl ? Number(this.rlKMaxEl.value) : 100;
-        const zeta = this.rlZetaEl ? Number(this.rlZetaEl.value) : 0.5;
+        const kMax = this.rlKMaxEl ? parseDecimalInput(this.rlKMaxEl.value) : 100;
+        const zeta = this.rlZetaEl ? parseDecimalInput(this.rlZetaEl.value) : 0.5;
         void sisoWorkspace
           .evaluateRootLocus({
             k_max: kMax,
@@ -917,8 +917,8 @@ export class SisoView {
     this.container
       .querySelector<HTMLElement>('[data-action="siso-eval-step"]')
       ?.addEventListener("click", () => {
-        const amp = this.stepAmpEl ? Number(this.stepAmpEl.value) : 1;
-        const tf = this.stepTFinalEl ? Number(this.stepTFinalEl.value) : 10;
+        const amp = this.stepAmpEl ? parseDecimalInput(this.stepAmpEl.value) : 1;
+        const tf = this.stepTFinalEl ? parseDecimalInput(this.stepTFinalEl.value) : 10;
         void sisoWorkspace
           .evaluateStepResponse({
             amplitude: amp,
@@ -1134,12 +1134,12 @@ export class SisoView {
     if (this.compNumLabelEl) {
       this.compNumLabelEl.textContent = isDiscrete
         ? "Numerador N_c(z) (ordem decrescente, ex: 1, -0.5)"
-        : "Numerador N_c(s) (ordem decrescente, ex: 1, 2)";
+        : "Numerador N_c(s) (ordem decrescente, ex.: 1 2)";
     }
     if (this.compDenLabelEl) {
       this.compDenLabelEl.textContent = isDiscrete
         ? "Denominador D_c(z) (ordem decrescente, ex: 1, -0.8)"
-        : "Denominador D_c(s) (ordem decrescente, ex: 1, 10)";
+        : "Denominador D_c(s) (ordem decrescente, ex.: 1 10)";
     }
     if (this.compZpkHintEl) {
       this.compZpkHintEl.textContent = isDiscrete
@@ -1264,9 +1264,9 @@ export class SisoView {
     this.compEditorMode = comp.mode === "zpk" ? "zpk" : "tf";
     this.draftZeros = comp.zeros.map((z) => ({ ...z }));
     this.draftPoles = comp.poles.map((p) => ({ ...p }));
-    if (this.compNumEl) this.compNumEl.value = comp.num.join(", ");
-    if (this.compDenEl) this.compDenEl.value = comp.den.join(", ");
-    if (this.compZpkGainEl) this.compZpkGainEl.value = String(comp.gain);
+    if (this.compNumEl) this.compNumEl.value = numericInputListText(comp.num);
+    if (this.compDenEl) this.compDenEl.value = numericInputListText(comp.den);
+    if (this.compZpkGainEl) this.compZpkGainEl.value = decimalInputText(comp.gain);
     this.syncCompensatorDomainLabels();
     if (this.compPreviewEl) {
       this.compPreviewEl.textContent = `C(${varSym}) = ${siso.formatCompensatorExpression(this.shell.getDisplayDecimals(), varSym)}`;
@@ -1306,8 +1306,8 @@ export class SisoView {
           (item, idx) => [
             `<div class="fuzzy-param-row" data-zpk-kind="${kind}" data-zpk-idx="${idx}">`,
             `<strong>${labelPrefix}${idx + 1}</strong>`,
-            `<label class="fuzzy-param-cell"><span>Re</span><input type="number" step="0.5" class="touch-control id-param-input" value="${item.re}" data-zpk-field="re" data-zpk-kind="${kind}" data-zpk-idx="${idx}" aria-label="${labelPrefix}${idx + 1} Re" /></label>`,
-            `<label class="fuzzy-param-cell"><span>Im</span><input type="number" step="0.5" class="touch-control id-param-input" value="${item.im}" data-zpk-field="im" data-zpk-kind="${kind}" data-zpk-idx="${idx}" aria-label="${labelPrefix}${idx + 1} Im" /></label>`,
+            `<label class="fuzzy-param-cell"><span>Re</span><input type="text" inputmode="decimal" data-decimal step="0.5" class="touch-control id-param-input" value="${escapeHtml(decimalInputText(item.re))}" data-zpk-field="re" data-zpk-kind="${kind}" data-zpk-idx="${idx}" aria-label="${labelPrefix}${idx + 1} Re" /></label>`,
+            `<label class="fuzzy-param-cell"><span>Im</span><input type="text" inputmode="decimal" data-decimal step="0.5" class="touch-control id-param-input" value="${escapeHtml(decimalInputText(item.im))}" data-zpk-field="im" data-zpk-kind="${kind}" data-zpk-idx="${idx}" aria-label="${labelPrefix}${idx + 1} Im" /></label>`,
             `<button type="button" class="touch-control btn-secondary btn-small" data-action="siso-remove-zpk" data-zpk-kind="${kind}" data-zpk-idx="${idx}" aria-label="Remover ${labelPrefix}${idx + 1}">×</button>`,
             `</div>`,
           ].join(""),
@@ -1318,7 +1318,7 @@ export class SisoView {
         inp.addEventListener("change", () => {
           const idx = Number(inp.getAttribute("data-zpk-idx"));
           const field = inp.getAttribute("data-zpk-field") === "im" ? "im" : "re";
-          const val = Number(inp.value);
+          const val = parseDecimalInput(inp.value);
           if (Number.isFinite(val) && items[idx]) {
             items[idx][field] = val;
           }
@@ -1340,10 +1340,10 @@ export class SisoView {
 
   private async reEvaluateAllCharts(): Promise<void> {
     const siso = this.shell.getSisoWorkspace();
-    const kMax = this.rlKMaxEl ? Number(this.rlKMaxEl.value) : 100;
-    const zeta = this.rlZetaEl ? Number(this.rlZetaEl.value) : 0.5;
-    const amp = this.stepAmpEl ? Number(this.stepAmpEl.value) : 1;
-    const tf = this.stepTFinalEl ? Number(this.stepTFinalEl.value) : 10;
+    const kMax = this.rlKMaxEl ? parseDecimalInput(this.rlKMaxEl.value) : 100;
+    const zeta = this.rlZetaEl ? parseDecimalInput(this.rlZetaEl.value) : 0.5;
+    const amp = this.stepAmpEl ? parseDecimalInput(this.stepAmpEl.value) : 1;
+    const tf = this.stepTFinalEl ? parseDecimalInput(this.stepTFinalEl.value) : 10;
     try {
       await siso.evaluateBodeAndMargins(this.readEvalOptions());
       await siso.evaluateRootLocus({ k_max: kMax, damping_ratio: zeta });
@@ -1362,14 +1362,13 @@ export class SisoView {
       }
       if (this.compEditorMode === "tf") {
         const parseNums = (raw: string, name: string): number[] => {
-          const parts = raw
-            .split(/[\s,;]+/)
+          const parts = numericInputTokens(raw)
             .map((s) => s.trim())
             .filter(Boolean);
           if (parts.length === 0) {
             throw new Error(`${name} deve conter ao menos um coeficiente.`);
           }
-          const nums = parts.map(Number);
+          const nums = parts.map(parseDecimalInput);
           if (nums.some((v) => !Number.isFinite(v))) {
             throw new Error(`${name} contém coeficiente inválido.`);
           }
@@ -1379,7 +1378,7 @@ export class SisoView {
         const den = parseNums(this.compDenEl?.value ?? "1", "Denominador");
         siso.setCompensatorTf(num, den, "tf");
       } else {
-        const gain = Number(this.compZpkGainEl?.value ?? "1");
+        const gain = parseDecimalInput(this.compZpkGainEl?.value ?? "1");
         siso.setCompensatorZpk(gain, this.draftZeros, this.draftPoles);
       }
       this.closeCompensatorModal();
@@ -1707,11 +1706,11 @@ export class SisoView {
     const designType = this.getSelectedDesignType();
     const feedbackSign = sisoWorkspace.getFeedbackSign();
 
-    const pmRaw = Number(this.designPmDegEl?.value ?? "55");
+    const pmRaw = parseDecimalInput(this.designPmDegEl?.value ?? "55");
     const pmDeg = Number.isFinite(pmRaw) ? pmRaw : 55;
     const wcStr = this.designWcEl?.value?.trim() ?? "";
-    const wcVal = wcStr.length > 0 && Number.isFinite(Number(wcStr)) ? Number(wcStr) : null;
-    const dcBoostRaw = Number(this.designDcBoostEl?.value ?? "5");
+    const wcVal = wcStr.length > 0 && Number.isFinite(parseDecimalInput(wcStr)) ? parseDecimalInput(wcStr) : null;
+    const dcBoostRaw = parseDecimalInput(this.designDcBoostEl?.value ?? "5");
     const dcBoost = Number.isFinite(dcBoostRaw) && dcBoostRaw > 0 ? dcBoostRaw : 5;
 
     const lqr = this.shell.getLqrWorkspace();
@@ -1735,10 +1734,10 @@ export class SisoView {
     if (designType === "pid") {
       operation = "frequency.design_pid";
       const kpStr = this.designKpEl?.value?.trim() ?? "";
-      const kpVal = kpStr.length > 0 && Number.isFinite(Number(kpStr)) ? Number(kpStr) : null;
-      const kiRaw = Number(this.designKiEl?.value ?? "0");
-      const kdRaw = Number(this.designKdEl?.value ?? "0");
-      const nRaw = Number(this.designNEl?.value ?? "20");
+      const kpVal = kpStr.length > 0 && Number.isFinite(parseDecimalInput(kpStr)) ? parseDecimalInput(kpStr) : null;
+      const kiRaw = parseDecimalInput(this.designKiEl?.value ?? "0");
+      const kdRaw = parseDecimalInput(this.designKdEl?.value ?? "0");
+      const nRaw = parseDecimalInput(this.designNEl?.value ?? "20");
       payload = {
         ...basePayload,
         ...(kpVal !== null ? { Kp: kpVal } : {}),

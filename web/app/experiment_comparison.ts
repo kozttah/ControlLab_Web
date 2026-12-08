@@ -1,3 +1,4 @@
+import { parseDecimalInput, decimalInputText } from "./decimal_input.ts";
 import { escapeHtml } from "./accessibility.ts";
 import type { ControlLabShell } from "./shell.ts";
 import type { ControlLabEngineClient } from "../bridge/client.ts";
@@ -13,7 +14,7 @@ import type { SessionReportCertificateItem } from "../features/session_report.ts
 
 const MODAL = "modal-experiment-comparison";
 const input = (id: string, label: string, value: string, extra = "", type = "number"): string =>
-  `<label class="tool-field" for="${id}"><span>${escapeHtml(label)}</span><input id="${id}" class="touch-control" type="${type}" value="${escapeHtml(value)}" ${extra}></label>`;
+  `<label class="tool-field" for="${id}"><span>${escapeHtml(label)}</span><input id="${id}" class="touch-control" ${type === "number" && extra.includes('step="any"') ? 'type="text" inputmode="decimal" data-decimal' : `type="${type}"`} value="${escapeHtml(type === "number" ? decimalInputText(value) : value)}" ${extra}></label>`;
 const select = (id: string, label: string, items = ""): string =>
   `<label class="tool-field" for="${id}"><span>${escapeHtml(label)}</span><select id="${id}" class="touch-control">${items}</select></label>`;
 const checkbox = (id: string, label: string, checked = false): string =>
@@ -285,7 +286,7 @@ export class ExperimentComparisonController {
   private val(id: string): string { return this.element<HTMLInputElement | HTMLSelectElement>(id)?.value ?? ""; }
   private put(id: string, value: string | number): void {
     const el = this.element<HTMLInputElement | HTMLSelectElement>(id);
-    if (el) el.value = String(value);
+    if (el) el.value = typeof value === "number" ? decimalInputText(value) : value;
   }
   private checked(id: string): boolean { return this.element<HTMLInputElement>(id)?.checked === true; }
   private check(id: string, value: boolean): void {
@@ -296,7 +297,7 @@ export class ExperimentComparisonController {
   }
   private number(id: string, label: string, opts: { min?: number; max?: number; integer?: boolean } = {}): number {
     const raw = this.val(id);
-    const n = Number(raw);
+    const n = parseDecimalInput(raw);
     if (!raw.trim() || !Number.isFinite(n) || (opts.min !== undefined && n < opts.min) ||
         (opts.max !== undefined && n > opts.max) || (opts.integer && !Number.isSafeInteger(n))) {
       this.element(id)?.focus();
@@ -584,7 +585,7 @@ export class ExperimentComparisonController {
       if (!scenarioPlant || plant.value.dt !== scenarioPlant.value.dt) throw new Error(`A planta do cenário '${id}' não está disponível no domínio ou no período escolhido.`);
       const nStates = plantOrder(scenarioPlant);
       const initial = scenarioPlant.kind === "TransferFunction" ? "" : this.val(p + "x0").trim();
-      const x0 = initial ? initial.split(/[\s;]+/u).map((x) => Number(x.replace(",", "."))) : Array<number>(nStates).fill(0);
+      const x0 = initial ? initial.split(/[\s;]+/u).map((x) => parseDecimalInput(x)) : Array<number>(nStates).fill(0);
       if (x0.length !== nStates || !x0.every(Number.isFinite)) throw new Error(`Informe ${nStates} valores no estado inicial de '${id}'.`);
       const reference = {
         initial: this.number(p + "reference-initial", "referência inicial"),

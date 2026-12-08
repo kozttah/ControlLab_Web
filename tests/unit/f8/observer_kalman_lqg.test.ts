@@ -403,10 +403,10 @@ test("WP-PHASE2-A1-F8-OBSERVER-KALMAN-LQG: Kalman/LQG, Luenberger, simulação x
   const lqgCall = calls.find((c) => c.operation === "statespace.design_lqg");
   assert.ok(lqgCall !== undefined, "Deve chamar statespace.design_lqg");
   const summary = root.querySelector<FakeElement>("#obs-results-summary")!;
-  assert.ok(summary.textContent.includes("2.1000"), "Resumo deve exibir ganho L");
-  assert.ok(summary.textContent.includes("1.7320"), "Resumo deve exibir ganho K");
-  assert.ok(summary.textContent.includes("-0.87"), "Resumo deve exibir polos de regulação");
-  assert.ok(summary.textContent.includes("-1.05"), "Resumo deve exibir polos do observador");
+  assert.ok(summary.textContent.includes("2,1000"), "Resumo deve exibir ganho L");
+  assert.ok(summary.textContent.includes("1,7320"), "Resumo deve exibir ganho K");
+  assert.ok(summary.textContent.includes("-0,87"), "Resumo deve exibir polos de regulação");
+  assert.ok(summary.textContent.includes("-1,05"), "Resumo deve exibir polos do observador");
   assert.equal(btnSim.disabled, false);
   assert.equal(btnReg.disabled, false);
 
@@ -473,6 +473,6 @@ test("WP-PHASE2-A1-F8-OBSERVER-KALMAN-LQG: Kalman/LQG, Luenberger, simulação x
     { real: -3, imag: 2 },
     { real: -3, imag: -2 },
   ]);
-  assert.ok(summary.textContent.includes("6.0000"), "Resumo deve exibir ganho L do observador de Luenberger");
+  assert.ok(summary.textContent.includes("6,0000"), "Resumo deve exibir ganho L do observador de Luenberger");
   assert.equal(btnReg.disabled, true, "Modo Luenberger puro não habilita registro de DynamicController LQG");
 });

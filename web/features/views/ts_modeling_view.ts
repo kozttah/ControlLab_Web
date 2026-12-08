@@ -1,3 +1,4 @@
+import { parseDecimalInput, decimalInputText } from "../../app/decimal_input.ts";
 /**
  * Bancada da Aba 6 — Obtenção de Modelos TS a partir de Sistemas LPV/qLPV
  * (`CL-TS-MOD-DIR-001 v1.1.0` Seções 1–7, `CL-UX-DIR-001 v1.0.0` e `ADR-014`).
@@ -887,8 +888,8 @@ export function buildTsPayloadFromDraft(
       const hasMax = p.userMax.trim().length > 0;
       let userBounds: [number, number] | null = null;
       if (hasMin || hasMax) {
-        const uLo = Number(p.userMin);
-        const uHi = Number(p.userMax);
+        const uLo = parseDecimalInput(p.userMin);
+        const uHi = parseDecimalInput(p.userMax);
         if (!hasMin || !hasMax || !Number.isFinite(uLo) || !Number.isFinite(uHi) || uHi <= uLo) {
           throw new ControlLabBridgeError(
             "VALIDATION_ERROR",
@@ -1400,7 +1401,7 @@ export function renderTsModelingViewHtml(): string {
     `</div>`,
     `<div id="ts-dt-field-wrap" class="tool-field" hidden>`,
     `<label for="ts-dt-input">Passo dt (s)</label>`,
-    `<input type="number" id="ts-dt-input" class="touch-control id-param-input" min="0.0001" step="0.005" value="0.01" aria-label="Passo de amostragem dt" />`,
+    `<input type="text" inputmode="decimal" data-decimal id="ts-dt-input" class="touch-control id-param-input" min="0.0001" step="0.005" value="0,01" aria-label="Passo de amostragem dt" />`,
     `</div>`,
     `<div class="tool-field">`,
     `<label for="ts-dim-n">Estados n</label>`,
@@ -1515,7 +1516,7 @@ export function renderTsModelingViewHtml(): string {
     `</div>`,
     `<div class="tool-field">`,
     `<label for="ts-svd-tol-input">Tolerância Relativa SVD (svd_tol)</label>`,
-    `<input type="number" id="ts-svd-tol-input" class="touch-control id-param-input" min="1e-14" max="0.5" step="any" value="1e-6" aria-label="Tolerância relativa de valores singulares" />`,
+    `<input type="text" inputmode="decimal" data-decimal id="ts-svd-tol-input" class="touch-control id-param-input" min="1e-14" max="0.5" step="any" value="1e-6" aria-label="Tolerância relativa de valores singulares" />`,
     `</div>`,
     `<div class="tool-field">`,
     `<label for="ts-grid-points">Grade Uniforme Rápida (aplicar a todos os eixos)</label>`,
@@ -1535,7 +1536,7 @@ export function renderTsModelingViewHtml(): string {
     `<div class="ts-params-grid">`,
     `<div class="tool-field"><label for="ts-resample-method">Método de Reamostragem 1D</label><select id="ts-resample-method" class="touch-control"><option value="linear">Linear por partes</option><option value="pchip">PCHIP Hermite Monotônica</option></select></div>`,
     `<div class="tool-field"><label for="ts-hooi-max-iter">Máx. Iterações HOOI</label><input type="number" id="ts-hooi-max-iter" class="touch-control id-param-input" min="1" max="500" value="50" /></div>`,
-    `<div class="tool-field"><label for="ts-sn-tol-input">Tolerância Soma Unitária (sn_tol)</label><input type="number" id="ts-sn-tol-input" class="touch-control id-param-input" step="any" value="1e-6" /></div>`,
+    `<div class="tool-field"><label for="ts-sn-tol-input">Tolerância Soma Unitária (sn_tol)</label><input type="text" inputmode="decimal" data-decimal id="ts-sn-tol-input" class="touch-control id-param-input" step="any" value="1e-6" /></div>`,
     `</div>`,
     `</details>`,
     `</div>`,
@@ -1718,7 +1719,7 @@ export class TsModelingView {
       this.syncStaleState();
     });
     on("#ts-dt-input", "change", () => {
-      const val = Number(this.q<HTMLInputElement>("#ts-dt-input")?.value ?? "0.01");
+      const val = parseDecimalInput(this.q<HTMLInputElement>("#ts-dt-input")?.value ?? "0.01");
       if (Number.isFinite(val) && val > 0) this.draft.dt = val;
       this.syncStaleState();
     });
@@ -1823,12 +1824,12 @@ export class TsModelingView {
       this.syncStaleState();
     });
     on("#ts-svd-tol-input", "change", () => {
-      const v = Number(this.q<HTMLInputElement>("#ts-svd-tol-input")?.value ?? "1e-6");
+      const v = parseDecimalInput(this.q<HTMLInputElement>("#ts-svd-tol-input")?.value ?? "1e-6");
       if (Number.isFinite(v) && v > 0) this.draft.svdTol = v;
       this.syncStaleState();
     });
     on("#ts-sn-tol-input", "change", () => {
-      const v = Number(this.q<HTMLInputElement>("#ts-sn-tol-input")?.value ?? "1e-6");
+      const v = parseDecimalInput(this.q<HTMLInputElement>("#ts-sn-tol-input")?.value ?? "1e-6");
       if (Number.isFinite(v) && v > 0) this.draft.snTol = v;
       this.syncStaleState();
     });
@@ -1838,18 +1839,18 @@ export class TsModelingView {
       this.syncStaleState();
     });
     on("#ts-hooi-max-iter", "change", () => {
-      const v = Number(this.q<HTMLInputElement>("#ts-hooi-max-iter")?.value ?? "50");
+      const v = parseDecimalInput(this.q<HTMLInputElement>("#ts-hooi-max-iter")?.value ?? "50");
       if (Number.isInteger(v) && v >= 1) this.draft.hooiMaxIter = v;
       this.syncStaleState();
     });
     on("#ts-val-points", "change", () => {
-      const v = Number(this.q<HTMLInputElement>("#ts-val-points")?.value ?? "128");
+      const v = parseDecimalInput(this.q<HTMLInputElement>("#ts-val-points")?.value ?? "128");
       if (Number.isInteger(v) && v >= 1 && v <= 2048) this.draft.valPoints = v;
       this.syncStaleState();
     });
 
     on('[data-action="ts-apply-uniform-grid"]', "click", () => {
-      const g = Number(this.q<HTMLInputElement>("#ts-grid-points")?.value ?? "15");
+      const g = parseDecimalInput(this.q<HTMLInputElement>("#ts-grid-points")?.value ?? "15");
       if (!Number.isInteger(g) || g < 3 || g > 201) {
         this.shell.presentError(
           new ControlLabBridgeError(
@@ -2035,7 +2036,7 @@ export class TsModelingView {
 
   private handleDimensionChange(): void {
     const readDim = (sel: string, fallback: number, maxVal: number): number => {
-      const raw = Number(this.q<HTMLInputElement>(sel)?.value ?? String(fallback));
+      const raw = parseDecimalInput(this.q<HTMLInputElement>(sel)?.value ?? String(fallback));
       if (!Number.isInteger(raw) || raw < 1) return 1;
       return Math.min(maxVal, raw);
     };
@@ -2252,11 +2253,11 @@ export class TsModelingView {
     if (tdSel) tdSel.value = this.draft.timeDomain;
     setElHidden(this.q("#ts-dt-field-wrap"), this.draft.timeDomain !== "discrete");
     const dtInput = this.q<HTMLInputElement>("#ts-dt-input");
-    if (dtInput) dtInput.value = String(this.draft.dt);
+    if (dtInput) dtInput.value = decimalInputText(this.draft.dt);
 
     const setNum = (sel: string, v: number): void => {
       const el = this.q<HTMLInputElement>(sel);
-      if (el) el.value = String(v);
+      if (el) el.value = el.hasAttribute("data-decimal") ? decimalInputText(v) : String(v);
     };
     setNum("#ts-dim-n", this.draft.n);
     setNum("#ts-dim-m", this.draft.m);
@@ -2307,7 +2308,7 @@ export class TsModelingView {
     const rankIn = this.q<HTMLInputElement>("#ts-rank");
     if (rankIn) rankIn.value = this.draft.femtGlobalRank;
     const svdTolIn = this.q<HTMLInputElement>("#ts-svd-tol-input");
-    if (svdTolIn) svdTolIn.value = String(this.draft.svdTol);
+    if (svdTolIn) svdTolIn.value = decimalInputText(this.draft.svdTol);
     const valPtsIn = this.q<HTMLInputElement>("#ts-val-points");
     if (valPtsIn) valPtsIn.value = String(this.draft.valPoints);
   }
@@ -2320,8 +2321,8 @@ export class TsModelingView {
         (st, i) => [
           `<tr data-state-row="${i}">`,
           `<td><input type="text" class="touch-control ts-var-name-input" data-state-field="name" data-idx="${i}" value="${escapeHtml(st.name)}" aria-label="Nome do estado ${i + 1}" /></td>`,
-          `<td><input type="number" step="any" class="touch-control ts-bound-input" data-state-field="min" data-idx="${i}" value="${st.min}" aria-label="Limite mínimo de ${escapeHtml(st.name)}" /></td>`,
-          `<td><input type="number" step="any" class="touch-control ts-bound-input" data-state-field="max" data-idx="${i}" value="${st.max}" aria-label="Limite máximo de ${escapeHtml(st.name)}" /></td>`,
+          `<td><input type="text" inputmode="decimal" data-decimal step="any" class="touch-control ts-bound-input" data-state-field="min" data-idx="${i}" value="${escapeHtml(decimalInputText(st.min))}" aria-label="Limite mínimo de ${escapeHtml(st.name)}" /></td>`,
+          `<td><input type="text" inputmode="decimal" data-decimal step="any" class="touch-control ts-bound-input" data-state-field="max" data-idx="${i}" value="${escapeHtml(decimalInputText(st.max))}" aria-label="Limite máximo de ${escapeHtml(st.name)}" /></td>`,
           `<td><input type="text" class="touch-control ts-unit-input" data-state-field="unit" data-idx="${i}" value="${escapeHtml(st.unit)}" placeholder="ex: rad" aria-label="Unidade de ${escapeHtml(st.name)}" /></td>`,
           `<td><label class="lmi-check-label"><input type="checkbox" data-state-field="measured" data-idx="${i}"${st.measured ? " checked" : ""} /><span>Medido</span></label></td>`,
           `</tr>`,
@@ -2337,8 +2338,8 @@ export class TsModelingView {
         const row = this.draft.states[idx];
         if (!row) return;
         if (field === "name") row.name = inp.value.trim() || `x${idx + 1}`;
-        else if (field === "min") row.min = Number(inp.value);
-        else if (field === "max") row.max = Number(inp.value);
+        else if (field === "min") row.min = parseDecimalInput(inp.value);
+        else if (field === "max") row.max = parseDecimalInput(inp.value);
         else if (field === "unit") row.unit = inp.value;
         else if (field === "measured") row.measured = inp.checked;
         this.draft.presetSource = "custom";
@@ -2361,8 +2362,8 @@ export class TsModelingView {
         (ext, i) => [
           `<tr data-ext-row="${i}">`,
           `<td><input type="text" class="touch-control ts-var-name-input" data-ext-field="name" data-idx="${i}" value="${escapeHtml(ext.name)}" aria-label="Nome do sinal externo ${i + 1}" /></td>`,
-          `<td><input type="number" step="any" class="touch-control ts-bound-input" data-ext-field="min" data-idx="${i}" value="${ext.min}" aria-label="Mínimo de ${escapeHtml(ext.name)}" /></td>`,
-          `<td><input type="number" step="any" class="touch-control ts-bound-input" data-ext-field="max" data-idx="${i}" value="${ext.max}" aria-label="Máximo de ${escapeHtml(ext.name)}" /></td>`,
+          `<td><input type="text" inputmode="decimal" data-decimal step="any" class="touch-control ts-bound-input" data-ext-field="min" data-idx="${i}" value="${escapeHtml(decimalInputText(ext.min))}" aria-label="Mínimo de ${escapeHtml(ext.name)}" /></td>`,
+          `<td><input type="text" inputmode="decimal" data-decimal step="any" class="touch-control ts-bound-input" data-ext-field="max" data-idx="${i}" value="${escapeHtml(decimalInputText(ext.max))}" aria-label="Máximo de ${escapeHtml(ext.name)}" /></td>`,
           `<td><label class="lmi-check-label"><input type="checkbox" data-ext-field="measured" data-idx="${i}"${ext.measured ? " checked" : ""} /><span>Medido</span></label></td>`,
           `<td><button type="button" class="touch-control btn-subtle btn-small" data-ext-remove="${i}" aria-label="Remover sinal externo ${escapeHtml(ext.name)}">×</button></td>`,
           `</tr>`,
@@ -2378,8 +2379,8 @@ export class TsModelingView {
         const row = this.draft.externals[idx];
         if (!row) return;
         if (field === "name") row.name = inp.value.trim() || `theta${idx + 1}`;
-        else if (field === "min") row.min = Number(inp.value);
-        else if (field === "max") row.max = Number(inp.value);
+        else if (field === "min") row.min = parseDecimalInput(inp.value);
+        else if (field === "max") row.max = parseDecimalInput(inp.value);
         else if (field === "measured") row.measured = inp.checked;
         this.draft.presetSource = "custom";
         this.updateLiveDiagnostics();
@@ -2422,7 +2423,7 @@ export class TsModelingView {
           `<td><input type="text" class="touch-control ts-var-name-input" data-premise-field="name" data-idx="${i}" value="${escapeHtml(pr.name)}" aria-label="Identificador da premissa ${i + 1}" /></td>`,
           `<td class="ts-expr-cell"><div class="ts-expr-inline"><input type="text" class="touch-control ts-expr-input${parsed.ok ? "" : " lmi-input-invalid"}" data-premise-field="expression" data-idx="${i}" value="${escapeHtml(pr.expression)}" aria-label="Expressão de ${escapeHtml(pr.name)}" />${sincBtn}</div></td>`,
           `<td class="ts-computed-bounds-cell"><code>${escapeHtml(computedStr)}</code></td>`,
-          `<td><div class="ts-override-pair"><input type="number" step="any" class="touch-control ts-bound-input" data-premise-field="userMin" data-idx="${i}" value="${escapeHtml(pr.userMin)}" placeholder="auto" aria-label="Override mínimo ${escapeHtml(pr.name)}" /><input type="number" step="any" class="touch-control ts-bound-input" data-premise-field="userMax" data-idx="${i}" value="${escapeHtml(pr.userMax)}" placeholder="auto" aria-label="Override máximo ${escapeHtml(pr.name)}" /></div></td>`,
+          `<td><div class="ts-override-pair"><input type="text" inputmode="decimal" data-decimal step="any" class="touch-control ts-bound-input" data-premise-field="userMin" data-idx="${i}" value="${escapeHtml(decimalInputText(pr.userMin))}" placeholder="auto" aria-label="Override mínimo ${escapeHtml(pr.name)}" /><input type="text" inputmode="decimal" data-decimal step="any" class="touch-control ts-bound-input" data-premise-field="userMax" data-idx="${i}" value="${escapeHtml(decimalInputText(pr.userMax))}" placeholder="auto" aria-label="Override máximo ${escapeHtml(pr.name)}" /></div></td>`,
           `<td><label class="lmi-check-label"><input type="checkbox" data-premise-field="measured" data-idx="${i}"${pr.measured ? " checked" : ""} /><span>Sim</span></label></td>`,
           `<td><button type="button" class="touch-control btn-subtle btn-small" data-premise-remove="${i}" aria-label="Remover premissa ${escapeHtml(pr.name)}">×</button></td>`,
           `</tr>`,
@@ -2669,7 +2670,7 @@ export class TsModelingView {
       const onAxisChange = (): void => {
         const cfg = this.draft.axisSettings[vName];
         if (!cfg) return;
-        if (field === "gridPoints") cfg.gridPoints = Number(el.value);
+        if (field === "gridPoints") cfg.gridPoints = parseDecimalInput(el.value);
         else if (field === "rank") cfg.rank = el.value.trim();
         else if (field === "hull" && (TS_HULLS as readonly string[]).includes(el.value)) {
           cfg.hull = el.value as TsHull;

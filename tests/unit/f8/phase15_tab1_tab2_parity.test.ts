@@ -649,8 +649,8 @@ test("Tab 2 Phase 15: analytical PID / Lead / Lag / Lead-Lag synthesis, before/a
 
     const resEl = root.querySelector("#siso-analytical-design-result");
     assert.ok(resEl);
-    assert.match(resEl.innerHTML, /28\.5/);
-    assert.match(resEl.innerHTML, /56\.3/);
+    assert.match(resEl.innerHTML, /28,5/);
+    assert.match(resEl.innerHTML, /56,3/);
     assert.match(resEl.innerHTML, /Antes \(Planta\)/);
     assert.match(resEl.innerHTML, /Depois \(Com Compensador\)/);
 

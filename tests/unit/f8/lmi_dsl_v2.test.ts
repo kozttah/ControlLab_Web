@@ -2354,11 +2354,11 @@ test("WP-PHASE9-03B: Avaliador genérico zero-eval de recover (lmi_recover_eval.
 
   const textA = gainEl.textContent;
   assert.ok(textA.includes("P"), `Esperado P em '${textA}'`);
-  assert.ok(textA.includes("0.5000") && textA.includes("0.2500"), `Valores de P ausentes em '${textA}'`);
+  assert.ok(textA.includes("0,5000") && textA.includes("0,2500"), `Valores de P ausentes em '${textA}'`);
   assert.ok(textA.includes("Ganho recuperado K"), `Esperado Ganho recuperado K em '${textA}'`);
-  assert.ok(textA.includes("-2.0000") && textA.includes("-3.0000"), `Valores de K ausentes em '${textA}'`);
-  assert.ok(textA.includes("alpha_eff") && textA.includes("0.3750"), `Esperado alpha_eff=0.3750 em '${textA}'`);
-  assert.ok(textA.includes("gamma") && textA.includes("3.0000"), `Esperado gamma=3.0000 em '${textA}'`);
+  assert.ok(textA.includes("-2,0000") && textA.includes("-3,0000"), `Valores de K ausentes em '${textA}'`);
+  assert.ok(textA.includes("alpha_eff") && textA.includes("0,3750"), `Esperado alpha_eff=0,3750 em '${textA}'`);
+  assert.ok(textA.includes("gamma") && textA.includes("3,0000"), `Esperado gamma=3,0000 em '${textA}'`);
 
   // (b) Quantified F[i] + custom G_obs + singular warning
   nextVarsPayload = {
@@ -2376,9 +2376,9 @@ test("WP-PHASE9-03B: Avaliador genérico zero-eval de recover (lmi_recover_eval.
   await p;
 
   const textB = gainEl.textContent;
-  assert.ok(textB.includes("F[1]") && textB.includes("2.0000") && textB.includes("-1.0000"), `F[1] ausente em '${textB}'`);
-  assert.ok(textB.includes("F[2]") && textB.includes("-3.0000") && textB.includes("4.0000"), `F[2] ausente em '${textB}'`);
-  assert.ok(textB.includes("G_obs") && textB.includes("3.0000"), `G_obs ausente em '${textB}'`);
+  assert.ok(textB.includes("F[1]") && textB.includes("2,0000") && textB.includes("-1,0000"), `F[1] ausente em '${textB}'`);
+  assert.ok(textB.includes("F[2]") && textB.includes("-3,0000") && textB.includes("4,0000"), `F[2] ausente em '${textB}'`);
+  assert.ok(textB.includes("G_obs") && textB.includes("3,0000"), `G_obs ausente em '${textB}'`);
   assert.ok(textB.includes("S_bad") && textB.toLowerCase().includes("singular"), `Aviso de singularidade ausente em '${textB}'`);
 
   // (c) DSL with NO recover directive -> displays solved decision variables!
@@ -2393,7 +2393,7 @@ test("WP-PHASE9-03B: Avaliador genérico zero-eval de recover (lmi_recover_eval.
 
   const textC = gainEl.textContent;
   assert.ok(textC.includes("Variáveis de decisão obtidas"), `Esperado resumo de variáveis obtidas em '${textC}'`);
-  assert.ok(textC.includes("P_lyap") && textC.includes("1.5000") && textC.includes("2.5000"), `P_lyap ausente em '${textC}'`);
+  assert.ok(textC.includes("P_lyap") && textC.includes("1,5000") && textC.includes("2,5000"), `P_lyap ausente em '${textC}'`);
 
   app.destroy();
 });

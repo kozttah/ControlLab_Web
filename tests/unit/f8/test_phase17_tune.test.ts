@@ -25,14 +25,14 @@ test("Fase 17: estrutura e método independentes com restrições discretas expl
   assert.throws(() => phase17TuningInput("manual", "PI", 0.2, { Kp: "", Ki: "1" }), /Kp/);
   assert.throws(() => phase17TuningInput("direct", "PI", null, { target_time_constant: "1", target_order: "1.5" }), /Ordem/);
   assert.doesNotMatch(phase17TuningFieldsHtml("direct", "PID", {}), /data-tuning-param="Kd"|data-tuning-param="N"/);
-  const explicitTarget = { target_mode: "transfer_function", target_num: "1.0e-2", target_den: "1 -0.8" };
+  const explicitTarget = { target_mode: "transfer_function", target_num: "1,0e-2", target_den: "1 -0,8" };
   const custom = phase17TuningInput("direct", "PI", 0.2, explicitTarget);
   const target = custom.target_tf as { dt: number; variable: string; den: [{ data: number[] }[]] };
   assert.equal(target.dt, 0.2);
   assert.equal(target.variable, "z");
   assert.deepEqual(target.den[0][0].data, [1, -0.8]);
   assert.deepEqual(Object.keys(custom), ["target_tf"]);
-  assert.throws(() => phase17TuningInput("direct", "PI", null, { ...explicitTarget, target_num: "1,5" }), /ponto decimal/);
+  assert.throws(() => phase17TuningInput("direct", "PI", null, { ...explicitTarget, target_num: "1,5.2" }), /vírgula decimal/);
   assert.throws(() => phase17TuningInput("direct", "PI", null, { ...explicitTarget, target_den: "0" }), /não nulo/);
 });
 
@@ -149,7 +149,7 @@ function harness(execute: () => Promise<unknown> = async () => response) {
 test("Fase 17: Aba 2 calcula em z por RPC e só registra/aplica após clique explícito", async () => {
   const flow = harness();
   const { el } = flow;
-  assert.match(el("#phase17-tune-domain").textContent, /Projeto em z · Tₛ = 0\.2 s/);
+  assert.match(el("#phase17-tune-domain").textContent, /Projeto em z · Tₛ = 0,2 s/);
   assert.doesNotMatch(el("#phase17-tune-method").innerHTML, /value="simc"/);
   el("#phase17-tune-method").value = "crossover";
   el("#phase17-tune-method").trigger("change");
@@ -165,7 +165,7 @@ test("Fase 17: Aba 2 calcula em z por RPC e só registra/aplica após clique exp
   assert.deepEqual(flow.requests[0]?.options, { commitOnSuccess: false });
   const result = el("#phase17-tune-result");
   assert.match(result.innerHTML, /C\(z\)/);
-  assert.match(result.innerHTML, /55\.00.+59\.00/);
+  assert.match(result.innerHTML, /55,00.+59,00/);
   assert.doesNotMatch(result.innerHTML, /<script>/);
   assert.deepEqual(flow.registrations, []);
   result.querySelector("#btn-phase17-register-controller")?.trigger("click");

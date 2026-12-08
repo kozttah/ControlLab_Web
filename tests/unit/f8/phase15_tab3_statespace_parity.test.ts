@@ -527,7 +527,7 @@ test("Aba 3 — Diagnóstico PBH modo a modo (statespace.check_pbh) e Gramianos/
   assert.ok(gramResult.innerHTML.includes("Gramiano de Controlabilidade Wc"));
   assert.ok(gramResult.innerHTML.includes("Gramiano de Observabilidade Wo"));
   assert.ok(gramResult.innerHTML.includes("Valores Singulares de Hankel"));
-  assert.ok(gramResult.innerHTML.includes("0.51"));
+  assert.ok(gramResult.innerHTML.includes("0,51"));
 });
 
 test("Aba 3 — Calculadora de Equações Matriciais: CARE, DARE, Lyapunov e Sylvester", async () => {

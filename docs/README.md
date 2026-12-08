@@ -42,3 +42,8 @@ A [Fase 12](./architecture/Phase12-TS-PDC-PathView.md) registra o escopo e os en
 As entregas recentes estão registradas na [Fase 13 — Higiene Estática e Endurecimento Numérico](./architecture/Phase13-Code-Hygiene-And-Static-Quality.md) e na [Fase 14 — Expansão TS/PDC, Consolidação da Identificação e Ergonomia Didática](./architecture/Phase14-PDC-Expansion-Id-And-Didactic-UX.md). A [Fase 15 — Paridade Motor → Interface](./architecture/Phase15-Engine-To-UI-Feature-Parity.md) tem [parecer de fechamento](./audits/handoffs/WP-PH15-07-F9-PHASE15-PARITY-AUDIT-AND-E2E.md). O [parecer da Fase 16](./audits/handoffs/WP-PH16-07-F9-ENSAIO-GATE.md) registra a validação dos ensaios comparáveis e reproduzíveis.
 
 A **Fase 17 está encerrada**: [escopo e limites de inspeção, simulação e sintonia](./architecture/Phase17-Closed-Loop-Inspection-Proposal.md) · [parecer de encerramento](./audits/handoffs/WP-PH17-09-F9-GATE.md) · [CI do commit de encerramento](https://github.com/kozttah/ControlLab_Web/actions/runs/47878353843) · [CI do corretivo pós-Fase 17](https://github.com/kozttah/ControlLab_Web/actions/runs/47915620589). O CI registra a revisão testada; não identifica por si só a versão servida pelo GitHub Pages.
+
+## Próximos passos em discussão
+
+- [Fila de manutenção pós-Fase 17](./audits/MAINTENANCE-QUEUE-POST-PHASE17.md): continuação da auditoria, registrada no Maestro e sem execução nesta entrega.
+- [Documento Diretor do primeiro release](./architecture/ControlLab_Web_Release_Inicial_Diretor_Proposta.md): proposta de escopo e condições de lançamento; o produto permanece em beta.

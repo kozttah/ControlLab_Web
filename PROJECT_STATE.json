@@ -8334,6 +8334,291 @@
       "f9_review": "accepted",
       "handoff_ref": "docs/audits/handoffs/WP-PH17-09-F9-GATE.md",
       "acceptance_scope": "phase17_integrated_audit_and_documentation_closure"
+    },
+    {
+      "wp_id": "WP-MNT17-01-F9-QUALITY",
+      "front": "f9-integration-qa",
+      "phase": "Maintenance-Post-Phase17-Audit",
+      "title": "Consolidar barreiras de tipagem, formatação e lint web",
+      "allowed_paths": [
+        "scripts/",
+        ".github/workflows/",
+        "pyproject.toml",
+        "web/package.json",
+        "web/package-lock.json",
+        "tests/integration/",
+        "tests/security/",
+        "docs/audits/handoffs/",
+        "docs/audits/MAINTENANCE-QUEUE-POST-PHASE17.md"
+      ],
+      "dependencies": [
+        "WP-PH17-09-F9-GATE"
+      ],
+      "acceptance_cmd": "python -m mypy -p control_lab && python scripts/check_python_format.py && node scripts/check_web_dom_sinks.mjs && node scripts/run_web_tests.mjs --scope f8",
+      "status": "PENDING",
+      "origin_ref": "docs/audits/MAINTENANCE-QUEUE-POST-PHASE17.md",
+      "acceptance_requirements": [
+        "Preservar resolução inter-módulos, inventário de sinks com AST e CVXPY obrigatório no CI. Tornar instruções locais explícitas e validar lint complementar apenas com regras que acrescentem cobertura, sem duplicar a guarda existente.",
+        "Exigir Ruff format --check nos escopos já sem dívida, e registrar a redução restante por frente, para aplicar o check integral quando a baseline chegar a zero. Não editar código produtor para formatar, ampliar a baseline ou introduzir supressões globais."
+      ]
+    },
+    {
+      "wp_id": "WP-MNT17-02-F8-DOM",
+      "front": "f8-ui-charts",
+      "phase": "Maintenance-Post-Phase17-Audit",
+      "title": "Reduzir HTML dinâmico nas telas do navegador",
+      "allowed_paths": [
+        "web/app/",
+        "web/features/",
+        "web/charts/",
+        "tests/unit/f8/"
+      ],
+      "dependencies": [
+        "WP-MNT17-01-F9-QUALITY"
+      ],
+      "acceptance_cmd": "npm --prefix web run typecheck && node scripts/run_web_tests.mjs --scope f8",
+      "status": "PENDING",
+      "origin_ref": "docs/audits/MAINTENANCE-QUEUE-POST-PHASE17.md",
+      "acceptance_requirements": [
+        "Priorizar interpolação de dados do Workspace e imports; usar textContent, nós DOM ou templates estáticos conforme o caso. Preservar CSP, saída visível, teclado e seleção.",
+        "Entregar inventário residual com justificativa. Atualização do inventário é revisada e aplicada por F9 separadamente; sem ampliar permissões."
+      ]
+    },
+    {
+      "wp_id": "WP-MNT17-03-F9-ERRORS",
+      "front": "f9-integration-qa",
+      "phase": "Maintenance-Post-Phase17-Audit",
+      "title": "Auditar capturas amplas e retornos silenciosos no Python",
+      "allowed_paths": [
+        "scripts/",
+        "tests/integration/",
+        "tests/oracles/",
+        "docs/audits/"
+      ],
+      "dependencies": [
+        "WP-PH17-09-F9-GATE"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python -m pytest tests/integration/test_audit2_governance.py -q",
+      "status": "PENDING",
+      "origin_ref": "docs/audits/MAINTENANCE-QUEUE-POST-PHASE17.md",
+      "acceptance_requirements": [
+        "Inventariar ocorrências atuais de except Exception por fronteira; distinguir diagnóstico tipado legítimo de sucesso silencioso.",
+        "Registrar evidências e propor correções às frentes donas. F9 não modifica funções científicas nem esconde falhas com novos fallbacks."
+      ]
+    },
+    {
+      "wp_id": "WP-MNT17-04-F1-RPC-MODELS",
+      "front": "f1-core-io",
+      "phase": "Maintenance-Post-Phase17-Audit",
+      "title": "Modularizar dispatcher e modelos canônicos por família",
+      "allowed_paths": [
+        "control_lab/core/",
+        "tests/unit/f1/"
+      ],
+      "dependencies": [
+        "WP-PH17-09-F9-GATE"
+      ],
+      "acceptance_cmd": "python -m pytest tests/unit/f1/ -q",
+      "status": "PENDING",
+      "origin_ref": "docs/audits/MAINTENANCE-QUEUE-POST-PHASE17.md",
+      "acceptance_requirements": [
+        "Partir da extração já feita em rpc.py. Separar em commits por família, mantendo imports públicos, nomes RPC, erros tipados e serialização canônica.",
+        "Demonstrar leitura de projetos anteriores, round-trip, imutabilidade e equivalência de respostas antes/depois."
+      ]
+    },
+    {
+      "wp_id": "WP-MNT17-05-F1-PVM",
+      "front": "f1-core-io",
+      "phase": "Maintenance-Post-Phase17-Audit",
+      "title": "Separar conversão, inspeção e empacotamento de PVM",
+      "allowed_paths": [
+        "control_lab/io/",
+        "tests/unit/f1/"
+      ],
+      "dependencies": [
+        "WP-MNT17-04-F1-RPC-MODELS"
+      ],
+      "acceptance_cmd": "python -m pytest tests/unit/f1/test_io_ctrlab_and_pvm.py tests/unit/f1/test_pvm_discrete_clock.py tests/unit/f1/test_pvm_official_adapter.py -q",
+      "status": "PENDING",
+      "origin_ref": "docs/audits/MAINTENANCE-QUEUE-POST-PHASE17.md",
+      "acceptance_requirements": [
+        "Preservar arquivos, referência de relógio e fronteira passiva de importação, sem aceitar execução de código arbitrário.",
+        "F9 confirma paridade em casos estáticos, dinâmicos e discretos e no consumidor externo com versão fixada."
+      ]
+    },
+    {
+      "wp_id": "WP-MNT17-06-F5-OBSERVER",
+      "front": "f5-fuzzy-ts",
+      "phase": "Maintenance-Post-Phase17-Audit",
+      "title": "Separar responsabilidades em observadores TS",
+      "allowed_paths": [
+        "control_lab/fuzzy/",
+        "tests/unit/f5/"
+      ],
+      "dependencies": [
+        "WP-MNT17-03-F9-ERRORS"
+      ],
+      "acceptance_cmd": "python -m pytest tests/unit/f5/ -q",
+      "status": "PENDING",
+      "origin_ref": "docs/audits/MAINTENANCE-QUEUE-POST-PHASE17.md",
+      "acceptance_requirements": [
+        "Separar preparo de premissas/vértices, síntese e diagnósticos sem mudar matemática nem dimensões.",
+        "Preservar regressões de setor, TPMT/FEMT e DMVT medido/não medido; qualquer correção de comportamento precisa de evidência própria."
+      ]
+    },
+    {
+      "wp_id": "WP-MNT17-07-F7-PROTOCOL",
+      "front": "f7-worker-bridge",
+      "phase": "Maintenance-Post-Phase17-Audit",
+      "title": "Separar tipos e validadores do protocolo do Worker",
+      "allowed_paths": [
+        "web/bridge/",
+        "web/worker/",
+        "tests/unit/f7/"
+      ],
+      "dependencies": [
+        "WP-MNT17-04-F1-RPC-MODELS"
+      ],
+      "acceptance_cmd": "npm --prefix web run typecheck && node scripts/run_web_tests.mjs --scope f7",
+      "status": "PENDING",
+      "origin_ref": "docs/audits/MAINTENANCE-QUEUE-POST-PHASE17.md",
+      "acceptance_requirements": [
+        "Preservar reexports públicos, wire format, transferência de buffers, validação, cancelamento e recuperação do Worker. Testar compatibilidade com o mesmo motor antes/depois."
+      ]
+    },
+    {
+      "wp_id": "WP-MNT17-08-F8-VIEWS",
+      "front": "f8-ui-charts",
+      "phase": "Maintenance-Post-Phase17-Audit",
+      "title": "Separar preparação e apresentação nas bancadas LMI, TS e estados",
+      "allowed_paths": [
+        "web/features/",
+        "web/app/",
+        "tests/unit/f8/"
+      ],
+      "dependencies": [
+        "WP-MNT17-02-F8-DOM",
+        "WP-MNT17-07-F7-PROTOCOL"
+      ],
+      "acceptance_cmd": "npm --prefix web run typecheck && node scripts/run_web_tests.mjs --scope f8",
+      "status": "PENDING",
+      "origin_ref": "docs/audits/MAINTENANCE-QUEUE-POST-PHASE17.md",
+      "acceptance_requirements": [
+        "Entregar uma fatia reversível por tela: lmi_view.ts, ts_modeling_view.ts e statespace_view.ts. Preservar os contratos da UI, acessibilidade e fluxo Workspace → projeto → revisão.",
+        "F9 valida jornadas de LMI, modelagem TS, composição observador + PDC e controle por estados no navegador."
+      ]
+    },
+    {
+      "wp_id": "WP-MNT17-09-F8-WORKSPACE",
+      "front": "f8-ui-charts",
+      "phase": "Maintenance-Post-Phase17-Audit",
+      "title": "Separar no Workspace seleção, ações e apresentação",
+      "allowed_paths": [
+        "web/app/",
+        "web/features/",
+        "tests/unit/f8/"
+      ],
+      "dependencies": [
+        "WP-MNT17-08-F8-VIEWS"
+      ],
+      "acceptance_cmd": "npm --prefix web run typecheck && node scripts/run_web_tests.mjs --scope f8",
+      "status": "PENDING",
+      "origin_ref": "docs/audits/MAINTENANCE-QUEUE-POST-PHASE17.md",
+      "acceptance_requirements": [
+        "Partir dos templates já extraídos. Preservar revisões, persistência, seleção compatível e formato decimal pt-BR; confirmar restauração e comparação contínua/discreta."
+      ]
+    },
+    {
+      "wp_id": "WP-MNT17-10-F8-CHARTS",
+      "front": "f8-ui-charts",
+      "phase": "Maintenance-Post-Phase17-Audit",
+      "title": "Separar interação dos gráficos e estilos das bancadas",
+      "allowed_paths": [
+        "web/charts/",
+        "web/app/",
+        "tests/unit/f8/"
+      ],
+      "dependencies": [
+        "WP-MNT17-09-F8-WORKSPACE"
+      ],
+      "acceptance_cmd": "npm --prefix web run typecheck && node scripts/run_web_tests.mjs --scope f8",
+      "status": "PENDING",
+      "origin_ref": "docs/audits/MAINTENANCE-QUEUE-POST-PHASE17.md",
+      "acceptance_requirements": [
+        "Extrair formatação/eixos/séries/interação e estilos por bancada em lotes separados. Preservar cascata, carregamento offline, escalas, exportações SVG/PNG, ponteiro e teclado."
+      ]
+    },
+    {
+      "wp_id": "WP-MNT17-11-F6-SDP",
+      "front": "f6-optimization-lmi",
+      "phase": "Maintenance-Post-Phase17-Audit",
+      "title": "Modularizar o solver SDP nativo sem alterar o método",
+      "allowed_paths": [
+        "control_lab/optimization/",
+        "tests/unit/f6/"
+      ],
+      "dependencies": [
+        "WP-MNT17-03-F9-ERRORS",
+        "WP-MNT17-10-F8-CHARTS"
+      ],
+      "acceptance_cmd": "python -m pytest tests/unit/f6/ -q",
+      "status": "PENDING",
+      "origin_ref": "docs/audits/MAINTENANCE-QUEUE-POST-PHASE17.md",
+      "acceptance_requirements": [
+        "Extrair primeiro instrumentação, depois fatorações e passos numéricos em revisões distintas. Sem mudanças de precisão, método, tolerância normativa ou envelope para obter aceite.",
+        "F9 compara oráculos, resíduos, iterações e benchmarks de CPython/Wasm, usando o mesmo hardware e os mesmos casos antes/depois."
+      ]
+    },
+    {
+      "wp_id": "WP-MNT17-12-F9-GOV",
+      "front": "f9-integration-qa",
+      "phase": "Maintenance-Post-Phase17-Audit",
+      "title": "Avaliar a cota de manutenção e registrar decisão de governança",
+      "allowed_paths": [
+        "scripts/",
+        "tests/integration/",
+        "docs/audits/",
+        "PROJECT_STATE.json"
+      ],
+      "dependencies": [
+        "WP-PH17-09-F9-GATE"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python -m pytest tests/integration/test_audit2_governance.py -q",
+      "status": "PENDING",
+      "origin_ref": "docs/audits/MAINTENANCE-QUEUE-POST-PHASE17.md",
+      "acceptance_requirements": [
+        "Separar cadência, esforço e regressões; comparar a cota atual com um piloto explícito de até três aceites em dia normal. Entregar recomendação e manter a política vigente sem autorização específica.",
+        "Preservar o arquivo histórico, seus hashes, o parecer original e as branches divergentes; não excluir refs nem reabrir fases."
+      ]
+    },
+    {
+      "wp_id": "WP-MNT17-13-F9-CLOSE",
+      "front": "f9-integration-qa",
+      "phase": "Maintenance-Post-Phase17-Audit",
+      "title": "Auditar o conjunto e fazer o fechamento documental da manutenção",
+      "allowed_paths": [
+        "tests/oracles/",
+        "tests/security/",
+        "tests/e2e/",
+        "tests/wasm/",
+        "tests/performance/",
+        "docs/",
+        "README.md"
+      ],
+      "dependencies": [
+        "WP-MNT17-05-F1-PVM",
+        "WP-MNT17-06-F5-OBSERVER",
+        "WP-MNT17-10-F8-CHARTS",
+        "WP-MNT17-11-F6-SDP",
+        "WP-MNT17-12-F9-GOV"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python -m pytest tests/oracles/ tests/security/ -q",
+      "status": "PENDING",
+      "origin_ref": "docs/audits/MAINTENANCE-QUEUE-POST-PHASE17.md",
+      "acceptance_requirements": [
+        "Exigir parecer dos produtores, CI A–G e jornadas do navegador; H somente se houver publicação do beta. Registrar SHA, evidências e diferenças frente à baseline.",
+        "Atualizar README, índice, Wiki e manuais, incluindo regeneração do PDF se afetado; documentar o que foi conferido ou ficou bloqueado. Encerramento não promove a versão estável."
+      ]
     }
   ],
   "audit_history": [

@@ -64,7 +64,7 @@ def test_pages_entry_lqr_and_service_worker_stay_under_repository_prefix(tmp_pat
                 )
                 gain = page.locator('#lqr-k-display pre[aria-label="Matriz de ganho K"]')
                 # Analytic double integrator, Q=I, R=1, shown to four decimals.
-                assert json.loads(gain.inner_text()) == [["1.0000", "1.7321"]]
+                assert json.loads(gain.inner_text()) == [["1,0000", "1,7321"]]
                 assert page.locator('#time-chart-slot svg[data-chart-kind="time_response"]').count() == 1
                 registration = page.evaluate("""async () => {
                     const registration = await navigator.serviceWorker.ready;
@@ -88,7 +88,7 @@ def test_pages_entry_lqr_and_service_worker_stay_under_repository_prefix(tmp_pat
                 page.wait_for_function(
                     "() => document.querySelector('#lqr-status-text')?.textContent === 'Confirmado'"
                 )
-                assert json.loads(gain.inner_text()) == [["1.0000", "1.7321"]]
+                assert json.loads(gain.inner_text()) == [["1,0000", "1,7321"]]
                 app_requests = [
                     url for url in requests
                     if urlsplit(url).scheme in {"http", "https"}

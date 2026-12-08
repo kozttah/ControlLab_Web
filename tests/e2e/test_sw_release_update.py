@@ -170,7 +170,7 @@ def calculate(page, expected):
     )
     assert json.loads(
         page.locator('#lqr-k-display pre[aria-label="Matriz de ganho K"]').inner_text()
-    ) == [["1.0000", "1.7321"]]
+    ) == [["1,0000", "1,7321"]]
     page.locator('[data-action="export-gains"]').click()
     gains = json.loads(page.locator("#export-modal-content").inner_text())
     assert gains["provenance"]["lib_versions"]["sw_release_probe"] == expected

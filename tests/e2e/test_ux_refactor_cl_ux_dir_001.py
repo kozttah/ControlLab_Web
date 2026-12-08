@@ -911,7 +911,9 @@ def test_ux_phase1_workspace_csv_legend_siso_comp_and_fuzzy_reset(browser_harnes
     assert "dt=0.05" in discrete_loop_text or "dt = 0.05" in discrete_loop_text, (
         f"Expected 'dt=0.05' in #siso-loop-diagram-bar, got: {discrete_loop_text}"
     )
-    w_max_discrete = float(page.locator("#siso-w-max").input_value())
+    w_max_input = page.locator("#siso-w-max").input_value()
+    assert "," in w_max_input
+    w_max_discrete = float(w_max_input.replace(",", "."))
     assert w_max_discrete <= 62.84, f"Expected #siso-w-max clamped to Nyquist (<= 62.84), got {w_max_discrete}"
 
     page.locator("#btn-siso-edit-compensator").click()
@@ -1167,7 +1169,7 @@ def test_ux_phase2_lqg_observer_mimo_decoupler_and_hinf(browser_harness):
             for j, shown in enumerate(cells):
                 index = i + j * rows if matrix["order"] == "F" else i * columns + j
                 expected = matrix["data"][index]
-                assert abs(float(shown) - expected) <= 0.5 * 10**-decimals + 1e-12
+                assert abs(float(shown.replace(",", ".")) - expected) <= 0.5 * 10**-decimals + 1e-12
     assert display.get_by_role("button", name="Copiar Matrizes K∞").is_visible()
     page.locator("#btn-mimo-register-hinf").click()
     page.wait_for_function(is_registered, arg=controller["id"])
@@ -1990,7 +1992,7 @@ def test_ux_phase9_cycle3_generic_recover_and_symmetric_fusion(browser_harness):
                 values.extend(cells)
 
         for text in values:
-            value = float(text)
+            value = float(text.replace(",", "."))
             assert math.isfinite(value) and abs(value) < 1e12, f"Non-finite/exploded value for {label}: {text!r}"
         return card.inner_text()
 

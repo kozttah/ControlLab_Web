@@ -170,6 +170,10 @@ def archived_assessments(state, root):
 def validate_state(state, root=ROOT):
     root = Path(root)
     require(state.get("release_status", "beta") in {"beta", "stable"}, "Unknown release status")
+    require(
+        state.get("web_release_status_source", "embedded") in {"embedded", "github"},
+        "Unknown Web release status source",
+    )
     require(state.get("document_id") == "CL-DIR-001", "Unknown normative document")
     require(set(state.get("gates", {})) == GATES, "Missing or unknown mandatory gate")
     wps = state.get("work_packages", [])

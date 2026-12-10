@@ -6,6 +6,8 @@ import json
 from pathlib import Path
 import shutil
 import sys
+
+import pytest
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -99,6 +101,34 @@ def test_integrity_manifest_defers_gate_decisions_to_external_f9_ledger():
     assert first["assets"] == assets
 
 
+def test_external_release_status_matches_the_distributed_page(tmp_path, monkeypatch):
+    spec = importlib.util.spec_from_file_location(
+        "external_release", ROOT / "scripts/build_release.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "DIST", tmp_path)
+    lock = tmp_path / "runtime-lock.json"
+    lock.write_text('{"assets": []}')
+    monkeypatch.setattr(module, "LOCK", lock)
+    page = tmp_path / "index.html"
+    page.write_text('<div data-release-status-source="github"></div>')
+    assets = [
+        {"path": path.name, "size": path.stat().st_size, "sha256": module.digest(path.read_bytes())}
+        for path in (page, lock)
+    ]
+    data = module.make_integrity_manifest({"version": "0.27.5"}, assets, "github")
+    assert data["web_maturity"] == "external"
+    assert "release_approved" not in data
+    assert data["gate_attestation"]["embedded"] is False
+    module.json_write(tmp_path / "release-manifest.json", data)
+    module.verify()
+
+    page.write_text('<div data-release-status-source="embedded"></div>')
+    with pytest.raises(ValueError, match="differs between the manifest and the page"):
+        module.verify()
+
+
 def test_release_carries_original_license_without_relicensing_third_party(tmp_path, monkeypatch):
     """Exercise real wheel metadata and distribution notices without network assets."""
     from email.parser import BytesParser
@@ -110,14 +140,14 @@ def test_release_carries_original_license_without_relicensing_third_party(tmp_pa
     spec.loader.exec_module(module)
     project = tmp_path / "project"
     project.mkdir()
-    for name in ("pyproject.toml", "README.md", "LICENSE"):
+    for name in ("pyproject.toml", "README.md", "LICENSE", "PROJECT_STATE.json"):
         shutil.copyfile(ROOT / name, project / name)
     (project / "control_lab").mkdir()
     (project / "control_lab/__init__.py").write_text('"""Packaging probe only."""\n')
     shutil.copytree(ROOT / "docs/legal", project / "docs/legal")
     (project / "web/app").mkdir(parents=True)
     for name in ("index.html", "styles.css"):
-        (project / "web/app" / name).write_text("<!-- packaging probe -->")
+        shutil.copyfile(ROOT / "web/app" / name, project / "web/app" / name)
     shutil.copyfile(ROOT / "web/package-lock.json", project / "web/package-lock.json")
     (project / "scripts").mkdir()
     shutil.copyfile(ROOT / "scripts/requirements-ci.lock", project / "scripts/requirements-ci.lock")

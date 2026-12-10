@@ -16,6 +16,8 @@ ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "web/dist"
 LOCK = ROOT / "scripts/pyodide-assets.lock.json"
 EPOCH = 1735689600
+RELEASES_URL = "https://github.com/kozttah/ControlLab_Web/releases"
+STATUS_PLACEHOLDER = 'data-release-status-source="embedded"'
 
 
 def digest(data):
@@ -37,6 +39,15 @@ def fetch_locked(asset, cache):
     if digest(target.read_bytes()) != asset["sha256"]:
         raise ValueError(f"Cache integrity mismatch: {target}")
     return target
+
+
+def release_status_source():
+    source = json.loads((ROOT / "PROJECT_STATE.json").read_text()).get(
+        "web_release_status_source", "embedded"
+    )
+    if source not in {"embedded", "github"}:
+        raise ValueError("Unknown Web release status source")
+    return source
 
 
 def assemble():
@@ -87,7 +98,12 @@ def assemble():
                 info.compress_type = zipfile.ZIP_DEFLATED
                 info.external_attr = 0o644 << 16
                 normalized.writestr(info, original.read(name))
-    shutil.copyfile(ROOT / "web/app/index.html", DIST / "index.html")
+    page = (ROOT / "web/app/index.html").read_text(encoding="utf-8")
+    if page.count(STATUS_PLACEHOLDER) != 1:
+        raise ValueError("Expected one Web release status marker")
+    source = release_status_source()
+    page = page.replace(STATUS_PLACEHOLDER, f'data-release-status-source="{source}"')
+    (DIST / "index.html").write_text(page, encoding="utf-8")
     (DIST / "app").mkdir()
     shutil.copyfile(ROOT / "web/app/styles.css", DIST / "app/styles.css")
     examples_src = ROOT / "web/public/examples"
@@ -185,13 +201,15 @@ def manifest():
         for p in sorted(DIST.rglob("*"))
         if p.is_file() and p.name != "release-manifest.json"
     ]
-    json_write(DIST / "release-manifest.json", make_integrity_manifest(lock, assets))
+    json_write(
+        DIST / "release-manifest.json", make_integrity_manifest(lock, assets, release_status_source())
+    )
     verify()
 
 
-def make_integrity_manifest(lock, assets):
+def make_integrity_manifest(lock, assets, status_source="embedded"):
     """Preserve the v1 inventory; additive metadata points to external F9 decisions."""
-    return {
+    metadata = {
         "schema_version": 1,
         "product_version": "1.0.0",
         "source_date_epoch": EPOCH,
@@ -207,10 +225,23 @@ def make_integrity_manifest(lock, assets):
         },
         "assets": assets,
     }
+    if status_source == "github":
+        metadata.pop("release_approved")
+        metadata.update(web_maturity="external", release_status_url=RELEASES_URL)
+    return metadata
 
 
 def verify():
     data = json.loads((DIST / "release-manifest.json").read_text())
+    if "web_maturity" in data:
+        source = "github" if data["web_maturity"] == "external" else "embedded"
+        marker = f'data-release-status-source="{source}"'
+        if (DIST / "index.html").read_text(encoding="utf-8").count(marker) != 1:
+            raise ValueError("Release status source differs between the manifest and the page")
+        if source == "github" and (
+            data.get("release_status_url") != RELEASES_URL or "release_approved" in data
+        ):
+            raise ValueError("Invalid external release status metadata")
     expected = {x["path"] for x in data["assets"]}
     actual = {p.relative_to(DIST).as_posix() for p in DIST.rglob("*") if p.is_file()} - {
         "release-manifest.json"

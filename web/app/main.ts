@@ -245,6 +245,7 @@ export function mountControlLabApp(
   container: HTMLElement,
   options?: MountControlLabOptions,
 ): MountedControlLabApp {
+  const externalReleaseStatus = container.getAttribute?.("data-release-status-source") === "github";
   const client: ControlLabEngineClient =
     options?.client ??
     (options?.engineMode === "mock"
@@ -326,6 +327,9 @@ export function mountControlLabApp(
     `</div>`,
     `<div class="header-meta">`,
     `<span id="engine-status-badge" class="badge status-badge"></span>`,
+    externalReleaseStatus
+      ? `<a class="badge" href="https://github.com/kozttah/ControlLab_Web/releases">Status da edição</a>`
+      : "",
     `<span id="revision-summary" class="revision-summary"></span>`,
     `</div>`,
     `</div>`,
@@ -667,7 +671,10 @@ export function mountControlLabApp(
     if (engineBadgeEl) {
       engineBadgeEl.setAttribute("data-engine-state", engineState);
       const caps = client.getCapabilities();
-      const engineLabel = `Motor: ${engineState} | ${caps.engine_kind === "mock" ? "Simulador Local (beta)" : "Pyodide/Wasm (beta)"} | ${serviceWorkerStatus}`;
+      const runtimeLabel =
+        caps.engine_kind === "mock" ? "Simulador Local (beta)" : "Pyodide/Wasm";
+      const maturityLabel = caps.engine_kind !== "mock" && !externalReleaseStatus ? " (beta)" : "";
+      const engineLabel = `Motor: ${engineState} | ${runtimeLabel}${maturityLabel} | ${serviceWorkerStatus}`;
       engineBadgeEl.innerHTML = `<span class="status-dot" aria-hidden="true"></span> <span class="status-badge-text">${escapeHtml(engineLabel)}</span>`;
     }
     if (revSummaryEl) {

@@ -16,6 +16,8 @@ A especificação normativa é o [Documento Diretor CL-DIR-001](./ControlLab_Web
 
 **[Índice da documentação e dos roteiros de laboratório](./docs/README.md)**
 
+Este branch prepara um artefato para a edição didática estável. O status de publicação é registrado no GitHub. O laboratório público vinculado abaixo segue na edição beta durante a validação. [Candidato à edição estável](./docs/release/ControlLab_Web_Edicao_Estavel_Candidata.md)
+
 ## Testar no navegador
 
 **[Abrir ControlLab Web — versão beta](https://kozttah.github.io/ControlLab_Web/)** · **[Manual de Uso (Markdown)](./docs/manual/Manual_de_Uso_ControlLab_Web.md)** · **[Manual de Uso (PDF Diagramado)](./docs/manual/Manual_de_Uso_ControlLab_Web.pdf)** · **[Roteiro TS/PDC no PathView](./docs/manual/Manual_de_Uso_ControlLab_Web.md#9-regulação-tspdc-setorial-no-pathview)**

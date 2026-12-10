@@ -48,3 +48,7 @@ O handoff de fechamento deve registrar o que foi atualizado em cada superfície,
 ## 6. Escopo da linha 2.0
 
 No checkout de `develop/2.0`, consultar a [fila da 2.0](docs/architecture/ControlLab_Web_2.0_Fases_WorkPackages.md) e `PROJECT_STATE.json`. A Fase 1 incorpora os pacotes de manutenção existentes; a Fase 2 só começa após o fechamento aceito pela F9. Trabalhar nesta branch ou em candidatas com destino a ela; não publicar esta fila em `main` ou `release/1.0`. Abertura de pacotes não altera a cota, não concede aceite e não autoriza reimplantar o site.
+
+## Fluxo de publicação Web
+
+Siga o [fluxo dos canais estável e prévia](docs/architecture/PAGES_CANAIS.md). A branch estável recebe correções pontuais; a 2.0 fica em `develop/2.0`. Nunca publique dois artefatos independentes no mesmo site Pages.

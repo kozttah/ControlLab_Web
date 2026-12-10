@@ -21,7 +21,7 @@ import pytest
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[2]
-PREFIX = "/ControlLab_Web/"
+PREFIX = "/ControlLab_Web/preview/"
 
 
 @pytest.fixture(scope="module")
@@ -142,13 +142,21 @@ READINESS = """() => new Promise((resolve, reject) => {
 })"""
 
 PROJECTS = """() => new Promise((resolve, reject) => {
- const request = indexedDB.open('controllab_web_projects');
- request.onerror = () => reject(request.error);
+ const request = indexedDB.open('controllab_web_preview_projects');
+ // Fail explicitly if the product did not provision the preview DB.
+ request.onupgradeneeded = () => request.transaction.abort();
+ request.onerror = () => reject(Error('Preview project DB unavailable: ' + request.error));
  request.onsuccess = () => {
    const db = request.result;
-   const tx = db.transaction(['projects', 'objects', 'snapshots'], 'readonly');
+   const stores = ['projects', 'objects', 'snapshots'];
+   if (stores.some(store => !db.objectStoreNames.contains(store))) {
+     db.close();
+     reject(Error('Preview project DB schema incomplete'));
+     return;
+   }
+   const tx = db.transaction(stores, 'readonly');
    const result = {};
-   for (const store of ['projects', 'objects', 'snapshots']) {
+   for (const store of stores) {
      const query = tx.objectStore(store).getAll();
      query.onsuccess = () => { result[store] = query.result; };
    }

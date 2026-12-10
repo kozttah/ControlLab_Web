@@ -45,6 +45,10 @@ A partir da Fase 16, o último WorkPackage de cada fase deve incluir a revisão 
 
 O handoff de fechamento deve registrar o que foi atualizado em cada superfície, os links ou revisões verificáveis (incluindo a Wiki) e, quando não houver mudanças em uma delas, o motivo. Se não for possível verificar ou publicar uma atualização necessária, registrar o bloqueio, sem declarar a documentação concluída. A regra não reabre fases já encerradas.
 
+## 6. Escopo da linha 2.0
+
+No checkout de `main`, consultar a [fila da 2.0](docs/architecture/ControlLab_Web_2.0_Fases_WorkPackages.md) e `PROJECT_STATE.json`. A Fase 1 incorpora os pacotes de manutenção existentes; a Fase 2 só começa após o fechamento aceito pela F9. Trabalhar nesta branch ou em candidatas com destino a ela; não publicar esta fila em `stable` ou `release/1.0`. Abertura de pacotes não altera a cota, não concede aceite e não autoriza reimplantar o site.
+
 ## Fluxo de publicação Web
 
-Siga o [fluxo dos canais estável e prévia](docs/architecture/PAGES_CANAIS.md). A branch estável recebe correções pontuais; a 2.0 fica em `develop/2.0`. Nunca publique dois artefatos independentes no mesmo site Pages.
+Siga o [fluxo dos canais estável e prévia](docs/architecture/PAGES_CANAIS.md). A branch estável recebe correções pontuais; a prévia e a fila da 2.0 ficam em `main`. Nunca publique dois artefatos independentes no mesmo site Pages.

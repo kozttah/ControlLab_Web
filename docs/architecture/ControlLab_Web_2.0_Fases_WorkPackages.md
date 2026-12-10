@@ -1,0 +1,51 @@
+# ControlLab Web 2.0 · Fases e WorkPackages
+
+**Abertura:** 10/12/2026 · **Linha de trabalho:** `main` · **Registro executável:** [PROJECT_STATE.json](../../PROJECT_STATE.json). Esta abertura cadastra e ordena a fila. Não dá aceite, não consome rodada de execução e não muda a 1.x.
+
+## Fase 1 · Refatoração e limpeza
+
+Refatorar por responsabilidade antes de ampliar o produto. Os 13 pacotes pendentes da [fila de manutenção pós-Fase 17](../audits/MAINTENANCE-QUEUE-POST-PHASE17.md) foram incorporados à Fase 1, **com os mesmos IDs**, sem duplicação. O inventário inicia a fase; os cinco novos itens cobrem baseline, limpeza no núcleo e na interface, revisão de testes e fechamento. Preservar o comportamento das jornadas suportadas, esquemas `.ctrlab`, formatos, exportações, tolerâncias e oráculos independentes. Dividir por coesão e dependências, não por quantidade de linhas. Só retirar código ou teste com evidência de desuso ou substituição equivalente. Se aparecer mudança de comportamento necessária, abrir pacote corretivo próprio.
+
+| WorkPackage | Resultado | Dependências |
+| --- | --- | --- |
+| `WP-V2-P01-01-F9-BASELINE` | Inventariar dívida e fixar a referência de regressão | `WP-PH17-09-F9-GATE` |
+| `WP-MNT17-01-F9-QUALITY` | Consolidar barreiras de tipagem, formatação e lint web | `WP-PH17-09-F9-GATE`, `WP-V2-P01-01-F9-BASELINE` |
+| `WP-MNT17-02-F8-DOM` | Reduzir HTML dinâmico nas telas do navegador | `WP-MNT17-01-F9-QUALITY` |
+| `WP-MNT17-03-F9-ERRORS` | Auditar capturas amplas e retornos silenciosos no Python | `WP-PH17-09-F9-GATE`, `WP-V2-P01-01-F9-BASELINE` |
+| `WP-MNT17-04-F1-RPC-MODELS` | Modularizar dispatcher e modelos canônicos por família | `WP-PH17-09-F9-GATE`, `WP-V2-P01-01-F9-BASELINE` |
+| `WP-MNT17-05-F1-PVM` | Separar conversão, inspeção e empacotamento de PVM | `WP-MNT17-04-F1-RPC-MODELS` |
+| `WP-MNT17-06-F5-OBSERVER` | Separar responsabilidades em observadores TS | `WP-MNT17-03-F9-ERRORS` |
+| `WP-MNT17-07-F7-PROTOCOL` | Separar tipos e validadores do protocolo do Worker | `WP-MNT17-04-F1-RPC-MODELS` |
+| `WP-MNT17-08-F8-VIEWS` | Separar preparação e apresentação nas bancadas LMI, TS e estados | `WP-MNT17-02-F8-DOM`, `WP-MNT17-07-F7-PROTOCOL` |
+| `WP-MNT17-09-F8-WORKSPACE` | Separar no Workspace seleção, ações e apresentação | `WP-MNT17-08-F8-VIEWS` |
+| `WP-MNT17-10-F8-CHARTS` | Separar interação dos gráficos e estilos das bancadas | `WP-MNT17-09-F8-WORKSPACE` |
+| `WP-MNT17-11-F6-SDP` | Modularizar o solver SDP nativo sem alterar o método | `WP-MNT17-03-F9-ERRORS`, `WP-MNT17-10-F8-CHARTS` |
+| `WP-MNT17-12-F9-GOV` | Avaliar a cota de manutenção e registrar decisão de governança | `WP-PH17-09-F9-GATE`, `WP-V2-P01-01-F9-BASELINE` |
+| `WP-MNT17-13-F9-CLOSE` | Auditar a fila de manutenção herdada da Fase 17 | `WP-MNT17-05-F1-PVM`, `WP-MNT17-06-F5-OBSERVER`, `WP-MNT17-10-F8-CHARTS`, `WP-MNT17-11-F6-SDP`, `WP-MNT17-12-F9-GOV` |
+| `WP-V2-P01-02-F1-CLEAN` | Consolidar duplicações e retirar código sem uso no núcleo | `WP-MNT17-05-F1-PVM` |
+| `WP-V2-P01-03-F8-CLEAN` | Eliminar duplicações e caminhos mortos na interface | `WP-MNT17-10-F8-CHARTS` |
+| `WP-V2-P01-04-F9-SUITES` | Consolidar suítes redundantes e auditar o que pode ser retirado | `WP-MNT17-13-F9-CLOSE`, `WP-V2-P01-02-F1-CLEAN`, `WP-V2-P01-03-F8-CLEAN` |
+| `WP-V2-P01-05-F9-CLOSE` | Fechar a refatoração 2.0 e liberar a fase de controle ótimo | `WP-V2-P01-04-F9-SUITES` |
+
+As remoções passam por inventário de chamadores e mapa de cobertura. Não remover testes científicos, negativos, de segurança, persistência ou navegador apenas por duplicação nominal. Cada frente só altera seus caminhos; a F9 valida sem alterar o código científico para obter aceite. Permissões para branches, arquivos históricos ou remoções irreversíveis não são concedidas por esta abertura.
+
+## Fase 2 · Bancada de controle ótimo harmônico
+
+A [proposta técnica v0.3](ControlLab_Web_2.0_Controle_Otimo_Harmonico.md) é a referência desta bancada. Usar os exemplos e a implementação Python do projeto de pesquisa como orientação, junto ao artigo e a oráculos independentes. Não incorporar código, dados, tabelas ou artefatos do repositório privado ao projeto público sem autorização e licença compatível.
+
+Escopo: HJB estática de horizonte infinito, alvo absorvente, um único objetivo, estágio positivo e tempo mínimo quando o custo não for informado. Síntese trapezoidal no estado e no custo, busca discreta de ações, malhas uniforme e adaptativa inspirada em Grüne, visualização e simulação da política já calculada. **Python no Pyodide atual**, sem troca de runtime, módulo Wasm adicional ou lei por gradiente como substituta da busca.
+
+| WorkPackage | Resultado | Dependências |
+| --- | --- | --- |
+| `WP-V2-P02-01-F9-ORACLES` | Fixar oráculos independentes, limites e perfis de aceite | `WP-V2-P01-05-F9-CLOSE` |
+| `WP-V2-P02-02-F1-CONTRACT` | Definir modelo declarativo, custo e persistência | `WP-V2-P01-05-F9-CLOSE` |
+| `WP-V2-P02-03-F6-TRANSPORT` | Implementar malha uniforme, passo trapezoidal e transporte | `WP-V2-P02-01-F9-ORACLES`, `WP-V2-P02-02-F1-CONTRACT` |
+| `WP-V2-P02-04-F6-POLICY` | Resolver HJB estática monoobjetivo por iteração de política | `WP-V2-P02-03-F6-TRANSPORT` |
+| `WP-V2-P02-05-F6-ADAPTIVE` | Implementar malha adaptativa inspirada em Grüne | `WP-V2-P02-04-F6-POLICY` |
+| `WP-V2-P02-06-F6-ROLLOUT` | Simular a política estacionária com horizonte de observação | `WP-V2-P02-04-F6-POLICY` |
+| `WP-V2-P02-07-F1-RPC` | Registrar contratos e operações de preparação, síntese e simulação | `WP-V2-P02-05-F6-ADAPTIVE`, `WP-V2-P02-06-F6-ROLLOUT` |
+| `WP-V2-P02-08-F7-WORKER` | Executar no Worker Pyodide com limites, progresso e cancelamento | `WP-V2-P02-07-F1-RPC` |
+| `WP-V2-P02-09-F8-BENCH` | Montar bancada, gráficos, simulação e exemplos de Galeria | `WP-V2-P02-08-F7-WORKER` |
+| `WP-V2-P02-10-F9-CLOSE` | Auditar a bancada e fechar a documentação da fase | `WP-V2-P02-09-F8-BENCH` |
+
+As raízes da Fase 2 dependem do aceite de `WP-V2-P01-05-F9-CLOSE`. No checkout atual, o primeiro pacote elegível é `WP-V2-P01-01-F9-BASELINE`. O limite de 5 estados não dispensa tetos de nós e ações; a F9 valida a memória medida, a adequação em celular e as jornadas reais antes de anunciar capacidades. Cada fase fecha com evidências, README, Wiki e manuais revisados, ou com bloqueios documentados.

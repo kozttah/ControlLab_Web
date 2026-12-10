@@ -1,9 +1,9 @@
 name: ControlLab Channel A-G
 on:
   push:
-    branches: [stable, develop/2.0]
+    branches: [main, stable]
   pull_request:
-    branches: [main, stable, develop/2.0]
+    branches: [main, stable]
   workflow_dispatch:
 permissions:
   contents: read

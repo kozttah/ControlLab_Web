@@ -111,6 +111,7 @@ export function resolveBrowserRuntimeAssets(moduleUrl: string) {
     workerUrl: new URL("worker/pyodide_worker.js", base).href,
     serviceWorkerUrl: new URL("service_worker.js", base).href,
     serviceWorkerScope: base.href,
+    projectDbName: "controllab_web_preview_projects",
     pyodideIndexUrl: new URL("pyodide/", base).href,
     controlLabWheel: new URL("wheels/control_lab-1.0.0-py3-none-any.whl", base).href,
   });
@@ -249,8 +250,9 @@ export function mountControlLabApp(
   const client: ControlLabEngineClient =
     options?.client ??
     (options?.engineMode === "mock"
-      ? new MockWorkerAdapter()
+      ? new MockWorkerAdapter({ storeOptions: { dbName: BROWSER_RUNTIME_ASSETS.projectDbName } })
       : new PyodideEngineClient({
+          storeOptions: { dbName: BROWSER_RUNTIME_ASSETS.projectDbName },
           workerUrl: options?.workerUrl ?? BROWSER_RUNTIME_ASSETS.workerUrl,
           initOptions: {
             indexURL: BROWSER_RUNTIME_ASSETS.pyodideIndexUrl,

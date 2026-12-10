@@ -3,7 +3,7 @@ on:
   workflow_run:
     workflows: [ControlLab Channel A-G]
     types: [completed]
-    branches: [stable, develop/2.0]
+    branches: [main, stable]
   workflow_dispatch:
     inputs:
       run_id:
@@ -59,7 +59,7 @@ jobs:
           [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
           case "$branch" in
             stable) channel=stable ;;
-            develop/2.0) channel=preview ;;
+            main) channel=preview ;;
             *) exit 1 ;;
           esac
           if [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$branch" --jq .object.sha)" != "$sha" ]]; then

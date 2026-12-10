@@ -5,7 +5,7 @@
 [![CI](https://github.com/kozttah/ControlLab_Web/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/kozttah/ControlLab_Web/actions/workflows/ci.yml)
 [![Especificação](https://img.shields.io/badge/Documento_Diretor-CL--DIR--001_v1.0.0-0f172a)](./ControlLab_Web_Documento_Diretor_v1.0.md)
 [![UX & Design](https://img.shields.io/badge/Design_Diretor-CL--UX--DIR--001_+_ADR--014-1d4ed8)](./docs/architecture/ControlLab_Web_Design_Diretor_v1.0.md)
-[![Status](https://img.shields.io/badge/Produto-Beta-d97706)](./PROJECT_STATE.json)
+[![Status](https://img.shields.io/badge/2.0-Pr%C3%A9via-d97706)](./PROJECT_STATE.json)
 [![Manual](https://img.shields.io/badge/Manual_de_Uso-Ilustrado_(MD)-0284c7)](./docs/manual/Manual_de_Uso_ControlLab_Web.md)
 [![Manual PDF](https://img.shields.io/badge/Manual_de_Uso-PDF_Diagramado-dc2626)](./docs/manual/Manual_de_Uso_ControlLab_Web.pdf)
 [![Licença](https://img.shields.io/badge/Licen%C3%A7a-MIT-059669)](./LICENSE)
@@ -16,11 +16,11 @@ A especificação normativa é o [Documento Diretor CL-DIR-001](./ControlLab_Web
 
 **[Índice da documentação e dos roteiros de laboratório](./docs/README.md)**
 
-Este branch prepara um artefato para a edição didática estável. O status de publicação é registrado no GitHub. O laboratório público vinculado abaixo segue na edição beta durante a validação. [Candidato à edição estável](./docs/release/ControlLab_Web_Edicao_Estavel_Candidata.md)
+A branch `main` reúne o desenvolvimento da 2.0 e alimenta a prévia pública. A branch `stable` mantém a linha 1.x para uso em aula e recebe apenas correções e pequenos ajustes. Veja o [fluxo de publicação](./docs/architecture/PAGES_CANAIS.md) e a [fila de trabalho da 2.0](./docs/architecture/ControlLab_Web_2.0_Fases_WorkPackages.md).
 
 ## Testar no navegador
 
-**[Abrir ControlLab Web — versão beta](https://kozttah.github.io/ControlLab_Web/)** · **[Manual de Uso (Markdown)](./docs/manual/Manual_de_Uso_ControlLab_Web.md)** · **[Manual de Uso (PDF Diagramado)](./docs/manual/Manual_de_Uso_ControlLab_Web.pdf)** · **[Roteiro TS/PDC no PathView](./docs/manual/Manual_de_Uso_ControlLab_Web.md#9-regulação-tspdc-setorial-no-pathview)**
+**[Abrir a versão estável 1.x](https://kozttah.github.io/ControlLab_Web/)** · **[Abrir a prévia 2.0](https://kozttah.github.io/ControlLab_Web/preview/)** · **[Manual de Uso (Markdown)](./docs/manual/Manual_de_Uso_ControlLab_Web.md)** · **[Manual de Uso (PDF Diagramado)](./docs/manual/Manual_de_Uso_ControlLab_Web.pdf)** · **[Roteiro TS/PDC no PathView](./docs/manual/Manual_de_Uso_ControlLab_Web.md#9-regulação-tspdc-setorial-no-pathview)**
 
 **Ensaios A/B no Workspace (Fases 16–17).** Compare dois controladores na mesma planta LTI SISO, em função de transferência ou em espaço de estados, com os mesmos cenários e requisitos. É possível criar candidatos P/PI no formulário e arquivar resultados e revisões no `.ctrlab`. No discreto, o ensaio usa uma única taxa, dada pelo período da planta; no contínuo, usa uma grade de observação explícita, sem saturação nesse perfil. Consulte o [roteiro ARX → ensaio → relatório](./docs/manual/Manual_de_Uso_ControlLab_Web.md#13-fase-16--comparar-controladores-em-um-ensaio-reproduzível) ou o [ensaio contínuo](./docs/manual/Manual_de_Uso_ControlLab_Web.md#14-fase-17--inspecionar-a-malha-sintonizar-e-comparar).
 
@@ -28,11 +28,11 @@ Este branch prepara um artefato para a edição didática estável. O status de 
 
 O endereço permite utilizar todas as sete bancadas da plataforma sem instalar Python ou Node.js. Na primeira abertura, o navegador precisa baixar e inicializar o motor Pyodide e seus pacotes; esse carregamento pode demorar alguns segundos. Aguarde o indicador **Motor: ready** antes de confirmar um cálculo. Todo o processamento ocorre no próprio dispositivo e os projetos ficam no armazenamento local do navegador; exporte o arquivo `.ctrlab` para guardar ou transferir seu workspace completo (incluindo sistemas lineares, politópicos, Takagi-Sugeno, datasets e condições LMI).
 
-A versão publicada é destinada a uso e validação em estágio beta, preservando os limites documentados abaixo. O workflow da `main` separa a validação **A–G** da publicação no GitHub Pages (etapa **H**), que reutiliza o mesmo artefato estático verificado. A aprovação em A–G não confirma, por si só, que uma revisão está no ar. O modo offline depende de provisionamento completo do Service Worker, e limpar os dados do navegador remove o cache e os projetos locais.
+Cada canal roda a validação **A–G** só para a branch alterada. O publicador do GitHub Pages reutiliza o artefato estático verificado e preserva a outra versão no ar. Estável e prévia mantêm seus projetos locais separados. A aprovação em A–G não confirma, por si só, que uma revisão está no ar. O modo offline depende de provisionamento completo do Service Worker, e limpar os dados do navegador remove o cache e os projetos locais.
 
 ## Estado atual
 
-**Última fase concluída: [Fase 17 — Inspeção de malha e sintonia SISO](./docs/audits/handoffs/WP-PH17-09-F9-GATE.md).** O produto continua em estágio **beta**; o parecer descreve os perfis de inspeção, simulação, sintonia, comparação e exportação efetivamente aceitos.
+**Última fase concluída: [Fase 17 — Inspeção de malha e sintonia SISO](./docs/audits/handoffs/WP-PH17-09-F9-GATE.md).** A 2.0 está em prévia; o parecer descreve os perfis de inspeção, simulação, sintonia, comparação e exportação efetivamente aceitos.
 
 | Gate / Marco | Resultado | Capacidade verificada |
 | --- | --- | --- |

@@ -2228,3 +2228,11 @@ test("R19 Node transport: .ctrlab preserva opções PVM e aceita projetos anteri
     shell.dispose(); client.dispose(); store.close();
   }
 });
+
+test("preview runtime resolves its own worker, scope and project database", () => {
+  const root = "https://example.org/ControlLab_Web/preview/";
+  const assets = resolveBrowserRuntimeAssets(root + "app/main.js");
+  assert.equal(assets.serviceWorkerScope, root);
+  assert.equal(assets.workerUrl, root + "worker/pyodide_worker.js");
+  assert.equal(assets.projectDbName, "controllab_web_preview_projects");
+});

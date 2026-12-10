@@ -5,7 +5,9 @@
 
 **Edição 1.0:** [Preparação original](./release/ControlLab_Web_1.0.0_Preparacao.md) · [Parecer F9 da pré-release](./release/ControlLab_Web_1.0.0_Parecer_F9.md) · [Candidato à edição estável](./release/ControlLab_Web_Edicao_Estavel_Candidata.md).
 
-[Abrir o laboratório](https://kozttah.github.io/ControlLab_Web/) · [Manual de uso ilustrado](./manual/Manual_de_Uso_ControlLab_Web.md) · [Manual em PDF A4](./manual/Manual_de_Uso_ControlLab_Web.pdf)
+**Linha 2.0:** [Plano de evolução](./architecture/ControlLab_Web_2.0_Documento_Diretor.md) · [Fases e WorkPackages](./architecture/ControlLab_Web_2.0_Fases_WorkPackages.md) · [Proposta técnica da bancada de controle ótimo](./architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md) · [Estudo de motores](./architecture/ControlLab_Web_2.0_Benchmark_Motores.md).
+
+[Abrir a versão estável](https://kozttah.github.io/ControlLab_Web/) · [Abrir a prévia 2.0](https://kozttah.github.io/ControlLab_Web/preview/) · [Manual de uso ilustrado](./manual/Manual_de_Uso_ControlLab_Web.md) · [Manual em PDF A4](./manual/Manual_de_Uso_ControlLab_Web.pdf)
 
 ## Manual didático
 

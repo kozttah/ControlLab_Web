@@ -202,7 +202,8 @@ def manifest():
         if p.is_file() and p.name != "release-manifest.json"
     ]
     json_write(
-        DIST / "release-manifest.json", make_integrity_manifest(lock, assets, release_status_source())
+        DIST / "release-manifest.json",
+        make_integrity_manifest(lock, assets, release_status_source()),
     )
     verify()
 

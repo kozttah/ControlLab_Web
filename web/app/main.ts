@@ -327,9 +327,6 @@ export function mountControlLabApp(
     `</div>`,
     `<div class="header-meta">`,
     `<span id="engine-status-badge" class="badge status-badge"></span>`,
-    externalReleaseStatus
-      ? `<a class="badge" href="https://github.com/kozttah/ControlLab_Web/releases">Status da edição</a>`
-      : "",
     `<span id="revision-summary" class="revision-summary"></span>`,
     `</div>`,
     `</div>`,
@@ -446,6 +443,13 @@ export function mountControlLabApp(
 
   const projectTitleInputEl = container.querySelector<HTMLInputElement>("#project-title-input");
   const engineBadgeEl = container.querySelector<HTMLElement>("#engine-status-badge");
+  if (externalReleaseStatus && engineBadgeEl) {
+    const releaseLink = container.ownerDocument.createElement("a");
+    releaseLink.className = "badge";
+    releaseLink.href = "https://github.com/kozttah/ControlLab_Web/releases";
+    releaseLink.textContent = "Status da edição";
+    engineBadgeEl.after(releaseLink);
+  }
   const revSummaryEl = container.querySelector<HTMLElement>("#revision-summary");
   const btnHeaderOpenCtrlabEl = container.querySelector<HTMLButtonElement>("#btn-header-open-ctrlab");
   const btnHeaderExportCtrlabEl = container.querySelector<HTMLButtonElement>("#btn-header-export-ctrlab");

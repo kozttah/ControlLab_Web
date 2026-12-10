@@ -1,5 +1,7 @@
 # Documentação do ControlLab Web
 
+**Candidato 1.0:** [Plano e notas de lançamento](./release/ControlLab_Web_1.0.0_Preparacao.md).
+
 [Abrir o laboratório](https://kozttah.github.io/ControlLab_Web/) · [Manual de uso ilustrado](./manual/Manual_de_Uso_ControlLab_Web.md) · [Manual em PDF A4](./manual/Manual_de_Uso_ControlLab_Web.pdf)
 
 ## Manual didático

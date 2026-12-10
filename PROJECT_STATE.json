@@ -8336,9 +8336,30 @@
       "acceptance_scope": "phase17_integrated_audit_and_documentation_closure"
     },
     {
+      "wp_id": "WP-V2-P01-01-F9-BASELINE",
+      "front": "f9-integration-qa",
+      "phase": "V2.0-Phase-1",
+      "title": "Inventariar dívida e fixar a referência de regressão",
+      "allowed_paths": [
+        "docs/audits/",
+        "tests/integration/",
+        "tests/performance/"
+      ],
+      "dependencies": [
+        "WP-PH17-09-F9-GATE"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python -m pytest -q tests/integration/",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Fases_WorkPackages.md",
+      "acceptance_requirements": [
+        "Fixar SHA de comparação, matriz de jornadas, tempos, memória, testes que protegem contratos e inventário de candidatos a extração, consolidação e remoção por frente.",
+        "Rastrear chamadores Python/TS, API, RPC, persistência, exemplos e exportações. Tamanho de arquivo é sinal, não critério isolado. Registrar eventuais correções 1.x a incorporar sem mesclar 2.0 na linha de release."
+      ]
+    },
+    {
       "wp_id": "WP-MNT17-01-F9-QUALITY",
       "front": "f9-integration-qa",
-      "phase": "Maintenance-Post-Phase17-Audit",
+      "phase": "V2.0-Phase-1",
       "title": "Consolidar barreiras de tipagem, formatação e lint web",
       "allowed_paths": [
         "scripts/",
@@ -8352,7 +8373,8 @@
         "docs/audits/MAINTENANCE-QUEUE-POST-PHASE17.md"
       ],
       "dependencies": [
-        "WP-PH17-09-F9-GATE"
+        "WP-PH17-09-F9-GATE",
+        "WP-V2-P01-01-F9-BASELINE"
       ],
       "acceptance_cmd": "python -m mypy -p control_lab && python scripts/check_python_format.py && node scripts/check_web_dom_sinks.mjs && node scripts/run_web_tests.mjs --scope f8",
       "status": "PENDING",
@@ -8365,7 +8387,7 @@
     {
       "wp_id": "WP-MNT17-02-F8-DOM",
       "front": "f8-ui-charts",
-      "phase": "Maintenance-Post-Phase17-Audit",
+      "phase": "V2.0-Phase-1",
       "title": "Reduzir HTML dinâmico nas telas do navegador",
       "allowed_paths": [
         "web/app/",
@@ -8387,7 +8409,7 @@
     {
       "wp_id": "WP-MNT17-03-F9-ERRORS",
       "front": "f9-integration-qa",
-      "phase": "Maintenance-Post-Phase17-Audit",
+      "phase": "V2.0-Phase-1",
       "title": "Auditar capturas amplas e retornos silenciosos no Python",
       "allowed_paths": [
         "scripts/",
@@ -8396,7 +8418,8 @@
         "docs/audits/"
       ],
       "dependencies": [
-        "WP-PH17-09-F9-GATE"
+        "WP-PH17-09-F9-GATE",
+        "WP-V2-P01-01-F9-BASELINE"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python -m pytest tests/integration/test_audit2_governance.py -q",
       "status": "PENDING",
@@ -8409,14 +8432,15 @@
     {
       "wp_id": "WP-MNT17-04-F1-RPC-MODELS",
       "front": "f1-core-io",
-      "phase": "Maintenance-Post-Phase17-Audit",
+      "phase": "V2.0-Phase-1",
       "title": "Modularizar dispatcher e modelos canônicos por família",
       "allowed_paths": [
         "control_lab/core/",
         "tests/unit/f1/"
       ],
       "dependencies": [
-        "WP-PH17-09-F9-GATE"
+        "WP-PH17-09-F9-GATE",
+        "WP-V2-P01-01-F9-BASELINE"
       ],
       "acceptance_cmd": "python -m pytest tests/unit/f1/ -q",
       "status": "PENDING",
@@ -8429,7 +8453,7 @@
     {
       "wp_id": "WP-MNT17-05-F1-PVM",
       "front": "f1-core-io",
-      "phase": "Maintenance-Post-Phase17-Audit",
+      "phase": "V2.0-Phase-1",
       "title": "Separar conversão, inspeção e empacotamento de PVM",
       "allowed_paths": [
         "control_lab/io/",
@@ -8449,7 +8473,7 @@
     {
       "wp_id": "WP-MNT17-06-F5-OBSERVER",
       "front": "f5-fuzzy-ts",
-      "phase": "Maintenance-Post-Phase17-Audit",
+      "phase": "V2.0-Phase-1",
       "title": "Separar responsabilidades em observadores TS",
       "allowed_paths": [
         "control_lab/fuzzy/",
@@ -8469,7 +8493,7 @@
     {
       "wp_id": "WP-MNT17-07-F7-PROTOCOL",
       "front": "f7-worker-bridge",
-      "phase": "Maintenance-Post-Phase17-Audit",
+      "phase": "V2.0-Phase-1",
       "title": "Separar tipos e validadores do protocolo do Worker",
       "allowed_paths": [
         "web/bridge/",
@@ -8489,7 +8513,7 @@
     {
       "wp_id": "WP-MNT17-08-F8-VIEWS",
       "front": "f8-ui-charts",
-      "phase": "Maintenance-Post-Phase17-Audit",
+      "phase": "V2.0-Phase-1",
       "title": "Separar preparação e apresentação nas bancadas LMI, TS e estados",
       "allowed_paths": [
         "web/features/",
@@ -8511,7 +8535,7 @@
     {
       "wp_id": "WP-MNT17-09-F8-WORKSPACE",
       "front": "f8-ui-charts",
-      "phase": "Maintenance-Post-Phase17-Audit",
+      "phase": "V2.0-Phase-1",
       "title": "Separar no Workspace seleção, ações e apresentação",
       "allowed_paths": [
         "web/app/",
@@ -8531,7 +8555,7 @@
     {
       "wp_id": "WP-MNT17-10-F8-CHARTS",
       "front": "f8-ui-charts",
-      "phase": "Maintenance-Post-Phase17-Audit",
+      "phase": "V2.0-Phase-1",
       "title": "Separar interação dos gráficos e estilos das bancadas",
       "allowed_paths": [
         "web/charts/",
@@ -8551,7 +8575,7 @@
     {
       "wp_id": "WP-MNT17-11-F6-SDP",
       "front": "f6-optimization-lmi",
-      "phase": "Maintenance-Post-Phase17-Audit",
+      "phase": "V2.0-Phase-1",
       "title": "Modularizar o solver SDP nativo sem alterar o método",
       "allowed_paths": [
         "control_lab/optimization/",
@@ -8572,7 +8596,7 @@
     {
       "wp_id": "WP-MNT17-12-F9-GOV",
       "front": "f9-integration-qa",
-      "phase": "Maintenance-Post-Phase17-Audit",
+      "phase": "V2.0-Phase-1",
       "title": "Avaliar a cota de manutenção e registrar decisão de governança",
       "allowed_paths": [
         "scripts/",
@@ -8581,7 +8605,8 @@
         "PROJECT_STATE.json"
       ],
       "dependencies": [
-        "WP-PH17-09-F9-GATE"
+        "WP-PH17-09-F9-GATE",
+        "WP-V2-P01-01-F9-BASELINE"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python -m pytest tests/integration/test_audit2_governance.py -q",
       "status": "PENDING",
@@ -8594,8 +8619,8 @@
     {
       "wp_id": "WP-MNT17-13-F9-CLOSE",
       "front": "f9-integration-qa",
-      "phase": "Maintenance-Post-Phase17-Audit",
-      "title": "Auditar o conjunto e fazer o fechamento documental da manutenção",
+      "phase": "V2.0-Phase-1",
+      "title": "Auditar a fila de manutenção herdada da Fase 17",
       "allowed_paths": [
         "tests/oracles/",
         "tests/security/",
@@ -8616,8 +8641,335 @@
       "status": "PENDING",
       "origin_ref": "docs/audits/MAINTENANCE-QUEUE-POST-PHASE17.md",
       "acceptance_requirements": [
-        "Exigir parecer dos produtores, CI A–G e jornadas do navegador; H somente se houver publicação do beta. Registrar SHA, evidências e diferenças frente à baseline.",
-        "Atualizar README, índice, Wiki e manuais, incluindo regeneração do PDF se afetado; documentar o que foi conferido ou ficou bloqueado. Encerramento não promove a versão estável."
+        "Exigir pareceres produtores, CI A–G e jornadas de navegador para o conjunto herdado. Registrar SHA, evidências, diferenças frente à baseline e insumos do fechamento final da V2.0.",
+        "O fechamento documental completo (README, Wiki e manuais) fica no pacote WP-V2-P01-05-F9-CLOSE. Não promover versão, implantar nem lançar a linha 1.0."
+      ]
+    },
+    {
+      "wp_id": "WP-V2-P01-02-F1-CLEAN",
+      "front": "f1-core-io",
+      "phase": "V2.0-Phase-1",
+      "title": "Consolidar duplicações e retirar código sem uso no núcleo",
+      "allowed_paths": [
+        "control_lab/core/",
+        "control_lab/diagnostics/",
+        "control_lab/io/",
+        "tests/unit/f1/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-MNT17-05-F1-PVM"
+      ],
+      "acceptance_cmd": "python -m pytest -q tests/unit/f1/",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Fases_WorkPackages.md",
+      "acceptance_requirements": [
+        "Rastrear chamadas e contratos antes de remover; manter adaptadores usados por arquivos ou versões suportadas.",
+        "Só fundir ou substituir testes locais quando cobertura de comportamento se mantiver; não mexer em oráculos e fixtures independentes."
+      ]
+    },
+    {
+      "wp_id": "WP-V2-P01-03-F8-CLEAN",
+      "front": "f8-ui-charts",
+      "phase": "V2.0-Phase-1",
+      "title": "Eliminar duplicações e caminhos mortos na interface",
+      "allowed_paths": [
+        "web/features/",
+        "web/charts/",
+        "web/app/",
+        "tests/unit/f8/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-MNT17-10-F8-CHARTS"
+      ],
+      "acceptance_cmd": "npm --prefix web run typecheck && npm --prefix web test",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Fases_WorkPackages.md",
+      "acceptance_requirements": [
+        "Consolidar helpers, estilos e renderizadores duplicados quando forem equivalentes; preservar acessibilidade, estados de erro, navegação e português numérico.",
+        "Remoção exige evidência de ausência de uso ou substituição; não eliminar exemplos, compatibilidade ou testes de regressão para reduzir tamanho."
+      ]
+    },
+    {
+      "wp_id": "WP-V2-P01-04-F9-SUITES",
+      "front": "f9-integration-qa",
+      "phase": "V2.0-Phase-1",
+      "title": "Consolidar suítes redundantes e auditar o que pode ser retirado",
+      "allowed_paths": [
+        "tests/oracles/",
+        "tests/integration/",
+        "tests/metamorphic/",
+        "tests/wasm/",
+        "tests/e2e/",
+        "tests/security/",
+        "tests/performance/",
+        "docs/audits/"
+      ],
+      "dependencies": [
+        "WP-MNT17-13-F9-CLOSE",
+        "WP-V2-P01-02-F1-CLEAN",
+        "WP-V2-P01-03-F8-CLEAN"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python -m pytest -q tests/integration/ tests/oracles/ tests/security/",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Fases_WorkPackages.md",
+      "acceptance_requirements": [
+        "Documentar cada teste removido, oráculo substituto e cobertura antes/depois; conservar casos negativos, independência estatística e científica, segurança e jornadas reais.",
+        "Se a análise apontar limpeza nas frentes fora do escopo, abrir pacote produtor com ownership explícito; nenhum agente F9 altera a ciência para acomodar teste."
+      ]
+    },
+    {
+      "wp_id": "WP-V2-P01-05-F9-CLOSE",
+      "front": "f9-integration-qa",
+      "phase": "V2.0-Phase-1",
+      "title": "Fechar a refatoração 2.0 e liberar a fase de controle ótimo",
+      "allowed_paths": [
+        "docs/",
+        "README.md",
+        "tests/integration/",
+        "tests/e2e/",
+        "tests/performance/"
+      ],
+      "dependencies": [
+        "WP-V2-P01-04-F9-SUITES"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python -m pytest -q tests/integration/ && npm --prefix web run typecheck",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Fases_WorkPackages.md",
+      "acceptance_requirements": [
+        "Aceite independente, CI A–G no SHA candidato, comparação com a baseline e jornadas de compatibilidade .ctrlab, exportações e diagnósticos no navegador; nenhuma mudança silenciosa de tolerância ou método.",
+        "Sincronizar README, índice, Wiki e manuais (Markdown/PDF se afetados); registrar evidência, limitações e superfícies não verificadas. Não publicar a 1.0 nem implantar a 2.0 neste pacote."
+      ]
+    },
+    {
+      "wp_id": "WP-V2-P02-01-F9-ORACLES",
+      "front": "f9-integration-qa",
+      "phase": "V2.0-Phase-2",
+      "title": "Fixar oráculos independentes, limites e perfis de aceite",
+      "allowed_paths": [
+        "contracts/fixtures/",
+        "tests/oracles/",
+        "tests/integration/",
+        "tests/performance/",
+        "docs/audits/"
+      ],
+      "dependencies": [
+        "WP-V2-P01-05-F9-CLOSE"
+      ],
+      "acceptance_cmd": "python -m pytest -q tests/oracles/test_optimal_control_oracles.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md",
+      "acceptance_requirements": [
+        "Congelar referências antes da implementação: integrador 1D de tempo mínimo, 2D com dinâmica e custo variáveis, passo trapezoidal independente, fronteiras, casos inválidos e meta de RAM.",
+        "Usar a implementação em pesquisa como orientação, não para gerar automaticamente valores esperados; não copiar código privado, dados ou políticas sem permissão e licença compatível."
+      ]
+    },
+    {
+      "wp_id": "WP-V2-P02-02-F1-CONTRACT",
+      "front": "f1-core-io",
+      "phase": "V2.0-Phase-2",
+      "title": "Definir modelo declarativo, custo e persistência",
+      "allowed_paths": [
+        "control_lab/core/",
+        "control_lab/io/",
+        "control_lab/diagnostics/",
+        "contracts/schemas/",
+        "tests/unit/f1/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-V2-P01-05-F9-CLOSE"
+      ],
+      "acceptance_cmd": "python -m pytest -q tests/unit/f1/test_optimal_control_contract.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md",
+      "acceptance_requirements": [
+        "Propor contrato versionado para nomes, unidades, limites, dinâmica, alvo absorvente, ℓ, Δt da síntese, malhas, ações, tolerâncias, resultados, simulação e round-trip.",
+        "Gramática restrita, sem avaliação arbitrária; custo vazio vira tempo mínimo. Checar formas comprováveis e explicitar hipóteses de positividade/Lipschitz/convexidade quando não verificáveis globalmente."
+      ]
+    },
+    {
+      "wp_id": "WP-V2-P02-03-F6-TRANSPORT",
+      "front": "f6-optimization-lmi",
+      "phase": "V2.0-Phase-2",
+      "title": "Implementar malha uniforme, passo trapezoidal e transporte",
+      "allowed_paths": [
+        "control_lab/optimization/optimal_control/",
+        "tests/unit/f6/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-V2-P02-01-F9-ORACLES",
+        "WP-V2-P02-02-F1-CONTRACT"
+      ],
+      "acceptance_cmd": "python -m pytest -q tests/unit/f6/test_optimal_control_transport.py tests/oracles/test_optimal_control_oracles.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md",
+      "acceptance_requirements": [
+        "Trapezoidal implícito para o estado e quadratura trapezoidal para ℓ, com u constante, oráculo não trivial e diagnóstico sem fallback silencioso.",
+        "Grade 1–5 estados, pesos não negativos, alvo representado, sem extrapolação; estimar nós, ação, vizinhos e memória antes de alocar."
+      ]
+    },
+    {
+      "wp_id": "WP-V2-P02-04-F6-POLICY",
+      "front": "f6-optimization-lmi",
+      "phase": "V2.0-Phase-2",
+      "title": "Resolver HJB estática monoobjetivo por iteração de política",
+      "allowed_paths": [
+        "control_lab/optimization/optimal_control/",
+        "tests/unit/f6/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-V2-P02-03-F6-TRANSPORT"
+      ],
+      "acceptance_cmd": "python -m pytest -q tests/unit/f6/test_optimal_control_policy.py tests/oracles/test_optimal_control_oracles.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md",
+      "acceptance_requirements": [
+        "Avaliar política fixa e buscar ações discretas pelo operador semi-lagrangiano com transformação harmônica. Manter desempate determinístico; não substituir busca por lei de gradiente.",
+        "Testar valor, saturação, resíduo nodal, estabilização, limites, ciclo e cancelamento separadamente. Não confundir horizonte de simulação com síntese."
+      ]
+    },
+    {
+      "wp_id": "WP-V2-P02-05-F6-ADAPTIVE",
+      "front": "f6-optimization-lmi",
+      "phase": "V2.0-Phase-2",
+      "title": "Implementar malha adaptativa inspirada em Grüne",
+      "allowed_paths": [
+        "control_lab/optimization/optimal_control/",
+        "tests/unit/f6/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-V2-P02-04-F6-POLICY"
+      ],
+      "acceptance_cmd": "python -m pytest -q tests/unit/f6/test_optimal_control_adaptive.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md",
+      "acceptance_requirements": [
+        "Verificar 2D contra malha fina com defeito de Bellman fora dos nós, refinamento conforme, prolongação e limites de recursos; ampliar dimensão adaptativa só com evidência.",
+        "Indicador de refinamento, não cota certificada do operador harmônico. Registrar razões de parada e médias por estágio da malha."
+      ]
+    },
+    {
+      "wp_id": "WP-V2-P02-06-F6-ROLLOUT",
+      "front": "f6-optimization-lmi",
+      "phase": "V2.0-Phase-2",
+      "title": "Simular a política estacionária com horizonte de observação",
+      "allowed_paths": [
+        "control_lab/optimization/optimal_control/",
+        "tests/unit/f6/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-V2-P02-04-F6-POLICY"
+      ],
+      "acceptance_cmd": "python -m pytest -q tests/unit/f6/test_optimal_control_rollout.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md",
+      "acceptance_requirements": [
+        "Aplicar busca gulosa discreta e retenção do comando, sem resolver a HJB de novo. Integrador de simulação e passo separados da síntese.",
+        "Verificar x₀ finito, chegada em t=0, horizonte, saída do domínio, ausência de ação, falha e cancelamento. Produzir estados, ações e motivo de parada."
+      ]
+    },
+    {
+      "wp_id": "WP-V2-P02-07-F1-RPC",
+      "front": "f1-core-io",
+      "phase": "V2.0-Phase-2",
+      "title": "Registrar contratos e operações de preparação, síntese e simulação",
+      "allowed_paths": [
+        "control_lab/core/",
+        "control_lab/io/",
+        "control_lab/diagnostics/",
+        "contracts/schemas/",
+        "tests/unit/f1/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-V2-P02-05-F6-ADAPTIVE",
+        "WP-V2-P02-06-F6-ROLLOUT"
+      ],
+      "acceptance_cmd": "python -m pytest -q tests/unit/f1/test_optimal_control_contract.py tests/unit/f1/test_optimal_control_rpc.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md",
+      "acceptance_requirements": [
+        "Adicionar diagnóstico tipado e round-trip versionado .ctrlab, exportação leve quando necessário, e entradas/saídas validadas sob revisão F9.",
+        "Preservar contratos das bancadas atuais e não permitir execução de expressões como código."
+      ]
+    },
+    {
+      "wp_id": "WP-V2-P02-08-F7-WORKER",
+      "front": "f7-worker-bridge",
+      "phase": "V2.0-Phase-2",
+      "title": "Executar no Worker Pyodide com limites, progresso e cancelamento",
+      "allowed_paths": [
+        "web/bridge/",
+        "web/worker/",
+        "web/storage/",
+        "tests/unit/f7/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-V2-P02-07-F1-RPC"
+      ],
+      "acceptance_cmd": "npm --prefix web run typecheck && npm --prefix web run test:unit:f7",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md",
+      "acceptance_requirements": [
+        "Somente Python/Pyodide, sem Numba, segundo runtime ou módulo Wasm adicional; evitar cópias evitáveis e não bloquear a interface.",
+        "Recusar antes de alocar; cancelar, recuperar e executar de novo no mesmo fluxo sem perder dados."
+      ]
+    },
+    {
+      "wp_id": "WP-V2-P02-09-F8-BENCH",
+      "front": "f8-ui-charts",
+      "phase": "V2.0-Phase-2",
+      "title": "Montar bancada, gráficos, simulação e exemplos de Galeria",
+      "allowed_paths": [
+        "web/features/",
+        "web/charts/",
+        "web/app/",
+        "tests/unit/f8/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-V2-P02-08-F7-WORKER"
+      ],
+      "acceptance_cmd": "npm --prefix web run typecheck && npm --prefix web test",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md",
+      "acceptance_requirements": [
+        "Fluxo no estilo da aba fuzzy: estados e ações → dinâmica → alvo e custo → malha → cálculo → simulação, com vírgula decimal e diagnóstico acessível.",
+        "Mostrar média harmônica por iteração, fases adaptativas, resíduo, saturação, valor em 2D e estados/ações no tempo. Guardar ensaios no Workspace e oferecer exemplos 1D e 2D."
+      ]
+    },
+    {
+      "wp_id": "WP-V2-P02-10-F9-CLOSE",
+      "front": "f9-integration-qa",
+      "phase": "V2.0-Phase-2",
+      "title": "Auditar a bancada e fechar a documentação da fase",
+      "allowed_paths": [
+        "tests/oracles/",
+        "tests/integration/",
+        "tests/wasm/",
+        "tests/e2e/",
+        "tests/performance/",
+        "tests/security/",
+        "docs/",
+        "README.md"
+      ],
+      "dependencies": [
+        "WP-V2-P02-09-F8-BENCH"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python -m pytest -q tests/oracles/test_optimal_control_oracles.py tests/wasm/test_optimal_control_wasm.py tests/e2e/test_optimal_control_e2e.py tests/performance/test_optimal_control_budget.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md",
+      "acceptance_requirements": [
+        "Aceite F9 com CI A–G no SHA, referência independente, Chromium e Firefox reais, teste móvel, paridade de motor e UI, cancelamento e reabertura.",
+        "Demonstrar limite prático (até 5D, tetos de nós e ações) com pico atribuível à aba/Workers <2 GB e perfil menor no celular; não anunciar 5D para toda resolução.",
+        "Atualizar README, índice, Wiki e manuais com referências e limitações; registrar bloqueios e resultados. O fechamento não implanta nem promove a linha 1.0."
       ]
     }
   ],
@@ -8724,5 +9076,54 @@
       "evidence_ref": "docs/architecture/ADR-015-native-sdp-v2-memory-hsde-sparsity-roadmap.md",
       "review_ref": "docs/audits/handoffs/WP-PHASE9-05C-F9-ENVELOPE-3072-AUDIT.md"
     }
+  },
+  "v2_roadmap": {
+    "branch": "develop/2.0",
+    "plan_ref": "docs/architecture/ControlLab_Web_2.0_Fases_WorkPackages.md",
+    "phases": [
+      {
+        "id": "V2.0-Phase-1",
+        "title": "Refatoração e limpeza",
+        "work_package_ids": [
+          "WP-V2-P01-01-F9-BASELINE",
+          "WP-MNT17-01-F9-QUALITY",
+          "WP-MNT17-02-F8-DOM",
+          "WP-MNT17-03-F9-ERRORS",
+          "WP-MNT17-04-F1-RPC-MODELS",
+          "WP-MNT17-05-F1-PVM",
+          "WP-MNT17-06-F5-OBSERVER",
+          "WP-MNT17-07-F7-PROTOCOL",
+          "WP-MNT17-08-F8-VIEWS",
+          "WP-MNT17-09-F8-WORKSPACE",
+          "WP-MNT17-10-F8-CHARTS",
+          "WP-MNT17-11-F6-SDP",
+          "WP-MNT17-12-F9-GOV",
+          "WP-MNT17-13-F9-CLOSE",
+          "WP-V2-P01-02-F1-CLEAN",
+          "WP-V2-P01-03-F8-CLEAN",
+          "WP-V2-P01-04-F9-SUITES",
+          "WP-V2-P01-05-F9-CLOSE"
+        ],
+        "exit_work_package": "WP-V2-P01-05-F9-CLOSE"
+      },
+      {
+        "id": "V2.0-Phase-2",
+        "title": "Bancada de controle ótimo harmônico",
+        "spec_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md",
+        "work_package_ids": [
+          "WP-V2-P02-01-F9-ORACLES",
+          "WP-V2-P02-02-F1-CONTRACT",
+          "WP-V2-P02-03-F6-TRANSPORT",
+          "WP-V2-P02-04-F6-POLICY",
+          "WP-V2-P02-05-F6-ADAPTIVE",
+          "WP-V2-P02-06-F6-ROLLOUT",
+          "WP-V2-P02-07-F1-RPC",
+          "WP-V2-P02-08-F7-WORKER",
+          "WP-V2-P02-09-F8-BENCH",
+          "WP-V2-P02-10-F9-CLOSE"
+        ],
+        "exit_work_package": "WP-V2-P02-10-F9-CLOSE"
+      }
+    ]
   }
 }

@@ -1,6 +1,6 @@
 # Documentação do ControlLab Web
 
-**Propostas 2.0:** [Documento Diretor](./architecture/ControlLab_Web_2.0_Documento_Diretor.md) · [Aceleração Numba/Wasm](./architecture/ControlLab_Web_2.0_Numba_Wasm.md) · [Controle ótimo harmônico](./architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md).
+**Linha 2.0:** [Plano de evolução](./architecture/ControlLab_Web_2.0_Documento_Diretor.md) · [Fases e WorkPackages](./architecture/ControlLab_Web_2.0_Fases_WorkPackages.md) · [Proposta técnica da bancada de controle ótimo](./architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md) · [Estudo de motores](./architecture/ControlLab_Web_2.0_Benchmark_Motores.md).
 
 [Abrir o laboratório](https://kozttah.github.io/ControlLab_Web/) · [Manual de uso ilustrado](./manual/Manual_de_Uso_ControlLab_Web.md) · [Manual em PDF A4](./manual/Manual_de_Uso_ControlLab_Web.pdf)
 

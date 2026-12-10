@@ -44,6 +44,7 @@ def releases(tmp_path_factory):
     for name in [
         "pyproject.toml",
         "README.md",
+        "PROJECT_STATE.json",
         "LICENSE",
         "web/package.json",
         "web/package-lock.json",

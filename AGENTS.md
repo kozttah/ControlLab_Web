@@ -44,3 +44,7 @@ A partir da Fase 16, o último WorkPackage de cada fase deve incluir a revisão 
 - **Manuais do projeto:** atualizar os roteiros, exemplos, capturas e limitações que mudaram; regenerar as versões publicadas (inclusive o PDF, quando afetado) e conferir que correspondem ao Markdown e à interface.
 
 O handoff de fechamento deve registrar o que foi atualizado em cada superfície, os links ou revisões verificáveis (incluindo a Wiki) e, quando não houver mudanças em uma delas, o motivo. Se não for possível verificar ou publicar uma atualização necessária, registrar o bloqueio, sem declarar a documentação concluída. A regra não reabre fases já encerradas.
+
+## Fluxo de publicação Web
+
+Siga o [fluxo dos canais estável e prévia](docs/architecture/PAGES_CANAIS.md). A branch estável recebe correções pontuais; a 2.0 fica em `develop/2.0`. Nunca publique dois artefatos independentes no mesmo site Pages.

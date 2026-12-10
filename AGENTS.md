@@ -47,4 +47,4 @@ O handoff de fechamento deve registrar o que foi atualizado em cada superfície,
 
 ## Fluxo de publicação Web
 
-Siga o [fluxo dos canais estável e prévia](docs/architecture/PAGES_CANAIS.md). A branch estável recebe correções pontuais; a 2.0 fica em `develop/2.0`. Nunca publique dois artefatos independentes no mesmo site Pages.
+Siga o [fluxo dos canais estável e prévia](docs/architecture/PAGES_CANAIS.md). A branch `stable` recebe correções pontuais. A prévia e a fila da 2.0 ficam em `main`. Nunca publique dois artefatos independentes no mesmo site Pages.

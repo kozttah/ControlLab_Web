@@ -304,6 +304,17 @@ export class ServiceWorkerController {
   }
 }
 
+export function needsPreviewNetwork(request: Request, scope: URL): boolean {
+  // Before its own worker is installed, the preview may be under the root
+  // worker's scope. Let the browser fetch only that sibling build's GET/HEADs.
+  if (scope.pathname.endsWith("/preview/") ||
+      (request.method !== "GET" && request.method !== "HEAD")) return false;
+  const url = new URL(request.url);
+  const preview = scope.pathname + "preview";
+  return url.origin === scope.origin &&
+    (url.pathname === preview || url.pathname.startsWith(preview + "/"));
+}
+
 export function attachServiceWorker(scope: ServiceWorkerGlobalScope): ServiceWorkerController {
   const controller = new ServiceWorkerController(scope.registration.scope);
   let promoted = false;
@@ -341,6 +352,7 @@ export function attachServiceWorker(scope: ServiceWorkerGlobalScope): ServiceWor
     );
   });
   scope.addEventListener("fetch", (event) => {
+    if (needsPreviewNetwork(event.request, controller.scope)) return;
     event.respondWith(
       ensureActivatedIfNeeded().then(() => controller.handleFetch(event.request, scope.caches)),
     );

@@ -1,5 +1,8 @@
 # Documentação do ControlLab Web
 
+[Publicação: estável e prévia](./architecture/PAGES_CANAIS.md)
+
+
 **Edição 1.0:** [Preparação original](./release/ControlLab_Web_1.0.0_Preparacao.md) · [Parecer F9 da pré-release](./release/ControlLab_Web_1.0.0_Parecer_F9.md) · [Candidato à edição estável](./release/ControlLab_Web_Edicao_Estavel_Candidata.md).
 
 [Abrir o laboratório](https://kozttah.github.io/ControlLab_Web/) · [Manual de uso ilustrado](./manual/Manual_de_Uso_ControlLab_Web.md) · [Manual em PDF A4](./manual/Manual_de_Uso_ControlLab_Web.pdf)

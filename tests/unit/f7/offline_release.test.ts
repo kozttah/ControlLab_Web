@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
-import { InMemoryCacheStorage, ServiceWorkerController } from "../../../web/worker/service_worker.ts";
+import { InMemoryCacheStorage, needsPreviewNetwork, ServiceWorkerController } from "../../../web/worker/service_worker.ts";
 
 const base = "https://example.org/lab/";
 const manifestPath = "release-manifest.json";
@@ -129,4 +129,16 @@ test("F7 offline: reject manifest escapes, duplicates, missing hashes and incomp
     release.bodies.set(manifestPath, JSON.stringify(release.manifest));
     await assert.rejects(() => new ServiceWorkerController(base).install(new InMemoryCacheStorage(), release.download));
   }
+});
+
+test("stable root worker leaves only the preview branch routes to the network", () => {
+  const scope = new URL("https://example.org/ControlLab_Web/");
+  const url = (path: string) => new URL(path, scope);
+  assert.equal(needsPreviewNetwork(new Request(url("preview")), scope), true);
+  assert.equal(needsPreviewNetwork(new Request(url("preview/app/main.js")), scope), true);
+  assert.equal(needsPreviewNetwork(new Request(url("preview/wheels/example.whl"), {method: "HEAD"}), scope), true);
+  assert.equal(needsPreviewNetwork(new Request(url("preview/app/main.js"), {method: "POST"}), scope), false);
+  assert.equal(needsPreviewNetwork(new Request(url("preview-old/app/main.js")), scope), false);
+  assert.equal(needsPreviewNetwork(new Request("https://other.test/ControlLab_Web/preview/"), scope), false);
+  assert.equal(needsPreviewNetwork(new Request(url("preview/app/main.js")), url("preview/")), false);
 });

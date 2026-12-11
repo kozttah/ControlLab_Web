@@ -22,12 +22,12 @@ const stops: Record<string,string> = {
   numerical_failure:"Falha numérica", step_limit:"Limite de passos de observação", cancelled:"Operação cancelada",
 };
 const describe = (value: string): string => Object.hasOwn(stops,value) ? stops[value] : value;
-const settings: { key: keyof Settings; label: string; initial: number }[] = [
+const settings: { key: keyof Settings; label: string; initial: number; adaptiveOnly?: boolean }[] = [
   { key:"tolerance",label:"Tolerância da política",initial:1e-7 },
   { key:"max_policy_iterations",label:"Limite de iterações de política",initial:100 },
   { key:"max_value_iterations",label:"Limite de varreduras da avaliação",initial:10000 },
-  { key:"adaptive_tolerance",label:"Tolerância do indicador adaptativo",initial:0.02 },
-  { key:"max_refinements",label:"Limite de refinamentos",initial:3 },
+  { key:"adaptive_tolerance",label:"Tolerância do indicador adaptativo",initial:0.02,adaptiveOnly:true },
+  { key:"max_refinements",label:"Limite de refinamentos",initial:3,adaptiveOnly:true },
 ];
 interface Row { name: HTMLInputElement; unit: HTMLInputElement; lower: HTMLInputElement; upper: HTMLInputElement; points: HTMLInputElement; }
 interface StateRow extends Row { expression: HTMLInputElement; targetLower: HTMLInputElement; targetUpper: HTMLInputElement; initial: HTMLInputElement; }
@@ -130,7 +130,7 @@ export class OptimalControlView {
     const grid=this.section("4. Malha e cálculo");
     grid.append(this.el("p","Na síntese, estado e custo usam o passo trapezoidal com ação constante. O método compara um conjunto discreto de ações."));
     const gridFields=this.el("div",undefined,"optimal-fields"); grid.append(gridFields);
-    this.gridType=this.select(gridFields,"grid-kind","Tipo de malha",[["uniform","Uniforme"],["adaptive","Adaptativa (somente 2D)"]],"grid.kind");
+    this.gridType=this.select(gridFields,"grid-kind","Tipo de malha",[["uniform","Uniforme"],["adaptive","Adaptativa (1 a 3 estados)"]],"grid.kind");
     this.profile=this.select(gridFields,"profile","Perfil de recursos",[["desktop","Desktop"],["mobile","Móvel (menor)"]],"grid.profile");
     this.dt=this.field(gridFields,"dt","Passo da síntese Δt (s)","0,125",true,32,"dt");
     this.meshRows=this.el("div",undefined,"optimal-fields"); grid.append(this.meshRows);
@@ -251,8 +251,9 @@ export class OptimalControlView {
     this.costConstant=this.field(this.structured,"cost-constant","Constante positiva",oldC?.value??"1",true,32,"cost.constant");
     this.costWeights=this.states.map((_,i)=>this.field(this.structured,`cost-state-${i}`,`Peso do estado ${i+1} (quadrado)`,oldW[i]?.value??"0",true,32,`cost.state_weights[${i}]`));
     this.costMatrix=this.actions.map((_,i)=>this.actions.map((__,j)=>this.field(this.structured,`cost-action-${i}-${j}`,`Matriz R · linha ${i+1}, coluna ${j+1}`,oldR[i]?.[j]?.value??"0",true,32,`cost.action_matrix[${i}][${j}]`)));
-    if(this.states.length!==2&&this.gridType.value==="adaptive") this.gridType.value="uniform";
-    this.gridType.options[1].disabled=this.states.length!==2;
+    const supportsAdaptive = this.states.length <= 3;
+    if(!supportsAdaptive&&this.gridType.value==="adaptive") this.gridType.value="uniform";
+    this.gridType.options[1].disabled=!supportsAdaptive;
     this.invalidate(); this.refreshHints();
   }
 
@@ -281,20 +282,23 @@ export class OptimalControlView {
     this.revision=problem.model_revision??0;
     for(const item of settings) this.settingFields.get(item.key)!.value=numberText(problem.options?.[item.key]??item.initial);
     this.refreshHints();
+    this.updateControls();
   }
 
   private read(): Problem {
     const get=(row:Row)=>({name:row.name.value.trim(),unit:row.unit.value.trim(),lower:numberFrom(row.lower),upper:numberFrom(row.upper)});
     const structured=this.costMode.value==="quadratic";
+    const adaptive=this.gridType.value==="adaptive";
     return {
       version:"1.0",states:this.states.map(get),actions:this.actions.map(get),model_revision:this.revision,
       dynamics:this.states.map(row=>expressionToWire(row.expression.value)),
       target:{lower:this.states.map(row=>numberFrom(row.targetLower)),upper:this.states.map(row=>numberFrom(row.targetUpper))},
       cost:structured?{constant:numberFrom(this.costConstant),state_weights:this.costWeights.map(numberFrom),action_matrix:this.costMatrix.map(row=>row.map(numberFrom))}:expressionToWire(this.costs.value),
       dt:numberFrom(this.dt),
-      grid:{kind:this.gridType.value==="adaptive"?"adaptive":"uniform",profile:this.profile.value==="mobile"?"mobile":"desktop",
+      grid:{kind:adaptive?"adaptive":"uniform",profile:this.profile.value==="mobile"?"mobile":"desktop",
         points:this.states.map(row=>numberFrom(row.points)),action_points:this.actions.map(row=>numberFrom(row.points))},
-      options:Object.fromEntries(Array.from(this.settingFields,([key,field])=>[key,numberFrom(field)])),
+      options:Object.fromEntries(settings.map(({key,initial,adaptiveOnly})=>
+        [key,adaptiveOnly&&!adaptive?initial:numberFrom(this.settingFields.get(key)!)])),
     };
   }
 
@@ -324,6 +328,9 @@ export class OptimalControlView {
     this.solve.disabled=this.busy; this.prepare.disabled=this.busy; this.cancel.disabled=!this.busy;
     this.rollout.disabled=this.busy||!this.session?.token; this.recordButton.disabled=this.busy||!this.prepared;
     this.panel.querySelectorAll<HTMLInputElement|HTMLSelectElement>("input, select, button[data-optimal-pending]").forEach(f=>{ f.disabled=this.busy; });
+    for (const {key,adaptiveOnly} of settings) {
+      if(adaptiveOnly) this.settingFields.get(key)!.disabled=this.busy||this.gridType.value!=="adaptive";
+    }
   }
   public render(active:boolean):void {
     this.panel.hidden=!active;

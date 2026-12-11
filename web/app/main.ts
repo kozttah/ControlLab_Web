@@ -667,7 +667,11 @@ export function mountControlLabApp(
     const isMimo = activeTab === "mimo_frequency";
     const isFuzzy = activeTab === "fuzzy_ts";
     const isLmi = activeTab === "optimization_lmi";
+    const isOptimalControl = activeTab === "optimal_control";
 
+    setHidden(advancedRpcDrawerEl, isOptimalControl);
+    setHidden(toolsSlotEl, isOptimalControl);
+    setHidden(typedWorkspacePanelEl, isOptimalControl);
     setHidden(chartsPanelEl, !(isStatespace || isIdentification));
     setHidden(pzChartSlotEl, !(isStatespace || isIdentification));
     setHidden(pzTableDetailsEl, !(isStatespace || isIdentification));
@@ -756,7 +760,7 @@ export function mountControlLabApp(
     fuzzyView.render();
     tsModelingView.render();
     lmiView.render();
-    renderOptimalControlBench(activeTab === "optimal_control");
+    renderOptimalControlBench(isOptimalControl);
 
     if (isStatespace) {
       const pzChart = lqr.buildPoleZeroChart();

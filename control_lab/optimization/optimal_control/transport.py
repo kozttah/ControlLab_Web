@@ -10,7 +10,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Protocol, Self
 
 import numpy as np
 from scipy.optimize import root
@@ -77,7 +77,7 @@ class CartesianMesh:
     upper: np.ndarray
 
     @classmethod
-    def from_problem(cls, problem: OptimalControlProblem) -> CartesianMesh:
+    def from_problem(cls, problem: OptimalControlProblem) -> Self:
         problem.grid_budget()
         axes = tuple(_readonly(a) for a in problem.state_axes())
         nodes = _cartesian(axes)

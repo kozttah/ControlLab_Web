@@ -33,9 +33,11 @@ A síntese resolve uma aproximação **estacionária** da equação de Hamilton�
 - **Alvo e passo.** O alvo é uma caixa fechada e precisa conter ao menos um nó. A síntese usa o trapézio implícito na dinâmica e a quadratura trapezoidal no custo, com ação constante no passo. Se um sucessor sai do domínio, a ação é inadmissível naquele cálculo; o motor não recorta o estado nem extrapola. Reduzir Δt ou ajustar malha e alvo pode mudar a aproximação, especialmente perto da borda. A observação usa integração separada com subpassos e pode parar antes do tempo pedido.
 - **Como ler os resultados.** A média nodal de V̄ ao longo das iterações mostra a evolução do cálculo; confira também o resíduo, a fração de nós saturados e o motivo de parada. Média, resíduo nodal e trajetória nominal não certificam a HJB contínua nem a chegada. V̄(x₀) = 1 impede a simulação inicial; isso não prova que o alvo seja inalcançável no modelo contínuo.
 
-## 4. Experimente a malha adaptativa em 2D
+## 4. Experimente a malha adaptativa
 
-Carregue **Sistema acoplado 2D · custo variável**. Comece com **Uniforme** e compare com **Adaptativa (somente 2D)**. Observe a função valor, os elementos da malha, quando disponíveis, e o defeito amostrado por nível. O refinamento local usa amostras fora dos nós: o indicador orienta onde refinar, mas não é cota certificada de erro e pode não cair a cada rodada. Por exemplo, um novo nó a menos de um passo da fronteira pode evidenciar uma saída do domínio que a malha grossa não representava. Se a interface oferecer simulação apesar do resultado adaptativo parcial, ela usa a política discreta convergida na última malha calculada.
+Carregue **Sistema acoplado 2D · custo variável**. Comece com **Uniforme** e compare com **Adaptativa (1 a 3 estados)**. Observe a função valor, os elementos da malha, quando disponíveis, e o defeito amostrado por nível. O refinamento local usa amostras fora dos nós: o indicador orienta onde refinar, mas não é cota certificada de erro e pode não cair a cada rodada. Por exemplo, um novo nó a menos de um passo da fronteira pode evidenciar uma saída do domínio que a malha grossa não representava. Se a interface oferecer simulação apesar do resultado adaptativo parcial, ela usa a política discreta convergida na última malha calculada.
+
+Em 1D e 3D, o motor subdivide intervalos selecionados nos eixos, formando uma grade não uniforme, em vez de usar a triangulação local de 2D. Em 3D, cada ponto novo no eixo gera um plano de nós: comece com poucos pontos por eixo. **Limite de refinamentos** e **Tolerância do indicador adaptativo** só ficam ativos no modo adaptativo.
 
 ## 5. Recursos e arquivo de sessão
 

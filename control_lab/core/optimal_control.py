@@ -225,8 +225,10 @@ class OptimalControlProblem:
         grid = _object(d.get("grid"), "grid", {"kind", "points", "action_points", "profile"})
         kind = grid.get("kind", "uniform")
         profile = grid.get("profile", "desktop")
-        if kind not in ("uniform", "adaptive") or (kind == "adaptive" and n != 2):
-            raise _invalid("grid.kind", "Selecione malha uniforme ou adaptativa (somente 2D).")
+        if kind not in ("uniform", "adaptive"):
+            raise _invalid("grid.kind", "Selecione malha uniforme ou adaptativa.")
+        if kind == "adaptive" and n > 3:
+            raise _invalid("grid.kind", "A malha adaptativa está disponível para 1 a 3 estados.")
         if profile not in ("desktop", "mobile"):
             raise _invalid("grid.profile", "Perfil de orçamento inválido.")
         pts = tuple(

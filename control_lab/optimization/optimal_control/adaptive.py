@@ -1,4 +1,4 @@
-"""Conforming 2D local refinement driven by sampled optimal Bellman defect."""
+"""Conforming adaptive refinement driven by sampled optimal Bellman defect."""
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ from control_lab.diagnostics import (
     ValidationError,
 )
 
+from .adaptive_tensor import AdaptiveTensorMesh
 from .policy import PolicyProgress, PolicySolution, _scores, solve_policy
 from .transport import (
     CartesianMesh,
@@ -66,6 +67,10 @@ class AdaptiveMesh:
     upper: np.ndarray
     triangles: np.ndarray
     _triangulation: Delaunay
+
+    @property
+    def cell_count(self) -> int:
+        return len(self.triangles)
 
     @classmethod
     def from_problem(cls, problem: OptimalControlProblem) -> AdaptiveMesh:
@@ -165,6 +170,65 @@ class AdaptiveMesh:
         return self._from_nodes(problem, nodes, self.lower, self.upper)
 
 
+def _sampled_residuals(
+    problem: OptimalControlProblem,
+    transport: Transport,
+    values: np.ndarray,
+    sample: np.ndarray,
+    cell_count: int,
+    cancel_check: Callable[[], bool] | None,
+) -> np.ndarray:
+    mesh = transport.mesh
+    if not isinstance(mesh, AdaptiveMesh | AdaptiveTensorMesh):
+        raise ValidationError("A malha deve ser adaptativa.", parameters={"field": "grid"})
+    _check_cancel(cancel_check)
+    interpolated = mesh.interpolate(sample, values)
+    target = _target(problem, sample)
+    optimal = np.where(target, 0.0, 1.0)
+    active = np.flatnonzero(~target)
+    x = sample[active]
+    if len(active):
+        for u in transport.actions:
+            _check_cancel(cancel_check)
+            rates = _positive_rates(problem, x, u)
+            y = _advance(problem, x, u, cancel_check)
+            inside = np.all((y >= mesh.lower) & (y <= mesh.upper), axis=1)
+            if not np.any(inside):
+                continue
+            g = _costs(problem, x[inside], y[inside], u, rates[inside])
+            ids, weights, valid = mesh.stencils(y[inside])
+            if not np.all(valid):
+                raise _coverage_error()
+            rows = active[inside]
+            optimal[rows] = np.minimum(optimal[rows], _scores(values, ids, weights, g))
+    return (interpolated - optimal).reshape(cell_count, -1)
+
+
+def _tensor_indicators(
+    problem: OptimalControlProblem,
+    transport: Transport,
+    mesh: AdaptiveTensorMesh,
+    values: np.ndarray,
+    cancel_check: Callable[[], bool] | None,
+) -> tuple[np.ndarray, np.ndarray]:
+    defects = np.empty(mesh.cell_count)
+    preferred = np.empty(mesh.cell_count, dtype=np.intp)
+    for rows, points in mesh.samples():
+        length = rows.stop - rows.start
+        residuals = _sampled_residuals(problem, transport, values, points, length, cancel_check)
+        defects[rows] = np.max(np.abs(residuals), axis=1)
+        centre, left, right = residuals[:, :1], residuals[:, 1::2], residuals[:, 2::2]
+        contrast = np.maximum(np.abs(left - centre), np.abs(right - centre))
+        # Flat probes still carry error. In a numerical tie prefer the widest
+        # normalized axis (then axis order), without refining every direction.
+        samples = points.reshape(length, residuals.shape[1], len(mesh.axes))
+        indices = np.arange(len(mesh.axes))
+        spans = np.abs(samples[:, 2 + 2 * indices, indices] - samples[:, 1 + 2 * indices, indices])
+        tied = contrast >= contrast.max(axis=1, keepdims=True) - _STENCIL_TOL
+        preferred[rows] = np.argmax(np.where(tied, spans / (mesh.upper - mesh.lower), -1.0), axis=1)
+    return _readonly(defects), preferred
+
+
 def sampled_bellman_defects(
     problem: OptimalControlProblem,
     transport: Transport,
@@ -172,43 +236,23 @@ def sampled_bellman_defects(
     *,
     cancel_check: Callable[[], bool] | None = None,
 ) -> np.ndarray:
-    """Max empirical defect at four interior samples per current triangle."""
+    """Max empirical defect at deterministic interior samples in each cell."""
     mesh = transport.mesh
+    if isinstance(mesh, AdaptiveTensorMesh):
+        return _tensor_indicators(problem, transport, mesh, values, cancel_check)[0]
     if not isinstance(mesh, AdaptiveMesh):
-        raise ValidationError("A malha deve ser adaptativa 2D.", parameters={"field": "grid"})
-    out = np.empty(len(mesh.triangles))
+        raise ValidationError("A malha deve ser adaptativa.", parameters={"field": "grid"})
+    out = np.empty(mesh.cell_count)
     for start in range(0, len(out), _BATCH):
-        _check_cancel(cancel_check)
         tri = mesh.triangles[start : start + _BATCH]
-        # Anchor summation at vertex 0 so a constant-coordinate face/strip
-        # remains exact even if floating-point barycentric weights sum near one.
+        # Keep the 2D probes and arithmetic unchanged.
         pts = mesh.nodes[tri]
         sample = (
             pts[:, None, 0]
             + np.einsum("ij,njk->nik", _SAMPLE_WEIGHTS[:, 1:], pts[:, 1:] - pts[:, :1])
         ).reshape(-1, 2)
-        interpolated = mesh.interpolate(sample, values)
-        target = _target(problem, sample)
-        optimal = np.where(target, 0.0, 1.0)
-        active = np.flatnonzero(~target)
-        x = sample[active]
-        if len(active):
-            for u in transport.actions:
-                _check_cancel(cancel_check)
-                rates = _positive_rates(problem, x, u)
-                y = _advance(problem, x, u, cancel_check)
-                inside = np.all((y >= mesh.lower) & (y <= mesh.upper), axis=1)
-                if not np.any(inside):
-                    continue
-                g = _costs(problem, x[inside], y[inside], u, rates[inside])
-                ids, weights, valid = mesh.stencils(y[inside])
-                if not np.all(valid):
-                    raise _coverage_error()
-                rows = active[inside]
-                optimal[rows] = np.minimum(optimal[rows], _scores(values, ids, weights, g))
-        out[start : start + len(tri)] = np.max(
-            np.abs(interpolated - optimal).reshape(len(tri), -1), axis=1
-        )
+        residuals = _sampled_residuals(problem, transport, values, sample, len(tri), cancel_check)
+        out[start : start + len(tri)] = np.max(np.abs(residuals), axis=1)
     return _readonly(out)
 
 
@@ -262,7 +306,17 @@ def solve_adaptive(
     """Solve successive local grids; the sampled defect is not an error bound."""
     _check_cancel(cancel_check)
     start = perf_counter()
-    mesh = AdaptiveMesh.from_problem(problem)
+    dimension = len(problem.states)
+    mesh: AdaptiveMesh | AdaptiveTensorMesh
+    if dimension == 2:
+        mesh = AdaptiveMesh.from_problem(problem)
+    elif dimension in (1, 3):
+        mesh = AdaptiveTensorMesh.from_problem(problem)
+    else:
+        raise ValidationError(
+            "A malha adaptativa está disponível para 1 a 3 estados.",
+            parameters={"field": "grid.kind"},
+        )
     history: list[AdaptiveStage] = []
     warm = None
     for level in range(problem.max_refinements + 1):
@@ -274,15 +328,20 @@ def solve_adaptive(
             progress=policy_progress,
             cancel_check=cancel_check,
         )
-        defects = (
-            sampled_bellman_defects(problem, transport, solution.values, cancel_check=cancel_check)
-            if solution.converged
-            else None
-        )
+        defects = preferred = None
+        if solution.converged:
+            if isinstance(mesh, AdaptiveTensorMesh):
+                defects, preferred = _tensor_indicators(
+                    problem, transport, mesh, solution.values, cancel_check
+                )
+            else:
+                defects = sampled_bellman_defects(
+                    problem, transport, solution.values, cancel_check=cancel_check
+                )
         stage = AdaptiveStage(
             level,
             len(mesh.nodes),
-            len(mesh.triangles),
+            mesh.cell_count,
             None if defects is None else float(defects.max()),
             float(solution.values.mean()),
             perf_counter() - start,
@@ -297,9 +356,13 @@ def solve_adaptive(
             return AdaptiveSolution(transport, solution, tuple(history), "indicator_tolerance")
         if level == problem.max_refinements:
             return AdaptiveSolution(transport, solution, tuple(history), "refinement_limit")
-        marks = _mark(mesh, defects, problem.adaptive_tolerance)
+        refined: AdaptiveMesh | AdaptiveTensorMesh
         try:
-            refined = mesh.refine(problem, marks)
+            if isinstance(mesh, AdaptiveTensorMesh):
+                refined = mesh.refine(problem, defects, problem.adaptive_tolerance, preferred)
+            else:
+                marks = _mark(mesh, defects, problem.adaptive_tolerance)
+                refined = mesh.refine(problem, marks)
         except ResourceLimitError:
             return AdaptiveSolution(transport, solution, tuple(history), "resource_limit")
         if len(refined.nodes) == len(mesh.nodes):

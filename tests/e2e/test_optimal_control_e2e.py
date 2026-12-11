@@ -352,3 +352,96 @@ def test_preview_cancel_replaces_engine_and_new_solve_works(preview_browser):
         probe_cancel(page)
     finally:
         page.close()
+
+
+@pytest.mark.parametrize("width", [1180, 390])
+def test_preview_optimal_control_hides_legacy_and_gates_refinement(preview_browser, width):
+    browser, origin = preview_browser
+    page = browser.new_page(viewport={"width": width, "height": 850})
+    try:
+        page.goto(origin + "/preview/")
+        page.locator("#tab-statespace").click()
+        legacy = (
+            "#legacy-rpc-inspector-details",
+            "#controllab-tools-slot",
+            "#typed-workspace-panel",
+        )
+        for selector in legacy:
+            expect(page.locator(f"{selector}[hidden]")).to_have_count(0)
+
+        page.locator("#tab-optimal_control").click()
+        for selector in legacy:
+            expect(page.locator(f"{selector}[hidden]")).to_have_count(1)
+            expect(page.locator(selector)).to_be_hidden()
+        expect(page.locator("#optimal-workspace-save")).to_be_visible()
+
+        page.get_by_text("Tolerâncias e limites de iteração", exact=True).click()
+        refinements = page.locator("#optimal-max_refinements")
+        tolerance = page.locator("#optimal-adaptive_tolerance")
+        grid = page.locator("#optimal-grid-kind")
+        dims = page.locator("#optimal-states-count")
+        expect(grid).to_have_value("uniform")
+        expect(refinements).to_be_disabled()
+        expect(tolerance).to_be_disabled()
+        expect(page.locator("#optimal-max_policy_iterations")).to_be_enabled()
+        for size in ("1", "2", "3"):
+            dims.select_option(size)
+            grid.select_option("adaptive")
+            expect(refinements).to_be_enabled()
+            expect(tolerance).to_be_enabled()
+        refinements.fill("7")
+        tolerance.fill("0,031")
+        grid.select_option("uniform")
+        expect(refinements).to_be_disabled()
+        expect(tolerance).to_be_disabled()
+        grid.select_option("adaptive")
+        expect(refinements).to_have_value("7")
+        expect(tolerance).to_have_value("0,031")
+        dims.select_option("4")
+        expect(grid).to_have_value("uniform")
+        expect(grid.locator("option[value=adaptive]")).to_be_disabled()
+        expect(refinements).to_be_disabled()
+
+        page.locator("#tab-statespace").click()
+        for selector in legacy:
+            expect(page.locator(f"{selector}[hidden]")).to_have_count(0)
+    finally:
+        page.close()
+
+
+def test_preview_adaptive_3d_from_form_to_observation(preview_browser):
+    browser, origin = preview_browser
+    page = browser.new_page(viewport={"width": 390, "height": 850})
+    page.add_init_script(f"({TAP})();")
+    try:
+        page.goto(origin + "/preview/")
+        page.locator("#tab-optimal_control").click()
+        select_example(page, "Integrador 1D")
+        page.locator("#optimal-states-count").select_option("3")
+        for i in range(3):
+            page.locator(f"#optimal-state-lower-{i}").fill("0")
+            page.locator(f"#optimal-state-points-{i}").fill("5" if i == 0 else "3")
+            page.locator(f"#optimal-target-upper-{i}").fill("0,125" if i == 0 else "1")
+            page.locator(f"#optimal-initial-{i}").fill("0,25" if i == 0 else "0,5")
+        page.locator("#optimal-grid-kind").select_option("adaptive")
+        page.locator("#optimal-profile").select_option("mobile")
+        page.get_by_text("Tolerâncias e limites de iteração", exact=True).click()
+        page.locator("#optimal-max_refinements").fill("2")
+        page.locator("#optimal-adaptive_tolerance").fill("0,000001")
+        page.locator("#optimal-solve").click()
+        reply = wait_rpc(page, "optimal_control.solve", 1)
+        assert reply["result"] is not None, reply
+        result = reply["result"]
+        assert result["policy_status"] == "converged" and result["plot"] is None
+        stages = result["adaptive_history"]
+        assert len(stages) == 3 and stages[-1]["nodes"] > stages[0]["nodes"] == 45
+        for selector in ("#optimal-rollout", "#optimal-solve-result"):
+            expect(page.locator(selector)).to_be_visible()
+        page.locator("#optimal-rollout").click()
+        r = wait_rpc(page, "optimal_control.rollout", 1)["result"]
+        assert r["stop_reason"] == "target_reached"
+        assert r["states"][-1] == [0.125, 0.5, 0.5]
+        assert r["times"][-1] == 0.125
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+    finally:
+        page.close()

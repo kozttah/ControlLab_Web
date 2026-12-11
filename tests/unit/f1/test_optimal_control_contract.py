@@ -87,7 +87,7 @@ def test_structured_cost_and_declarations_are_not_assumed_certified_for_free_cos
         ({"states": [{"name": "x", "lower": 2, "upper": 1}]}, "states[0]"),
         ({"target": {"lower": [0], "upper": [2]}}, "target"),
         ({"target": {"lower": [0.01], "upper": [0.02]}}, "target[0]"),
-        ({"grid": {"kind": "adaptive", "points": [17], "action_points": [2]}}, "grid.kind"),
+        ({"grid": {"kind": "invalid", "points": [17], "action_points": [2]}}, "grid.kind"),
         ({"cost": "-1"}, "cost"),
         ({"cost": "2-u*u"}, "cost"),
         ({"cost": {"constant": 1, "state_weights": [0], "action_matrix": [[-1]]}}, "cost"),
@@ -206,3 +206,22 @@ def test_affine_in_actions_is_only_a_structural_claim():
     assert not OptimalControlProblem.from_dict(
         problem(dynamics=["sin(u)*x"])
     ).dynamics_is_affine_in_actions
+
+
+@pytest.mark.parametrize("dimension", [1, 2, 3, 4, 5])
+def test_adaptive_dimension_contract_and_round_trip(dimension):
+    data = {
+        "states": [{"name": f"x{i}", "lower": -1, "upper": 1} for i in range(dimension)],
+        "actions": [{"name": "u", "lower": -1, "upper": 1}],
+        "dynamics": ["u"] + ["0"] * (dimension - 1),
+        "target": {"lower": [0] * dimension, "upper": [0] * dimension},
+        "dt": 0.125,
+        "grid": {"kind": "adaptive", "points": [3] * dimension, "action_points": [2]},
+    }
+    if dimension > 3:
+        with pytest.raises(ValidationError) as exc:
+            OptimalControlProblem.from_dict(data)
+        assert exc.value.parameters["field"] == "grid.kind"
+        return
+    p = OptimalControlProblem.from_dict(data)
+    assert p.grid_kind == "adaptive"

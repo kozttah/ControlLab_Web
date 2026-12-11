@@ -160,3 +160,57 @@ def test_scientific_diagnostics_distinguish_missed_target_and_early_exit(browser
     ref = run(browser_harness, "prepare", {"problem": p})
     assert ref["error"]["code"] == "VALIDATION_ERROR"
     assert ref["error"]["parameters"]["field"] == "dynamics[0]"
+
+
+@pytest.mark.parametrize("dimension", [1, 3])
+def test_worker_adaptive_tensor_refines_and_observes_exact_one_step(browser_harness, dimension):
+    p = problem(
+        [(0, 1)] * dimension,
+        [(0, 0.125)] + [(0, 1)] * (dimension - 1),
+        ["u"] + ["0"] * (dimension - 1),
+        0.125,
+        [5] + [3] * (dimension - 1),
+    )
+    p["grid"].update(kind="adaptive", profile="mobile")
+    p["options"] = {"max_refinements": 2, "adaptive_tolerance": 1e-6}
+    sol = solve(browser_harness, p)
+    history = sol["adaptive_history"]
+    assert len(history) == 3 and history[0]["nodes"] < history[-1]["nodes"]
+    assert sol["adaptive_status"] == "refinement_limit" and sol["plot"] is None
+    r = rollout(browser_harness, sol, [0.25] + [0.5] * (dimension - 1), 0.5)
+    assert r["stop_reason"] == "target_reached"
+    assert r["states"][-1] == [0.125] + [0.5] * (dimension - 1)
+    assert r["times"][-1] == pytest.approx(0.125, abs=1e-12)
+    assert r["initial_value"] == pytest.approx(1 / 9, abs=1e-7)
+    browser_harness.record(
+        f"optimal-control-wasm-adaptive-{dimension}d",
+        {"history": history, "target_time": r["times"][-1]},
+    )
+
+
+def test_worker_adaptive_3d_unicycle_reaches_target_at_analytic_time(browser_harness):
+    p = problem(
+        [(-1, 1)] * 3,
+        [(0.5, 1), (-0.25, 0.25), (-0.5, 0.5)],
+        ["u*cos(x3)", "u*sin(x3)", "w"],
+        0.25,
+        [7] * 3,
+        (0, 1),
+    )
+    p["actions"].append({"name": "w", "lower": -1, "upper": 1})
+    p["grid"].update(kind="adaptive", profile="mobile", action_points=[2, 3])
+    p["options"] = {"max_refinements": 2, "adaptive_tolerance": 0.02}
+    sol = solve(browser_harness, p)
+    history = sol["adaptive_history"]
+    assert len(history) == 3 and history[0]["nodes"] < history[-1]["nodes"]
+    assert history[-1]["sampled_defect"] < history[0]["sampled_defect"]
+    assert sol["adaptive_status"] == "refinement_limit"
+    r = rollout(browser_harness, sol, [-0.5, 0.25, 0], 2)
+    assert r["stop_reason"] == "target_reached"
+    # x must increase by 1 and |dx/dt| <= 1. A straight line attains the bound.
+    assert r["times"][-1] == 1.0
+    assert r["states"][-1] == pytest.approx([0.5, 0.25, 0], abs=1e-12)
+    browser_harness.record(
+        "optimal-control-wasm-unicycle-adaptive",
+        {"history": history, "target_time": r["times"][-1]},
+    )

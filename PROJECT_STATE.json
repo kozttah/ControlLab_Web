@@ -42,7 +42,7 @@
       "2026-12-05": 5,
       "2026-12-06": 2,
       "2026-12-07": 22,
-      "2026-12-11": 27
+      "2026-12-11": 28
     }
   },
   "audit_reference": {
@@ -2853,13 +2853,18 @@
         "WP-V2-P02-09-F8-BENCH"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python -m pytest -q tests/oracles/test_optimal_control_oracles.py tests/wasm/test_optimal_control_wasm.py tests/e2e/test_optimal_control_e2e.py tests/performance/test_optimal_control_budget.py",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md",
       "acceptance_requirements": [
         "Aceite F9 com CI A–G no SHA, referência independente, Chromium e Firefox reais, teste móvel, paridade de motor e UI, cancelamento e reabertura.",
         "Demonstrar limite prático (até 5D, tetos de nós e ações) com pico atribuível à aba/Workers <2 GB e perfil menor no celular; não anunciar 5D para toda resolução.",
         "Atualizar README, índice, Wiki e manuais com referências e limitações; registrar bloqueios e resultados. O fechamento não implanta nem promove a linha 1.0."
-      ]
+      ],
+      "f9_review": "accepted",
+      "assessed_commit": "8500e5cdd3521db98ef74e40facd18f4fb56aaa3",
+      "acceptance_scope": "f9_phase2_complete_browser_science_memory_documentation_and_public_preview",
+      "handoff_ref": "docs/audits/handoffs/WP-V2-P02-10-F9-CLOSE.md",
+      "evidence_ref": "docs/audits/handoffs/WP-V2-P02-10-F9-CLOSE.md"
     }
   ],
   "audit_history": [

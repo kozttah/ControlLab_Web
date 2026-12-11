@@ -51,3 +51,5 @@ Escopo: HJB estática de horizonte infinito, alvo absorvente, um único objetivo
 | `WP-V2-P02-10-F9-CLOSE` | Auditar a bancada e fechar a documentação da fase | `WP-V2-P02-09-F8-BENCH` |
 
 As raízes da Fase 2 dependem do aceite de `WP-V2-P01-05-F9-CLOSE`. Consulte o [PROJECT_STATE.json](../../PROJECT_STATE.json) para saber quais pacotes estão elegíveis na revisão que você está usando. A [nota de compatibilidade da Fase 1](../audits/ControlLab_Web_2.0_Fase1_Compatibilidade.md) reúne o escopo documental e os limites observados; não é parecer de aceite. O limite de 5 estados não dispensa tetos de nós e ações; a F9 valida a memória medida, a adequação em celular e as jornadas reais antes de anunciar capacidades. Cada fase fecha com evidências, README, Wiki e manuais revisados, ou com bloqueios documentados.
+
+Fechamentos: [Fase 1](../audits/handoffs/WP-V2-P01-05-F9-CLOSE.md) e [Fase 2](../audits/handoffs/WP-V2-P02-10-F9-CLOSE.md). A bancada de controle ótimo está na [prévia 2.0](https://kozttah.github.io/ControlLab_Web/preview/); a linha estável 1.x não foi promovida.

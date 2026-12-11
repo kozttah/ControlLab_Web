@@ -34,7 +34,7 @@ Cada canal roda a validação **A–G** só para a branch alterada. O publicador
 
 ## Estado atual
 
-**Linha 2.0 (prévia).** A Fase 1 reorganizou o código e as suítes preservando as sete bancadas existentes e os formatos de projeto. Veja a [nota de compatibilidade](./docs/audits/ControlLab_Web_2.0_Fase1_Compatibilidade.md). A implementação da bancada beta da Fase 2 passou pelo [aceite de interface F9](./docs/audits/handoffs/WP-V2-P02-09-F8-BENCH.md). O [PROJECT_STATE.json](./PROJECT_STATE.json) registra o parecer separado de fechamento e os gates pendentes; o aceite da interface não confirma a publicação da revisão.
+**Linha 2.0 (prévia).** A Fase 1 reorganizou o código e as suítes preservando as sete bancadas existentes e os formatos de projeto. Veja a [nota de compatibilidade](./docs/audits/ControlLab_Web_2.0_Fase1_Compatibilidade.md). A **Fase 2 está encerrada**, e a bancada beta **Controle ótimo** está na prévia. O [parecer final F9](./docs/audits/handoffs/WP-V2-P02-10-F9-CLOSE.md) liga o CI, a revisão publicada, os ensaios em navegador e os limites de memória medidos.
 
 **Histórico da linha 1.x:** a [Fase 17](./docs/audits/handoffs/WP-PH17-09-F9-GATE.md) documenta os perfis de inspeção, simulação, sintonia, comparação e exportação efetivamente aceitos.
 

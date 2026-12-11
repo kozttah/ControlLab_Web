@@ -41,7 +41,8 @@
       "2026-12-04": 2,
       "2026-12-05": 5,
       "2026-12-06": 2,
-      "2026-12-07": 22
+      "2026-12-07": 22,
+      "2026-12-11": 1
     }
   },
   "audit_reference": {
@@ -8350,7 +8351,12 @@
         "WP-PH17-09-F9-GATE"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python -m pytest -q tests/integration/",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
+      "f9_review": "accepted",
+      "acceptance_scope": "v2_phase1_regression_baseline_and_debt_inventory",
+      "assessed_commit": "2731fd784bb95ceb46671b8a8b72b0021ffd5277",
+      "handoff_ref": "docs/audits/handoffs/WP-V2-P01-01-F9-BASELINE.md",
+      "evidence_ref": "docs/audits/V2_PHASE1_BASELINE.md",
       "origin_ref": "docs/architecture/ControlLab_Web_2.0_Fases_WorkPackages.md",
       "acceptance_requirements": [
         "Fixar SHA de comparação, matriz de jornadas, tempos, memória, testes que protegem contratos e inventário de candidatos a extração, consolidação e remoção por frente.",
@@ -8614,7 +8620,8 @@
       "origin_ref": "docs/audits/MAINTENANCE-QUEUE-POST-PHASE17.md",
       "acceptance_requirements": [
         "Separar cadência, esforço e regressões; comparar a cota atual com um piloto explícito de até três aceites em dia normal. Entregar recomendação e manter a política vigente sem autorização específica.",
-        "Preservar o arquivo histórico, seus hashes, o parecer original e as branches divergentes; não excluir refs nem reabrir fases."
+        "Preservar o arquivo histórico, seus hashes, o parecer original e as branches divergentes; não excluir refs nem reabrir fases.",
+        "Reduzir e compactar PROJECT_STATE.json mantendo o estado ativo enxuto: arquivar o histórico detalhado de WorkPackages concluídos das fases encerradas com integridade verificada por hash SHA-256 (seguindo o padrão de assessments_archive), preservando dependências, rastreabilidade e validação em scripts/project_governance.py."
       ]
     },
     {

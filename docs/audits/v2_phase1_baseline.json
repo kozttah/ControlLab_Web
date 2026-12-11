@@ -1,0 +1,402 @@
+{
+  "schema_version": "1.0.0",
+  "wp_id": "WP-V2-P01-01-F9-BASELINE",
+  "phase": "V2.0-Phase-1",
+  "captured_utc": "2026-12-10",
+  "comparison_refs": {
+    "main_head_sha": "2731fd784bb95ceb46671b8a8b72b0021ffd5277",
+    "origin_stable_sha": "42a0811792c3f160f73b42e14dbf6de52f88e591",
+    "origin_release_1_0_sha": "fba745deae548768d05dcab983c4a96818652e5c",
+    "tag_v1_0_1_commit": "4d64c30",
+    "tag_v1_0_0_commit": "c3ada14",
+    "pending_1x_product_fixes_to_incorporate": [],
+    "stable_only_commits_excluded_by_design": [
+      {
+        "sha": "42a0811",
+        "subject": "docs(stable): alinha diretiva ao fluxo de dois canais",
+        "reason": "Diretiva específica do canal stable; main mantém a diretiva da linha 2.0."
+      },
+      {
+        "sha": "c3e97f2",
+        "subject": "ci(stable): testar e publicar a linha estável",
+        "reason": "Configuração de publicação específica da branch stable; não mesclar 2.0 na linha de release."
+      }
+    ],
+    "release_1_0_audit_only_commits": [
+      "fba745d",
+      "c5098ed",
+      "55459f1"
+    ]
+  },
+  "environment_scope": {
+    "hardware_scope": "container host; no reference-notebook performance approval",
+    "platform": "Linux-6.18.65-x86_64-with-glibc2.39",
+    "python_version": "3.12.16",
+    "node_version": "v22.23.5",
+    "ram_gib": 7.8,
+    "optional_sdp_solvers_installed": false
+  },
+  "performance_and_memory_baseline": {
+    "cpython_workloads": {
+      "B-CARE-12x3": {
+        "repetitions": 10,
+        "median_ms": 74.491,
+        "p95_ms": 77.809,
+        "peak_traced_kib": 122.0,
+        "process_max_rss_mib": 114.9
+      },
+      "B-DARE-12x3": {
+        "repetitions": 10,
+        "median_ms": 74.116,
+        "p95_ms": 83.397,
+        "peak_traced_kib": 119.0,
+        "process_max_rss_mib": 115.0
+      },
+      "B-ARX-PRBS": {
+        "repetitions": 5,
+        "median_ms": 292.959,
+        "p95_ms": 307.581,
+        "peak_traced_kib": 296.5,
+        "process_max_rss_mib": 116.2
+      }
+    },
+    "representative_suites": {
+      "governance_script": {
+        "cmd": "python scripts/project_governance.py",
+        "status": "pass",
+        "summary": "accepted=187, corrective_packages=24, work_packages=215"
+      },
+      "integration_pytest": {
+        "cmd": "python -m pytest -q tests/integration/",
+        "passed": 25,
+        "elapsed_s": 4.63
+      },
+      "integration_node": {
+        "cmd": "node --test tests/integration/test_run_web_tests_fail_closed.test.mjs",
+        "passed": 8,
+        "elapsed_s": 3.57
+      },
+      "golden_fixtures_oracle": {
+        "cmd": "python -m pytest -q tests/oracles/test_golden_fixtures.py",
+        "passed": 12,
+        "elapsed_s": 1.05
+      },
+      "io_and_native_sdp_core": {
+        "cmd": "python -m pytest -q tests/unit/f1/test_io_ctrlab_and_pvm.py tests/unit/f6/test_native_sdp_and_exports.py -k \"not test_offline_exports_are_deterministic_and_python_executes\"",
+        "passed": 65,
+        "elapsed_s": 5.10,
+        "slowest_calls_s": {
+          "test_browser_envelope_448_and_n24_stabilization": 0.45,
+          "test_ctrlab_bit_exact_deterministic_roundtrip_all_types": 0.38,
+          "test_moderate_ts_pdc_native": 0.17,
+          "test_b_care_12x3_mimo_pvm_and_ctrlab_stream_and_tsv_and_zero_state_dyn": 0.15
+        }
+      }
+    }
+  },
+  "journey_matrix": [
+    {
+      "journey_id": "J-01-WORKSPACE-CRUD-AND-CTRLAB",
+      "scope": "Workspace-First (tf, ss, polytopic, ts, csv), revisões #r1->#r2, round-trip .ctrlab",
+      "fronts": ["F1", "F7", "F8"],
+      "protecting_tests": [
+        "tests/unit/f1/test_io_ctrlab_and_pvm.py",
+        "tests/unit/f1/test_model_reuse_rpc.py",
+        "tests/unit/f8/typed_workspace_inputs.test.ts",
+        "tests/e2e/test_revision_recovery.py"
+      ]
+    },
+    {
+      "journey_id": "J-02-IDENTIFICATION-ARX-OE-SUBSPACE",
+      "scope": "Aba 1: CSV treino/holdout, ARX/OE/MOESP/N4SID, resíduos ACF/CCF, reuso no Workspace",
+      "fronts": ["F1", "F4", "F8"],
+      "protecting_tests": [
+        "tests/unit/f4/test_identification.py",
+        "tests/oracles/test_arx_regeneration_independent.py",
+        "tests/unit/f8/identification_vertical.test.ts",
+        "tests/e2e/test_id_siso_verticals.py"
+      ]
+    },
+    {
+      "journey_id": "J-03-SISO-FREQUENCY-AND-TUNING",
+      "scope": "Aba 2: Bode, Nyquist orientado, Lugar das Raízes, Lead/Lag Fast-Preview, PI/PID s/z e síntese direta",
+      "fronts": ["F3", "F8"],
+      "protecting_tests": [
+        "tests/unit/f3/test_phase17_tuning.py",
+        "tests/oracles/test_siso_nyquist_independent.py",
+        "tests/unit/f8/test_phase17_tune.test.ts",
+        "tests/e2e/test_siso_nyquist_contour.py"
+      ]
+    },
+    {
+      "journey_id": "J-04-STATESPACE-LQR-LQG-AND-AB-TRIALS",
+      "scope": "Aba 3 + Workspace: PBH, CARE/DARE, LQR/LQG, inspeção passiva e ensaios A/B contínuo/discreto",
+      "fronts": ["F1", "F2", "F7", "F8"],
+      "protecting_tests": [
+        "tests/unit/f2/test_care_lqr.py",
+        "tests/unit/f2/test_phase17_continuous_experiment.py",
+        "tests/oracles/test_phase16_experiment_reference.py",
+        "tests/oracles/test_phase17_contracts.py",
+        "tests/e2e/test_phase16_experiments.py",
+        "tests/e2e/test_phase17_workflows.py"
+      ]
+    },
+    {
+      "journey_id": "J-05-MIMO-HINF-AND-RGA",
+      "scope": "Aba 4: Valores singulares, RGA, sensibilidades e síntese H-infinito DGKF estável",
+      "fronts": ["F3", "F8"],
+      "protecting_tests": [
+        "tests/unit/f3/test_mimo_synthesis_hinf.py",
+        "tests/oracles/test_hinf_dgkf_oracle.py",
+        "tests/oracles/test_mimo_regeneration_independent.py",
+        "tests/unit/f8/mimo_synthesis_hinf.test.ts"
+      ]
+    },
+    {
+      "journey_id": "J-06-FUZZY-ANFIS-AND-TS-MODELING",
+      "scope": "Abas 5 e 6: Mamdani/TS, FML IEEE 1855, ANFIS multi-I/O, setor/TPMT/FEMT, observadores TS",
+      "fronts": ["F5", "F7", "F8"],
+      "protecting_tests": [
+        "tests/unit/f5/test_f5_fuzzy_ts.py",
+        "tests/unit/f5/test_ts_unmeasured_observer.py",
+        "tests/oracles/test_ts_modeling_oracles.py",
+        "tests/oracles/test_phase11_anfis_independent.py",
+        "tests/e2e/test_ts_modeling_e2e.py"
+      ]
+    },
+    {
+      "journey_id": "J-07-LMI-DSL-AND-NATIVE-SDP",
+      "scope": "Aba 7: DSL LMI v2.0, solver SDP nativo NumPy/SciPy (escala A-D, HSDE, cordal), exportação CVXPY/YALMIP",
+      "fronts": ["F6", "F7", "F8"],
+      "protecting_tests": [
+        "tests/unit/f6/test_native_sdp_and_exports.py",
+        "tests/oracles/test_phase9_cycle4_chordal_oracle.py",
+        "tests/oracles/test_sdp_remediation_independent.py",
+        "tests/unit/f8/lmi_dsl_v2.test.ts"
+      ]
+    },
+    {
+      "journey_id": "J-08-PVM-PATHSIM-AND-CHANNELS",
+      "scope": "Exportação .pvm / PathSim, isolamento stable vs preview, Service Worker e segurança",
+      "fronts": ["F1", "F7", "F9"],
+      "protecting_tests": [
+        "tests/oracles/test_pvm_regeneration_independent.py",
+        "tests/wasm/test_pvm_official.py",
+        "tests/e2e/test_phase17_pathview.py",
+        "tests/e2e/test_pages_prefix.py",
+        "tests/security/test_real_browser_security.py",
+        "tests/performance/test_browser_benchmark.py"
+      ]
+    }
+  ],
+  "contract_protection_map": {
+    "schemas_dir": "contracts/schemas",
+    "fixtures_dir": "contracts/fixtures",
+    "checksum_files": [
+      "contracts/fixtures/checksums.sha256",
+      "contracts/fixtures/phase16/checksums.sha256"
+    ],
+    "rpc_surface_snapshot": {
+      "registered_operations": 82,
+      "referenced_literally_in_web": 79,
+      "infrastructure_or_probe_operations": [
+        "optimization.capabilities",
+        "rpc.capabilities",
+        "rpc.ping"
+      ]
+    },
+    "protecting_tests": [
+      "tests/oracles/test_golden_fixtures.py",
+      "tests/oracles/test_phase17_contracts.py",
+      "tests/oracles/rpc_bridge_cpython.test.mjs",
+      "tests/integration/test_audit2_governance.py",
+      "tests/integration/test_governance_and_ownership.py"
+    ]
+  },
+  "debt_inventory_by_front": {
+    "F1": {
+      "target_wps": ["WP-MNT17-04-F1-RPC-MODELS", "WP-MNT17-05-F1-PVM", "WP-V2-P01-02-F1-CLEAN"],
+      "extraction_candidates": [
+        {
+          "path": "control_lab/core/rpc.py",
+          "lines_at_baseline": 4458,
+          "direct_importers": 19,
+          "broad_excepts": 2,
+          "rationale": "Concentra 82 operações RPC de todos os domínios; modularizar dispatcher por família preservando contrato v1.0."
+        },
+        {
+          "path": "control_lab/io/pvm.py",
+          "lines_at_baseline": 4377,
+          "direct_importers": 9,
+          "broad_excepts": 0,
+          "rationale": "Mistura conversão de topologias, inspeção passiva e empacotamento PathView/PathSim."
+        },
+        {
+          "path": "control_lab/core/models.py",
+          "lines_at_baseline": 2657,
+          "direct_importers": 53,
+          "broad_excepts": 0,
+          "rationale": "Alto fan-in (53 chamadores); separar famílias mantendo re-exports canônicos em control_lab.core.models."
+        }
+      ],
+      "consolidation_candidates": [
+        "Helpers de serialização/conversão de tensores e payloads compartilhados entre rpc.py, models.py e ctrlab.py."
+      ],
+      "removal_candidates": [
+        "Nenhum módulo Python inteiro tem 0 chamadores (0/85 arquivos órfãos); remoções em WP-V2-P01-02-F1-CLEAN serão estritamente em nível de helpers internos sem uso comprovado."
+      ]
+    },
+    "F2": {
+      "target_wps": ["WP-V2-P01-02-F1-CLEAN"],
+      "extraction_candidates": [],
+      "consolidation_candidates": [
+        "control_lab/statespace/design.py (1336L, 1 chamador direto via pacote) — coeso; manter sem divisão artificial."
+      ],
+      "removal_candidates": []
+    },
+    "F3": {
+      "target_wps": ["WP-MNT17-03-F9-ERRORS"],
+      "extraction_candidates": [],
+      "consolidation_candidates": [
+        "control_lab/frequency/mimo/synthesis.py (1962L, 2 capturas amplas) — auditar blocos except Exception antes de qualquer extração."
+      ],
+      "removal_candidates": []
+    },
+    "F4": {
+      "target_wps": ["WP-MNT17-03-F9-ERRORS"],
+      "extraction_candidates": [],
+      "consolidation_candidates": [
+        "12 capturas amplas concentradas em validation.py (5), preprocessing.py (3), arx.py (2), subspace.py (1), oe.py (1)."
+      ],
+      "removal_candidates": []
+    },
+    "F5": {
+      "target_wps": ["WP-MNT17-06-F5-OBSERVER"],
+      "extraction_candidates": [
+        {
+          "path": "control_lab/fuzzy/ts_observer.py",
+          "lines_at_baseline": 2554,
+          "direct_importers": 1,
+          "broad_excepts": 0,
+          "rationale": "Separar decomposição automática, síntese de observadores e simulação mantendo API pública e oráculos TS."
+        }
+      ],
+      "consolidation_candidates": [
+        "tpmt.py (2216L), symbolic_qlpv.py (2024L) e femt.py (1431L) — avaliar apenas helpers comuns sem alterar matemática."
+      ],
+      "removal_candidates": []
+    },
+    "F6": {
+      "target_wps": ["WP-MNT17-03-F9-ERRORS", "WP-MNT17-11-F6-SDP"],
+      "extraction_candidates": [
+        {
+          "path": "control_lab/optimization/backends/native_core.py",
+          "lines_at_baseline": 6206,
+          "direct_importers": 11,
+          "broad_excepts": 2,
+          "rationale": "Maior arquivo do repositório; modularizar por responsabilidade (pré-processamento, Schur/cordal, HSDE/Gondzio) por último na fila, sem alterar o método numérico."
+        }
+      ],
+      "consolidation_candidates": [
+        "15 capturas amplas distribuídas nos backends SDP (clarabel_cvxpy.py=6, native_core.py=2, clarabel_direct.py=2, solve.py=1, verifier.py=1, recovery.py=1, scipy_linprog.py=1, educational=1)."
+      ],
+      "removal_candidates": []
+    },
+    "F7": {
+      "target_wps": ["WP-MNT17-07-F7-PROTOCOL"],
+      "extraction_candidates": [
+        {
+          "path": "web/bridge/protocol.ts",
+          "lines_at_baseline": 3211,
+          "direct_importers": 78,
+          "dynamic_html": 0,
+          "rationale": "Maior fan-in do frontend (78 chamadores); separar tipos por domínio e validadores preservando barrel export."
+        },
+        {
+          "path": "web/bridge/mock_adapter.ts",
+          "lines_at_baseline": 2633,
+          "direct_importers": 26,
+          "dynamic_html": 0,
+          "rationale": "Alinhar divisão por domínio aos módulos de protocol.ts quando benéfico."
+        }
+      ],
+      "consolidation_candidates": [],
+      "removal_candidates": []
+    },
+    "F8": {
+      "target_wps": [
+        "WP-MNT17-02-F8-DOM",
+        "WP-MNT17-08-F8-VIEWS",
+        "WP-MNT17-09-F8-WORKSPACE",
+        "WP-MNT17-10-F8-CHARTS",
+        "WP-V2-P01-03-F8-CLEAN"
+      ],
+      "extraction_candidates": [
+        {
+          "path": "web/features/views/lmi_view.ts",
+          "lines_at_baseline": 5030,
+          "direct_importers": 4,
+          "dynamic_html": 34,
+          "rationale": "Maior view e maior concentração de HTML dinâmico (34 pontos); separar preparação/estado e apresentação."
+        },
+        {
+          "path": "web/features/views/ts_modeling_view.ts",
+          "lines_at_baseline": 3650,
+          "direct_importers": 2,
+          "dynamic_html": 29,
+          "rationale": "Separar estado/derivação TS de renderização DOM."
+        },
+        {
+          "path": "web/features/views/statespace_view.ts",
+          "lines_at_baseline": 3369,
+          "direct_importers": 5,
+          "dynamic_html": 18,
+          "rationale": "Separar preparação de cálculos LQR/LQG/observador e renderização."
+        },
+        {
+          "path": "web/app/workspace_dock.ts",
+          "lines_at_baseline": 3183,
+          "direct_importers": 7,
+          "dynamic_html": 16,
+          "rationale": "Separar seleção, ações de mutação/revisão e apresentação."
+        },
+        {
+          "path": "web/charts/scientific_chart.ts",
+          "lines_at_baseline": 3586,
+          "direct_importers": 20,
+          "dynamic_html": 4,
+          "rationale": "Alto fan-in (20 chamadores); separar interação, layouts e exportação SVG/PNG."
+        },
+        {
+          "path": "web/app/styles.css",
+          "lines_at_baseline": 4076,
+          "direct_importers": 0,
+          "dynamic_html": 0,
+          "rationale": "Modularizar estilos por bancada/camada preservando ordem de cascata."
+        }
+      ],
+      "consolidation_candidates": [
+        "220 pontos de HTML dinâmico distribuídos em 13 arquivos (lmi_view=34, siso_view=31, ts_modeling_view=29, mimo_view=25, fuzzy_view=19, statespace_view=18, identification_view=18, main=17, workspace_dock=16, demais=13)."
+      ],
+      "removal_candidates": [
+        "Caminhos mortos e helpers duplicados de formatação/DOM a confirmar por rastreamento em WP-V2-P01-03-F8-CLEAN."
+      ]
+    },
+    "F9": {
+      "target_wps": [
+        "WP-MNT17-01-F9-QUALITY",
+        "WP-MNT17-03-F9-ERRORS",
+        "WP-MNT17-12-F9-GOV",
+        "WP-MNT17-13-F9-CLOSE",
+        "WP-V2-P01-04-F9-SUITES",
+        "WP-V2-P01-05-F9-CLOSE"
+      ],
+      "extraction_candidates": [],
+      "consolidation_candidates": [
+        "PROJECT_STATE.json com 9.131 linhas (~422 KB): compactar histórico de WPs encerrados com hash SHA-256 em WP-MNT17-12-F9-GOV.",
+        "Revisar sobreposição nominal entre suítes unitárias/oráculos/e2e em WP-V2-P01-04-F9-SUITES sem remover testes científicos, negativos, de segurança, persistência ou navegador."
+      ],
+      "removal_candidates": []
+    }
+  }
+}

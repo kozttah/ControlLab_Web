@@ -1,0 +1,353 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://controllab-web.local/schemas/v1.0.0/optimal_control_record.schema.json",
+  "title": "ControlLab stationary optimal-control portable record v1.0",
+  "description": "Passive JSON extension for infinite-horizon stationary synthesis. Observation horizon never enters the problem. Dimensions, finite arithmetic, rectangular target/grid compatibility, AST and symbols, cost and budget require the authoritative semantic validator. This portable result does not contain adaptive geometry. Stored results are unverified snapshots; recalculation is required after re-opening.",
+  "$defs": {
+    "variable": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "lower",
+        "upper"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+        },
+        "lower": {
+          "type": "number"
+        },
+        "upper": {
+          "type": "number"
+        },
+        "unit": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 32
+        }
+      }
+    },
+    "problem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "states",
+        "actions",
+        "dynamics",
+        "target",
+        "dt",
+        "grid"
+      ],
+      "properties": {
+        "version": {
+          "const": "1.0"
+        },
+        "states": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 5,
+          "items": {
+            "$ref": "#/$defs/variable"
+          }
+        },
+        "actions": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": {
+            "$ref": "#/$defs/variable"
+          }
+        },
+        "dynamics": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 5,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          }
+        },
+        "target": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "lower",
+            "upper"
+          ],
+          "properties": {
+            "lower": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 5,
+              "items": {
+                "type": "number"
+              }
+            },
+            "upper": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 5,
+              "items": {
+                "type": "number"
+              }
+            }
+          }
+        },
+        "cost": {
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 4096
+            },
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "constant",
+                "state_weights",
+                "action_matrix"
+              ],
+              "properties": {
+                "constant": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "state_weights": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 5,
+                  "items": {
+                    "type": "number",
+                    "minimum": 0
+                  }
+                },
+                "action_matrix": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 4,
+                  "items": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 4,
+                    "items": {
+                      "type": "number"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "dt": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "grid": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "points",
+            "action_points"
+          ],
+          "properties": {
+            "kind": {
+              "enum": [
+                "uniform",
+                "adaptive"
+              ]
+            },
+            "points": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 5,
+              "items": {
+                "type": "integer",
+                "minimum": 2,
+                "maximum": 1001
+              }
+            },
+            "action_points": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 4,
+              "items": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 125
+              }
+            },
+            "profile": {
+              "enum": [
+                "mobile",
+                "desktop"
+              ]
+            }
+          }
+        },
+        "options": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [],
+          "properties": {
+            "tolerance": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "exclusiveMaximum": 1
+            },
+            "max_policy_iterations": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            },
+            "max_value_iterations": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000
+            },
+            "adaptive_tolerance": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "exclusiveMaximum": 1
+            },
+            "max_refinements": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 8
+            }
+          }
+        },
+        "model_revision": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      }
+    },
+    "result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "stop_reason",
+        "nodes",
+        "actions",
+        "iterations",
+        "residual"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "converged",
+            "partial"
+          ]
+        },
+        "stop_reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "nodes": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 100000
+        },
+        "actions": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 125
+        },
+        "iterations": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9000
+        },
+        "residual": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "values": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 100000,
+          "items": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          }
+        },
+        "policy": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 100000,
+          "items": {
+            "type": "integer",
+            "minimum": -1,
+            "maximum": 124
+          }
+        }
+      }
+    },
+    "observation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "initial_state",
+        "horizon",
+        "step"
+      ],
+      "properties": {
+        "initial_state": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 5,
+          "items": {
+            "type": "number"
+          }
+        },
+        "horizon": {
+          "type": "number",
+          "minimum": 0
+        },
+        "step": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      }
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "problem",
+    "requires_recalculation"
+  ],
+  "properties": {
+    "version": {
+      "const": "1.0"
+    },
+    "problem": {
+      "$ref": "#/$defs/problem"
+    },
+    "result": {
+      "$ref": "#/$defs/result"
+    },
+    "observation": {
+      "$ref": "#/$defs/observation"
+    },
+    "requires_recalculation": {
+      "const": true
+    }
+  }
+}

@@ -42,7 +42,7 @@
       "2026-12-05": 5,
       "2026-12-06": 2,
       "2026-12-07": 22,
-      "2026-12-11": 18
+      "2026-12-11": 20
     }
   },
   "audit_reference": {
@@ -2602,12 +2602,17 @@
         "WP-V2-P01-05-F9-CLOSE"
       ],
       "acceptance_cmd": "python -m pytest -q tests/oracles/test_optimal_control_oracles.py",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md",
       "acceptance_requirements": [
         "Congelar referências antes da implementação: integrador 1D de tempo mínimo, 2D com dinâmica e custo variáveis, passo trapezoidal independente, fronteiras, casos inválidos e meta de RAM.",
         "Usar a implementação em pesquisa como orientação, não para gerar automaticamente valores esperados; não copiar código privado, dados ou políticas sem permissão e licença compatível."
-      ]
+      ],
+      "f9_review": "accepted",
+      "assessed_commit": "a6543ae450aff1b352442e97dcb6408c818369c6",
+      "acceptance_scope": "f9_independent_analytical_optimal_control_references",
+      "handoff_ref": "docs/audits/handoffs/WP-V2-P02-01-F9-ORACLES.md",
+      "evidence_ref": "docs/audits/handoffs/WP-V2-P02-01-F9-ORACLES.md"
     },
     {
       "wp_id": "WP-V2-P02-02-F1-CONTRACT",
@@ -2626,12 +2631,17 @@
         "WP-V2-P01-05-F9-CLOSE"
       ],
       "acceptance_cmd": "python -m pytest -q tests/unit/f1/test_optimal_control_contract.py",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md",
       "acceptance_requirements": [
         "Propor contrato versionado para nomes, unidades, limites, dinâmica, alvo absorvente, ℓ, Δt da síntese, malhas, ações, tolerâncias, resultados, simulação e round-trip.",
         "Gramática restrita, sem avaliação arbitrária; custo vazio vira tempo mínimo. Checar formas comprováveis e explicitar hipóteses de positividade/Lipschitz/convexidade quando não verificáveis globalmente."
-      ]
+      ],
+      "f9_review": "accepted",
+      "assessed_commit": "a028c39866c4f2b7426bf6ca2fa82a28d2b47a78",
+      "acceptance_scope": "f1_safe_optimal_control_declarative_and_passive_contract",
+      "handoff_ref": "docs/audits/handoffs/WP-V2-P02-02-F1-CONTRACT.md",
+      "evidence_ref": "docs/audits/handoffs/WP-V2-P02-02-F1-CONTRACT.md"
     },
     {
       "wp_id": "WP-V2-P02-03-F6-TRANSPORT",

@@ -1,0 +1,68 @@
+{
+  "version": 1,
+  "absolute_tolerances": {
+    "single_step": 1e-12,
+    "integrator_value": 1e-8,
+    "rollout_time": 1e-8,
+    "reference_fixed_point": 1e-12
+  },
+  "integrator_1d": {
+    "state_bounds": [[-1, 1]],
+    "target_bounds": [[0, 0]],
+    "actions": [[-1], [1]],
+    "dt": 0.125,
+    "nodes": 17,
+    "x0": [0.5],
+    "time_cost": 0.5,
+    "harmonic_value": 0.3333333333333333,
+    "feedback_action": [-1],
+    "rollouts": [
+      {"horizon": 0.25, "stop": "simulation_horizon", "time": 0.25, "state": [0.25]},
+      {"horizon": 0.75, "stop": "target_reached", "time": 0.5, "state": [0]}
+    ]
+  },
+  "coupled_trapezoid_2d": {
+    "state_bounds": [[-2, 2], [-2, 2]],
+    "f": ["-x1+x2", "-2*x2+u"],
+    "stage_cost": "1+x1^2+x2^2+u^2",
+    "x": [1, 1],
+    "u": [0.5],
+    "dt": 0.2,
+    "successor": [0.9772727272727273, 0.75],
+    "integrated_cost": 0.6017561983471075
+  },
+  "refinement_2d": {
+    "state_bounds": [[0, 1], [0, 1]],
+    "target_bounds": [[0, 0], [0, 1]],
+    "f": ["-1", "0"],
+    "actions": [[0]],
+    "dt": 0.125,
+    "coarse_points_per_axis": [3, 3],
+    "reference_points_per_axis": [9, 9],
+    "probes": [[0.1875, 0.3125], [0.3125, 0.4375], [0.5625, 0.6875], [0.6875, 0.8125], [0.9375, 0.1875]],
+    "maximum_reference_probe_error": 0.003
+  },
+  "boundary_1d": {
+    "saturated_only": {"x": [-1], "steps": [[-1.125]], "value": 1, "action": null},
+    "mixed": {"x": [1], "steps": [[0.875], [1.125]], "admissible": [true, false]},
+    "absorbing": {"x": [0], "value": 0, "action": null}
+  },
+  "invalid_case_catalogue": [
+    {"id": "outside_initial_state", "point": [1.01], "diagnostic_reason": "initial_state_outside_domain"},
+    {"id": "target_not_on_grid", "target_bounds": [[0.05, 0.05]], "diagnostic_reason": "no_target_node"},
+    {"id": "nonpositive_stage_cost", "x": [0.5], "u": [-1], "value": 0, "diagnostic_reason": "nonpositive_cost"},
+    {"id": "nonfinite_stage_cost", "x": [0.5], "u": [-1], "diagnostic_reason": "nonfinite_cost"},
+    {"id": "inverted_state_limits", "state_bounds": [[1, -1]], "diagnostic_reason": "invalid_bounds"}
+  ],
+  "budget_5d": {
+    "state_bounds": [[-1, 1], [-1, 1], [-1, 1], [-1, 1], [-1, 1]],
+    "target_bounds": [[0, 0], [0, 0], [0, 0], [0, 0], [0, 0]],
+    "f": ["-x1+(x2-x1)/4+u", "-x2+(x3-x2)/4", "-x3+(x4-x3)/4", "-x4+(x5-x4)/4", "-x5"],
+    "dt": 0.125,
+    "actions": [[-1], [0], [1]],
+    "feasible_points_per_axis": [5, 5, 5, 5, 5],
+    "refusal_points_per_axis": [101, 101, 101, 101, 101],
+    "memory_goal_bytes": 2000000000,
+    "max_multilinear_vertices": 32
+  }
+}

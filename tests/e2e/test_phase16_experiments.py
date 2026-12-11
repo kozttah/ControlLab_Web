@@ -49,8 +49,21 @@ def _archived_results(page):
     )
 
 
-def test_mobile_comparison_matches_hand_calculation_and_replays_old_revision(browser_harness, tmp_path):
+def test_mobile_comparison_matches_hand_calculation_and_replays_old_revision(
+    browser_harness, tmp_path
+):
     page = mount_ui(browser_harness, "f9-phase16-mobile", {"width": 390, "height": 844})
+    styles = page.evaluate("""async () => {
+        const response = await fetch('/index.html');
+        const release = new DOMParser().parseFromString(await response.text(), 'text/html');
+        const expected = Array.from(release.querySelectorAll('link[rel~="stylesheet"][href]'),
+            link => new URL(link.getAttribute('href'), response.url).href);
+        const mounted = Array.from(document.querySelectorAll('link[data-f9-release-style]'),
+            link => ({href: link.href, loaded: link.sheet !== null}));
+        return {expected, mounted};
+    }""")
+    assert styles["expected"]
+    assert styles["mounted"] == [{"href": href, "loaded": True} for href in styles["expected"]]
     _register_plant(page, 1, 0.5)
     page.locator("#btn-workspace-compare").focus()
     page.keyboard.press("Enter")
@@ -117,9 +130,14 @@ def test_mobile_comparison_matches_hand_calculation_and_replays_old_revision(bro
     old = next(item for item in _archived_results(page) if item["id"] == first["id"])
     assert old == first
     assert next(item for item in _archived_results(page) if item["id"] == replay["id"]) == replay
-    browser_harness.record("phase16-experiment-hand-reference", {
-        "y": [cell["series"]["y"] for cell in old["cells"]], "reopened": True, "source_revision": 1,
-    })
+    browser_harness.record(
+        "phase16-experiment-hand-reference",
+        {
+            "y": [cell["series"]["y"] for cell in old["cells"]],
+            "reopened": True,
+            "source_revision": 1,
+        },
+    )
 
 
 def test_gallery_prbs_train_holdout_to_comparison_report(browser_harness):
@@ -158,6 +176,11 @@ def test_gallery_prbs_train_holdout_to_comparison_report(browser_harness):
     assert "<!DOCTYPE html>" in html
     assert "ensaio" in html.lower() and "iae" in html.lower()
     assert "<script" not in html.lower()
-    browser_harness.record("phase16-gallery-arx-comparison", {
-        "train_and_holdout": dataset_refs, "pi_confirmed": 2, "reports": True,
-    })
+    browser_harness.record(
+        "phase16-gallery-arx-comparison",
+        {
+            "train_and_holdout": dataset_refs,
+            "pi_confirmed": 2,
+            "reports": True,
+        },
+    )

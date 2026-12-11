@@ -24,6 +24,9 @@ import {
   RPC_API_VERSION,
   EXPERIMENT_OPERATIONS,
   EXPERIMENT_PROGRESS_STAGES,
+  OPTIMAL_CONTROL_OPERATIONS,
+  isOptimalControlOperation,
+  parseOptimalControlProgress,
   validateRpcResponse,
   verifyPostTransferDetachment,
   type CapabilityDescriptor,
@@ -219,6 +222,9 @@ export class PyodideEngineClient extends BaseEngineClient {
   }
 
   public async init(options?: EngineInitOptions): Promise<CapabilityDescriptor> {
+    // A cancelled/timed-out call settles before the IndexedDB recovery completes.
+    // A replacement request must join that recovery, never start a second Worker.
+    if (this.resetPromise) await this.resetPromise;
     if (this.getLifecycleState() === "ready" && this.worker !== null && this.capabilities) {
       return this.getCapabilities();
     }
@@ -526,15 +532,20 @@ export class PyodideEngineClient extends BaseEngineClient {
       timestamp: new Date().toISOString(),
     });
 
-    if (options?.forceTerminate) {
+    const optimalControl = isOptimalControlOperation(pending.request.operation);
+    if (optimalControl) pending.cooperativeCancelled = true;
+
+    // On Pages there is no shared interrupt buffer. Terminate promptly rather
+    // than letting a queued follow-up race a synchronous solver in that Worker.
+    if (options?.forceTerminate || (optimalControl && !pending.interrupt)) {
       await this.terminateAndRecover(
-        options.reason ?? "forced_cancel_terminate",
+        options?.reason ?? "forced_cancel_terminate",
         requestId,
       );
       return true;
     }
 
-    if (isTsModelingOperation(pending.request.operation) || pending.request.operation === EXPERIMENT_OPERATIONS.run) {
+    if (isTsModelingOperation(pending.request.operation) || pending.request.operation === EXPERIMENT_OPERATIONS.run || optimalControl) {
       pending.cooperativeCancelled = true;
       if (pending.interrupt) {
         // Pyodide consumes byte 0. Byte 1 remains set for the Worker to
@@ -604,13 +615,16 @@ export class PyodideEngineClient extends BaseEngineClient {
         }
         this.pendingRpc.delete(reqId);
 
-        const isCancelledTarget = reqId === cancelledRequestId;
+        const optimalTimedOut = pending.timedOut && isOptimalControlOperation(pending.request.operation);
+        const isCancelledTarget = reqId === cancelledRequestId && !optimalTimedOut;
         const code = isCancelledTarget
           ? "CANCELLED"
           : pending.timedOut
             ? "RESOURCE_LIMIT"
             : "WORKER_RESTARTED";
-        const message = isCancelledTarget
+        const message = optimalTimedOut
+          ? `Requisição '${reqId}' excedeu o tempo limite de ${pending.request.timeout_policy.hard_timeout_ms} ms; Worker reiniciado.`
+          : isCancelledTarget
           ? `Requisição '${reqId}' cancelada com reinício do Worker (${reason}).`
           : `Worker encerrado (terminate) e reiniciado durante execução (${reason}).`;
 
@@ -621,7 +635,11 @@ export class PyodideEngineClient extends BaseEngineClient {
             project_revision: pending.request.project_revision,
             code,
             message,
-            parameters: { reason, worker_generation: this.workerGeneration },
+            parameters: {
+              reason, worker_generation: this.workerGeneration,
+              ...(pending.timedOut && isOptimalControlOperation(pending.request.operation)
+                ? { hard_timeout_ms: pending.request.timeout_policy.hard_timeout_ms } : {}),
+            },
             algorithm: pending.request.operation,
             lib_versions: this.getCapabilities().lib_versions,
           }),
@@ -688,7 +706,7 @@ export class PyodideEngineClient extends BaseEngineClient {
         ? performance.now()
         : Date.now();
 
-    const interruptBuffer = (isTsModelingOperation(request.operation) || request.operation === EXPERIMENT_OPERATIONS.run) &&
+    const interruptBuffer = (isTsModelingOperation(request.operation) || request.operation === EXPERIMENT_OPERATIONS.run || isOptimalControlOperation(request.operation)) &&
       globalThis.crossOriginIsolated === true && typeof SharedArrayBuffer !== "undefined"
       ? new SharedArrayBuffer(2)
       : undefined;
@@ -958,6 +976,17 @@ export class PyodideEngineClient extends BaseEngineClient {
 
   private handleWorkerMessage(rawData: unknown): void {
     if (!isPlainObject(rawData)) {
+      return;
+    }
+    if (rawData.type === "optimal_control_progress") {
+      const requestId = rawData.request_id;
+      const pending = typeof requestId === "string" ? this.pendingRpc.get(requestId) : undefined;
+      if (typeof requestId === "string" && pending && !pending.cooperativeCancelled && !pending.timedOut &&
+        pending.request.operation === OPTIMAL_CONTROL_OPERATIONS.solve &&
+        !this.coordinator.isStaleRevision(pending.request.project_id, pending.request.project_revision)) {
+        const progress = parseOptimalControlProgress(rawData.progress);
+        if (progress) this.emitOptimalControlProgress({ request_id: requestId, progress });
+      }
       return;
     }
     if (rawData.type === "experiment_progress") {

@@ -17,6 +17,11 @@ import {
   RPC_API_VERSION,
   checkExperimentResponse,
   EXPERIMENT_OPERATIONS,
+  OPTIMAL_CONTROL_OPERATIONS,
+  isOptimalControlOperation,
+  optimalControlToken,
+  parseOptimalControlProgress,
+  type OptimalControlProgressEvent,
   type ExperimentProgressEvent,
   validateRpcRequest,
   validateRpcResponse,
@@ -56,8 +61,14 @@ import {
 export const PY_RPC_ENTRYPOINT_MODULE = "control_lab.core.rpc";
 export const PY_RPC_ENTRYPOINT_FUNCTION = "dispatch";
 
+export interface PyRpcDispatchLike {
+  (input: PyProxyLike): unknown;
+  callKwargs?: (input: PyProxyLike, kwargs: Record<string, unknown>) => unknown;
+  destroy?: () => void;
+}
+
 export interface PyRpcEntrypointModuleLike {
-  dispatch?: (input: PyProxyLike) => unknown;
+  dispatch?: PyRpcDispatchLike;
   destroy?: () => void;
   [key: string]: unknown;
 }
@@ -201,6 +212,10 @@ export interface WorkerProgressMessage {
 
 export interface WorkerTsModelingProgressMessage extends TsModelingProgressEvent {
   type: "ts_modeling_progress";
+}
+
+export interface WorkerOptimalControlProgressMessage extends OptimalControlProgressEvent {
+  type: "optimal_control_progress";
 }
 
 export interface WorkerExperimentProgressMessage extends ExperimentProgressEvent {
@@ -359,6 +374,7 @@ export class PyodideWorkerRuntime {
   private interruptBuffer: Uint8Array | null = null;
   private pythonQueue = Promise.resolve();
   private activePythonRequest: string | null = null;
+  private optimalControlLease: { token: string; projectId: string; revision: number } | null = null;
 
   constructor(options: WorkerRuntimeOptions) {
     this.workerId = `pw-${generateUuid()}`;
@@ -414,7 +430,7 @@ export class PyodideWorkerRuntime {
     };
   }
 
-  private emit(message: WorkerOutboundMessage | WorkerProgressMessage | WorkerTsModelingProgressMessage | WorkerExperimentProgressMessage, transfer?: ArrayBuffer[]): void {
+  private emit(message: WorkerOutboundMessage | WorkerProgressMessage | WorkerTsModelingProgressMessage | WorkerExperimentProgressMessage | WorkerOptimalControlProgressMessage, transfer?: ArrayBuffer[]): void {
     safeWorkerPostMessage(
       this.postFn,
       message,
@@ -849,7 +865,7 @@ export class PyodideWorkerRuntime {
     const experiment = request.operation === EXPERIMENT_OPERATIONS.run;
     const reportsProgress = tsModeling || experiment;
     const shared = msg.interrupt_buffer;
-    const interrupt = reportsProgress && typeof SharedArrayBuffer !== "undefined" &&
+    const interrupt = (reportsProgress || isOptimalControlOperation(request.operation)) && typeof SharedArrayBuffer !== "undefined" &&
       shared instanceof SharedArrayBuffer && shared.byteLength === 2 ? new Uint8Array(shared) : undefined;
     const abortController = new AbortController();
     this.activeRequests.set(request.request_id, {
@@ -1048,7 +1064,26 @@ export class PyodideWorkerRuntime {
       if (!signal.aborted && (!interrupt || Atomics.load(interrupt, 1) === 0)) {
         onCompute?.();
       }
+      const optimalSolve = request.operation === OPTIMAL_CONTROL_OPERATIONS.solve;
+      if (optimalSolve || request.operation === "io.import_ctrlab") this.optimalControlLease = null;
+      if (request.operation === OPTIMAL_CONTROL_OPERATIONS.rollout) {
+        const lease = this.optimalControlLease;
+        if (!lease || lease.token !== resolvedPayload.solution_token || lease.projectId !== request.project_id ||
+          lease.revision !== request.project_revision) {
+          throw new ControlLabBridgeError("VALIDATION_ERROR", "Resultado sem síntese ativa para esta revisão. Recalcule.", {
+            parameters: { field: "solution_token", requires_recalculation: true },
+          });
+        }
+      }
       const result = await this.executePython(request, resolvedPayload, signal, packedBuffers, interrupt);
+      if (optimalSolve && !signal.aborted && (!interrupt || Atomics.load(interrupt, 1) === 0)) {
+        const validated = validateRpcResponse(result);
+        const token = optimalControlToken(validated);
+        if (token && validated.request_id === request.request_id && validated.project_id === request.project_id &&
+          validated.project_revision === request.project_revision) {
+          this.optimalControlLease = { token, projectId: request.project_id, revision: request.project_revision };
+        }
+      }
       if (this.pyproxyRegistry.activeProxies !== 0) {
         throw new ControlLabBridgeError("INTERNAL_ERROR", "PyProxy ativo residual detectado após término de execução RPC.");
       }
@@ -1123,6 +1158,7 @@ export class PyodideWorkerRuntime {
 
           let outRaw: unknown;
           let mod: PyRpcEntrypointModuleLike | undefined;
+          let dispatch: PyRpcDispatchLike | undefined;
           try {
             if (installProgressCallback) {
               const emitProgress = (rawJson: string): void => {
@@ -1154,7 +1190,8 @@ export class PyodideWorkerRuntime {
             }
 
             mod = py.pyimport(PY_RPC_ENTRYPOINT_MODULE);
-            if (typeof mod?.[PY_RPC_ENTRYPOINT_FUNCTION] !== "function") {
+            dispatch = mod?.[PY_RPC_ENTRYPOINT_FUNCTION];
+            if (typeof dispatch !== "function") {
               throw new ControlLabBridgeError(
                 "SOLVER_UNAVAILABLE",
                 `Entrypoint Python '${PY_RPC_ENTRYPOINT_MODULE}.${PY_RPC_ENTRYPOINT_FUNCTION}' ausente.`,
@@ -1165,20 +1202,52 @@ export class PyodideWorkerRuntime {
             // buffer bound only during that call, never across event-loop turns.
             // CPython checks SIGINT at Python checkpoints, which can be after a
             // native NumPy/SciPy kernel completes.
-            const run = mod[PY_RPC_ENTRYPOINT_FUNCTION].bind(mod);
+            const invoke = () => {
+              if (!isOptimalControlOperation(request.operation)) return dispatch!.call(mod, proxy);
+              if (typeof dispatch?.callKwargs !== "function") {
+                throw new ControlLabBridgeError("SOLVER_UNAVAILABLE", "Pyodide não expõe os callbacks do motor.");
+              }
+              const cancelled = () => signal.aborted || (interrupt !== undefined && Atomics.load(interrupt, 1) !== 0);
+              let lastPolicyAt = -Infinity;
+              let lastPolicyLevel = -1;
+              const progress = (entry: unknown) => {
+                if (cancelled() || request.operation !== OPTIMAL_CONTROL_OPERATIONS.solve) return;
+                try {
+                  // Borrowed callback arguments must not escape to asynchronous listeners.
+                  const isProxy = entry !== null && typeof entry === "object" && typeof (entry as PyProxyLike).toJs === "function";
+                  const value = isProxy
+                    ? (entry as PyProxyLike).toJs?.({ dict_converter: Object.fromEntries, create_pyproxies: false })
+                    : entry;
+                  const row = parseOptimalControlProgress(value);
+                  if (row && !cancelled()) {
+                    if (row.kind === "policy") {
+                      const now = nowMs();
+                      if (row.level === lastPolicyLevel && now - lastPolicyAt < 32) return;
+                      lastPolicyAt = now;
+                      lastPolicyLevel = row.level;
+                    }
+                    const event: WorkerOptimalControlProgressMessage = {
+                      type: "optimal_control_progress", request_id: request.request_id, progress: row,
+                    };
+                    this.emit(event);
+                  }
+                } catch { /* Ignore malformed progress without infecting the calculation. */ }
+              };
+              return dispatch.callKwargs(proxy, { progress, cancel_check: cancelled });
+            };
             if (interrupt && this.interruptBuffer && py.setInterruptBuffer) {
               if (Atomics.load(interrupt, 1) !== 0) {
-                throw new ControlLabBridgeError("CANCELLED", "Modelagem TS cancelada antes de invocar o motor.");
+                throw new ControlLabBridgeError("CANCELLED", "Solicitação cancelada antes de invocar o motor.");
               }
               py.setInterruptBuffer(interrupt);
               try {
-                outRaw = run(proxy);
+                outRaw = invoke();
               } finally {
                 py.setInterruptBuffer(this.interruptBuffer);
               }
               outRaw = await outRaw;
             } else {
-              outRaw = await run(proxy);
+              outRaw = await invoke();
             }
           } finally {
             if (installProgressCallback) {
@@ -1198,6 +1267,11 @@ export class PyodideWorkerRuntime {
                   // ignore
                 }
               }
+            }
+            try {
+              dispatch?.destroy?.();
+            } catch {
+              // ignore
             }
             try {
               mod?.destroy?.();

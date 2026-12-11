@@ -1,0 +1,123 @@
+/** Passive wire types for the stationary Python/Pyodide control bench. */
+import { isPlainObject } from "./json.ts";
+import type { RpcResponse, TypedRpcResponse } from "./envelope.ts";
+
+export const OPTIMAL_CONTROL_OPERATIONS = {
+  prepare: "optimal_control.prepare",
+  solve: "optimal_control.solve",
+  rollout: "optimal_control.rollout",
+} as const;
+
+export type OptimalControlOperation = typeof OPTIMAL_CONTROL_OPERATIONS[keyof typeof OPTIMAL_CONTROL_OPERATIONS];
+
+export function isOptimalControlOperation(operation: string): operation is OptimalControlOperation {
+  return operation === OPTIMAL_CONTROL_OPERATIONS.prepare || operation === OPTIMAL_CONTROL_OPERATIONS.solve ||
+    operation === OPTIMAL_CONTROL_OPERATIONS.rollout;
+}
+
+export interface OptimalControlVariableDto { name: string; lower: number; upper: number; unit?: string; }
+export interface OptimalControlProblemDto {
+  version?: "1.0";
+  states: OptimalControlVariableDto[];
+  actions: OptimalControlVariableDto[];
+  dynamics: string[];
+  target: { lower: number[]; upper: number[] };
+  cost?: string | null | { constant: number; state_weights: number[]; action_matrix: number[][] };
+  dt: number;
+  grid: { kind?: "uniform" | "adaptive"; points: number[]; action_points: number[]; profile?: "desktop" | "mobile" };
+  options?: { tolerance?: number; adaptive_tolerance?: number; max_policy_iterations?: number; max_value_iterations?: number; max_refinements?: number };
+  model_revision?: number;
+}
+export interface OptimalControlProblemPayload { problem: OptimalControlProblemDto; }
+export interface OptimalControlObservationDto { initial_state: number[]; horizon: number; step?: number; }
+export interface OptimalControlRolloutPayload extends OptimalControlProblemPayload, OptimalControlObservationDto { solution_token: string; }
+
+export interface OptimalControlSnapshotResult {
+  status: "converged" | "partial";
+  stop_reason: string;
+  nodes: number; actions: number; iterations: number; residual: number;
+}
+export interface OptimalControlRecordDto {
+  version: "1.0";
+  problem: OptimalControlProblemDto;
+  requires_recalculation: true;
+  result?: OptimalControlSnapshotResult;
+  observation?: OptimalControlObservationDto;
+}
+export interface OptimalControlFileFields {
+  optimal_control?: OptimalControlRecordDto;
+  optimal_control_config_only?: boolean;
+}
+
+export interface OptimalControlPolicyProgress {
+  iteration: number; value_iterations: number; fixed_residual: number; value_span: number;
+  bellman_residual: number; mean_value: number; saturated_fraction: number; changed_actions: number;
+  elapsed_seconds: number; level: number;
+}
+export interface OptimalControlAdaptiveProgress {
+  level: number; nodes: number; cells: number; sampled_defect: number | null;
+  mean_value: number; elapsed_seconds: number;
+}
+export type OptimalControlProgress = ({ kind: "policy" } & OptimalControlPolicyProgress) |
+  ({ kind: "adaptive" } & OptimalControlAdaptiveProgress);
+export interface OptimalControlProgressEvent { request_id: string; progress: OptimalControlProgress; }
+
+export interface OptimalControlPrepareResult extends Record<string, unknown> {
+  problem: OptimalControlProblemDto; config_hash: string;
+  budget: { nodes: number; actions: number; pairs: number; stencil_width: number; estimated_bytes: number };
+  cost_assurance: "time_minimum" | "structured_positive_convex" | "user_declared_not_certified";
+  dynamics_is_affine_in_actions: boolean;
+}
+export type OptimalControlPolicyStatus = "converged" | "value_iteration_limit" | "policy_iteration_limit" | "policy_cycle";
+export type OptimalControlAdaptiveStatus = "indicator_tolerance" | "refinement_limit" | "resource_limit" | "mesh_resolution" | "policy_partial";
+export interface OptimalControlSolveResult extends Record<string, unknown>, OptimalControlSnapshotResult {
+  problem: OptimalControlProblemDto; config_hash: string; solution_token: string | null;
+  policy_status: OptimalControlPolicyStatus; adaptive_status: OptimalControlAdaptiveStatus | null;
+  history: OptimalControlPolicyProgress[]; history_total: number; history_decimated: boolean;
+  adaptive_history: OptimalControlAdaptiveProgress[];
+  plot: { x: number[]; y: number[]; values: number[][]; mesh: { nodes: number[][]; triangles: number[][] } | null } | null;
+  workspace_snapshot: OptimalControlRecordDto;
+}
+export interface OptimalControlRolloutResult extends Record<string, unknown> {
+  times: number[]; states: number[][]; actions: number[][]; action_indices: number[];
+  accumulated_cost: number; initial_value: number | null; stop_reason: string;
+  method: string; step: number; hold_period: number; warnings: string[]; detail: string | null;
+}
+export type OptimalControlPrepareResponse = TypedRpcResponse<OptimalControlPrepareResult>;
+export type OptimalControlSolveResponse = TypedRpcResponse<OptimalControlSolveResult>;
+export type OptimalControlRolloutResponse = TypedRpcResponse<OptimalControlRolloutResult>;
+
+const natural = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
+const nonnegative = (value: unknown): value is number =>
+  typeof value === "number" && Number.isFinite(value) && value >= 0;
+const harmonic = (value: unknown): value is number => nonnegative(value) && value <= 1;
+export const isOptimalControlToken = (value: unknown): value is string =>
+  typeof value === "string" && /^[a-f0-9]{48}$/.test(value);
+
+/** Reconstruct the fixed scalar shape; never forward arbitrary Python callback keys. */
+export function parseOptimalControlProgress(value: unknown): OptimalControlProgress | undefined {
+  if (!isPlainObject(value)) return undefined;
+  const { kind, level, mean_value, elapsed_seconds } = value;
+  if (!natural(level) || level > 8 || !harmonic(mean_value) || !nonnegative(elapsed_seconds)) return undefined;
+  if (kind === "policy") {
+    const { iteration, value_iterations, fixed_residual, value_span, bellman_residual, saturated_fraction, changed_actions } = value;
+    if (!natural(iteration) || iteration < 1 || iteration > 1000 || !natural(value_iterations) ||
+        value_iterations > 100_000 || !harmonic(fixed_residual) || !harmonic(value_span) || !harmonic(bellman_residual) ||
+        !harmonic(saturated_fraction) || !natural(changed_actions) || changed_actions > 100_000) return undefined;
+    return { kind, level, mean_value, elapsed_seconds, iteration, value_iterations, fixed_residual,
+      value_span, bellman_residual, saturated_fraction, changed_actions };
+  }
+  if (kind === "adaptive") {
+    const { nodes, cells, sampled_defect } = value;
+    if (!natural(nodes) || nodes < 1 || nodes > 100_000 || !natural(cells) || cells < 1 ||
+        cells > 200_000 || !(sampled_defect === null || harmonic(sampled_defect))) return undefined;
+    return { kind, level, mean_value, elapsed_seconds, nodes, cells, sampled_defect };
+  }
+  return undefined;
+}
+
+export function optimalControlToken(response: RpcResponse): string | null {
+  const result = response.result;
+  return result?.policy_status === "converged" && isOptimalControlToken(result.solution_token) &&
+    response.status !== "failure" ? result.solution_token : null;
+}

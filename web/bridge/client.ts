@@ -16,6 +16,8 @@ import {
   type BuildExperimentPiPayload,
   type BuildExperimentPiResult,
   type ExperimentProgressEvent,
+  type OptimalControlProgressEvent,
+  isOptimalControlOperation,
   type RunExperimentPayload,
   type RunExperimentResult,
   type CapabilityDescriptor,
@@ -372,6 +374,7 @@ export interface ControlLabEngineClient {
   // Phase 15 — Core / IO
   buildExperimentPi?(context: RpcCallContext, payload: BuildExperimentPiPayload, options?: ExecuteOptions): Promise<TypedRpcResponse<BuildExperimentPiResult>>;
   runExperiment?(context: RpcCallContext, payload: RunExperimentPayload, options?: ExecuteOptions): Promise<TypedRpcResponse<RunExperimentResult>>;
+  subscribeOptimalControlProgress?(listener: (event: OptimalControlProgressEvent) => void): () => void;
   subscribeExperimentProgress?(listener: (event: ExperimentProgressEvent) => void): () => void;
   composePdcObserver?(
     context: RpcCallContext,
@@ -791,6 +794,19 @@ export abstract class BaseEngineClient implements TsModelingEngineClient {
     return () => {
       this.progressListeners.delete(listener);
     };
+  }
+
+  private readonly optimalControlProgress = new Set<(event: OptimalControlProgressEvent) => void>();
+
+  public subscribeOptimalControlProgress(listener: (event: OptimalControlProgressEvent) => void): () => void {
+    this.optimalControlProgress.add(listener);
+    return () => { this.optimalControlProgress.delete(listener); };
+  }
+
+  protected emitOptimalControlProgress(event: OptimalControlProgressEvent): void {
+    for (const listener of this.optimalControlProgress) {
+      try { listener(event); } catch { /* Presentation callbacks cannot interrupt the solver. */ }
+    }
   }
 
   private readonly experimentProgress = new Set<(event: ExperimentProgressEvent) => void>();
@@ -1557,6 +1573,7 @@ export abstract class BaseEngineClient implements TsModelingEngineClient {
 
     const isPreview = request.options.preview === true;
     const shouldCommit =
+      !isOptimalControlOperation(request.operation) &&
       options?.commitOnSuccess !== false &&
       !isPreview &&
       validatedResp.status !== "failure";
@@ -1759,6 +1776,7 @@ export abstract class BaseEngineClient implements TsModelingEngineClient {
     this.coalescer.cancelAll();
     this.progressListeners.clear();
     this.tsModelingProgressListeners.clear();
+    this.optimalControlProgress.clear();
     this.store.close();
   }
 }

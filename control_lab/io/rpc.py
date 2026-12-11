@@ -9,6 +9,7 @@ from control_lab.core.serialization import restore_model
 from control_lab.diagnostics import ResourceLimitError, Result, ValidationError
 
 from .ctrlab import DEFAULT_MAX_ARCHIVE_BYTES, DEFAULT_MAX_MEMBER_BYTES, export_ctrlab, load_ctrlab
+from .optimal_control import MEMBER, optimal_control_from_artifacts, with_optimal_control_record
 from .pvm import DEFAULT_MAX_PVM_BYTES, export_pvm, import_pvm
 
 
@@ -36,7 +37,7 @@ def _file_bytes(payload: dict, limit: int) -> bytes:
 
 
 def _ctrlab_project(payload: dict, project_id: str, project_revision: int) -> dict:
-    _fields(payload, {"project"}, {"project"})
+    _fields(payload, {"project"}, {"project", "optimal_control", "optimal_control_config_only"})
     if not isinstance(payload["project"], dict):
         raise ValidationError("project deve ser um objeto.")
     project = dict(payload["project"])
@@ -67,13 +68,33 @@ def _ctrlab_project(payload: dict, project_id: str, project_revision: int) -> di
                 project[key][path] = _file_bytes(value, DEFAULT_MAX_MEMBER_BYTES)
             elif key != "exports" or not isinstance(value, dict):
                 raise ValidationError(f"Valor inválido em project.{key}[{path!r}].")
+    if "optimal_control_config_only" in payload and (
+        "optimal_control" not in payload
+        or not isinstance(payload["optimal_control_config_only"], bool)
+    ):
+        raise ValidationError("optimal_control_config_only exige registro e deve ser booleano.")
+    if "optimal_control" in payload:
+        project = with_optimal_control_record(
+            project,
+            payload["optimal_control"],
+            config_only=payload.get("optimal_control_config_only", False),
+        )
     return project
 
 
 def dispatch_file(operation: str, payload: dict[str, Any], project_id: str,
                   project_revision: int) -> Result:
     if operation == "io.import_ctrlab":
-        return load_ctrlab(_file_bytes(payload, DEFAULT_MAX_ARCHIVE_BYTES))
+        imported = load_ctrlab(_file_bytes(payload, DEFAULT_MAX_ARCHIVE_BYTES))
+        if imported.data is not None and MEMBER in imported.data["artifacts"]:
+            return replace(
+                imported,
+                data={
+                    **imported.data,
+                    "optimal_control": optimal_control_from_artifacts(imported.data["artifacts"]),
+                },
+            )
+        return imported
     if operation == "io.import_pvm":
         return import_pvm(_file_bytes(payload, DEFAULT_MAX_PVM_BYTES))
     if operation == "io.export_ctrlab":

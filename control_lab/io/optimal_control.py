@@ -124,6 +124,14 @@ def export_optimal_control_ctrlab(
     record: Any, project: Mapping[str, Any] | None = None, *, config_only: bool = False
 ) -> bytes:
     """Store under the standard hashed additional-export namespace, without a ZIP migration."""
+    return export_ctrlab_bytes(
+        with_optimal_control_record(project, record, config_only=config_only)
+    )
+
+
+def with_optimal_control_record(
+    project: Mapping[str, Any] | None, record: Any, *, config_only: bool = False
+) -> dict[str, Any]:
     normalized = validate_optimal_control_record(record, config_only=config_only)
     # Use compact UTF-8 so the limit matches the stored member, not a prettified variant.
     project_out = dict(project or {})
@@ -134,13 +142,17 @@ def export_optimal_control_ctrlab(
         **exports,
         "optimal_control.json": strict_json_dumps(normalized, sort_keys=True),
     }
-    return export_ctrlab_bytes(project_out)
+    return project_out
 
 
 def load_optimal_control_ctrlab(source: bytes) -> dict[str, Any]:
     """Use the existing guarded ZIP/hash loader first; never dispatch stored expressions."""
     loaded = load_ctrlab_objects(source)
-    item = loaded["artifacts"].get(MEMBER)
+    return optimal_control_from_artifacts(loaded["artifacts"])
+
+
+def optimal_control_from_artifacts(artifacts: Mapping[str, Any]) -> dict[str, Any]:
+    item = artifacts.get(MEMBER)
     if not isinstance(item, Mapping) or not isinstance(item.get("content"), str):
         raise _invalid("record", "Registro de controle ótimo ausente ou não UTF-8.")
     content = item["content"]

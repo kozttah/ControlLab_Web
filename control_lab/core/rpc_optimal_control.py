@@ -1,0 +1,389 @@
+"""Bounded, interpreter-local RPC session for the harmonic control bench."""
+
+from __future__ import annotations
+
+import hashlib
+import math
+import secrets
+from collections.abc import Callable, Mapping
+from dataclasses import asdict, dataclass
+from threading import Lock
+from typing import Any
+
+import numpy as np
+
+from control_lab.diagnostics import (
+    CancelledError,
+    NumericalInconclusiveError,
+    ResourceLimitError,
+    ValidationError,
+    build_provenance,
+    strict_json_dumps,
+)
+from control_lab.io.optimal_control import validate_optimal_control_record
+from control_lab.optimization.optimal_control.adaptive import (
+    AdaptiveMesh,
+    AdaptiveStage,
+    solve_adaptive,
+)
+from control_lab.optimization.optimal_control.policy import (
+    PolicyProgress,
+    PolicySolution,
+    solve_policy,
+)
+from control_lab.optimization.optimal_control.rollout import rollout_policy
+from control_lab.optimization.optimal_control.transport import Transport, build_transport
+
+from .optimal_control import (
+    CONTRACT_VERSION,
+    OptimalControlProblem,
+    _invalid,
+    _list,
+    _number,
+    _object,
+)
+from .rpc_support import _build_rpc_response
+
+_MAX_TRACE_STEPS = 4096
+_MAX_HISTORY_ROWS = 512
+_MAX_PLOT_AXIS = 65
+_MAX_MESH_NODES = 4_096
+_MAX_MESH_TRIANGLES = 8_000
+_LOCK = Lock()
+
+
+@dataclass(frozen=True)
+class _Session:
+    token: str
+    project_id: str
+    project_revision: int
+    config_hash: str
+    transport: Transport
+    solution: PolicySolution
+    adaptive_status: str | None
+
+
+# A new solve purges this before allocation. The Worker never serializes it.
+_SESSION: _Session | None = None
+
+
+def _identity(problem: OptimalControlProblem) -> tuple[dict[str, Any], str]:
+    normalized = problem.to_dict()
+    canonical = strict_json_dumps(normalized, sort_keys=True)
+    return normalized, hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _response(
+    req: dict[str, Any],
+    problem: OptimalControlProblem,
+    result: dict[str, Any],
+    *,
+    status: str = "success",
+    diagnostics: Mapping[str, Any] | None = None,
+    warnings: list[str] | None = None,
+) -> dict[str, Any]:
+    return _build_rpc_response(
+        request_id=req["request_id"],
+        project_id=req["project_id"],
+        project_revision=req["project_revision"],
+        status=status,
+        result=result,
+        assumptions={
+            "stationary": True,
+            "continuous_time": True,
+            "infinite_horizon": True,
+            "cost_assurance": problem.cost_assurance,
+        },
+        diagnostics=diagnostics,
+        provenance=build_provenance(req["operation"], model_revision=problem.model_revision),
+        warnings=warnings,
+        error=None,
+        fallback_algorithm=req["operation"],
+    )
+
+
+def _plot(problem: OptimalControlProblem, tr: Transport, solution: PolicySolution) -> dict | None:
+    if len(problem.states) != 2:
+        return None
+    mesh = tr.mesh
+    # The product of independently bounded axes limits work and wire size.
+    x, y = tuple(
+        axis
+        if len(axis) <= _MAX_PLOT_AXIS
+        else axis[np.linspace(0, len(axis) - 1, _MAX_PLOT_AXIS, dtype=int)]
+        for axis in problem.state_axes()
+    )
+    xx, yy = np.meshgrid(x, y)
+    query = np.column_stack((xx.ravel(), yy.ravel()))
+    idx, weights, valid = mesh.stencils(query)
+    if not np.all(valid):
+        raise NumericalInconclusiveError("A malha não cobre os pontos do gráfico 2D.")
+    selected = solution.values[idx]
+    v = np.sum(selected * weights, axis=1)
+    v = np.where(v > 0.5, 1 - np.sum((1 - selected) * weights, axis=1), v)
+    geometry = None
+    if (
+        isinstance(mesh, AdaptiveMesh)
+        and len(mesh.nodes) <= _MAX_MESH_NODES
+        and len(mesh.triangles) <= _MAX_MESH_TRIANGLES
+    ):
+        geometry = {"nodes": mesh.nodes.tolist(), "triangles": mesh.triangles.tolist()}
+    return {
+        "x": x.tolist(),
+        "y": y.tolist(),
+        "values": v.reshape(xx.shape).tolist(),
+        "mesh": geometry,
+    }
+
+
+def _bounded_history(history: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    if len(history) <= _MAX_HISTORY_ROWS:
+        return history
+    # Preserve first/final iterations and both sides of every level transition.
+    boundary = {
+        j
+        for i in range(1, len(history))
+        if history[i - 1]["level"] != history[i]["level"]
+        for j in (i - 1, i)
+    }
+    remaining = _MAX_HISTORY_ROWS - len(boundary)
+    rows = boundary | set(np.linspace(0, len(history) - 1, remaining, dtype=int).tolist())
+    return [history[i] for i in sorted(rows)]
+
+
+def _solve(
+    req: dict[str, Any],
+    problem: OptimalControlProblem,
+    normalized: dict[str, Any],
+    config_hash: str,
+    progress: Callable[[dict[str, Any]], None] | None,
+    cancel_check: Callable[[], bool] | None,
+) -> dict[str, Any]:
+    global _SESSION
+    _SESSION = None
+    history: list[dict[str, Any]] = []
+    adaptive_history: list[dict[str, Any]] = []
+    adaptive_status = None
+
+    def publish_policy(row: PolicyProgress) -> None:
+        report = {**asdict(row), "level": len(adaptive_history)}
+        history.append(report)
+        if progress is not None:
+            progress({"kind": "policy", **report})
+
+    def publish_stage(row: AdaptiveStage) -> None:
+        report = asdict(row)
+        adaptive_history.append(report)
+        if progress is not None:
+            progress({"kind": "adaptive", **report})
+
+    if problem.grid_kind == "adaptive":
+        refined = solve_adaptive(
+            problem,
+            progress=publish_stage,
+            policy_progress=publish_policy,
+            cancel_check=cancel_check,
+        )
+        tr, solution, adaptive_status = refined.transport, refined.solution, refined.status
+    else:
+        tr = build_transport(problem, cancel_check=cancel_check)
+        solution = solve_policy(problem, tr, progress=publish_policy, cancel_check=cancel_check)
+
+    converged = solution.converged and adaptive_status in (None, "indicator_tolerance")
+    status = "converged" if converged else "partial"
+    token = secrets.token_hex(24) if solution.converged else None
+    snapshot = {
+        "status": status,
+        "stop_reason": adaptive_status or solution.status,
+        "nodes": len(tr.mesh.nodes),
+        "actions": len(tr.actions),
+        "iterations": len(history),
+        "residual": solution.history[-1].bellman_residual,
+    }
+    warnings = []
+    if not solution.converged:
+        warnings.append("partial_policy")
+    if adaptive_status is not None and adaptive_status != "indicator_tolerance":
+        warnings.append("adaptive_indicator_not_met")
+    if history[-1]["saturated_fraction"] > 0:
+        warnings.append("saturated_nodes")
+    history_view = _bounded_history(history)
+    result = {
+        **snapshot,
+        "problem": normalized,
+        "config_hash": config_hash,
+        "solution_token": token,
+        "policy_status": solution.status,
+        "adaptive_status": adaptive_status,
+        "history": history_view,
+        "history_total": len(history),
+        "history_decimated": len(history_view) < len(history),
+        "adaptive_history": adaptive_history,
+        "plot": _plot(problem, tr, solution),
+        "workspace_snapshot": validate_optimal_control_record(
+            {"version": CONTRACT_VERSION, "problem": normalized, "result": snapshot}
+        ),
+    }
+    response = _response(
+        req,
+        problem,
+        result,
+        status="warning" if warnings and converged else "success" if converged else "inconclusive",
+        diagnostics={
+            "cycle_period": solution.cycle_period,
+            "policy_stable": solution.policy_stable,
+        },
+        warnings=warnings,
+    )
+    if cancel_check is not None and cancel_check():
+        raise CancelledError("Síntese cancelada.")
+    if token is not None:
+        # Rollout reads just the mesh and action catalog, not nodal transport tables.
+        empty = np.empty(0)
+        compact = Transport(tr.mesh, tr.actions, empty, empty, empty, empty)
+        _SESSION = _Session(
+            token,
+            req["project_id"],
+            req["project_revision"],
+            config_hash,
+            compact,
+            solution,
+            adaptive_status,
+        )
+    return response
+
+
+def _rollout(
+    req: dict[str, Any],
+    problem: OptimalControlProblem,
+    payload: Mapping[str, Any],
+    config_hash: str,
+    cancel_check: Callable[[], bool] | None,
+) -> dict[str, Any]:
+    session, token = _SESSION, payload.get("solution_token")
+    if (
+        not isinstance(token, str)
+        or len(token) != 48
+        or session is None
+        or token != session.token
+        or session.project_id != req["project_id"]
+        or session.project_revision != req["project_revision"]
+        or session.config_hash != config_hash
+    ):
+        raise ValidationError(
+            "Resultado ausente, alterado ou não verificado para esta configuração. Recalcule.",
+            parameters={"field": "solution_token", "requires_recalculation": True},
+        )
+    x0 = [
+        _number(v, f"initial_state[{i}]")
+        for i, v in enumerate(
+            _list(payload.get("initial_state"), "initial_state", len(problem.states))
+        )
+    ]
+    horizon = _number(payload.get("horizon"), "horizon")
+    if horizon < 0:
+        raise _invalid("horizon", "Informe horizonte de observação não negativo.")
+    step = (
+        _number(payload["step"], "step")
+        if "step" in payload
+        else max(problem.dt / 4, math.ulp(0.0))
+    )
+    if step <= 0:
+        raise _invalid("step", "Informe passo de observação positivo.")
+    holds, substeps = horizon / problem.dt, min(horizon, problem.dt) / step
+    if (
+        not problem.contains_target(x0)
+        and all(
+            var.lower <= value <= var.upper for var, value in zip(problem.states, x0, strict=True)
+        )
+        and (
+            holds > _MAX_TRACE_STEPS
+            or substeps > _MAX_TRACE_STEPS
+            or math.ceil(holds) * math.ceil(substeps) > _MAX_TRACE_STEPS
+        )
+    ):
+        raise ResourceLimitError(
+            "Reduza o horizonte ou use um passo maior para produzir um traçado limitado.",
+            parameters={"field": "horizon", "max_trace_steps": _MAX_TRACE_STEPS},
+        )
+    r = rollout_policy(
+        problem,
+        session.transport,
+        session.solution,
+        x0,
+        horizon,
+        step=step,
+        cancel_check=cancel_check,
+    )
+    if len(r.actions) > _MAX_TRACE_STEPS:
+        raise ResourceLimitError(
+            "O traçado excede o limite de amostras.",
+            parameters={"field": "horizon", "max_trace_steps": _MAX_TRACE_STEPS},
+        )
+    warnings = list(r.warnings)
+    if session.adaptive_status not in (None, "indicator_tolerance"):
+        warnings.append("adaptive_indicator_not_met")
+    result = {
+        "times": r.times.tolist(),
+        "states": r.states.tolist(),
+        "actions": r.actions.tolist(),
+        "action_indices": r.action_indices.tolist(),
+        "accumulated_cost": r.accumulated_cost,
+        "initial_value": r.initial_value,
+        "stop_reason": r.stop_reason,
+        "method": r.method,
+        "step": r.step,
+        "hold_period": r.hold_period,
+        "warnings": warnings,
+        "detail": r.detail,
+    }
+    return _response(
+        req,
+        problem,
+        result,
+        status="success"
+        if r.stop_reason in ("target_reached", "simulation_horizon")
+        else "inconclusive",
+        diagnostics={"config_hash": config_hash, "adaptive_status": session.adaptive_status},
+        warnings=warnings,
+    )
+
+
+def handle(
+    req: dict[str, Any],
+    *,
+    progress: Callable[[dict[str, Any]], None] | None = None,
+    cancel_check: Callable[[], bool] | None = None,
+) -> dict[str, Any]:
+    operation = req["operation"]
+    is_rollout = operation == "optimal_control.rollout"
+    fields = (
+        {"problem", "solution_token", "initial_state", "horizon", "step"}
+        if is_rollout
+        else {"problem"}
+    )
+    payload = _object(req["payload"], "payload", fields)
+    problem = OptimalControlProblem.from_dict(payload.get("problem"))
+    normalized, config_hash = _identity(problem)
+    if operation == "optimal_control.prepare":
+        return _response(
+            req,
+            problem,
+            {
+                "problem": normalized,
+                "config_hash": config_hash,
+                "budget": problem.grid_budget(),
+                "cost_assurance": problem.cost_assurance,
+                "dynamics_is_affine_in_actions": problem.dynamics_is_affine_in_actions,
+            },
+        )
+    if not _LOCK.acquire(blocking=False):
+        raise ResourceLimitError("Já há um ensaio de controle ótimo neste motor.")
+    try:
+        if is_rollout:
+            return _rollout(req, problem, payload, config_hash, cancel_check)
+        return _solve(req, problem, normalized, config_hash, progress, cancel_check)
+    except KeyboardInterrupt as exc:
+        raise CancelledError("Ensaio de controle ótimo interrompido.") from exc
+    finally:
+        _LOCK.release()

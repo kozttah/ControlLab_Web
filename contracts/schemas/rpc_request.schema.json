@@ -15,6 +15,16 @@
     "options",
     "timeout_policy"
   ],
+  "allOf": [
+    {
+      "if": {"properties": {"operation": {"enum": ["optimal_control.prepare", "optimal_control.solve"]}}},
+      "then": {"properties": {"payload": {"$ref": "optimal_control_rpc.schema.json#/$defs/problem_only"}}}
+    },
+    {
+      "if": {"properties": {"operation": {"const": "optimal_control.rollout"}}},
+      "then": {"properties": {"payload": {"$ref": "optimal_control_rpc.schema.json#/$defs/rollout"}}}
+    }
+  ],
   "properties": {
     "api_version": {
       "const": "1.0"

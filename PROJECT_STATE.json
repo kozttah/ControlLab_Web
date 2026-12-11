@@ -42,7 +42,7 @@
       "2026-12-05": 5,
       "2026-12-06": 2,
       "2026-12-07": 22,
-      "2026-12-11": 24
+      "2026-12-11": 26
     }
   },
   "audit_reference": {
@@ -2766,12 +2766,17 @@
         "WP-V2-P02-06-F6-ROLLOUT"
       ],
       "acceptance_cmd": "python -m pytest -q tests/unit/f1/test_optimal_control_contract.py tests/unit/f1/test_optimal_control_rpc.py",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md",
       "acceptance_requirements": [
         "Adicionar diagnóstico tipado e round-trip versionado .ctrlab, exportação leve quando necessário, e entradas/saídas validadas sob revisão F9.",
         "Preservar contratos das bancadas atuais e não permitir execução de expressões como código."
-      ]
+      ],
+      "f9_review": "accepted",
+      "assessed_commit": "ba08373bca3fdf387f7ce376f5f0b207e210cc3d",
+      "acceptance_scope": "f1_optimal_control_versioned_rpc_and_verified_memory_session",
+      "handoff_ref": "docs/audits/handoffs/WP-V2-P02-07-F1-RPC.md",
+      "evidence_ref": "docs/audits/handoffs/WP-V2-P02-07-F1-RPC.md"
     },
     {
       "wp_id": "WP-V2-P02-08-F7-WORKER",
@@ -2789,12 +2794,17 @@
         "WP-V2-P02-07-F1-RPC"
       ],
       "acceptance_cmd": "npm --prefix web run typecheck && npm --prefix web run test:unit:f7",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md",
       "acceptance_requirements": [
         "Somente Python/Pyodide, sem Numba, segundo runtime ou módulo Wasm adicional; evitar cópias evitáveis e não bloquear a interface.",
         "Recusar antes de alocar; cancelar, recuperar e executar de novo no mesmo fluxo sem perder dados."
-      ]
+      ],
+      "f9_review": "accepted",
+      "assessed_commit": "2d79d514e4239428e7d302b4d82111b0d2ba9324",
+      "acceptance_scope": "f7_real_pyodide_optimal_control_and_safe_worker_recovery",
+      "handoff_ref": "docs/audits/handoffs/WP-V2-P02-08-F7-WORKER.md",
+      "evidence_ref": "docs/audits/handoffs/WP-V2-P02-08-F7-WORKER.md"
     },
     {
       "wp_id": "WP-V2-P02-09-F8-BENCH",

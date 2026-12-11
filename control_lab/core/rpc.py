@@ -10,7 +10,7 @@ despacha exclusivamente às implementações científicas reais (`control_lab.st
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any
 
 import numpy as np
@@ -321,7 +321,23 @@ def _handle_capabilities(req: dict[str, Any], store: Any) -> dict[str, Any]:
     )
 
 
-_DISPATCH_TABLE = {
+def _handle_optimal_control(
+    req: dict[str, Any],
+    store: Any,
+    *,
+    progress: Callable[[dict[str, Any]], None] | None = None,
+    cancel_check: Callable[[], bool] | None = None,
+) -> dict[str, Any]:
+    del store
+    from .rpc_optimal_control import handle
+
+    return handle(req, progress=progress, cancel_check=cancel_check)
+
+
+_DISPATCH_TABLE: dict[str, Callable[[dict[str, Any], Any], dict[str, Any]]] = {
+    "optimal_control.prepare": _handle_optimal_control,
+    "optimal_control.solve": _handle_optimal_control,
+    "optimal_control.rollout": _handle_optimal_control,
     "core.reuse_model": _handle_core_reuse_model,
     "io.export_ctrlab": _handle_file,
     "io.import_ctrlab": _handle_file,
@@ -514,6 +530,8 @@ def dispatch(
     *,
     store: Any = None,
     buffers: Mapping[str, Any] | None = None,
+    progress: Callable[[dict[str, Any]], None] | None = None,
+    cancel_check: Callable[[], bool] | None = None,
 ) -> dict[str, Any]:
     """Despacha RpcRequest canônico (ou envelope Worker) para o motor científico ControlLab.
 
@@ -592,6 +610,10 @@ def dispatch(
         )
 
     try:
+        if handler is _handle_optimal_control:
+            return _handle_optimal_control(
+                validated_req, resolved_store, progress=progress, cancel_check=cancel_check
+            )
         return handler(validated_req, resolved_store)
     except Exception as exc:
         return _error_to_rpc_response(

@@ -223,3 +223,5 @@ export type {
   SolveSylvesterPayload,
   SolveSylvesterResult,
 } from "./protocol/statespace.ts";
+
+export * from "./protocol/optimal_control.ts";

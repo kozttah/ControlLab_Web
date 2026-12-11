@@ -20,6 +20,7 @@ from control_lab.diagnostics import (
 )
 
 from ._model_base import (
+    _evolve_revision,
     _ImmutableModelBase,
     _normalize_provenance_mapping,
 )
@@ -370,8 +371,7 @@ class StateSpace(_ImmutableModelBase):
         return out
 
     def evolve(self, **updates: Any) -> StateSpace:
-        rev = updates.pop("revision", None)
-        return self.with_revision(rev, **updates)
+        return _evolve_revision(self.with_revision, updates)
 
     def to_dict(self, *, include_content_hash: bool = False) -> dict[str, Any]:
         payload = self._base_payload_for_hash()
@@ -948,8 +948,7 @@ class TransferFunction(_ImmutableModelBase):
         return TransferFunction(**kwargs)
 
     def evolve(self, **updates: Any) -> TransferFunction:
-        rev = updates.pop("revision", None)
-        return self.with_revision(rev, **updates)
+        return _evolve_revision(self.with_revision, updates)
 
     def to_dict(self) -> dict[str, Any]:
         payload: dict[str, Any] = {

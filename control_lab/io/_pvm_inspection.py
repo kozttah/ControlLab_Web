@@ -19,9 +19,9 @@ from control_lab.diagnostics import (
     WarningItem,
     build_provenance,
     ensure_json_finite,
-    strict_json_loads,
 )
 
+from ._document_json import _load_document_json
 from ._pvm_common import (
     _NUMERIC_PARAM_KEYS,
     _PVM_ROOT_KEYS,
@@ -32,21 +32,6 @@ from ._pvm_common import (
     _is_non_neg_int,
     _is_real_number,
 )
-
-
-def _safe_strict_json_loads(
-    raw: str | bytes | bytearray | memoryview, *, context: str = ".pvm"
-) -> Any:
-    if isinstance(raw, (bytes, bytearray, memoryview)):
-        try:
-            text = bytes(raw).decode("utf-8")
-        except UnicodeDecodeError as exc:
-            raise ValidationError(
-                message=f"Conteúdo {context} não é UTF-8 válido: {exc}",
-                parameters={"context": context},
-            ) from exc
-        return strict_json_loads(text)
-    return strict_json_loads(raw)
 
 
 def validate_pvm_structure(
@@ -303,7 +288,7 @@ def import_pvm(
                 raise ResourceLimitError(
                     f"Arquivo .pvm excede limite de {max_bytes} bytes ({len(raw_bytes)} bytes)."
                 )
-            raw_obj = _safe_strict_json_loads(raw_bytes, context=".pvm")
+            raw_obj = _load_document_json(raw_bytes, context=".pvm")
         elif isinstance(source, Path):
             try:
                 if not source.exists() or not source.is_file():
@@ -318,12 +303,12 @@ def import_pvm(
                 raise
             except (OSError, ValueError) as exc:
                 raise ValidationError(f"Falha ao ler arquivo .pvm: {exc}") from exc
-            raw_obj = _safe_strict_json_loads(raw_bytes, context=".pvm")
+            raw_obj = _load_document_json(raw_bytes, context=".pvm")
         elif isinstance(source, str):
             if source.lstrip().startswith("{"):
                 if len(source.encode("utf-8")) > max_bytes:
                     raise ResourceLimitError(f"Conteúdo JSON .pvm excede {max_bytes} bytes.")
-                raw_obj = _safe_strict_json_loads(source, context=".pvm")
+                raw_obj = _load_document_json(source, context=".pvm")
             else:
                 try:
                     path = Path(source)
@@ -341,7 +326,7 @@ def import_pvm(
                     raise
                 except (OSError, ValueError) as exc:
                     raise ValidationError(f"Falha ao ler arquivo .pvm: {exc}") from exc
-                raw_obj = _safe_strict_json_loads(raw_bytes, context=".pvm")
+                raw_obj = _load_document_json(raw_bytes, context=".pvm")
         else:
             raise ValidationError(
                 f"Tipo de entrada inválido para import_pvm: {type(source).__name__}"

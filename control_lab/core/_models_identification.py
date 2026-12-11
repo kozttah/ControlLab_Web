@@ -20,6 +20,7 @@ from control_lab.diagnostics import (
 )
 
 from ._model_base import (
+    _evolve_revision,
     _ImmutableModelBase,
     _normalize_provenance_mapping,
 )
@@ -378,8 +379,7 @@ class Dataset(_ImmutableModelBase):
         return Dataset(**kwargs)
 
     def evolve(self, **updates: Any) -> Dataset:
-        rev = updates.pop("revision", None)
-        return self.with_revision(rev, **updates)
+        return _evolve_revision(self.with_revision, updates)
 
     def to_dict(self) -> dict[str, Any]:
         payload: dict[str, Any] = {
@@ -632,8 +632,7 @@ class IdentifiedModel(_ImmutableModelBase):
         return IdentifiedModel(**kwargs)
 
     def evolve(self, **updates: Any) -> IdentifiedModel:
-        rev = updates.pop("revision", None)
-        return self.with_revision(rev, **updates)
+        return _evolve_revision(self.with_revision, updates)
 
     def to_dict(self) -> dict[str, Any]:
         if isinstance(self._model, (StateSpace, TransferFunction, TSStateSpace)):

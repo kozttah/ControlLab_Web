@@ -22,3 +22,5 @@ O candidato separa a preparação da base medida, vértices, validação e simul
 | 8. Build e navegador | Build local verificado para 46 ativos. Chromium real: 2 E2E passaram em 63,37 s, composição PDC + observador no Workspace e controlador dinâmico não linear executado pelo Worker. Não é benchmark de desempenho. |
 | 9. Limitações | Refatoração estritamente conservadora: desempenho em outros navegadores, bibliotecas privadas e novos perfis de controle não são objeto de aceite. |
 | 10. Rastreabilidade | SHA do candidato acima; `git diff --check HEAD^ HEAD` e Ruff nos arquivos editados sem apontamentos. Evidência limitada à F5 e ao pacote indicado. |
+
+**Integração com F1:** a fachada reexporta explicitamente o mesmo helper de pesos completos utilizado pela operação RPC de simulação. A revisão confirmou apenas dois imports privados no consumidor, ambos preservados. O novo caso cruzado usa quatro regras da planta, duas regras medidas do observador e verifica 21 comandos contra a lei analítica, com erro absoluto até `1e-12`; mypy e os testes dos RPCs da Fase 15 passaram.

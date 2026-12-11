@@ -42,7 +42,7 @@
       "2026-12-05": 5,
       "2026-12-06": 2,
       "2026-12-07": 22,
-      "2026-12-11": 9
+      "2026-12-11": 12
     }
   },
   "audit_reference": {
@@ -2318,12 +2318,17 @@
         "WP-MNT17-07-F7-PROTOCOL"
       ],
       "acceptance_cmd": "npm --prefix web run typecheck && node scripts/run_web_tests.mjs --scope f8",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/audits/MAINTENANCE-QUEUE-POST-PHASE17.md",
       "acceptance_requirements": [
         "Entregar uma fatia reversível por tela: lmi_view.ts, ts_modeling_view.ts e statespace_view.ts. Preservar os contratos da UI, acessibilidade e fluxo Workspace → projeto → revisão.",
         "F9 valida jornadas de LMI, modelagem TS, composição observador + PDC e controle por estados no navegador."
-      ]
+      ],
+      "f9_review": "accepted",
+      "acceptance_scope": "f8_view_preparation_and_public_compatibility",
+      "assessed_commit": "75205ff13f8e1f14edd09731a54532915ca0ace9",
+      "handoff_ref": "docs/audits/handoffs/WP-MNT17-08-F8-VIEWS.md",
+      "evidence_ref": "docs/audits/handoffs/WP-MNT17-08-F8-VIEWS.md"
     },
     {
       "wp_id": "WP-MNT17-09-F8-WORKSPACE",
@@ -2339,11 +2344,16 @@
         "WP-MNT17-08-F8-VIEWS"
       ],
       "acceptance_cmd": "npm --prefix web run typecheck && node scripts/run_web_tests.mjs --scope f8",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/audits/MAINTENANCE-QUEUE-POST-PHASE17.md",
       "acceptance_requirements": [
         "Partir dos templates já extraídos. Preservar revisões, persistência, seleção compatível e formato decimal pt-BR; confirmar restauração e comparação contínua/discreta."
-      ]
+      ],
+      "f9_review": "accepted",
+      "acceptance_scope": "f8_workspace_actions_selection_persistence",
+      "assessed_commit": "2f8ecf50718e5c6592c247ccc5d9dfd507035261",
+      "handoff_ref": "docs/audits/handoffs/WP-MNT17-09-F8-WORKSPACE.md",
+      "evidence_ref": "docs/audits/handoffs/WP-MNT17-09-F8-WORKSPACE.md"
     },
     {
       "wp_id": "WP-MNT17-10-F8-CHARTS",
@@ -2460,12 +2470,17 @@
         "WP-MNT17-05-F1-PVM"
       ],
       "acceptance_cmd": "python -m pytest -q tests/unit/f1/",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/ControlLab_Web_2.0_Fases_WorkPackages.md",
       "acceptance_requirements": [
         "Rastrear chamadas e contratos antes de remover; manter adaptadores usados por arquivos ou versões suportadas.",
         "Só fundir ou substituir testes locais quando cobertura de comportamento se mantiver; não mexer em oráculos e fixtures independentes."
-      ]
+      ],
+      "f9_review": "accepted",
+      "acceptance_scope": "f1_private_duplication_cleanup",
+      "assessed_commit": "c10041368d30cebf2bec38095733d27452e2eb4c",
+      "handoff_ref": "docs/audits/handoffs/WP-V2-P01-02-F1-CLEAN.md",
+      "evidence_ref": "docs/audits/handoffs/WP-V2-P01-02-F1-CLEAN.md"
     },
     {
       "wp_id": "WP-V2-P01-03-F8-CLEAN",

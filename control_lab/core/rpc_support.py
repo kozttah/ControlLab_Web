@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, TypeGuard
+from typing import Any
 
 from control_lab.diagnostics import (
     Provenance,
@@ -24,18 +24,15 @@ from .models import (
     FuzzySystem,
     IdentifiedModel,
     StateSpace,
-    TSStateSpace,
     TransferFunction,
+    TSStateSpace,
 )
 from .nonlinear_controller import NonlinearDynamicController
 from .serialization import restore_model
+from .tensors import _is_non_bool_int as _is_non_bool_int
 
 RPC_API_VERSION = "1.0"
 _RESPONSE_STATUSES = frozenset({"success", "warning", "inconclusive", "failure"})
-
-
-def _is_non_bool_int(val: Any) -> TypeGuard[int]:
-    return isinstance(val, int) and not isinstance(val, bool)
 
 
 def _to_python_native(obj: Any) -> Any:

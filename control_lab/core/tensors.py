@@ -6,7 +6,7 @@ import hashlib
 import json
 import math
 import re
-from typing import Any, Literal, Mapping, Sequence
+from typing import Any, Literal, Mapping, Sequence, TypeGuard
 
 import numpy as np
 
@@ -385,8 +385,12 @@ def validate_schema_version(schema_version: Any, *, field_name: str = "schema_ve
     return schema_version
 
 
+def _is_non_bool_int(val: Any) -> TypeGuard[int]:
+    return isinstance(val, int) and not isinstance(val, bool)
+
+
 def validate_revision(revision: Any, *, field_name: str = "revision") -> int:
-    if isinstance(revision, bool) or not isinstance(revision, int) or revision < 0:
+    if not _is_non_bool_int(revision) or revision < 0:
         raise ValidationError(
             message=f"{field_name} deve ser inteiro >= 0, recebido {revision!r}.",
             parameters={field_name: revision},

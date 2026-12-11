@@ -435,6 +435,10 @@ def _handle_fuzzy_simulate_ts_unmeasured_observer(
             )
 
         # Função de pesos de premissa estritamente passiva (sem eval/exec, ADR-013)
+        def _uniform_premise(_state: np.ndarray) -> np.ndarray:
+            return np.full(n_rules, 1.0 / n_rules, dtype=np.float64)
+
+        premise_fn = _uniform_premise
         if payload.get("premise_weights") is not None:
             w_fixed = _coerce_array(
                 payload["premise_weights"], name="premise_weights", ndim=1, shape=(n_rules,)
@@ -466,18 +470,6 @@ def _handle_fuzzy_simulate_ts_unmeasured_observer(
                     return np.array([1.0 - w1, w1], dtype=np.float64)
 
                 premise_fn = _linear_two_rule_premise
-            else:
-
-                def _uniform_premise_2(_state: np.ndarray) -> np.ndarray:
-                    return np.full(n_rules, 1.0 / n_rules, dtype=np.float64)
-
-                premise_fn = _uniform_premise_2
-        else:
-
-            def _uniform_premise(_state: np.ndarray) -> np.ndarray:
-                return np.full(n_rules, 1.0 / n_rules, dtype=np.float64)
-
-            premise_fn = _uniform_premise
 
     raw_gains = payload.get("observer_gains", payload.get("observer_gains_L", payload.get("L_i")))
     if (

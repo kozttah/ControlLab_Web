@@ -15,6 +15,7 @@ from control_lab.diagnostics import (
 )
 
 from ._model_base import (
+    _evolve_revision,
     _ImmutableModelBase,
     _normalize_provenance_mapping,
 )
@@ -209,8 +210,7 @@ class Experiment(_ImmutableModelBase):
         return Experiment(**kwargs)
 
     def evolve(self, **updates: Any) -> Experiment:
-        rev = updates.pop("revision", None)
-        return self.with_revision(rev, **updates)
+        return _evolve_revision(self.with_revision, updates)
 
     def to_dict(self) -> dict[str, Any]:
         if isinstance(self._results, Result):

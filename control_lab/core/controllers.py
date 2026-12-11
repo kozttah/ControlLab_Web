@@ -19,6 +19,7 @@ from control_lab.diagnostics import (
     strict_json_loads,
 )
 
+from ._model_base import _evolve_revision
 from .models import TSStateSpace, _ImmutableModelBase, _normalize_provenance_mapping
 from .tensors import (
     array_to_tensor,
@@ -412,8 +413,7 @@ class StateFeedbackController(Controller):
         return StateFeedbackController(**kwargs)
 
     def evolve(self, **updates: Any) -> StateFeedbackController:
-        rev = updates.pop("revision", None)
-        return self.with_revision(rev, **updates)
+        return _evolve_revision(self.with_revision, updates)
 
     def to_dict(self) -> dict[str, Any]:
         payload: dict[str, Any] = {
@@ -840,8 +840,7 @@ class DynamicController(Controller):
         return DynamicController(**kwargs)
 
     def evolve(self, **updates: Any) -> DynamicController:
-        rev = updates.pop("revision", None)
-        return self.with_revision(rev, **updates)
+        return _evolve_revision(self.with_revision, updates)
 
     def to_dict(self) -> dict[str, Any]:
         payload: dict[str, Any] = {
@@ -1302,8 +1301,7 @@ class PDCController(Controller):
         return PDCController(**kwargs)
 
     def evolve(self, **updates: Any) -> PDCController:
-        rev = updates.pop("revision", None)
-        return self.with_revision(rev, **updates)
+        return _evolve_revision(self.with_revision, updates)
 
     def to_dict(self) -> dict[str, Any]:
         payload: dict[str, Any] = {

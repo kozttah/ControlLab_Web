@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping, TypeVar
 
 from control_lab.diagnostics import (
     Provenance,
@@ -37,6 +37,15 @@ class _ImmutableModelBase:
 
     def to_json(self, *, indent: int | None = None, sort_keys: bool = True) -> str:
         return strict_json_dumps(self.to_dict(), indent=indent, sort_keys=sort_keys)
+
+
+_ModelT = TypeVar("_ModelT")
+
+
+def _evolve_revision(with_revision: Callable[..., _ModelT], updates: dict[str, Any]) -> _ModelT:
+    """Forward the optional revision through the model's existing validation."""
+    revision = updates.pop("revision", None)
+    return with_revision(revision, **updates)
 
 
 def _normalize_provenance_mapping(

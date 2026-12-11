@@ -18,6 +18,7 @@ from control_lab.diagnostics import (
 )
 
 from ._model_base import (
+    _evolve_revision,
     _ImmutableModelBase,
     _normalize_provenance_mapping,
 )
@@ -454,8 +455,7 @@ class TSStateSpace(_ImmutableModelBase):
         return TSStateSpace(**kwargs)
 
     def evolve(self, **updates: Any) -> TSStateSpace:
-        rev = updates.pop("revision", None)
-        return self.with_revision(rev, **updates)
+        return _evolve_revision(self.with_revision, updates)
 
     def to_dict(self) -> dict[str, Any]:
         payload: dict[str, Any] = {
@@ -839,8 +839,7 @@ class FuzzySystem(_ImmutableModelBase):
         return FuzzySystem(**kwargs)
 
     def evolve(self, **updates: Any) -> FuzzySystem:
-        rev = updates.pop("revision", None)
-        return self.with_revision(rev, **updates)
+        return _evolve_revision(self.with_revision, updates)
 
     def to_dict(self) -> dict[str, Any]:
         payload: dict[str, Any] = {

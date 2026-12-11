@@ -44,6 +44,7 @@ from control_lab.core.models import (
 )
 from control_lab.core.serialization import restore_model, serialize_model
 from control_lab.core.tensors import (
+    _is_non_bool_int,
     validate_non_empty_str,
     validate_revision,
     validate_schema_version,
@@ -62,6 +63,7 @@ from control_lab.diagnostics import (
     strict_json_loads,
 )
 
+from ._document_json import _load_document_json
 from .pvm import import_pvm, validate_pvm_structure
 
 CTRLAB_FORMAT: str = "ctrlab"
@@ -113,19 +115,6 @@ _MANIFEST_REQUIRED_KEYS = frozenset(
 _CORE_REQUIRED_FILES = ("models.json", "controllers.json", "experiments.json")
 
 
-def _safe_strict_json_loads(raw: str | bytes | bytearray | memoryview, *, context: str = "JSON") -> Any:
-    if isinstance(raw, (bytes, bytearray, memoryview)):
-        try:
-            text = bytes(raw).decode("utf-8")
-        except UnicodeDecodeError as exc:
-            raise ValidationError(
-                message=f"Conteúdo {context} não é UTF-8 válido: {exc}",
-                parameters={"context": context},
-            ) from exc
-        return strict_json_loads(text)
-    return strict_json_loads(raw)
-
-
 def _validate_iso_datetime(value: Any, *, field_name: str) -> str:
     if not isinstance(value, str) or not value.strip() or "\n" in value or "\r" in value:
         raise ValidationError(f"{field_name} deve ser string ISO-8601 date-time não vazia.")
@@ -151,10 +140,6 @@ def _zip_datetime_from_iso(iso_ts: str) -> tuple[int, int, int, int, int, int]:
     year = max(1980, min(2107, dt.year))
     sec = dt.second - (dt.second % 2)
     return (year, dt.month, dt.day, dt.hour, dt.minute, sec)
-
-
-def _is_non_bool_int(val: Any) -> bool:
-    return isinstance(val, int) and not isinstance(val, bool)
 
 
 def validate_ctrlab_manifest(manifest: Mapping[str, Any]) -> dict[str, Any]:
@@ -953,14 +938,12 @@ def _prepare_ctrlab_package(
                 if exp_path.endswith(".pvm"):
                     validate_pvm_structure(v, require_known_blocks=False)
                 extra_members[exp_path] = (strict_json_dumps(v, indent=2, sort_keys=True) + "\n").encode("utf-8")
-            elif isinstance(v, str):
+            elif isinstance(v, (str, bytes)):
                 if exp_path.endswith(".pvm"):
-                    validate_pvm_structure(_safe_strict_json_loads(v, context=exp_path), require_known_blocks=False)
-                extra_members[exp_path] = v.encode("utf-8")
-            elif isinstance(v, bytes):
-                if exp_path.endswith(".pvm"):
-                    validate_pvm_structure(_safe_strict_json_loads(v, context=exp_path), require_known_blocks=False)
-                extra_members[exp_path] = v
+                    validate_pvm_structure(
+                        _load_document_json(v, context=exp_path), require_known_blocks=False
+                    )
+                extra_members[exp_path] = v.encode("utf-8") if isinstance(v, str) else v
             else:
                 raise ValidationError(f"exports[{k!r}] deve ser Mapping, str ou bytes.")
 
@@ -1223,7 +1206,7 @@ def _load_ctrlab_internal(
         remaining_bytes -= len(manifest_raw)
         total_uncompressed += len(manifest_raw)
 
-        manifest_parsed = _safe_strict_json_loads(manifest_raw, context="manifest.json")
+        manifest_parsed = _load_document_json(manifest_raw, context="manifest.json")
         manifest = validate_ctrlab_manifest(manifest_parsed)
 
         cap_max_members = manifest["capabilities"].get("max_members")
@@ -1293,7 +1276,7 @@ def _load_ctrlab_internal(
     warnings_out: list[WarningItem] = []
 
     def _parse_collection(member_name: str) -> list[Any]:
-        parsed = _safe_strict_json_loads(raw_members[member_name], context=member_name)
+        parsed = _load_document_json(raw_members[member_name], context=member_name)
         if isinstance(parsed, Mapping):
             if "schema_version" in parsed:
                 validate_schema_version(parsed["schema_version"], field_name=f"{member_name}.schema_version")

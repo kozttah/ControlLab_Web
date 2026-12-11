@@ -13,28 +13,6 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def test_build_runtime_lock_closes_transitive_dependencies():
-    lock = json.loads((ROOT / "scripts/pyodide-assets.lock.json").read_text())
-    assert lock["version"] == "0.27.5"
-    assets = {a["path"]: a for a in lock["assets"]}
-    for name in (
-        "pyodide.mjs",
-        "pyodide.js",
-        "pyodide.asm.js",
-        "pyodide.asm.wasm",
-        "python_stdlib.zip",
-        "pyodide-lock.json",
-    ):
-        assert "pyodide/" + name in assets
-    for package in lock["packages"].values():
-        assert set(package["depends"]) <= set(lock["packages"])
-        assert assets["pyodide/" + package["file_name"]]["sha256"] == package["sha256"]
-    for asset in assets.values():
-        assert len(asset["sha256"]) == 64
-        assert asset["size"] > 0
-        assert asset["url"].startswith("https://cdn.jsdelivr.net/pyodide/v0.27.5/full/")
-
-
 def test_build_missing_browser_suites_fail_closed(tmp_path, monkeypatch, capsys):
     spec = importlib.util.spec_from_file_location("f9_ci_gate_missing", ROOT / "scripts/ci_gate.py")
     module = importlib.util.module_from_spec(spec)

@@ -5,7 +5,7 @@
 
 **Edição 1.0:** [Preparação original](./release/ControlLab_Web_1.0.0_Preparacao.md) · [Parecer F9 da pré-release](./release/ControlLab_Web_1.0.0_Parecer_F9.md) · [Candidato à edição estável](./release/ControlLab_Web_Edicao_Estavel_Candidata.md).
 
-**Linha 2.0:** [Plano de evolução](./architecture/ControlLab_Web_2.0_Documento_Diretor.md) · [Fases e WorkPackages](./architecture/ControlLab_Web_2.0_Fases_WorkPackages.md) · [Proposta técnica da bancada de controle ótimo](./architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md) · [Estudo de motores](./architecture/ControlLab_Web_2.0_Benchmark_Motores.md).
+**Linha 2.0:** [Plano de evolução](./architecture/ControlLab_Web_2.0_Documento_Diretor.md) · [Fases e WorkPackages](./architecture/ControlLab_Web_2.0_Fases_WorkPackages.md) · [Proposta técnica da bancada de controle ótimo](./architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md) · [Estudo de motores](./architecture/ControlLab_Web_2.0_Benchmark_Motores.md) · [Compatibilidade da Fase 1](./audits/ControlLab_Web_2.0_Fase1_Compatibilidade.md).
 
 [Abrir a versão estável](https://kozttah.github.io/ControlLab_Web/) · [Abrir a prévia 2.0](https://kozttah.github.io/ControlLab_Web/preview/) · [Manual de uso ilustrado](./manual/Manual_de_Uso_ControlLab_Web.md) · [Manual em PDF A4](./manual/Manual_de_Uso_ControlLab_Web.pdf)
 
@@ -50,7 +50,8 @@ As entregas recentes estão registradas na [Fase 13 — Higiene Estática e Endu
 
 A **Fase 17 está encerrada**: [escopo e limites de inspeção, simulação e sintonia](./architecture/Phase17-Closed-Loop-Inspection-Proposal.md) · [parecer de encerramento](./audits/handoffs/WP-PH17-09-F9-GATE.md) · [CI do commit de encerramento](https://github.com/kozttah/ControlLab_Web/actions/runs/47878353843) · [CI do corretivo pós-Fase 17](https://github.com/kozttah/ControlLab_Web/actions/runs/47915620589). O CI registra a revisão testada; não identifica por si só a versão servida pelo GitHub Pages.
 
-## Próximos passos em discussão
+## Histórico e planejamento
 
-- [Fila de manutenção pós-Fase 17](./audits/MAINTENANCE-QUEUE-POST-PHASE17.md): continuação da auditoria, registrada no Maestro e sem execução nesta entrega.
-- [Documento Diretor do primeiro release](./architecture/ControlLab_Web_Release_Inicial_Diretor_Proposta.md): proposta de escopo e condições de lançamento; o produto permanece em beta.
+- [Fila herdada de manutenção pós-Fase 17](./audits/MAINTENANCE-QUEUE-POST-PHASE17.md) e [parecer F9 do conjunto herdado](./audits/handoffs/WP-MNT17-13-F9-CLOSE.md): registros da origem e da auditoria, não a fila ativa.
+- [Fases da 2.0](./architecture/ControlLab_Web_2.0_Fases_WorkPackages.md) e [PROJECT_STATE.json](../PROJECT_STATE.json): dependências e estado de aceite. A proposta da bancada de controle ótimo não é uma funcionalidade disponível até ser implementada e aceita.
+- [Documento Diretor do primeiro release](./architecture/ControlLab_Web_Release_Inicial_Diretor_Proposta.md): proposta histórica para a linha inicial.

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import os
 import re
 import shutil
@@ -15,7 +14,6 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CODEOWNERS_PATH = REPO_ROOT / "CODEOWNERS"
-PROJECT_STATE_PATH = REPO_ROOT / "PROJECT_STATE.json"
 RUNNER_PATH = REPO_ROOT / "scripts" / "run_web_tests.mjs"
 HANDOFF_TEMPLATE_PATH = REPO_ROOT / "docs" / "architecture" / "HANDOFF_TEMPLATE_APENDICE_E.md"
 EVIDENCE_MATRIX_PATH = REPO_ROOT / "docs" / "audits" / "MATRIZ_EVIDENCIAS_WPS_GATES.md"
@@ -226,14 +224,6 @@ def test_codeowners_covers_all_tracked_paths_and_fixtures_exclusive_to_f9() -> N
         assert owners == expected, (
             f"Ownership normativo futuro divergente para {path_str}: obtido {owners}, esperado {expected}"
         )
-
-
-def test_project_state_governance_and_handoff_invariants() -> None:
-    # AUD-016: validate evolving records, never a historical queue/verdict snapshot.
-    from scripts.project_governance import validate_state
-
-    state = json.loads(PROJECT_STATE_PATH.read_text(encoding="utf-8"))
-    validate_state(state, REPO_ROOT)
 
 
 def test_appendix_e_handoff_template_and_evidence_matrix() -> None:

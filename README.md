@@ -32,13 +32,15 @@ Cada canal roda a validação **A–G** só para a branch alterada. O publicador
 
 ## Estado atual
 
-**Última fase concluída: [Fase 17 — Inspeção de malha e sintonia SISO](./docs/audits/handoffs/WP-PH17-09-F9-GATE.md).** A 2.0 está em prévia; o parecer descreve os perfis de inspeção, simulação, sintonia, comparação e exportação efetivamente aceitos.
+**Linha 2.0 (prévia).** A Fase 1 reorganiza o código e as suítes sem mudar as sete bancadas ou os formatos de projeto. Veja a [nota de compatibilidade](./docs/audits/ControlLab_Web_2.0_Fase1_Compatibilidade.md). A situação de aceite e de início da bancada de controle ótimo é a registrada no [PROJECT_STATE.json](./PROJECT_STATE.json); planejamento não equivale a recurso disponível.
+
+**Histórico da linha 1.x:** a [Fase 17](./docs/audits/handoffs/WP-PH17-09-F9-GATE.md) documenta os perfis de inspeção, simulação, sintonia, comparação e exportação efetivamente aceitos.
 
 | Gate / Marco | Resultado | Capacidade verificada |
 | --- | --- | --- |
 | **G-0A** | `ACCEPTED_BY_F9` | CARE/LQR 12×3, paridade CPython/Pyodide, recuperação do Worker e controle de PyProxy. |
 | **G-0B** | `ACCEPTED_BY_F9` | Solver SDP nativo escalável no Wasm, escada A–D, auditoria primal/dual 5D e exportadores CVXPY/YALMIP em Chromium e Firefox. |
-| **G-0C** | `ACCEPTED_BY_F9` | Arraste DOM real com Fast-Preview/commit (`R-23`), teclado, viewport mobile `390×844`, validação dimensional e gráficos científicos exportáveis (SVG/PNG). |
+| **G-0C** | `ACCEPTED_BY_F9` | Arraste DOM real com Fast-Preview/commit (`R-23`), teclado, viewport mobile `390×844`, validação dimensional e exportação de gráficos SVG; a limitação de PNG observada no Chromium está na [nota de compatibilidade da 2.0](./docs/audits/ControlLab_Web_2.0_Fase1_Compatibilidade.md#limitações). |
 | **G-0D** | `ACCEPTED_BY_F9` | Round-trip `.ctrlab`, exportação `.pvm` passiva (estático/dinâmico/saturação) e scripts PathSim `0.31.0`, validados em PathView `0.21.0` / PathSim `0.31.0`. |
 | **Fases 1–8** | `ACCEPTED_BY_F9` | 6 bancadas completas, arquitetura **Workspace-First (`ADR-014`)**, DSL LMI v2.0 direta + observadores TS não medidos, ANFIS, $\mathcal{H}_\infty$ DGKF estável (`ADR-012`) e scripts PathSim (`ADR-013`). |
 | **Fase 9 (`ADR-015`)** | `ACCEPTED_BY_F9` | Solver SDP Nativo v2.0 (6 ciclos): `F_k_packed` *zero-copy*, cone LP 1D, workspace *in-place*, HSDE + Gondzio + estagnação `1b'`, Fujisawa F1/F2 + isometria `svec` (`F2`/`F3_blas`), fusão simétrica DSL + `recover` na Aba 6, decomposição cordal, Schur esparso `splu` e Gram cônico esparso `A_cone_csc` — envelope recalibrado **`1.792 / 3.072` variáveis** (`n=28` em `0.77s`, `n=56` denso em `8.20s`, `n=72` esparso em `7.71s` no Chromium Wasm). |

@@ -42,7 +42,7 @@
       "2026-12-05": 5,
       "2026-12-06": 2,
       "2026-12-07": 22,
-      "2026-12-11": 15
+      "2026-12-11": 17
     }
   },
   "audit_reference": {
@@ -2457,12 +2457,17 @@
         "WP-MNT17-12-F9-GOV"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python -m pytest tests/oracles/ tests/security/ -q",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/audits/MAINTENANCE-QUEUE-POST-PHASE17.md",
       "acceptance_requirements": [
         "Exigir pareceres produtores, CI A–G e jornadas de navegador para o conjunto herdado. Registrar SHA, evidências, diferenças frente à baseline e insumos do fechamento final da V2.0.",
         "O fechamento documental completo (README, Wiki e manuais) fica no pacote WP-V2-P01-05-F9-CLOSE. Não promover versão, implantar nem lançar a linha 1.0."
-      ]
+      ],
+      "f9_review": "accepted",
+      "assessed_commit": "9cee44294dd59aae8e3d97cb3a23bfe25e2caa82",
+      "acceptance_scope": "f9_integrated_phase17_maintenance_compatibility",
+      "handoff_ref": "docs/audits/handoffs/WP-MNT17-13-F9-CLOSE.md",
+      "evidence_ref": "docs/audits/handoffs/WP-MNT17-13-F9-CLOSE.md"
     },
     {
       "wp_id": "WP-V2-P01-02-F1-CLEAN",
@@ -2541,12 +2546,17 @@
         "WP-V2-P01-03-F8-CLEAN"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python -m pytest -q tests/integration/ tests/oracles/ tests/security/",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/ControlLab_Web_2.0_Fases_WorkPackages.md",
       "acceptance_requirements": [
         "Documentar cada teste removido, oráculo substituto e cobertura antes/depois; conservar casos negativos, independência estatística e científica, segurança e jornadas reais.",
         "Se a análise apontar limpeza nas frentes fora do escopo, abrir pacote produtor com ownership explícito; nenhum agente F9 altera a ciência para acomodar teste."
-      ]
+      ],
+      "f9_review": "accepted",
+      "assessed_commit": "9e508dad0bc251b89627ac57dd80ebeb660d56fa",
+      "acceptance_scope": "f9_test_coverage_preserved_consolidation",
+      "handoff_ref": "docs/audits/handoffs/WP-V2-P01-04-F9-SUITES.md",
+      "evidence_ref": "docs/audits/handoffs/WP-V2-P01-04-F9-SUITES.md"
     },
     {
       "wp_id": "WP-V2-P01-05-F9-CLOSE",

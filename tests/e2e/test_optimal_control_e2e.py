@@ -171,8 +171,21 @@ def probe_bench(page):
     assert len(rpc_results(page, "optimal_control.solve")) == 1
     assert page.evaluate("f9Rpc.initialized.length > 0")
     assert page.evaluate("f9Rpc.progress.some(e=>e.progress?.kind==='policy')")
-    for chart in ("Estado x", "Ação u"):
-        expect(bench.get_by_role("img", name=re.compile(chart))).to_be_visible()
+    state_chart = bench.get_by_role("img", name="Estado x (m)")
+    action_chart = bench.get_by_role("img", name="Ação u (m/s)")
+    for chart in (state_chart, action_chart):
+        expect(chart).to_be_visible()
+        expect(chart.locator(".optimal-time-grid")).to_have_count(1)
+        expect(chart.locator(".optimal-time-mid-ticks")).to_have_count(1)
+        expect(chart.get_by_text("0,25", exact=True)).to_have_count(1)
+        expect(chart.get_by_text("0", exact=True)).to_have_count(
+            2
+        )  # time zero and mid-state/action
+    expect(state_chart.locator(".optimal-time-target")).to_have_count(1)
+    expect(action_chart.locator(".optimal-time-target")).to_have_count(0)
+    expect(
+        bench.locator(".optimal-time-target-legend").filter(has_text="Alvo neste estado: 0.")
+    ).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
 
     # The default RK4 field was intentionally left blank; archive must use the
@@ -496,6 +509,28 @@ def test_contour_2d_uniform_and_adaptive_keep_target_and_trajectory(preview_brow
             expect(trace).to_have_attribute("points", re.compile(r"^\S+,\S+ \S+,\S+"))
             assert trace.evaluate("(line)=>parseFloat(getComputedStyle(line).strokeWidth)>0")
             expect(field.locator("circle.optimal-initial")).to_be_visible()
+            state_v = page.get_by_role("img", name="Estado v (m/s)")
+            bounds = state_v.locator("line.optimal-time-target")
+            expect(bounds).to_have_count(2)
+            # v=0 stays midway between the -0.25 and +0.25 bounds.
+            lo, hi = [float(bounds.nth(i).get_attribute("y1")) for i in range(2)]
+            v0 = float(state_v.locator("polyline").get_attribute("points").split()[0].split(",")[1])
+            assert lo > v0 > hi
+            assert math.isclose(lo - v0, v0 - hi)
+            assert bounds.first.evaluate(
+                """(line) => {
+                  const s = getComputedStyle(line);
+                  const grid = line.closest('svg').querySelector('.optimal-time-grid');
+                  return s.strokeDasharray !== 'none' &&
+                    s.stroke !== getComputedStyle(line.parentNode.querySelector('polyline')).stroke &&
+                    +getComputedStyle(grid).opacity <= .15;
+                }"""
+            )
+            expect(
+                page.locator(".optimal-time-target-legend").filter(
+                    has_text="Faixa-alvo neste estado: -0,25 a 0,25."
+                )
+            ).to_be_visible()
             if kind == "adaptive":
                 expect(field.locator("path.optimal-mesh")).to_be_visible()
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")

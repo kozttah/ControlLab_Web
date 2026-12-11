@@ -23,7 +23,7 @@ Em **Resultados e simulação**, confirme **Condição inicial · x = 0,5** e de
 | 0,25 s | Fim do tempo de observação | t = 0,25 s; x = 0,25 m |
 | 0,75 s | Alvo atingido | t = 0,5 s; x = 0 m |
 
-A síntese resolve uma aproximação **estacionária** da equação de Hamilton–Jacobi–Bellman (HJB) para horizonte infinito, com alvo absorvente. O tempo acima só limita a observação; não cria um problema de horizonte finito. Na simulação, o motor escolhe a melhor ação do catálogo usando o valor calculado e mantém o comando entre amostras. Confira nos gráficos os estados e a ação em patamares.
+A síntese resolve uma aproximação **estacionária** da equação de Hamilton–Jacobi–Bellman (HJB) para horizonte infinito, com alvo absorvente. O tempo acima só limita a observação; não cria um problema de horizonte finito. Na simulação, o motor escolhe a melhor ação do catálogo usando o valor calculado e mantém o comando entre amostras. Confira nos gráficos os estados e a ação em patamares. O pontilhado de cada estado indica seu intervalo-alvo (uma linha para alvo pontual). Para chegar ao alvo, todos os estados devem estar simultaneamente em seus intervalos. A grade leve e a marca no meio de cada eixo ajudam na leitura.
 
 ---
 

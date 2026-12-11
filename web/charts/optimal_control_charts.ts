@@ -15,17 +15,38 @@ function svgNode(doc: Document, tag: string, props: Record<string, string | numb
   return node;
 }
 
-function frame(doc: Document, title: string, xLabel: string, yLabel: string, bounds: readonly [number, number, number, number]) {
+function frame(doc: Document, title: string, xLabel: string, yLabel: string,
+  bounds: readonly [number, number, number, number], timeGrid = false) {
   const [xmin, xmax, ymin, ymax] = bounds;
   const x = (v: number) => left + (W-left-right)*(v-xmin)/(xmax-xmin || 1);
   const y = (v: number) => H-bottom - (H-bottom-top)*(v-ymin)/(ymax-ymin || 1);
   const svg = svgNode(doc, "svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": title, class: "optimal-plot" });
   const plot = svgNode(doc, "g", {});
-  svg.append(plot);
   const endX = W-right, endY = H-bottom;
+  if (timeGrid) {
+    const grid = [0.25, 0.5, 0.75].map(f => {
+      const px = left + f * (endX-left), py = endY - f * (endY-top);
+      return `M${px} ${top}V${endY} M${left} ${py}H${endX}`;
+    });
+    svg.append(svgNode(doc, "path", {
+      d: grid.join(" "), class: "optimal-time-grid", fill: "none",
+      "vector-effect": "non-scaling-stroke", "aria-hidden": "true",
+    }));
+  }
+  if (!timeGrid) svg.append(plot);
   svg.append(svgNode(doc, "path", { d: `M${left} ${top}V${endY}H${endX}`, fill: "none", stroke: "currentColor" }));
+  if (timeGrid) svg.append(plot);
   const labels: [number, number, string, string][] = [[left, endY+20, show(xmin), "start"], [endX,endY+20,show(xmax),"end"],
     [left-8,top+4,show(ymax),"end"], [left-8,endY,show(ymin),"end"], [W/2,H-4,xLabel,"middle"], [left,14,yLabel,"start"]];
+  if (timeGrid) {
+    const mx = (left + endX)/2, my = (top + endY)/2;
+    svg.append(svgNode(doc, "path", {
+      d: `M${mx} ${endY}v5 M${left} ${my}h-5`, class: "optimal-time-mid-ticks",
+      fill: "none", stroke: "currentColor", "aria-hidden": "true",
+    }));
+    labels.push([mx,endY+20,show(xmin/2 + xmax/2),"middle"],
+      [left-8,my+5,show(ymin/2 + ymax/2),"end"]);
+  }
   for (const [px, py, str, anchor] of labels) svg.append(svgNode(doc,"text", { x:px, y:py, "text-anchor":anchor, fill:"currentColor" }, str));
   return { svg, plot, x, y };
 }
@@ -165,8 +186,26 @@ export function timeCharts(doc: Document, problem: Problem, observation: Rollout
         box.append(section); return;
       }
       const datums = values.map((row,j): Point => [observation.times[j]??0,row[i]??fallbackInitial[i]]);
+      const targetBounds = kind === "state" ? [...new Set([problem.target.lower[i], problem.target.upper[i]])] : [];
       const { svg, plot, x, y } = frame(doc,title,"tempo (s)",unit ? `${name} (${unit})` : name,[0,finalTime || 1,
-        datums.reduce((v,[,b])=>Math.min(v,b),lower),datums.reduce((v,[,b])=>Math.max(v,b),upper)]);
+        datums.reduce((v,[,b])=>Math.min(v,b),Math.min(lower,...targetBounds)),
+        datums.reduce((v,[,b])=>Math.max(v,b),Math.max(upper,...targetBounds))],true);
+      if (targetBounds.length > 0) {
+        const legend = element(doc,"p",undefined,"optimal-time-target-legend");
+        const key = element(doc,"span",undefined,"optimal-time-target-key");
+        key.setAttribute("aria-hidden","true");
+        const summary = targetBounds.length === 1 ? `Alvo neste estado: ${show(targetBounds[0])}.`
+          : `Faixa-alvo neste estado: ${show(targetBounds[0])} a ${show(targetBounds[1])}.`;
+        legend.append(key,summary);
+        section.append(legend);
+        svg.prepend(svgNode(doc,"desc",{},summary));
+        for (const bound of targetBounds) {
+          plot.append(svgNode(doc,"line",{
+            x1:left, x2:W-right, y1:y(bound), y2:y(bound), class:"optimal-time-target",
+            "vector-effect":"non-scaling-stroke", "aria-hidden":"true",
+          }));
+        }
+      }
       const plotPoints = kind === "action" ? datums.flatMap((p,j): Point[]=>[p,[observation.times[j+1]??finalTime,p[1]]]) : datums;
       plot.append(poly(doc,plotPoints,x,y,"optimal-series"));
       if (plotPoints.length===1) plot.append(svgNode(doc,"circle",{cx:x(plotPoints[0][0]),cy:y(plotPoints[0][1]),r:3,class:"optimal-point"}));

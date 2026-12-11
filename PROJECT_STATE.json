@@ -42,7 +42,7 @@
       "2026-12-05": 5,
       "2026-12-06": 2,
       "2026-12-07": 22,
-      "2026-12-11": 22
+      "2026-12-11": 24
     }
   },
   "audit_reference": {
@@ -2710,12 +2710,17 @@
         "WP-V2-P02-04-F6-POLICY"
       ],
       "acceptance_cmd": "python -m pytest -q tests/unit/f6/test_optimal_control_adaptive.py",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md",
       "acceptance_requirements": [
         "Verificar 2D contra malha fina com defeito de Bellman fora dos nós, refinamento conforme, prolongação e limites de recursos; ampliar dimensão adaptativa só com evidência.",
         "Indicador de refinamento, não cota certificada do operador harmônico. Registrar razões de parada e médias por estágio da malha."
-      ]
+      ],
+      "f9_review": "accepted",
+      "assessed_commit": "1d7fe9b78508ab7696d7bb9f16408f4eec673434",
+      "acceptance_scope": "f6_local_conforming_adaptive_bellman_defect",
+      "handoff_ref": "docs/audits/handoffs/WP-V2-P02-05-F6-ADAPTIVE.md",
+      "evidence_ref": "docs/audits/handoffs/WP-V2-P02-05-F6-ADAPTIVE.md"
     },
     {
       "wp_id": "WP-V2-P02-06-F6-ROLLOUT",
@@ -2731,12 +2736,17 @@
         "WP-V2-P02-04-F6-POLICY"
       ],
       "acceptance_cmd": "python -m pytest -q tests/unit/f6/test_optimal_control_rollout.py",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md",
       "acceptance_requirements": [
         "Aplicar busca gulosa discreta e retenção do comando, sem resolver a HJB de novo. Integrador de simulação e passo separados da síntese.",
         "Verificar x₀ finito, chegada em t=0, horizonte, saída do domínio, ausência de ação, falha e cancelamento. Produzir estados, ações e motivo de parada."
-      ]
+      ],
+      "f9_review": "accepted",
+      "assessed_commit": "f0fc777a54d92fc49eced49b256d85112cf6c2a2",
+      "acceptance_scope": "f6_stationary_feedback_reuse_and_separate_rk4_horizon",
+      "handoff_ref": "docs/audits/handoffs/WP-V2-P02-06-F6-ROLLOUT.md",
+      "evidence_ref": "docs/audits/handoffs/WP-V2-P02-06-F6-ROLLOUT.md"
     },
     {
       "wp_id": "WP-V2-P02-07-F1-RPC",

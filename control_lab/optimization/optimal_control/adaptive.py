@@ -1,0 +1,311 @@
+"""Conforming 2D local refinement driven by sampled optimal Bellman defect."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from time import perf_counter
+from typing import Literal
+
+import numpy as np
+from scipy.spatial import Delaunay, QhullError
+
+from control_lab.core.optimal_control import GRID_LIMITS, OptimalControlProblem
+from control_lab.diagnostics import (
+    NumericalInconclusiveError,
+    ResourceLimitError,
+    ValidationError,
+)
+
+from .policy import PolicyProgress, PolicySolution, _scores, solve_policy
+from .transport import (
+    CartesianMesh,
+    Transport,
+    _advance,
+    _check_cancel,
+    _costs,
+    _positive_rates,
+    _readonly,
+    _target,
+    build_transport,
+    check_transport_budget,
+)
+
+_SAMPLE_WEIGHTS = np.array(
+    [[1 / 3, 1 / 3, 1 / 3], [0.6, 0.2, 0.2], [0.2, 0.6, 0.2], [0.2, 0.2, 0.6]]
+)
+_BATCH = 1024
+# Practical Delaunay/temporary-array estimate, not a measured browser total.
+_GEOMETRY_BYTES_PER_NODE = 768
+_STENCIL_TOL = 128 * np.finfo(float).eps
+
+
+def _budget(problem: OptimalControlProblem, n: int) -> None:
+    usage = check_transport_budget(problem, n)
+    if usage["estimated_bytes"] + n * _GEOMETRY_BYTES_PER_NODE > GRID_LIMITS[problem.profile][3]:
+        raise ResourceLimitError(
+            "Reduza a malha ou a grade de ações antes de refinar.",
+            parameters={"field": "grid", **usage, "geometry_bytes": n * _GEOMETRY_BYTES_PER_NODE},
+        )
+
+
+def _coverage_error() -> NumericalInconclusiveError:
+    return NumericalInconclusiveError(
+        "Não foi possível cobrir o domínio com triângulos positivos da malha.",
+        parameters={"field": "grid"},
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class AdaptiveMesh:
+    """Delaunay simplices of normalized coordinates, with bounded geometry."""
+
+    nodes: np.ndarray
+    target_mask: np.ndarray
+    lower: np.ndarray
+    upper: np.ndarray
+    triangles: np.ndarray
+    _triangulation: Delaunay
+
+    @classmethod
+    def from_problem(cls, problem: OptimalControlProblem) -> AdaptiveMesh:
+        if len(problem.states) != 2:
+            raise ValidationError(
+                "Refinamento adaptativo disponível apenas em 2D.", parameters={"field": "grid"}
+            )
+        _budget(problem, int(np.prod(problem.points)))
+        initial_mesh = CartesianMesh.from_problem(problem)
+        return cls._from_nodes(problem, initial_mesh.nodes, initial_mesh.lower, initial_mesh.upper)
+
+    @classmethod
+    def _from_nodes(
+        cls, problem: OptimalControlProblem, nodes: np.ndarray, lo: np.ndarray, hi: np.ndarray
+    ) -> AdaptiveMesh:
+        _budget(problem, len(nodes))
+        with np.errstate(over="ignore", invalid="ignore"):
+            span = hi - lo
+            coordinates = (nodes - lo) / span
+        if not np.all(np.isfinite(span)) or not np.all(np.isfinite(coordinates)):
+            raise _coverage_error()
+        if len(np.unique(coordinates, axis=0)) != len(nodes):
+            raise _coverage_error()
+        try:
+            triangulation = Delaunay(coordinates)
+        except QhullError as exc:
+            raise _coverage_error() from exc
+        triangles = triangulation.simplices
+        # Qhull can omit a node under extreme scaling/conditioning. Never keep
+        # an unused node as a purported point of the solved mesh.
+        if len(np.unique(triangles)) != len(nodes) or not np.all(
+            np.isfinite(triangulation.transform)
+        ):
+            raise _coverage_error()
+        return cls(
+            _readonly(nodes),
+            _readonly(_target(problem, nodes)),
+            lo,
+            hi,
+            _readonly(triangles.copy()),
+            triangulation,
+        )
+
+    def stencils(self, points: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        xy = np.asarray(points, dtype=float)
+        if xy.ndim != 2 or xy.shape[1] != 2:
+            raise ValidationError(
+                "Dimensões incompatíveis na consulta de malha.", parameters={"field": "x"}
+            )
+        valid = np.all(np.isfinite(xy) & (xy >= self.lower) & (xy <= self.upper), axis=1)
+        indices = np.zeros((len(xy), 3), dtype=np.int32)
+        weights = np.zeros((len(xy), 3))
+        p = (xy[valid] - self.lower) / (self.upper - self.lower)
+        if len(p):
+            s = self._triangulation.find_simplex(p, tol=_STENCIL_TOL)
+            if np.any(s < 0):
+                raise _coverage_error()
+            tr = self._triangulation.transform[s]
+            b = np.einsum("nij,nj->ni", tr[:, :2], p - tr[:, 2])
+            w = np.column_stack((b, 1 - b.sum(axis=1)))
+            if np.any(w < -_STENCIL_TOL) or not np.all(np.isfinite(w)):
+                raise _coverage_error()
+            # Remove only roundoff from barycentric face coordinates, never clip
+            # physical inputs or successors to the domain.
+            np.maximum(w, 0.0, out=w)
+            weights[valid] = w / w.sum(axis=1, keepdims=True)
+            indices[valid] = self.triangles[s]
+        return indices, weights, valid
+
+    def interpolate(self, points: np.ndarray, values: np.ndarray) -> np.ndarray:
+        ids, weights, valid = self.stencils(points)
+        if not np.all(valid):
+            raise ValidationError("Ponto fora do domínio.", parameters={"field": "x"})
+        return _scores(values, ids, weights, np.zeros(len(ids)))
+
+    def refine(self, problem: OptimalControlProblem, marks: np.ndarray) -> AdaptiveMesh:
+        """Split selected edges: retriangulate all unchanged and new nodes."""
+        marks = np.asarray(marks)
+        if (
+            marks.ndim != 1
+            or marks.dtype.kind not in "iu"
+            or np.any((marks < 0) | (marks >= len(self.triangles)))
+        ):
+            raise ValidationError("Marcas inválidas de células.", parameters={"field": "grid"})
+        if not len(marks):
+            return self
+        marks = np.unique(marks)
+        _budget(problem, len(self.nodes) + 3 * len(marks))
+        marked = self.triangles[marks]
+        edges = np.concatenate((marked[:, [0, 1]], marked[:, [1, 2]], marked[:, [2, 0]]))
+        edges.sort(axis=1)
+        edges = np.unique(edges, axis=0)
+        midpoint = self.nodes[edges[:, 0]] / 2 + self.nodes[edges[:, 1]] / 2
+        nodes = np.unique(np.concatenate((self.nodes, midpoint)), axis=0)
+        if len(nodes) == len(self.nodes):
+            return self
+        return self._from_nodes(problem, nodes, self.lower, self.upper)
+
+
+def sampled_bellman_defects(
+    problem: OptimalControlProblem,
+    transport: Transport,
+    values: np.ndarray,
+    *,
+    cancel_check: Callable[[], bool] | None = None,
+) -> np.ndarray:
+    """Max empirical defect at four interior samples per current triangle."""
+    mesh = transport.mesh
+    if not isinstance(mesh, AdaptiveMesh):
+        raise ValidationError("A malha deve ser adaptativa 2D.", parameters={"field": "grid"})
+    out = np.empty(len(mesh.triangles))
+    for start in range(0, len(out), _BATCH):
+        _check_cancel(cancel_check)
+        tri = mesh.triangles[start : start + _BATCH]
+        # Anchor summation at vertex 0 so a constant-coordinate face/strip
+        # remains exact even if floating-point barycentric weights sum near one.
+        pts = mesh.nodes[tri]
+        sample = (
+            pts[:, None, 0]
+            + np.einsum("ij,njk->nik", _SAMPLE_WEIGHTS[:, 1:], pts[:, 1:] - pts[:, :1])
+        ).reshape(-1, 2)
+        interpolated = mesh.interpolate(sample, values)
+        target = _target(problem, sample)
+        optimal = np.where(target, 0.0, 1.0)
+        active = np.flatnonzero(~target)
+        x = sample[active]
+        if len(active):
+            for u in transport.actions:
+                _check_cancel(cancel_check)
+                rates = _positive_rates(problem, x, u)
+                y = _advance(problem, x, u, cancel_check)
+                inside = np.all((y >= mesh.lower) & (y <= mesh.upper), axis=1)
+                if not np.any(inside):
+                    continue
+                g = _costs(problem, x[inside], y[inside], u, rates[inside])
+                ids, weights, valid = mesh.stencils(y[inside])
+                if not np.all(valid):
+                    raise _coverage_error()
+                rows = active[inside]
+                optimal[rows] = np.minimum(optimal[rows], _scores(values, ids, weights, g))
+        out[start : start + len(tri)] = np.max(
+            np.abs(interpolated - optimal).reshape(len(tri), -1), axis=1
+        )
+    return _readonly(out)
+
+
+@dataclass(frozen=True, slots=True)
+class AdaptiveStage:
+    level: int
+    nodes: int
+    cells: int
+    sampled_defect: float | None
+    mean_value: float
+    elapsed_seconds: float
+
+
+@dataclass(frozen=True, slots=True)
+class AdaptiveSolution:
+    transport: Transport
+    solution: PolicySolution
+    history: tuple[AdaptiveStage, ...]
+    status: Literal[
+        "indicator_tolerance",
+        "refinement_limit",
+        "resource_limit",
+        "mesh_resolution",
+        "policy_partial",
+    ]
+
+
+def _mark(mesh: AdaptiveMesh, defects: np.ndarray, tolerance: float) -> np.ndarray:
+    """Mark cells carrying most area-weighted defect, optionally on a subset.
+
+    Area weighting prevents a persistent boundary-strip defect from starving
+    sizable interior cells. The reported stop indicator remains the raw max.
+    """
+    bad = np.flatnonzero(defects > tolerance)
+    x = mesh._triangulation.points[mesh.triangles[bad]]
+    a, b = x[:, 1] - x[:, 0], x[:, 2] - x[:, 0]
+    area = abs(a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0]) / 2
+    mass = area * defects[bad]
+    order = np.argsort(-mass, kind="stable")
+    k = int(np.searchsorted(np.cumsum(mass[order]), mass.sum() * 0.6)) + 1
+    return bad[order[:k]]
+
+
+def solve_adaptive(
+    problem: OptimalControlProblem,
+    *,
+    progress: Callable[[AdaptiveStage], None] | None = None,
+    policy_progress: Callable[[PolicyProgress], None] | None = None,
+    cancel_check: Callable[[], bool] | None = None,
+) -> AdaptiveSolution:
+    """Solve successive local grids; the sampled defect is not an error bound."""
+    _check_cancel(cancel_check)
+    start = perf_counter()
+    mesh = AdaptiveMesh.from_problem(problem)
+    history: list[AdaptiveStage] = []
+    warm = None
+    for level in range(problem.max_refinements + 1):
+        transport = build_transport(problem, mesh, cancel_check=cancel_check)
+        solution = solve_policy(
+            problem,
+            transport,
+            initial_values=warm,
+            progress=policy_progress,
+            cancel_check=cancel_check,
+        )
+        defects = (
+            sampled_bellman_defects(problem, transport, solution.values, cancel_check=cancel_check)
+            if solution.converged
+            else None
+        )
+        stage = AdaptiveStage(
+            level,
+            len(mesh.nodes),
+            len(mesh.triangles),
+            None if defects is None else float(defects.max()),
+            float(solution.values.mean()),
+            perf_counter() - start,
+        )
+        history.append(stage)
+        if progress is not None:
+            progress(stage)
+        _check_cancel(cancel_check)
+        if defects is None:
+            return AdaptiveSolution(transport, solution, tuple(history), "policy_partial")
+        if stage.sampled_defect is not None and stage.sampled_defect <= problem.adaptive_tolerance:
+            return AdaptiveSolution(transport, solution, tuple(history), "indicator_tolerance")
+        if level == problem.max_refinements:
+            return AdaptiveSolution(transport, solution, tuple(history), "refinement_limit")
+        marks = _mark(mesh, defects, problem.adaptive_tolerance)
+        try:
+            refined = mesh.refine(problem, marks)
+        except ResourceLimitError:
+            return AdaptiveSolution(transport, solution, tuple(history), "resource_limit")
+        if len(refined.nodes) == len(mesh.nodes):
+            return AdaptiveSolution(transport, solution, tuple(history), "mesh_resolution")
+        warm = mesh.interpolate(refined.nodes, solution.values)
+        warm[refined.target_mask] = 0
+        mesh = refined
+        del transport
+    raise AssertionError("adaptive iteration bounds")

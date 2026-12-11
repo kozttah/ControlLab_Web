@@ -21,3 +21,5 @@ A Fase 1 separa responsabilidades no código, explicita rastreabilidade e consol
 
 - **PNG no Chromium:** a política CSP vigente bloqueia a leitura de imagem `blob:` pelo exportador tanto antes quanto depois da separação dos gráficos. Use SVG quando isso ocorrer. O problema preexiste à refatoração; não houve ampliação da política de segurança neste pacote.
 - **Resultado de CI não é publicação:** o conjunto integrado de manutenção passou na [execução A–G 48687927776](https://github.com/kozttah/ControlLab_Web/actions/runs/48687927776), incluindo a suíte Chromium e a prova de ciclo do Service Worker em Firefox. Esse resultado é do commit `9cee44294dd59aae8e3d97cb3a23bfe25e2caa82`. O candidato final de fase precisa do seu próprio CI A–G no SHA exato, da revisão independente e do registro no estado. Não se presume publicação pela aprovação de um workflow.
+
+[Parecer de fechamento F9](handoffs/WP-V2-P01-05-F9-CLOSE.md).

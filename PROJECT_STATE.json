@@ -42,7 +42,7 @@
       "2026-12-05": 5,
       "2026-12-06": 2,
       "2026-12-07": 22,
-      "2026-12-11": 17
+      "2026-12-11": 18
     }
   },
   "audit_reference": {
@@ -2574,12 +2574,17 @@
         "WP-V2-P01-04-F9-SUITES"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python -m pytest -q tests/integration/ && npm --prefix web run typecheck",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/ControlLab_Web_2.0_Fases_WorkPackages.md",
       "acceptance_requirements": [
         "Aceite independente, CI A–G no SHA candidato, comparação com a baseline e jornadas de compatibilidade .ctrlab, exportações e diagnósticos no navegador; nenhuma mudança silenciosa de tolerância ou método.",
         "Sincronizar README, índice, Wiki e manuais (Markdown/PDF se afetados); registrar evidência, limitações e superfícies não verificadas. Não publicar a 1.0 nem implantar a 2.0 neste pacote."
-      ]
+      ],
+      "f9_review": "accepted",
+      "assessed_commit": "12f232ab1750099935463d135ad768e14e581183",
+      "acceptance_scope": "f9_phase1_closure_full_ci_browser_docs",
+      "handoff_ref": "docs/audits/handoffs/WP-V2-P01-05-F9-CLOSE.md",
+      "evidence_ref": "docs/audits/handoffs/WP-V2-P01-05-F9-CLOSE.md"
     },
     {
       "wp_id": "WP-V2-P02-01-F9-ORACLES",

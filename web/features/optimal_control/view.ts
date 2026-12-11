@@ -180,7 +180,8 @@ export class OptimalControlView {
       if (target instanceof this.doc.defaultView!.HTMLSelectElement && event.type!=="change") return;
       if (event.type==="change" && !(target instanceof this.doc.defaultView!.HTMLSelectElement)) return;
       if (target instanceof this.doc.defaultView!.HTMLElement) target.removeAttribute("aria-invalid");
-      if (target===example||target===this.configOnly||target===this.shapeStates||target===this.shapeActions) return;
+      if (target===example||target===this.configOnly||target===this.shapeStates||target===this.shapeActions||
+          (target instanceof this.doc.defaultView!.Node && this.resultView.contains(target))) return;
       if ((target instanceof this.doc.defaultView!.HTMLElement) &&
           (this.initialRows.contains(target)||target===this.horizon||target===this.step)) {
         this.lastObservation=undefined; this.observationView.replaceChildren();
@@ -472,7 +473,10 @@ export class OptimalControlView {
       if(result.history_decimated)nodes.push(this.el("p",`Exibindo ${result.history.length} de ${result.history_total} amostras do histórico.`));
       nodes.push(historyChart(this.doc,result.history));
     }
-    if(result.plot)nodes.push(valueChart(this.doc,result.problem,result.plot,rollout));
+    if(result.plot) {
+      const showMesh=this.resultView.querySelector<HTMLInputElement>("input[data-optimal-mesh-toggle]")?.checked??false;
+      nodes.push(valueChart(this.doc,result.problem,result.plot,rollout,showMesh));
+    }
     this.resultView.replaceChildren(...nodes);
   }
   private async simulate():Promise<void> {

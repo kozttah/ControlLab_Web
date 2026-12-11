@@ -2,6 +2,9 @@ import type { OptimalControlProblemDto as Problem, OptimalControlSolveResult as 
   OptimalControlPolicyProgress as History, OptimalControlRolloutResult as Rollout } from "../bridge/protocol/optimal_control.ts";
 import { element, show } from "../app/optimal_control_ui_util.ts";
 
+import { cartesianValueTriangles, contourPaths, harmonicLevels, harmonicPalette,
+  indexedValueTriangles } from "./value_contours.ts";
+
 type Point = readonly [number, number];
 const NS = "http://www.w3.org/2000/svg";
 const W = 640, H = 275, left = 65, right = 20, top = 20, bottom = 50;
@@ -76,26 +79,48 @@ export function historyChart(doc: Document, history: History[]): HTMLElement {
   return box;
 }
 
-export function valueChart(doc: Document, problem: Problem, data: NonNullable<Result["plot"]>, rollout?: Rollout): HTMLElement {
+export function valueChart(doc: Document, problem: Problem, data: NonNullable<Result["plot"]>, rollout?: Rollout, showMesh = false): HTMLElement {
   const [stateX,stateY] = problem.states;
   const title = "Função valor harmônica em 2D";
   const box = element(doc,"section");
-  box.append(element(doc,"h4",title),element(doc,"p","Escala: 0 (claro, zero no alvo) a 1 (escuro, saturação). Caixa tracejada: alvo; ponto: condição inicial."));
+  const meshValues = data.mesh?.values;
+  const exactMesh = data.mesh && meshValues?.length === data.mesh.nodes.length ? data.mesh : null;
+  const sampled = data.interpolation === "sampled" || (data.mesh !== null && !exactMesh);
+  box.append(element(doc,"h4",title),element(doc,"p",
+    "Curvas de nível de V̄, em passos de 0,1. Caixa tracejada: alvo; ponto: condição inicial."));
+  if (sampled) box.append(element(doc,"p",
+    "Visualização amostrada para limitar o tamanho do gráfico. A malha usada no cálculo não foi alterada."));
   const attribute = (v: Problem["states"][number]) => v.unit ? `${v.name} (${v.unit})` : v.name;
   const { svg, plot, x, y } = frame(doc,title,attribute(stateX),attribute(stateY),[stateX.lower,stateX.upper,stateY.lower,stateY.upper]);
-  const bounds = (axis: number[], i: number): [number, number] => [
-    i === 0 ? axis[i] : (axis[i-1]+axis[i])/2, i === axis.length-1 ? axis[i] : (axis[i]+axis[i+1])/2,
-  ];
-  const rows: number[][] = [];
-  const cells = doc.createDocumentFragment();
-  for (const [j, sy] of data.y.entries()) for (const [i, sx] of data.x.entries()) {
-    const value = data.values[j][i];
-    const [a,b] = bounds(data.x,i), [c,d] = bounds(data.y,j);
-    const lightness = Math.round(94-68*value);
-    cells.append(svgNode(doc,"rect",{ x:x(a),y:y(d),width:x(b)-x(a)+0.4,height:y(c)-y(d)+0.4,fill:`hsl(217 57% ${lightness}%)` }));
-    rows.push([sx,sy,value]);
+  const rows = exactMesh && meshValues
+    ? exactMesh.nodes.map(([a, b], i) => [a, b, meshValues[i]])
+    : data.y.flatMap((sy, j) => data.x.map((sx, i) => [sx, sy, data.values[j][i]]));
+  const triangles = exactMesh && meshValues
+    ? indexedValueTriangles(exactMesh.nodes, exactMesh.triangles, meshValues)
+    : cartesianValueTriangles(data.x, data.y, data.values);
+  const { bands, isolines } = contourPaths(triangles, x, y);
+  for (const [i, d] of bands.entries()) {
+    if (d) plot.append(svgNode(doc, "path", { d, fill: harmonicPalette[i], "data-contour-band": i }));
   }
-  plot.append(cells);
+  for (const [i, d] of isolines.entries()) {
+    if (d) plot.append(svgNode(doc, "path", {
+      d, fill: "none", stroke: i < 5 ? "#25465d" : "#edf6ff", opacity: 0.82,
+      "stroke-width": 1, "vector-effect": "non-scaling-stroke", "data-isoline": harmonicLevels[i],
+    }));
+  }
+  svg.setAttribute("viewBox", `0 0 ${W} ${H + 58}`);
+  svg.prepend(svgNode(doc, "desc", {},
+    "Curvas de nível e bandas da função valor harmônica. De zero, claro, até um, escuro."));
+  const legend = svgNode(doc, "g", { "aria-hidden": "true" });
+  const legendX = left + 50, width = (W - right - 20 - legendX) / harmonicPalette.length;
+  legend.append(svgNode(doc, "text", { x: left, y: H + 23, fill: "currentColor" }, "V̄"));
+  harmonicPalette.forEach((fill, i) => legend.append(svgNode(doc, "rect", {
+    x: legendX + i * width, y: H + 10, width: width + 0.1, height: 14, fill,
+  })));
+  for (const i of [0,2,4,6,8,10]) legend.append(svgNode(doc, "text", {
+    x: legendX + i * width, y: H + 45, "text-anchor": "middle", fill: "currentColor",
+  }, show(i / 10)));
+  svg.append(legend);
   if (data.mesh) {
     const mesh = data.mesh;
     const path = mesh.triangles.map(t => {
@@ -103,16 +128,20 @@ export function valueChart(doc: Document, problem: Problem, data: NonNullable<Re
       return `M${x(a[0])},${y(a[1])}L${x(b[0])},${y(b[1])}L${x(c[0])},${y(c[1])}Z`;
     }).join(" ");
     const geometry = svgNode(doc,"path",{ d:path,class:"optimal-mesh",fill:"none" });
-    geometry.setAttribute("display","none"); plot.append(geometry);
+    geometry.setAttribute("display",showMesh?"inline":"none"); plot.append(geometry);
     const label = element(doc,"label",undefined,"optimal-toggle");
-    const check = element(doc,"input"); check.type="checkbox";
+    const check = element(doc,"input"); check.type="checkbox"; check.checked=showMesh;
+    check.dataset.optimalMeshToggle="";
     check.addEventListener("change",()=>geometry.setAttribute("display",check.checked?"inline":"none"));
     label.append(check," Mostrar elementos da malha adaptativa"); box.append(label);
   }
   const [a,b] = problem.target.lower, [c,d] = problem.target.upper;
-  plot.append(svgNode(doc,"rect",{ x:x(a)-1,y:y(d)-1,width:Math.max(2,x(c)-x(a)+2),height:Math.max(2,y(b)-y(d)+2),class:"optimal-target",fill:"none" }));
+  const target = { x:x(a)-1, y:y(d)-1, width:Math.max(2,x(c)-x(a)+2), height:Math.max(2,y(b)-y(d)+2), fill:"none" };
+  plot.append(svgNode(doc, "rect", { ...target, stroke:"#fff", "stroke-width":4, opacity:0.85 }),
+    svgNode(doc, "rect", { ...target, class:"optimal-target" }));
   if (rollout?.states.length) {
-    plot.append(poly(doc,rollout.states.map(state=>[state[0],state[1]]),x,y,"optimal-trajectory"));
+    const trace = rollout.states.map(state => [state[0], state[1]] as const);
+    plot.append(poly(doc,trace,x,y,"optimal-trajectory-halo"), poly(doc,trace,x,y,"optimal-trajectory"));
     plot.append(svgNode(doc,"circle",{cx:x(rollout.states[0][0]),cy:y(rollout.states[0][1]),r:5,class:"optimal-initial"}));
   }
   box.append(svg,chartTable(doc,title,[attribute(stateX),attribute(stateY),"V̄"],rows));

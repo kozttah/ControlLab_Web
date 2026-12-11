@@ -106,13 +106,24 @@ def _plot(problem: OptimalControlProblem, tr: Transport, solution: PolicySolutio
     if len(problem.states) != 2:
         return None
     mesh = tr.mesh
-    # The product of independently bounded axes limits work and wire size.
-    x, y = tuple(
-        axis
-        if len(axis) <= _MAX_PLOT_AXIS
-        else axis[np.linspace(0, len(axis) - 1, _MAX_PLOT_AXIS, dtype=int)]
-        for axis in problem.state_axes()
+    # Bounded axes keep both the numerical samples and the vector chart small.
+    # A larger mesh is sampled at new, evenly spaced points, not at a subset of
+    # its old nodes. The UI marks this representation as sampled explicitly.
+    native_axes = problem.state_axes()
+    adaptive_geometry = (
+        isinstance(mesh, AdaptiveMesh)
+        and len(mesh.nodes) <= _MAX_MESH_NODES
+        and len(mesh.triangles) <= _MAX_MESH_TRIANGLES
     )
+    sampled_axes = any(len(axis) > _MAX_PLOT_AXIS for axis in native_axes)
+    sampled = not adaptive_geometry and (isinstance(mesh, AdaptiveMesh) or sampled_axes)
+    if sampled_axes or sampled:
+        x, y = (
+            np.linspace(lo, hi, _MAX_PLOT_AXIS)
+            for lo, hi in zip(mesh.lower, mesh.upper, strict=True)
+        )
+    else:
+        x, y = native_axes
     xx, yy = np.meshgrid(x, y)
     query = np.column_stack((xx.ravel(), yy.ravel()))
     idx, weights, valid = mesh.stencils(query)
@@ -122,17 +133,18 @@ def _plot(problem: OptimalControlProblem, tr: Transport, solution: PolicySolutio
     v = np.sum(selected * weights, axis=1)
     v = np.where(v > 0.5, 1 - np.sum((1 - selected) * weights, axis=1), v)
     geometry = None
-    if (
-        isinstance(mesh, AdaptiveMesh)
-        and len(mesh.nodes) <= _MAX_MESH_NODES
-        and len(mesh.triangles) <= _MAX_MESH_TRIANGLES
-    ):
-        geometry = {"nodes": mesh.nodes.tolist(), "triangles": mesh.triangles.tolist()}
+    if isinstance(mesh, AdaptiveMesh) and adaptive_geometry:
+        geometry = {
+            "nodes": mesh.nodes.tolist(),
+            "triangles": mesh.triangles.tolist(),
+            "values": solution.values.tolist(),
+        }
     return {
         "x": x.tolist(),
         "y": y.tolist(),
         "values": v.reshape(xx.shape).tolist(),
         "mesh": geometry,
+        "interpolation": "sampled" if sampled else "mesh_linear",
     }
 
 

@@ -196,11 +196,38 @@ def test_plot_adaptive_and_substatus():
     assert len(plot["values"]) == len(plot["y"])
     assert all(len(row) == len(plot["x"]) for row in plot["values"])
     assert all(0 <= z <= 1 for row in plot["values"] for z in row)
+    assert plot["interpolation"] == "mesh_linear"
     assert plot["mesh"]["triangles"] and len(plot["mesh"]["nodes"]) == r["nodes"]
+    samples = plot["mesh"]["values"]
+    assert len(samples) == r["nodes"] and all(0 <= v <= 1 for v in samples)
+    target = plot["mesh"]["nodes"].index([0.0, 0.0])
+    assert samples[target] == 0.0
     observed = simulate(r, x=[0, 0])
     assert observed["result"]["stop_reason"] == "target_reached"
     assert observed["diagnostics"]["adaptive_status"] == "refinement_limit"
     assert "adaptive_indicator_not_met" in observed["result"]["warnings"]
+
+
+def test_plot_labels_bounded_sampling_and_keeps_policy_unchanged(monkeypatch):
+    from control_lab.core import rpc_optimal_control
+
+    for adaptive in (False, True):
+        p = problem(two_d=True, adaptive=adaptive)
+        p["options"] = {"max_refinements": 0}
+        prev = solve(p)["result"]
+        assert prev["plot"]["interpolation"] == "mesh_linear"
+        with monkeypatch.context() as m:
+            m.setattr(rpc_optimal_control, "_MAX_PLOT_AXIS", 7 if adaptive else 3)
+            m.setattr(rpc_optimal_control, "_MAX_MESH_NODES", 3)
+            bounded = solve(p)["result"]
+        assert bounded["plot"]["mesh"] is None
+        assert bounded["plot"]["interpolation"] == "sampled"
+        count = 7 if adaptive else 3
+        assert len(bounded["plot"]["x"]) == len(bounded["plot"]["y"]) == count
+        assert bounded["plot"]["x"][0] == prev["plot"]["x"][0]
+        assert bounded["plot"]["x"][-1] == prev["plot"]["x"][-1]
+        for key in ("nodes", "policy_status", "residual", "workspace_snapshot"):
+            assert bounded[key] == prev[key]
 
 
 def test_ctrlab_extension_roundtrip_and_lightweight():

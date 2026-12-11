@@ -236,6 +236,20 @@ def probe_bench(page):
     ).to_be_visible()
     expect(bench.get_by_label("Mostrar elementos da malha adaptativa")).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+    field = bench.get_by_role("img", name=re.compile("Função valor harmônica em 2D"))
+    assert field.locator("path[data-isoline]").count() > 0
+    assert field.locator("path[data-contour-band]").count() > 1
+    assert field.locator("g > rect").count() <= 12  # legend/target only, never one rect per sample
+    assert all(
+        "L" in d
+        for d in field.locator("path[data-isoline]").evaluate_all(
+            "(paths)=>paths.map(p=>p.getAttribute('d'))"
+        )
+    )
+    expect(field.locator("path.optimal-mesh")).to_be_hidden()
+    bench.get_by_label("Mostrar elementos da malha adaptativa").check()
+    expect(field.locator("path.optimal-mesh")).to_be_visible()
+
     # The second archive option must really omit the observational state and
     # any nominal result while retaining the adaptive configuration.
     bench.get_by_label("Incluir só a configuração").check()
@@ -443,5 +457,56 @@ def test_preview_adaptive_3d_from_form_to_observation(preview_browser):
         assert r["states"][-1] == [0.125, 0.5, 0.5]
         assert r["times"][-1] == 0.125
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+    finally:
+        page.close()
+
+
+def test_contour_2d_uniform_and_adaptive_keep_target_and_trajectory(preview_browser):
+    browser, origin = preview_browser
+    page = browser.new_page(viewport={"width": 390, "height": 850})
+    page.add_init_script(f"({TAP})();")
+    try:
+        page.goto(origin + "/preview/")
+        page.locator("#tab-optimal_control").click()
+        select_example(page, "Sistema acoplado 2D")
+        page.locator("#optimal-dynamics-0").fill("u")
+        page.locator("#optimal-dynamics-1").fill("0")
+        page.locator("#optimal-state-points-0").fill("17")
+        page.locator("#optimal-target-lower-0").fill("0")
+        page.locator("#optimal-target-upper-0").fill("0")
+        page.locator("#optimal-cost-mode").select_option("expression")
+        page.locator("#optimal-cost").fill("")
+        field = page.get_by_role("img", name="Função valor harmônica em 2D")
+        for index, kind in enumerate(("uniform", "adaptive"), 1):
+            page.locator("#optimal-grid-kind").select_option(kind)
+            page.locator("#optimal-solve").click()
+            result = wait_rpc(page, "optimal_control.solve", index)["result"]
+            assert result["plot"]["interpolation"] == "mesh_linear"
+            expect(field).to_be_visible()
+            assert field.locator("path[data-isoline]").count() >= 2
+            expect(field.locator(".optimal-target")).to_be_visible()
+            if kind == "adaptive":
+                page.get_by_label("Mostrar elementos da malha adaptativa").check()
+            page.locator("#optimal-rollout").click()
+            rollout = wait_rpc(page, "optimal_control.rollout", index)["result"]
+            assert rollout["stop_reason"] == "target_reached"
+            assert rollout["times"][-1] == 0.5
+            trace = field.locator("polyline.optimal-trajectory")
+            # A horizontal SVG polyline has zero bbox height even with visible stroke.
+            expect(trace).to_have_attribute("points", re.compile(r"^\S+,\S+ \S+,\S+"))
+            assert trace.evaluate("(line)=>parseFloat(getComputedStyle(line).strokeWidth)>0")
+            expect(field.locator("circle.optimal-initial")).to_be_visible()
+            if kind == "adaptive":
+                expect(field.locator("path.optimal-mesh")).to_be_visible()
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+        page.locator("#optimal-grid-kind").select_option("uniform")
+        page.locator("#optimal-state-points-0").fill("129")
+        page.locator("#optimal-solve").click()
+        large = wait_rpc(page, "optimal_control.solve", 3)["result"]
+        assert large["nodes"] == 129 * 9
+        assert large["plot"]["interpolation"] == "sampled"
+        assert len(large["plot"]["x"]) == len(large["plot"]["y"]) == 65
+        expect(page.get_by_text("Visualização amostrada para limitar", exact=False)).to_be_visible()
+        assert field.locator("path[data-isoline]").count() > 0
     finally:
         page.close()

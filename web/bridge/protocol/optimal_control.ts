@@ -75,7 +75,11 @@ export interface OptimalControlSolveResult extends Record<string, unknown>, Opti
   policy_status: OptimalControlPolicyStatus; adaptive_status: OptimalControlAdaptiveStatus | null;
   history: OptimalControlPolicyProgress[]; history_total: number; history_decimated: boolean;
   adaptive_history: OptimalControlAdaptiveProgress[];
-  plot: { x: number[]; y: number[]; values: number[][]; mesh: { nodes: number[][]; triangles: number[][] } | null } | null;
+  plot: {
+    x: number[]; y: number[]; values: number[][];
+    mesh: { nodes: number[][]; triangles: number[][]; values?: number[] } | null;
+    interpolation?: "mesh_linear" | "sampled";
+  } | null;
   workspace_snapshot: OptimalControlRecordDto;
 }
 export interface OptimalControlRolloutResult extends Record<string, unknown> {

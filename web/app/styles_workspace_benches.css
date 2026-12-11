@@ -100,5 +100,6 @@
 .optimal-point { fill: currentColor; }
 .optimal-mesh { stroke: #fff; stroke-width: .9px; }
 .optimal-target { stroke: #111; stroke-width: 2px; stroke-dasharray: 6 3; }
+.optimal-trajectory-halo { stroke: #fff; stroke-width: 5px; opacity: .85; }
 .optimal-trajectory { stroke: #9d1544; stroke-width: 3px; paint-order: stroke; }
 .optimal-initial { fill: #fff; stroke: #111; stroke-width: 2px; }

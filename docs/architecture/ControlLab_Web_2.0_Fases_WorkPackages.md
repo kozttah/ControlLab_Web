@@ -31,6 +31,8 @@ As remoções passam por inventário de chamadores e mapa de cobertura. Não rem
 
 ## Fase 2 · Bancada de controle ótimo harmônico
 
+**Estado da bancada beta:** implementação verificada no [aceite de interface F9](../audits/handoffs/WP-V2-P02-09-F8-BENCH.md). O [suplemento de uso](../manual/Suplemento_Controle_Otimo_2.0.md) mostra uma primeira jornada. Para o veredito dos gates de fechamento, consulte o estado executável; o aceite de interface não confirma publicação.
+
 A [proposta técnica v0.3](ControlLab_Web_2.0_Controle_Otimo_Harmonico.md) é a referência desta bancada. Usar os exemplos e a implementação Python do projeto de pesquisa como orientação, junto ao artigo e a oráculos independentes. Não incorporar código, dados, tabelas ou artefatos do repositório privado ao projeto público sem autorização e licença compatível.
 
 Escopo: HJB estática de horizonte infinito, alvo absorvente, um único objetivo, estágio positivo e tempo mínimo quando o custo não for informado. Síntese trapezoidal no estado e no custo, busca discreta de ações, malhas uniforme e adaptativa inspirada em Grüne, visualização e simulação da política já calculada. **Python no Pyodide atual**, sem troca de runtime, módulo Wasm adicional ou lei por gradiente como substituta da busca.

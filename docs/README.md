@@ -27,6 +27,7 @@ Abra o laboratório e aguarde **Motor: ready**. O Workspace reúne os modelos, o
 | Paridade motor–interface (Fase 15) | Da escolha da ordem e síntese ao observador TS, à DSL quantificada e à composição nominal PDC + observador. | [Seção 12 — Roteiros da Fase 15](./manual/Manual_de_Uso_ControlLab_Web.md#12-fase-15--roteiros-de-paridade-entre-motor-e-interface) |
 | Ensaios comparáveis e reproduzíveis (Fase 16) | Compare dois controladores P/PI numa planta LTI SISO discreta de taxa única em cenários compartilhados, arquive as revisões e reexecute sem substituir a evidência. | [Roteiro ARX → ensaio → relatório](./manual/Manual_de_Uso_ControlLab_Web.md#13-fase-16--comparar-controladores-em-um-ensaio-reproduzível) |
 | Inspeção e projeto SISO (Fase 17) | Inspecione uma malha nominal e compare controladores LTI em SISO contínuo com grade explícita, sem saturação. Confira os métodos de sintonia em `s`/`z` e os limites de simulação e exportação. | [Roteiro da Fase 17](./manual/Manual_de_Uso_ControlLab_Web.md#14-fase-17--inspecionar-a-malha-sintonizar-e-comparar) |
+| Controle ótimo (bancada beta da prévia 2.0) | Reproduza o tempo mínimo do integrador 1D e observe a mesma política com dois tempos de simulação. Conheça os limites da versão adaptativa 2D. | [Suplemento em Markdown](./manual/Suplemento_Controle_Otimo_2.0.md) · [Suplemento em PDF A4](./manual/Suplemento_Controle_Otimo_2.0.pdf) |
 
 ## Documentos diretores
 
@@ -53,5 +54,5 @@ A **Fase 17 está encerrada**: [escopo e limites de inspeção, simulação e si
 ## Histórico e planejamento
 
 - [Fila herdada de manutenção pós-Fase 17](./audits/MAINTENANCE-QUEUE-POST-PHASE17.md) e [parecer F9 do conjunto herdado](./audits/handoffs/WP-MNT17-13-F9-CLOSE.md): registros da origem e da auditoria, não a fila ativa.
-- [Fases da 2.0](./architecture/ControlLab_Web_2.0_Fases_WorkPackages.md) e [PROJECT_STATE.json](../PROJECT_STATE.json): dependências e estado de aceite. A proposta da bancada de controle ótimo não é uma funcionalidade disponível até ser implementada e aceita.
+- [Fases da 2.0](./architecture/ControlLab_Web_2.0_Fases_WorkPackages.md) e [PROJECT_STATE.json](../PROJECT_STATE.json): dependências e estado de aceite. A bancada beta de controle ótimo tem [aceite de interface F9](./audits/handoffs/WP-V2-P02-09-F8-BENCH.md) para a revisão auditada. O fechamento da fase e a publicação são registros separados.
 - [Documento Diretor do primeiro release](./architecture/ControlLab_Web_Release_Inicial_Diretor_Proposta.md): proposta histórica para a linha inicial.

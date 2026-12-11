@@ -1,3 +1,4 @@
+import { syncSelectOptions } from "./select_options.ts";
 /**
  * Gaveta recolhível direita — Inspetor Técnico (R-27 / JSON Canônico)
  * seguindo CL-UX-DIR-001 v1.0.0 (`WP-UX-REFACTOR-01-SHELL-DOCK`).
@@ -73,7 +74,6 @@ export class InspectorDrawerController {
   private selectedTargetKey = "active_lqr_plant";
   private customTarget: DockInspectTarget | null = null;
   private lastTelemetryKey = "";
-  private lastSelectOptionsKey = "";
   private lastJsonText = "";
 
   private readonly workbenchShellEl: HTMLElement | null;
@@ -224,19 +224,11 @@ export class InspectorDrawerController {
       targets.find((t) => t.key === this.selectedTargetKey) ?? targets[0];
 
     if (this.objectSelectEl) {
-      const optionsKey = JSON.stringify(targets.map((t) => [t.key, t.label]));
-      if (optionsKey !== this.lastSelectOptionsKey) {
-        this.lastSelectOptionsKey = optionsKey;
-        this.objectSelectEl.innerHTML = targets
-          .map(
-            (t) =>
-              `<option value="${escapeHtml(t.key)}"${t.key === activeTarget?.key ? " selected" : ""}>${escapeHtml(t.label)}</option>`,
-          )
-          .join("");
-      }
-      if (activeTarget && this.objectSelectEl.value !== activeTarget.key) {
-        this.objectSelectEl.value = activeTarget.key;
-      }
+      syncSelectOptions(
+        this.objectSelectEl,
+        targets.map((target) => ({ value: target.key, label: target.label })),
+        activeTarget?.key ?? "",
+      );
     }
 
     if (this.jsonPreEl && activeTarget) {

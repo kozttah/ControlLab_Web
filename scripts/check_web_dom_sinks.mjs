@@ -10,6 +10,7 @@ const requireWeb = createRequire(new URL("../web/package.json", import.meta.url)
 const ts = requireWeb("typescript");
 
 const markupProperties = new Set(["innerHTML", "outerHTML", "srcdoc"]);
+const documentMarkupMethods = new Set(["write", "writeln"]);
 const markupMethods = new Set([
   "insertAdjacentHTML", "createContextualFragment", "parseFromString",
   "setHTML", "setHTMLUnsafe", "parseHTML", "parseHTMLUnsafe",
@@ -100,12 +101,18 @@ function sinkKinds(node) {
   }
   if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent)) {
     const member = propertyName(node.propertyName ?? node.name);
-    if (markupMethods.has(member)) return ["reference:" + member];
+    const binding = node.parent.parent;
+    const source = ts.isVariableDeclaration(binding) ? binding.initializer
+      : ts.isBindingElement(binding) ? binding.initializer : undefined;
+    if (markupMethods.has(member) ||
+        (documentMarkupMethods.has(member) && source && identifierOrProperty(source) === "document")) {
+      return ["reference:" + member];
+    }
   }
   if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) {
     const member = propertyAccess(node);
     if (markupMethods.has(member) ||
-        ((member === "write" || member === "writeln") && identifierOrProperty(node.expression) === "document")) {
+        (documentMarkupMethods.has(member) && identifierOrProperty(node.expression) === "document")) {
       return ["reference:" + member];
     }
   }

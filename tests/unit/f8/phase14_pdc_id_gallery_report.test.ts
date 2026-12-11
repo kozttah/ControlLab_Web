@@ -76,6 +76,13 @@ class FakeElement {
       .replaceAll("&#39;", "'");
   }
 
+  public replaceChildren(...children: FakeElement[]): void {
+    for (const previous of this.children) previous.parentNode = null;
+    this.textContent = "";
+    this.children = children;
+    for (const child of children) child.parentNode = this;
+  }
+
   public get innerHTML(): string {
     return this._innerHTML;
   }

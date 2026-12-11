@@ -33,3 +33,34 @@ Esta fila continua a [primeira rodada de manutenção](./MAINTENANCE-POST-PHASE1
 | `WP-MNT17-13-F9-CLOSE` | Auditar o conjunto e fazer o fechamento documental da manutenção | `WP-MNT17-05-F1-PVM`, `WP-MNT17-06-F5-OBSERVER`, `WP-MNT17-10-F8-CHARTS`, `WP-MNT17-11-F6-SDP`, `WP-MNT17-12-F9-GOV` |
 
 A seleção é feita pelo Maestro conforme [AGENTS.md](../../AGENTS.md). As extrações devem ser pequenas e reversíveis. Preservar formatos, nomes RPC, tolerâncias, fixtures independentes, fronteiras de importação e desempenho dentro do envelope auditado. Nenhuma meta de linhas justifica dividir um módulo coeso. Cada frente valida seu pacote; a F9 independente verifica a evidência integrada, e nunca modifica oráculos para acomodar regressões. Se uma correção exigir outra frente ou mudança de comportamento, descrever o caso e propor um pacote corretivo próprio; não ampliar `allowed_paths` informalmente.
+
+## Checagem local das barreiras de qualidade
+
+Use Python 3.12 e Node 24, na raiz do checkout:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r scripts/requirements-ci.lock
+npm --prefix web ci
+python -m mypy -p control_lab
+python scripts/check_python_format.py
+node scripts/check_web_dom_sinks.mjs
+CL_REQUIRE_CVXPY=1 node scripts/run_web_tests.mjs --scope f8
+```
+
+O teste numérico Node chama `python3` do PATH: mantenha o ambiente ativo.
+Sem a variável, a execução local pode registrar um skip se o CVXPY estiver
+ausente. No CI o import e a execução são obrigatórios.
+
+Formate apenas os arquivos de seu escopo com `python -m ruff format <arquivos>`.
+Se remover dívida anterior, execute `python scripts/check_python_format.py --prune`
+e revise o diff: a operação só retira blocos comprovadamente corrigidos.
+Arquivos sem blocos legados passam pelo `ruff format --check`; a comparação
+do diff também protege o restante. Quando a dívida chegar a zero, a
+verificação estrita cobre todo o conjunto descoberto.
+
+Para HTML dinâmico, prefira `textContent`/elementos DOM. A guarda AST
+mantém inventário exato das operações legadas; não é sanitizador nem prova
+de fluxo de dados. Veja o [handoff de qualidade](handoffs/WP-MNT17-01-F9-QUALITY.md)
+para conhecer a cobertura complementar e a dívida restante.

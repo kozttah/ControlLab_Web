@@ -49,6 +49,13 @@ class FakeElement {
       .replaceAll("&quot;", '"');
   }
 
+  public replaceChildren(...children: FakeElement[]): void {
+    for (const previous of this.children) previous.parentNode = null;
+    this.textContent = "";
+    this.children = children;
+    for (const child of children) child.parentNode = this;
+  }
+
   public get innerHTML(): string {
     return this._innerHTML;
   }
@@ -351,9 +358,9 @@ test("05I: pure registered sources, exact RPC references, and explicit nominal r
     const gui = openComposition(root);
     assert.equal(gui.warning.hasAttribute("hidden"), false);
     assert.match(gui.warning.textContent, /separação/i);
-    assert.match(gui.pdcField.innerHTML, /demo-pdc/);
-    assert.match(gui.obsField.innerHTML, /demo-observer/);
-    assert.doesNotMatch(gui.obsField.innerHTML, /existing-composite/);
+    assert.match(gui.pdcField.textContent, /demo-pdc/);
+    assert.match(gui.obsField.textContent, /demo-observer/);
+    assert.doesNotMatch(gui.obsField.textContent, /existing-composite/);
     gui.pdcField.value = regPdc.key;
     gui.obsField.value = regObs.key;
     gui.run.click();

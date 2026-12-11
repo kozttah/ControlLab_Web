@@ -42,7 +42,7 @@
       "2026-12-05": 5,
       "2026-12-06": 2,
       "2026-12-07": 22,
-      "2026-12-11": 1
+      "2026-12-11": 9
     }
   },
   "audit_reference": {
@@ -2135,12 +2135,17 @@
         "WP-V2-P01-01-F9-BASELINE"
       ],
       "acceptance_cmd": "python -m mypy -p control_lab && python scripts/check_python_format.py && node scripts/check_web_dom_sinks.mjs && node scripts/run_web_tests.mjs --scope f8",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/audits/MAINTENANCE-QUEUE-POST-PHASE17.md",
       "acceptance_requirements": [
         "Preservar resolução inter-módulos, inventário de sinks com AST e CVXPY obrigatório no CI. Tornar instruções locais explícitas e validar lint complementar apenas com regras que acrescentem cobertura, sem duplicar a guarda existente.",
         "Exigir Ruff format --check nos escopos já sem dívida, e registrar a redução restante por frente, para aplicar o check integral quando a baseline chegar a zero. Não editar código produtor para formatar, ampliar a baseline ou introduzir supressões globais."
-      ]
+      ],
+      "f9_review": "accepted",
+      "acceptance_scope": "cross_module_static_and_web_quality",
+      "assessed_commit": "bf9e4de39aeb2483a3640175dcb0edc732011a65",
+      "handoff_ref": "docs/audits/handoffs/WP-MNT17-01-F9-QUALITY.md",
+      "evidence_ref": "docs/audits/handoffs/WP-MNT17-01-F9-QUALITY.md"
     },
     {
       "wp_id": "WP-MNT17-02-F8-DOM",
@@ -2157,12 +2162,17 @@
         "WP-MNT17-01-F9-QUALITY"
       ],
       "acceptance_cmd": "npm --prefix web run typecheck && node scripts/run_web_tests.mjs --scope f8",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/audits/MAINTENANCE-QUEUE-POST-PHASE17.md",
       "acceptance_requirements": [
         "Priorizar interpolação de dados do Workspace e imports; usar textContent, nós DOM ou templates estáticos conforme o caso. Preservar CSP, saída visível, teclado e seleção.",
         "Entregar inventário residual com justificativa. Atualização do inventário é revisada e aplicada por F9 separadamente; sem ampliar permissões."
-      ]
+      ],
+      "f9_review": "accepted",
+      "acceptance_scope": "f8_dom_literals_selection_and_focus",
+      "assessed_commit": "786a23dc1f1a2510c633bdd193e750a1b7baa71d",
+      "handoff_ref": "docs/audits/handoffs/WP-MNT17-02-F8-DOM.md",
+      "evidence_ref": "docs/audits/handoffs/WP-MNT17-02-F8-DOM.md"
     },
     {
       "wp_id": "WP-MNT17-03-F9-ERRORS",
@@ -2206,12 +2216,17 @@
         "WP-V2-P01-01-F9-BASELINE"
       ],
       "acceptance_cmd": "python -m pytest tests/unit/f1/ -q",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/audits/MAINTENANCE-QUEUE-POST-PHASE17.md",
       "acceptance_requirements": [
         "Partir da extração já feita em rpc.py. Separar em commits por família, mantendo imports públicos, nomes RPC, erros tipados e serialização canônica.",
         "Demonstrar leitura de projetos anteriores, round-trip, imutabilidade e equivalência de respostas antes/depois."
-      ]
+      ],
+      "f9_review": "accepted",
+      "acceptance_scope": "f1_compatible_core_modularization",
+      "assessed_commit": "c3ba2a4f3b59f5ef29d7dd0f5648d6a03d006749",
+      "handoff_ref": "docs/audits/handoffs/WP-MNT17-04-F1-RPC-MODELS.md",
+      "evidence_ref": "docs/audits/handoffs/WP-MNT17-04-F1-RPC-MODELS.md"
     },
     {
       "wp_id": "WP-MNT17-05-F1-PVM",
@@ -2226,12 +2241,17 @@
         "WP-MNT17-04-F1-RPC-MODELS"
       ],
       "acceptance_cmd": "python -m pytest tests/unit/f1/test_io_ctrlab_and_pvm.py tests/unit/f1/test_pvm_discrete_clock.py tests/unit/f1/test_pvm_official_adapter.py -q",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/audits/MAINTENANCE-QUEUE-POST-PHASE17.md",
       "acceptance_requirements": [
         "Preservar arquivos, referência de relógio e fronteira passiva de importação, sem aceitar execução de código arbitrário.",
         "F9 confirma paridade em casos estáticos, dinâmicos e discretos e no consumidor externo com versão fixada."
-      ]
+      ],
+      "f9_review": "accepted",
+      "acceptance_scope": "f1_pvm_conversion_and_export_compatibility",
+      "assessed_commit": "2857b2fae618c33d959825f0baae76cdf5ca6cb0",
+      "handoff_ref": "docs/audits/handoffs/WP-MNT17-05-F1-PVM.md",
+      "evidence_ref": "docs/audits/handoffs/WP-MNT17-05-F1-PVM.md"
     },
     {
       "wp_id": "WP-MNT17-06-F5-OBSERVER",
@@ -2246,12 +2266,17 @@
         "WP-MNT17-03-F9-ERRORS"
       ],
       "acceptance_cmd": "python -m pytest tests/unit/f5/ -q",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/audits/MAINTENANCE-QUEUE-POST-PHASE17.md",
       "acceptance_requirements": [
         "Separar preparo de premissas/vértices, síntese e diagnósticos sem mudar matemática nem dimensões.",
         "Preservar regressões de setor, TPMT/FEMT e DMVT medido/não medido; qualquer correção de comportamento precisa de evidência própria."
-      ]
+      ],
+      "f9_review": "accepted",
+      "acceptance_scope": "f5_compatible_observer_modularization",
+      "assessed_commit": "51a9868121222782acc686231372af127fa98456",
+      "handoff_ref": "docs/audits/handoffs/WP-MNT17-06-F5-OBSERVER.md",
+      "evidence_ref": "docs/audits/handoffs/WP-MNT17-06-F5-OBSERVER.md"
     },
     {
       "wp_id": "WP-MNT17-07-F7-PROTOCOL",
@@ -2267,11 +2292,16 @@
         "WP-MNT17-04-F1-RPC-MODELS"
       ],
       "acceptance_cmd": "npm --prefix web run typecheck && node scripts/run_web_tests.mjs --scope f7",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/audits/MAINTENANCE-QUEUE-POST-PHASE17.md",
       "acceptance_requirements": [
         "Preservar reexports públicos, wire format, transferência de buffers, validação, cancelamento e recuperação do Worker. Testar compatibilidade com o mesmo motor antes/depois."
-      ]
+      ],
+      "f9_review": "accepted",
+      "acceptance_scope": "f7_wire_worker_offline_compatibility",
+      "assessed_commit": "d8947d281bac34168c1844e8d33274b5fcfe7269",
+      "handoff_ref": "docs/audits/handoffs/WP-MNT17-07-F7-PROTOCOL.md",
+      "evidence_ref": "docs/audits/handoffs/WP-MNT17-07-F7-PROTOCOL.md"
     },
     {
       "wp_id": "WP-MNT17-08-F8-VIEWS",

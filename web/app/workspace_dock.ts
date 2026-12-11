@@ -1,3 +1,4 @@
+import { syncSelectOptions } from "./select_options.ts";
 import { parseDecimalInput, decimalInputText, numericInputTokens, numericInputListText, numericInputMatrixText } from "./decimal_input.ts";
 /**
  * Dock lateral esquerdo persistente (Workspace Dock) + Modal guiado "+ Novo" / "Editar"
@@ -2192,33 +2193,16 @@ export class WorkspaceDockController {
     const listB = composing
       ? typed.listRegisteredObjects(["DynamicController"]).filter(isRegisteredTsObserver)
       : this.listInterconnectCandidates(true);
-    const buildOptions = (items: readonly RegisteredTypedObject[], prev: string): { html: string; selected: string } => {
-      if (items.length === 0) {
-        return { html: `<option value="">— Nenhum modelo disponível —</option>`, selected: "" };
-      }
-      const hasPrev = items.some((i) => i.key === prev);
-      const selected = hasPrev ? prev : items[0].key;
-      const html = items
-        .map((item) => {
-          const sel = item.key === selected ? " selected" : "";
-          return `<option value="${escapeHtml(item.key)}"${sel}>${escapeHtml(item.id)}#r${item.revision} (${escapeHtml(item.kind)})</option>`;
-        })
-        .join("");
-      return { html, selected };
-    };
+    const buildOptions = (items: readonly RegisteredTypedObject[]) => items.length
+      ? items.map((item) => ({ value: item.key, label: `${item.id}#r${item.revision} (${item.kind})` }))
+      : [{ value: "", label: "— Nenhum modelo disponível —" }];
 
     if (this.interconnectModelAEl) {
-      const aRes = buildOptions(listA, this.interconnectModelAEl.value);
-      this.interconnectModelAEl.innerHTML = aRes.html;
-      this.interconnectModelAEl.value = aRes.selected;
+      syncSelectOptions(this.interconnectModelAEl, buildOptions(listA));
     }
     if (this.interconnectModelBEl) {
-      const preferredB =
-        this.interconnectModelBEl.value ||
-        (listB.length > 1 ? listB[1].key : (listB[0]?.key ?? ""));
-      const bRes = buildOptions(listB, preferredB);
-      this.interconnectModelBEl.innerHTML = bRes.html;
-      this.interconnectModelBEl.value = bRes.selected;
+      const preferredB = this.interconnectModelBEl.value || (listB[1]?.key ?? listB[0]?.key ?? "");
+      syncSelectOptions(this.interconnectModelBEl, buildOptions(listB), preferredB);
     }
   }
 

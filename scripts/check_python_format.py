@@ -94,14 +94,37 @@ def parse_diff(output: str) -> dict[str, Counter[str]]:
     return edits
 
 
-def collect() -> dict[str, Counter[str]]:
-    proc = subprocess.run(
-        [sys.executable, "-m", "ruff", "format", "--diff", "--quiet", *source_args()],
+def run_ruff(*args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, "-m", "ruff", *args],
         cwd=ROOT,
         capture_output=True,
         encoding="utf-8",
         check=False,
     )
+
+
+def check_clean_sources(legacy: dict[str, Counter[str]]) -> int:
+    """Run strict Ruff format --check on all discovered files with zero debt."""
+    listing = run_ruff("check", "--show-files", "--quiet", *source_args())
+    if listing.returncode or listing.stderr:
+        raise ValueError(f"Ruff failed to list sources: {listing.stderr.strip()}")
+    sources = [Path(line).relative_to(ROOT).as_posix() for line in listing.stdout.splitlines()]
+    if not sources:
+        raise ValueError("Ruff did not discover any project Python source files.")
+    clean = [path for path in sources if path not in legacy]
+    if not clean:
+        raise ValueError("No zero-debt files found in the project Python source scopes.")
+    check = run_ruff("format", "--check", "--force-exclude", *clean)
+    if check.returncode or check.stderr:
+        raise ValueError(
+            f"Ruff strict format check failed: {(check.stdout + check.stderr).strip()}"
+        )
+    return len(clean)
+
+
+def collect() -> dict[str, Counter[str]]:
+    proc = run_ruff("format", "--diff", "--quiet", *source_args())
     if proc.returncode not in (0, 1) or proc.stderr:
         raise ValueError(f"Ruff did not finish cleanly: {proc.stderr.strip()}")
     edits = parse_diff(proc.stdout)
@@ -149,6 +172,11 @@ def main() -> int:
     if any(additional.values()):
         print("Run python -m ruff format on the affected files.")
         return 1
+    try:
+        clean_count = check_clean_sources(actual)
+    except (OSError, ValueError) as exc:
+        print(f"Python format gate: {exc}", file=sys.stderr)
+        return 1
     if expected != actual:
         if not args.prune:
             print("Formatting debt decreased. Run python scripts/check_python_format.py --prune.")
@@ -156,7 +184,7 @@ def main() -> int:
         save_baseline(actual)
     print(
         f"Python format: {sum(c.total() for c in actual.values())} legacy blocks across "
-        f"{len(actual)} files; no new formatting debt."
+        f"{len(actual)} files; {clean_count} files pass strict Ruff format --check."
     )
     return 0
 

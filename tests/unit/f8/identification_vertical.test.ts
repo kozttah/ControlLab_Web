@@ -661,6 +661,13 @@ test("WP-V1-F8-IDENTIFICATION-VERTICAL: DOM mountControlLabApp renderiza painel 
       this.ownerDocument = doc;
     }
 
+    public replaceChildren(...children: FakeElement[]): void {
+      for (const previous of this.children) previous.parentElement = null;
+      this.textContent = "";
+      this.children = children;
+      for (const child of children) child.parentElement = this;
+    }
+
     public get innerHTML(): string {
       return this._innerHTML;
     }

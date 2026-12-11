@@ -1,3 +1,4 @@
+import { syncSelectOptions } from "../../app/select_options.ts";
 import { parseDecimalInput, decimalInputText } from "../../app/decimal_input.ts";
 /**
  * Bancada da Aba 7 — LMIs, SDPs e Síntese Robusta
@@ -978,7 +979,6 @@ export class LmiView {
   private registeringTsObsPanel = false;
 
   private selectedSystemRefKey = "";
-  private lastSystemSelectHtmlKey = "";
   private primaryIndexName = "i";
   private extraIndices = "j";
   private tsObsMethod: TsUnmeasuredObserverMethod = "dmvt_nonlinearity";
@@ -4299,17 +4299,16 @@ export class LmiView {
 
   private renderSavedSelect(selectedId?: string): void {
     if (!this.savedSelectEl) return;
-    if (this.savedPresets.length === 0) {
-      this.savedSelectEl.innerHTML = `<option value="">— Sessão vazia —</option>`;
-      return;
-    }
-    this.savedSelectEl.innerHTML = [
-      `<option value="">— Carregar salva (${this.savedPresets.length}) —</option>`,
-      ...this.savedPresets.map(
-        (p) =>
-          `<option value="${escapeHtml(p.id)}"${p.id === selectedId ? " selected" : ""}>${escapeHtml(p.name)} (${escapeHtml(p.template)})</option>`,
-      ),
-    ].join("");
+    const emptyLabel = this.savedPresets.length
+      ? `— Carregar salva (${this.savedPresets.length}) —`
+      : "— Sessão vazia —";
+    syncSelectOptions(
+      this.savedSelectEl,
+      [{ value: "", label: emptyLabel }, ...this.savedPresets.map((preset) => ({
+        value: preset.id, label: `${preset.name} (${preset.template})`,
+      }))],
+      selectedId ?? "",
+    );
   }
 
   private renderCharacterizationCard(): void {
@@ -4318,7 +4317,7 @@ export class LmiView {
 
     // Update #lmi-workspace-system-select options
     if (this.workspaceSystemSelectEl) {
-      const optionsHtml = available
+      const choices = available
         .map((item) => {
           const kindLabel =
             item.kind === "polytopic_uncertain"
@@ -4330,15 +4329,9 @@ export class LmiView {
                   : "SS";
           const friendly = formatDockObjectDisplayName(item.id);
           const label = `${friendly} [${item.id}#r${item.revision}] (${kindLabel})`;
-          const sel = item.key === desc.refKey ? " selected" : "";
-          return `<option value="${escapeHtml(item.key)}"${sel}>${escapeHtml(label)}</option>`;
-        })
-        .join("");
-      if (optionsHtml !== this.lastSystemSelectHtmlKey) {
-        this.workspaceSystemSelectEl.innerHTML = optionsHtml;
-        this.lastSystemSelectHtmlKey = optionsHtml;
-      }
-      this.workspaceSystemSelectEl.value = desc.refKey;
+          return { value: item.key, label };
+        });
+      syncSelectOptions(this.workspaceSystemSelectEl, choices, desc.refKey);
     }
 
     if (this.expandedBlocksBadgeEl) {

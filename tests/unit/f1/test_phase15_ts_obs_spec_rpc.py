@@ -498,3 +498,29 @@ def test_store_ref_user_defined_inference_and_explicit_vertices_backward_compat(
     _assert_json_finite(resp_exp_sim)
     assert resp_exp_sim["status"] == "success"
     assert resp_exp_sim["result"]["converged"] is True
+
+
+def test_observer_rpc_preserves_full_plant_weighting_with_measured_observer_rules():
+    plant = _build_symbolic_4rule_ts_via_rpc()
+    request = _make_req(
+        "fuzzy.simulate_ts_unmeasured_observer",
+        {
+            "ts_model": plant,
+            "observer_gains": [[[3.0], [2.0]], [[3.0], [2.0]]],
+            "controller_gains": [[[2.0, -3.0]]] * 4,
+            "feedback_sign": "negative",
+            "x0": [0.2, -0.1],
+            "x_hat0": [0.2, 0.0],
+            "t_span": [0.0, 0.2],
+            "dt": 0.01,
+        },
+    )
+    out = dispatch_rpc(request)
+    _assert_json_finite(out)
+    assert out["status"] == "success", out.get("error")
+    assert out["diagnostics"]["n_rules"] == 2
+    assert len(plant["vertices"]) == 4
+    x, u = (np.asarray(out["result"][field]) for field in ("x", "u"))
+    assert u.shape == (len(x), 1)
+    # Identical full-rule PDC gains give this oracle irrespective of interpolation.
+    np.testing.assert_allclose(u[:, 0], -2 * x[:, 0] + 3 * x[:, 1], atol=1e-12, rtol=0)

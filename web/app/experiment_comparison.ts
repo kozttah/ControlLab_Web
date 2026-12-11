@@ -1,3 +1,4 @@
+import { syncSelectOptions, type SelectChoice } from "./select_options.ts";
 import { parseDecimalInput, decimalInputText } from "./decimal_input.ts";
 import { escapeHtml } from "./accessibility.ts";
 import type { ControlLabShell } from "./shell.ts";
@@ -126,8 +127,7 @@ const plantRef = (item: RegisteredTypedObject): ExperimentRef<"StateSpace" | "Tr
 });
 const controllerRef = (item: RegisteredTypedObject): ExperimentRef<"DynamicController"> => ({ ...objectRef(item), kind: "DynamicController" });
 const refKey = (r: ExperimentRef): string => encodeObjectRefKey(r);
-const selection = (value: string, label: string): string =>
-  `<option value="${escapeHtml(value)}">${escapeHtml(label)}</option>`;
+const selection = (value: string, label: string): SelectChoice => ({ value, label });
 const unitOf = (plant: RegisteredTypedObject, side: "input" | "output"): string | null => {
   if (!isPlainObject(plant.value.units)) return null;
   const names = plant.value[side + "_names"];
@@ -337,7 +337,7 @@ export class ExperimentComparisonController {
     const domain = this.domain();
     const continuous = domain === "continuous";
     const plants = all.filter((item) => isCandidatePlant(item, domain));
-    const plantOptions = plants.map((p) => selection(p.key, `${referenceLabel(objectRef(p))} · ${p.kind === "TransferFunction" ? "FT" : "EE"} · ${continuous ? "contínua" : `Tₛ=${p.value.dt} s`}`)).join("");
+    const plantOptions = plants.map((p) => selection(p.key, `${referenceLabel(objectRef(p))} · ${p.kind === "TransferFunction" ? "FT" : "EE"} · ${continuous ? "contínua" : `Tₛ=${p.value.dt} s`}`));
     this.setOptions("experiment-plant", plantOptions, plants[0]?.key);
     const plant = plants.find((p) => p.key === this.val("experiment-plant"));
     if (updateUnits && plant) {
@@ -362,14 +362,14 @@ export class ExperimentComparisonController {
     const help = this.element("experiment-controller-help");
     if (help) help.textContent = !plant ? "Escolha a planta para filtrar os controladores." : validControllers.length < 2
       ? "São necessários dois controladores diferentes no mesmo domínio e período. Crie P/PI aqui ou registre controladores na aba Frequência SISO." : "";
-    const ctrlOptions = validControllers.map((c) => selection(c.key, referenceLabel(objectRef(c)))).join("");
+    const ctrlOptions = validControllers.map((c) => selection(c.key, referenceLabel(objectRef(c))));
     this.setOptions("experiment-controller-a", ctrlOptions, validControllers[0]?.key);
-    this.setOptions("experiment-controller-b", validControllers.length === 1 ? selection("", "Selecione outro candidato") + ctrlOptions : ctrlOptions, validControllers[1]?.key);
+    this.setOptions("experiment-controller-b", validControllers.length === 1 ? [selection("", "Selecione outro candidato"), ...ctrlOptions] : ctrlOptions, validControllers[1]?.key);
     if (validControllers.length >= 2 && (!this.val("experiment-controller-b") || this.val("experiment-controller-a") === this.val("experiment-controller-b"))) {
       this.put("experiment-controller-b", validControllers.find((c) => c.key !== this.val("experiment-controller-a"))!.key);
     }
-    const variants = selection("", "Usar planta nominal") + plants.filter((p) => p.value.dt === plant?.value.dt)
-      .map((p) => selection(p.key, referenceLabel(objectRef(p)))).join("");
+    const variants = [selection("", "Usar planta nominal"), ...plants.filter((p) => p.value.dt === plant?.value.dt)
+      .map((p) => selection(p.key, referenceLabel(objectRef(p))))];
     for (const n of [2, 3]) this.setOptions(`experiment-scenario-${n}-plant`, variants);
     for (const n of [1, 2, 3]) {
       const selected = plants.find((p) => p.key === this.val(`experiment-scenario-${n}-plant`)) ?? plant;
@@ -380,8 +380,8 @@ export class ExperimentComparisonController {
         ? "Função de transferência: repouso inicial, sem estados físicos" : "Estado inicial da planta (separe por espaços; vazio = zeros)";
     }
     const archived = all.filter((item) => item.kind === "ExperimentDefinition" || item.kind === "ExperimentResult");
-    this.setOptions("experiment-archive", selection("", "Novo ensaio / configuração editável") +
-      archived.map((r) => selection(r.key, `${r.kind === "ExperimentDefinition" ? "Configuração" : "Resultado"}: ${referenceLabel(objectRef(r))}`)).join(""));
+    this.setOptions("experiment-archive", [selection("", "Novo ensaio / configuração editável"),
+      ...archived.map((r) => selection(r.key, `${r.kind === "ExperimentDefinition" ? "Configuração" : "Resultado"}: ${referenceLabel(objectRef(r))}`))]);
     this.renderRequirementUnits();
     this.updateActionStates();
   }
@@ -395,14 +395,12 @@ export class ExperimentComparisonController {
       el.textContent = `Limite e tolerância em ${experimentMetricUnit(metric, units)}.`;
     }
   }
-  private setOptions(id: string, html: string, fallback = ""): void {
-    const el = this.element<HTMLSelectElement>(id); if (!el) return;
+  private setOptions(id: string, choices: readonly SelectChoice[], fallback = ""): void {
+    const el = this.element<HTMLSelectElement>(id);
+    if (!el) return;
+    const next = choices.length ? choices : [selection("", "Nenhum objeto compatível")];
     const current = el.value;
-    const next = html || selection("", "Nenhum objeto compatível");
-    if (el.dataset.options === next) return;
-    el.innerHTML = next; el.dataset.options = next;
-    if (Array.from(el.options).some((option) => option.value === current)) el.value = current;
-    else if (fallback) el.value = fallback;
+    syncSelectOptions(el, next, next.some((option) => option.value === current) ? current : fallback);
   }
   private updateActionStates(): void {
     const a = this.val("experiment-controller-a"), b = this.val("experiment-controller-b");
@@ -795,7 +793,7 @@ export class ExperimentComparisonController {
       }
       const matrix = this.element("experiment-matrix"); if (matrix) matrix.innerHTML = renderExperimentMatrix(result, def.units);
       this.setOptions("experiment-trajectory", result.cells.map((cell, index) =>
-        selection(String(index), `${referenceLabel(cell.controller_ref)} · ${cell.scenario_id}${cell.status === "failure" ? " (sem resultado)" : ""}`)).join(""),
+        selection(String(index), `${referenceLabel(cell.controller_ref)} · ${cell.scenario_id}${cell.status === "failure" ? " (sem resultado)" : ""}`)),
       String(Math.max(0, result.cells.findIndex((cell) => cell.series !== null))));
       this.page = 0;
     }

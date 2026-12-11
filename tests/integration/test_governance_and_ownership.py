@@ -278,7 +278,9 @@ def test_appendix_e_handoff_template_and_evidence_matrix() -> None:
         "Qualquer limitação conhecida tem issue e mensagens de falha adequadas?",
     ]
     for phrase in expected_checklist_phrases:
-        assert phrase in template_text, f"Item normativo do Apêndice E ausente no template: {phrase}"
+        assert phrase in template_text, (
+            f"Item normativo do Apêndice E ausente no template: {phrase}"
+        )
 
     matrix_text = EVIDENCE_MATRIX_PATH.read_text(encoding="utf-8")
     for commit_sha in (
@@ -335,7 +337,9 @@ def test_appendix_e_handoff_template_and_evidence_matrix() -> None:
         "## 4. Registro de Ambiente, SHA e Saída de Execução",
         "## 5. Parecer Independente da Frente F9",
     ):
-        assert marker in gov_handoff_text, f"Marcador obrigatório ausente em {GOV_HANDOFF_PATH.name}: {marker}"
+        assert marker in gov_handoff_text, (
+            f"Marcador obrigatório ausente em {GOV_HANDOFF_PATH.name}: {marker}"
+        )
 
     sec3 = _extract_markdown_section(gov_handoff_text, 3)
     for item_num in range(1, 11):
@@ -449,7 +453,6 @@ def test_accepted_dossier_validator_rejects_pending_and_template_false_positives
     _validate_accepted_dossier(valid_accepted, "WP-SYNTHETIC-OK")
 
 
-
 def test_acceptance_runner_requires_tsc_and_tests() -> None:
     node_exe = shutil.which("node")
     assert node_exe is not None, "Node.js não encontrado no PATH."
@@ -475,10 +478,9 @@ def test_acceptance_runner_requires_tsc_and_tests() -> None:
         no_tsc_env = dict(clean_env)
         no_tsc_env["PATH"] = empty_dir
 
-        repo_has_local_tsc = (
-            (REPO_ROOT / "web" / "node_modules" / ".bin" / "tsc").exists()
-            or (REPO_ROOT / "node_modules" / ".bin" / "tsc").exists()
-        )
+        repo_has_local_tsc = (REPO_ROOT / "web" / "node_modules" / ".bin" / "tsc").exists() or (
+            REPO_ROOT / "node_modules" / ".bin" / "tsc"
+        ).exists()
         if not repo_has_local_tsc:
             for args in ([], ["--scope", "all"], ["--scope", "f7"]):
                 proc = subprocess.run(

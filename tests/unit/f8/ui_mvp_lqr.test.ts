@@ -1223,7 +1223,8 @@ test("F8-EXT-03: mountControlLabApp mantém identidade do slider durante pointer
     textContent: string;
     _innerHTML: string;
     focused: boolean;
-    ownerDocument: { activeElement: MockEl | null };
+    ownerDocument: { activeElement: MockEl | null; createElement(tag: string): MockEl };
+    replaceChildren(...children: MockEl[]): void;
     setAttribute(k: string, v: string): void;
     getAttribute(k: string): string | null;
     removeAttribute(k: string): void;
@@ -1239,7 +1240,7 @@ test("F8-EXT-03: mountControlLabApp mantém identidade do slider durante pointer
     closest(sel: string): MockEl | null;
   }
 
-  const doc = { activeElement: null as MockEl | null };
+  const doc = { activeElement: null as MockEl | null, createElement: (tag: string) => makeEl(tag) };
   const makeEl = (tagName: string, id = "", attrs: Record<string, string> = {}): MockEl => {
     const el: MockEl = {
       id,
@@ -1253,6 +1254,7 @@ test("F8-EXT-03: mountControlLabApp mantém identidade do slider durante pointer
       _innerHTML: "",
       focused: false,
       ownerDocument: doc,
+      replaceChildren(...children) { this.children = children; },
       setAttribute(k, v) {
         this.attrs[k] = v;
         if (k === "id") this.id = v;
@@ -1516,7 +1518,8 @@ test("F8-EXT-05: mountControlLabApp renderiza tabela temporal, painel R-27, comp
     value: string;
     textContent: string;
     _innerHTML: string;
-    ownerDocument: { activeElement: MockNode | null };
+    ownerDocument: { activeElement: MockNode | null; createElement(tag: string): MockNode };
+    replaceChildren(...children: MockNode[]): void;
     setAttribute(k: string, v: string): void;
     getAttribute(k: string): string | null;
     removeAttribute(k: string): void;
@@ -1529,7 +1532,7 @@ test("F8-EXT-05: mountControlLabApp renderiza tabela temporal, painel R-27, comp
     closest(sel: string): MockNode | null;
   }
 
-  const doc = { activeElement: null as MockNode | null };
+  const doc = { activeElement: null as MockNode | null, createElement: (tag: string) => makeNode(tag) };
   const parseHtmlInto = (target: MockNode, html: string): void => {
     target._innerHTML = html;
     target.children = [];
@@ -1557,6 +1560,7 @@ test("F8-EXT-05: mountControlLabApp renderiza tabela temporal, painel R-27, comp
       textContent: "",
       _innerHTML: "",
       ownerDocument: doc,
+      replaceChildren(...children) { this.children = children; },
       setAttribute(k, v) {
         this.attrs[k] = v;
         if (k === "id") this.id = v;
@@ -1878,7 +1882,8 @@ test("F8-EXT-06: B3.1 cancelDrag durante registerObject, B3.2 updateWeights inva
       value: string;
       textContent: string;
       _innerHTML: string;
-      ownerDocument: { activeElement: SimpleEl | null };
+      ownerDocument: { activeElement: SimpleEl | null; createElement(tag: string): SimpleEl };
+      replaceChildren(...children: SimpleEl[]): void;
       setAttribute(k: string, v: string): void;
       getAttribute(k: string): string | null;
       removeAttribute(k: string): void;
@@ -1890,7 +1895,7 @@ test("F8-EXT-06: B3.1 cancelDrag durante registerObject, B3.2 updateWeights inva
       focus(): void;
       closest(sel: string): SimpleEl | null;
     }
-    const doc = { activeElement: null as SimpleEl | null };
+    const doc = { activeElement: null as SimpleEl | null, createElement: (tag: string) => createEl(tag) };
     const parseHtml = (target: SimpleEl, html: string): void => {
       target._innerHTML = html;
       target.children = [];
@@ -1918,6 +1923,7 @@ test("F8-EXT-06: B3.1 cancelDrag durante registerObject, B3.2 updateWeights inva
         textContent: "",
         _innerHTML: "",
         ownerDocument: doc,
+        replaceChildren(...children) { this.children = children; },
         setAttribute(k, v) {
           this.attrs[k] = v;
           if (k === "id") this.id = v;

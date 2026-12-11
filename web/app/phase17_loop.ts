@@ -1,3 +1,4 @@
+import { syncSelectOptions, type SelectChoice } from "./select_options.ts";
 import { parseDecimalInput } from "./decimal_input.ts";
 /** Workspace controls for inspecting and simulating the same passive loop descriptor. */
 import { escapeHtml } from "./accessibility.ts";
@@ -155,7 +156,7 @@ const ref = (item: RegisteredTypedObject): Ref => ({ kind: item.kind, id: item.i
 const refText = (item: Ref): string => `${item.id}#r${item.revision}`;
 const sameRef = (left: Ref, right: Ref): boolean =>
   left.kind === right.kind && left.id === right.id && left.revision === right.revision;
-const option = (value: string, label: string): string => `<option value="${escapeHtml(value)}">${escapeHtml(label)}</option>`;
+const option = (value: string, label: string): SelectChoice => ({ value, label });
 
 export function isLoopController(item: RegisteredTypedObject): boolean {
   return item.kind === "NonlinearDynamicController" || item.kind === "DynamicController" ||
@@ -404,13 +405,9 @@ export class Phase17LoopController {
     const key = decodeObjectRefKey(this.val(id));
     return key ? this.shell.getTypedWorkspace().getRegisteredObject(key) : null;
   }
-  private replaceOptions(id: string, choices: string): void {
+  private replaceOptions(id: string, choices: readonly SelectChoice[]): void {
     const element = this.el<HTMLSelectElement>(id);
-    if (element && element.dataset.loopOptions !== choices) {
-      const old = element.value;
-      element.innerHTML = choices; element.dataset.loopOptions = choices;
-      if (Array.from(element.options).some((entry) => entry.value === old)) element.value = old;
-    }
+    if (element) syncSelectOptions(element, choices);
   }
   private stamp(selection: LoopSelection): string {
     return computeCanonicalSha256({
@@ -481,8 +478,8 @@ export class Phase17LoopController {
   private refreshChoices(): void {
     const items = this.items();
     const controllers = items.filter(isLoopController);
-    this.replaceOptions("phase17-loop-controller", option("", "Selecione um controlador") +
-      controllers.map((ctl) => option(ctl.key, refText(ref(ctl)))).join(""));
+    this.replaceOptions("phase17-loop-controller", [option("", "Selecione um controlador"),
+      ...controllers.map((ctl) => option(ctl.key, refText(ref(ctl))))]);
     const chosen = controllers.find((ctl) => ctl.key === this.val("phase17-loop-controller"));
     const nonlinear = chosen?.kind === "NonlinearDynamicController";
     const pinned = chosen && !nonlinear ? declaredPlant(chosen) : null;
@@ -499,8 +496,8 @@ export class Phase17LoopController {
       : "O motor confirma o sinal da realimentação.");
     const plants = items.filter((plant) => compatiblePlant(plant, chosen) &&
       (!pinned || plant.id === pinned.id && plant.revision === pinned.revision));
-    this.replaceOptions("phase17-loop-plant", option("", pinned && !plants.length ? "A revisão associada não está nesta sessão" : "Selecione uma planta compatível") +
-      plants.map((plant) => option(plant.key, refText(ref(plant)))).join(""));
+    this.replaceOptions("phase17-loop-plant", [option("", pinned && !plants.length ? "A revisão associada não está nesta sessão" : "Selecione uma planta compatível"),
+      ...plants.map((plant) => option(plant.key, refText(ref(plant))))]);
     if (pinned && plants.length === 1) this.set("phase17-loop-plant", plants[0]!.key);
     this.disabled("phase17-loop-plant", nonlinear || !!pinned);
     this.updateButtons();
@@ -688,7 +685,7 @@ export class Phase17LoopController {
       return { signal, i, label, token: JSON.stringify([signal, i]) };
     }));
     if (!choices.length) return;
-    this.replaceOptions("phase17-loop-signal", choices.map((entry) => option(entry.token, entry.label)).join(""));
+    this.replaceOptions("phase17-loop-signal", choices.map((entry) => option(entry.token, entry.label)));
     if (reset) {
       this.page = 0;
       this.set("phase17-loop-signal", (choices.find((entry) => entry.signal === "y") ?? choices[0]!).token);

@@ -95,6 +95,13 @@ class FakeElement {
       .replaceAll("&quot;", '"');
   }
 
+  public replaceChildren(...children: FakeElement[]): void {
+    for (const previous of this.children) previous.parentNode = null;
+    this.textContent = "";
+    this.children = children;
+    for (const child of children) child.parentNode = this;
+  }
+
   public get innerHTML(): string {
     return this._innerHTML;
   }
@@ -896,7 +903,7 @@ test("WP-UX-REFACTOR-03: LmiView (editor Monaco, salvar/carregar, exportação C
   editor.dispatchEvent("input");
   root.querySelector<FakeElement>("#lmi-preset-name")!.value = "Meu Decay 0.5";
   root.querySelector('[data-action="lmi-save-dsl"]')!.dispatchEvent("click");
-  assert.ok(root.querySelector("#lmi-saved-select")!.innerHTML.includes("Meu Decay 0.5"));
+  assert.ok(root.querySelector("#lmi-saved-select")!.textContent.includes("Meu Decay 0.5"));
 
   // Switch template to quadratic_stabilization, then load saved preset back
   const tplSelect = root.querySelector<FakeElement>("#lmi-template-select")!;

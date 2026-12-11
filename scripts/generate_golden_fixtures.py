@@ -165,10 +165,14 @@ def build_b_care_12x3() -> dict[str, Any]:
     C[3, 10] = 1.0
     D = np.zeros((p, m), dtype=np.float64)
 
-    Q_diag = np.array([2.0, 1.5, 1.0, 1.0, 1.2, 0.8, 1.0, 1.0, 1.5, 0.9, 1.1, 1.0], dtype=np.float64)
+    Q_diag = np.array(
+        [2.0, 1.5, 1.0, 1.0, 1.2, 0.8, 1.0, 1.0, 1.5, 0.9, 1.1, 1.0], dtype=np.float64
+    )
     Q = np.diag(Q_diag)
     R = np.diag([1.0, 1.5, 0.8])
-    x0 = np.array([[1.0], [-0.5], [0.5], [0.0], [-0.3], [0.2], [0.4], [-0.2], [0.1], [0.3], [-0.4], [0.2]])
+    x0 = np.array(
+        [[1.0], [-0.5], [0.5], [0.0], [-0.3], [0.2], [0.4], [-0.2], [0.1], [0.3], [-0.4], [0.2]]
+    )
 
     # Oráculo independente CPython: scipy.linalg.solve_continuous_are
     P = scipy.linalg.solve_continuous_are(A, B, Q, R)
@@ -433,11 +437,13 @@ def build_b_sdp_a_d() -> dict[str, Any]:
     W_blk = C1_d2 @ Q_d2 + D12_d2 @ Y_d2
     nw = B1_d2.shape[1]
     nz = C1_d2.shape[0]
-    brl_mat = np.block([
-        [Z_blk + Z_blk.T, B1_d2, W_blk.T],
-        [B1_d2.T, -gamma_d2 * np.eye(nw), D11_d2.T],
-        [W_blk, D11_d2, -gamma_d2 * np.eye(nz)],
-    ])
+    brl_mat = np.block(
+        [
+            [Z_blk + Z_blk.T, B1_d2, W_blk.T],
+            [B1_d2.T, -gamma_d2 * np.eye(nw), D11_d2.T],
+            [W_blk, D11_d2, -gamma_d2 * np.eye(nz)],
+        ]
+    )
     brl_mat = 0.5 * (brl_mat + brl_mat.T)
     max_eig_brl = float(np.max(np.linalg.eigvalsh(brl_mat)))
     Acl_d2 = A_d2 + B2_d2 @ K_d2

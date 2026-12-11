@@ -47,6 +47,7 @@ jobs:
           mkdir -p reports
           # Package mode keeps PEP 420 namespace names and checks imports across fronts.
           python -m mypy -p control_lab 2>&1 | tee reports/A-6.log
+          python -m pytest -q tests/integration/test_static_quality_gates.py 2>&1 | tee reports/A-quality-selftests.log
       - shell: bash
         run: |
           set -o pipefail
@@ -120,12 +121,13 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p reports
+          python3 -c "import cvxpy; print(cvxpy.__version__)" 2>&1 | tee reports/C-cvxpy-import.log
           npm --prefix web run typecheck 2>&1 | tee reports/C-3.log
       - shell: bash
         run: |
           set -o pipefail
           mkdir -p reports
-          npm --prefix web test 2>&1 | tee reports/C-4.log
+          CL_REQUIRE_CVXPY=1 npm --prefix web test 2>&1 | tee reports/C-4.log
       - shell: bash
         run: |
           set -o pipefail

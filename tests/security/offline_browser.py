@@ -50,9 +50,7 @@ def test_offline_real_calculation_after_reload():
     manifest = json.loads((DIST / "release-manifest.json").read_bytes())
     paths = {asset["path"] for asset in manifest["assets"]}
     # Serve under a prefix, exactly as a project under GitHub Pages.
-    server = ThreadingHTTPServer(
-        ("127.0.0.1", 0), partial(StaticRelease, directory=DIST.parent)
-    )
+    server = ThreadingHTTPServer(("127.0.0.1", 0), partial(StaticRelease, directory=DIST.parent))
     worker = Thread(target=server.serve_forever, daemon=True)
     worker.start()
     origin = f"http://127.0.0.1:{server.server_port}"
@@ -158,15 +156,23 @@ def test_offline_real_calculation_after_reload():
                     """async () => (await fetch('./app/styles.css')).status"""
                 )
                 assert corrupt_status == 503
-                print(json.dumps({
-                    "chromium": browser.version, "cache_assets_verified": len(paths),
-                    "offline_navigation_from_service_worker": navigation.from_service_worker,
-                    "offline_ready_before_corruption": caps["offline_ready"],
-                    "offline_ready_after_corruption": damaged["ready"],
-                    "corrupt_asset_http_status": corrupt_status,
-                    "lib_versions": caps["lib_versions"], "K": result["K"]["data"],
-                    "P": result["P"]["data"], "external_requests": external,
-                }, sort_keys=True))
+                print(
+                    json.dumps(
+                        {
+                            "chromium": browser.version,
+                            "cache_assets_verified": len(paths),
+                            "offline_navigation_from_service_worker": navigation.from_service_worker,
+                            "offline_ready_before_corruption": caps["offline_ready"],
+                            "offline_ready_after_corruption": damaged["ready"],
+                            "corrupt_asset_http_status": corrupt_status,
+                            "lib_versions": caps["lib_versions"],
+                            "K": result["K"]["data"],
+                            "P": result["P"]["data"],
+                            "external_requests": external,
+                        },
+                        sort_keys=True,
+                    )
+                )
             browser.close()
     finally:
         if worker.is_alive():

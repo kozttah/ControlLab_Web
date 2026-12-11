@@ -16,8 +16,13 @@ SCHEMAS_DIR = ROOT / "contracts" / "schemas"
 FIXTURES_DIR = ROOT / "contracts" / "fixtures"
 EXAMPLES_DIR = ROOT / "contracts" / "examples"
 REQUIRED_FIXTURES = {
-    "B-CARE-02.json", "B-CARE-12x3.json", "B-SDP-A-D.json",
-    "B-DARE-12x3.json", "B-ARX-PRBS.json", "B-MIMO-2x2.json", "B-PVM-LQR.json",
+    "B-CARE-02.json",
+    "B-CARE-12x3.json",
+    "B-SDP-A-D.json",
+    "B-DARE-12x3.json",
+    "B-ARX-PRBS.json",
+    "B-MIMO-2x2.json",
+    "B-PVM-LQR.json",
 }
 
 
@@ -36,7 +41,9 @@ def build_schema_registry() -> tuple[Registry, dict[str, dict]]:
     return registry, schemas
 
 
-def validate_with_schema(instance: dict, schema_name: str, registry: Registry, schemas: dict[str, dict]) -> None:
+def validate_with_schema(
+    instance: dict, schema_name: str, registry: Registry, schemas: dict[str, dict]
+) -> None:
     schema = schemas[schema_name]
     validator = Draft202012Validator(schema, registry=registry)
     validator.validate(instance)
@@ -68,7 +75,9 @@ def verify_checksums() -> list[str]:
             )
         verified.append(filename)
     if set(verified) != REQUIRED_FIXTURES:
-        raise ValueError(f"Conjunto incompleto de fixtures: ausentes {sorted(REQUIRED_FIXTURES - set(verified))}")
+        raise ValueError(
+            f"Conjunto incompleto de fixtures: ausentes {sorted(REQUIRED_FIXTURES - set(verified))}"
+        )
     present = {path.name for path in FIXTURES_DIR.glob("*.json")}
     if present != REQUIRED_FIXTURES:
         raise ValueError(f"Fixtures fora do manifesto: {sorted(present ^ REQUIRED_FIXTURES)}")

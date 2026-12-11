@@ -42,7 +42,7 @@
       "2026-12-05": 5,
       "2026-12-06": 2,
       "2026-12-07": 22,
-      "2026-12-11": 20
+      "2026-12-11": 22
     }
   },
   "audit_reference": {
@@ -2658,12 +2658,17 @@
         "WP-V2-P02-02-F1-CONTRACT"
       ],
       "acceptance_cmd": "python -m pytest -q tests/unit/f6/test_optimal_control_transport.py tests/oracles/test_optimal_control_oracles.py",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md",
       "acceptance_requirements": [
         "Trapezoidal implícito para o estado e quadratura trapezoidal para ℓ, com u constante, oráculo não trivial e diagnóstico sem fallback silencioso.",
         "Grade 1–5 estados, pesos não negativos, alvo representado, sem extrapolação; estimar nós, ação, vizinhos e memória antes de alocar."
-      ]
+      ],
+      "f9_review": "accepted",
+      "assessed_commit": "13b5c54d76dd8b128ac570a53622a357fe7cdaad",
+      "acceptance_scope": "f6_implicit_trapezoid_and_positive_simplex_transport",
+      "handoff_ref": "docs/audits/handoffs/WP-V2-P02-03-F6-TRANSPORT.md",
+      "evidence_ref": "docs/audits/handoffs/WP-V2-P02-03-F6-TRANSPORT.md"
     },
     {
       "wp_id": "WP-V2-P02-04-F6-POLICY",
@@ -2679,12 +2684,17 @@
         "WP-V2-P02-03-F6-TRANSPORT"
       ],
       "acceptance_cmd": "python -m pytest -q tests/unit/f6/test_optimal_control_policy.py tests/oracles/test_optimal_control_oracles.py",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md",
       "acceptance_requirements": [
         "Avaliar política fixa e buscar ações discretas pelo operador semi-lagrangiano com transformação harmônica. Manter desempate determinístico; não substituir busca por lei de gradiente.",
         "Testar valor, saturação, resíduo nodal, estabilização, limites, ciclo e cancelamento separadamente. Não confundir horizonte de simulação com síntese."
-      ]
+      ],
+      "f9_review": "accepted",
+      "assessed_commit": "4a288d774536f256f88776de143913b12dafb73c",
+      "acceptance_scope": "f6_harmonic_policy_iteration_numeric_convergence_and_limits",
+      "handoff_ref": "docs/audits/handoffs/WP-V2-P02-04-F6-POLICY.md",
+      "evidence_ref": "docs/audits/handoffs/WP-V2-P02-04-F6-POLICY.md"
     },
     {
       "wp_id": "WP-V2-P02-05-F6-ADAPTIVE",

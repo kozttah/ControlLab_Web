@@ -1,0 +1,432 @@
+"""Held-action implicit trapezoid and positive simplex transport.
+
+Target nodes are absorbing. A converged endpoint outside the closed state
+box is inadmissible, not projected back to the mesh. This endpoint-based
+discrete model does not certify the continuous path between two nodes.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Protocol
+
+import numpy as np
+from scipy.optimize import root
+
+from control_lab.core.optimal_control import GRID_LIMITS, OptimalControlProblem, Vector
+from control_lab.diagnostics import (
+    CancelledError,
+    NumericalInconclusiveError,
+    ResourceLimitError,
+    ValidationError,
+)
+from control_lab.fuzzy.symbolic_qlpv import evaluate_vectorized
+
+_BATCH_SIZE = 4096
+_STEP_TOL = 32 * np.finfo(float).eps
+
+
+class TransportMesh(Protocol):
+    """An in-domain mesh with a positive stencil of at most dimension + 1."""
+
+    @property
+    def nodes(self) -> np.ndarray: ...
+    @property
+    def target_mask(self) -> np.ndarray: ...
+    @property
+    def lower(self) -> np.ndarray: ...
+    @property
+    def upper(self) -> np.ndarray: ...
+
+    def stencils(self, points: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]: ...
+
+
+def _cartesian(axes: tuple[np.ndarray, ...]) -> np.ndarray:
+    shape = tuple(map(len, axes))
+    nodes = np.empty((math.prod(shape), len(axes)))
+    for j, axis in enumerate(axes):
+        outer, inner = math.prod(shape[:j]), math.prod(shape[j + 1 :])
+        nodes[:, j].reshape(outer, len(axis), inner)[:] = axis[None, :, None]
+    return nodes
+
+
+def _target(problem: OptimalControlProblem, x: np.ndarray) -> np.ndarray:
+    return np.all((x >= problem.target_lower) & (x <= problem.target_upper), axis=1)
+
+
+def _readonly(a: np.ndarray) -> np.ndarray:
+    a.flags.writeable = False
+    return a
+
+
+@dataclass(frozen=True)
+class CartesianMesh:
+    """C-order tensor layout, split into Freudenthal simplices per cell.
+
+    Sort normalized coordinates stably in descending order. The d+1 vertices
+    start at the lower corner and increment those axes in that order. Weights
+    are successive coordinate differences, hence nonnegative and sum to one.
+    """
+
+    axes: tuple[np.ndarray, ...]
+    nodes: np.ndarray
+    target_mask: np.ndarray
+    lower: np.ndarray
+    upper: np.ndarray
+
+    @classmethod
+    def from_problem(cls, problem: OptimalControlProblem) -> CartesianMesh:
+        problem.grid_budget()
+        axes = tuple(_readonly(a) for a in problem.state_axes())
+        nodes = _cartesian(axes)
+        target = _target(problem, nodes)
+        if not np.any(target):
+            raise ValidationError(
+                "A malha não contém nenhum nó no alvo.", parameters={"field": "target"}
+            )
+        return cls(
+            axes,
+            _readonly(nodes),
+            _readonly(target),
+            _readonly(nodes[0].copy()),
+            _readonly(nodes[-1].copy()),
+        )
+
+    def stencils(self, points: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Return flat indices, weights, and validity. Invalid rows are all zero."""
+        xy = np.asarray(points, dtype=float)
+        d = len(self.axes)
+        if xy.ndim != 2 or xy.shape[1] != d:
+            raise ValidationError(
+                "Dimensões incompatíveis na consulta de malha.", parameters={"field": "x"}
+            )
+        valid = np.all(np.isfinite(xy) & (xy >= self.lower) & (xy <= self.upper), axis=1)
+        indices = np.zeros((len(xy), d + 1), dtype=np.int32)
+        weights = np.zeros((len(xy), d + 1))
+        p = xy[valid]
+        if not len(p):
+            return indices, weights, valid
+        low = np.empty(p.shape, dtype=np.int32)
+        frac = np.empty(p.shape)
+        shape = tuple(map(len, self.axes))
+        strides = np.asarray([math.prod(shape[j + 1 :]) for j in range(d)], dtype=np.int32)
+        for j, axis in enumerate(self.axes):
+            # Valid upper endpoints use the final cell with fraction exactly 1.
+            k = np.minimum(np.searchsorted(axis, p[:, j], side="right") - 1, len(axis) - 2)
+            low[:, j] = k
+            frac[:, j] = (p[:, j] - axis[k]) / (axis[k + 1] - axis[k])
+        order = np.argsort(-frac, axis=1, kind="stable")
+        t = np.take_along_axis(frac, order, axis=1)
+        corner = low @ strides
+        indices[valid, 0] = corner
+        indices[valid, 1:] = corner[:, None] + np.cumsum(strides[order], axis=1)
+        weights[valid, 0] = 1 - t[:, 0]
+        weights[valid, 1:d] = t[:, :-1] - t[:, 1:]
+        weights[valid, d] = t[:, -1]
+        return indices, weights, valid
+
+
+def check_transport_budget(problem: OptimalControlProblem, nodes: int) -> dict[str, int]:
+    """Reserve a bounded d+1 stencil for arbitrary meshes before table allocation."""
+    if isinstance(nodes, bool) or not isinstance(nodes, int) or nodes < 1:
+        raise ValidationError("Número de nós inválido.", parameters={"field": "grid"})
+    d, m = len(problem.states), len(problem.actions)
+    actions = math.prod(problem.action_points)
+    pairs, stencil = nodes * actions, d + 1
+    estimate = 2 * (pairs * (stencil * 16 + 40) + nodes * (d * 8 + 64) + actions * m * 8)
+    usage = {
+        "nodes": nodes,
+        "actions": actions,
+        "pairs": pairs,
+        "stencil_width": stencil,
+        "estimated_bytes": estimate,
+    }
+    limits = GRID_LIMITS[problem.profile]
+    if any(a > b for a, b in zip((nodes, actions, pairs, estimate), limits, strict=True)):
+        raise ResourceLimitError(
+            "Reduza a malha ou a grade de ações antes de calcular.",
+            parameters={"field": "grid", **usage},
+        )
+    return usage
+
+
+def _dynamics(problem: OptimalControlProblem, x: np.ndarray, u: np.ndarray) -> np.ndarray:
+    # Include a state column first so a constant expression broadcasts to the batch.
+    env = {var.name: x[:, j] for j, var in enumerate(problem.states)}
+    env.update((var.name, np.full(len(x), u[j])) for j, var in enumerate(problem.actions))
+    parts = [evaluate_vectorized(e, env) for e in problem.dynamics]
+    return np.column_stack(parts)
+
+
+def _displacement(dt: float, f0: np.ndarray, f1: np.ndarray) -> np.ndarray:
+    # Average before multiplying by dt to keep the step numerically finite.
+    # The equal-rate branch avoids discarding identical subnormal rates.
+    return np.asarray(dt * np.where(f0 == f1, f0, 0.5 * f0 + 0.5 * f1))
+
+
+def _converged(
+    y: np.ndarray, x: np.ndarray, dt: float, f0: np.ndarray, f1: np.ndarray
+) -> np.ndarray:
+    # Evaluate the actual trapezoidal residual, not a solver status or iterate change.
+    with np.errstate(over="ignore", invalid="ignore"):
+        displacement = _displacement(dt, f0, f1)
+        residual = (y - x) - displacement
+        magnitude = np.maximum(np.abs(y), np.abs(x))
+        roundoff = magnitude - np.nextafter(magnitude, 0)
+        tolerance = _STEP_TOL * np.abs(displacement) + 2 * roundoff
+        return np.all(np.isfinite(residual) & (np.abs(residual) <= tolerance), axis=-1)
+
+
+def _step_error(x: np.ndarray, u: np.ndarray, dt: float) -> NumericalInconclusiveError:
+    return NumericalInconclusiveError(
+        "Não foi possível resolver o passo trapezoidal implícito. Reduza Δt.",
+        parameters={"field": "dt", "state": x.tolist(), "action": u.tolist(), "dt": dt},
+    )
+
+
+def _scalar_root(
+    problem: OptimalControlProblem, x: np.ndarray, u: np.ndarray, f0: np.ndarray
+) -> np.ndarray:
+    def residual(y: np.ndarray) -> np.ndarray:
+        f1 = problem.dynamics_at(y, u)
+        with np.errstate(over="ignore", invalid="ignore"):
+            return (y - x) - _displacement(problem.dt, f0, f1)
+
+    with np.errstate(all="ignore"):
+        seed = x + problem.dt * f0
+    # Both attempts solve the same nonlinear trapezoidal equation.
+    for guess in (seed, x):
+        if not np.all(np.isfinite(guess)):
+            continue
+        try:
+            y = np.asarray(root(residual, guess, options={"maxfev": 100, "xtol": 1e-11}).x)
+            if np.all(np.isfinite(y)) and _converged(
+                y, x, problem.dt, f0, problem.dynamics_at(y, u)
+            ):
+                return y
+        except (ValidationError, ArithmeticError, ValueError):
+            continue
+    raise _step_error(x, u, problem.dt)
+
+
+def _check_cancel(cancel_check: Callable[[], bool] | None) -> None:
+    if cancel_check is not None and cancel_check():
+        raise CancelledError("Transporte cancelado.")
+
+
+def _advance(
+    problem: OptimalControlProblem,
+    x: np.ndarray,
+    u: np.ndarray,
+    cancel_check: Callable[[], bool] | None = None,
+) -> np.ndarray:
+    try:
+        f0 = _dynamics(problem, x, u)
+    except (ValidationError, ArithmeticError, ValueError) as exc:
+        # Scalar reevaluation preserves the contract's field and point diagnostics.
+        for row in x:
+            problem.dynamics_at(row, u)
+        raise ValidationError(
+            "Dinâmica não avaliável durante o transporte.", parameters={"field": "dynamics"}
+        ) from exc
+    out = np.empty_like(x)
+    active = np.arange(len(x))
+    with np.errstate(over="ignore", invalid="ignore"):
+        predictor = x + problem.dt * f0
+    # A finite predictor is only a starting iterate. It can be returned only
+    # when checked against the full implicit trapezoidal equation below.
+    guess = np.where(np.isfinite(predictor), predictor, x)
+    # Vectorized Picard solves the implicit equation cheaply on ordinary meshes.
+    # Rows that are stiff or outside the expression domain during iteration use
+    # a checked nonlinear root solve, never an explicit time integrator.
+    for iteration in range(48):
+        if iteration % 8 == 0:
+            _check_cancel(cancel_check)
+        if not len(active):
+            break
+        try:
+            f1 = _dynamics(problem, guess, u)
+        except (ValidationError, ArithmeticError, ValueError):
+            break
+        done = _converged(guess, x[active], problem.dt, f0[active], f1)
+        out[active[done]] = guess[done]
+        active = active[~done]
+        with np.errstate(over="ignore", invalid="ignore"):
+            guess = x[active] + _displacement(problem.dt, f0[active], f1[~done])
+        if not np.all(np.isfinite(guess)):
+            break
+    for at, i in enumerate(active):
+        if at % 32 == 0:
+            _check_cancel(cancel_check)
+        out[i] = _scalar_root(problem, x[i], u, f0[i])
+    return out
+
+
+def _inputs(problem: OptimalControlProblem, x: Vector, u: Vector) -> tuple[np.ndarray, np.ndarray]:
+    vectors = []
+    for raw, bounds, field in ((x, problem.states, "x"), (u, problem.actions, "u")):
+        try:
+            value = np.asarray(raw, dtype=float)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValidationError("Vetor inválido.", parameters={"field": field}) from exc
+        if (
+            value.shape != (len(bounds),)
+            or not np.all(np.isfinite(value))
+            or not all(b.lower <= v <= b.upper for v, b in zip(value, bounds, strict=True))
+        ):
+            raise ValidationError("Vetor incompatível com o domínio.", parameters={"field": field})
+        vectors.append(value)
+    return vectors[0], vectors[1]
+
+
+def implicit_trapezoidal_step(problem: OptimalControlProblem, x: Vector, u: Vector) -> np.ndarray:
+    """Compute the held-action endpoint, without clipping an outside endpoint."""
+    sx, su = _inputs(problem, x, u)
+    return _advance(problem, sx[None, :], su)[0]
+
+
+def _rates(problem: OptimalControlProblem, x: np.ndarray, u: np.ndarray) -> np.ndarray:
+    if problem.cost is None:
+        return np.ones(len(x))
+    if isinstance(problem.cost, tuple):
+        c, q, r = problem.cost
+        with np.errstate(over="ignore", invalid="ignore"):
+            return np.asarray(c + np.square(x) @ np.asarray(q) + u @ np.asarray(r) @ u)
+    env = {var.name: x[:, j] for j, var in enumerate(problem.states)}
+    env.update((var.name, np.full(len(x), u[j])) for j, var in enumerate(problem.actions))
+    try:
+        return evaluate_vectorized(problem.cost, env)
+    except (ValidationError, ArithmeticError, ValueError) as exc:
+        for row in x:
+            problem.cost_at(row, u)
+        raise ValidationError(
+            "Custo não avaliável durante o transporte.", parameters={"field": "cost"}
+        ) from exc
+
+
+def _positive_rates(problem: OptimalControlProblem, x: np.ndarray, u: np.ndarray) -> np.ndarray:
+    rates = _rates(problem, x, u)
+    bad = ~np.isfinite(rates) | ((rates <= 0) & ~_target(problem, x))
+    if np.any(bad):
+        row = x[int(np.argmax(bad))]
+        raise ValidationError(
+            "Custo deve ser finito e positivo fora do alvo.",
+            parameters={"field": "cost", "state": row.tolist(), "action": u.tolist()},
+        )
+    return rates
+
+
+def _costs(
+    problem: OptimalControlProblem, x: np.ndarray, y: np.ndarray, u: np.ndarray, rates: np.ndarray
+) -> np.ndarray:
+    # halving rates first also works when dt/2 would underflow for a subnormal dt.
+    with np.errstate(over="ignore", invalid="ignore"):
+        g = _displacement(problem.dt, rates, _positive_rates(problem, y, u))
+    bad = ~np.isfinite(g) | (g <= 0)
+    if np.any(bad):
+        i = int(np.argmax(bad))
+        raise ValidationError(
+            "O custo trapezoidal integrado deve ser finito e positivo.",
+            parameters={
+                "field": "cost",
+                "state": x[i].tolist(),
+                "successor": y[i].tolist(),
+                "action": u.tolist(),
+            },
+        )
+    return np.asarray(g)
+
+
+def held_transition(
+    problem: OptimalControlProblem, x: Vector, u: Vector
+) -> tuple[np.ndarray, float] | None:
+    """Admissible endpoint and cost; None for an absorbing start or exit."""
+    sx, su = _inputs(problem, x, u)
+    if problem.contains_target(sx):
+        return None
+    row = sx[None, :]
+    rates = _positive_rates(problem, row, su)
+    y = _advance(problem, row, su)
+    if any(not b.lower <= v <= b.upper for v, b in zip(y[0], problem.states, strict=True)):
+        return None
+    return y[0], float(_costs(problem, row, y, su, rates)[0])
+
+
+@dataclass(frozen=True)
+class Transport:
+    """Compact immutable node/action table. Invalid rows have zero placeholders."""
+
+    mesh: TransportMesh
+    actions: np.ndarray
+    indices: np.ndarray
+    weights: np.ndarray
+    costs: np.ndarray
+    admissible: np.ndarray
+
+
+def build_transport(
+    problem: OptimalControlProblem,
+    mesh: TransportMesh | None = None,
+    *,
+    cancel_check: Callable[[], bool] | None = None,
+) -> Transport:
+    """Precompute shape (nodes, actions, d+1) and (nodes, actions) tables."""
+    _check_cancel(cancel_check)
+    if mesh is None:
+        mesh = CartesianMesh.from_problem(problem)
+    n, d = len(mesh.nodes), len(problem.states)
+    budget = check_transport_budget(problem, n)
+    lower = np.asarray([x.lower for x in problem.states])
+    upper = np.asarray([x.upper for x in problem.states])
+    if (
+        mesh.nodes.shape != (n, d)
+        or mesh.target_mask.shape != (n,)
+        or mesh.target_mask.dtype != np.bool_
+        or not np.array_equal(mesh.lower, lower)
+        or not np.array_equal(mesh.upper, upper)
+        or not np.all(np.isfinite(mesh.nodes) & (mesh.nodes >= lower) & (mesh.nodes <= upper))
+        or not np.array_equal(mesh.target_mask, _target(problem, mesh.nodes))
+        or not np.any(mesh.target_mask)
+    ):
+        raise ValidationError(
+            "Malha incompatível com o domínio ou alvo.", parameters={"field": "grid"}
+        )
+    actions = _cartesian(problem.action_axes())
+    shape = (n, budget["actions"])
+    indices = np.zeros((*shape, d + 1), dtype=np.int32)
+    weights = np.zeros((*shape, d + 1))
+    costs = np.zeros(shape)
+    admissible = np.zeros(shape, dtype=bool)
+    active = np.flatnonzero(~mesh.target_mask)
+    for j, u in enumerate(actions):
+        for lo in range(0, len(active), _BATCH_SIZE):
+            _check_cancel(cancel_check)
+            rows = active[lo : lo + _BATCH_SIZE]
+            x = mesh.nodes[rows]
+            r0 = _positive_rates(problem, x, u)
+            y = _advance(problem, x, u, cancel_check)
+            inside = np.all((y >= lower) & (y <= upper), axis=1)
+            if not np.any(inside):
+                continue
+            ids, w, located = mesh.stencils(y[inside])
+            if (
+                ids.shape != (int(inside.sum()), d + 1)
+                or w.shape != ids.shape
+                or located.shape != (len(ids),)
+                or not np.all(located)
+                or not np.issubdtype(ids.dtype, np.integer)
+                or np.any((ids < 0) | (ids >= n))
+                or not np.all(np.isfinite(w) & (w >= 0))
+                or not np.allclose(w.sum(axis=1), 1, rtol=0, atol=16 * np.finfo(float).eps)
+            ):
+                raise NumericalInconclusiveError(
+                    "Estêncil não cobre o domínio ou não é positivo.", parameters={"field": "grid"}
+                )
+            good = rows[inside]
+            indices[good, j] = ids
+            weights[good, j] = w
+            costs[good, j] = _costs(problem, x[inside], y[inside], u, r0[inside])
+            admissible[good, j] = True
+    return Transport(mesh, *(_readonly(a) for a in (actions, indices, weights, costs, admissible)))

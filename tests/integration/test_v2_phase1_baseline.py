@@ -44,7 +44,9 @@ def test_v2_phase1_baseline_artifacts_are_complete_and_valid():
     journeys = data["journey_matrix"]
     assert len(journeys) >= 7
     for journey in journeys:
-        assert journey["protecting_tests"], f"Journey {journey['journey_id']} lacks protecting tests"
+        assert journey["protecting_tests"], (
+            f"Journey {journey['journey_id']} lacks protecting tests"
+        )
         for rel in journey["protecting_tests"]:
             assert (ROOT / rel).is_file(), f"Missing journey protecting test: {rel}"
 

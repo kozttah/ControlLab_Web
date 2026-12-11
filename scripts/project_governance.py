@@ -118,40 +118,46 @@ def corrective(wp):
     return bool(re.match(r"^WP-AUDIT\d*-FIX-", wp["wp_id"]))
 
 
-def archived_assessments(state, root):
-    """Read the passive evidence ledger, checking its identity and record names."""
-    ref = state.get("assessments_archive")
-    if ref is None:
-        return {"gates": {}, "work_packages": {}}
-    require(isinstance(ref, dict), "Assessment archive reference must be an object")
+def read_history_archive(ref, root, label):
+    """Read and pin a repository-relative passive audit ledger."""
+    require(isinstance(ref, dict), f"{label} archive reference must be an object")
     path_value, digest = ref.get("path"), ref.get("sha256")
     require(
         isinstance(path_value, str)
         and path_value.startswith("docs/audits/history/")
         and path_value.endswith(".json"),
-        "Assessment archive must be JSON in docs/audits/history",
+        f"{label} archive must be JSON in docs/audits/history",
     )
     path = evidence_file(Path(root), path_value)
     require(
         path.is_relative_to((Path(root) / "docs/audits/history").resolve()),
-        "Assessment archive escapes the audit history directory",
+        f"{label} archive escapes the audit history directory",
     )
     raw = path.read_bytes()
     require(
         isinstance(digest, str) and hashlib.sha256(raw).hexdigest() == digest,
-        "Assessment archive checksum mismatch",
+        f"{label} archive checksum mismatch",
     )
     try:
         history = json.loads(raw)
     except (ValueError, UnicodeError) as exc:
-        raise GovernanceError("Invalid JSON assessment archive") from exc
+        raise GovernanceError(f"Invalid JSON {label.lower()} archive") from exc
     require(
         isinstance(history, dict)
         and history.get("format_version") == 1
         and isinstance(history.get("base_commit"), str)
         and bool(re.fullmatch(r"[0-9a-f]{40}", history["base_commit"])),
-        "Invalid assessment archive identity",
+        f"Invalid {label.lower()} archive identity",
     )
+    return history
+
+
+def archived_assessments(state, root):
+    """Read the passive evidence ledger, checking its identity and record names."""
+    ref = state.get("assessments_archive")
+    if ref is None:
+        return {"gates": {}, "work_packages": {}}
+    history = read_history_archive(ref, root, "Assessment")
     allowed = {
         "gates": set(state.get("gates", {})),
         "work_packages": {w["wp_id"] for w in state.get("work_packages", [])},
@@ -165,6 +171,56 @@ def archived_assessments(state, root):
             f"Invalid assessment archive group: {group}",
         )
     return history
+
+
+def archived_work_package_stub(wp):
+    return {
+        "wp_id": wp["wp_id"],
+        "phase": wp["phase"],
+        "status": wp["status"],
+        "dependencies": wp.get("dependencies", []),
+        "archived": True,
+    }
+
+
+def resolve_work_packages(state, root=ROOT):
+    """Hydrate validated archive stubs; the queue order and dependency IDs stay intact."""
+    queue = state["work_packages"]
+    refs = state.get("work_package_archives", [])
+    require(isinstance(refs, list), "WorkPackage archive references must be an array")
+    archived = {}
+    for ref in refs:
+        history = read_history_archive(ref, root, "WorkPackage")
+        records = history.get("work_packages")
+        require(isinstance(records, dict) and bool(records), "WorkPackage archive records required")
+        for wp_id, entry in records.items():
+            require(
+                isinstance(entry, dict)
+                and entry.get("wp_id") == wp_id
+                and entry.get("status") == "ACCEPTED_BY_F9"
+                and isinstance(entry.get("phase"), str)
+                and bool(entry["phase"])
+                and "archived" not in entry,
+                f"Invalid archived WorkPackage: {wp_id}",
+            )
+            require(wp_id not in archived, f"Duplicate archived WorkPackage: {wp_id}")
+            archived[wp_id] = entry
+    stubs = [wp for wp in queue if "archived" in wp]
+    require(
+        {wp["wp_id"] for wp in stubs} == archived.keys(),
+        "WorkPackage archive and queue stubs disagree",
+    )
+    for stub in stubs:
+        wp_id = stub["wp_id"]
+        require(
+            stub == archived_work_package_stub(archived[wp_id]), f"Invalid archive stub: {wp_id}"
+        )
+    in_progress = {wp.get("phase") for wp in queue if wp["status"] != "ACCEPTED_BY_F9"}
+    require(
+        not any(wp["phase"] in in_progress for wp in archived.values()),
+        "Cannot archive WorkPackages from an open phase",
+    )
+    return [archived[wp["wp_id"]] if "archived" in wp else wp for wp in queue]
 
 
 def validate_state(state, root=ROOT):
@@ -181,6 +237,8 @@ def validate_state(state, root=ROOT):
     by_id = {w["wp_id"]: w for w in wps}
     require(len(by_id) == len(wps), "Duplicate WorkPackage ID")
     archived_assessments(state, root)
+    wps = resolve_work_packages(state, root)
+    by_id = {w["wp_id"]: w for w in wps}
     visited, visiting = set(), set()
 
     def visit(wp_id):
@@ -279,30 +337,57 @@ def validate_state(state, root=ROOT):
             )
     release = state.get("release_governance", {})
     if release.get("status") == "VERIFIED_BY_FILE_GOVERNANCE":
-        require(release.get("mode") == "personal_repository_file_ci" and release.get("decision") == "ADR-009",
-                "ADR-009 file governance decision required")
+        require(
+            release.get("mode") == "personal_repository_file_ci"
+            and release.get("decision") == "ADR-009",
+            "ADR-009 file governance decision required",
+        )
         adr = state.get("architecture_decisions", {}).get("ADR-009", {})
         require(adr.get("status") == "ACCEPTED", "ADR-009 must be accepted")
         evidence_file(root, adr.get("evidence_ref"))
-        require(set(release.get("required_controls", [])) == {"project_governance", "ci_gate", "f9_handoffs"},
-                "ADR-009 requires all local/CI controls")
-        require(by_id.get("WP-AUDIT2-FIX-F9-PROTECTION", {}).get("status") == "ACCEPTED_BY_F9",
-                "ADR-009 protection handoff must be accepted")
+        require(
+            set(release.get("required_controls", []))
+            == {"project_governance", "ci_gate", "f9_handoffs"},
+            "ADR-009 requires all local/CI controls",
+        )
+        require(
+            by_id.get("WP-AUDIT2-FIX-F9-PROTECTION", {}).get("status") == "ACCEPTED_BY_F9",
+            "ADR-009 protection handoff must be accepted",
+        )
         evidence_file(root, release.get("evidence_ref"))
-    native_gate = state.get("architecture_decisions", {}).get("ADR-010", {}).get("status") == "ACCEPTED"
+    native_gate = (
+        state.get("architecture_decisions", {}).get("ADR-010", {}).get("status") == "ACCEPTED"
+    )
     gate = state["gates"]["G-0B"]
     if native_gate and gate["status"] == "ACCEPTED_BY_F9":
         proof = gate.get("validation", {})
-        require(proof.get("backend") == "native_primal_dual" and proof.get("independent_primal_dual") is True,
-                "ADR-010 requires native primal/dual audit")
-        require(set(proof.get("normative_tests", [])) >= {"T-SDP-A1", "T-SDP-A2", "T-SDP-A3", "T-SDP-B1", "T-SDP-C1", "T-SDP-D1", "T-SDP-D2"},
-                "ADR-010 ladder evidence required")
-        require(set(proof.get("offline_exports", [])) >= {"cvxpy", "yalmip"}, "ADR-010 offline export evidence required")
+        require(
+            proof.get("backend") == "native_primal_dual"
+            and proof.get("independent_primal_dual") is True,
+            "ADR-010 requires native primal/dual audit",
+        )
+        require(
+            set(proof.get("normative_tests", []))
+            >= {"T-SDP-A1", "T-SDP-A2", "T-SDP-A3", "T-SDP-B1", "T-SDP-C1", "T-SDP-D1", "T-SDP-D2"},
+            "ADR-010 ladder evidence required",
+        )
+        require(
+            set(proof.get("offline_exports", [])) >= {"cvxpy", "yalmip"},
+            "ADR-010 offline export evidence required",
+        )
         reports = proof.get("browser_evidence", [])
         require(len(reports) >= 2, "ADR-010 browser evidence files required")
         browsers, builds = set(), set()
-        cases = {"LP_A1", "LP_A2_INFEASIBLE", "LP_A3_UNBOUNDED", "PSD_2x2_B1", "SDP_3x3_C1",
-                 "CTRL_STAB_D1", "CTRL_BRL_D2_FIXED", "CTRL_BRL_D2_MIN"}
+        cases = {
+            "LP_A1",
+            "LP_A2_INFEASIBLE",
+            "LP_A3_UNBOUNDED",
+            "PSD_2x2_B1",
+            "SDP_3x3_C1",
+            "CTRL_STAB_D1",
+            "CTRL_BRL_D2_FIXED",
+            "CTRL_BRL_D2_MIN",
+        }
         for reference in reports:
             report = json.loads(evidence_file(root, reference).read_text())
             browsers.add(report.get("browser_kind", "").lower())
@@ -310,12 +395,18 @@ def validate_state(state, root=ROOT):
             evidence = report.get("evidence", {})
             assay = evidence.get("assay", {}).get("data", {})
             native = assay.get("backends", {}).get("native_primal_dual", {})
-            require(evidence.get("platform") == "emscripten" and assay.get("overall_passed") is True,
-                    "ADR-010 requires successful real Wasm assay")
-            require(native.get("passed") is True and cases <= set(native.get("cases", {})),
-                    "ADR-010 native ladder incomplete")
-            require(all(native["cases"][case].get("passed") is True for case in cases),
-                    "ADR-010 native ladder failed")
+            require(
+                evidence.get("platform") == "emscripten" and assay.get("overall_passed") is True,
+                "ADR-010 requires successful real Wasm assay",
+            )
+            require(
+                native.get("passed") is True and cases <= set(native.get("cases", {})),
+                "ADR-010 native ladder incomplete",
+            )
+            require(
+                all(native["cases"][case].get("passed") is True for case in cases),
+                "ADR-010 native ladder failed",
+            )
             exports = evidence.get("exports", [])
             require(
                 len(exports) >= 2
@@ -347,7 +438,10 @@ def validate_state(state, root=ROOT):
             "Stable release requires every mandatory gate to pass",
         )
         release = state.get("release_governance", {})
-        require(release.get("status") in {"VERIFIED", "VERIFIED_BY_FILE_GOVERNANCE"}, "Stable release requires governance evidence")
+        require(
+            release.get("status") in {"VERIFIED", "VERIFIED_BY_FILE_GOVERNANCE"},
+            "Stable release requires governance evidence",
+        )
         evidence_file(root, release.get("evidence_ref"))
     return {
         "work_packages": len(wps),
@@ -373,6 +467,20 @@ def select_next_work_package(state):
 def validate_transition(previous, current, root=ROOT):
     validate_state(current, root)
     current_history = archived_assessments(current, root)
+    prior_refs = previous.get("work_package_archives", [])
+    require(
+        current.get("work_package_archives", [])[: len(prior_refs)] == prior_refs,
+        "Existing WorkPackage archive references must remain immutable",
+    )
+    old_wps = {w["wp_id"]: w for w in resolve_work_packages(previous, root)}
+    new_wps = {w["wp_id"]: w for w in resolve_work_packages(current, root)}
+    for wp in current["work_packages"]:
+        if "archived" in wp:
+            wp_id = wp["wp_id"]
+            require(
+                old_wps.get(wp_id) == new_wps[wp_id],
+                f"{wp_id}: archived WorkPackage must preserve the previous full record",
+            )
     old_ref = previous.get("assessments_archive")
     if old_ref is not None:
         require(
@@ -383,8 +491,8 @@ def validate_transition(previous, current, root=ROOT):
         ("gates", previous["gates"], current["gates"]),
         (
             "work_packages",
-            {w["wp_id"]: w for w in previous["work_packages"]},
-            {w["wp_id"]: w for w in current["work_packages"]},
+            old_wps,
+            new_wps,
         ),
     ):
         for name, old in old_entries.items():

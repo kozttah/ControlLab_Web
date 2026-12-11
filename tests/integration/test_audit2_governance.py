@@ -327,3 +327,62 @@ def test_bootstrap_cannot_overwrite_an_initialized_checkout(tmp_path):
     assert "nenhum arquivo foi alterado" in run.stderr
     assert state.read_text() == '{"preserve": true}\n'
     assert sorted(p.name for p in tmp_path.iterdir()) == ["PROJECT_STATE.json", "setup_repo.py"]
+
+
+def write_work_package_archive(root, wp):
+    path = root / "docs/audits/history/work-packages.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps({"format_version": 1, "base_commit": SHA, "work_packages": {wp["wp_id"]: wp}})
+    )
+    return {
+        "path": path.relative_to(root).as_posix(),
+        "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+    }
+
+
+def test_archived_work_package_keeps_queue_and_evidence(state, tmp_path):
+    accept(state, tmp_path)
+    old_wp = state["work_packages"][0]
+    old_wp["phase"] = "closed"
+    next_wp = {"wp_id": "NEXT", "status": "PENDING", "dependencies": [old_wp["wp_id"]]}
+    state["work_packages"].append(next_wp)
+    candidate = copy.deepcopy(state)
+    candidate["work_package_archives"] = [write_work_package_archive(tmp_path, old_wp)]
+    stub = {
+        "wp_id": old_wp["wp_id"],
+        "status": "ACCEPTED_BY_F9",
+        "phase": "closed",
+        "dependencies": [],
+        "archived": True,
+    }
+    candidate["work_packages"][0] = stub
+    validate_transition(state, candidate, tmp_path)
+    assert validate_state(candidate, tmp_path)["accepted"] == 1
+    assert select_next_work_package(candidate)["wp_id"] == "NEXT"
+
+    damaged = copy.deepcopy(candidate)
+    damaged["work_packages"][0]["dependencies"] = ["BAD"]
+    with pytest.raises(GovernanceError, match="Invalid archive stub"):
+        validate_state(damaged, tmp_path)
+    damaged = copy.deepcopy(candidate)
+    damaged["work_packages"][1]["phase"] = "closed"
+    with pytest.raises(GovernanceError, match="open phase"):
+        validate_state(damaged, tmp_path)
+    damaged = copy.deepcopy(candidate)
+    damaged["work_packages"].pop(0)
+    with pytest.raises(GovernanceError, match="archive and queue stubs"):
+        validate_state(damaged, tmp_path)
+    with pytest.raises(GovernanceError, match="immutable"):
+        validate_transition(candidate, state, tmp_path)
+
+    ledger = tmp_path / candidate["work_package_archives"][0]["path"]
+    ledger.write_text(ledger.read_text() + "\n")
+    with pytest.raises(GovernanceError, match="checksum mismatch"):
+        validate_state(candidate, tmp_path)
+    # Even re-hashing a modified first migration must not erase metadata.
+    candidate["work_package_archives"] = [
+        write_work_package_archive(tmp_path, {**old_wp, "acceptance_scope": "modified"})
+    ]
+    with pytest.raises(GovernanceError, match="preserve the previous full record"):
+        validate_transition(state, candidate, tmp_path)

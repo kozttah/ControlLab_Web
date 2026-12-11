@@ -1,0 +1,326 @@
+{
+  "schema_version": 1,
+  "revision": "1f230846e6ec6709d23449a2ede380b6b2c33aab",
+  "handlers": [
+    {
+      "path": "control_lab/core/model_reuse.py",
+      "symbol": "reuse_model",
+      "line": 187,
+      "caught": "Exception",
+      "fingerprint": "32c0dac0a4389209ed0d2017e11d29b6d98103cd441fab0f9fd128acbe1aad35",
+      "classification": "typed_boundary",
+      "owner": "F1",
+      "reason": "Result/RPC sentinela failure, sem dado; preserva erro de domínio e distingue erro de implementação."
+    },
+    {
+      "path": "control_lab/core/rpc.py",
+      "symbol": "dispatch",
+      "line": 4411,
+      "caught": "Exception",
+      "fingerprint": "18ab5496c00501aa1924b981d66d203af9652f19075d5d87a7b8f5ff847419ab",
+      "classification": "typed_boundary",
+      "owner": "F1",
+      "reason": "Result/RPC sentinela failure, sem dado; preserva erro de domínio e distingue erro de implementação."
+    },
+    {
+      "path": "control_lab/core/rpc.py",
+      "symbol": "dispatch",
+      "line": 4441,
+      "caught": "Exception",
+      "fingerprint": "7618c89cb4921611cd8948816899dd9b1685bb9eb94a87b2f41b3af9e3de9d54",
+      "classification": "typed_boundary",
+      "owner": "F1",
+      "reason": "Result/RPC sentinela failure, sem dado; preserva erro de domínio e distingue erro de implementação."
+    },
+    {
+      "path": "control_lab/experimental/sdp_educational/solver.py",
+      "symbol": "solve_sdp_educational",
+      "line": 311,
+      "caught": "Exception",
+      "fingerprint": "3d347ad12fd0ff689819d543677d08df014379812e40cbf578b971a610f4eeda",
+      "classification": "misclassified_failure",
+      "owner": "F6",
+      "reason": "Retorna failure, mas rotula exceção inesperada como NumericalInconclusiveError; distinguir defeito interno de não convergência."
+    },
+    {
+      "path": "control_lab/frequency/mimo/synthesis.py",
+      "symbol": "_solve_hinf_care",
+      "line": 1451,
+      "caught": "Exception",
+      "fingerprint": "01a5747da929e0b2a9a5b22167896f2e9dc6606e753bb57f610d46d400e2a403",
+      "classification": "silent_candidate_rejection",
+      "owner": "F3",
+      "reason": "Descarta tentativa ARE ou interrompe refinamento Lyapunov; sob falha inesperada o resultado anterior pode continuar sem diagnóstico."
+    },
+    {
+      "path": "control_lab/frequency/mimo/synthesis.py",
+      "symbol": "_solve_hinf_care",
+      "line": 1469,
+      "caught": "Exception",
+      "fingerprint": "9715426ef0c83078f7b3e37826a6d7406f5647fe2599b5abf3b4f2e44b22e263",
+      "classification": "silent_candidate_rejection",
+      "owner": "F3",
+      "reason": "Descarta tentativa ARE ou interrompe refinamento Lyapunov; sob falha inesperada o resultado anterior pode continuar sem diagnóstico."
+    },
+    {
+      "path": "control_lab/identification/arx.py",
+      "symbol": "fit_arx",
+      "line": 690,
+      "caught": "Exception",
+      "fingerprint": "0e05547920629ab7a4dc60fb901794e43598c7132dee1cf1d061dad0937cec7f",
+      "classification": "misclassified_failure",
+      "owner": "F4",
+      "reason": "Retorna failure, mas handle_id_failure traduz exceções não tipadas em ValidationError; erro de implementação pode parecer erro do usuário."
+    },
+    {
+      "path": "control_lab/identification/arx.py",
+      "symbol": "select_arx_order",
+      "line": 826,
+      "caught": "Exception",
+      "fingerprint": "0e05547920629ab7a4dc60fb901794e43598c7132dee1cf1d061dad0937cec7f",
+      "classification": "misclassified_failure",
+      "owner": "F4",
+      "reason": "Retorna failure, mas handle_id_failure traduz exceções não tipadas em ValidationError; erro de implementação pode parecer erro do usuário."
+    },
+    {
+      "path": "control_lab/identification/oe.py",
+      "symbol": "fit_oe",
+      "line": 583,
+      "caught": "Exception",
+      "fingerprint": "0e05547920629ab7a4dc60fb901794e43598c7132dee1cf1d061dad0937cec7f",
+      "classification": "misclassified_failure",
+      "owner": "F4",
+      "reason": "Retorna failure, mas handle_id_failure traduz exceções não tipadas em ValidationError; erro de implementação pode parecer erro do usuário."
+    },
+    {
+      "path": "control_lab/identification/preprocessing.py",
+      "symbol": "check_persistence_of_excitation",
+      "line": 477,
+      "caught": "Exception",
+      "fingerprint": "0e05547920629ab7a4dc60fb901794e43598c7132dee1cf1d061dad0937cec7f",
+      "classification": "misclassified_failure",
+      "owner": "F4",
+      "reason": "Retorna failure, mas handle_id_failure traduz exceções não tipadas em ValidationError; erro de implementação pode parecer erro do usuário."
+    },
+    {
+      "path": "control_lab/identification/preprocessing.py",
+      "symbol": "preprocess_dataset",
+      "line": 719,
+      "caught": "Exception",
+      "fingerprint": "0e05547920629ab7a4dc60fb901794e43598c7132dee1cf1d061dad0937cec7f",
+      "classification": "misclassified_failure",
+      "owner": "F4",
+      "reason": "Retorna failure, mas handle_id_failure traduz exceções não tipadas em ValidationError; erro de implementação pode parecer erro do usuário."
+    },
+    {
+      "path": "control_lab/identification/preprocessing.py",
+      "symbol": "split_train_validation",
+      "line": 902,
+      "caught": "Exception",
+      "fingerprint": "0e05547920629ab7a4dc60fb901794e43598c7132dee1cf1d061dad0937cec7f",
+      "classification": "misclassified_failure",
+      "owner": "F4",
+      "reason": "Retorna failure, mas handle_id_failure traduz exceções não tipadas em ValidationError; erro de implementação pode parecer erro do usuário."
+    },
+    {
+      "path": "control_lab/identification/subspace.py",
+      "symbol": "fit_subspace",
+      "line": 596,
+      "caught": "Exception",
+      "fingerprint": "d17c2d389903e358fc1d8d3b4ba280d5cb6880cf34e3a2848c367394358b7c1e",
+      "classification": "typed_boundary",
+      "owner": "F4",
+      "reason": "Distingue falha numérica e interna; encadeia a causa ao levantar."
+    },
+    {
+      "path": "control_lab/identification/validation.py",
+      "symbol": "predict",
+      "line": 749,
+      "caught": "Exception",
+      "fingerprint": "0e05547920629ab7a4dc60fb901794e43598c7132dee1cf1d061dad0937cec7f",
+      "classification": "misclassified_failure",
+      "owner": "F4",
+      "reason": "Retorna failure, mas handle_id_failure traduz exceções não tipadas em ValidationError; erro de implementação pode parecer erro do usuário."
+    },
+    {
+      "path": "control_lab/identification/validation.py",
+      "symbol": "simulate",
+      "line": 883,
+      "caught": "Exception",
+      "fingerprint": "0e05547920629ab7a4dc60fb901794e43598c7132dee1cf1d061dad0937cec7f",
+      "classification": "misclassified_failure",
+      "owner": "F4",
+      "reason": "Retorna failure, mas handle_id_failure traduz exceções não tipadas em ValidationError; erro de implementação pode parecer erro do usuário."
+    },
+    {
+      "path": "control_lab/identification/validation.py",
+      "symbol": "validate_model",
+      "line": 1112,
+      "caught": "Exception",
+      "fingerprint": "0e05547920629ab7a4dc60fb901794e43598c7132dee1cf1d061dad0937cec7f",
+      "classification": "misclassified_failure",
+      "owner": "F4",
+      "reason": "Retorna failure, mas handle_id_failure traduz exceções não tipadas em ValidationError; erro de implementação pode parecer erro do usuário."
+    },
+    {
+      "path": "control_lab/identification/validation.py",
+      "symbol": "publish_identified_model",
+      "line": 1261,
+      "caught": "Exception",
+      "fingerprint": "0e05547920629ab7a4dc60fb901794e43598c7132dee1cf1d061dad0937cec7f",
+      "classification": "misclassified_failure",
+      "owner": "F4",
+      "reason": "Retorna failure, mas handle_id_failure traduz exceções não tipadas em ValidationError; erro de implementação pode parecer erro do usuário."
+    },
+    {
+      "path": "control_lab/identification/validation.py",
+      "symbol": "select_model_order",
+      "line": 1596,
+      "caught": "Exception",
+      "fingerprint": "0e05547920629ab7a4dc60fb901794e43598c7132dee1cf1d061dad0937cec7f",
+      "classification": "misclassified_failure",
+      "owner": "F4",
+      "reason": "Retorna failure, mas handle_id_failure traduz exceções não tipadas em ValidationError; erro de implementação pode parecer erro do usuário."
+    },
+    {
+      "path": "control_lab/optimization/backends/clarabel_cvxpy.py",
+      "symbol": "_import_cvxpy_clarabel",
+      "line": 23,
+      "caught": "Exception",
+      "fingerprint": "e3746caddbbb0bd544a1146591729dd8cb2e571d136c579152d15048f262cb92",
+      "classification": "silent_capability_fallback",
+      "owner": "F6",
+      "reason": "Converte falha inesperada de importação/detecção em backend indisponível; perde distinção entre ausente e quebrado."
+    },
+    {
+      "path": "control_lab/optimization/backends/clarabel_cvxpy.py",
+      "symbol": "_import_cvxpy_clarabel",
+      "line": 28,
+      "caught": "Exception",
+      "fingerprint": "06b98239b9a811ddc88690dc4e1673b2ee67b5c83ab86ecdd3f986f3bf987549",
+      "classification": "silent_capability_fallback",
+      "owner": "F6",
+      "reason": "Converte falha inesperada de importação/detecção em backend indisponível; perde distinção entre ausente e quebrado."
+    },
+    {
+      "path": "control_lab/optimization/backends/clarabel_cvxpy.py",
+      "symbol": "_import_cvxpy_clarabel",
+      "line": 35,
+      "caught": "Exception",
+      "fingerprint": "472933e81a4529f05ee51a7b3d2b09e3b49c75ab43ebe5c6cc5900a5d269be21",
+      "classification": "optional_metadata_fallback",
+      "owner": "F6",
+      "reason": "Ausência de metadado de versão vira None; não altera solução nem certificado, mas pode mascarar erro inesperado."
+    },
+    {
+      "path": "control_lab/optimization/backends/clarabel_cvxpy.py",
+      "symbol": "_import_cvxpy_clarabel",
+      "line": 38,
+      "caught": "Exception",
+      "fingerprint": "77973dcd95d1ce9e3997be9e88d8e3c19d01ee718019831e72dc13dac451e9d2",
+      "classification": "optional_metadata_fallback",
+      "owner": "F6",
+      "reason": "Ausência de metadado de versão vira None; não altera solução nem certificado, mas pode mascarar erro inesperado."
+    },
+    {
+      "path": "control_lab/optimization/backends/clarabel_cvxpy.py",
+      "symbol": "_import_cvxpy_clarabel",
+      "line": 42,
+      "caught": "Exception",
+      "fingerprint": "01a150b202851ca3b19e1c536d166728aec1bbb7c678b010f68d5817597d3649",
+      "classification": "optional_metadata_fallback",
+      "owner": "F6",
+      "reason": "Ausência de metadado de versão vira None; não altera solução nem certificado, mas pode mascarar erro inesperado."
+    },
+    {
+      "path": "control_lab/optimization/backends/clarabel_cvxpy.py",
+      "symbol": "ClarabelCvxpyBackend.solve_raw",
+      "line": 133,
+      "caught": "Exception",
+      "fingerprint": "930d9457b88c6bd69ca28ce57d8537ed36129fcb9f45ac3230cc2efee4ccbe31",
+      "classification": "typed_boundary",
+      "owner": "F6",
+      "reason": "Devolve numerical_error, inclui tipo no raw_status e fornece aviso CVXPY_SOLVE_EXCEPTION."
+    },
+    {
+      "path": "control_lab/optimization/backends/clarabel_direct.py",
+      "symbol": "_import_clarabel",
+      "line": 23,
+      "caught": "Exception",
+      "fingerprint": "c3fde88d2b8da1fb938e77ffdf783cb7109a6d092274d4066207eac4498aaaf5",
+      "classification": "silent_capability_fallback",
+      "owner": "F6",
+      "reason": "Converte falha inesperada de importação/detecção em backend indisponível; perde distinção entre ausente e quebrado."
+    },
+    {
+      "path": "control_lab/optimization/backends/clarabel_direct.py",
+      "symbol": "_clarabel_version",
+      "line": 30,
+      "caught": "Exception",
+      "fingerprint": "c3fde88d2b8da1fb938e77ffdf783cb7109a6d092274d4066207eac4498aaaf5",
+      "classification": "optional_metadata_fallback",
+      "owner": "F6",
+      "reason": "Ausência de metadado de versão vira None; não altera solução nem certificado, mas pode mascarar erro inesperado."
+    },
+    {
+      "path": "control_lab/optimization/backends/native_core.py",
+      "symbol": "_run_primal_dual_cone_loop._record_iter_log",
+      "line": 1735,
+      "caught": "Exception",
+      "fingerprint": "8e7b1ed8f690a9d36ad90fef15cd89d966c372ba41fcbedd66f1ddf99332a6ce",
+      "classification": "silent_telemetry",
+      "owner": "F6",
+      "reason": "Ignora exceção do callback opcional de progresso; preserva cálculo, mas falha da telemetria não fica visível."
+    },
+    {
+      "path": "control_lab/optimization/backends/native_core.py",
+      "symbol": "_run_hsde_cone_loop._record_hsde_log",
+      "line": 3169,
+      "caught": "Exception",
+      "fingerprint": "8e7b1ed8f690a9d36ad90fef15cd89d966c372ba41fcbedd66f1ddf99332a6ce",
+      "classification": "silent_telemetry",
+      "owner": "F6",
+      "reason": "Ignora exceção do callback opcional de progresso; preserva cálculo, mas falha da telemetria não fica visível."
+    },
+    {
+      "path": "control_lab/optimization/backends/scipy_linprog.py",
+      "symbol": "_scipy_version",
+      "line": 26,
+      "caught": "Exception",
+      "fingerprint": "c3fde88d2b8da1fb938e77ffdf783cb7109a6d092274d4066207eac4498aaaf5",
+      "classification": "optional_metadata_fallback",
+      "owner": "F6",
+      "reason": "Ausência de metadado de versão vira None; não altera solução nem certificado, mas pode mascarar erro inesperado."
+    },
+    {
+      "path": "control_lab/optimization/backends/solve.py",
+      "symbol": "solve",
+      "line": 217,
+      "caught": "Exception",
+      "fingerprint": "702d666521b859beb26d9118baee1e7453c1cf57146f9201e4fcf0c2a6545a44",
+      "classification": "misclassified_failure",
+      "owner": "F6",
+      "reason": "Retorna failure, mas rotula exceção inesperada como NumericalInconclusiveError; distinguir defeito interno de não convergência."
+    },
+    {
+      "path": "control_lab/optimization/verification/recovery.py",
+      "symbol": "recover_controller",
+      "line": 616,
+      "caught": "Exception",
+      "fingerprint": "448b8dddf290b89177727988c9f89b0c2add654ba027b13064aa427959a5a121",
+      "classification": "misclassified_failure",
+      "owner": "F6",
+      "reason": "Retorna failure, mas rotula exceção inesperada como NumericalInconclusiveError; distinguir defeito interno de não convergência."
+    },
+    {
+      "path": "control_lab/optimization/verification/verifier.py",
+      "symbol": "verify",
+      "line": 1016,
+      "caught": "Exception",
+      "fingerprint": "8193a0b9e4a44605540518124f45b4c2f6d4ee8f61578e920482a7abc8a224fe",
+      "classification": "typed_boundary",
+      "owner": "F6",
+      "reason": "Distingue falha numérica e interna; encadeia a causa ao levantar."
+    }
+  ]
+}

@@ -1,0 +1,503 @@
+import type { ControlLabEngineClient } from "../../bridge/client.ts";
+import { RPC_API_VERSION, type RpcResponse } from "../../bridge/protocol.ts";
+import { OPTIMAL_CONTROL_OPERATIONS as ops, optimalControlToken,
+  type OptimalControlObservationDto as Observation, type OptimalControlPrepareResult as Preparation,
+  type OptimalControlProblemDto as Problem, type OptimalControlRecordDto as RecordDto,
+  type OptimalControlRolloutResult as Rollout, type OptimalControlSolveResult as Result,
+  type OptimalControlProgressEvent as ProgressEvent, type OptimalControlPolicyProgress as PolicyProgress } from "../../bridge/protocol/optimal_control.ts";
+import { historyChart, timeCharts, valueChart } from "../../charts/optimal_control_charts.ts";
+import { expressionToWire, numberFrom, numberText, samples } from "./form.ts";
+import { element, show } from "../../app/optimal_control_ui_util.ts";
+
+type Identity = { project_id: string; project_revision: number };
+type Settings = NonNullable<Problem["options"]>;
+const stops: Record<string,string> = {
+  converged:"Política discreta estabilizada", value_iteration_limit:"Limite da avaliação de valores",
+  policy_iteration_limit:"Limite de iterações de política", policy_cycle:"Ciclo de política",
+  indicator_tolerance:"Indicador amostrado de refinamento dentro da tolerância",
+  refinement_limit:"Limite de refinamentos", resource_limit:"Limite de recursos", mesh_resolution:"Limite de resolução",
+  policy_partial:"Política parcial", target_reached:"Alvo atingido", simulation_horizon:"Fim do tempo de observação",
+  domain_exit:"Saída do domínio", initial_state_outside_domain:"Condição inicial fora da malha",
+  saturated:"Valor inicial saturado; simulação não iniciada", no_admissible_action:"Sem ação discreta admissível",
+  numerical_failure:"Falha numérica", step_limit:"Limite de passos de observação", cancelled:"Operação cancelada",
+};
+const describe = (value: string): string => Object.hasOwn(stops,value) ? stops[value] : value;
+const settings: { key: keyof Settings; label: string; initial: number }[] = [
+  { key:"tolerance",label:"Tolerância da política",initial:1e-7 },
+  { key:"max_policy_iterations",label:"Limite de iterações de política",initial:100 },
+  { key:"max_value_iterations",label:"Limite de varreduras da avaliação",initial:10000 },
+  { key:"adaptive_tolerance",label:"Tolerância do indicador adaptativo",initial:0.02 },
+  { key:"max_refinements",label:"Limite de refinamentos",initial:3 },
+];
+interface Row { name: HTMLInputElement; unit: HTMLInputElement; lower: HTMLInputElement; upper: HTMLInputElement; points: HTMLInputElement; }
+interface StateRow extends Row { expression: HTMLInputElement; targetLower: HTMLInputElement; targetUpper: HTMLInputElement; initial: HTMLInputElement; }
+interface Options {
+  client: ControlLabEngineClient; container: HTMLElement; context: () => Identity;
+  onRecordChange: () => void;
+}
+export class OptimalControlView {
+  private readonly doc: Document;
+  private readonly panel: HTMLElement;
+  private readonly status: HTMLElement;
+  private readonly preview: HTMLElement;
+  private readonly progress: HTMLElement;
+  private readonly resultView: HTMLElement;
+  private readonly liveHistoryView: HTMLElement;
+  private liveHistory: PolicyProgress[] = [];
+  private lastProgressDraw = 0;
+  private readonly observationView: HTMLElement;
+  private readonly variables: HTMLElement;
+  private readonly dynamics: HTMLElement;
+  private readonly dynamicsPreview: HTMLElement;
+  private readonly targets: HTMLElement;
+  private readonly meshRows: HTMLElement;
+  private readonly initialRows: HTMLElement;
+  private readonly costHelp: HTMLElement;
+  private readonly structured: HTMLElement;
+  private readonly free: HTMLElement;
+  private readonly costs: HTMLInputElement;
+  private readonly costMode: HTMLSelectElement;
+  private readonly gridType: HTMLSelectElement;
+  private readonly profile: HTMLSelectElement;
+  private readonly exampleStatus: HTMLElement;
+  private readonly dt: HTMLInputElement;
+  private readonly horizon: HTMLInputElement;
+  private readonly step: HTMLInputElement;
+  private readonly shapeStates: HTMLSelectElement;
+  private readonly shapeActions: HTMLSelectElement;
+  private readonly solve: HTMLButtonElement;
+  private readonly prepare: HTMLButtonElement;
+  private readonly cancel: HTMLButtonElement;
+  private readonly rollout: HTMLButtonElement;
+  private readonly recordButton: HTMLButtonElement;
+  private readonly configOnly: HTMLInputElement;
+  private readonly settingFields = new Map<keyof Settings,HTMLInputElement>();
+  private readonly diagnosticFields = new Map<string,HTMLElement>();
+  private readonly unsubscribeProgress: () => void;
+  private readonly unsubscribeLifecycle: () => void;
+  private states: StateRow[] = [];
+  private actions: Row[] = [];
+  private costConstant!: HTMLInputElement;
+  private costWeights: HTMLInputElement[] = [];
+  private costMatrix: HTMLInputElement[][] = [];
+  private revision = 0;
+  private active: { id: string; identity: Identity; operation: string } | null = null;
+  private prepared: Preparation | null = null;
+  private session: { result: Result; identity: Identity; token: string | null } | null = null;
+  private lastObservation: Observation | undefined;
+  private record: RecordDto | undefined;
+  private probe: Identity | undefined;
+  private busy = false;
+  private restartRequired = false;
+  private disposed = false;
+
+  private readonly opts: Options;
+  constructor(opts: Options) {
+    this.opts = opts;
+    this.doc = opts.container.ownerDocument;
+    this.panel = this.el("section",undefined,"panel-card optimal-control-bench");
+    this.panel.id="optimal-control-bench"; this.panel.hidden=true; this.panel.setAttribute("aria-label","Bancada de controle ótimo");
+    this.panel.append(this.el("h3","Síntese estacionária por transformação harmônica"),this.el("span","Beta · estudo e demonstração","badge"),
+      this.el("p","HJB estática de horizonte infinito com alvo absorvente. O tempo de observação só limita a simulação, não a síntese."));
+    const gallery = this.section("Galeria de exemplos");
+    const example = this.select(gallery,"example","Exemplo", [["","Selecione para carregar"], ...samples.map((item,i): [string,string]=>[String(i),item.title])]);
+    this.exampleStatus = this.el("p"); gallery.append(this.exampleStatus);
+    const loadExample=this.button(gallery,"load-example","Carregar exemplo",()=>{
+      if (!example.value) { this.say("Escolha um exemplo da galeria."); example.focus(); return; }
+      const item=samples[Number(example.value)];
+      this.load(item.problem,item.observation);
+      this.exampleStatus.textContent=item.description;
+      this.say("Exemplo carregado. Confira o orçamento e calcule a política.");
+    });
+    loadExample.dataset.optimalPending = "";
+    const symbols = this.section("1. Estados e ações");
+    const counts = this.el("div",undefined,"optimal-fields"); symbols.append(counts);
+    const dims = Array.from({length:5},(_,i):[string,string]=>[String(i+1),String(i+1)]);
+    this.shapeStates=this.select(counts,"states-count","Número de estados",dims);
+    this.shapeActions=this.select(counts,"actions-count","Número de ações",dims.slice(0,4));
+    this.variables=this.el("div"); symbols.append(this.variables);
+    const equations=this.section("2. Dinâmica");
+    equations.append(this.el("p","Uma derivada para cada estado. Use apenas os símbolos declarados e operações matemáticas; não é um editor de código. Exemplo: −x + 0,5*u (digite o sinal de menos como -)."));
+    this.dynamics=this.el("div",undefined,"optimal-fields"); this.dynamicsPreview=this.el("output",undefined,"optimal-equations");
+    equations.append(this.dynamics,this.dynamicsPreview);
+    const objective=this.section("3. Alvo e custo instantâneo");
+    objective.append(this.el("p","Caixa fechada dentro do domínio. Uma coordenada pode ter limites iguais. O alvo precisa de pelo menos um nó."));
+    this.targets=this.el("div",undefined,"optimal-fields"); objective.append(this.targets);
+    this.costMode=this.select(objective,"cost-mode","Forma do custo",[["expression","Expressão (vazio = tempo mínimo)"],["quadratic","Quadrático estruturado"]]);
+    this.free=this.el("div"); this.structured=this.el("div"); objective.append(this.free,this.structured);
+    this.costs=this.field(this.free,"cost","Custo ℓ(x,u)","",false,512,"cost");
+    this.costHelp=this.el("p"); objective.append(this.costHelp);
+    const grid=this.section("4. Malha e cálculo");
+    grid.append(this.el("p","Na síntese, estado e custo usam o passo trapezoidal com ação constante. O método compara um conjunto discreto de ações."));
+    const gridFields=this.el("div",undefined,"optimal-fields"); grid.append(gridFields);
+    this.gridType=this.select(gridFields,"grid-kind","Tipo de malha",[["uniform","Uniforme"],["adaptive","Adaptativa (somente 2D)"]],"grid.kind");
+    this.profile=this.select(gridFields,"profile","Perfil de recursos",[["desktop","Desktop"],["mobile","Móvel (menor)"]],"grid.profile");
+    this.dt=this.field(gridFields,"dt","Passo da síntese Δt (s)","0,125",true,32,"dt");
+    this.meshRows=this.el("div",undefined,"optimal-fields"); grid.append(this.meshRows);
+    const advanced=this.el("details"); advanced.append(this.el("summary","Tolerâncias e limites de iteração"));
+    const optionFields=this.el("div",undefined,"optimal-fields"); advanced.append(optionFields); grid.append(advanced);
+    for (const item of settings) this.settingFields.set(item.key,this.field(optionFields,item.key,item.label,numberText(item.initial),true,32,`options.${item.key}`));
+    const commands=this.el("div",undefined,"panel-actions"); grid.append(commands);
+    this.prepare=this.button(commands,"prepare","Verificar configuração",()=>void this.check(false));
+    this.solve=this.button(commands,"solve","Calcular política",()=>void this.check(true),true);
+    this.cancel=this.button(commands,"cancel","Cancelar",()=>void this.stop());
+    this.preview=this.el("p"); this.preview.id="optimal-preview";
+    this.status=this.el("p"); this.status.id="optimal-status"; this.status.setAttribute("role","status"); this.status.setAttribute("aria-atomic","true");
+    this.progress=this.el("p"); this.progress.id="optimal-progress";
+    this.liveHistoryView=this.el("div"); this.liveHistoryView.id="optimal-live-history";
+    grid.append(this.preview,this.status,this.progress,this.liveHistoryView);
+    const output=this.section("5. Resultados e simulação");
+    this.resultView=this.el("div"); this.resultView.id="optimal-solve-result";
+    output.append(this.resultView,this.el("h4","Observar a política em malha fechada"),
+      this.el("p","A simulação escolhe a ação gulosa no catálogo a partir do valor calculado e mantém o comando até a próxima amostra. Não resolve a HJB de novo."));
+    this.initialRows=this.el("div",undefined,"optimal-fields"); output.append(this.initialRows);
+    const obs=this.el("div",undefined,"optimal-fields"); output.append(obs);
+    this.horizon=this.field(obs,"horizon","Tempo máximo de observação (s)","1",true,32,"horizon");
+    this.step=this.field(obs,"step","Subpasso de integração (s, opcional)","",true,32,"step");
+    const obsActions=this.el("div",undefined,"panel-actions"); output.append(obsActions);
+    this.rollout=this.button(obsActions,"rollout","Simular em malha fechada",()=>void this.simulate(),true);
+    this.observationView=this.el("div"); this.observationView.id="optimal-rollout-result"; output.append(this.observationView);
+    const workspace=this.section("Registro no Workspace");
+    workspace.append(this.el("p","Guarda a configuração e, opcionalmente, o resumo e a última condição simulada. Use Salvar .ctrlab no cabeçalho para gravar o ensaio; a política precisa ser recalculada ao reabrir."));
+    const label=this.el("label",undefined,"optimal-toggle");
+    this.configOnly=this.el("input"); this.configOnly.type="checkbox"; label.append(this.configOnly," Incluir só a configuração");
+    this.recordButton=this.button(workspace,"workspace-save","Guardar ensaio na sessão",()=>this.saveRecord());
+    workspace.append(label);
+    opts.container.append(this.panel);
+    this.unsubscribeProgress=opts.client.subscribeOptimalControlProgress?.(ev=>this.onProgress(ev))??(()=>{});
+    this.unsubscribeLifecycle=opts.client.subscribe(ev=>{
+      if(ev.type!=="lifecycle"||ev.current!=="recovering"||!this.session)return;
+      this.session=null;
+      this.restartRequired=true;
+      this.say("O motor foi reiniciado. A política anterior não está mais disponível; recalcule para simular.");
+      this.updateControls();
+    });
+    this.shapeStates.addEventListener("change",()=>this.resize());
+    this.shapeActions.addEventListener("change",()=>this.resize());
+    this.costMode.addEventListener("change",()=>this.refreshHints());
+    const onEdit=(event:Event):void=>{
+      const target = event.target;
+      if (target instanceof this.doc.defaultView!.HTMLSelectElement && event.type!=="change") return;
+      if (event.type==="change" && !(target instanceof this.doc.defaultView!.HTMLSelectElement)) return;
+      if (target instanceof this.doc.defaultView!.HTMLElement) target.removeAttribute("aria-invalid");
+      if (target===example||target===this.configOnly||target===this.shapeStates||target===this.shapeActions) return;
+      if ((target instanceof this.doc.defaultView!.HTMLElement) &&
+          (this.initialRows.contains(target)||target===this.horizon||target===this.step)) {
+        this.lastObservation=undefined; this.observationView.replaceChildren();
+        if (this.session) this.draw(this.session.result);
+      } else this.invalidate();
+      this.refreshHints();
+    };
+    this.panel.addEventListener("input",onEdit);
+    this.panel.addEventListener("change",onEdit);
+    this.load(samples[0].problem,samples[0].observation);
+    this.exampleStatus.textContent=samples[0].description;
+    this.say("Confira o orçamento ou calcule a política do integrador de exemplo.");
+  }
+
+  private el<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, cls?: string) { return element(this.doc,tag,text,cls); }
+  private section(title: string): HTMLElement {
+    const group=this.el("section",undefined,"optimal-section"); group.append(this.el("h3",title)); this.panel.append(group); return group;
+  }
+  private field(parent: HTMLElement, id: string, label: string, value: string, numeric: boolean, max: number, key?: string): HTMLInputElement {
+    const wrap=this.el("div",undefined,"tool-field"); const lab=this.el("label",label); const input=this.el("input",undefined,"touch-control");
+    input.id=`optimal-${id}`; lab.htmlFor=input.id; input.type="text"; input.value=value; input.maxLength=max; input.autocomplete="off";
+    if(numeric) { input.inputMode="decimal"; input.dataset.decimal=""; }
+    else { input.spellcheck=false; input.setAttribute("autocapitalize","off"); }
+    if(key) this.diagnosticFields.set(key,input);
+    wrap.append(lab,input); parent.append(wrap); return input;
+  }
+  private select(parent: HTMLElement,id:string,label:string,choices: [string,string][],key?:string):HTMLSelectElement {
+    const wrap=this.el("div",undefined,"tool-field"); const lab=this.el("label",label); const select=this.el("select",undefined,"touch-control");
+    select.id=`optimal-${id}`; lab.htmlFor=select.id;
+    for(const [value,caption] of choices) { const option=this.el("option",caption); option.value=value; select.append(option); }
+    if(key) this.diagnosticFields.set(key,select);
+    wrap.append(lab,select); parent.append(wrap); return select;
+  }
+  private button(parent:HTMLElement,id:string,label:string,fn:()=>void,primary=false):HTMLButtonElement {
+    const button=this.el("button",label,`touch-control btn-${primary?"primary":"secondary"}`);
+    button.id=`optimal-${id}`; button.type="button"; button.addEventListener("click",fn); parent.append(button); return button;
+  }
+
+  private resize(): void {
+    const olds=this.states, olda=this.actions, oldC=this.costConstant, oldW=this.costWeights, oldR=this.costMatrix;
+    for(const [key,field] of this.diagnosticFields) if(!this.panel.contains(field)) this.diagnosticFields.delete(key);
+    for(const slot of [this.variables,this.dynamics,this.targets,this.initialRows,this.meshRows,this.structured]) slot.replaceChildren();
+    const build=(kind:"state"|"action",i:number,old?:Row):Row=>{
+      const label=`${kind==="state"?"Estado":"Ação"} ${i+1}`;
+      const group=this.el("fieldset",undefined,"optimal-fields"); group.append(this.el("legend",label)); this.variables.append(group);
+      const base=kind==="state"?`states[${i}]`:`actions[${i}]`;
+      const input=(key:string,caption:string,fallback:string,numeric=false)=>this.field(group,`${kind}-${key}-${i}`,`${label}: ${caption}`,fallback,numeric,32,`${base}.${key}`);
+      return {
+        name:input("name","nome",old?.name.value??`${kind==="state"?"x":"u"}${i+1}`),
+        unit:input("unit","unidade (opcional)",old?.unit.value??""),
+        lower:input("lower","limite inferior",old?.lower.value??"-1",true),
+        upper:input("upper","limite superior",old?.upper.value??"1",true),
+        points:this.field(this.meshRows,`${kind}-points-${i}`,`${label}: pontos na grade`,old?.points.value??(kind==="state"?"9":"3"),true,8,
+          `grid.${kind==="state"?"points":"action_points"}[${i}]`),
+      };
+    };
+    this.states=Array.from({length:Number(this.shapeStates.value)},(_,i)=>{
+      const label=`Estado ${i+1}`;
+      return {
+        ...build("state",i,olds[i]),
+        expression:this.field(this.dynamics,`dynamics-${i}`,`Derivada do ${label.toLowerCase()}`,olds[i]?.expression.value??"0",false,512,`dynamics[${i}]`),
+        targetLower:this.field(this.targets,`target-lower-${i}`,`Alvo · ${label}: inferior`,olds[i]?.targetLower.value??"0",true,32,`target.lower[${i}]`),
+        targetUpper:this.field(this.targets,`target-upper-${i}`,`Alvo · ${label}: superior`,olds[i]?.targetUpper.value??"0",true,32,`target.upper[${i}]`),
+        initial:this.field(this.initialRows,`initial-${i}`,`Condição inicial · ${label}`,olds[i]?.initial.value??"0",true,32,`initial_state[${i}]`),
+      };
+    });
+    this.actions=Array.from({length:Number(this.shapeActions.value)},(_,i)=>build("action",i,olda[i]));
+    this.costConstant=this.field(this.structured,"cost-constant","Constante positiva",oldC?.value??"1",true,32,"cost.constant");
+    this.costWeights=this.states.map((_,i)=>this.field(this.structured,`cost-state-${i}`,`Peso do estado ${i+1} (quadrado)`,oldW[i]?.value??"0",true,32,`cost.state_weights[${i}]`));
+    this.costMatrix=this.actions.map((_,i)=>this.actions.map((__,j)=>this.field(this.structured,`cost-action-${i}-${j}`,`Matriz R · linha ${i+1}, coluna ${j+1}`,oldR[i]?.[j]?.value??"0",true,32,`cost.action_matrix[${i}][${j}]`)));
+    if(this.states.length!==2&&this.gridType.value==="adaptive") this.gridType.value="uniform";
+    this.gridType.options[1].disabled=this.states.length!==2;
+    this.invalidate(); this.refreshHints();
+  }
+
+  private load(problem:Problem,observation?:Observation):void {
+    this.shapeStates.value=String(problem.states.length); this.shapeActions.value=String(problem.actions.length); this.resize();
+    const set=(fields: Row,value: Problem["states"][number],points:number)=>{
+      fields.name.value=value.name; fields.unit.value=value.unit??""; fields.lower.value=numberText(value.lower);
+      fields.upper.value=numberText(value.upper); fields.points.value=numberText(points);
+    };
+    this.states.forEach((row,i)=>{
+      set(row,problem.states[i],problem.grid.points[i]);
+      row.expression.value=problem.dynamics[i].replace(/(\d)\.(?=\d)/gu,"$1,"); row.targetLower.value=numberText(problem.target.lower[i]);
+      row.targetUpper.value=numberText(problem.target.upper[i]); row.initial.value=numberText(observation?.initial_state[i]??0);
+    });
+    this.actions.forEach((row,i)=>set(row,problem.actions[i],problem.grid.action_points[i]));
+    const cost=problem.cost;
+    this.costMode.value=cost&&typeof cost==="object"?"quadratic":"expression";
+    this.costs.value=typeof cost==="string"?cost.replace(/(\d)\.(?=\d)/gu,"$1,"):"";
+    this.costConstant.value=numberText(cost&&typeof cost==="object"?cost.constant:1);
+    this.costWeights.forEach((f,i)=>f.value=numberText(cost&&typeof cost==="object"?cost.state_weights[i]:0));
+    this.costMatrix.forEach((row,i)=>row.forEach((f,j)=>f.value=numberText(cost&&typeof cost==="object"?cost.action_matrix[i][j]:0)));
+    this.gridType.value=problem.grid.kind??"uniform";
+    this.profile.value=problem.grid.profile??((this.doc.defaultView?.innerWidth??900)<700?"mobile":"desktop");
+    this.dt.value=numberText(problem.dt); this.horizon.value=numberText(observation?.horizon??2);
+    this.step.value=observation?.step==null?"":numberText(observation.step);
+    this.revision=problem.model_revision??0;
+    for(const item of settings) this.settingFields.get(item.key)!.value=numberText(problem.options?.[item.key]??item.initial);
+    this.refreshHints();
+  }
+
+  private read(): Problem {
+    const get=(row:Row)=>({name:row.name.value.trim(),unit:row.unit.value.trim(),lower:numberFrom(row.lower),upper:numberFrom(row.upper)});
+    const structured=this.costMode.value==="quadratic";
+    return {
+      version:"1.0",states:this.states.map(get),actions:this.actions.map(get),model_revision:this.revision,
+      dynamics:this.states.map(row=>expressionToWire(row.expression.value)),
+      target:{lower:this.states.map(row=>numberFrom(row.targetLower)),upper:this.states.map(row=>numberFrom(row.targetUpper))},
+      cost:structured?{constant:numberFrom(this.costConstant),state_weights:this.costWeights.map(numberFrom),action_matrix:this.costMatrix.map(row=>row.map(numberFrom))}:expressionToWire(this.costs.value),
+      dt:numberFrom(this.dt),
+      grid:{kind:this.gridType.value==="adaptive"?"adaptive":"uniform",profile:this.profile.value==="mobile"?"mobile":"desktop",
+        points:this.states.map(row=>numberFrom(row.points)),action_points:this.actions.map(row=>numberFrom(row.points))},
+      options:Object.fromEntries(Array.from(this.settingFields,([key,field])=>[key,numberFrom(field)])),
+    };
+  }
+
+  private refreshHints():void {
+    const names=[...this.states,...this.actions].map(row=>row.name.value.trim()).filter(Boolean);
+    this.dynamicsPreview.textContent=`Símbolos: ${names.join("; ")||"—"}. `+
+      this.states.map((row,i)=>`d(${row.name.value||`x${i+1}`})/dt = ${row.expression.value||"…"}`).join(" · ");
+    this.structured.hidden=this.costMode.value!=="quadratic";
+    this.free.hidden=this.costMode.value==="quadratic";
+    this.costHelp.textContent=this.structured.hidden
+      ? (this.costs.value.trim() ? "Expressão livre: custo finito, Lipschitz, convexo em u e estritamente positivo fora do alvo são hipóteses declaradas; amostras não as certificam.":
+        "Custo vazio: ℓ = 1, problema de tempo mínimo.")
+      : "ℓ = c + Σ qᵢ xᵢ² + uᵀRu. O motor verifica c > 0, qᵢ ≥ 0 e R simétrica semidefinida positiva.";
+  }
+
+  private say(message:string):void { this.status.textContent=message; }
+  private current(key:Identity):boolean {
+    const now=this.opts.context(); return key.project_id===now.project_id&&key.project_revision===now.project_revision;
+  }
+  private invalidate():void {
+    this.revision+=1; this.prepared=null; this.session=null; this.lastObservation=undefined; this.probe=undefined;
+    this.preview.textContent=""; this.clearProgress(); this.resultView.replaceChildren(); this.observationView.replaceChildren();
+    if(!this.busy) this.say("Configuração alterada. Verifique ou calcule novamente.");
+    this.updateControls();
+  }
+  private updateControls(): void {
+    this.solve.disabled=this.busy; this.prepare.disabled=this.busy; this.cancel.disabled=!this.busy;
+    this.rollout.disabled=this.busy||!this.session?.token; this.recordButton.disabled=this.busy||!this.prepared;
+    this.panel.querySelectorAll<HTMLInputElement|HTMLSelectElement>("input, select, button[data-optimal-pending]").forEach(f=>{ f.disabled=this.busy; });
+  }
+  public render(active:boolean):void {
+    this.panel.hidden=!active;
+    if(this.session&&!this.current(this.session.identity)) {
+      this.session=null; this.observationView.replaceChildren();
+      this.say("O projeto mudou. Recalcule a política nesta revisão antes de simular."); this.updateControls();
+    }
+    if(this.active&&!this.current(this.active.identity)) void this.stop();
+  }
+  public getRecord():RecordDto|undefined { return this.record ? structuredClone(this.record) : undefined; }
+  public setRecord(record:RecordDto|undefined):void {
+    this.record=record;
+    if(this.busy) void this.stop();
+    if(!record){ this.load(samples[0].problem,samples[0].observation); return; }
+    this.load(record.problem,record.observation);
+    this.exampleStatus.textContent="";
+    this.say(record.result ? `Ensaio reaberto: ${describe(record.result.stop_reason)}, resíduo ${show(record.result.residual)}. Recalcule para simular.`:"Configuração reaberta. Calcule a política antes de simular.");
+  }
+  private saveRecord():void {
+    if(!this.prepared) return;
+    const result=this.session?.result.workspace_snapshot;
+    this.record=this.configOnly.checked||!result
+      ? {version:"1.0",problem:this.prepared.problem,requires_recalculation:true}
+      : {...result,...(this.lastObservation?{observation:this.lastObservation}:{})};
+    this.say("Registro atualizado no Workspace. Para gravá-lo em arquivo, use Salvar .ctrlab no cabeçalho.");
+    this.opts.onRecordChange();
+  }
+
+  private failure(error:unknown):void {
+    const err=error as { message?:string; parameters?:{field?:string}; next_step?:string };
+    const field=err.parameters?.field;
+    if(typeof field==="string") {
+      const match=this.diagnosticFields.get(field)??([ ...this.diagnosticFields ].find(([key])=>key.startsWith(field+"[")||key.startsWith(field+"."))?.[1]);
+      if(match){
+        match.setAttribute("aria-invalid","true");
+        queueMicrotask(()=>{
+          if(match instanceof this.doc.defaultView!.HTMLElement && !this.panel.hidden) {
+            const details=match.closest("details"); if(details)details.open=true;
+            match.focus();
+          }
+        });
+      }
+    }
+    this.say(`${err.message??"Operação não concluída."}${err.next_step?` Próximo passo: ${err.next_step}`:""}`);
+  }
+
+  private async execute(operation:string,payload:Record<string,unknown>,identity:Identity):Promise<RpcResponse|null> {
+    const id=`optimal-${globalThis.crypto.randomUUID()}`;
+    this.active={id,identity,operation};
+    try {
+      const response=await this.opts.client.execute({api_version:RPC_API_VERSION,request_id:id,...identity,operation,payload,
+        options:{},timeout_policy:{hard_timeout_ms:operation===ops.prepare?30000:120000}},{commitOnSuccess:false});
+      if(this.active?.id!==id||!this.current(identity)||this.disposed) return null;
+      if(response.status==="failure"||!response.result) throw response.error??new Error("O motor não retornou um resultado válido.");
+      return response;
+    } finally { if(this.active?.id===id) this.active=null; }
+  }
+  private async check(calculate:boolean):Promise<void> {
+    if(this.busy) return;
+    let problem:Problem;
+    try{ problem=this.read(); }catch(error){ this.failure(error); return; }
+    const identity=this.opts.context();
+    this.busy=true; this.probe=identity; this.updateControls();
+    this.say(this.restartRequired?"Reconectando o motor após o cancelamento…":"Verificando configuração no motor científico…");
+    try {
+      await this.opts.client.init();
+      if(this.probe!==identity||!this.current(identity)||this.disposed) return;
+      this.restartRequired=false;
+      const response=await this.execute(ops.prepare,{problem},identity); if(!response||this.probe!==identity) return;
+      this.prepared=response.result as Preparation;
+      const { budget, cost_assurance, dynamics_is_affine_in_actions }=this.prepared;
+      this.preview.textContent=`Malha inicial: ${show(budget.nodes)} nós; ${show(budget.actions)} ações conjuntas; ${show(budget.pairs)} pares nó–ação; `+
+        `estêncil de ${show(budget.stencil_width)}; ${show(budget.estimated_bytes/1048576)} MiB estimados para os dados numéricos (não é medição da RAM do navegador). `+
+        `${cost_assurance==="user_declared_not_certified"?"Custo livre: sem certificado global.":cost_assurance==="time_minimum"?"Tempo mínimo (ℓ = 1).":"Custo quadrático estruturado."} `+
+        `${dynamics_is_affine_in_actions?"Dinâmica afim nas ações.":"Dinâmica não afim nas ações; fora desse perfil analítico."}`;
+      this.say("Configuração validada. A resolução do alvo e a admissibilidade das transições serão testadas pelo motor na síntese.");
+      if(!calculate) return;
+      this.session=null; this.lastObservation=undefined; this.resultView.replaceChildren(); this.observationView.replaceChildren();
+      this.say("Calculando política no Worker…");
+      const solved=await this.execute(ops.solve,{problem:this.prepared.problem},identity);
+      if(!solved||this.probe!==identity) return;
+      const result=solved.result as Result;
+      this.session={result,identity,token:optimalControlToken(solved)};
+      this.draw(result);
+      this.say(result.status==="converged"?"Síntese concluída no esquema discreto.":"Síntese parcial. Leia os motivos abaixo antes de usar a política.");
+      this.clearProgress();
+    } catch(error){ if(this.probe===identity&&!this.disposed)this.failure(error); }
+    finally{ if(this.probe===identity){ this.probe=undefined; this.busy=false; this.clearProgress(); this.updateControls(); } }
+  }
+
+  private clearProgress():void {
+    this.progress.textContent=""; this.liveHistoryView.replaceChildren(); this.liveHistory=[]; this.lastProgressDraw=0;
+  }
+  private onProgress({request_id,progress}:ProgressEvent):void {
+    if(this.active?.id!==request_id||this.active.operation!==ops.solve||!this.current(this.active.identity)) return;
+    this.progress.textContent=progress.kind==="policy"
+      ? `Malha ${progress.level}, iteração ${progress.iteration}: média V̄ ${show(progress.mean_value)}; resíduo ${show(progress.bellman_residual)}; saturação ${show(100*progress.saturated_fraction)}%.`
+      : `Refinamento ${progress.level}: ${show(progress.nodes)} nós, ${show(progress.cells)} células; defeito amostrado ${show(progress.sampled_defect)}.`;
+    if(progress.kind==="policy") {
+      this.liveHistory.push(progress);
+      if(this.liveHistory.length>250)this.liveHistory=this.liveHistory.filter((_,i)=>i%2===0);
+      const now=performance.now();
+      if(this.lastProgressDraw===0||now-this.lastProgressDraw>=500) {
+        this.liveHistoryView.replaceChildren(historyChart(this.doc,this.liveHistory));
+        this.lastProgressDraw=now;
+      }
+    }
+  }
+  private async stop():Promise<void> {
+    if(!this.busy)return;
+    const pending=this.active; this.active=null; this.probe=undefined;
+    if(pending) {
+      this.prepared=null; this.session=null; this.restartRequired=true;
+      this.say("Cancelando a operação no Worker…");
+      this.cancel.disabled=true;
+      try { await this.opts.client.cancel(pending.id,{reason:"optimal_control_user_cancel",forceTerminate:true}); }
+      catch { /* A nova verificação tentará inicializar o motor. */ }
+    }
+    this.busy=false; this.clearProgress();
+    this.say("Operação cancelada. Verifique ou recalcule a política antes de simular novamente.");
+    this.updateControls();
+  }
+  private draw(result:Result, rollout?:Rollout):void {
+    const summary=this.el("p");
+    const saturated=result.history.at(-1)?.saturated_fraction;
+    summary.textContent=`${result.status==="partial"?"Resultado parcial":"Resultado discreto"} · ${describe(result.policy_status)}. `+
+      `${result.adaptive_status?`${describe(result.adaptive_status)}. `:""}${show(result.nodes)} nós; ${show(result.actions)} ações; `+
+      `${show(result.iterations)} iterações; resíduo nodal ${show(result.residual)}; `+
+      `nós saturados ${saturated==null?"—":show(100*saturated)+"%"}. `+
+      `Isso não certifica otimalidade nem alcançabilidade para o sistema contínuo.`;
+    const nodes:Node[]=[summary];
+    if(result.adaptive_history.length) {
+      const list=this.el("ul");
+      for(const level of result.adaptive_history) list.append(this.el("li",`Nível ${level.level}: ${show(level.nodes)} nós, ${show(level.cells)} células, ${show(level.elapsed_seconds)} s, defeito amostrado ${show(level.sampled_defect)}.`));
+      nodes.push(this.el("h4","Refinamentos da malha"),list);
+      if(result.status==="partial"&&this.session?.token) nodes.push(this.el("p","A simulação usa a política discreta convergida na última malha disponível, mas o critério adaptativo geral não foi atendido."));
+    }
+    if(result.history.length) {
+      if(result.history_decimated)nodes.push(this.el("p",`Exibindo ${result.history.length} de ${result.history_total} amostras do histórico.`));
+      nodes.push(historyChart(this.doc,result.history));
+    }
+    if(result.plot)nodes.push(valueChart(this.doc,result.problem,result.plot,rollout));
+    this.resultView.replaceChildren(...nodes);
+  }
+  private async simulate():Promise<void> {
+    const session=this.session;
+    if(this.busy||!session?.token||!this.current(session.identity))return;
+    let observation:Observation;
+    try { observation={initial_state:this.states.map(row=>numberFrom(row.initial)),horizon:numberFrom(this.horizon),
+      ...(this.step.value.trim()?{step:numberFrom(this.step)}:{})}; }
+    catch(error){ this.failure(error); return; }
+    this.busy=true; const proof=this.opts.context(); this.probe=proof; this.updateControls();
+    this.say("Simulando em malha fechada…");
+    try {
+      const response=await this.execute(ops.rollout,{...observation,problem:session.result.problem,solution_token:session.token},session.identity);
+      if(!response||this.probe!==proof)return;
+      const result=response.result as Rollout;
+      this.lastObservation=["target_reached","simulation_horizon"].includes(result.stop_reason) &&
+        observation.horizon/result.step <= 100_000 ? {...observation,step:result.step} : undefined;
+      const description=`${describe(result.stop_reason)}. Tempo: ${show(result.times.at(-1)??0)} s; V̄(x₀): ${show(result.initial_value)}; custo acumulado: ${show(result.accumulated_cost)}. `+
+        `Integrador: ${result.method}; subpasso: ${show(result.step)} s; retenção do comando: ${show(result.hold_period)} s.`;
+      const nodes=[this.el("p",description)];
+      if(result.detail)nodes.push(this.el("p",result.detail));
+      if(result.warnings.includes("near_saturation")) nodes.push(this.el("p","Valor próximo da saturação. Valor finito não certifica chegada."));
+      this.observationView.replaceChildren(...nodes,timeCharts(this.doc,session.result.problem,result,observation.initial_state));
+      this.draw(session.result,result); this.say(describe(result.stop_reason));
+    }catch(error){
+      if(this.probe===proof&&!this.disposed){
+        const err=error as {code?:string;parameters?:{requires_recalculation?:boolean}};
+        if(err.parameters?.requires_recalculation||err.code==="STALE_REVISION"||err.code==="CANCELLED"||err.code==="WORKER_RESTARTED") this.session=null;
+        this.failure(error);
+      }
+    }
+    finally{if(this.probe===proof){this.probe=undefined;this.busy=false;this.updateControls();}}
+  }
+  public dispose():void { this.disposed=true; this.unsubscribeProgress(); this.unsubscribeLifecycle(); if(this.active) void this.stop(); }
+}

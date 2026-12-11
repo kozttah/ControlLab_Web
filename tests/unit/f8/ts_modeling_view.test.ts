@@ -2,7 +2,7 @@
  * Testes unitários e de integração UI→Python de WP-TSMOD-04-F8-TS-MODELING-TAB-UI (F8: f8-ui-charts)
  *
  * Cobrem integralmente os requisitos normativos de `CL-TS-MOD-DIR-001 v1.1.0` e `CL-UX-DIR-001`:
- * 1. Expansão de `PROJECT_TAB_IDS` e `PROJECT_TAB_METADATA` para 7 abas (`ts_modeling` na posição 6).
+ * 1. Expansão de `PROJECT_TAB_IDS` e `PROJECT_TAB_METADATA` para 8 abas (`ts_modeling` na posição 6).
  * 2. Motor simbólico AST determinístico (`symbolic_qlpv_ast.ts`): `sinc_rad` suave em 0, reescrita
  *    `sin(u)/u -> sinc_rad(u)`, auditoria de isolamento e afinidade multilinear na Via 1 e extração
  *    de variáveis ativas `p = (p_1, ..., p_D)` nas Vias 2 e 3.
@@ -337,11 +337,12 @@ function flushAsync(ms = 40): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
 }
 
-test("TS Modeling Tab: PROJECT_TAB_IDS expandido para 7 abas com ts_modeling na posição 6 e optimization_lmi na 7", () => {
-  assert.equal(PROJECT_TAB_IDS.length, 7);
+test("TS Modeling Tab: PROJECT_TAB_IDS expandido para 8 abas com ts_modeling na posição 6 e optimization_lmi na 7", () => {
+  assert.equal(PROJECT_TAB_IDS.length, 8);
   assert.equal(PROJECT_TAB_IDS[4], "fuzzy_ts");
   assert.equal(PROJECT_TAB_IDS[5], "ts_modeling");
   assert.equal(PROJECT_TAB_IDS[6], "optimization_lmi");
+  assert.equal(PROJECT_TAB_IDS[7], "optimal_control");
   assert.equal(
     PROJECT_TAB_METADATA.ts_modeling.label,
     "6. Obtenção de Modelos TS (Setor, TPMT & FEMT)",

@@ -42,7 +42,7 @@
       "2026-12-05": 5,
       "2026-12-06": 2,
       "2026-12-07": 22,
-      "2026-12-11": 26
+      "2026-12-11": 27
     }
   },
   "audit_reference": {
@@ -2822,12 +2822,17 @@
         "WP-V2-P02-08-F7-WORKER"
       ],
       "acceptance_cmd": "npm --prefix web run typecheck && npm --prefix web test",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md",
       "acceptance_requirements": [
         "Fluxo no estilo da aba fuzzy: estados e ações → dinâmica → alvo e custo → malha → cálculo → simulação, com vírgula decimal e diagnóstico acessível.",
         "Mostrar média harmônica por iteração, fases adaptativas, resíduo, saturação, valor em 2D e estados/ações no tempo. Guardar ensaios no Workspace e oferecer exemplos 1D e 2D."
-      ]
+      ],
+      "f9_review": "accepted",
+      "assessed_commit": "6196e7c41643b745badde2f81a8c22dab592136b",
+      "acceptance_scope": "f8_accessible_optimal_control_bench_real_browser_and_archive",
+      "handoff_ref": "docs/audits/handoffs/WP-V2-P02-09-F8-BENCH.md",
+      "evidence_ref": "docs/audits/handoffs/WP-V2-P02-09-F8-BENCH.md"
     },
     {
       "wp_id": "WP-V2-P02-10-F9-CLOSE",

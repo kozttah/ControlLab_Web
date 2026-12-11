@@ -78,3 +78,27 @@
 
 #phase17-tune-result { min-width: 0; overflow-wrap: anywhere; }
 #phase17-tune-result dd { margin-inline-start: 1rem; }
+
+/* Optimal-control workspace: all inputs and figures shrink within the main column. */
+.optimal-control-bench { min-width: 0; display: grid; gap: 1rem; overflow-wrap: anywhere; }
+.optimal-control-bench[hidden], .optimal-control-bench [hidden] { display: none; }
+.optimal-section { border-block-start: 1px solid currentColor; padding-block-start: .8rem; }
+.optimal-section h3, .optimal-section h4 { margin-block: .5rem; }
+.optimal-fields, .optimal-time-charts { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,14rem),1fr)); gap: .7rem; align-items: start; }
+.optimal-fields fieldset { min-width: 0; margin: .6rem 0; }
+.optimal-fields .tool-field { min-width: 0; }
+.optimal-control-bench :is(input:not([type=checkbox]),select) { inline-size: 100%; max-inline-size: 100%; box-sizing: border-box; }
+.optimal-control-bench :is(button, select, input:not([type=checkbox]),summary,.optimal-toggle) { min-height: 44px; }
+.optimal-control-bench [aria-invalid=true] { outline: 2px solid currentColor; }
+.optimal-control-bench input[type=checkbox] { flex: none; }
+.optimal-equations { display: block; margin-block: .7rem; font-family: monospace; }
+.optimal-toggle { display: flex; gap: .5rem; align-items: center; margin-block: .4rem; }
+.optimal-table { max-height: 17rem; overflow: auto; }
+.optimal-plot { display: block; width: 100%; max-width: 42rem; height: auto; }
+.optimal-plot text { font-size: 17px; }
+.optimal-series { stroke: currentColor; stroke-width: 2px; }
+.optimal-point { fill: currentColor; }
+.optimal-mesh { stroke: #fff; stroke-width: .9px; }
+.optimal-target { stroke: #111; stroke-width: 2px; stroke-dasharray: 6 3; }
+.optimal-trajectory { stroke: #9d1544; stroke-width: 3px; paint-order: stroke; }
+.optimal-initial { fill: #fff; stroke: #111; stroke-width: 2px; }

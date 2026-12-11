@@ -506,8 +506,8 @@ test("ToolDescriptor: descoberta dinâmica sem alterar roteamento global e selos
     const tabs = new ProjectTabsController({ client });
     const renderer = new ToolDescriptorRenderer();
 
-    // Todas as 7 abas existem e carregam descritores declarativos
-    assert.equal(PROJECT_TAB_IDS.length, 7);
+    // Todas as abas existem e carregam descritores declarativos
+    assert.equal(PROJECT_TAB_IDS.length, 8);
     const lmiTab = tabs.getTabViewModel("optimization_lmi");
     const sdpSolveTool = lmiTab.tools.find(
       (t) => t.toolId === "optimization.solve",

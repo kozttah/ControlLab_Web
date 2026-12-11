@@ -1,3 +1,5 @@
+import { OptimalControlView } from "../features/optimal_control/view.ts";
+import type { OptimalControlRecordDto } from "../bridge/protocol/optimal_control.ts";
 import { makeFloat64Tensor } from "../features/tensor_payload.ts";
 import { decimalInputText, parseDecimalInput, numericInputTokens } from "./decimal_input.ts";
 /**
@@ -306,7 +308,7 @@ export function mountControlLabApp(
     const meta = PROJECT_TAB_METADATA[tabId];
     const attrs = getTabAriaAttributes(
       tabId,
-      `panel-${tabId}`,
+      tabId === "optimal_control" ? "controllab-main" : `panel-${tabId}`,
       tabId === shell.getActiveTab(),
     );
     const attrStr = Object.entries(attrs)
@@ -632,6 +634,27 @@ export function mountControlLabApp(
     tsModelingView.reloadRecipe(refKey);
   };
 
+  let optimalControlView: OptimalControlView | null = null;
+  let pendingOptimalRecord: OptimalControlRecordDto | undefined;
+  shell.setOptimalControlRestore((record) => {
+    pendingOptimalRecord = record;
+    optimalControlView?.setRecord(record);
+  });
+  const renderOptimalControlBench = (active: boolean): void => {
+    if (active && !optimalControlView && mainEl?.ownerDocument.defaultView?.HTMLElement) {
+      optimalControlView = new OptimalControlView({
+        client, container: mainEl,
+        context: () => {
+          const project_id = lqr.getProjectId();
+          return { project_id, project_revision: Math.max(lqr.getProjectRevision(), client.getCommittedRevision(project_id)) };
+        },
+        onRecordChange: () => shell.setOptimalControlRecord(optimalControlView?.getRecord()),
+      });
+      if (pendingOptimalRecord) optimalControlView.setRecord(pendingOptimalRecord);
+    }
+    optimalControlView?.render(active);
+  };
+
   const render = (): void => {
     const activeTab = shell.getActiveTab();
     if (activeTab !== lastSyncedHashTab) {
@@ -733,6 +756,7 @@ export function mountControlLabApp(
     fuzzyView.render();
     tsModelingView.render();
     lmiView.render();
+    renderOptimalControlBench(activeTab === "optimal_control");
 
     if (isStatespace) {
       const pzChart = lqr.buildPoleZeroChart();
@@ -2044,6 +2068,7 @@ export function mountControlLabApp(
       unsubShell();
       unsubAnnouncer();
       experimentCompare.dispose();
+      optimalControlView?.dispose();
       shell.dispose();
       client.dispose();
     },

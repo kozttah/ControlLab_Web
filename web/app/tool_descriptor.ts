@@ -29,6 +29,7 @@ export const PROJECT_TAB_IDS = [
   "fuzzy_ts",
   "ts_modeling",
   "optimization_lmi",
+  "optimal_control",
 ] as const;
 
 export type ProjectTabId = (typeof PROJECT_TAB_IDS)[number];
@@ -78,6 +79,12 @@ export const PROJECT_TAB_METADATA: Record<
     label: "7. LMIs, SDPs e Síntese Robusta",
     shortLabel: "LMIs / SDP",
     ownerFront: "F6",
+  },
+  optimal_control: {
+    id: "optimal_control",
+    label: "8. Controle ótimo",
+    shortLabel: "Controle ótimo",
+    ownerFront: "F8",
   },
 };
 

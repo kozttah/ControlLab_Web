@@ -1,3 +1,4 @@
+import type { OptimalControlRecordDto } from "../bridge/protocol/optimal_control.ts";
 /**
  * Shell principal da aplicação ControlLab Web: roteamento acessível por teclado
  * entre as 6 abas, painel de ciclo de vida do motor F7, apresentador das 12 categorias
@@ -875,19 +876,36 @@ export class ControlLabShell {
       project_id: identity.project_id, response, configuration_revision: configurationRevision };
   }
 
+  private optimalControlRecord: OptimalControlRecordDto | undefined;
+  private optimalControlRestore: ((record: OptimalControlRecordDto | undefined) => void) | undefined;
+  private optimalControlArchiveRevision = 0;
+  public setOptimalControlRecord(record: OptimalControlRecordDto | undefined): void {
+    this.optimalControlRecord = record ? structuredClone(record) : undefined;
+    this.optimalControlArchiveRevision += 1;
+    this.notify();
+  }
+  public setOptimalControlRestore(onRestore: (record: OptimalControlRecordDto | undefined) => void): void {
+    this.optimalControlRestore = onRestore;
+  }
+  private restoreOptimalControl(record: OptimalControlRecordDto | undefined): void {
+    this.setOptimalControlRecord(record);
+    this.optimalControlRestore?.(record);
+    if (record) this.switchTab("optimal_control");
+  }
+
   private hasExperimentArchive(): boolean {
     return this.typedWorkspace.hasRegisteredObjectsOfKinds(["ExperimentDefinition", "ExperimentResult"]);
   }
 
   public canExportCtrlLab(): boolean {
-    return this.lqr.canExport().allowed || (this.hasExperimentArchive() && this.getEngineState() === "ready" &&
+    return this.lqr.canExport().allowed || ((this.hasExperimentArchive() || this.optimalControlRecord !== undefined) && this.getEngineState() === "ready" &&
       !this.lqr.isFileImportPending() && !this.lqr.isPendingCommit() && !this.lqr.getPreviewState().active);
   }
 
   private archiveExportToken(): string {
     const registered = this.typedWorkspace.listRegisteredObjects();
     return JSON.stringify([this.lqr.getProjectId(), this.lqr.getProjectRevision(), this.typedWorkspace.getSessionGeneration(),
-      this.pvmExportRevision, registered.map((obj) => [obj.kind, obj.id, obj.revision]),
+      this.pvmExportRevision, this.optimalControlArchiveRevision, registered.map((obj) => [obj.kind, obj.id, obj.revision]),
       this.lqr.getPlant().id, this.lqr.getPlant().revision, this.lqr.getCommittedSnapshot()?.request_id]);
   }
 
@@ -942,8 +960,9 @@ export class ControlLabShell {
       created_at: committed?.committed_at ?? new Date().toISOString(),
       provenance: committed ? structuredClone(committed.provenance) : { source: "workspace_experiment_archive" },
     };
-    if (!this.hasExperimentArchive()) {
-      return this.exportFile("io.export_ctrlab", { project }, "ctrlab", this.pvmExportRevision);
+    const payload = { project, ...(this.optimalControlRecord ? { optimal_control: this.optimalControlRecord } : {}) };
+    if (!this.hasExperimentArchive() && !this.optimalControlRecord) {
+      return this.exportFile("io.export_ctrlab", payload, "ctrlab", this.pvmExportRevision);
     }
     const token = this.archiveExportToken();
     const assert = (): void => {
@@ -952,7 +971,7 @@ export class ControlLabShell {
       }
     };
     const context = { project_id: projectId, project_revision: projectRevision };
-    const response = await this.fileRequest("io.export_ctrlab", { project }, context);
+    const response = await this.fileRequest("io.export_ctrlab", payload, context);
     assert();
     return {
       ...this.decodeNativeFile(response, { ...context, request_id: response.request_id }, "ctrlab"),
@@ -1139,19 +1158,24 @@ export class ControlLabShell {
         isPlainObject(item) && item.id === snapshot.controller_ref?.id &&
         item.revision === snapshot.controller_ref?.revision,
       ) : null;
-      if (!experiment && definitions.length > 0) {
+      const rawOptimalControl = project.optimal_control;
+      // The native file reader validates this passive record and disallows live tokens.
+      const optimalRecord = isPlainObject(rawOptimalControl) && rawOptimalControl.requires_recalculation === true &&
+        rawOptimalControl.version === "1.0" && isPlainObject(rawOptimalControl.problem)
+        ? rawOptimalControl as unknown as OptimalControlRecordDto : undefined;
+      if (!experiment && (definitions.length > 0 || optimalRecord)) {
         const manifest = project.manifest;
         if (!isPlainObject(manifest) || typeof manifest.project_id !== "string" || !manifest.project_id ||
             !Number.isSafeInteger(manifest.project_revision) || Number(manifest.project_revision) < 0) {
           throw new ControlLabBridgeError("VALIDATION_ERROR", "O arquivo de ensaio não tem identidade de projeto.");
         }
-        const firstRef = definitions[0]!.plant_ref;
-        const preferred = project.models.find((item) => isPlainObject(item) && item.kind === firstRef.kind &&
-          item.id === firstRef.id && item.revision === firstRef.revision);
-        if (!preferred) throw new ControlLabBridgeError("VALIDATION_ERROR", "Planta histórica do ensaio ausente.");
+        const firstRef = definitions[0]?.plant_ref;
+        const preferred = project.models.find((item) => isPlainObject(item) && item.kind === firstRef?.kind &&
+          item.id === firstRef?.id && item.revision === firstRef?.revision);
+        if (firstRef && !preferred) throw new ControlLabBridgeError("VALIDATION_ERROR", "Planta histórica do ensaio ausente.");
         // The legacy LQR pane still needs a neutral initial draft. It is not
         // the FT realization or part of a native TF archive's replay inputs.
-        const lqrDraft = firstRef.kind === "StateSpace" ? preferred : project.models.find((item) =>
+        const lqrDraft = firstRef?.kind === "StateSpace" ? preferred : project.models.find((item) =>
           isPlainObject(item) && item.kind === "StateSpace");
         const active = lqrDraft ? validateCanonicalStateSpace(lqrDraft as unknown as CanonicalStateSpaceModel) :
           createDoubleIntegratorPlant();
@@ -1185,10 +1209,11 @@ export class ControlLabShell {
         this.typedWorkspace.clearRegisteredObjects();
         this.lqr.restoreWithoutLqr(id, revision, active);
         this.typedWorkspace.adoptCommittedObjects(records.map((item) => item.dto), "imported");
-        if (firstRef.kind === "TransferFunction") this.typedWorkspace.selectRef("frequencyPlant", firstRef, { allowHistoricalDowngrade: true });
+        if (firstRef?.kind === "TransferFunction") this.typedWorkspace.selectRef("frequencyPlant", firstRef, { allowHistoricalDowngrade: true });
         this.experiments.length = 0;
         this.pendingRestoredLmiState = null;
         this.setPvmExportOptions({ controller_kind: "lqr", saturation: { enabled: false, u_min: -1, u_max: 1 } });
+        this.restoreOptimalControl(optimalRecord);
         this.notify();
         return;
       }
@@ -1239,6 +1264,7 @@ export class ControlLabShell {
           }
         },
       });
+      this.restoreOptimalControl(optimalRecord);
     } finally {
       this.lqr.endFileImport();
     }

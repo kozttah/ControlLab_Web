@@ -3875,7 +3875,6 @@ export class LmiView {
       }
       const meta = this.resolvePathViewPlantMetadata(plant);
       const trackingMode = this.resolvePathViewTrackingMode();
-      const trackingLabel = formatPathViewTrackingLabel(trackingMode);
 
       const trackedFields = [
         this.pathViewX0El,

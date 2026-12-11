@@ -1,3 +1,5 @@
+import { makeFloat64Tensor } from "../tensor_payload.ts";
+import { setElHidden } from "../../app/dom_state.ts";
 import { parseDecimalInput, numericInputTokens } from "../../app/decimal_input.ts";
 /**
  * Bancada da Aba 4 — Análise MIMO na Frequência
@@ -23,7 +25,6 @@ import {
   isPlainObject,
   RPC_API_VERSION,
   type Provenance,
-  type RealTensor,
   type RpcResponse,
 } from "../../bridge/protocol.ts";
 import { escapeHtml, formatNumericDisplay } from "../../app/accessibility.ts";
@@ -142,16 +143,6 @@ interface MimoHinfSnapshot {
   svModel: SingularValuesChartModel;
   controller: Record<string, unknown> | null;
   closedLoopPoles: Array<{ re: number; im: number }>;
-}
-
-function setElHidden(el: Element | null | undefined, hidden: boolean): void {
-  if (!el) return;
-  if (hidden) el.setAttribute("hidden", "true");
-  else el.removeAttribute("hidden");
-}
-
-function makeFloat64Tensor(shape: number[], data: number[]): RealTensor {
-  return { shape, dtype: "float64", order: "C", data };
 }
 
 function renderMimoExportBarHtml(slotId: string, label: string): string {
@@ -1864,7 +1855,6 @@ export class MimoView {
       return;
     }
 
-    const p = entry.realMatrix.length;
     const m = entry.realMatrix[0]?.length ?? 0;
     const headerCols = Array.from({ length: m }, (_, j) => `<th scope="col">u${j + 1}</th>`).join("");
     const bodyRows = entry.realMatrix

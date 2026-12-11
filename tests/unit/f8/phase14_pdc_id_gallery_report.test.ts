@@ -18,7 +18,6 @@ import {
   RPC_API_VERSION,
   sha256Hex,
   type RpcRequest,
-  type RpcResponse,
   type TsPdcExportScenario,
 } from "../../../web/bridge/protocol.ts";
 import { MockWorkerAdapter } from "../../../web/bridge/mock_adapter.ts";

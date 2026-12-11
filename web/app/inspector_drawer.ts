@@ -1,3 +1,4 @@
+import { setElHidden, toggleElCssClass } from "./dom_state.ts";
 import { syncSelectOptions } from "./select_options.ts";
 /**
  * Gaveta recolhível direita — Inspetor Técnico (R-27 / JSON Canônico)
@@ -20,31 +21,6 @@ export interface InspectorDrawerOptions {
   shell: ControlLabShell;
   container: HTMLElement;
   initialOpen?: boolean;
-}
-
-function setElHidden(el: Element | null | undefined, hidden: boolean): void {
-  if (!el) return;
-  if (hidden) el.setAttribute("hidden", "true");
-  else el.removeAttribute("hidden");
-}
-
-function toggleElCssClass(
-  el: Element | null | undefined,
-  className: string,
-  active: boolean,
-): void {
-  if (!el) return;
-  const current = (el.getAttribute("class") ?? "").split(/\s+/).filter(Boolean);
-  const has = current.includes(className);
-  if (active && !has) {
-    current.push(className);
-    el.setAttribute("class", current.join(" "));
-  } else if (!active && has) {
-    el.setAttribute(
-      "class",
-      current.filter((c) => c !== className).join(" "),
-    );
-  }
 }
 
 export function renderInspectorDrawerHtml(): string {

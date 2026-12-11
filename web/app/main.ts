@@ -1,3 +1,4 @@
+import { makeFloat64Tensor } from "../features/tensor_payload.ts";
 import { decimalInputText, parseDecimalInput, numericInputTokens } from "./decimal_input.ts";
 /**
  * Adaptador DOM/browser enxuto para o ControlLab Web (alinhado com `/index.html`,
@@ -174,10 +175,6 @@ function writeTabToLocationHash(tabId: ProjectTabId): void {
   } catch {
     // ignore in non-browser / restricted environments
   }
-}
-
-function makeFloat64Tensor(shape: number[], data: number[]): RealTensor {
-  return { shape, dtype: "float64", order: "C", data };
 }
 
 function parseCommaNumberList(raw: string, fieldName: string): number[] {

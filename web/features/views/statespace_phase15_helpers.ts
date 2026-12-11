@@ -1,3 +1,4 @@
+import { makeFloat64Tensor as makeFloat64TensorHelper } from "../tensor_payload.ts";
 import { parseDecimalInput, numericInputTokens } from "../../app/decimal_input.ts";
 /**
  * Helpers e renderização HTML dos painéis da Fase 15 na Aba 3 (Espaço de Estados):
@@ -33,10 +34,6 @@ export interface PbhModeRow {
   ctrlSigmaMin: string;
   obsRank: string;
   obsSigmaMin: string;
-}
-
-export function makeFloat64TensorHelper(shape: number[], data: number[]): RealTensor {
-  return { shape, dtype: "float64", order: "C", data };
 }
 
 export function extractRealTensor(raw: unknown): RealTensor | null {
@@ -611,3 +608,5 @@ export function renderPbhModeTableHtml(rows: PbhModeRow[]): string {
     `</div>`,
   ].join("");
 }
+
+export { makeFloat64Tensor as makeFloat64TensorHelper } from "../tensor_payload.ts";

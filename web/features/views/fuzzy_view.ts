@@ -1,3 +1,4 @@
+import { setElHidden } from "../../app/dom_state.ts";
 import { parseDecimalInput, decimalInputText } from "../../app/decimal_input.ts";
 /**
  * Bancada da Aba 5 — Controle Fuzzy e ANFIS
@@ -183,12 +184,6 @@ function newRule(model: CanonicalFuzzySystemDraft): FuzzyRuleSpec {
   const defaults = (vars: FuzzyVariableSpec[]) => Object.fromEntries(vars.map(v => [v.name, v.terms[0].name]));
   return { name: uniqueName("R", model.rules), connector: "and", antecedents: defaults(model.input_variables),
     consequents: defaults(model.output_variables), weight: 1 };
-}
-
-function setElHidden(el: Element | null | undefined, hidden: boolean): void {
-  if (!el) return;
-  if (hidden) el.setAttribute("hidden", "true");
-  else el.removeAttribute("hidden");
 }
 
 function buildDefaultAnfisRows(mode: "sin_linear" | "quadratic" = "sin_linear"): number[][] {

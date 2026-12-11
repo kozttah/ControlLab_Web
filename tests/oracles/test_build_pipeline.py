@@ -146,7 +146,7 @@ def test_release_carries_original_license_without_relicensing_third_party(tmp_pa
     (project / "control_lab/__init__.py").write_text('"""Packaging probe only."""\n')
     shutil.copytree(ROOT / "docs/legal", project / "docs/legal")
     (project / "web/app").mkdir(parents=True)
-    for name in ("index.html", "styles.css"):
+    for name in ("index.html", "styles.css", "styles_workspace_benches.css"):
         shutil.copyfile(ROOT / "web/app" / name, project / "web/app" / name)
     shutil.copyfile(ROOT / "web/package-lock.json", project / "web/package-lock.json")
     (project / "scripts").mkdir()
@@ -188,6 +188,17 @@ def test_release_carries_original_license_without_relicensing_third_party(tmp_pa
     monkeypatch.setenv("CONTROLLAB_ASSET_CACHE", str(cache))
     module.assemble()
     module.manifest()
+    style_names = ["styles.css", "styles_workspace_benches.css"]
+    page = (module.DIST / "index.html").read_text(encoding="utf-8")
+    links = [f'href="./app/{name}"' for name in style_names]
+    assert page.index(links[0]) < page.index(links[1])
+    manifest = json.loads((module.DIST / "release-manifest.json").read_text())
+    for name in style_names:
+        relative = f"app/{name}"
+        content = (module.DIST / relative).read_bytes()
+        assert content == (ROOT / "web" / relative).read_bytes()
+        entry = next(asset for asset in manifest["assets"] if asset["path"] == relative)
+        assert entry["sha256"] == hashlib.sha256(content).hexdigest()
     license_bytes = (ROOT / "LICENSE").read_bytes()
     assert (module.DIST / "legal/ControlLab-Web-MIT.txt").read_bytes() == license_bytes
     assert (module.DIST / "legal/third-party/runtime.zip/LICENSE").read_bytes() == notice

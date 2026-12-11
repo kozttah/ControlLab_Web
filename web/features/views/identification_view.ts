@@ -1,3 +1,4 @@
+import { setElHidden } from "../../app/dom_state.ts";
 import { parseDecimalInput } from "../../app/decimal_input.ts";
 /**
  * Bancada da Aba 1 — Identificação de Sistemas (Estilo MATLAB `ident`)
@@ -54,12 +55,6 @@ interface SessionIdentifiedModelEntry {
   label: string;
   report: IdentificationReportView;
   checkedForCompare: boolean;
-}
-
-function setElHidden(el: Element | null | undefined, hidden: boolean): void {
-  if (!el) return;
-  if (hidden) el.setAttribute("hidden", "true");
-  else el.removeAttribute("hidden");
 }
 
 function readUploadedTextFile(file: File): Promise<string> {

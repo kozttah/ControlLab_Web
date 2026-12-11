@@ -1,3 +1,4 @@
+import { setElHidden } from "../../app/dom_state.ts";
 import { parseDecimalInput, decimalInputText } from "../../app/decimal_input.ts";
 /**
  * Bancada da Aba 6 — Obtenção de Modelos TS a partir de Sistemas LPV/qLPV
@@ -94,8 +95,6 @@ import {
   type TsVia,
   type TsPresetId,
   type TsStateVarRow,
-  type TsExternalVarRow,
-  type TsPremiseDraftRow,
   type TsAxisDraftConfig,
   type TsSymbolicSystemMatrices,
   type TsQlpvDraft,
@@ -735,12 +734,6 @@ export function extractRecipeFromProvenance(
     draft: blank,
     payload: {},
   };
-}
-
-function setElHidden(el: Element | null | undefined, hidden: boolean): void {
-  if (!el) return;
-  if (hidden) el.setAttribute("hidden", "true");
-  else el.removeAttribute("hidden");
 }
 
 function unpackTensor(t: RealTensor): number[][] {

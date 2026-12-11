@@ -1,3 +1,4 @@
+import { setElHidden } from "../../app/dom_state.ts";
 import { parseDecimalInput, decimalInputText, numericInputTokens, numericInputListText } from "../../app/decimal_input.ts";
 /**
  * Bancada da Aba 2 — Análise e Projeto SISO na Frequência (Estilo MATLAB `sisotool`)
@@ -67,12 +68,6 @@ import {
 export interface SisoViewOptions {
   shell: ControlLabShell;
   container: HTMLElement;
-}
-
-function setElHidden(el: Element | null | undefined, hidden: boolean): void {
-  if (!el) return;
-  if (hidden) el.setAttribute("hidden", "true");
-  else el.removeAttribute("hidden");
 }
 
 export function renderNyquistCriterionHtml(model: NyquistChartModel, decimals: number): string {

@@ -30,7 +30,6 @@ import {
   RPC_API_VERSION,
   type ComplexVectorPair,
   type RpcRequest,
-  type RpcResponse,
   type WarningEntry,
 } from "../bridge/protocol.ts";
 import {
@@ -348,7 +347,6 @@ export class SisoWorkspace {
   private lastExecutionRecord: TabToolExecutionRecord | null = null;
 
   // Estado operacional
-  private isEvaluating = false;
   private lastStatus: "idle" | "running" | "success" | "warning" | "failure" = "idle";
   private lastErrorMessage: string | null = null;
   private lastWarnings: readonly WarningEntry[] = [];
@@ -830,7 +828,6 @@ export class SisoWorkspace {
     const usePade = options?.customUsePade ?? this.use_pade;
     const padeOrder = options?.customPadeOrder ?? this.pade_order;
 
-    this.isEvaluating = true;
     this.lastStatus = "running";
     this.lastErrorMessage = null;
     this.notify();
@@ -1093,7 +1090,6 @@ export class SisoWorkspace {
         err instanceof Error ? err.message : String(err);
       throw err;
     } finally {
-      this.isEvaluating = false;
       this.notify();
     }
   }
@@ -1112,7 +1108,6 @@ export class SisoWorkspace {
     const { ref, object } = this.resolveActivePlant();
     const isPreview = options?.previewOnly === true;
 
-    this.isEvaluating = true;
     this.lastStatus = "running";
     this.lastErrorMessage = null;
     this.notify();
@@ -1223,7 +1218,6 @@ export class SisoWorkspace {
       // Constrói overlays de 2ª ordem rotulados explicitamente como HEURISTIC
       const overlays: RequirementOverlay[] = [];
       const dt = (data.dt as number | null) ?? (object.value.dt as number | null) ?? null;
-      const domain = dt === null ? ("continuous" as const) : ("discrete" as const);
 
       if (options?.damping_ratio !== undefined && options.damping_ratio > 0) {
         overlays.push(
@@ -1298,7 +1292,6 @@ export class SisoWorkspace {
         err instanceof Error ? err.message : String(err);
       throw err;
     } finally {
-      this.isEvaluating = false;
       this.notify();
     }
   }
@@ -1315,7 +1308,6 @@ export class SisoWorkspace {
     const { ref, object } = this.resolveActivePlant();
     const isPreview = options?.previewOnly === true;
 
-    this.isEvaluating = true;
     this.lastStatus = "running";
     this.lastErrorMessage = null;
     this.notify();
@@ -1436,7 +1428,6 @@ export class SisoWorkspace {
         err instanceof Error ? err.message : String(err);
       throw err;
     } finally {
-      this.isEvaluating = false;
       this.notify();
     }
   }

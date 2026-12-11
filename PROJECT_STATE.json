@@ -42,7 +42,7 @@
       "2026-12-05": 5,
       "2026-12-06": 2,
       "2026-12-07": 22,
-      "2026-12-11": 12
+      "2026-12-11": 15
     }
   },
   "audit_reference": {
@@ -2369,11 +2369,16 @@
         "WP-MNT17-09-F8-WORKSPACE"
       ],
       "acceptance_cmd": "npm --prefix web run typecheck && node scripts/run_web_tests.mjs --scope f8",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/audits/MAINTENANCE-QUEUE-POST-PHASE17.md",
       "acceptance_requirements": [
         "Extrair formatação/eixos/séries/interação e estilos por bancada em lotes separados. Preservar cascata, carregamento offline, escalas, exportações SVG/PNG, ponteiro e teclado."
-      ]
+      ],
+      "f9_review": "accepted",
+      "acceptance_scope": "f8_chart_interaction_styles_and_offline_assets",
+      "assessed_commit": "0cd9f8c96c795dc111f2acbaadc96f28c59ba9b2",
+      "handoff_ref": "docs/audits/handoffs/WP-MNT17-10-F8-CHARTS.md",
+      "evidence_ref": "docs/audits/handoffs/WP-MNT17-10-F8-CHARTS.md"
     },
     {
       "wp_id": "WP-MNT17-11-F6-SDP",
@@ -2389,12 +2394,17 @@
         "WP-MNT17-10-F8-CHARTS"
       ],
       "acceptance_cmd": "python -m pytest tests/unit/f6/ -q",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/audits/MAINTENANCE-QUEUE-POST-PHASE17.md",
       "acceptance_requirements": [
         "Extrair primeiro instrumentação, depois fatorações e passos numéricos em revisões distintas. Sem mudanças de precisão, método, tolerância normativa ou envelope para obter aceite.",
         "F9 compara oráculos, resíduos, iterações e benchmarks de CPython/Wasm, usando o mesmo hardware e os mesmos casos antes/depois."
-      ]
+      ],
+      "f9_review": "accepted",
+      "acceptance_scope": "f6_exact_sdp_numerics_certificates_and_worker",
+      "assessed_commit": "9f93cf39502898bb2d497d326e42d6af176f5c16",
+      "handoff_ref": "docs/audits/handoffs/WP-MNT17-11-F6-SDP.md",
+      "evidence_ref": "docs/audits/handoffs/WP-MNT17-11-F6-SDP.md"
     },
     {
       "wp_id": "WP-MNT17-12-F9-GOV",
@@ -2498,12 +2508,17 @@
         "WP-MNT17-10-F8-CHARTS"
       ],
       "acceptance_cmd": "npm --prefix web run typecheck && npm --prefix web test",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/ControlLab_Web_2.0_Fases_WorkPackages.md",
       "acceptance_requirements": [
         "Consolidar helpers, estilos e renderizadores duplicados quando forem equivalentes; preservar acessibilidade, estados de erro, navegação e português numérico.",
         "Remoção exige evidência de ausência de uso ou substituição; não eliminar exemplos, compatibilidade ou testes de regressão para reduzir tamanho."
-      ]
+      ],
+      "f9_review": "accepted",
+      "acceptance_scope": "f8_private_helper_cleanup_without_regressions",
+      "assessed_commit": "ed674ab5bb7d08d4ba835cae6b5c709fe05f8401",
+      "handoff_ref": "docs/audits/handoffs/WP-V2-P01-03-F8-CLEAN.md",
+      "evidence_ref": "docs/audits/handoffs/WP-V2-P01-03-F8-CLEAN.md"
     },
     {
       "wp_id": "WP-V2-P01-04-F9-SUITES",

@@ -29,7 +29,6 @@ import {
   type CommitProjectInput,
   type CommitProjectResult,
   type ControlLabEngineClient,
-  type EngineClientEvent,
   type EngineEventListener,
   type ExecuteOptions,
   type RegisteredObjectRef,

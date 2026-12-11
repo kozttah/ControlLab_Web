@@ -609,7 +609,6 @@ test("WP-UX-REFACTOR-03: isolamento estrito das 6 abas, .single-main-col e ordem
   const mainEl = root.querySelector<FakeElement>("#controllab-main")!;
   const idPanel = root.querySelector<FakeElement>("#identification-workspace-panel")!;
   const sisoPanel = root.querySelector<FakeElement>("#siso-workspace-panel")!;
-  const ssPanel = root.querySelector<FakeElement>("#statespace-workspace-panel")!;
   const mimoPanel = root.querySelector<FakeElement>("#mimo-workspace-panel")!;
   const fuzzyPanel = root.querySelector<FakeElement>("#fuzzy-workspace-panel")!;
   const lmiPanel = root.querySelector<FakeElement>("#lmi-workspace-panel")!;

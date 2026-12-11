@@ -1,3 +1,5 @@
+import { makeFloat64Tensor } from "../features/tensor_payload.ts";
+import { setElHidden, toggleElCssClass } from "./dom_state.ts";
 import { syncSelectOptions } from "./select_options.ts";
 import { parseDecimalInput, decimalInputText, numericInputTokens, numericInputListText, numericInputMatrixText } from "./decimal_input.ts";
 /**
@@ -38,7 +40,6 @@ import {
 import { validateConvexMembershipFunctions } from "../features/views/lmi_ts_mf_eval.ts";
 import {
   escapeHtml,
-  formatMatrixDisplay,
 } from "./accessibility.ts";
 import { bytesToBase64, type ControlLabShell } from "./shell.ts";
 import { DOCK_SS_PRESETS } from "./workspace_dock_templates.ts";
@@ -103,35 +104,6 @@ interface EditingTargetState {
   revision: number;
   kind: string;
   isActiveLqrPlant: boolean;
-}
-
-function setElHidden(el: Element | null | undefined, hidden: boolean): void {
-  if (!el) return;
-  if (hidden) el.setAttribute("hidden", "true");
-  else el.removeAttribute("hidden");
-}
-
-function toggleElCssClass(
-  el: Element | null | undefined,
-  className: string,
-  active: boolean,
-): void {
-  if (!el) return;
-  const current = (el.getAttribute("class") ?? "").split(/\s+/).filter(Boolean);
-  const has = current.includes(className);
-  if (active && !has) {
-    current.push(className);
-    el.setAttribute("class", current.join(" "));
-  } else if (!active && has) {
-    el.setAttribute(
-      "class",
-      current.filter((c) => c !== className).join(" "),
-    );
-  }
-}
-
-function makeFloat64Tensor(shape: number[], data: number[]): RealTensor {
-  return { shape, dtype: "float64", order: "C", data };
 }
 
 function tensorTo2D(raw: unknown): number[][] | null {

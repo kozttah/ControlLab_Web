@@ -46,11 +46,8 @@ import {
 import type { PortableProjectSnapshot } from "../../../web/storage/indexeddb_store.ts";
 import { mountControlLabApp } from "../../../web/app/main.ts";
 import {
-  buildAccessibleChartTable,
   exportChartToCsv,
-  renderAccessibleTableHtml,
   renderBodeSvg,
-  renderNyquistSvg,
   renderRootLocusSvg,
 } from "../../../web/charts/scientific_chart.ts";
 import { SisoWorkspace } from "../../../web/features/siso_workspace.ts";

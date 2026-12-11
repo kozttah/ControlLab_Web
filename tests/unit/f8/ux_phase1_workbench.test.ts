@@ -17,7 +17,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
-  ControlLabBridgeError,
   RPC_API_VERSION,
   type CapabilityDescriptor,
   type EngineLifecycleState,
@@ -30,7 +29,6 @@ import {
   type CommitProjectInput,
   type CommitProjectResult,
   type ControlLabEngineClient,
-  type EngineClientEvent,
   type EngineEventListener,
   type ExecuteOptions,
   type RegisteredObjectRef,

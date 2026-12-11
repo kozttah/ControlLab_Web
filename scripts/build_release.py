@@ -105,7 +105,8 @@ def assemble():
     page = page.replace(STATUS_PLACEHOLDER, f'data-release-status-source="{source}"')
     (DIST / "index.html").write_text(page, encoding="utf-8")
     (DIST / "app").mkdir()
-    shutil.copyfile(ROOT / "web/app/styles.css", DIST / "app/styles.css")
+    for name in ("styles.css", "styles_workspace_benches.css"):
+        shutil.copyfile(ROOT / "web/app" / name, DIST / "app" / name)
     examples_src = ROOT / "web/public/examples"
     if examples_src.is_dir():
         examples_dst = DIST / "examples"

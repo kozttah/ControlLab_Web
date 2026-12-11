@@ -1,11 +1,8 @@
+import { makeFloat64Tensor } from "../tensor_payload.ts";
 /** Normalize JSON and localized state-space inputs before UI orchestration. */
 import { parseDecimalInput, numericInputTokens } from "../../app/decimal_input.ts";
 import { ControlLabBridgeError, isPlainObject, type RealTensor } from "../../bridge/protocol.ts";
 import type { CanonicalStateSpaceModel } from "../lqr_workspace.ts";
-
-export function makeFloat64Tensor(shape: number[], data: number[]): RealTensor {
-  return { shape, dtype: "float64", order: "C", data };
-}
 
 function isNumberMatrix2D(val: unknown): val is number[][] {
   return (
@@ -238,3 +235,5 @@ export function extractRealTensorFromUnknown(raw: unknown): RealTensor | null {
   }
   return null;
 }
+
+export { makeFloat64Tensor } from "../tensor_payload.ts";

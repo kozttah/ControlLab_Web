@@ -635,6 +635,7 @@ def test_accessibility_keyboard_and_mobile_responsive(browser_harness):
         "fuzzy_ts",
         "ts_modeling",
         "optimization_lmi",
+        "optimal_control",
     ]
 
     # Focus active tab and navigate with keyboard
@@ -651,8 +652,14 @@ def test_accessibility_keyboard_and_mobile_responsive(browser_harness):
     assert page.locator('[role="tab"][aria-selected="true"]').get_attribute("data-tab-id") == "statespace"
 
     page.keyboard.press("End")
-    assert page.locator('[role="tab"][aria-selected="true"]').get_attribute("data-tab-id") == "optimization_lmi"
-    assert page.locator('[role="tab"][aria-selected="true"]').evaluate("node => node === document.activeElement")
+    active = page.locator('[role="tab"][aria-selected="true"]')
+    assert active.get_attribute("data-tab-id") == "optimal_control"
+    assert active.evaluate("node => node === document.activeElement")
+    assert page.locator("#optimal-control-bench").is_visible()
+
+    page.keyboard.press("ArrowLeft")
+    assert active.get_attribute("data-tab-id") == "optimization_lmi"
+    assert active.evaluate("node => node === document.activeElement")
 
     page.keyboard.press("ArrowLeft")
     assert page.locator('[role="tab"][aria-selected="true"]').get_attribute("data-tab-id") == "ts_modeling"

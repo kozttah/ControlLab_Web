@@ -42,7 +42,8 @@
       "2026-12-05": 5,
       "2026-12-06": 2,
       "2026-12-07": 22,
-      "2026-12-11": 31
+      "2026-12-11": 31,
+      "2026-12-13": 5
     }
   },
   "audit_reference": {
@@ -3035,8 +3036,13 @@
         "WP-V2-P03-07-F9-CLOSE"
       ],
       "acceptance_cmd": "python -m pytest -q tests/unit/f3 -k hinf",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/ControlLab_Web_2.0_MIMO_LMI_Nyquist.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_MIMO_LMI_Nyquist.md",
+      "f9_review": "accepted",
+      "assessed_commit": "360fe5a54c0df2d747c2736a5411b09c7ca82d4a",
+      "acceptance_scope": "f9_phase4_01-f6-hinf_ci_scoped",
+      "handoff_ref": "docs/audits/handoffs/WP-V2-P04-01-F6-HINF.md",
+      "evidence_ref": "docs/audits/handoffs/WP-V2-P04-01-F6-HINF.md"
     },
     {
       "wp_id": "WP-V2-P04-02-F3-DK",
@@ -3051,8 +3057,13 @@
         "WP-V2-P04-01-F6-HINF"
       ],
       "acceptance_cmd": "python -m pytest -q tests/unit/f3 -k 'uncertainty or scaling'",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/ControlLab_Web_2.0_MIMO_LMI_Nyquist.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_MIMO_LMI_Nyquist.md",
+      "f9_review": "accepted",
+      "assessed_commit": "360fe5a54c0df2d747c2736a5411b09c7ca82d4a",
+      "acceptance_scope": "f9_phase4_02-f3-dk_ci_scoped",
+      "handoff_ref": "docs/audits/handoffs/WP-V2-P04-02-F3-DK.md",
+      "evidence_ref": "docs/audits/handoffs/WP-V2-P04-02-F3-DK.md"
     },
     {
       "wp_id": "WP-V2-P04-03-F3-NYQUIST",
@@ -3067,8 +3078,13 @@
         "WP-V2-P03-07-F9-CLOSE"
       ],
       "acceptance_cmd": "python -m pytest -q tests/unit/f3 -k nyquist",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/ControlLab_Web_2.0_MIMO_LMI_Nyquist.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_MIMO_LMI_Nyquist.md",
+      "f9_review": "accepted",
+      "assessed_commit": "360fe5a54c0df2d747c2736a5411b09c7ca82d4a",
+      "acceptance_scope": "f9_phase4_03-f3-nyquist_ci_scoped",
+      "handoff_ref": "docs/audits/handoffs/WP-V2-P04-03-F3-NYQUIST.md",
+      "evidence_ref": "docs/audits/handoffs/WP-V2-P04-03-F3-NYQUIST.md"
     },
     {
       "wp_id": "WP-V2-P04-04-F1-F7-API",
@@ -3088,8 +3104,13 @@
         "WP-V2-P04-03-F3-NYQUIST"
       ],
       "acceptance_cmd": "python -m pytest -q tests/unit/f1 -k mimo",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/ControlLab_Web_2.0_MIMO_LMI_Nyquist.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_MIMO_LMI_Nyquist.md",
+      "f9_review": "accepted",
+      "assessed_commit": "360fe5a54c0df2d747c2736a5411b09c7ca82d4a",
+      "acceptance_scope": "f9_phase4_04-f1-f7-api_ci_scoped",
+      "handoff_ref": "docs/audits/handoffs/WP-V2-P04-04-F1-F7-API.md",
+      "evidence_ref": "docs/audits/handoffs/WP-V2-P04-04-F1-F7-API.md"
     },
     {
       "wp_id": "WP-V2-P04-05-F8-BENCH",
@@ -3106,8 +3127,13 @@
         "WP-V2-P04-04-F1-F7-API"
       ],
       "acceptance_cmd": "npm --prefix web run typecheck && npm --prefix web test",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/ControlLab_Web_2.0_MIMO_LMI_Nyquist.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_MIMO_LMI_Nyquist.md",
+      "f9_review": "accepted",
+      "assessed_commit": "360fe5a54c0df2d747c2736a5411b09c7ca82d4a",
+      "acceptance_scope": "f9_phase4_05-f8-bench_ci_scoped",
+      "handoff_ref": "docs/audits/handoffs/WP-V2-P04-05-F8-BENCH.md",
+      "evidence_ref": "docs/audits/handoffs/WP-V2-P04-05-F8-BENCH.md"
     },
     {
       "wp_id": "WP-V2-P04-06-F9-CLOSE",

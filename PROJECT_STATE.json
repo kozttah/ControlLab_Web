@@ -2879,8 +2879,13 @@
         "WP-V2-P02-10-F9-CLOSE"
       ],
       "acceptance_cmd": "python -m pytest -q tests/oracles/test_mimo_uncertainty_oracles.py -k \"return or hidden\"",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Robustez_MIMO.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Robustez_MIMO.md",
+      "f9_review": "accepted",
+      "assessed_commit": "f094d58deb6b4489f1ed9db12baca95fff641929",
+      "acceptance_scope": "f9_mimo_lft_brl",
+      "handoff_ref": "docs/audits/handoffs/WP-V2-P03-01-F3-LFT.md",
+      "evidence_ref": "docs/audits/handoffs/WP-V2-P03-01-F3-LFT.md"
     },
     {
       "wp_id": "WP-V2-P03-02-F3-SYNTH",
@@ -2895,8 +2900,13 @@
         "WP-V2-P03-01-F3-LFT"
       ],
       "acceptance_cmd": "python -m pytest -q tests/oracles/test_mimo_uncertainty_oracles.py -k synthesis",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Robustez_MIMO.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Robustez_MIMO.md",
+      "f9_review": "accepted",
+      "assessed_commit": "f094d58deb6b4489f1ed9db12baca95fff641929",
+      "acceptance_scope": "f9_mimo_synthesis_joint_brl",
+      "handoff_ref": "docs/audits/handoffs/WP-V2-P03-02-F3-SYNTH.md",
+      "evidence_ref": "docs/audits/handoffs/WP-V2-P03-02-F3-SYNTH.md"
     },
     {
       "wp_id": "WP-V2-P03-03-F3-DK",
@@ -2911,8 +2921,13 @@
         "WP-V2-P03-02-F3-SYNTH"
       ],
       "acceptance_cmd": "python -m pytest -q tests/oracles/test_mimo_uncertainty_oracles.py",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Robustez_MIMO.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Robustez_MIMO.md",
+      "f9_review": "accepted",
+      "assessed_commit": "f094d58deb6b4489f1ed9db12baca95fff641929",
+      "acceptance_scope": "f9_mimo_constant_diagonal_scaling",
+      "handoff_ref": "docs/audits/handoffs/WP-V2-P03-03-F3-DK.md",
+      "evidence_ref": "docs/audits/handoffs/WP-V2-P03-03-F3-DK.md"
     },
     {
       "wp_id": "WP-V2-P03-04-F1-RPC",
@@ -2927,8 +2942,13 @@
         "WP-V2-P03-03-F3-DK"
       ],
       "acceptance_cmd": "python -m pytest -q tests/unit/f1/test_rpc_mimo_synthesis.py",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Robustez_MIMO.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Robustez_MIMO.md",
+      "f9_review": "accepted",
+      "assessed_commit": "f094d58deb6b4489f1ed9db12baca95fff641929",
+      "acceptance_scope": "f9_mimo_rpc_uncertainty_v1",
+      "handoff_ref": "docs/audits/handoffs/WP-V2-P03-04-F1-RPC.md",
+      "evidence_ref": "docs/audits/handoffs/WP-V2-P03-04-F1-RPC.md"
     },
     {
       "wp_id": "WP-V2-P03-05-F7-WORKER",
@@ -2945,8 +2965,13 @@
         "WP-V2-P03-04-F1-RPC"
       ],
       "acceptance_cmd": "npm --prefix web run test:unit:f7",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Robustez_MIMO.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Robustez_MIMO.md",
+      "f9_review": "accepted",
+      "assessed_commit": "f094d58deb6b4489f1ed9db12baca95fff641929",
+      "acceptance_scope": "f9_mimo_worker_recovery_real_browser",
+      "handoff_ref": "docs/audits/handoffs/WP-V2-P03-05-F7-WORKER.md",
+      "evidence_ref": "docs/audits/handoffs/WP-V2-P03-05-F7-WORKER.md"
     },
     {
       "wp_id": "WP-V2-P03-06-F8-DIAGRAM",
@@ -2962,8 +2987,13 @@
         "WP-V2-P03-05-F7-WORKER"
       ],
       "acceptance_cmd": "npm --prefix web test",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Robustez_MIMO.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Robustez_MIMO.md",
+      "f9_review": "accepted",
+      "assessed_commit": "f094d58deb6b4489f1ed9db12baca95fff641929",
+      "acceptance_scope": "f9_mimo_diagram_ui_real_browser",
+      "handoff_ref": "docs/audits/handoffs/WP-V2-P03-06-F8-DIAGRAM.md",
+      "evidence_ref": "docs/audits/handoffs/WP-V2-P03-06-F8-DIAGRAM.md"
     },
     {
       "wp_id": "WP-V2-P03-07-F9-CLOSE",

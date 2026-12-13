@@ -3012,8 +3012,13 @@
         "WP-V2-P03-06-F8-DIAGRAM"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python -m pytest -q tests/oracles/test_mimo_uncertainty_oracles.py tests/e2e/test_mimo_uncertainty_e2e.py",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Robustez_MIMO.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Robustez_MIMO.md",
+      "f9_review": "accepted",
+      "assessed_commit": "7c127b2e8b464f136afd503d1d75dc8317529ff4",
+      "acceptance_scope": "f9_mimo_phase3_scientific_browser_wiki_and_public_preview",
+      "handoff_ref": "docs/audits/handoffs/WP-V2-P03-07-F9-CLOSE.md",
+      "evidence_ref": "docs/audits/handoffs/WP-V2-P03-07-F9-CLOSE.md"
     }
   ],
   "audit_history": [

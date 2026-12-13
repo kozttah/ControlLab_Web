@@ -897,8 +897,30 @@ export class ControlLabShell {
     return this.typedWorkspace.hasRegisteredObjectsOfKinds(["ExperimentDefinition", "ExperimentResult"]);
   }
 
+  private mimoArchivePlantRef(value: unknown): (CanonicalObjectRef & { kind: "StateSpace" }) | null {
+    if (!isPlainObject(value) || value.kind !== "DynamicController") return null;
+    const provenance = value.provenance;
+    if (!isPlainObject(provenance) || provenance.algorithm !== "mimo.synthesize_uncertainty" ||
+        !isPlainObject(provenance.parameters) || provenance.parameters.profile_version !== 1 ||
+        !isPlainObject(provenance.sources)) return null;
+    const ref = provenance.sources.plant;
+    if (!isPlainObject(ref) || ref.kind !== "StateSpace" ||
+        typeof ref.id !== "string" || typeof ref.revision !== "number" || !Number.isSafeInteger(ref.revision) ||
+        ref.revision < 0) return null;
+    return { id: ref.id, revision: ref.revision, kind: ref.kind };
+  }
+
+  private hasMimoRobustArchive(): boolean {
+    const objects = this.typedWorkspace.listRegisteredObjects();
+    return objects.some(row => {
+      const ref = this.mimoArchivePlantRef(row.value);
+      return ref && objects.some(plant => plant.kind === ref.kind && plant.id === ref.id && plant.revision === ref.revision);
+    });
+  }
+
   public canExportCtrlLab(): boolean {
-    return this.lqr.canExport().allowed || ((this.hasExperimentArchive() || this.optimalControlRecord !== undefined) && this.getEngineState() === "ready" &&
+    return this.lqr.canExport().allowed || ((this.hasExperimentArchive() || this.hasMimoRobustArchive() ||
+      this.optimalControlRecord !== undefined) && this.getEngineState() === "ready" &&
       !this.lqr.isFileImportPending() && !this.lqr.isPendingCommit() && !this.lqr.getPreviewState().active);
   }
 
@@ -932,7 +954,8 @@ export class ControlLabShell {
         provenance: structuredClone(committed.provenance), created_at: committed.committed_at,
       });
     }
-    const archiveOnly = !committed && this.hasExperimentArchive();
+    const mimoArchive = this.hasMimoRobustArchive();
+    const archiveOnly = !committed && (this.hasExperimentArchive() || mimoArchive);
     const placeholder = archiveOnly && computeCanonicalSha256(activePlant) === computeCanonicalSha256(createDoubleIntegratorPlant());
     const models: Record<string, unknown>[] = placeholder ? [] : [activePlant as unknown as Record<string, unknown>];
     const controllers: Record<string, unknown>[] = controller ? [controller] : [];
@@ -958,10 +981,10 @@ export class ControlLabShell {
     const project = {
       project_id: projectId, project_revision: projectRevision, models, controllers, experiments,
       created_at: committed?.committed_at ?? new Date().toISOString(),
-      provenance: committed ? structuredClone(committed.provenance) : { source: "workspace_experiment_archive" },
+      provenance: committed ? structuredClone(committed.provenance) : { source: mimoArchive ? "workspace_robust_mimo_archive" : "workspace_experiment_archive" },
     };
     const payload = { project, ...(this.optimalControlRecord ? { optimal_control: this.optimalControlRecord } : {}) };
-    if (!this.hasExperimentArchive() && !this.optimalControlRecord) {
+    if (!this.hasExperimentArchive() && !mimoArchive && !this.optimalControlRecord) {
       return this.exportFile("io.export_ctrlab", payload, "ctrlab", this.pvmExportRevision);
     }
     const token = this.archiveExportToken();
@@ -1163,13 +1186,17 @@ export class ControlLabShell {
       const optimalRecord = isPlainObject(rawOptimalControl) && rawOptimalControl.requires_recalculation === true &&
         rawOptimalControl.version === "1.0" && isPlainObject(rawOptimalControl.problem)
         ? rawOptimalControl as unknown as OptimalControlRecordDto : undefined;
-      if (!experiment && (definitions.length > 0 || optimalRecord)) {
+      const archiveModels = project.models;
+      const mimoRef = project.controllers.map(item => this.mimoArchivePlantRef(item)).find(ref =>
+        ref && archiveModels.some(model => isPlainObject(model) && model.kind === ref.kind &&
+          model.id === ref.id && model.revision === ref.revision));
+      if (!experiment && (definitions.length > 0 || optimalRecord || mimoRef)) {
         const manifest = project.manifest;
         if (!isPlainObject(manifest) || typeof manifest.project_id !== "string" || !manifest.project_id ||
             !Number.isSafeInteger(manifest.project_revision) || Number(manifest.project_revision) < 0) {
           throw new ControlLabBridgeError("VALIDATION_ERROR", "O arquivo de ensaio não tem identidade de projeto.");
         }
-        const firstRef = definitions[0]?.plant_ref;
+        const firstRef = definitions[0]?.plant_ref ?? mimoRef;
         const preferred = project.models.find((item) => isPlainObject(item) && item.kind === firstRef?.kind &&
           item.id === firstRef?.id && item.revision === firstRef?.revision);
         if (firstRef && !preferred) throw new ControlLabBridgeError("VALIDATION_ERROR", "Planta histórica do ensaio ausente.");
@@ -1209,7 +1236,9 @@ export class ControlLabShell {
         this.typedWorkspace.clearRegisteredObjects();
         this.lqr.restoreWithoutLqr(id, revision, active);
         this.typedWorkspace.adoptCommittedObjects(records.map((item) => item.dto), "imported");
-        if (firstRef?.kind === "TransferFunction") this.typedWorkspace.selectRef("frequencyPlant", firstRef, { allowHistoricalDowngrade: true });
+        if (firstRef?.kind === "TransferFunction" || (firstRef && mimoRef)) {
+          this.typedWorkspace.selectRef("frequencyPlant", firstRef, { allowHistoricalDowngrade: true });
+        }
         this.experiments.length = 0;
         this.pendingRestoredLmiState = null;
         this.setPvmExportOptions({ controller_kind: "lqr", saturation: { enabled: false, u_min: -1, u_max: 1 } });

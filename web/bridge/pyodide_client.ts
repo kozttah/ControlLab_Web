@@ -1,3 +1,4 @@
+import { isMimoRobustOperation, MIMO_ROBUST_PROGRESS_STAGES } from "./mimo_robustness.ts";
 /**
  * PyodideEngineClient: cliente RPC v1.0 conectado a Web Worker real ou MessageChannel
  * (CL-DIR-001 Seções 8.1–8.4, 11.1, 13.9, R-01, R-16, R-28, T-RPC-01, T-RPC-02).
@@ -986,6 +987,21 @@ export class PyodideEngineClient extends BaseEngineClient {
         !this.coordinator.isStaleRevision(pending.request.project_id, pending.request.project_revision)) {
         const progress = parseOptimalControlProgress(rawData.progress);
         if (progress) this.emitOptimalControlProgress({ request_id: requestId, progress });
+      }
+      return;
+    }
+    if (rawData.type === "mimo_robust_progress") {
+      const requestId = rawData.request_id;
+      const pending = typeof requestId === "string" ? this.pendingRpc.get(requestId) : undefined;
+      if (typeof requestId === "string" && pending && !pending.cooperativeCancelled && !pending.timedOut &&
+        isMimoRobustOperation(pending.request.operation) &&
+        !this.coordinator.isStaleRevision(pending.request.project_id, pending.request.project_revision) &&
+        isPlainObject(rawData.progress)) {
+        const { stage, elapsed_ms } = rawData.progress;
+        const acceptedStage = MIMO_ROBUST_PROGRESS_STAGES.find(value => value === stage);
+        if (acceptedStage && typeof elapsed_ms === "number" && Number.isFinite(elapsed_ms) && elapsed_ms >= 0) {
+          this.emitMimoRobustProgress({ request_id: requestId, progress: { stage: acceptedStage, elapsed_ms } });
+        }
       }
       return;
     }

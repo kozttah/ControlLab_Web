@@ -2971,6 +2971,8 @@
       "phase": "V2.0-Phase-3",
       "title": "Auditar ciência, navegador, documentação e a prévia",
       "allowed_paths": [
+        "contracts/",
+        ".github/workflows/",
         "tests/oracles/",
         "tests/e2e/",
         "docs/",

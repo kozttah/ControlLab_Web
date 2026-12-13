@@ -28,7 +28,7 @@ A branch `main` reúne o desenvolvimento da 2.0 e alimenta a prévia pública. A
 
 **Bancada 8 · Controle Ótimo (beta da prévia 2.0).** Estude a HJB estacionária com transformação harmônica, calcule uma política em grade discreta de ações e observe a mesma política em malha fechada. Veja o **[roteiro do integrador 1D](./docs/manual/Suplemento_Controle_Otimo_2.0.md)** ou o **[suplemento em PDF A4](./docs/manual/Suplemento_Controle_Otimo_2.0.pdf)**.
 
-**Bancada 4 · Robustez MIMO (fase candidata da 2.0).** Veja a [proposta técnica](./docs/architecture/ControlLab_Web_2.0_Robustez_MIMO.md) e o [roteiro de análise e síntese](./docs/manual/Suplemento_Robustez_MIMO_2.0.md). A disponibilidade na prévia depende do aceite e da implantação do candidato.
+**Bancada 4 · Robustez MIMO (fase candidata da 2.0).** Veja a [proposta técnica](./docs/architecture/ControlLab_Web_2.0_Robustez_MIMO.md) e o [roteiro de análise e síntese](./docs/manual/Suplemento_Robustez_MIMO_2.0.md) · [PDF A4](./docs/manual/Suplemento_Robustez_MIMO_2.0.pdf). A disponibilidade na prévia depende do aceite e da implantação do candidato.
 
 A versão estável permite utilizar suas sete bancadas sem instalar Python ou Node.js. Na primeira abertura, o navegador precisa baixar e inicializar o motor Pyodide e seus pacotes; esse carregamento pode demorar alguns segundos. Aguarde o indicador **Motor: ready** antes de confirmar um cálculo. Todo o processamento ocorre no próprio dispositivo e os projetos ficam no armazenamento local do navegador; exporte o arquivo `.ctrlab` para guardar ou transferir seu workspace completo (incluindo sistemas lineares, politópicos, Takagi-Sugeno, datasets e condições LMI).
 

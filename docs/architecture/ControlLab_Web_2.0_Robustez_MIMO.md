@@ -44,11 +44,23 @@ flowchart LR
 
 ## 3. Análise e síntese
 
-1. **Bloco cheio, análise:** verificar estabilidade interna nominal antes de calcular a norma do retorno \(M_\Delta\). Com a incerteza normalizada e as hipóteses de ganho pequeno, \(\|M_\Delta\|_\infty<1\) certifica estabilidade robusta; sua recíproca é o raio de estabilidade para o perfil complexo cheio. Tratar norma zero, feedthrough, caso limítrofe e falha numérica explicitamente. Uma grade de \(\omega\) ilustra o resultado; não constitui garantia global. Usar Hamiltoniano/BRL e validá-lo por oráculos independentes para o perfil aceito.
+1. **Bloco cheio, análise:** verificar estabilidade interna nominal antes de calcular a norma do retorno \(M_\Delta\). Com a incerteza normalizada e as hipóteses de ganho pequeno, \(\|M_\Delta\|_\infty<1\) certifica estabilidade robusta; sua recíproca é o raio de estabilidade para o perfil complexo cheio. Tratar norma zero, feedthrough, caso limítrofe e falha numérica explicitamente. Uma grade de \(\omega\) ilustra o resultado; não constitui garantia global. Usar o lema real limitado (BRL) estrito, com certificado de armazenamento verificado e oráculos independentes.
 2. **Bloco cheio, síntese:** construir a planta generalizada LFT diretamente a partir da topologia e sintetizar \(K\) para minimizar o retorno incerto (ou exigir retorno menor que 1), em vez de descobrir a margem só depois do projeto nominal. Para desempenho, pode-se acrescentar o canal \(w\to z/\gamma\), e certificar por ganho pequeno o mapa agrupado \([d;w]\to[q;z/\gamma]\). O bloco cheio sobre todos os canais dá condição suficiente conservadora; identificar isso no relatório. Revalidar o controlador nas coordenadas físicas, sem presumir que qualquer problema LFT atende ao DGKF existente.
 3. **Estruturada, análise:** apresentar cota superior de μ via escalonamento compatível com a estrutura e, se calculada, cota inferior por testemunho verificado. Ausência de testemunho não é prova de robustez. Especificar se a evidência é da grade ou de toda a faixa; uma norma certificada após escalonamento admissível pode dar cota global. Não chamar as cotas de μ exato.
 4. **Estruturada, síntese:** alternar síntese H∞ e escalonamento admissível (D–K; indicar se D for somente constante). Escalonamentos dinâmicos só entram com realização estável, inversão e validação global verificadas. Registrar cada iteração, limites e o melhor candidato revalidado; não prometer ótimo global nem chamar uma análise de síntese. Progresso e cancelamento seguem o Worker existente, com cálculo NumPy/SciPy via Pyodide.
 5. **Saída:** separar \(\gamma_\mathrm{nom}\), margem de estabilidade robusta e, se solicitada e certificada, cota de desempenho robusto. Mostrar claramente *certificado*, *não certificado*, *contraexemplo verificado* ou *inconclusivo*. Não confundir “o método não certificou” com “a planta é instável”.
+
+### Verificação numérica de faixa inteira
+
+A equação algébrica de Riccati fornece **um candidato** a armazenamento. Após torná-lo estrito, verificar na realização original, sem cancelamento de estados, \(P\succ0\) e
+\[
+\begin{bmatrix}
+A^\top P+PA & PB & C^\top \\
+B^\top P & -g^2I & D^\top \\
+C & D & -I
+\end{bmatrix}\prec0.
+\]
+O erro da formação da LFT também entra na verificação: produtos e somas têm envelopes absolutos, o fechamento algébrico é conferido por resíduo e cota da inversa, e a congruência do escalonamento propaga o erro. Isso protege o teste mesmo se o modelo arredondado parecer mais estável que o original. A análise parte das matrizes explícitas em precisão dupla. O perfil não converte funções de transferência automaticamente: aparar um coeficiente pequeno de feedthrough pode mudar o problema após a aplicação do peso. O filtro de primeira ordem é montado diretamente em espaço de estados a partir dos ganhos DC, de alta frequência e da frequência de canto. A fatoração de Cholesky é conferida por resíduos e margem sobre o erro de cálculo; falha de Riccati, fatoração ou margem não é prova de que o nível \(g\) é inviável. Realizações mal condicionadas podem ficar inconclusivas. A grade só informa o pico observado e guia o escalonamento D. A primeira auditoria encontrou um falso certificado usando apenas os autovalores do Hamiltoniano: um modo estreito sob uma similaridade mal condicionada pode deslocar numericamente o par imaginário. Esse caso está no teste de regressão com forma de transferência conhecida. Base para o BRL: [Boyd, El Ghaoui, Feron e Balakrishnan, §2.7.3](https://www.web.stanford.edu/~boyd/lmibook/).
 
 Referência metodológica para D–K e o papel das cotas: [MathWorks, D-K Iteration Process](https://www.mathworks.com/help/robust/ug/d-k-iteration-process.html).
 

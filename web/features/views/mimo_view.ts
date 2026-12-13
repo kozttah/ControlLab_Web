@@ -879,9 +879,9 @@ export class MimoView {
     this.bindEvents();
     this.robustness = new MimoRobustnessPanel(
       this.container,
-      async (mode, payload) => {
+      async (mode, payload, progress) => {
         const plant = this.shell.getTypedWorkspace().getEffectiveSelection("frequencyPlant");
-        if (!plant) throw new Error("Selecione a planta nominal no Workspace.");
+        if (!plant || plant.object.kind !== "StateSpace") throw new Error("Selecione uma planta contínua em espaço de estados no Workspace.");
         const ctrl = this.getSelectedControllerRef();
         if (mode === "analyze" && !ctrl) throw new Error("Selecione um controlador no topo ou use o exemplo K = I.");
         const requestId = `mimo-robust-${generateUuid()}`;
@@ -889,10 +889,18 @@ export class MimoView {
         const params: Record<string, unknown> = { ...payload, plant_ref: plant.ref };
         if (mode === "analyze") params.controller_ref = ctrl;
         if (mode === "identity") params.identity_controller = true;
+        const unsubscribe = this.client.subscribeMimoRobustProgress?.(event => {
+          if (event.request_id === requestId) progress(event.progress.stage);
+        });
         try {
-          return await this.executeRpc(mode === "synthesize" ? "mimo.synthesize_uncertainty" : "mimo.analyze_uncertainty",
-            params, requestId);
+          const operation = mode === "synthesize" ? "mimo.synthesize_uncertainty" : "mimo.analyze_uncertainty";
+          await this.client.init(); // Join a cancellation recovery before pinning sources again.
+          if (this.robustRequestId !== requestId) throw new Error("Cálculo cancelado.");
+          const plan = await this.shell.getTypedWorkspace().prepareToolExecution(operation, {}, { extraPayload: params });
+          if (this.robustRequestId !== requestId) throw new Error("Cálculo cancelado.");
+          return await this.executeRpc(operation, plan.extraPayload, requestId);
         } finally {
+          unsubscribe?.();
           if (this.robustRequestId === requestId) this.robustRequestId = null;
         }
       },
@@ -905,7 +913,7 @@ export class MimoView {
         const id = this.robustRequestId;
         if (id !== null) {
           this.robustRequestId = null;
-          void this.client.cancel(id).catch(() => {});
+          void this.client.cancel(id, { forceTerminate: true }).catch(() => {});
         }
       },
       () => {
@@ -1018,7 +1026,7 @@ export class MimoView {
         operation,
         payload,
         options: {},
-        timeout_policy: { hard_timeout_ms: 20000 },
+        timeout_policy: { hard_timeout_ms: requestId.startsWith("mimo-robust-") ? 90000 : 20000 },
       },
       { commitOnSuccess: false },
     );

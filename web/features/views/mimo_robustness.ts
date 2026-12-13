@@ -1,3 +1,4 @@
+import type { MimoRobustProgressStage } from "../../bridge/mimo_robustness.ts";
 import { formatNumericDisplay } from "../../app/accessibility.ts";
 import { parseDecimalInput } from "../../app/decimal_input.ts";
 import { isPlainObject, type RpcResponse } from "../../bridge/protocol.ts";
@@ -30,7 +31,7 @@ function diagram(key: keyof typeof ROBUST_TOPOLOGIES): string {
         <text x="129" y="117">K</text><text x="311" y="117">G₀</text><text x="${sum}" y="117">+</text>
         <text x="294" y="44" data-robust-delta>Δ</text><text x="377" y="44">W</text><text x="335" y="30">d</text>
         <text x="${tap === 399 ? 330 : 224}" y="${tap === 399 ? 67 : 29}">${tap === 185 ? "q = u" : "q = y₀"}</text>
-        <text x="185" y="103">u</text><text x="397" y="103">y₀</text><text x="539" y="116">y</text>
+        <text x="185" y="103">u</text>${input ? "" : '<text x="397" y="103">y₀</text>'}<text x="539" y="116">y</text>
         <text x="278" y="159">e = w − y; z = [Wₑ e; Wᵤ u]</text>
       </g>
     </svg></div>
@@ -41,7 +42,7 @@ function diagram(key: keyof typeof ROBUST_TOPOLOGIES): string {
 export function renderMimoRobustnessHtml(): string {
   return `<section id="mimo-robust-card" class="subcard mimo-robust-card" aria-labelledby="mimo-robust-title">
     <h4 id="mimo-robust-title">Robustez a incerteza de modelo</h4>
-    <p>Δ é dinâmica complexa, estável, normalizada por ‖Δ‖∞ ≤ 1. O peso W dá o tamanho da incerteza em uma planta LTI contínua. Os sinais w e z são de desempenho.</p>
+    <p>Δ é dinâmica complexa, estável, normalizada por ‖Δ‖∞ ≤ 1. O peso W dá o tamanho da incerteza. Use planta LTI contínua em espaço de estados; o teste não converte funções de transferência automaticamente. Os sinais w e z são de desempenho.</p>
     <div class="mimo-hinf-weights-grid">
       <label>Topologia<select id="mimo-robust-topology" class="touch-control">
         ${Object.entries(ROBUST_TOPOLOGIES).map(([key, t]) => `<option value="${key}">${t[0]}</option>`).join("")}
@@ -65,7 +66,7 @@ export function renderMimoRobustnessHtml(): string {
     </div>
     <details>
       <summary>Sintetizar com incerteza e meta de desempenho</summary>
-      <p>A síntese inclui Δ no projeto. O registro só é habilitado se o teste conjunto passar.</p>
+      <p>A síntese inclui Δ no projeto. Para blocos diagonais, D–K constante é um método de busca experimental, sem garantia de ótimo. O registro só é habilitado se a verificação em toda a faixa passar.</p>
       <div class="mimo-hinf-weights-grid">
         <label>Peso de erro Wₑ<input id="mimo-robust-error" class="touch-control" inputmode="decimal" data-decimal value="1,0"></label>
         <label>Peso de esforço Wᵤ<input id="mimo-robust-effort" class="touch-control" inputmode="decimal" data-decimal value="0,10"></label>
@@ -87,13 +88,13 @@ export class MimoRobustnessPanel {
   private candidate: Record<string, unknown> | null = null;
   private context = "";
   private readonly root: HTMLElement;
-  private readonly run: (mode: Mode, params: Record<string, unknown>) => Promise<RpcResponse>;
+  private readonly run: (mode: Mode, params: Record<string, unknown>, progress: (stage: MimoRobustProgressStage) => void) => Promise<RpcResponse>;
   private readonly register: (controller: Record<string, unknown>) => Promise<void>;
   private readonly cancel: () => void;
 
   constructor(
     root: HTMLElement,
-    run: (mode: Mode, params: Record<string, unknown>) => Promise<RpcResponse>,
+    run: (mode: Mode, params: Record<string, unknown>, progress: (stage: MimoRobustProgressStage) => void) => Promise<RpcResponse>,
     register: (controller: Record<string, unknown>) => Promise<void>,
     cancel: () => void,
     source: () => unknown,
@@ -136,7 +137,7 @@ export class MimoRobustnessPanel {
     const p = isPlainObject(raw) ? raw.provenance : null;
     const cfg = isPlainObject(p) ? p.parameters : null;
     if (!isPlainObject(p) || p.algorithm !== "mimo.synthesize_uncertainty" ||
-        !isPlainObject(cfg) || typeof cfg.topology !== "string" || !Object.hasOwn(ROBUST_TOPOLOGIES, cfg.topology) ||
+        !isPlainObject(cfg) || cfg.profile_version !== 1 || typeof cfg.topology !== "string" || !Object.hasOwn(ROBUST_TOPOLOGIES, cfg.topology) ||
         (cfg.structure !== "full" && cfg.structure !== "diagonal")) {
       this.write("O controlador selecionado não contém uma configuração de robustez reconhecida.");
       return;
@@ -218,7 +219,7 @@ export class MimoRobustnessPanel {
     this.setBusy(true);
     this.write("Calculando no motor Python…");
     try {
-      const payload: Record<string, unknown> = { topology: this.field("topology"), structure: this.field("structure") };
+      const payload: Record<string, unknown> = { profile_version: 1, topology: this.field("topology"), structure: this.field("structure") };
       const gain = this.number("dc");
       if (this.field("weight-mode") === "dynamic") {
         payload.weight_filter = { dc_gain: gain, hf_gain: this.number("hf"), corner: this.number("corner") };
@@ -228,7 +229,15 @@ export class MimoRobustnessPanel {
         payload.effort_weight = this.number("effort");
         payload.gamma_target = this.number("gamma");
       }
-      const resp = await this.run(mode, payload);
+      const resp = await this.run(mode, payload, stage => {
+        if (generation !== this.generation) return;
+        const text = {
+          validating: "Validando modelo e configuração…",
+          computing: "Calculando e verificando as cotas…",
+          completed: "Recebendo o resultado do motor…",
+        }[stage];
+        this.write(text);
+      });
       if (generation !== this.generation) return;
       if (resp.status === "failure" || !isPlainObject(resp.result))
         throw new Error(resp.error?.message ?? "O cálculo não retornou resultado.");
@@ -262,6 +271,7 @@ export class MimoRobustnessPanel {
       ["Cota de γ nominal, w → z (Δ = 0)", fmt(result.nominal_performance_upper_bound)],
       ["Cota de desempenho robusto, w → z", fmt(result.robust_performance_bound)],
       ["Cota do teste conjunto (meta < 1)", fmt(result.joint_upper_bound)]);
+    if (typeof result.reason === "string") rows.push(["Motivo", result.reason]);
     if (synthesis && Array.isArray(result.iteration_bounds) && result.structure === "diagonal")
       rows.push(["D–K com D constante, cotas por iteração", result.iteration_bounds.map(fmt).join(" · ") || "sem candidato"]);
     if (rows.length) {

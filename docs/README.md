@@ -19,7 +19,7 @@ Abra o laboratório e aguarde **Motor: ready**. O Workspace reúne os modelos, o
 | --- | --- | --- |
 | Identificação ARX e Subespaços | Estime modelos `ARX`, `OE` e `MOESP`/`N4SID` com critérios `AIC`/`AICc`/`BIC`/`FPE`, persistência de excitação (`PE`) e teste de Ljung-Box na Aba 1 consolidada. | [Seção 10.2](./manual/Manual_de_Uso_ControlLab_Web.md#102-bancada-de-identificação-consolidada-aba-1--status-estável) · [Projeto `.ctrlab`](./manual/assets/identificacao_arx_subespacos.ctrlab) |
 | Frequência e projeto SISO | Confira Nyquist e Lugar das Raízes, projete PI/PID no domínio nativo da planta (`s` ou `z`) e veja as hipóteses das regras contínuas, da otimização e da síntese direta. | [Aba 2](./manual/Manual_de_Uso_ControlLab_Web.md#3-aba-2--frequência-siso-e-critério-de-nyquist) |
-| Síntese robusta MIMO | Sintetize e inspecione as quatro matrizes de $K_\infty$. Registre o controlador no Workspace para reutilizá-lo. | [Roteiro de síntese](./manual/Manual_de_Uso_ControlLab_Web.md#ler-o-controlador-sintetizado) · [Projeto `.ctrlab`](./manual/assets/mimo_hinf_2x2.ctrlab) |
+| Projeto H∞ nominal na bancada MIMO | Sintetize e inspecione as quatro matrizes de $K_\infty$. Registre o controlador no Workspace para reutilizá-lo. | [Roteiro de síntese](./manual/Manual_de_Uso_ControlLab_Web.md#ler-o-controlador-sintetizado) · [Projeto `.ctrlab`](./manual/assets/mimo_hinf_2x2.ctrlab) |
 | ANFIS com duas saídas | Mapeie colunas do CSV, escolha pertinências por entrada e compare o erro de treino e validação. | [Roteiro ANFIS](./manual/Manual_de_Uso_ControlLab_Web.md#treinar-anfis-com-duas-saídas-a-partir-de-csv) · [CSV de exemplo](./manual/assets/anfis_multi_saida.csv) · [Projeto `.ctrlab`](./manual/assets/anfis_multi_saida.ctrlab) |
 | Modelagem TS e controle PDC | Derive o modelo na Aba 6, projete na Aba 7 e simule a malha fechada no PathSim. | [Roteiro ilustrado](./manual/Manual_de_Uso_ControlLab_Web.md#passo-71--definir-a-planta-qlpv-e-comparar-as-3-vias-na-aba-6-6-obtenção-de-modelos-ts) |
 | Regulação TS/PDC setorial | Reproduza o pêndulo amortecido, inspecione o Python e compare estados, atuação e saída no PathView. | [Roteiro da Fase 12](./manual/Manual_de_Uso_ControlLab_Web.md#9-regulação-tspdc-setorial-no-pathview) · [Projeto](./manual/assets/pendulo_pdc_setor.ctrlab) · [Diagrama](./manual/assets/pendulo_pdc_setor.pvm) |
@@ -60,4 +60,4 @@ A **Fase 17 está encerrada**: [escopo e limites de inspeção, simulação e si
 ## Bancada MIMO: extensão de robustez da 2.0
 
 - [Proposta técnica, modelos e aceite](architecture/ControlLab_Web_2.0_Robustez_MIMO.md)
-- [Suplemento da fase candidata: análise e síntese robusta MIMO](manual/Suplemento_Robustez_MIMO_2.0.md)
+- [Suplemento da fase candidata: análise e síntese robusta MIMO](manual/Suplemento_Robustez_MIMO_2.0.md) · [PDF A4](manual/Suplemento_Robustez_MIMO_2.0.pdf)

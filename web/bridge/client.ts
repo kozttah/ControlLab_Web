@@ -1,3 +1,4 @@
+import type { MimoRobustProgressEvent } from "./mimo_robustness.ts";
 /**
  * Interface unificada ControlLabEngineClient, coordenador de revisões monotônicas,
  * debouncing/coalescing configurável, métricas de execução e ciclo de vida
@@ -376,6 +377,7 @@ export interface ControlLabEngineClient {
   runExperiment?(context: RpcCallContext, payload: RunExperimentPayload, options?: ExecuteOptions): Promise<TypedRpcResponse<RunExperimentResult>>;
   subscribeOptimalControlProgress?(listener: (event: OptimalControlProgressEvent) => void): () => void;
   subscribeExperimentProgress?(listener: (event: ExperimentProgressEvent) => void): () => void;
+  subscribeMimoRobustProgress?(listener: (event: MimoRobustProgressEvent) => void): () => void;
   composePdcObserver?(
     context: RpcCallContext,
     payload: ComposePdcObserverPayload,
@@ -806,6 +808,19 @@ export abstract class BaseEngineClient implements TsModelingEngineClient {
   protected emitOptimalControlProgress(event: OptimalControlProgressEvent): void {
     for (const listener of this.optimalControlProgress) {
       try { listener(event); } catch { /* Presentation callbacks cannot interrupt the solver. */ }
+    }
+  }
+
+  private readonly mimoRobustProgress = new Set<(event: MimoRobustProgressEvent) => void>();
+
+  public subscribeMimoRobustProgress(listener: (event: MimoRobustProgressEvent) => void): () => void {
+    this.mimoRobustProgress.add(listener);
+    return () => { this.mimoRobustProgress.delete(listener); };
+  }
+
+  protected emitMimoRobustProgress(event: MimoRobustProgressEvent): void {
+    for (const listener of this.mimoRobustProgress) {
+      try { listener(event); } catch { /* Presentation callbacks do not interrupt scientific requests. */ }
     }
   }
 

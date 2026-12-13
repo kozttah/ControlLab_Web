@@ -9,6 +9,7 @@ from control_lab.core.models import StateSpace, TransferFunction
 from control_lab.diagnostics import ControlLabError
 from control_lab.frequency.mimo.robustness import (
     TOPOLOGIES,
+    FirstOrderWeight,
     analyze_uncertainty,
     synthesize_uncertainty,
     uncertainty_plant,
@@ -22,7 +23,7 @@ G = StateSpace(
     D=[[0.12, 0.03], [0.02, 0.05]],
 )
 K0 = np.array([[0.9, -0.25], [0.15, 1.4]])
-W = TransferFunction(num=[0.4, 0.5], den=[1.0, 2.0])
+W = FirstOrderWeight(dc_gain=0.25, hf_gain=0.4, corner=2.0)
 I2 = np.eye(2)
 
 
@@ -62,7 +63,7 @@ def test_structured_vs_full_has_an_exact_radius_gap():
     assert full["radius_lower_bound"] == pytest.approx(0.5)
     assert diag["status"] == "certified"
     assert diag["upper_bound"] == pytest.approx(np.sqrt(0.4), abs=1e-6)
-    assert diag["full_block_lower_bound"] is None
+    assert diag["sampled_return_peak"] is None
     assert np.linalg.det(np.eye(2) + np.asarray(M) / np.sqrt(0.4)) == pytest.approx(0.0)
 
 
@@ -104,9 +105,14 @@ def test_synthesis_target_checked_in_physical_uncertain_plants(topology, structu
 
 def test_a_resonance_between_grid_points_prevents_certificate():
     omega, zeta = 2.468, 1e-5
-    k = TransferFunction(num=[4 * zeta * omega**2], den=[1.0, 2 * zeta * omega, omega**2])
+    k = StateSpace(
+        A=[[0.0, 1.0], [-(omega**2), -2 * zeta * omega]],
+        B=[[0.0], [1.0]],
+        C=[[4 * zeta * omega**2, 0.0]],
+        D=[[0.0]],
+    )
     out = analyze_uncertainty([[0.0]], k, "additive", 1.0)
-    assert out["full_block_lower_bound"] < 1.0  # Samples alone miss the resonance.
+    assert out["sampled_return_peak"] < 1.0  # Samples alone miss the resonance.
     assert out["upper_bound"] == pytest.approx(2.0, abs=1e-3)
     assert out["status"] == "not_certified"
 
@@ -118,3 +124,80 @@ def test_rectangular_additive_support_and_diagonal_rejection():
     assert out["upper_bound"] == pytest.approx(0.4)
     with pytest.raises(ControlLabError):
         analyze_uncertainty(g, k, "additive", 0.4, "diagonal")
+
+
+@pytest.mark.parametrize("t", [0, 64, 128, 1024])
+def test_exact_dyadic_similarity_of_narrow_peak_cannot_certify(t):
+    # Independent F9 witness: similarity S=[[1, t], [0, 1]] of
+    # K(s)=4*z*r/(s^2+2*z*s+r^2). Integers and powers of two are exact.
+    r, z = 5, 2.0**-20
+    plant = np.zeros((1, 1))
+    k = StateSpace(
+        A=[[-t * r**2, 1 + t**2 * r**2 - 2 * t * z], [-(r**2), t * r**2 - 2 * z]],
+        B=[[t], [1]],
+        C=[[4 * z * r, -4 * z * r * t]],
+        D=[[0]],
+    )
+    k_at_resonance = 4 * z * r / ((1j * r) ** 2 + 2 * z * (1j * r) + r**2)
+    # Real stable all-pass Δ(s)=-.5*(s-r)/(s+r), ||Delta||∞=.5.
+    delta_at_resonance = -0.5 * (1j * r - r) / (1j * r + r)
+    assert 1 + k_at_resonance * delta_at_resonance == pytest.approx(0.0)
+    result = analyze_uncertainty(plant, k, "additive", 1.0)
+    assert result["status"] in ("not_certified", "inconclusive")
+    if result["upper_bound"] is not None:
+        assert result["upper_bound"] >= 2.0
+        assert result["radius_lower_bound"] <= 0.5
+
+
+@pytest.mark.parametrize("t", [64, 1024])
+def test_diagonal_dyadic_similarity_of_narrow_peak_cannot_certify(t):
+    r, z = 5, 2.0**-20
+    k = StateSpace(
+        A=[[-t * r**2, 1 + t**2 * r**2 - 2 * t * z], [-(r**2), t * r**2 - 2 * z]],
+        B=[[t, 0], [1, 0]],
+        C=[[4 * z * r, -4 * z * r * t], [0, 0]],
+        D=np.zeros((2, 2)),
+    )
+    # A diagonal Δ only needs its first block to witness the same pole.
+    out = analyze_uncertainty(np.zeros((2, 2)), k, "additive", 1.0, "diagonal")
+    assert out["status"] in ("inconclusive", "not_certified")
+    if out["upper_bound"] is not None:
+        assert out["upper_bound"] >= 2.0
+
+
+def test_roundoff_in_static_feedthrough_does_not_certify_near_singularity():
+    from fractions import Fraction
+
+    g, k, w = 1.7, -0.588235294, 3.400001825207266e-10
+    gg, kk, ww = map(Fraction, (g, k, w))
+    delta = (1 + gg * kk) / (-kk * ww)
+    assert 0 < delta < 1 and 1 + (gg + ww * delta) * kk == 0
+    result = analyze_uncertainty([[g]], [[k]], "additive", w)
+    assert result["status"] != "certified"
+    if result["upper_bound"] is not None:
+        assert Fraction(result["upper_bound"]) >= 1 / delta
+
+
+def test_nominal_cancellation_cannot_hide_strictly_unstable_pole():
+    from fractions import Fraction
+
+    f = 2.0**53
+    g = StateSpace([[-0.1]], [[1.7 * f, -f]], [[1]], [[0, 0]])
+    gains = [1e16 / f, 1.7e16 / f]
+    exact_pole = Fraction(-0.1) - sum(
+        Fraction(x) * Fraction(y) for x, y in zip(g.B[0], gains, strict=True)
+    )
+    assert exact_pole > Fraction(2, 10)
+    result = analyze_uncertainty(g, [[gains[0]], [gains[1]]], "additive", 0.1)
+    assert result["status"] in ("inconclusive", "nominal_not_certified")
+
+
+def test_rational_conversion_cannot_silently_trim_the_uncertain_return():
+    # For this proper polynomial M=-2s/(s+1), delta=-3/4 gives +2.
+    k = TransferFunction(num=[2.0**-50, 0.0], den=[1.0, 1.0])
+    with pytest.raises(ControlLabError, match="realização explícita"):
+        analyze_uncertainty([[0.0]], k, "additive", 2.0**51)
+    # Same exactly realized physical control law. It must not certify.
+    exact = StateSpace([[-1.0]], [[1.0]], [[-(2.0**-50)]], [[2.0**-50]])
+    out = analyze_uncertainty([[0.0]], exact, "additive", 2.0**51)
+    assert out["status"] != "certified"

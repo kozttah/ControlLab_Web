@@ -520,7 +520,7 @@ export function extractHinfControllerMatrices(
   };
 }
 
-function formatHinfMatrixEntry(value: number, decimals: number, decimalSeparator = ","): string {
+function formatHinfMatrixEntry(value: number, decimals: number, decimalSeparator: "," | "." = ","): string {
   // The general formatter limits the mantissa length at large magnitudes.
   // For controller coefficients, display the configured absolute precision instead.
   if (Number.isFinite(value) && Math.abs(value) >= 1e7) {

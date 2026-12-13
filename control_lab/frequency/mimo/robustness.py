@@ -61,7 +61,7 @@ def _dto(bounds: dict[str, MatrixBound], **dims: int) -> dict[str, Any]:
     return {**{key: val.x for key, val in bounds.items()}, **dims, "_bounds": bounds}
 
 
-def _closed(p: dict[str, Any], k: StateSpace) -> tuple[MatrixBound, ...]:
+def _closed(p: dict[str, Any], k: StateSpace) -> BoundSystem:
     return closeloop(p["_bounds"], (k.A, k.B, k.C, k.D))
 
 

@@ -67,7 +67,7 @@ export class MimoChannelWeights {
       r.hidden = i >= this.dimension;
       const mode = this.field(r, "mode")?.value;
       for (const label of Array.from(r.querySelectorAll<HTMLElement>("[data-weight-param]"))) {
-        label.hidden = mode === "zero" || (mode === "constant" && label.dataset.weightParam !== "dc");
+        label.hidden = mode === "zero" || (mode === "constant" && label.getAttribute("data-weight-param") !== "dc");
       }
     });
   }

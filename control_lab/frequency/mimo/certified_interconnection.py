@@ -109,7 +109,9 @@ def vstack(*parts: MatrixBound) -> MatrixBound:
     return block([[part] for part in parts])
 
 
-def closeloop(p: dict[str, MatrixBound], k: Sequence[np.ndarray]) -> tuple[MatrixBound, ...]:
+def closeloop(
+    p: dict[str, MatrixBound], k: Sequence[np.ndarray]
+) -> tuple[MatrixBound, MatrixBound, MatrixBound, MatrixBound]:
     a, b1, b2, c1, c2, d11, d12, d21, d22 = (
         p[key] for key in ("A", "B1", "B2", "C1", "C2", "D11", "D12", "D21", "D22")
     )

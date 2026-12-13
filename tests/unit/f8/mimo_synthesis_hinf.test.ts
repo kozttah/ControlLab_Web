@@ -585,8 +585,10 @@ test("WP-PHASE2-B3-F8-MIMO-SYNTHESIS-HINF-UI: Desacoplador SVD, Malha Fechada ca
   const hinfReq = client.executedRequests.find((r) => r.operation === "mimo.design_hinf");
   assert.ok(hinfReq, "RPC mimo.design_hinf deve ser executado");
 
-  const hinfSummaryHtml = root.querySelector<FakeElement>("#mimo-hinf-summary")?.innerHTML ?? "";
-  assert.ok(hinfSummaryHtml.includes("γ alvo certificado:"), "Resumo H∞ deve exibir a meta certificada");
+  const hinfSummary = root.querySelector<FakeElement>("#mimo-hinf-summary");
+  const hinfSummaryHtml = hinfSummary?.innerHTML ?? "";
+  assert.equal(hinfSummary?.querySelector<FakeElement>("strong")?.textContent, "γ alvo certificado:",
+    "Resumo H∞ deve exibir a meta certificada");
   assert.ok(hinfSummaryHtml.includes("||T_zw||∞ (grade):"), "Resumo H∞ deve exibir hinf_norm_grid");
   assert.ok(hinfSummaryHtml.includes("BRL estrito verificado"), "Resumo H∞ deve exibir certificação da malha recuperada");
   assert.ok(!hinfSummaryHtml.includes("||T_zw||∞ (exata):"), "Não rotular cota ou grade como norma exata");

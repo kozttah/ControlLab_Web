@@ -3,6 +3,8 @@
 import pytest
 from playwright.sync_api import expect
 
+from scripts.gatecd_browser import mount_ui
+
 
 @pytest.mark.parametrize("width", [390, 1180])
 def test_mimo_uncertainty_analysis_synthesis_and_registration(browser_harness, width, tmp_path):
@@ -58,7 +60,18 @@ def test_mimo_uncertainty_analysis_synthesis_and_registration(browser_harness, w
         expect(page.locator("#mimo-robust-hf")).to_be_visible()
         page.locator("#mimo-robust-identity").click()
         expect(out).to_contain_text("Cota superior de μ em toda a faixa", timeout=60_000)
-        page.locator("#mimo-robust-card summary").click()
+        scale_mode = page.locator("#mimo-robust-scale")
+        scale_order = page.locator("#mimo-robust-max-scale-order")
+        expect(scale_order).to_be_hidden()
+        scale_mode.select_option("dynamic")
+        expect(scale_order).to_be_visible()
+        expect(scale_order).to_have_value("3")
+        scale_order.select_option("1")
+        page.locator("#mimo-robust-identity").click()
+        expect(out).to_contain_text("Ordem D · estabilidade", timeout=60_000)
+        expect(out).to_contain_text("(testou até 1)")
+        scale_mode.select_option("constant")
+        page.locator("#mimo-robust-card > details > summary").click()
         page.locator("#mimo-robust-synthesize").click()
         expect(out).to_contain_text("Meta de desempenho robusto certificada", timeout=60_000)
         expect(out).to_contain_text("D–K com D constante")
@@ -169,3 +182,67 @@ json.dumps([static,dynamic])
     if static["upper_bound"] is not None:
         assert static["upper_bound"] > 1.0
     assert dynamic["status"] in ("nominal_not_certified", "inconclusive")
+
+
+def test_mimo_wiki_nyquist_and_structured_performance_same_k(browser_harness):
+    page = mount_ui(browser_harness, "e2e-mimo-nyquist-wiki", {"width": 390, "height": 850})
+    page.locator("[data-tab-id='mimo_frequency']").click()
+    expect(page.locator("#engine-status-badge")).to_contain_text("Motor: ready", timeout=140_000)
+    awaitable = """async () => {
+        const t = (data) => ({shape:[2,2],dtype:"float64",order:"C",data});
+        await app.shell.getTypedWorkspace().registerTypedObject({
+          schema_version:"1.0.0",id:"ss-mimo-wiki-nyquist",revision:1,kind:"StateSpace",dt:null,
+          state_names:["x1","x2"], input_names:["u1","u2"], output_names:["y1","y2"],
+          matrices:{A:t([-1,0,0,-1]),B:t([1,0,0,1]),C:t([-1,0,0,-1]),D:t([2,0,0,3])},
+          units:{time:"s",states:["1","1"],inputs:["1","1"],outputs:["1","1"]},
+          provenance:{source:"oraculo-didatico-nyquist"},
+        }, {selectRole:"frequencyPlant",source:"manual"});
+    }"""
+    page.evaluate(awaitable)
+    page.locator("[data-tab-id='statespace']").click()
+    page.locator("[data-tab-id='mimo_frequency']").click()
+    expect(page.locator("#mimo-active-plant-info")).to_contain_text("ss-mimo-wiki-nyquist")
+    page.locator("#mimo-nyquist-panel summary").click()
+    page.locator("#mimo-nyquist-run").click()
+    expect(page.locator("#mimo-nyquist-status")).to_contain_text(
+        "P = 0, N = 0, Z = 0", timeout=60_000
+    )
+    expect(page.locator("#mimo-nyquist-output svg")).to_be_visible()
+    page.locator("#mimo-robust-topology").select_option("input_multiplicative")
+    page.locator("#mimo-robust-dc").fill("0,25")
+    page.locator("#mimo-robust-card > details > summary").click()
+    page.locator("#mimo-robust-test-performance").check()
+    out = page.locator("#mimo-robust-result")
+    page.locator("#mimo-robust-gamma").fill("0,55")
+    page.locator("#mimo-robust-identity").click()
+    expect(out).to_contain_text("Estabilidade robusta certificada", timeout=60_000)
+    expect(out).to_contain_text("Meta não certificada")
+    page.locator("#mimo-robust-gamma").fill("0,59")
+    page.locator("#mimo-robust-identity").click()
+    expect(out).to_contain_text("Meta de desempenho robusto certificada", timeout=60_000)
+    expect(out).to_contain_text("Cota do teste conjunto sem escala")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+
+
+def test_adaptive_d_order_certifies_in_wasm(browser_harness):
+    low, high = browser_harness.python(
+        """import json,numpy as np
+from scipy.signal import tf2ss
+from control_lab.core.models import StateSpace
+from control_lab.frequency.mimo.robustness import analyze_uncertainty
+p=np.sqrt(7.0)
+a,b,c,d=tf2ss(.85/.3*np.array([1,2*p,7]),[1,8,7])
+e,f,g,h=tf2ss(.85*.3*np.array([1,8,7]),[1,2*p,7])
+z=np.zeros
+k=StateSpace(np.block([[a,z((2,2))],[z((2,2)),e]]),
+    np.block([[z((2,1)),b],[f,z((2,1))]]),
+    np.block([[c,z((1,2))],[z((1,2)),g]]),[[0,d.item()],[h.item(),0]])
+args=(z((2,2)),k,'additive',1.0,'diagonal','dynamic')
+json.dumps([analyze_uncertainty(*args,scaling_max_order=n) for n in (1,3)])
+"""
+    )
+    assert low["status"] == "not_certified"
+    assert low["upper_bound"] > 1
+    assert high["status"] == "certified"
+    assert high["scaling_order"] == high["scaling_order_tried"] == 2
+    assert 0.85 <= high["upper_bound"] < 0.90

@@ -282,3 +282,20 @@ test("F7-REF MIMO sensitivity resolves plant_ref and optional controller_ref of 
   }, store));
 });
 
+
+test("F7-REF MIMO Nyquist pins G and K and rejects ambiguous source", () => {
+  const store = populated();
+  const controller = dto("controller", 3, "DynamicController");
+  store.put(project, "controller", 3, controller);
+  const payload = {
+    plant_ref: { id: "model", revision: 2 },
+    controller_ref: { id: "controller", revision: 3 },
+    feedback_sign: "positive",
+  };
+  assert.deepEqual(
+    resolve("mimo.nyquist_generalized", payload, store),
+    { plant: dto("model", 2), controller, feedback_sign: "positive" },
+  );
+  rejected(() => resolve("mimo.nyquist_generalized", { ...payload, controller }, store));
+  rejected(() => resolve("mimo.nyquist_generalized", payload, store, "other"));
+});

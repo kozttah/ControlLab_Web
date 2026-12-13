@@ -67,3 +67,7 @@ A [proposta técnica](ControlLab_Web_2.0_Robustez_MIMO.md) define as três topol
 | `WP-V2-P03-05-F7-WORKER` | Resolver revisões de planta e controlador no Worker | `WP-V2-P03-04-F1-RPC` |
 | `WP-V2-P03-06-F8-DIAGRAM` | Montar os diagramas e separar as jornadas nominal e robusta | `WP-V2-P03-05-F7-WORKER` |
 | `WP-V2-P03-07-F9-CLOSE` | Auditar ciência, navegador, documentação e a prévia | `WP-V2-P03-06-F8-DIAGRAM` |
+
+## Fase 4 · Projeto por LMI, escalas dinâmicas e Nyquist MIMO
+
+A [proposta técnica](ControlLab_Web_2.0_MIMO_LMI_Nyquist.md) amplia a fase anterior sem alterar a linha estável. Os pacotes WP-V2-P04 e o aceite independente são rastreados no [PROJECT_STATE](../../PROJECT_STATE.json).

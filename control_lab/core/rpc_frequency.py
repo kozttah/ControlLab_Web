@@ -97,6 +97,7 @@ def _handle_frequency(req: dict[str, Any], store: Any) -> dict[str, Any]:
     from control_lab.frequency import (
         bode,
         eval_response,
+        nyquist_generalized,
         rga,
         root_locus,
         sensitivity,
@@ -301,7 +302,7 @@ def _handle_frequency(req: dict[str, Any], store: Any) -> dict[str, Any]:
         res = singular_values(plant_obj, omega, raise_on_error=False, **w_kwargs)
     elif op == "mimo.rga":
         res = rga(plant_obj, omega, raise_on_error=False)
-    else:  # mimo.sensitivity
+    else:  # mimo.sensitivity or mimo.nyquist_generalized
         ctrl = _resolve_from_store_or_inline(
             payload,
             inline_keys=("controller",),
@@ -309,7 +310,8 @@ def _handle_frequency(req: dict[str, Any], store: Any) -> dict[str, Any]:
             store=store,
             project_id=req["project_id"],
         )
-        res = sensitivity(
+        closed_analysis = nyquist_generalized if op == "mimo.nyquist_generalized" else sensitivity
+        res = closed_analysis(
             plant_obj,
             controller=ctrl,
             omega=omega,
@@ -338,9 +340,19 @@ def _resolve_optional_mimo_weight(raw_val: Any, *, field_name: str) -> Any:
     return val
 
 
+def _resolve_mimo_integral_outputs(raw: Any) -> tuple[int, ...]:
+    if raw is None:
+        return ()
+    if not isinstance(raw, (list, tuple)) or any(not _is_non_bool_int(i) or i < 0 for i in raw):
+        raise ValidationError("integral_outputs deve listar índices inteiros de saída (base zero).")
+    indices = tuple(int(i) for i in raw)
+    if len(indices) != len(set(indices)):
+        raise ValidationError("Não repita uma saída em integral_outputs.")
+    return indices
+
+
 def _handle_mimo_synthesis(req: dict[str, Any], store: Any) -> dict[str, Any]:
     from control_lab.frequency.mimo import (
-        design_hinf_mixed_sensitivity,
         design_svd_decoupler,
         simulate_mimo_closed_loop,
     )
@@ -502,18 +514,23 @@ def _handle_mimo_synthesis(req: dict[str, Any], store: Any) -> dict[str, Any]:
             raise_on_error=False,
         )
     else:  # mimo.design_hinf
+        from control_lab.frequency.mimo.synthesis import design_hinf_mixed_sensitivity_lmi
+
         w_s = _resolve_optional_mimo_weight(payload.get("w_s"), field_name="w_s")
         w_u = _resolve_optional_mimo_weight(payload.get("w_u"), field_name="w_u")
         w_t = _resolve_optional_mimo_weight(payload.get("w_t"), field_name="w_t")
         omega, _ = _resolve_omega_arg(payload, options)
         gamma_tol = _pick_param(payload, options, "gamma_tol", 1e-2)
-        res = design_hinf_mixed_sensitivity(
+        gamma_target = _pick_param(payload, options, "gamma_target", 1.0)
+        res = design_hinf_mixed_sensitivity_lmi(
             plant_obj,
             w_s=w_s,
             w_u=w_u,
             w_t=w_t,
             omega=omega,
             gamma_tol=gamma_tol,
+            gamma_target=gamma_target,
+            integral_outputs=_resolve_mimo_integral_outputs(payload.get("integral_outputs")),
             raise_on_error=False,
         )
 
@@ -592,13 +609,34 @@ def _handle_mimo_uncertainty(req: dict[str, Any], store: Any, plant: Any) -> Res
         name in payload for name in ("controller", "controller_ref", "identity_controller")
     ):
         raise ValidationError("A síntese calcula K; não recebe controlador prévio.")
+    if op == "mimo.analyze_uncertainty" and "integral_outputs" in payload:
+        raise ValidationError("A análise usa a ação integral já presente no controlador.")
+    order = payload.get("reduce_order")
+    if "reduce_order" in payload and (
+        op != "mimo.analyze_uncertainty"
+        or not _is_non_bool_int(order)
+        or order < 0
+        or payload.get("identity_controller")
+        or "gamma_target" not in payload
+    ):
+        raise ValidationError(
+            "Redução exige controlador explícito, ordem inteira e meta de desempenho."
+        )
     if "identity_controller" in payload and not isinstance(payload["identity_controller"], bool):
         raise ValidationError("identity_controller deve ser booleano.")
+    scaling_mode = payload.get("scaling_mode", "constant")
+    if not isinstance(scaling_mode, str) or scaling_mode not in {"constant", "dynamic"}:
+        raise ValidationError("Escala D deve ser constante ou dinâmica.")
+    from control_lab.frequency.mimo.dk_scaling import DEFAULT_D_ORDER
+
+    scaling_max_order = payload.get("scaling_max_order", DEFAULT_D_ORDER)
     weight = payload.get("weight_gain")
     config: dict[str, Any] = {
         "topology": topology,
         "structure": structure,
         "profile_version": version,
+        "scaling_mode": scaling_mode,
+        "scaling_max_order": scaling_max_order,
     }
     if "weight_filter" in payload:
         if weight is not None:
@@ -633,12 +671,64 @@ def _handle_mimo_uncertainty(req: dict[str, Any], store: Any, plant: Any) -> Res
                 "id": ctrl.id,
                 "revision": ctrl.revision,
             }
-        data = analyze_uncertainty(plant, ctrl, topology, weight, structure)
+        if "gamma_target" in payload:
+            config.update(
+                error_weight=payload.get("error_weight", 1.0),
+                effort_weight=payload.get("effort_weight", 0.1),
+                gamma_target=payload["gamma_target"],
+            )
+        elif "error_weight" in payload or "effort_weight" in payload:
+            raise ValidationError("Para testar desempenho de um controlador, informe gamma_target.")
+        if order is None:
+            data = analyze_uncertainty(
+                plant,
+                ctrl,
+                topology,
+                weight,
+                structure,
+                scaling_mode=scaling_mode,
+                scaling_max_order=scaling_max_order,
+                error_weight=config.get("error_weight", 1.0),
+                effort_weight=config.get("effort_weight", 0.1),
+                gamma_target=config.get("gamma_target"),
+            )
+        else:
+            from control_lab.frequency.mimo.robust_reduction import reduce_robust_controller
+
+            config["reduce_order"] = order
+            reduced, data = reduce_robust_controller(
+                plant,
+                ctrl,
+                topology,
+                weight,
+                order,
+                structure,
+                error_weight=config["error_weight"],
+                effort_weight=config["effort_weight"],
+                gamma_target=config["gamma_target"],
+                scaling_mode=scaling_mode,
+                scaling_max_order=scaling_max_order,
+            )
+            if reduced is not None:
+                data["controller"] = DynamicController(
+                    reduced.A,
+                    reduced.B,
+                    reduced.C,
+                    reduced.D,
+                    feedback_sign="negative",
+                    provenance=build_provenance(
+                        "mimo.reduce_robust_controller",
+                        model_revision=plant.revision,
+                        parameters=config,
+                        sources=sources,
+                    ),
+                ).to_dict()
     else:
         config.update(
             error_weight=payload.get("error_weight", 1.0),
             effort_weight=payload.get("effort_weight", 0.1),
             gamma_target=payload.get("gamma_target", 1.2),
+            integral_outputs=_resolve_mimo_integral_outputs(payload.get("integral_outputs")),
         )
         k, data = synthesize_uncertainty(
             plant,
@@ -648,6 +738,9 @@ def _handle_mimo_uncertainty(req: dict[str, Any], store: Any, plant: Any) -> Res
             error_weight=config["error_weight"],
             effort_weight=config["effort_weight"],
             gamma_target=config["gamma_target"],
+            scaling_mode=scaling_mode,
+            scaling_max_order=scaling_max_order,
+            integral_outputs=config["integral_outputs"],
         )
         if k is not None:
             ctr = DynamicController(

@@ -134,7 +134,7 @@ function sources(operation: string, payload: Record<string, unknown>): readonly 
     }
     return [];
   }
-  if (operation === "mimo.sensitivity") {
+  if (operation === "mimo.sensitivity" || operation === "mimo.nyquist_generalized") {
     return [
       plant,
       { target: "controller", inline: ["controller"], refs: ["controller_ref"], kinds: ["StateSpace", "TransferFunction", "DynamicController"] },

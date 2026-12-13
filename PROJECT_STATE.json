@@ -42,7 +42,8 @@
       "2026-12-05": 5,
       "2026-12-06": 2,
       "2026-12-07": 22,
-      "2026-12-11": 31
+      "2026-12-11": 31,
+      "2026-12-13": 5
     }
   },
   "audit_reference": {
@@ -3019,6 +3020,140 @@
       "acceptance_scope": "f9_mimo_phase3_scientific_browser_wiki_and_public_preview",
       "handoff_ref": "docs/audits/handoffs/WP-V2-P03-07-F9-CLOSE.md",
       "evidence_ref": "docs/audits/handoffs/WP-V2-P03-07-F9-CLOSE.md"
+    },
+    {
+      "wp_id": "WP-V2-P04-01-F6-HINF",
+      "front": "f6-optimization-lmi",
+      "phase": "V2.0-Phase-4",
+      "title": "Síntese dinâmica H∞ por LMI de meta fixa",
+      "allowed_paths": [
+        "control_lab/optimization/",
+        "control_lab/frequency/mimo/",
+        "tests/unit/f3/",
+        "tests/unit/f6/"
+      ],
+      "dependencies": [
+        "WP-V2-P03-07-F9-CLOSE"
+      ],
+      "acceptance_cmd": "python -m pytest -q tests/unit/f3 -k hinf",
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_MIMO_LMI_Nyquist.md",
+      "f9_review": "accepted",
+      "assessed_commit": "360fe5a54c0df2d747c2736a5411b09c7ca82d4a",
+      "acceptance_scope": "f9_phase4_01-f6-hinf_ci_scoped",
+      "handoff_ref": "docs/audits/handoffs/WP-V2-P04-01-F6-HINF.md",
+      "evidence_ref": "docs/audits/handoffs/WP-V2-P04-01-F6-HINF.md"
+    },
+    {
+      "wp_id": "WP-V2-P04-02-F3-DK",
+      "front": "f3-frequency",
+      "phase": "V2.0-Phase-4",
+      "title": "Pesos por canal e D–K constante ou dinâmico com verificação",
+      "allowed_paths": [
+        "control_lab/frequency/mimo/",
+        "tests/unit/f3/"
+      ],
+      "dependencies": [
+        "WP-V2-P04-01-F6-HINF"
+      ],
+      "acceptance_cmd": "python -m pytest -q tests/unit/f3 -k 'uncertainty or scaling'",
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_MIMO_LMI_Nyquist.md",
+      "f9_review": "accepted",
+      "assessed_commit": "360fe5a54c0df2d747c2736a5411b09c7ca82d4a",
+      "acceptance_scope": "f9_phase4_02-f3-dk_ci_scoped",
+      "handoff_ref": "docs/audits/handoffs/WP-V2-P04-02-F3-DK.md",
+      "evidence_ref": "docs/audits/handoffs/WP-V2-P04-02-F3-DK.md"
+    },
+    {
+      "wp_id": "WP-V2-P04-03-F3-NYQUIST",
+      "front": "f3-frequency",
+      "phase": "V2.0-Phase-4",
+      "title": "Nyquist generalizado da malha selecionada",
+      "allowed_paths": [
+        "control_lab/frequency/mimo/",
+        "tests/unit/f3/"
+      ],
+      "dependencies": [
+        "WP-V2-P03-07-F9-CLOSE"
+      ],
+      "acceptance_cmd": "python -m pytest -q tests/unit/f3 -k nyquist",
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_MIMO_LMI_Nyquist.md",
+      "f9_review": "accepted",
+      "assessed_commit": "360fe5a54c0df2d747c2736a5411b09c7ca82d4a",
+      "acceptance_scope": "f9_phase4_03-f3-nyquist_ci_scoped",
+      "handoff_ref": "docs/audits/handoffs/WP-V2-P04-03-F3-NYQUIST.md",
+      "evidence_ref": "docs/audits/handoffs/WP-V2-P04-03-F3-NYQUIST.md"
+    },
+    {
+      "wp_id": "WP-V2-P04-04-F1-F7-API",
+      "front": "f1-core-io",
+      "phase": "V2.0-Phase-4",
+      "title": "Expor operações e preservar referências de projeto e Worker",
+      "allowed_paths": [
+        "control_lab/core/",
+        "web/bridge/",
+        "web/worker/",
+        "tests/unit/f1/",
+        "tests/unit/f7/"
+      ],
+      "dependencies": [
+        "WP-V2-P04-01-F6-HINF",
+        "WP-V2-P04-02-F3-DK",
+        "WP-V2-P04-03-F3-NYQUIST"
+      ],
+      "acceptance_cmd": "python -m pytest -q tests/unit/f1 -k mimo",
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_MIMO_LMI_Nyquist.md",
+      "f9_review": "accepted",
+      "assessed_commit": "360fe5a54c0df2d747c2736a5411b09c7ca82d4a",
+      "acceptance_scope": "f9_phase4_04-f1-f7-api_ci_scoped",
+      "handoff_ref": "docs/audits/handoffs/WP-V2-P04-04-F1-F7-API.md",
+      "evidence_ref": "docs/audits/handoffs/WP-V2-P04-04-F1-F7-API.md"
+    },
+    {
+      "wp_id": "WP-V2-P04-05-F8-BENCH",
+      "front": "f8-ui-charts",
+      "phase": "V2.0-Phase-4",
+      "title": "Montar pesos, meta, escala, Nyquist e análise de desempenho do controlador",
+      "allowed_paths": [
+        "web/features/",
+        "web/app/",
+        "web/charts/",
+        "tests/unit/f8/"
+      ],
+      "dependencies": [
+        "WP-V2-P04-04-F1-F7-API"
+      ],
+      "acceptance_cmd": "npm --prefix web run typecheck && npm --prefix web test",
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_MIMO_LMI_Nyquist.md",
+      "f9_review": "accepted",
+      "assessed_commit": "360fe5a54c0df2d747c2736a5411b09c7ca82d4a",
+      "acceptance_scope": "f9_phase4_05-f8-bench_ci_scoped",
+      "handoff_ref": "docs/audits/handoffs/WP-V2-P04-05-F8-BENCH.md",
+      "evidence_ref": "docs/audits/handoffs/WP-V2-P04-05-F8-BENCH.md"
+    },
+    {
+      "wp_id": "WP-V2-P04-06-F9-CLOSE",
+      "front": "f9-integration-qa",
+      "phase": "V2.0-Phase-4",
+      "title": "Auditar síntese, exemplo da Wiki e prévia publicada",
+      "allowed_paths": [
+        "docs/",
+        "README.md",
+        "contracts/",
+        "tests/oracles/",
+        "tests/e2e/",
+        ".github/workflows/"
+      ],
+      "dependencies": [
+        "WP-V2-P04-05-F8-BENCH"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python -m pytest -q tests/e2e/test_mimo_uncertainty_e2e.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_MIMO_LMI_Nyquist.md"
     }
   ],
   "audit_history": [
@@ -3186,6 +3321,20 @@
           "WP-V2-P03-07-F9-CLOSE"
         ],
         "exit_work_package": "WP-V2-P03-07-F9-CLOSE"
+      },
+      {
+        "id": "V2.0-Phase-4",
+        "title": "Projeto por LMI, escalas dinâmicas e Nyquist MIMO",
+        "spec_ref": "docs/architecture/ControlLab_Web_2.0_MIMO_LMI_Nyquist.md",
+        "work_package_ids": [
+          "WP-V2-P04-01-F6-HINF",
+          "WP-V2-P04-02-F3-DK",
+          "WP-V2-P04-03-F3-NYQUIST",
+          "WP-V2-P04-04-F1-F7-API",
+          "WP-V2-P04-05-F8-BENCH",
+          "WP-V2-P04-06-F9-CLOSE"
+        ],
+        "exit_work_package": "WP-V2-P04-06-F9-CLOSE"
       }
     ]
   },

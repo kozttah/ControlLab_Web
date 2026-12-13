@@ -1,3 +1,4 @@
+import { isMimoRobustOperation, type MimoRobustProgressEvent } from "../bridge/mimo_robustness.ts";
 /**
  * Web Worker (type="module") do ControlLab Web:
  * integra WorkerModelStore, PyProxyRegistry, protocolo RPC v1.0, política estrita
@@ -430,7 +431,7 @@ export class PyodideWorkerRuntime {
     };
   }
 
-  private emit(message: WorkerOutboundMessage | WorkerProgressMessage | WorkerTsModelingProgressMessage | WorkerExperimentProgressMessage | WorkerOptimalControlProgressMessage, transfer?: ArrayBuffer[]): void {
+  private emit(message: WorkerOutboundMessage | WorkerProgressMessage | WorkerTsModelingProgressMessage | WorkerExperimentProgressMessage | WorkerOptimalControlProgressMessage | (MimoRobustProgressEvent & { type: "mimo_robust_progress" }), transfer?: ArrayBuffer[]): void {
     safeWorkerPostMessage(
       this.postFn,
       message,
@@ -863,7 +864,8 @@ export class PyodideWorkerRuntime {
 
     const tsModeling = isTsModelingOperation(request.operation);
     const experiment = request.operation === EXPERIMENT_OPERATIONS.run;
-    const reportsProgress = tsModeling || experiment;
+    const mimoRobust = isMimoRobustOperation(request.operation);
+    const reportsProgress = tsModeling || experiment || mimoRobust;
     const shared = msg.interrupt_buffer;
     const interrupt = (reportsProgress || isOptimalControlOperation(request.operation)) && typeof SharedArrayBuffer !== "undefined" &&
       shared instanceof SharedArrayBuffer && shared.byteLength === 2 ? new Uint8Array(shared) : undefined;
@@ -880,7 +882,7 @@ export class PyodideWorkerRuntime {
     const cancelled = () => abortController.signal.aborted || (interrupt !== undefined && Atomics.load(interrupt, 1) !== 0);
     const progress = (stage: WorkerTsModelingProgressMessage["progress"]["stage"]) => {
       this.emit({
-        type: experiment ? "experiment_progress" : "ts_modeling_progress",
+        type: mimoRobust ? "mimo_robust_progress" : experiment ? "experiment_progress" : "ts_modeling_progress",
         request_id: request.request_id,
         progress: { stage, elapsed_ms: Math.max(0, nowMs() - execStart) },
       });

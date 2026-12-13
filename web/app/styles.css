@@ -3994,3 +3994,12 @@ textarea {
   background: var(--surface);
   color: var(--text-primary);
 }
+
+/* MIMO uncertainty topologies, SVG stays readable on a narrow viewport. */
+.mimo-robust-card { min-width: 0; }
+.mimo-robust-card label { display: grid; gap: .25rem; align-content: start; min-width: 0; }
+.mimo-robust-card select, .mimo-robust-card input { width: 100%; min-width: 0; }
+.mimo-robust-card [hidden] { display: none !important; }
+.mimo-robust-card figure { margin: .65rem 0; }
+.mimo-robust-diagram { max-width: 100%; overflow-x: auto; }
+.mimo-robust-diagram svg { display: block; max-width: 100%; height: auto; }

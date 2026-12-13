@@ -53,3 +53,17 @@ Escopo: HJB estática de horizonte infinito, alvo absorvente, um único objetivo
 As raízes da Fase 2 dependem do aceite de `WP-V2-P01-05-F9-CLOSE`. Consulte o [PROJECT_STATE.json](../../PROJECT_STATE.json) para saber quais pacotes estão elegíveis na revisão que você está usando. A [nota de compatibilidade da Fase 1](../audits/ControlLab_Web_2.0_Fase1_Compatibilidade.md) reúne o escopo documental e os limites observados; não é parecer de aceite. O limite de 5 estados não dispensa tetos de nós e ações; a F9 valida a memória medida, a adequação em celular e as jornadas reais antes de anunciar capacidades. Cada fase fecha com evidências, README, Wiki e manuais revisados, ou com bloqueios documentados.
 
 Fechamentos: [Fase 1](../audits/handoffs/WP-V2-P01-05-F9-CLOSE.md) e [Fase 2](../audits/handoffs/WP-V2-P02-10-F9-CLOSE.md). A bancada de controle ótimo está na [prévia 2.0](https://kozttah.github.io/ControlLab_Web/preview/); a linha estável 1.x não foi promovida.
+
+## Fase 3 · Robustez com incerteza explícita na bancada MIMO
+
+A [proposta técnica](ControlLab_Web_2.0_Robustez_MIMO.md) define as três topologias, os blocos cheio e diagonal, e os gates. O perfil inicial é contínuo. A fase candidata não altera a linha estável.
+
+| WorkPackage | Resultado | Dependência |
+| --- | --- | --- |
+| `WP-V2-P03-01-F3-LFT` | Construir os mapas de retorno e analisar bloco cheio | `WP-V2-P02-10-F9-CLOSE` |
+| `WP-V2-P03-02-F3-SYNTH` | Sintetizar para bloco cheio com teste conjunto | `WP-V2-P03-01-F3-LFT` |
+| `WP-V2-P03-03-F3-DK` | Analisar incerteza diagonal e sintetizar por D–K constante | `WP-V2-P03-02-F3-SYNTH` |
+| `WP-V2-P03-04-F1-RPC` | Expor análise, síntese e controlador canônico no RPC | `WP-V2-P03-03-F3-DK` |
+| `WP-V2-P03-05-F7-WORKER` | Resolver revisões de planta e controlador no Worker | `WP-V2-P03-04-F1-RPC` |
+| `WP-V2-P03-06-F8-DIAGRAM` | Montar os diagramas e separar as jornadas nominal e robusta | `WP-V2-P03-05-F7-WORKER` |
+| `WP-V2-P03-07-F9-CLOSE` | Auditar ciência, navegador, documentação e a prévia | `WP-V2-P03-06-F8-DIAGRAM` |

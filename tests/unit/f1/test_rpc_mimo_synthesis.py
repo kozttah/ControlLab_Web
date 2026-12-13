@@ -331,3 +331,89 @@ def test_rpc_mimo_design_decoupler_multifrequency_auto_order():
     result = resp["result"]
     assert len(result["per_frequency"]) == 3
     assert json.dumps(resp)
+
+
+def test_rpc_uncertainty_synthesis_and_canonical_round_trip():
+    payload = {
+        "plant": _make_2x2_mimo_plant().to_dict(),
+        "topology": "input_multiplicative",
+        "structure": "diagonal",
+        "weight_filter": {"dc_gain": 0.2, "hf_gain": 0.4, "corner": 2.0},
+    }
+    resp = dispatch_rpc(_rpc_request("mimo.synthesize_uncertainty", payload))
+    _validate_rpc_response_schema(resp)
+    assert resp["status"] == "success", resp
+    k = resp["result"]["controller"]
+    assert k["kind"] == "DynamicController"
+    assert k["feedback_sign"] == "negative"
+    assert k["provenance"]["parameters"]["profile_version"] == 1
+    assert resp["result"]["profile_version"] == 1
+    assert resp["provenance"]["sources"]["plant"]["id"] == payload["plant"]["id"]
+    assert resp["provenance"]["parameters"]["gamma_target"] == 1.2
+    payload["controller"] = k
+    recheck = dispatch_rpc(_rpc_request("mimo.analyze_uncertainty", payload))
+    _validate_rpc_response_schema(recheck)
+    assert recheck["status"] == "success", recheck
+    assert recheck["result"]["upper_bound"] < 1.0
+    assert recheck["provenance"]["sources"]["controller"]["id"] == k["id"]
+    assert recheck["diagnostics"]["scientific_status"] == "certified"
+
+
+def test_rpc_uncertainty_conflicting_weight_and_invalid_kind():
+    payload = {
+        "plant": _make_2x2_mimo_plant().to_dict(),
+        "topology": "output_multiplicative",
+        "identity_controller": True,
+        "weight_gain": 0.3,
+        "weight_filter": {"dc_gain": 0.2, "hf_gain": 0.4, "corner": 2.0},
+    }
+    response = dispatch_rpc(_rpc_request("mimo.analyze_uncertainty", payload))
+    assert response["error"]["code"] == "VALIDATION_ERROR"
+    del payload["weight_filter"]
+    payload["structure"] = "real"
+    response = dispatch_rpc(_rpc_request("mimo.analyze_uncertainty", payload))
+    assert response["error"]["code"] == "VALIDATION_ERROR"
+
+
+def test_rpc_uncertainty_version_and_inconclusive_search_reason():
+    payload = {
+        "plant": _make_2x2_mimo_plant().to_dict(),
+        "topology": "input_multiplicative",
+        "weight_gain": 0.3,
+        "profile_version": 2,
+    }
+    invalid = dispatch_rpc(_rpc_request("mimo.synthesize_uncertainty", payload))
+    assert invalid["error"]["code"] == "VALIDATION_ERROR"
+    payload.update(profile_version=1, gamma_target=0.0001)
+    rejected = dispatch_rpc(_rpc_request("mimo.synthesize_uncertainty", payload))
+    _validate_rpc_response_schema(rejected)
+    assert rejected["status"] == "inconclusive"
+    assert rejected["result"]["status"] in ("inconclusive", "not_certified")
+    assert rejected["result"]["reason"]
+    assert rejected["diagnostics"]["reason"] == rejected["result"]["reason"]
+    assert "controller" not in rejected["result"]
+
+
+def test_rpc_uncertainty_requires_unique_scoped_typed_sources():
+    g = _make_2x2_mimo_plant()
+    payload = {
+        "plant_ref": {"id": g.id, "revision": g.revision, "kind": "StateSpace"},
+        "topology": "additive",
+        "weight_gain": 0.1,
+        "identity_controller": True,
+    }
+
+    def call(p, store):
+        return dispatch_rpc(_rpc_request("mimo.analyze_uncertainty", p), store=store)
+
+    scoped = {("proj-mimo", g.id, g.revision): g.to_dict()}
+    assert call(payload, scoped)["status"] == "success"
+    for bad, store in (
+        ({**payload, "plant": g.to_dict()}, scoped),
+        ({**payload, "model": g.to_dict()}, scoped),
+        ({**payload, "plant_ref": {**payload["plant_ref"], "kind": "TransferFunction"}}, scoped),
+        (payload, {(g.id, g.revision): g.to_dict()}),
+        (payload, {("proj-other", g.id, g.revision): g.to_dict()}),
+        (payload, {("proj-mimo", g.id, g.revision): {**g.to_dict(), "id": "other"}}),
+    ):
+        assert call(bad, store)["error"]["code"] == "VALIDATION_ERROR"

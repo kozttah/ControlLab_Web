@@ -1,0 +1,12 @@
+# MIMO with explicit uncertainty (RPC 1.0, profile 1)
+
+Operations: `mimo.analyze_uncertainty` and `mimo.synthesize_uncertainty`. Both are read-only with respect to the project. The profile is continuous LTI, negative feedback, with at most four control/output channels and the state and weight caps in the technical proposal. No implicit model conversion, in particular no rational-to-state-space conversion for the certificate.
+
+- `profile_version`: integer `1` (default for these additive RPC operations); explicitly unknown versions are rejected.
+- `plant_ref` pins the exact project, ID and revision of a `StateSpace`, or supply a canonical inline `plant`; never both. Analysis also takes `controller_ref` or inline `controller` (`StateSpace` or `DynamicController`), or `identity_controller: true` for a square plant. Synthesis does not take a controller.
+- `topology`: `additive`, `input_multiplicative` or `output_multiplicative`. `structure`: `full` (default) or `diagonal` (square uncertainty port, 2–4 independent scalar blocks). Δ is norm-normalized and dynamic complex, not a real-parametric uncertainty.
+- Exactly one scalar `weight_gain > 0` or `weight_filter: {dc_gain, hf_gain, corner}`, all positive and finite. Synthesis additionally accepts positive finite `error_weight`, `effort_weight`, `gamma_target` (defaults 1, 0.1, 1.2).
+- Results carry `profile_version`, scientific `status` and `reason` if not certified. Only `certified` maps to an RPC success; `not_certified` means the verified upper bound did not meet the target, `nominal_not_certified` means the nominal internal check did not pass, and `inconclusive` means the search or numerical verification did not furnish a bound. Failure to certify is not a counterexample. Unsupported or invalid inputs use the standard typed RPC errors.
+- Analysis returns the verified all-frequency upper bound, full-block sampled peak as an estimate (not a certified lower bound), and the lower bound for the radius. Synthesis separates an upper bound for the nominal induced gain, the joint performance bound and stability radius; only the verified candidate contains a canonical controller. Result provenance pins source identities and profile parameters. A stored controller retains configuration but reopening a project does not restore a trusted certificate. Progress reports validating, computing and completed (no percentage or predicted duration); cancellation can terminate and recover the Worker.
+
+[Technical proposal](../../docs/architecture/ControlLab_Web_2.0_Robustez_MIMO.md).

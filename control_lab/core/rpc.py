@@ -393,6 +393,8 @@ _DISPATCH_TABLE: dict[str, Callable[[dict[str, Any], Any], dict[str, Any]]] = {
     "mimo.design_decoupler": _handle_mimo_synthesis,
     "mimo.simulate_closed_loop": _handle_mimo_synthesis,
     "mimo.design_hinf": _handle_mimo_synthesis,
+    "mimo.analyze_uncertainty": _handle_mimo_synthesis,
+    "mimo.synthesize_uncertainty": _handle_mimo_synthesis,
     "identification.fit_arx": _handle_identification,
     "identification.fit_oe": _handle_identification,
     "identification.fit_subspace": _handle_identification,

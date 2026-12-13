@@ -18,6 +18,7 @@ from control_lab.diagnostics import (
 from .rpc_inputs import (
     _coerce_array,
     _opt_finite_float,
+    _parse_ref,
     _pick_param,
     _resolve_from_store_or_inline,
     _resolve_omega_arg,
@@ -348,6 +349,18 @@ def _handle_mimo_synthesis(req: dict[str, Any], store: Any) -> dict[str, Any]:
     options = req["options"]
     op = req["operation"]
 
+    if op in ("mimo.analyze_uncertainty", "mimo.synthesize_uncertainty"):
+        if "model" in payload or "model_ref" in payload:
+            raise ValidationError("Neste perfil, use plant ou plant_ref.")
+        plant_obj = _resolve_uncertainty_source(payload, "plant", store, req["project_id"])
+        return _result_to_rpc_response(
+            _handle_mimo_uncertainty(req, store, plant_obj),
+            request_id=req["request_id"],
+            project_id=req["project_id"],
+            project_revision=req["project_revision"],
+            fallback_algorithm=op,
+        )
+
     plant_obj = _resolve_from_store_or_inline(
         payload,
         inline_keys=("plant", "model"),
@@ -510,4 +523,160 @@ def _handle_mimo_synthesis(req: dict[str, Any], store: Any) -> dict[str, Any]:
         project_id=req["project_id"],
         project_revision=req["project_revision"],
         fallback_algorithm=op,
+    )
+
+
+def _resolve_uncertainty_source(
+    payload: Mapping[str, Any], field: str, store: Any, project_id: str
+) -> Any:
+    ref_key = f"{field}_ref"
+    kinds = {"StateSpace"}
+    if field == "controller":
+        kinds.add("DynamicController")
+    if (field in payload) == (ref_key in payload):
+        raise ValidationError(f"Informe exatamente uma fonte: {field} ou {ref_key}.")
+    if field in payload:
+        obj = _restore_canonical_object(payload[field], field_name=field)
+    else:
+        ref = payload[ref_key]
+        oid, revision = _parse_ref(ref, field_name=ref_key)
+        if not isinstance(ref, Mapping) or not set(ref) <= {"id", "revision", "kind"}:
+            raise ValidationError(f"{ref_key} deve usar id, revisão e tipo opcional.")
+        try:
+            if isinstance(store, Mapping):
+                raw = store.get((project_id, oid, revision))
+            elif callable(store):
+                raw = store(project_id, oid, revision)
+            elif callable(getattr(store, "get", None)):
+                raw = store.get(project_id, oid, revision)
+            else:
+                raw = None
+        except (KeyError, TypeError):
+            raw = None
+        if raw is None:
+            raise ValidationError(f"{ref_key} não encontrado no projeto e revisão solicitados.")
+        raw = _to_python_native(raw)
+        if isinstance(raw, Mapping) and "value" in raw and "kind" not in raw:
+            raw = raw["value"]
+        obj = _restore_canonical_object(raw, field_name=ref_key)
+        if (getattr(obj, "id", None), getattr(obj, "revision", None)) != (oid, revision) or (
+            "kind" in ref and ref["kind"] != getattr(obj, "kind", None)
+        ):
+            raise ValidationError(f"{ref_key} diverge da identidade, revisão ou tipo registrado.")
+    if getattr(obj, "kind", None) not in kinds:
+        raise ValidationError(
+            f"O tipo de {field} não é suportado no perfil MIMO 1; use uma realização explícita em espaço de estados."
+        )
+    return obj
+
+
+def _handle_mimo_uncertainty(req: dict[str, Any], store: Any, plant: Any) -> Result:
+    from control_lab.core.controllers import DynamicController
+    from control_lab.frequency.mimo.robustness import (
+        FirstOrderWeight,
+        analyze_uncertainty,
+        synthesize_uncertainty,
+    )
+
+    op, payload = req["operation"], req["payload"]
+    version = payload.get("profile_version", 1)
+    if not _is_non_bool_int(version) or version != 1:
+        raise ValidationError("Versão do perfil de robustez não suportada.")
+    topology = payload.get("topology")
+    if not isinstance(topology, str):
+        raise ValidationError("Informe uma topologia de incerteza.")
+    structure = payload.get("structure", "full")
+    if not isinstance(structure, str):
+        raise ValidationError("Informe uma estrutura de incerteza.")
+    if op != "mimo.analyze_uncertainty" and any(
+        name in payload for name in ("controller", "controller_ref", "identity_controller")
+    ):
+        raise ValidationError("A síntese calcula K; não recebe controlador prévio.")
+    if "identity_controller" in payload and not isinstance(payload["identity_controller"], bool):
+        raise ValidationError("identity_controller deve ser booleano.")
+    weight = payload.get("weight_gain")
+    config: dict[str, Any] = {
+        "topology": topology,
+        "structure": structure,
+        "profile_version": version,
+    }
+    if "weight_filter" in payload:
+        if weight is not None:
+            raise ValidationError("Forneça o ganho ou o filtro, não ambos.")
+        spec = payload["weight_filter"]
+        if not isinstance(spec, Mapping):
+            raise ValidationError("Peso dinâmico exige ganhos DC/alta frequência e canto.")
+        low = _opt_finite_float(spec, {}, ("dc_gain",))
+        high = _opt_finite_float(spec, {}, ("hf_gain",))
+        corner = _opt_finite_float(spec, {}, ("corner",))
+        if low is None or high is None or corner is None or min(low, high, corner) <= 0:
+            raise ValidationError("Ganhos DC/alta frequência e canto devem ser positivos.")
+        weight = FirstOrderWeight(low, high, corner)
+        config["weight_filter"] = {"dc_gain": low, "hf_gain": high, "corner": corner}
+    else:
+        config["weight_gain"] = weight
+    plant_ref = {"kind": plant.kind, "id": plant.id, "revision": plant.revision}
+    sources = {"plant": plant_ref}
+    ctrl: Any = None
+    if op == "mimo.analyze_uncertainty":
+        if payload.get("identity_controller") is True:
+            if "controller" in payload or "controller_ref" in payload:
+                raise ValidationError("Escolha um único controlador para analisar.")
+            if plant.n_inputs != plant.n_outputs:
+                raise ValidationError("O exemplo K identidade exige planta quadrada.")
+            sources["controller"] = {"kind": "identity", "dimension": plant.n_inputs}
+            ctrl = np.eye(plant.n_inputs)
+        else:
+            ctrl = _resolve_uncertainty_source(payload, "controller", store, req["project_id"])
+            sources["controller"] = {
+                "kind": ctrl.kind,
+                "id": ctrl.id,
+                "revision": ctrl.revision,
+            }
+        data = analyze_uncertainty(plant, ctrl, topology, weight, structure)
+    else:
+        config.update(
+            error_weight=payload.get("error_weight", 1.0),
+            effort_weight=payload.get("effort_weight", 0.1),
+            gamma_target=payload.get("gamma_target", 1.2),
+        )
+        k, data = synthesize_uncertainty(
+            plant,
+            topology,
+            weight,
+            structure,
+            error_weight=config["error_weight"],
+            effort_weight=config["effort_weight"],
+            gamma_target=config["gamma_target"],
+        )
+        if k is not None:
+            ctr = DynamicController(
+                k.A,
+                k.B,
+                k.C,
+                k.D,
+                feedback_sign="negative",
+                provenance=build_provenance(
+                    op,
+                    model_revision=plant.revision,
+                    parameters=config,
+                    sources=sources,
+                ),
+            )
+            data["controller"] = ctr.to_dict()
+    data["profile_version"] = 1
+    return Result(
+        status="success" if data["status"] == "certified" else "inconclusive",
+        data=data,
+        assumptions={
+            "time_domain": "continuous",
+            "topology": topology,
+            "structure": structure,
+            "delta_norm_upper": 1.0,
+            "feedback": "negative_for_plain_lti",
+        },
+        diagnostics={"scientific_status": data["status"], "reason": data.get("reason")},
+        provenance=build_provenance(
+            op, model_revision=plant.revision, parameters=config, sources=sources
+        ),
     )

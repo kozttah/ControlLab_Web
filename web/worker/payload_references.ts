@@ -147,6 +147,14 @@ function sources(operation: string, payload: Record<string, unknown>): readonly 
       { target: "controller", inline: ["controller"], refs: ["controller_ref"], kinds: ["StateSpace", "TransferFunction", "DynamicController"] },
     ];
   }
+  if (operation === "mimo.analyze_uncertainty" || operation === "mimo.synthesize_uncertainty") {
+    const sources: SourceGroup[] = [{ target: "plant", inline: ["plant"], refs: ["plant_ref"], kinds: ["StateSpace"] }];
+    if (operation === "mimo.analyze_uncertainty") {
+      sources.push({ target: "controller", inline: ["controller"], refs: ["controller_ref"],
+        kinds: ["StateSpace", "DynamicController"] });
+    }
+    return sources;
+  }
   if (!PLANT_OPERATIONS.has(operation)) return [];
   return [operation.startsWith("statespace.")
     ? { ...plant, kinds: ["StateSpace"], competingRaw: ["A", "B", "C", "D"] }
@@ -235,7 +243,8 @@ export function materializePayloadReferences(
   }
   const groups = sources(request.operation, payload);
   const allowTypedRef = ["frequency.tune_siso", "statespace.inspect_closed_loop",
-    "statespace.simulate_closed_loop", "statespace.export_closed_loop_pvm"].includes(request.operation);
+    "statespace.simulate_closed_loop", "statespace.export_closed_loop_pvm",
+    "mimo.analyze_uncertainty", "mimo.synthesize_uncertainty"].includes(request.operation);
   for (const group of groups) {
     const supplied = [...group.inline, ...group.refs].filter(key => Object.hasOwn(payload, key));
     if (supplied.length > 1) invalid(group.target, `Fontes simultâneas/ambíguas: ${supplied.join(", ")}.`);

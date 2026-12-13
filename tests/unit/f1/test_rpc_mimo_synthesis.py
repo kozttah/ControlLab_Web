@@ -417,3 +417,50 @@ def test_rpc_uncertainty_requires_unique_scoped_typed_sources():
         (payload, {("proj-mimo", g.id, g.revision): {**g.to_dict(), "id": "other"}}),
     ):
         assert call(bad, store)["error"]["code"] == "VALIDATION_ERROR"
+
+
+def test_mimo_rpc_separates_nyquist_stability_and_performance():
+    plant = StateSpace(
+        A=-np.eye(2),
+        B=np.eye(2),
+        C=-np.eye(2),
+        D=np.diag([2.0, 3.0]),
+        dt=None,
+        id="mimo-wiki-oracle",
+        revision=1,
+    ).to_dict()
+    req = _rpc_request(
+        "mimo.nyquist_generalized",
+        {"plant": plant, "omega": [0.01, 0.1, 1, 10, 100]},
+    )
+    resp = dispatch_rpc(req)
+    _validate_rpc_response_schema(resp)
+    assert resp["status"] == "success"
+    assert resp["result"]["n_open_loop_unstable_poles"] == 0
+    assert resp["result"]["cw_encirclements_of_origin"] == 0
+    assert resp["result"]["estimated_closed_loop_unstable_poles"] == 0
+    assert resp["result"]["limit_infinity"]["real"] == 12
+
+    payload = {
+        "plant": plant,
+        "topology": "input_multiplicative",
+        "structure": "full",
+        "weight_gain": 0.25,
+        "identity_controller": True,
+        "gamma_target": 0.55,
+    }
+    failed = dispatch_rpc(_rpc_request("mimo.analyze_uncertainty", payload))
+    _validate_rpc_response_schema(failed)
+    assert failed["result"]["status"] == "certified"
+    assert failed["result"]["performance_status"] == "not_certified"
+
+    passed = dispatch_rpc(
+        _rpc_request("mimo.analyze_uncertainty", {**payload, "gamma_target": 0.59})
+    )
+    _validate_rpc_response_schema(passed)
+    result = passed["result"]
+    assert result["status"] == result["performance_status"] == "certified"
+    assert result["unscaled_joint_upper_bound"] > 1
+    assert result["joint_upper_bound"] < 1
+    assert result["robust_performance_bound"] >= (1.01**0.5) / 1.75
+    assert json.dumps(passed, allow_nan=False)

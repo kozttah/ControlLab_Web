@@ -586,11 +586,11 @@ test("WP-PHASE2-B3-F8-MIMO-SYNTHESIS-HINF-UI: Desacoplador SVD, Malha Fechada ca
   assert.ok(hinfReq, "RPC mimo.design_hinf deve ser executado");
 
   const hinfSummaryHtml = root.querySelector<FakeElement>("#mimo-hinf-summary")?.innerHTML ?? "";
-  assert.ok(hinfSummaryHtml.includes("γ atingido:"), "Resumo H∞ deve exibir gamma_achieved");
+  assert.ok(hinfSummaryHtml.includes("γ alvo certificado:"), "Resumo H∞ deve exibir a meta certificada");
   assert.ok(hinfSummaryHtml.includes("||T_zw||∞ (grade):"), "Resumo H∞ deve exibir hinf_norm_grid");
-  assert.ok(hinfSummaryHtml.includes("||T_zw||∞ (exata):"), "Resumo H∞ deve exibir hinf_norm_exact");
-  assert.ok(hinfSummaryHtml.includes("Hamiltoniana"), "Resumo H∞ deve exibir verificação Hamiltoniana");
-  assert.ok(hinfSummaryHtml.includes("Resíduos Riccati (rel.):"), "Resumo H∞ deve exibir resíduos Riccati X/Y");
+  assert.ok(hinfSummaryHtml.includes("BRL estrito verificado"), "Resumo H∞ deve exibir certificação da malha recuperada");
+  assert.ok(!hinfSummaryHtml.includes("||T_zw||∞ (exata):"), "Não rotular cota ou grade como norma exata");
+  assert.ok(!hinfSummaryHtml.includes("Resíduos Riccati"), "A rota pública não usa Riccati");
   assert.ok(hinfSummaryHtml.includes("n_states="), "Resumo H∞ deve exibir generalized_plant_summary");
 
   const hinfSvgHtml = root.querySelector<FakeElement>("#mimo-hinf-chart-slot")?.innerHTML ?? "";

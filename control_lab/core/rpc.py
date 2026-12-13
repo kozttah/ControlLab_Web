@@ -390,6 +390,7 @@ _DISPATCH_TABLE: dict[str, Callable[[dict[str, Any], Any], dict[str, Any]]] = {
     "mimo.singular_values": _handle_frequency,
     "mimo.rga": _handle_frequency,
     "mimo.sensitivity": _handle_frequency,
+    "mimo.nyquist_generalized": _handle_frequency,
     "mimo.design_decoupler": _handle_mimo_synthesis,
     "mimo.simulate_closed_loop": _handle_mimo_synthesis,
     "mimo.design_hinf": _handle_mimo_synthesis,

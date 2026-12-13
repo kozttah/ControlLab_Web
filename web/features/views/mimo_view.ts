@@ -1,3 +1,5 @@
+import { MimoChannelWeights, MimoIntegralOutputs, renderChannelWeights, renderIntegralOutputs } from "./mimo_performance_weights.ts";
+import { MimoNyquistPanel, renderMimoNyquistHtml } from "./mimo_nyquist.ts";
 import { MimoRobustnessPanel, renderMimoRobustnessHtml } from "./mimo_robustness.ts";
 import { makeFloat64Tensor } from "../tensor_payload.ts";
 import { setElHidden } from "../../app/dom_state.ts";
@@ -131,6 +133,7 @@ interface MimoHinfSnapshot {
   hinfNormGrid: number | null;
   hinfNormExact: number | null;
   hamiltonianExactVerified: boolean | null;
+  strictBrlVerified: boolean;
   riccatiXResidualRel: number | null;
   riccatiYResidualRel: number | null;
   isStable: boolean;
@@ -716,6 +719,7 @@ export function renderMimoViewHtml(): string {
     `<div id="mimo-rga-heatmap-slot" class="mimo-rga-heatmap-slot" aria-live="polite"><p>Aguardando cálculo da RGA para exibir pareamento e condicionamento κ(G).</p></div>`,
     `</div>`,
     `</div>`,
+    renderMimoNyquistHtml(),
     `<div id="mimo-synthesis-card" class="subcard mimo-synthesis-card">`,
     `<h4>Síntese MIMO — Desacoplador SVD &amp; Malha Fechada Descentralizada</h4>`,
     `<div class="mimo-synthesis-split">`,
@@ -756,7 +760,7 @@ export function renderMimoViewHtml(): string {
     `</div>`,
     `<div id="mimo-hinf-card" class="subcard mimo-hinf-card">`,
     `<h4>Projeto H∞ · Sensibilidade mista</h4>`,
-    `<p>Projeto na planta nominal. γ limita o canal ponderado de perturbação para desempenho; nenhuma incerteza Δ é declarada aqui.</p>`,
+    `<p>Projeto na planta nominal. γ é a meta para o ganho do canal ponderado de perturbação para desempenho; nenhuma incerteza Δ é declarada aqui.</p>`,
     `<div class="mimo-hinf-weights-grid">`,
     `<div class="tool-field"><label for="hinf-ws-dc">Ganho DC de W_S</label><input type="text" inputmode="decimal" data-decimal id="hinf-ws-dc" class="touch-control id-param-input" min="0.1" step="10" value="100" /></div>`,
     `<div class="tool-field"><label for="hinf-ws-wb">Banda ω_B de W_S (rad/s)</label><input type="text" inputmode="decimal" data-decimal id="hinf-ws-wb" class="touch-control id-param-input" min="0.001" step="0.1" value="1,0" /></div>`,
@@ -765,11 +769,19 @@ export function renderMimoViewHtml(): string {
     `<div class="tool-field"><label for="hinf-wt-wb">Corte ω_T de W_T (rad/s)</label><input type="text" inputmode="decimal" data-decimal id="hinf-wt-wb" class="touch-control id-param-input" min="0.01" step="1" value="10,0" /></div>`,
     `<div class="tool-field"><label for="hinf-wt-mt">Pico M_T de W_T</label><input type="text" inputmode="decimal" data-decimal id="hinf-wt-mt" class="touch-control id-param-input" min="0.1" step="0.1" value="1,5" /></div>`,
     `</div>`,
+    `<details><summary>Pesos dinâmicos por canal</summary>
+      <p>Personalize os canais de S, KS e T de forma independente. Não penalizar não retira a saída da realimentação.</p>
+      ${renderChannelWeights("mimo-hinf-ws-ch", "W_S · erro", "1")}
+      ${renderChannelWeights("mimo-hinf-wu-ch", "W_U · esforço", "0,05")}
+      ${renderChannelWeights("mimo-hinf-wt-ch", "W_T · saída", "1")}
+    </details>`,
+    renderIntegralOutputs("mimo-hinf-int"),
+    `<label>γ alvo (LMI)<input id="mimo-hinf-target" class="touch-control" inputmode="decimal" data-decimal value="1,0"></label>`,
     `<div class="panel-actions">`,
     `<button type="button" id="btn-mimo-design-hinf" class="touch-control btn-primary" data-action="mimo-design-hinf">Sintetizar Controlador H∞ (Planta Generalizada P)</button>`,
     `<button type="button" id="btn-mimo-register-hinf" class="touch-control btn-secondary" data-action="mimo-register-hinf" disabled aria-disabled="true">Registrar Controlador K∞ no Workspace</button>`,
     `</div>`,
-    `<div id="mimo-hinf-summary" class="diagnostics-panel" aria-live="polite"><p>Configure os filtros W_S, W_U e W_T e sintetize o controlador ótimo/subótimo K∞.</p></div>`,
+    `<div id="mimo-hinf-summary" class="diagnostics-panel" aria-live="polite"><p>Configure os filtros W_S, W_U e W_T e teste se a meta γ admite um controlador dinâmico.</p></div>`,
     `<div id="mimo-hinf-chart-slot" class="chart-container"></div>`,
     `</div>`,
     renderMimoRobustnessHtml(),
@@ -792,6 +804,7 @@ export class MimoView {
   private readonly nPointsEl: HTMLInputElement | null;
   private readonly loopSelectEl: HTMLSelectElement | null;
   private readonly feedbackSignEl: HTMLSelectElement | null;
+  private readonly nyquist: MimoNyquistPanel;
   private readonly controllerSelectEl: HTMLSelectElement | null;
   private readonly diagSummaryEl: HTMLElement | null;
   private readonly sigmaChartSlotEl: HTMLElement | null;
@@ -812,6 +825,11 @@ export class MimoView {
   private readonly clSummaryEl: HTMLElement | null;
   private readonly clChartSlotEl: HTMLElement | null;
 
+  private readonly hinfWsChannels: MimoChannelWeights;
+  private readonly hinfWuChannels: MimoChannelWeights;
+  private readonly hinfWtChannels: MimoChannelWeights;
+  private readonly hinfIntegral: MimoIntegralOutputs;
+  private readonly hinfTarget: HTMLInputElement | null;
   private readonly hinfWsDcEl: HTMLInputElement | null;
   private readonly hinfWsWbEl: HTMLInputElement | null;
   private readonly hinfWsMsEl: HTMLInputElement | null;
@@ -866,6 +884,11 @@ export class MimoView {
     this.clSummaryEl = this.container.querySelector<HTMLElement>("#mimo-cl-summary");
     this.clChartSlotEl = this.container.querySelector<HTMLElement>("#mimo-cl-chart-slot");
 
+    this.hinfWsChannels = new MimoChannelWeights(this.container, "mimo-hinf-ws-ch");
+    this.hinfWuChannels = new MimoChannelWeights(this.container, "mimo-hinf-wu-ch");
+    this.hinfWtChannels = new MimoChannelWeights(this.container, "mimo-hinf-wt-ch");
+    this.hinfIntegral = new MimoIntegralOutputs(this.container, "mimo-hinf-int");
+    this.hinfTarget = this.container.querySelector<HTMLInputElement>("#mimo-hinf-target");
     this.hinfWsDcEl = this.container.querySelector<HTMLInputElement>("#hinf-ws-dc");
     this.hinfWsWbEl = this.container.querySelector<HTMLInputElement>("#hinf-ws-wb");
     this.hinfWsMsEl = this.container.querySelector<HTMLInputElement>("#hinf-ws-ms");
@@ -883,11 +906,11 @@ export class MimoView {
         const plant = this.shell.getTypedWorkspace().getEffectiveSelection("frequencyPlant");
         if (!plant || plant.object.kind !== "StateSpace") throw new Error("Selecione uma planta contínua em espaço de estados no Workspace.");
         const ctrl = this.getSelectedControllerRef();
-        if (mode === "analyze" && !ctrl) throw new Error("Selecione um controlador no topo ou use o exemplo K = I.");
+        if ((mode === "analyze" || mode === "reduce") && !ctrl) throw new Error("Selecione um controlador no topo ou use o exemplo K = I.");
         const requestId = `mimo-robust-${generateUuid()}`;
         this.robustRequestId = requestId;
         const params: Record<string, unknown> = { ...payload, plant_ref: plant.ref };
-        if (mode === "analyze") params.controller_ref = ctrl;
+        if (mode === "analyze" || mode === "reduce") params.controller_ref = ctrl;
         if (mode === "identity") params.identity_controller = true;
         const unsubscribe = this.client.subscribeMimoRobustProgress?.(event => {
           if (event.request_id === requestId) progress(event.progress.stage);
@@ -921,7 +944,36 @@ export class MimoView {
         return ref ? this.shell.getTypedWorkspace().getRegisteredObject(ref)?.value : null;
       },
     );
+    this.nyquist = new MimoNyquistPanel(
+      this.container,
+      async () => {
+        const typed = this.shell.getTypedWorkspace();
+        const eff = typed.getEffectiveSelection("frequencyPlant");
+        if (!eff) throw new ControlLabBridgeError("VALIDATION_ERROR", "Selecione uma planta para calcular o Nyquist MIMO.");
+        const ctrl = this.getSelectedControllerRef();
+        const operation = "mimo.nyquist_generalized";
+        const params = {
+          plant_ref: eff.ref,
+          ...(ctrl ? { controller_ref: ctrl } : {}),
+          w_min: parseDecimalInput(this.wMinEl?.value ?? 0.01),
+          w_max: parseDecimalInput(this.wMaxEl?.value ?? 100),
+          n_points: Math.round(parseDecimalInput(this.nPointsEl?.value ?? 40)),
+          feedback_sign: this.feedbackSignEl?.value === "positive" ? "positive" : "negative",
+        };
+        if (!Number.isFinite(params.w_min) || !Number.isFinite(params.w_max) ||
+          params.w_min <= 0 || params.w_max <= params.w_min ||
+          !Number.isInteger(params.n_points) || params.n_points < 2 || params.n_points > 2000) {
+          throw new ControlLabBridgeError("VALIDATION_ERROR", "Exija 0 < ω_min < ω_max e entre 2 e 2000 pontos.");
+        }
+        const plan = await typed.prepareToolExecution(operation, params, { extraPayload: params });
+        return this.executeRpc(operation, plan.extraPayload);
+      },
+      () => this.shell.getDisplayDecimals(),
+    );
     this.controllerSelectEl?.addEventListener("change", () => this.render());
+    for (const input of [this.feedbackSignEl, this.wMinEl, this.wMaxEl, this.nPointsEl]) {
+      input?.addEventListener("input", () => this.render());
+    }
   }
 
   private bindEvents(): void {
@@ -1634,10 +1686,16 @@ export class MimoView {
         );
       }
 
+      const gammaTarget = parseDecimalInput(this.hinfTarget?.value ?? 1);
+      if (!(gammaTarget > 0) || !Number.isFinite(gammaTarget)) {
+        throw new ControlLabBridgeError("VALIDATION_ERROR", "A meta γ deve ser positiva e finita.");
+      }
       const params = {
-        w_s: { dc_gain: wsDc, wb: wsWb, m_s: wsMs },
-        w_u: { gain: wuGain },
-        w_t: { wt: wtWb, m_t: wtMt },
+        w_s: this.hinfWsChannels.value() ?? { dc_gain: wsDc, wb: wsWb, m_s: wsMs },
+        w_u: this.hinfWuChannels.value() ?? { gain: wuGain },
+        w_t: this.hinfWtChannels.value() ?? { wt: wtWb, m_t: wtMt },
+        gamma_target: gammaTarget,
+        integral_outputs: this.hinfIntegral.value(),
         n_points: 120,
       };
       const plan = await typed.prepareToolExecution("mimo.design_hinf", params, {
@@ -1659,7 +1717,7 @@ export class MimoView {
       const invWt = toDbArray(extractNumericVector(res.inv_wt_bound));
 
       const curves: SingularValueCurve[] = [];
-      if (sigmaS.length > 0) {
+      if (sigmaS.length > 0 && sigmaS.length === omegaVec.length) {
         curves.push({
           id: "hinf_sigma_S",
           label: "σ̄(S)",
@@ -1669,7 +1727,7 @@ export class MimoView {
           stroke_dasharray: "",
         });
       }
-      if (sigmaT.length > 0) {
+      if (sigmaT.length > 0 && sigmaT.length === omegaVec.length) {
         curves.push({
           id: "hinf_sigma_T",
           label: "σ̄(T)",
@@ -1679,7 +1737,7 @@ export class MimoView {
           stroke_dasharray: "6 3",
         });
       }
-      if (invWs.length > 0) {
+      if (invWs.length > 0 && invWs.length === omegaVec.length) {
         curves.push({
           id: "hinf_inv_ws",
           label: "1/|W_S|",
@@ -1689,7 +1747,7 @@ export class MimoView {
           stroke_dasharray: "2 2",
         });
       }
-      if (invWt.length > 0) {
+      if (invWt.length > 0 && invWt.length === omegaVec.length) {
         curves.push({
           id: "hinf_inv_wt",
           label: "1/|W_T|",
@@ -1735,6 +1793,7 @@ export class MimoView {
         hinfNormGrid: typeof res.hinf_norm_grid === "number" ? res.hinf_norm_grid : null,
         hinfNormExact: pickFiniteNum(res.hinf_norm_exact, diag.hinf_norm_exact),
         hamiltonianExactVerified: rawHamVerified,
+        strictBrlVerified: res.strict_brl_verified === true || diag.strict_brl_verified === true,
         riccatiXResidualRel: pickFiniteNum(res.riccati_X_residual_rel, diag.riccati_X_residual_rel),
         riccatiYResidualRel: pickFiniteNum(res.riccati_Y_residual_rel, diag.riccati_Y_residual_rel),
         isStable: Boolean(res.is_stable),
@@ -1756,7 +1815,7 @@ export class MimoView {
 
       this.shell
         .getAnnouncer()
-        .announce("Síntese robusta H∞ concluída.", "polite", "status");
+        .announce("Projeto nominal H∞ concluído.", "polite", "status");
       this.render();
       this.onRequestRender?.();
     } catch (err: unknown) {
@@ -1999,7 +2058,22 @@ export class MimoView {
 
     const eff = this.shell.getTypedWorkspace().getEffectiveSelection("frequencyPlant");
     const ctrl = this.getSelectedControllerRef();
-    this.robustness.updateContext(JSON.stringify([this.shell.getLqrWorkspace().getProjectId(), eff?.ref, ctrl]));
+    const model = eff?.object.value;
+    const matrices = isPlainObject(model?.matrices) ? model.matrices : null;
+    const direct = isPlainObject(matrices?.D) ? matrices.D : null;
+    const shape = Array.isArray(direct?.shape) ? direct.shape : [];
+    const num = Array.isArray(model?.num) ? model.num : [];
+    const outputs = Number(shape[0] ?? num.length);
+    const inputs = Number(shape[1] ?? (Array.isArray(num[0]) ? num[0].length : 0));
+    this.hinfWsChannels.setDimension(outputs);
+    this.hinfWuChannels.setDimension(inputs);
+    this.hinfWtChannels.setDimension(outputs);
+    this.hinfIntegral.setDimension(outputs);
+    this.robustness.setDimensions(outputs, inputs);
+    const source = [this.shell.getLqrWorkspace().getProjectId(), eff?.ref, ctrl];
+    this.robustness.updateContext(JSON.stringify(source));
+    this.nyquist.updateContext(JSON.stringify([...source, this.feedbackSignEl?.value,
+      this.wMinEl?.value, this.wMaxEl?.value, this.nPointsEl?.value]));
     if (this.activePlantInfoEl) {
       this.activePlantInfoEl.innerHTML = eff
         ? `Planta MIMO ativa: <strong>${escapeHtml(eff.ref.id)}#r${eff.ref.revision}</strong> — ${escapeHtml(eff.object.summary)}`
@@ -2328,7 +2402,7 @@ export class MimoView {
 
     if (!this.hinfSnapshot) {
       if (this.hinfSummaryEl) {
-        this.hinfSummaryEl.innerHTML = `<p>Configure os filtros W_S, W_U e W_T e sintetize o controlador ótimo/subótimo K∞.</p>`;
+        this.hinfSummaryEl.innerHTML = `<p>Configure os filtros W_S, W_U e W_T e teste se a meta γ admite um controlador dinâmico.</p>`;
       }
       if (this.hinfChartSlotEl) this.hinfChartSlotEl.innerHTML = "";
       return;
@@ -2347,6 +2421,10 @@ export class MimoView {
         ? `n_states=${h.gpSummary.n_states}, n_w=${h.gpSummary.n_w}, n_u=${h.gpSummary.n_u}, n_z=${h.gpSummary.n_z}, n_y=${h.gpSummary.n_y}`
         : "N/D";
       const proofParts: string[] = [];
+      const gammaLabel = h.strictBrlVerified ? "γ alvo certificado:" : "γ atingido:";
+      if (h.strictBrlVerified) {
+        proofParts.push(`<span class="badge badge-stable">BRL estrito verificado em toda a faixa ✓</span>`);
+      }
       if (h.hamiltonianExactVerified !== null) {
         const hamBadge = h.hamiltonianExactVerified
           ? `<span class="badge badge-stable">Hamiltoniana Exata ✓</span>`
@@ -2379,7 +2457,7 @@ export class MimoView {
       );
 
       this.hinfSummaryEl.innerHTML = [
-        `<p>${badge} <strong>γ atingido:</strong> <code>${escapeHtml(gammaStr)}</code> | <strong>||T_zw||∞ (grade):</strong> <code>${escapeHtml(normStr)}</code></p>`,
+        `<p>${badge} <strong>${gammaLabel}</strong> <code>${escapeHtml(gammaStr)}</code> | <strong>||T_zw||∞ (grade):</strong> <code>${escapeHtml(normStr)}</code></p>`,
         proofParts.length > 0 ? `<p id="mimo-hinf-status">${proofParts.join(" | ")}</p>` : "",
         `<p><strong>Planta Generalizada P(s):</strong> <code>${escapeHtml(gpStr)}</code></p>`,
         controllerDisplayHtml,

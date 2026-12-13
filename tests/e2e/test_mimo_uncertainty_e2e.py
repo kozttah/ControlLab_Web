@@ -3,6 +3,8 @@
 import pytest
 from playwright.sync_api import expect
 
+from scripts.gatecd_browser import mount_ui
+
 
 @pytest.mark.parametrize("width", [390, 1180])
 def test_mimo_uncertainty_analysis_synthesis_and_registration(browser_harness, width, tmp_path):
@@ -58,7 +60,7 @@ def test_mimo_uncertainty_analysis_synthesis_and_registration(browser_harness, w
         expect(page.locator("#mimo-robust-hf")).to_be_visible()
         page.locator("#mimo-robust-identity").click()
         expect(out).to_contain_text("Cota superior de μ em toda a faixa", timeout=60_000)
-        page.locator("#mimo-robust-card summary").click()
+        page.locator("#mimo-robust-card > details > summary").click()
         page.locator("#mimo-robust-synthesize").click()
         expect(out).to_contain_text("Meta de desempenho robusto certificada", timeout=60_000)
         expect(out).to_contain_text("D–K com D constante")
@@ -169,3 +171,43 @@ json.dumps([static,dynamic])
     if static["upper_bound"] is not None:
         assert static["upper_bound"] > 1.0
     assert dynamic["status"] in ("nominal_not_certified", "inconclusive")
+
+
+def test_mimo_wiki_nyquist_and_structured_performance_same_k(browser_harness):
+    page = mount_ui(browser_harness, "e2e-mimo-nyquist-wiki", {"width": 390, "height": 850})
+    page.locator("[data-tab-id='mimo_frequency']").click()
+    expect(page.locator("#engine-status-badge")).to_contain_text("Motor: ready", timeout=140_000)
+    awaitable = """async () => {
+        const t = (data) => ({shape:[2,2],dtype:"float64",order:"C",data});
+        await app.shell.getTypedWorkspace().registerTypedObject({
+          schema_version:"1.0.0",id:"ss-mimo-wiki-nyquist",revision:1,kind:"StateSpace",dt:null,
+          state_names:["x1","x2"], input_names:["u1","u2"], output_names:["y1","y2"],
+          matrices:{A:t([-1,0,0,-1]),B:t([1,0,0,1]),C:t([-1,0,0,-1]),D:t([2,0,0,3])},
+          units:{time:"s",states:["1","1"],inputs:["1","1"],outputs:["1","1"]},
+          provenance:{source:"oraculo-didatico-nyquist"},
+        }, {selectRole:"frequencyPlant",source:"manual"});
+    }"""
+    page.evaluate(awaitable)
+    page.locator("[data-tab-id='statespace']").click()
+    page.locator("[data-tab-id='mimo_frequency']").click()
+    expect(page.locator("#mimo-active-plant-info")).to_contain_text("ss-mimo-wiki-nyquist")
+    page.locator("#mimo-nyquist-panel summary").click()
+    page.locator("#mimo-nyquist-run").click()
+    expect(page.locator("#mimo-nyquist-status")).to_contain_text(
+        "P = 0, N = 0, Z = 0", timeout=60_000
+    )
+    expect(page.locator("#mimo-nyquist-output svg")).to_be_visible()
+    page.locator("#mimo-robust-topology").select_option("input_multiplicative")
+    page.locator("#mimo-robust-dc").fill("0,25")
+    page.locator("#mimo-robust-card > details > summary").click()
+    page.locator("#mimo-robust-test-performance").check()
+    out = page.locator("#mimo-robust-result")
+    page.locator("#mimo-robust-gamma").fill("0,55")
+    page.locator("#mimo-robust-identity").click()
+    expect(out).to_contain_text("Estabilidade robusta certificada", timeout=60_000)
+    expect(out).to_contain_text("Meta não certificada")
+    page.locator("#mimo-robust-gamma").fill("0,59")
+    page.locator("#mimo-robust-identity").click()
+    expect(out).to_contain_text("Meta de desempenho robusto certificada", timeout=60_000)
+    expect(out).to_contain_text("Cota do teste conjunto sem escala")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")

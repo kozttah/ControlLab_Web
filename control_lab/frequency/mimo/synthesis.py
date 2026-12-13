@@ -29,6 +29,9 @@ from control_lab.frequency.siso._utils import (
 )
 
 from .analysis import _eval_model_matrix_at_omega, rga
+from .mixed_hinf_lmi import design_hinf_mixed_sensitivity_lmi as design_hinf_mixed_sensitivity_lmi
+from .mixed_hinf_lmi import expand_performance_weight as expand_performance_weight
+from .mixed_hinf_lmi import performance_weight_bounds as performance_weight_bounds
 
 
 def _to_state_space(

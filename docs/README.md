@@ -60,4 +60,6 @@ A **Fase 17 está encerrada**: [escopo e limites de inspeção, simulação e si
 ## Bancada MIMO: extensão de robustez da 2.0
 
 - [Proposta técnica, modelos e aceite](architecture/ControlLab_Web_2.0_Robustez_MIMO.md)
+- [Projeto por LMI, escalas dinâmicas e Nyquist MIMO](architecture/ControlLab_Web_2.0_MIMO_LMI_Nyquist.md).
+- [Roteiro prático: Nyquist MIMO, estabilidade e desempenho robustos](manual/Nyquist_MIMO_Estabilidade_Desempenho.md).
 - [Suplemento da fase candidata: análise e síntese robusta MIMO](manual/Suplemento_Robustez_MIMO_2.0.md) · [PDF A4](manual/Suplemento_Robustez_MIMO_2.0.pdf)

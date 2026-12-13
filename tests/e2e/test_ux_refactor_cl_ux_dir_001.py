@@ -1134,12 +1134,13 @@ def test_ux_phase2_lqg_observer_mimo_decoupler_and_hinf(browser_harness):
     page.wait_for_function(
         """() => {
             const txt = document.querySelector('#mimo-hinf-summary')?.textContent || '';
-            return txt.includes('γ atingido:') && txt.includes('Planta Generalizada P(s):');
+            return txt.includes('γ alvo certificado:') && txt.includes('BRL estrito verificado') && txt.includes('Planta Generalizada P(s):');
         }""",
         timeout=45000,
     )
     hinf_summary_text = page.locator("#mimo-hinf-summary").inner_text()
-    assert "γ atingido:" in hinf_summary_text
+    assert "γ alvo certificado:" in hinf_summary_text
+    assert "BRL estrito verificado" in hinf_summary_text
     assert "n_states=" in hinf_summary_text
     hinf_svg = page.locator("#mimo-hinf-chart-slot svg")
     hinf_svg.wait_for(state="visible", timeout=30000)

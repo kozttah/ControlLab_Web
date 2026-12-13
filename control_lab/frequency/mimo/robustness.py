@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from typing import Any
 
 import numpy as np
@@ -12,20 +12,45 @@ import numpy as np
 from control_lab.core.models import StateSpace, TransferFunction
 from control_lab.diagnostics import (
     NumericalInconclusiveError,
+    ResourceLimitError,
     UnsupportedModelError,
     ValidationError,
 )
 
 from .certified_interconnection import MatrixBound, block, closeloop, hstack, vstack
+from .dk_scaling import (
+    BoundSystem,
+    PairedScale,
+    diagonal_system,
+    identity_scale,
+    left_filter,
+    propose_scales,
+    right_filter,
+    scale_system,
+)
+from .hinf_lmi import solve_hinf_target
 from .synthesis import (
     _eval_sv_max_at_omega,
     _expand_weight_to_ss,
     _to_state_space,
-    _try_solve_hinf_gamma_detailed,
+    performance_weight_bounds,
 )
 
 TOPOLOGIES = ("additive", "input_multiplicative", "output_multiplicative")
 EXACT = MatrixBound.exact
+
+
+def _number(value: Any, label: str, *, strictly_positive: bool = False) -> float:
+    try:
+        if not isinstance(value, (int, float)) or isinstance(value, bool):
+            raise ValueError("tipo não numérico")
+        val = float(value)
+    except (ValueError, OverflowError) as exc:
+        raise ValidationError(f"{label} deve ser um número real finito.") from exc
+    if not math.isfinite(val) or val < 0.0 or (strictly_positive and val == 0.0):
+        qualifier = "positivo" if strictly_positive else "não negativo"
+        raise ValidationError(f"{label} deve ser finito e {qualifier}.")
+    return val
 
 
 def _zeros(rows: int, cols: int) -> MatrixBound:
@@ -64,7 +89,7 @@ def _safe_realize(model: Any, **options: Any) -> StateSpace:
 
 def uncertainty_plant(plant: Any, topology: str, weight: Any) -> dict[str, Any]:
     """Build the open port [d;u] -> [q;y]; y is the physical measured output."""
-    if topology not in TOPOLOGIES:
+    if not isinstance(topology, str) or topology not in TOPOLOGIES:
         raise ValidationError("Escolha uma topologia de incerteza suportada.")
     g = _safe_realize(plant, name="planta nominal")
     if g.dt is not None:
@@ -74,16 +99,13 @@ def uncertainty_plant(plant: Any, topology: str, weight: Any) -> dict[str, Any]:
     if isinstance(weight, bool) or isinstance(weight, (str, dict)) or weight is None:
         raise ValidationError("Informe um ganho positivo ou filtro escalar estável.")
     if isinstance(weight, (int, float)):
-        if not math.isfinite(weight) or weight <= 0:
-            raise ValidationError("O ganho do peso de incerteza deve ser positivo e finito.")
+        weight = _number(weight, "Ganho do peso de incerteza", strictly_positive=True)
     elif isinstance(weight, FirstOrderWeight):
-        if any(
-            not math.isfinite(v) or v <= 0.0
-            for v in (weight.dc_gain, weight.hf_gain, weight.corner)
-        ):
-            raise ValidationError(
-                "Ganhos DC/alta frequência e canto devem ser positivos e finitos."
-            )
+        weight = FirstOrderWeight(
+            _number(weight.dc_gain, "Ganho DC do peso de incerteza", strictly_positive=True),
+            _number(weight.hf_gain, "Ganho em alta frequência", strictly_positive=True),
+            _number(weight.corner, "Frequência de canto", strictly_positive=True),
+        )
     else:
         weight = _safe_realize(
             weight,
@@ -343,20 +365,34 @@ def _find_scale(ss: tuple[np.ndarray, ...], scale: np.ndarray) -> np.ndarray:
 
 
 def _validate_structure(p: dict[str, Any], structure: str) -> None:
-    if structure not in ("full", "diagonal"):
+    if not isinstance(structure, str) or structure not in ("full", "diagonal"):
         raise ValidationError("Escolha bloco cheio ou blocos escalares complexos independentes.")
     if structure == "diagonal" and not (p["n_w"] == p["n_z"] and 2 <= p["n_w"] <= 4):
         raise UnsupportedModelError("Blocos diagonais exigem porta quadrada de 2 a 4 canais.")
 
 
 def analyze_uncertainty(
-    plant: Any, controller: Any, topology: str, weight: Any, structure: str = "full"
+    plant: Any,
+    controller: Any,
+    topology: str,
+    weight: Any,
+    structure: str = "full",
+    scaling_mode: str = "constant",
+    *,
+    error_weight: Any = 1.0,
+    effort_weight: Any = 0.1,
+    gamma_target: float | None = None,
 ) -> dict[str, Any]:
+    _validate_mode(scaling_mode)
     p = uncertainty_plant(plant, topology, weight)
     _validate_structure(p, structure)
     k = _signed_controller(controller, p)
-    if k.n_states > 36:
-        raise UnsupportedModelError("Perfil inicial: controlador de até 36 estados.")
+    if k.n_states > 64:
+        raise UnsupportedModelError("Perfil MIMO: controlador de até 64 estados.")
+    performance = None
+    if gamma_target is not None:
+        _validate_gamma(gamma_target)
+        performance = _performance_plant(p, error_weight, effort_weight, gamma_target)
     ss = _closed(p, k)
     pole = _internal(ss[0].x)
     if pole is not None and pole >= -1e-8:
@@ -364,9 +400,11 @@ def analyze_uncertainty(
             status="nominal_not_certified",
             nominal_max_real_pole=pole,
             reason="A realização nominal tem polo instável ou perto do eixo imaginário.",
+            **({"performance_status": "nominal_not_certified"} if performance is not None else {}),
         )
     lower, upper = _norm_bracket(ss)
     scale = None
+    dynamic_scale = None
     if structure == "diagonal":
         scale = _find_scale(tuple(x.x for x in ss), np.ones(p["n_w"]))
         _, scaled_upper = _norm_bracket(_scale_system(ss, scale))
@@ -374,9 +412,21 @@ def analyze_uncertainty(
             upper = scaled_upper
         else:
             scale = np.ones(p["n_w"])
+        if scaling_mode == "dynamic":
+            sizes = (1,) * p["n_w"]
+            for candidate in propose_scales(ss, sizes, sizes, _fit_grid(), True):
+                if not candidate.dynamic:
+                    continue
+                _, checked = _norm_bracket(scale_system(ss, candidate))
+                if checked is not None and (upper is None or checked < upper):
+                    upper, dynamic_scale, scale = (
+                        checked,
+                        _scale_info(candidate, include_reference=True),
+                        None,
+                    )
     # A sampled norm is a valid lower bound for a full block, but NOT a lower bound for mu.
     status = "inconclusive" if upper is None else ("certified" if upper < 1.0 else "not_certified")
-    return dict(
+    data = dict(
         status=status,
         reason={
             "inconclusive": "Não foi possível validar uma cota superior de faixa inteira.",
@@ -389,41 +439,207 @@ def analyze_uncertainty(
         return_is_static_zero=bool(upper == 0.0),
         structure=structure,
         scale=scale.tolist() if scale is not None else None,
+        scaling_mode="dynamic" if dynamic_scale is not None else "constant",
+        dynamic_scale=dynamic_scale,
     )
+    if performance is not None:
+        assert gamma_target is not None
+        # The performance plant measures e=r-y, so it receives the original
+        # K, not the sign-changed realization used for the stability loop.
+        unsigned_k = StateSpace(k.A, k.B, -k.C, -k.D)
+        raw = _closed(performance, unsigned_k)
+        rows, cols = _performance_partition(p, structure)
+        joint, paired, unscaled = _verify_performance(raw, rows, cols, scaling_mode)
+        data.update(_performance_data(joint, paired, gamma_target))
+        data["unscaled_joint_upper_bound"] = unscaled
+        data["nominal_performance_upper_bound"] = _nominal_bound(
+            p, unsigned_k, error_weight, effort_weight, gamma_target
+        )
+    return data
+
+
+def _validate_mode(scaling_mode: str) -> None:
+    if not isinstance(scaling_mode, str) or scaling_mode not in ("constant", "dynamic"):
+        raise ValidationError("Escolha escala D constante ou dinâmica.")
+
+
+def _validate_gamma(gamma: float) -> None:
+    val = _number(gamma, "γ alvo", strictly_positive=True)
+    if not math.sqrt(np.finfo(float).tiny) <= val < math.sqrt(np.finfo(float).max):
+        raise ValidationError("O quadrado do γ alvo deve caber em precisão dupla normalizada.")
+
+
+def _fit_grid() -> np.ndarray:
+    return np.r_[_grid(), math.inf]
+
+
+def _scale_info(scale: PairedScale, *, include_reference: bool = False) -> list[dict[str, float]]:
+    blocks = scale.blocks if include_reference else scale.blocks[:-1]
+    return [asdict(d) for d in blocks]
+
+
+def _performance_partition(
+    p: dict[str, Any], structure: str
+) -> tuple[tuple[int, ...], tuple[int, ...]]:
+    """Rows: [q; z]; columns: [d; r]. Delta maps rows to columns."""
+    if structure == "diagonal":
+        rows = cols = (1,) * p["n_w"]
+    else:
+        rows, cols = (p["n_z"],), (p["n_w"],)
+    return (*rows, p["n_y"] + p["n_u"]), (*cols, p["n_y"])
 
 
 def _performance_plant(
-    p: dict[str, Any], error_weight: float, effort_weight: float, scale: np.ndarray, gamma: float
+    p: dict[str, Any], error_weight: Any, effort_weight: Any, gamma: float
 ) -> dict[str, Any]:
-    """Open [scaled d;r;u] -> [scaled q; z/gamma; e], e=r-y."""
+    """Open [d;r;u] -> [q; z/gamma; e], e=r-y, z=[W_e e;W_u u]."""
     nw, nz, nu, ny = (p[key] for key in ("n_w", "n_z", "n_u", "n_y"))
     n = p["n_states"]
-    di = scale if nw == nz else np.ones(nw)
-    dq = EXACT((scale if nw == nz else np.ones(nz))[:, None])
     aw, b1, b2, c1, c2, d11, d12, d21, d22 = (
         p["_bounds"][key] for key in ("A", "B1", "B2", "C1", "C2", "D11", "D12", "D21", "D22")
     )
-    e = EXACT(np.array(error_weight)).divide_exact(gamma)
-    u = EXACT(np.array(effort_weight)).divide_exact(gamma)
     iy, iu = EXACT(np.eye(ny)), EXACT(np.eye(nu))
     bounds = dict(
         A=aw,
-        B1=hstack(b1.divide_exact(di), _zeros(n, ny)),
+        B1=hstack(b1, _zeros(n, ny)),
         B2=b2,
-        C1=vstack(c1.elementwise(dq), -e.elementwise(c2), _zeros(nu, n)),
+        C1=vstack(c1, -c2, _zeros(nu, n)),
         C2=-c2,
         D11=block(
             [
-                [d11.elementwise(dq).divide_exact(di), _zeros(nz, ny)],
-                [-e.elementwise(d21).divide_exact(di), e.elementwise(iy)],
+                [d11, _zeros(nz, ny)],
+                [-d21, iy],
                 [_zeros(nu, nw), _zeros(nu, ny)],
             ]
         ),
-        D12=vstack(d12.elementwise(dq), -e.elementwise(d22), u.elementwise(iu)),
-        D21=hstack(-d21.divide_exact(di), iy),
+        D12=vstack(d12, -d22, iu),
+        D21=hstack(-d21, iy),
         D22=-d22,
     )
-    return _dto(bounds, n_states=n, n_w=nw + ny, n_u=nu, n_z=nz + ny + nu, n_y=ny)
+
+    def weighted(spec: Any, channels: int, label: str) -> BoundSystem:
+        # Keep the audited profile strict: do not let a malformed DTO be
+        # reinterpreted as a permissive legacy preset.
+        def check(item: Any, per_channel: bool = False) -> None:
+            model_kind = item.get("kind") if isinstance(item, Mapping) else None
+            if isinstance(item, TransferFunction) or model_kind == "TransferFunction":
+                raise UnsupportedModelError(
+                    f"{label}: use um peso explícito em espaço de estados, não uma TF."
+                )
+            if isinstance(item, StateSpace) or model_kind == "StateSpace":
+                return
+            if isinstance(item, Mapping):
+                keys = set(item)
+                if keys == {"channels"} and not per_channel:
+                    entries = item["channels"]
+                    if not isinstance(entries, (list, tuple)) or len(entries) != channels:
+                        raise ValidationError(f"{label}: informe exatamente {channels} canais.")
+                    for channel in entries:
+                        check(channel, per_channel=True)
+                    return
+                if keys == {"gain"}:
+                    _number(item["gain"], f"Ganho de {label}")
+                    return
+                if keys == {"dc_gain", "hf_gain", "corner"}:
+                    _number(item["dc_gain"], f"Ganho DC de {label}")
+                    _number(item["hf_gain"], f"Ganho em alta frequência de {label}")
+                    _number(
+                        item["corner"], f"Frequência de canto de {label}", strictly_positive=True
+                    )
+                    return
+                raise ValidationError(f"Formato de peso de desempenho {label} não reconhecido.")
+            _number(item, f"Ganho de {label}")
+
+        check(spec)
+        w = performance_weight_bounds(spec, channels, label)
+        try:
+            with np.errstate(over="raise", invalid="raise", divide="raise"):
+                return w["A"], w["B"], w["C"].divide_exact(gamma), w["D"].divide_exact(gamma)
+        except (FloatingPointError, OverflowError) as exc:
+            raise ValidationError(f"Peso {label}/γ fora da faixa numérica do certificado.") from exc
+
+    filters = diagonal_system(
+        [
+            (_zeros(0, 0), _zeros(0, nz), _zeros(nz, 0), EXACT(np.eye(nz))),
+            weighted(error_weight, ny, "W_e"),
+            weighted(effort_weight, nu, "W_u"),
+        ]
+    )
+    bounds = left_filter(bounds, filters)
+    return _dto(
+        bounds,
+        n_states=bounds["A"].x.shape[0],
+        n_w=nw + ny,
+        n_u=nu,
+        n_z=nz + ny + nu,
+        n_y=ny,
+    )
+
+
+def _scaled_plant(p: dict[str, Any], scale: PairedScale) -> dict[str, Any]:
+    if not any(d.dynamic or d.gain != 1.0 for d in scale.blocks):
+        return p
+    bounds = left_filter(
+        right_filter(p["_bounds"], scale.inverse_input_filter()), scale.output_filter()
+    )
+    return _dto(
+        bounds,
+        n_states=bounds["A"].x.shape[0],
+        **{name: p[name] for name in ("n_w", "n_z", "n_u", "n_y")},
+    )
+
+
+def _verify_performance(
+    raw: BoundSystem,
+    rows: tuple[int, ...],
+    cols: tuple[int, ...],
+    mode: str,
+    seed: PairedScale | None = None,
+    seed_bound: float | None = None,
+) -> tuple[float | None, PairedScale, float | None]:
+    """Full-band check always uses the enclosed dynamic paired realization."""
+    _, unscaled = _norm_bracket(raw)
+    best, scale = unscaled, identity_scale(rows, cols)
+    if seed is not None and seed_bound is not None and (best is None or seed_bound < best):
+        best, scale = seed_bound, seed
+    for candidate in propose_scales(raw, rows, cols, _fit_grid(), mode == "dynamic"):
+        if candidate == scale:
+            continue
+        _, upper = _norm_bracket(scale_system(raw, candidate))
+        if upper is not None and (best is None or upper < best):
+            best, scale = upper, candidate
+    return best, scale, unscaled
+
+
+def _performance_data(upper: float | None, scale: PairedScale, gamma: float) -> dict[str, Any]:
+    certified = upper is not None and upper < 1.0
+    return dict(
+        performance_status="certified"
+        if certified
+        else ("inconclusive" if upper is None else "not_certified"),
+        joint_upper_bound=upper,
+        robust_performance_bound=gamma if certified else None,
+        performance_scale=None if scale.dynamic else [d.gain for d in scale.blocks[:-1]],
+        performance_dynamic_scale=_scale_info(scale) if scale.dynamic else None,
+        performance_scaling_mode="dynamic" if scale.dynamic else "constant",
+    )
+
+
+def _nominal_bound(
+    p: dict[str, Any], k: StateSpace, error_weight: Any, effort_weight: Any, gamma: float
+) -> float | None:
+    a, b, c, d = _closed(_performance_plant(p, error_weight, effort_weight, 1.0), k)
+    nw, nz = p["n_w"], p["n_z"]
+    _, nominal = _norm_bracket(
+        (
+            a,
+            b.part(slice(None), slice(nw, None)),
+            c.part(slice(nz, None), slice(None)),
+            d.part(slice(nz, None), slice(nw, None)),
+        ),
+        gamma,
+    )
+    return nominal
 
 
 def synthesize_uncertainty(
@@ -431,109 +647,109 @@ def synthesize_uncertainty(
     topology: str,
     weight: Any,
     structure: str = "full",
-    error_weight: float = 1.0,
-    effort_weight: float = 0.1,
+    error_weight: Any = 1.0,
+    effort_weight: Any = 0.1,
     gamma_target: float = 1.2,
+    scaling_mode: str = "constant",
+    *,
+    integral_outputs: tuple[int, ...] = (),
 ) -> tuple[StateSpace | None, dict[str, Any]]:
-    """Seek joint robust stability/performance at a target; bounded constant D–K for diagonal Delta."""
-    for value in (error_weight, effort_weight, gamma_target):
-        if (
-            not isinstance(value, (float, int))
-            or isinstance(value, bool)
-            or not math.isfinite(value)
-            or value <= 0.0
-        ):
-            raise ValidationError("Pesos de erro e esforço e γ alvo devem ser positivos e finitos.")
+    """Bounded D–K with an SDP K-step and an independent strict BRL check."""
+    _validate_gamma(gamma_target)
+    _validate_mode(scaling_mode)
     p = uncertainty_plant(plant, topology, weight)
     _validate_structure(p, structure)
-    scale = np.ones(p["n_w"])
+    if (
+        not isinstance(integral_outputs, (list, tuple))
+        or any(type(i) is not int or not 0 <= i < p["n_y"] for i in integral_outputs)
+        or len(set(integral_outputs)) != len(integral_outputs)
+    ):
+        raise ValidationError("Saídas integrais devem ser índices distintos entre 0 e p−1.")
+    raw_plant = _performance_plant(p, error_weight, effort_weight, gamma_target)
+    rows, cols = _performance_partition(p, structure)
+    scale = identity_scale(rows, cols)
     best: StateSpace | None = None
     best_bound = math.inf
     best_scale = scale
+    best_unscaled = None
     rounds: list[float | None] = []
-    for _ in range(1 if structure == "full" else 3):
-        gp = _performance_plant(p, error_weight, effort_weight, scale, gamma_target)
+    budget_limited = False
+    for iteration in range(3):
+        gp = _scaled_plant(raw_plant, scale)
         sol = None
-        for level in (0.9999, 1.1, 1.4, 2.0) if structure == "diagonal" else (0.9999,):
-            sol = _try_solve_hinf_gamma_detailed(gp, level)
+        # The looser fixed levels supply a seed for D–K if the original
+        # normalized level fails. They never authorize a certificate.
+        for level in (0.9999, 1.1, 1.4, 2.0, 4.0):
+            try:
+                sol = solve_hinf_target(gp, level, integral_outputs=integral_outputs)
+            except ResourceLimitError:
+                if iteration == 0:
+                    raise
+                # A more expensive scaled K-step is optional; it may not
+                # erase a certificate already proved with the previous K.
+                budget_limited = True
+                break
             if sol is not None:
                 break
         if sol is None:
             break
         k = sol["controller"]
         try:
+            raw = _closed(raw_plant, k)
             checked = _closed(gp, k)
-            raw = (
-                _closed(
-                    _performance_plant(
-                        p, error_weight, effort_weight, np.ones(p["n_w"]), gamma_target
-                    ),
-                    k,
-                )
-                if structure == "diagonal"
-                else checked
+            _, seed_bound = _norm_bracket(checked)
+            # The recovered LMI storage is an additional candidate in the
+            # physical coordinates; BRL verification remains independent.
+            storage = sol["storage"] * level**2
+            if (seed_bound is None or level < seed_bound) and _verified_brl(
+                checked, level, storage
+            ):
+                seed_bound = level
+            bound, used_scale, unscaled = _verify_performance(
+                raw,
+                rows,
+                cols,
+                scaling_mode,
+                scale,
+                seed_bound,
             )
         except NumericalInconclusiveError:
             rounds.append(None)
             break
-        new_scale = (
-            _find_scale(tuple(part.x for part in raw), scale) if structure == "diagonal" else scale
-        )
-        _, bound = _norm_bracket(checked)
-        used_scale = scale
-        if not np.allclose(scale, new_scale):
-            updated = _performance_plant(p, error_weight, effort_weight, new_scale, gamma_target)
-            try:
-                _, after = _norm_bracket(_closed(updated, k))
-            except NumericalInconclusiveError:
-                after = None
-            if after is not None and (bound is None or after < bound):
-                bound = after
-                used_scale = new_scale
         rounds.append(bound)
         if bound is not None and bound < best_bound:
-            best, best_bound, best_scale = k, bound, used_scale
-        if np.allclose(scale, new_scale):
+            best, best_bound, best_scale, best_unscaled = k, bound, used_scale, unscaled
+        if bound is None or scale == used_scale:
             break
-        scale = new_scale
-    if best_bound < 1.0:
-        status, reason = "certified", None
-    elif math.isfinite(best_bound):
-        status = "not_certified"
-        reason = "Os candidatos encontrados não passaram no teste conjunto; isso não prova inviabilidade."
-    else:
-        status = "inconclusive"
-        reason = (
-            "A busca H∞ não encontrou um candidato no perfil DGKF."
-            if not rounds
-            else "A verificação BRL não validou uma cota para os candidatos."
-        )
-    metrics = dict(
-        status=status,
-        reason=reason,
-        joint_upper_bound=best_bound if math.isfinite(best_bound) else None,
-        robust_performance_bound=gamma_target if best_bound < 1.0 else None,
+        scale = used_scale
+
+    upper = best_bound if math.isfinite(best_bound) else None
+    metrics = _performance_data(upper, best_scale, gamma_target)
+    metrics.update(
+        status=metrics["performance_status"],
+        reason={
+            "inconclusive": (
+                "A busca H∞ por LMI não encontrou um candidato verificável."
+                if not rounds
+                else "A verificação BRL não validou uma cota para os candidatos."
+            ),
+            "not_certified": (
+                "Os candidatos não passaram no teste conjunto; isso não prova inviabilidade."
+            ),
+        }.get(metrics["performance_status"]),
         iteration_bounds=rounds,
         structure=structure,
-        performance_scale=best_scale.tolist() if structure == "diagonal" else None,
+        scaling_mode=metrics["performance_scaling_mode"],
+        unscaled_joint_upper_bound=best_unscaled,
+        scaling_budget_limited=budget_limited,
+        integral_outputs=list(integral_outputs),
     )
     if best is None or best_bound >= 1.0:
         return None, metrics
-    # K maps r-y to u. Publish the usual negative-feedback realization on y.
-    metrics["stability"] = analyze_uncertainty(plant, best, topology, weight, structure)
-    closed = _closed(
-        _performance_plant(p, error_weight, effort_weight, np.ones(p["n_w"]), 1.0), best
+    metrics["stability"] = analyze_uncertainty(
+        plant, best, topology, weight, structure, scaling_mode
     )
-    a, b, c, d = closed
-    nw, nz = p["n_w"], p["n_z"]
-    _, nominal_upper = _norm_bracket(
-        (
-            a,
-            b.part(slice(None), slice(nw, None)),
-            c.part(slice(nz, None), slice(None)),
-            d.part(slice(nz, None), slice(nw, None)),
-        ),
-        gamma_target,
+    metrics["nominal_performance_upper_bound"] = _nominal_bound(
+        p, best, error_weight, effort_weight, gamma_target
     )
-    metrics["nominal_performance_upper_bound"] = nominal_upper
     return best, metrics

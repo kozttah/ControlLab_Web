@@ -19,6 +19,9 @@ from control_lab.diagnostics import (
 
 from .certified_interconnection import MatrixBound, block, closeloop, hstack, vstack
 from .dk_scaling import (
+    DEFAULT_D_ORDER,
+    FIT_EXCESS_LIMIT,
+    MAX_D_ORDER,
     BoundSystem,
     PairedScale,
     diagonal_system,
@@ -382,8 +385,10 @@ def analyze_uncertainty(
     error_weight: Any = 1.0,
     effort_weight: Any = 0.1,
     gamma_target: float | None = None,
+    scaling_max_order: int = DEFAULT_D_ORDER,
 ) -> dict[str, Any]:
     _validate_mode(scaling_mode)
+    _validate_scaling_order(scaling_max_order)
     p = uncertainty_plant(plant, topology, weight)
     _validate_structure(p, structure)
     k = _signed_controller(controller, p)
@@ -405,6 +410,8 @@ def analyze_uncertainty(
     lower, upper = _norm_bracket(ss)
     scale = None
     dynamic_scale = None
+    tried_order = 0
+    used_order = 0
     if structure == "diagonal":
         scale = _find_scale(tuple(x.x for x in ss), np.ones(p["n_w"]))
         _, scaled_upper = _norm_bracket(_scale_system(ss, scale))
@@ -414,16 +421,22 @@ def analyze_uncertainty(
             scale = np.ones(p["n_w"])
         if scaling_mode == "dynamic":
             sizes = (1,) * p["n_w"]
-            for candidate in propose_scales(ss, sizes, sizes, _fit_grid(), True):
-                if not candidate.dynamic:
-                    continue
-                _, checked = _norm_bracket(scale_system(ss, candidate))
-                if checked is not None and (upper is None or checked < upper):
-                    upper, dynamic_scale, scale = (
-                        checked,
-                        _scale_info(candidate, include_reference=True),
-                        None,
-                    )
+            old_upper = upper
+            upper, candidate, tried_order = _choose_scales(
+                ss,
+                sizes,
+                sizes,
+                scaling_max_order,
+                upper,
+                identity_scale(sizes, sizes),
+                dynamic_only=True,
+            )
+            if candidate.dynamic and (
+                old_upper is None or (upper is not None and upper < old_upper)
+            ):
+                dynamic_scale = _scale_info(candidate, include_reference=True)
+                used_order = candidate.order
+                scale = None
     # A sampled norm is a valid lower bound for a full block, but NOT a lower bound for mu.
     status = "inconclusive" if upper is None else ("certified" if upper < 1.0 else "not_certified")
     data = dict(
@@ -441,6 +454,8 @@ def analyze_uncertainty(
         scale=scale.tolist() if scale is not None else None,
         scaling_mode="dynamic" if dynamic_scale is not None else "constant",
         dynamic_scale=dynamic_scale,
+        scaling_order=used_order,
+        scaling_order_tried=tried_order,
     )
     if performance is not None:
         assert gamma_target is not None
@@ -449,7 +464,10 @@ def analyze_uncertainty(
         unsigned_k = StateSpace(k.A, k.B, -k.C, -k.D)
         raw = _closed(performance, unsigned_k)
         rows, cols = _performance_partition(p, structure)
-        joint, paired, unscaled = _verify_performance(raw, rows, cols, scaling_mode)
+        joint, paired, unscaled, tried = _verify_performance(
+            raw, rows, cols, scaling_mode, max_order=scaling_max_order
+        )
+        data["performance_scaling_order_tried"] = tried
         data.update(_performance_data(joint, paired, gamma_target))
         data["unscaled_joint_upper_bound"] = unscaled
         data["nominal_performance_upper_bound"] = _nominal_bound(
@@ -463,6 +481,11 @@ def _validate_mode(scaling_mode: str) -> None:
         raise ValidationError("Escolha escala D constante ou dinâmica.")
 
 
+def _validate_scaling_order(order: Any) -> None:
+    if type(order) is not int or not 1 <= order <= MAX_D_ORDER:
+        raise ValidationError(f"Ordem máxima da escala D deve ser inteira de 1 a {MAX_D_ORDER}.")
+
+
 def _validate_gamma(gamma: float) -> None:
     val = _number(gamma, "γ alvo", strictly_positive=True)
     if not math.sqrt(np.finfo(float).tiny) <= val < math.sqrt(np.finfo(float).max):
@@ -473,7 +496,7 @@ def _fit_grid() -> np.ndarray:
     return np.r_[_grid(), math.inf]
 
 
-def _scale_info(scale: PairedScale, *, include_reference: bool = False) -> list[dict[str, float]]:
+def _scale_info(scale: PairedScale, *, include_reference: bool = False) -> list[dict[str, Any]]:
     blocks = scale.blocks if include_reference else scale.blocks[:-1]
     return [asdict(d) for d in blocks]
 
@@ -589,6 +612,28 @@ def _scaled_plant(p: dict[str, Any], scale: PairedScale) -> dict[str, Any]:
     )
 
 
+def _choose_scales(
+    raw: BoundSystem,
+    rows: tuple[int, ...],
+    cols: tuple[int, ...],
+    max_order: int,
+    best: float | None,
+    scale: PairedScale,
+    *,
+    dynamic_only: bool = False,
+) -> tuple[float | None, PairedScale, int]:
+    tried = 0
+    for order, candidate, excess in propose_scales(raw, rows, cols, _fit_grid(), max_order):
+        tried = order
+        if candidate != scale and (not dynamic_only or candidate.dynamic):
+            _, upper = _norm_bracket(scale_system(raw, candidate))
+            if upper is not None and (best is None or upper < best):
+                best, scale = upper, candidate
+        if excess is not None and excess <= FIT_EXCESS_LIMIT and best is not None and best < 1:
+            break
+    return best, scale, tried
+
+
 def _verify_performance(
     raw: BoundSystem,
     rows: tuple[int, ...],
@@ -596,19 +641,18 @@ def _verify_performance(
     mode: str,
     seed: PairedScale | None = None,
     seed_bound: float | None = None,
-) -> tuple[float | None, PairedScale, float | None]:
+    *,
+    max_order: int = DEFAULT_D_ORDER,
+) -> tuple[float | None, PairedScale, float | None, int]:
     """Full-band check always uses the enclosed dynamic paired realization."""
     _, unscaled = _norm_bracket(raw)
     best, scale = unscaled, identity_scale(rows, cols)
     if seed is not None and seed_bound is not None and (best is None or seed_bound < best):
         best, scale = seed_bound, seed
-    for candidate in propose_scales(raw, rows, cols, _fit_grid(), mode == "dynamic"):
-        if candidate == scale:
-            continue
-        _, upper = _norm_bracket(scale_system(raw, candidate))
-        if upper is not None and (best is None or upper < best):
-            best, scale = upper, candidate
-    return best, scale, unscaled
+    best, scale, tried = _choose_scales(
+        raw, rows, cols, max_order if mode == "dynamic" else 0, best, scale
+    )
+    return best, scale, unscaled, tried
 
 
 def _performance_data(upper: float | None, scale: PairedScale, gamma: float) -> dict[str, Any]:
@@ -622,6 +666,7 @@ def _performance_data(upper: float | None, scale: PairedScale, gamma: float) -> 
         performance_scale=None if scale.dynamic else [d.gain for d in scale.blocks[:-1]],
         performance_dynamic_scale=_scale_info(scale) if scale.dynamic else None,
         performance_scaling_mode="dynamic" if scale.dynamic else "constant",
+        performance_scaling_order=scale.order,
     )
 
 
@@ -653,10 +698,12 @@ def synthesize_uncertainty(
     scaling_mode: str = "constant",
     *,
     integral_outputs: tuple[int, ...] = (),
+    scaling_max_order: int = DEFAULT_D_ORDER,
 ) -> tuple[StateSpace | None, dict[str, Any]]:
     """Bounded D–K with an SDP K-step and an independent strict BRL check."""
     _validate_gamma(gamma_target)
     _validate_mode(scaling_mode)
+    _validate_scaling_order(scaling_max_order)
     p = uncertainty_plant(plant, topology, weight)
     _validate_structure(p, structure)
     if (
@@ -674,6 +721,7 @@ def synthesize_uncertainty(
     best_unscaled = None
     rounds: list[float | None] = []
     budget_limited = False
+    max_tried = 0
     for iteration in range(3):
         gp = _scaled_plant(raw_plant, scale)
         sol = None
@@ -705,14 +753,16 @@ def synthesize_uncertainty(
                 checked, level, storage
             ):
                 seed_bound = level
-            bound, used_scale, unscaled = _verify_performance(
+            bound, used_scale, unscaled, tried = _verify_performance(
                 raw,
                 rows,
                 cols,
                 scaling_mode,
                 scale,
                 seed_bound,
+                max_order=scaling_max_order,
             )
+            max_tried = max(max_tried, tried)
         except NumericalInconclusiveError:
             rounds.append(None)
             break
@@ -742,12 +792,13 @@ def synthesize_uncertainty(
         scaling_mode=metrics["performance_scaling_mode"],
         unscaled_joint_upper_bound=best_unscaled,
         scaling_budget_limited=budget_limited,
+        performance_scaling_order_tried=max_tried,
         integral_outputs=list(integral_outputs),
     )
     if best is None or best_bound >= 1.0:
         return None, metrics
     metrics["stability"] = analyze_uncertainty(
-        plant, best, topology, weight, structure, scaling_mode
+        plant, best, topology, weight, structure, scaling_mode, scaling_max_order=scaling_max_order
     )
     metrics["nominal_performance_upper_bound"] = _nominal_bound(
         p, best, error_weight, effort_weight, gamma_target

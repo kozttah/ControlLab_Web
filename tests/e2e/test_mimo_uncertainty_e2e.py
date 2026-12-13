@@ -60,6 +60,17 @@ def test_mimo_uncertainty_analysis_synthesis_and_registration(browser_harness, w
         expect(page.locator("#mimo-robust-hf")).to_be_visible()
         page.locator("#mimo-robust-identity").click()
         expect(out).to_contain_text("Cota superior de μ em toda a faixa", timeout=60_000)
+        scale_mode = page.locator("#mimo-robust-scale")
+        scale_order = page.locator("#mimo-robust-max-scale-order")
+        expect(scale_order).to_be_hidden()
+        scale_mode.select_option("dynamic")
+        expect(scale_order).to_be_visible()
+        expect(scale_order).to_have_value("3")
+        scale_order.select_option("1")
+        page.locator("#mimo-robust-identity").click()
+        expect(out).to_contain_text("Ordem D · estabilidade", timeout=60_000)
+        expect(out).to_contain_text("(testou até 1)")
+        scale_mode.select_option("constant")
         page.locator("#mimo-robust-card > details > summary").click()
         page.locator("#mimo-robust-synthesize").click()
         expect(out).to_contain_text("Meta de desempenho robusto certificada", timeout=60_000)
@@ -211,3 +222,27 @@ def test_mimo_wiki_nyquist_and_structured_performance_same_k(browser_harness):
     expect(out).to_contain_text("Meta de desempenho robusto certificada", timeout=60_000)
     expect(out).to_contain_text("Cota do teste conjunto sem escala")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+
+
+def test_adaptive_d_order_certifies_in_wasm(browser_harness):
+    low, high = browser_harness.python(
+        """import json,numpy as np
+from scipy.signal import tf2ss
+from control_lab.core.models import StateSpace
+from control_lab.frequency.mimo.robustness import analyze_uncertainty
+p=np.sqrt(7.0)
+a,b,c,d=tf2ss(.85/.3*np.array([1,2*p,7]),[1,8,7])
+e,f,g,h=tf2ss(.85*.3*np.array([1,8,7]),[1,2*p,7])
+z=np.zeros
+k=StateSpace(np.block([[a,z((2,2))],[z((2,2)),e]]),
+    np.block([[z((2,1)),b],[f,z((2,1))]]),
+    np.block([[c,z((1,2))],[z((1,2)),g]]),[[0,d.item()],[h.item(),0]])
+args=(z((2,2)),k,'additive',1.0,'diagonal','dynamic')
+json.dumps([analyze_uncertainty(*args,scaling_max_order=n) for n in (1,3)])
+"""
+    )
+    assert low["status"] == "not_certified"
+    assert low["upper_bound"] > 1
+    assert high["status"] == "certified"
+    assert high["scaling_order"] == high["scaling_order_tried"] == 2
+    assert 0.85 <= high["upper_bound"] < 0.90

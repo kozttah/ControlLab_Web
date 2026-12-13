@@ -13,6 +13,7 @@ from control_lab.diagnostics import (
     ValidationError,
 )
 
+from .dk_scaling import DEFAULT_D_ORDER
 from .robustness import (
     _safe_realize,
     _validate_gamma,
@@ -72,6 +73,8 @@ def reduce_robust_controller(
     effort_weight: Any = 0.1,
     gamma_target: float = 1.2,
     scaling_mode: str = "constant",
+    *,
+    scaling_max_order: int = DEFAULT_D_ORDER,
 ) -> tuple[StateSpace | None, dict[str, Any]]:
     """Keep original and return reduced K only if its original target is certified."""
     _validate_gamma(gamma_target)
@@ -94,6 +97,7 @@ def reduce_robust_controller(
             error_weight=error_weight,
             effort_weight=effort_weight,
             gamma_target=gamma_target,
+            scaling_max_order=scaling_max_order,
         )
 
     original = evaluate(k)

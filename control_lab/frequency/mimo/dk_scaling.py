@@ -1,12 +1,13 @@
 """Structured complex D-scales: heuristic fitting, exact paired realizations.
 
 One real-rational stable biproper scalar per independent full complex block
-(or diagonal scalar block). The same gain/pole/zero triple scales both sides
+(or diagonal scalar block). The same gain and sections scale both sides
 of a rectangular block, with dimensions from the two port partitions.
 """
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import TypeAlias
 
@@ -16,6 +17,9 @@ from .certified_interconnection import MatrixBound, block, hstack, vstack
 
 BoundSystem: TypeAlias = tuple[MatrixBound, MatrixBound, MatrixBound, MatrixBound]
 EXACT = MatrixBound.exact
+DEFAULT_D_ORDER = 3
+MAX_D_ORDER = 4
+FIT_EXCESS_LIMIT = 0.10
 
 
 def zeros(r: int, c: int) -> MatrixBound:
@@ -42,20 +46,36 @@ class DScale:
     zero: float = 1.0
     pole: float = 1.0
 
+    sections: tuple[tuple[float, float], ...] = ()
+
+    @property
+    def factors(self) -> tuple[tuple[float, float], ...]:
+        return tuple((z, p) for z, p in ((self.zero, self.pole), *self.sections) if z != p)
+
+    @property
+    def order(self) -> int:
+        return len(self.factors)
+
     @property
     def dynamic(self) -> bool:
-        return self.pole != self.zero
+        return bool(self.factors)
 
     def bounds(self, inverse: bool = False) -> BoundSystem:
         g = EXACT(np.array([[self.gain]]))
         wd = EXACT(np.ones((1, 1))).divide_exact(self.gain) if inverse else g
-        if not self.dynamic:
-            return zeros(0, 0), zeros(0, 1), zeros(1, 0), wd
-        pole, zero = (self.zero, self.pole) if inverse else (self.pole, self.zero)
-        a = EXACT(np.array([[-pole]]))
-        b = EXACT(np.ones((1, 1)))
-        c = wd.elementwise(EXACT(np.array([[zero]])) - EXACT(np.array([[pole]])))
-        return a, b, c, wd
+        sys = (zeros(0, 0), zeros(0, 1), zeros(1, 0), wd)
+        for zero, pole in self.factors:
+            if inverse:
+                zero, pole = pole, zero
+            a, b, c, d = sys
+            diff = EXACT(np.array([[zero]])) - EXACT(np.array([[pole]]))
+            sys = (
+                block([[a, zeros(a.x.shape[0], 1)], [c, EXACT(np.array([[-pole]]))]]),
+                vstack(b, d),
+                hstack(c, diff),
+                d,
+            )
+        return sys
 
 
 def diagonal_system(channels: list[BoundSystem]) -> BoundSystem:
@@ -75,9 +95,13 @@ class PairedScale:
         return any(d.dynamic for d in self.blocks)
 
     @property
+    def order(self) -> int:
+        return max((d.order for d in self.blocks), default=0)
+
+    @property
     def state_cost(self) -> int:
         return sum(
-            (r + c) for g, r, c in zip(self.blocks, self.rows, self.cols, strict=True) if g.dynamic
+            g.order * (r + c) for g, r, c in zip(self.blocks, self.rows, self.cols, strict=True)
         )
 
     def output_filter(self) -> BoundSystem:
@@ -162,13 +186,13 @@ def propose_scales(
     rows: tuple[int, ...],
     cols: tuple[int, ...],
     omega: np.ndarray,
-    dynamic: bool,
-) -> list[PairedScale]:
-    """Fit bounded constant and first-order scales. No approximation is a certificate."""
+    max_order: int,
+) -> Iterator[tuple[int, PairedScale, float | None]]:
+    """Yield constant and lazy increasing-order fits with sampled peak excess."""
     from scipy.optimize import least_squares, minimize, minimize_scalar
 
     if len(rows) <= 1:
-        return []
+        return
     a, b, c, d = (v.x for v in system)
     ident = np.eye(a.shape[0])
     try:
@@ -179,9 +203,9 @@ def propose_scales(
             ]
         )
     except np.linalg.LinAlgError:
-        return []
+        return
     if not np.all(np.isfinite(samples)):
-        return []
+        return
 
     # Last block is a reference gauge. For performance this is the
     # fictitious full block, with different input/output widths allowed.
@@ -226,54 +250,72 @@ def propose_scales(
         constant = PairedScale(
             tuple(DScale(float(np.exp(v))) for v in np.r_[base, 0.0]), rows, cols
         )
-        result = [constant]
-        if not dynamic:
-            return result
+        yield 0, constant, None
+        if not max_order:
+            return
 
-        # Solve individual minimax scaling problems and fit LOG magnitude.
-        # A broad log-frequency domain prevents exact interpolation from
-        # creating arbitrary gain as s tends to 0 or infinity.
+        # Each log magnitude is a sum of first-order log magnitudes.
         pointwise = np.stack([improve(matrix, base) for matrix in samples])
+        guide = max(max_sig(v, matrix) for v, matrix in zip(pointwise, samples, strict=True))
         lo, hi = np.log([1e-3, 1e3])
-        w2: np.ndarray = omega**2
+        finite = np.isfinite(omega)
+        w2 = omega[finite] ** 2
 
         def fitted(param: np.ndarray) -> np.ndarray:
-            gain, zero, pole = param
-            values = np.full_like(omega, gain)
-            finite = np.isfinite(omega)
-            values[finite] += 0.5 * (
-                np.log(w2[finite] + np.exp(2.0 * zero)) - np.log(w2[finite] + np.exp(2.0 * pole))
-            )
+            values = np.full_like(omega, param[0])
+            for z, p in param[1:].reshape(-1, 2):
+                values[finite] += 0.5 * (
+                    np.log(w2 + np.exp(2.0 * z)) - np.log(w2 + np.exp(2.0 * p))
+                )
             return values
 
-        # Starting from the DC/HF difference avoids a zero/pole pair whose
-        # equal initial values are redundant. The alternate starts are cheap.
-        filters: list[DScale] = []
-        for j in range(width):
-            g0 = float(np.clip(pointwise[-1, j], -3.0, 3.0))
-            delta = float(pointwise[0, j] - g0)
-            guesses = [
-                np.array([g0, center + 0.5 * delta, center - 0.5 * delta])
-                for center in (-2.0, 0.0, 2.0)
-            ]
-            costs = []
-            for start in guesses:
-                ls = least_squares(
-                    lambda p: fitted(p) - pointwise[:, j],
-                    np.clip(start, [-3.0, lo, lo], [3.0, hi, hi]),
-                    bounds=([-3.0, lo, lo], [3.0, hi, hi]),
-                    max_nfev=50,
+        prev = [np.array([float(np.clip(pointwise[-1, j], -3.0, 3.0))]) for j in range(width)]
+        for order in range(1, max_order + 1):
+            low, high = [-3.0, *([lo] * (2 * order))], [3.0, *([hi] * (2 * order))]
+            filters: list[DScale] = []
+            traces = []
+            for j in range(width):
+                target = pointwise[:, j]
+                residual = target - fitted(prev[j])
+                delta = float(residual[0])
+                if order > 1 and abs(delta) < 0.05:
+                    delta = float(residual[np.argmax(np.abs(residual))])
+                    if abs(delta) < 0.05:
+                        delta = 0.05
+                guesses = [
+                    np.r_[prev[j], center + 0.5 * delta, center - 0.5 * delta]
+                    for center in (-2.0, 0.0, 2.0)
+                ]
+                costs = []
+                for start in guesses:
+                    ls = least_squares(
+                        lambda p: fitted(p) - target,
+                        np.clip(start, low, high),
+                        bounds=(low, high),
+                        max_nfev=50,
+                    )
+                    costs.append((float(ls.cost), ls.x))
+                best = min(costs, key=lambda v: v[0])[1]
+                # Keep the nested smaller fit if the nonconvex fit did worse.
+                nested = np.r_[prev[j], 0.0, 0.0]
+                if np.linalg.norm(fitted(nested) - target) < np.linalg.norm(fitted(best) - target):
+                    best = nested
+                prev[j] = best
+                factors = tuple(
+                    (float(np.exp(z)), float(np.exp(p)))
+                    for z, p in best[1:].reshape(-1, 2)
+                    if abs(z - p) >= 1e-3
                 )
-                costs.append((float(ls.cost), ls.x))
-            best = min(costs, key=lambda v: v[0])[1]
-            if abs(best[1] - best[2]) < 1e-3:
-                filters.append(DScale(float(np.exp(best[0]))))
-            else:
-                gain, zero, pole = map(float, np.exp(best))
-                filters.append(DScale(gain, zero, pole))
-        scaled = PairedScale(tuple([*filters, DScale(1.0)]), rows, cols)
-        if scaled.dynamic:
-            result.append(scaled)
-        return result
+                zero, pole = factors[0] if factors else (1.0, 1.0)
+                entry = DScale(float(np.exp(best[0])), zero, pole, factors[1:])
+                filters.append(entry)
+                actual = np.log([entry.gain, *(q for factor in factors for q in factor)])
+                traces.append(fitted(actual))
+            scale = PairedScale(tuple([*filters, DScale(1.0)]), rows, cols)
+            peak = max(
+                max_sig(v, m) for v, m in zip(np.stack(traces, axis=1), samples, strict=True)
+            )
+            excess = max(0.0, (peak - guide) / max(guide, np.finfo(float).tiny))
+            yield order, scale, excess
     except (ValueError, OverflowError, FloatingPointError, np.linalg.LinAlgError):
-        return []
+        return

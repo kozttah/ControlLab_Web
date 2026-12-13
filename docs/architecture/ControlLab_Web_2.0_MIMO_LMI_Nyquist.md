@@ -12,6 +12,9 @@ No canal aumentado, a meta de ganho de desempenho normaliza a saída (z). O bloc
 
 No passo D, o ajuste em frequência orienta a busca de escala constante ou filtro real-racional estável, bipróprio e de fase mínima. O inverso é obtido da mesma realização. No passo K, a escala é fixa e a síntese usa a LMI. Encerramento por meta certificada, limite de iterações ou estagnação; preservar o melhor candidato verificado. Nenhum desses limites prova inviabilidade global. Após reconstrução, testar a realização completa no domínio todo, incluindo malha algébrica, estabilidade interna e margem sobre o erro numérico. Redução de ordem, se oferecida, conserva o controlador original e exige nova certificação antes de substituir.
 
+No perfil dinâmico, começa-se com uma seção por bloco; a ordem máxima é configurável de 1 a 4 (padrão 3). Só se tenta a próxima ordem quando nenhum candidato atingiu cota de faixa inteira menor que 1, ou quando o pico amostrado do filtro ajustado excede em mais de 10% o pico da referência ponto a ponto na mesma grade. A razão amostrada é uma heurística de ajuste, sem papel probatório. Cada seção é estável, biprópria e de fase mínima por construção; a inversa usa os mesmos fatores com polos e zeros trocados. O custo cresce também com as dimensões dos blocos replicados na planta aumentada. Se o passo K ampliado exceder o orçamento, mantém-se o melhor controlador já verificado.
+
+
 ## Aceite
 
 - Casos regulares comparados a Riccati como referência de teste, não segunda estratégia na bancada.

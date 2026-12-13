@@ -51,6 +51,7 @@ def test_constant_bound_greater_than_one_but_dynamic_bound_certifies():
     assert constant["upper_bound"] == pytest.approx(1.2, abs=1e-4)
     assert dynamic["status"] == "certified"
     assert 0.6 <= dynamic["upper_bound"] <= 0.62
+    assert dynamic["scaling_order"] == dynamic["scaling_order_tried"] == 1
     assert dynamic["dynamic_scale"][0]["zero"] == pytest.approx(4.0, abs=0.03)
 
 
@@ -181,3 +182,48 @@ def test_gamma_requires_positive_representable_numeric_level(bad):
 
     with pytest.raises(ValidationError):
         analyze_uncertainty([[1.0]], [[1.0]], "additive", 0.1, gamma_target=bad)
+
+
+@pytest.mark.parametrize("exact_peak", [0.7, 0.85])
+def test_scale_search_raises_order_only_when_needed(exact_peak):
+    from scipy.signal import tf2ss
+
+    # Let d=.3(s+1)(s+7)/(s+sqrt(7))^2, M12=beta/d, M21=beta*d.
+    # The exact order-two scale gives peak beta. Any first-order
+    # magnitude is monotone, so cannot beat beta*sqrt(8/(2*sqrt(7))).
+    # At beta=.70 the constant candidate certifies but grid fit still
+    # triggers escalation; at .85 no first-order candidate can certify.
+    p = np.sqrt(7.0)
+    a, b, c, d = tf2ss(exact_peak / 0.3 * np.array([1.0, 2 * p, 7]), [1, 8, 7])
+    e, f, g, h = tf2ss(exact_peak * 0.3 * np.array([1.0, 8, 7]), [1, 2 * p, 7])
+    k = StateSpace(
+        np.block([[a, np.zeros((2, 2))], [np.zeros((2, 2)), e]]),
+        np.block([[np.zeros((2, 1)), b], [f, np.zeros((2, 1))]]),
+        np.block([[c, np.zeros((1, 2))], [np.zeros((1, 2)), g]]),
+        [[0.0, d.item()], [h.item(), 0.0]],
+    )
+    args = (np.zeros((2, 2)), k, "additive", 1.0, "diagonal", "dynamic")
+    low = analyze_uncertainty(*args, scaling_max_order=1)
+    higher = analyze_uncertainty(*args, scaling_max_order=3)
+    assert low["status"] == ("not_certified" if exact_peak == 0.85 else "certified")
+    assert low["scaling_order_tried"] == 1
+    assert higher["status"] == "certified"
+    assert higher["scaling_order"] == higher["scaling_order_tried"] == 2
+    assert exact_peak <= higher["upper_bound"] < exact_peak + 0.05
+
+
+def test_second_order_inverse_uses_all_the_same_factors():
+    section = DScale(gain=0.3, zero=1.0, pole=10.0, sections=((100.0, 10.0),))
+    assert section.order == 2
+    for w in (0.0, 1.0, 10.0, 100.0, 1e6):
+        expected = 0.3 * (1j * w + 1) * (1j * w + 100) / (1j * w + 10) ** 2
+        np.testing.assert_allclose(_response(section.bounds(), w), [[expected]])
+        np.testing.assert_allclose(_response(section.bounds(True), w), [[1 / expected]])
+
+
+@pytest.mark.parametrize("order", [0, 5, True, 2.5])
+def test_invalid_maximum_scale_order_is_rejected(order):
+    from control_lab.diagnostics import ValidationError
+
+    with pytest.raises(ValidationError, match="Ordem máxima"):
+        analyze_uncertainty([[1.0]], [[1.0]], "additive", 0.1, scaling_max_order=order)

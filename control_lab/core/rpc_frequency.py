@@ -627,12 +627,16 @@ def _handle_mimo_uncertainty(req: dict[str, Any], store: Any, plant: Any) -> Res
     scaling_mode = payload.get("scaling_mode", "constant")
     if not isinstance(scaling_mode, str) or scaling_mode not in {"constant", "dynamic"}:
         raise ValidationError("Escala D deve ser constante ou dinâmica.")
+    from control_lab.frequency.mimo.dk_scaling import DEFAULT_D_ORDER
+
+    scaling_max_order = payload.get("scaling_max_order", DEFAULT_D_ORDER)
     weight = payload.get("weight_gain")
     config: dict[str, Any] = {
         "topology": topology,
         "structure": structure,
         "profile_version": version,
         "scaling_mode": scaling_mode,
+        "scaling_max_order": scaling_max_order,
     }
     if "weight_filter" in payload:
         if weight is not None:
@@ -683,6 +687,7 @@ def _handle_mimo_uncertainty(req: dict[str, Any], store: Any, plant: Any) -> Res
                 weight,
                 structure,
                 scaling_mode=scaling_mode,
+                scaling_max_order=scaling_max_order,
                 error_weight=config.get("error_weight", 1.0),
                 effort_weight=config.get("effort_weight", 0.1),
                 gamma_target=config.get("gamma_target"),
@@ -702,6 +707,7 @@ def _handle_mimo_uncertainty(req: dict[str, Any], store: Any, plant: Any) -> Res
                 effort_weight=config["effort_weight"],
                 gamma_target=config["gamma_target"],
                 scaling_mode=scaling_mode,
+                scaling_max_order=scaling_max_order,
             )
             if reduced is not None:
                 data["controller"] = DynamicController(
@@ -733,6 +739,7 @@ def _handle_mimo_uncertainty(req: dict[str, Any], store: Any, plant: Any) -> Res
             effort_weight=config["effort_weight"],
             gamma_target=config["gamma_target"],
             scaling_mode=scaling_mode,
+            scaling_max_order=scaling_max_order,
             integral_outputs=config["integral_outputs"],
         )
         if k is not None:

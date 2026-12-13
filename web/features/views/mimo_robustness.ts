@@ -64,6 +64,10 @@ export function renderMimoRobustnessHtml(): string {
     <label>Escala D para o teste estruturado<select id="mimo-robust-scale" class="touch-control">
       <option value="constant">Constante</option><option value="dynamic">Dinâmica com inversa estável</option>
     </select></label>
+    <label data-robust-scale-order hidden>Ordem máxima por bloco da escala D<select id="mimo-robust-max-scale-order" class="touch-control">
+      <option value="1">1</option><option value="2">2</option><option value="3" selected>3 (padrão)</option><option value="4">4</option>
+    </select></label>
+    <p data-robust-scale-order hidden>A busca começa em ordem 1 e só sobe se a meta não for certificada ou se a cota na grade piorar mais de 10% com o filtro ajustado.</p>
     <div class="panel-actions">
       <button type="button" id="mimo-robust-analyze" class="touch-control">Analisar controlador selecionado no topo</button>
       <button type="button" id="mimo-robust-identity" class="touch-control">Analisar exemplo K = I</button>
@@ -174,6 +178,7 @@ export class MimoRobustnessPanel {
       error: typeof cfg.error_weight === "number" ? cfg.error_weight : 1,
       effort: typeof cfg.effort_weight === "number" ? cfg.effort_weight : .1,
       gamma: cfg.gamma_target ?? 1.2, scale: cfg.scaling_mode ?? "constant",
+      "max-scale-order": cfg.scaling_max_order ?? 3,
     };
     if (typeof values.dc !== "number" || values.dc <= 0 ||
         Object.values(values).some(value => typeof value === "number" && (!Number.isFinite(value) || value < 0))) {
@@ -209,6 +214,8 @@ export class MimoRobustnessPanel {
       fig.hidden = fig.getAttribute("data-robust-diagram") !== this.field("topology");
     const dynamic = this.field("weight-mode") === "dynamic";
     for (const field of Array.from(this.root.querySelectorAll<HTMLElement>("[data-robust-dynamic]"))) field.hidden = !dynamic;
+    const useDynamicScale = this.field("scale") === "dynamic";
+    for (const item of Array.from(this.root.querySelectorAll<HTMLElement>("[data-robust-scale-order]"))) item.hidden = !useDynamicScale;
     const isDiagonal = this.field("structure") === "diagonal";
     for (const label of Array.from(this.root.querySelectorAll("[data-robust-delta]"))) {
       label.textContent = isDiagonal ? "Δ diag" : "Δ";
@@ -251,6 +258,10 @@ export class MimoRobustnessPanel {
     try {
       const payload: Record<string, unknown> = { profile_version: 1, topology: this.field("topology"), structure: this.field("structure") };
       payload.scaling_mode = this.field("scale");
+      if (payload.scaling_mode === "dynamic") {
+        const maxOrder = Number(this.field("max-scale-order"));
+        if (Number.isInteger(maxOrder) && maxOrder >= 1 && maxOrder <= 4) payload.scaling_max_order = maxOrder;
+      }
       const gain = this.number("dc");
       if (this.field("weight-mode") === "dynamic") {
         payload.weight_filter = { dc_gain: gain, hf_gain: this.number("hf"), corner: this.number("corner") };
@@ -331,6 +342,11 @@ export class MimoRobustnessPanel {
       rows.push(["Cota do teste conjunto sem escala", fmt(result.unscaled_joint_upper_bound)]);
     if (typeof result.performance_scaling_mode === "string")
       rows.push(["Escala do teste de desempenho", result.performance_scaling_mode === "dynamic" ? "Dinâmica" : "Constante"]);
+    const orderText = (order: unknown, tried: unknown): string => `${order} (testou até ${tried})`;
+    if (typeof stability.scaling_order_tried === "number" && stability.scaling_order_tried > 0)
+      rows.push(["Ordem D · estabilidade", orderText(stability.scaling_order, stability.scaling_order_tried)]);
+    if (typeof result.performance_scaling_order_tried === "number" && result.performance_scaling_order_tried > 0)
+      rows.push(["Ordem D · desempenho", orderText(result.performance_scaling_order, result.performance_scaling_order_tried)]);
     if (typeof result.reason === "string") rows.push(["Motivo", result.reason]);
     if (synthesis && Array.isArray(result.iteration_bounds) && result.structure === "diagonal")
       rows.push([result.scaling_mode === "dynamic" ? "D–K com D dinâmico, cotas por iteração" : "D–K com D constante, cotas por iteração", result.iteration_bounds.map(fmt).join(" · ") || "sem candidato"]);

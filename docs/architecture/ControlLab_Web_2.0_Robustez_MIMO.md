@@ -22,6 +22,26 @@ Com \(u=-Ky\) e \(S_o=(I_p+G_0K)^{-1}\), o mapa nominal de retorno \(d\to q\), a
 
 **Estrutura.** Começar com bloco complexo cheio e com blocos complexos independentes em diagonal, iniciando por escalares independentes em dimensão 2×2. Explicar o que fica proibido na segunda configuração (acoplamento por \(\Delta\)). Repetição do mesmo parâmetro e blocos reais/mistos exigem contrato, algoritmo e testes próprios; não rotular uma aproximação complexa como análise μ real. Rejeitar combinações sem suporte com uma mensagem específica.
 
+### Diagramas das três topologias (porta de incerteza)
+
+O caminho de realimentação de K é compartilhado. As setas abaixo mostram os sinais do ramo de incerteza e a posição do somador; na interface aparecem também a realimentação e os canais de desempenho.
+
+```mermaid
+flowchart LR
+  subgraph A[Aditiva]
+    ua[u] --> ga[G₀] --> sa((+)) --> ya[y]
+    ua -->|q| da[Δ] -->|d| wa[W] --> sa
+  end
+  subgraph B[Multiplicativa na entrada]
+    ub[u] --> sb((+)) --> gb[G₀] --> yb[y]
+    ub -->|q| db[Δ] -->|d| wb[W] --> sb
+  end
+  subgraph C[Multiplicativa na saída]
+    uc[u] --> gc[G₀] --> yc0[y₀] --> sc((+)) --> yc[y]
+    yc0 -->|q| dc[Δ] -->|d| wc[W] --> sc
+  end
+```
+
 ## 3. Análise e síntese
 
 1. **Bloco cheio, análise:** verificar estabilidade interna nominal antes de calcular a norma do retorno \(M_\Delta\). Com a incerteza normalizada e as hipóteses de ganho pequeno, \(\|M_\Delta\|_\infty<1\) certifica estabilidade robusta; sua recíproca é o raio de estabilidade para o perfil complexo cheio. Tratar norma zero, feedthrough, caso limítrofe e falha numérica explicitamente. Uma grade de \(\omega\) ilustra o resultado; não constitui garantia global. Usar Hamiltoniano/BRL e validá-lo por oráculos independentes para o perfil aceito.

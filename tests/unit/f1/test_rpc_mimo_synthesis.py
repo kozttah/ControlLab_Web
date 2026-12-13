@@ -331,3 +331,39 @@ def test_rpc_mimo_design_decoupler_multifrequency_auto_order():
     result = resp["result"]
     assert len(result["per_frequency"]) == 3
     assert json.dumps(resp)
+
+
+def test_rpc_uncertainty_synthesis_and_canonical_round_trip():
+    payload = {
+        "plant": _make_2x2_mimo_plant().to_dict(),
+        "topology": "input_multiplicative",
+        "structure": "diagonal",
+        "weight_filter": {"dc_gain": 0.2, "hf_gain": 0.4, "corner": 2.0},
+    }
+    resp = dispatch_rpc(_rpc_request("mimo.synthesize_uncertainty", payload))
+    _validate_rpc_response_schema(resp)
+    assert resp["status"] == "success", resp
+    k = resp["result"]["controller"]
+    assert k["kind"] == "DynamicController"
+    assert k["feedback_sign"] == "negative"
+    payload["controller"] = k
+    recheck = dispatch_rpc(_rpc_request("mimo.analyze_uncertainty", payload))
+    _validate_rpc_response_schema(recheck)
+    assert recheck["status"] == "success", recheck
+    assert recheck["result"]["upper_bound"] < 1.0
+
+
+def test_rpc_uncertainty_conflicting_weight_and_invalid_kind():
+    payload = {
+        "plant": _make_2x2_mimo_plant().to_dict(),
+        "topology": "output_multiplicative",
+        "identity_controller": True,
+        "weight_gain": 0.3,
+        "weight_filter": {"dc_gain": 0.2, "hf_gain": 0.4, "corner": 2.0},
+    }
+    response = dispatch_rpc(_rpc_request("mimo.analyze_uncertainty", payload))
+    assert response["error"]["code"] == "VALIDATION_ERROR"
+    del payload["weight_filter"]
+    payload["structure"] = "real"
+    response = dispatch_rpc(_rpc_request("mimo.analyze_uncertainty", payload))
+    assert response["error"]["code"] == "VALIDATION_ERROR"

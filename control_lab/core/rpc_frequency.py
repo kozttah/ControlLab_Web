@@ -358,7 +358,9 @@ def _handle_mimo_synthesis(req: dict[str, Any], store: Any) -> dict[str, Any]:
     if plant_obj is None:
         raise ValidationError(f"Operação {op} exige 'plant' ou 'plant_ref'.")
 
-    if op == "mimo.design_decoupler":
+    if op in ("mimo.analyze_uncertainty", "mimo.synthesize_uncertainty"):
+        res = _handle_mimo_uncertainty(req, store, plant_obj)
+    elif op == "mimo.design_decoupler":
         omega_targets_raw = _pick_param(payload, options, "omega_targets", None)
         omega_targets: list[float] | None = None
         if omega_targets_raw is not None:
@@ -510,4 +512,98 @@ def _handle_mimo_synthesis(req: dict[str, Any], store: Any) -> dict[str, Any]:
         project_id=req["project_id"],
         project_revision=req["project_revision"],
         fallback_algorithm=op,
+    )
+
+
+def _handle_mimo_uncertainty(req: dict[str, Any], store: Any, plant: Any) -> Result:
+    from control_lab.core.controllers import DynamicController
+    from control_lab.core.models import TransferFunction
+    from control_lab.frequency.mimo.robustness import analyze_uncertainty, synthesize_uncertainty
+
+    op, payload = req["operation"], req["payload"]
+    topology = payload.get("topology")
+    if not isinstance(topology, str):
+        raise ValidationError("Informe uma topologia de incerteza.")
+    structure = payload.get("structure", "full")
+    if not isinstance(structure, str):
+        raise ValidationError("Informe uma estrutura de incerteza.")
+    weight = payload.get("weight_gain")
+    if "weight_filter" in payload:
+        if weight is not None:
+            raise ValidationError("Forneça o ganho ou o filtro, não ambos.")
+        spec = payload["weight_filter"]
+        if not isinstance(spec, Mapping):
+            raise ValidationError("Peso dinâmico exige ganhos DC/alta frequência e canto.")
+        low = _opt_finite_float(spec, {}, ("dc_gain",))
+        high = _opt_finite_float(spec, {}, ("hf_gain",))
+        corner = _opt_finite_float(spec, {}, ("corner",))
+        if low is None or high is None or corner is None or min(low, high, corner) <= 0:
+            raise ValidationError("Ganhos DC/alta frequência e canto devem ser positivos.")
+        weight = TransferFunction(num=[high, low * corner], den=[1.0, corner], dt=None)
+    ctrl = None
+    if op == "mimo.analyze_uncertainty":
+        if payload.get("identity_controller") is True:
+            if "controller" in payload or "controller_ref" in payload:
+                raise ValidationError("Escolha um único controlador para analisar.")
+            if plant.n_inputs != plant.n_outputs:
+                raise ValidationError("O exemplo K identidade exige planta quadrada.")
+            ctrl = np.eye(plant.n_inputs)
+        else:
+            ctrl = _resolve_from_store_or_inline(
+                payload,
+                inline_keys=("controller",),
+                ref_keys=("controller_ref",),
+                store=store,
+                project_id=req["project_id"],
+            )
+            if ctrl is None:
+                raise ValidationError("Selecione um controlador LTI ou use o exemplo K identidade.")
+        data = analyze_uncertainty(plant, ctrl, topology, weight, structure)
+    else:
+        k, data = synthesize_uncertainty(
+            plant,
+            topology,
+            weight,
+            structure,
+            error_weight=payload.get("error_weight", 1.0),
+            effort_weight=payload.get("effort_weight", 0.1),
+            gamma_target=payload.get("gamma_target", 1.2),
+        )
+        if k is not None:
+            ctr = DynamicController(
+                k.A,
+                k.B,
+                k.C,
+                k.D,
+                feedback_sign="negative",
+                provenance=build_provenance(
+                    op,
+                    model_revision=plant.revision,
+                    parameters={
+                        key: payload[key]
+                        for key in (
+                            "topology",
+                            "structure",
+                            "weight_gain",
+                            "weight_filter",
+                            "error_weight",
+                            "effort_weight",
+                            "gamma_target",
+                        )
+                        if key in payload
+                    },
+                ),
+            )
+            data["controller"] = ctr.to_dict()
+    return Result(
+        status="success" if data["status"] == "certified" else "inconclusive",
+        data=data,
+        assumptions={
+            "time_domain": "continuous",
+            "topology": topology,
+            "structure": structure,
+            "delta_norm_upper": 1.0,
+            "feedback": "negative_for_plain_lti",
+        },
+        provenance=build_provenance(op, model_revision=plant.revision),
     )

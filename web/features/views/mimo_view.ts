@@ -1,3 +1,4 @@
+import { MimoRobustnessPanel, renderMimoRobustnessHtml } from "./mimo_robustness.ts";
 import { makeFloat64Tensor } from "../tensor_payload.ts";
 import { setElHidden } from "../../app/dom_state.ts";
 import { parseDecimalInput, numericInputTokens } from "../../app/decimal_input.ts";
@@ -754,7 +755,8 @@ export function renderMimoViewHtml(): string {
     `<div id="mimo-cl-chart-slot" class="chart-container"></div>`,
     `</div>`,
     `<div id="mimo-hinf-card" class="subcard mimo-hinf-card">`,
-    `<h4>Síntese Robusta ℋ∞ com Planta Generalizada P(s)</h4>`,
+    `<h4>Projeto H∞ · Sensibilidade mista</h4>`,
+    `<p>Projeto na planta nominal. γ limita o canal ponderado de perturbação para desempenho; nenhuma incerteza Δ é declarada aqui.</p>`,
     `<div class="mimo-hinf-weights-grid">`,
     `<div class="tool-field"><label for="hinf-ws-dc">Ganho DC de W_S</label><input type="text" inputmode="decimal" data-decimal id="hinf-ws-dc" class="touch-control id-param-input" min="0.1" step="10" value="100" /></div>`,
     `<div class="tool-field"><label for="hinf-ws-wb">Banda ω_B de W_S (rad/s)</label><input type="text" inputmode="decimal" data-decimal id="hinf-ws-wb" class="touch-control id-param-input" min="0.001" step="0.1" value="1,0" /></div>`,
@@ -770,11 +772,14 @@ export function renderMimoViewHtml(): string {
     `<div id="mimo-hinf-summary" class="diagnostics-panel" aria-live="polite"><p>Configure os filtros W_S, W_U e W_T e sintetize o controlador ótimo/subótimo K∞.</p></div>`,
     `<div id="mimo-hinf-chart-slot" class="chart-container"></div>`,
     `</div>`,
+    renderMimoRobustnessHtml(),
     `</section>`,
   ].join("\n");
 }
 
 export class MimoView {
+  private readonly robustness: MimoRobustnessPanel;
+  private robustRequestId: string | null = null;
   private readonly shell: ControlLabShell;
   private readonly client: ControlLabEngineClient;
   private readonly container: HTMLElement;
@@ -872,6 +877,43 @@ export class MimoView {
     this.hinfChartSlotEl = this.container.querySelector<HTMLElement>("#mimo-hinf-chart-slot");
 
     this.bindEvents();
+    this.robustness = new MimoRobustnessPanel(
+      this.container,
+      async (mode, payload) => {
+        const plant = this.shell.getTypedWorkspace().getEffectiveSelection("frequencyPlant");
+        if (!plant) throw new Error("Selecione a planta nominal no Workspace.");
+        const ctrl = this.getSelectedControllerRef();
+        if (mode === "analyze" && !ctrl) throw new Error("Selecione um controlador no topo ou use o exemplo K = I.");
+        const requestId = `mimo-robust-${generateUuid()}`;
+        this.robustRequestId = requestId;
+        const params: Record<string, unknown> = { ...payload, plant_ref: plant.ref };
+        if (mode === "analyze") params.controller_ref = ctrl;
+        if (mode === "identity") params.identity_controller = true;
+        try {
+          return await this.executeRpc(mode === "synthesize" ? "mimo.synthesize_uncertainty" : "mimo.analyze_uncertainty",
+            params, requestId);
+        } finally {
+          if (this.robustRequestId === requestId) this.robustRequestId = null;
+        }
+      },
+      async controller => {
+        await this.shell.getTypedWorkspace().registerTypedObject(controller, { source: "manual" });
+        this.render();
+        this.onRequestRender?.();
+      },
+      () => {
+        const id = this.robustRequestId;
+        if (id !== null) {
+          this.robustRequestId = null;
+          void this.client.cancel(id).catch(() => {});
+        }
+      },
+      () => {
+        const ref = this.getSelectedControllerRef();
+        return ref ? this.shell.getTypedWorkspace().getRegisteredObject(ref)?.value : null;
+      },
+    );
+    this.controllerSelectEl?.addEventListener("change", () => this.render());
   }
 
   private bindEvents(): void {
@@ -962,6 +1004,7 @@ export class MimoView {
   private async executeRpc(
     operation: string,
     payload: Record<string, unknown>,
+    requestId = `mimo-${generateUuid()}`,
   ): Promise<RpcResponse> {
     const lqr = this.shell.getLqrWorkspace();
     const projectId = lqr.getProjectId();
@@ -969,7 +1012,7 @@ export class MimoView {
     return this.client.execute(
       {
         api_version: RPC_API_VERSION,
-        request_id: `mimo-${generateUuid()}`,
+        request_id: requestId,
         project_id: projectId,
         project_revision: rev,
         operation,
@@ -1947,6 +1990,8 @@ export class MimoView {
     this.syncControllerSelector();
 
     const eff = this.shell.getTypedWorkspace().getEffectiveSelection("frequencyPlant");
+    const ctrl = this.getSelectedControllerRef();
+    this.robustness.updateContext(JSON.stringify([this.shell.getLqrWorkspace().getProjectId(), eff?.ref, ctrl]));
     if (this.activePlantInfoEl) {
       this.activePlantInfoEl.innerHTML = eff
         ? `Planta MIMO ativa: <strong>${escapeHtml(eff.ref.id)}#r${eff.ref.revision}</strong> — ${escapeHtml(eff.object.summary)}`

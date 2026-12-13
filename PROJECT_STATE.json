@@ -2865,6 +2865,123 @@
       "acceptance_scope": "f9_phase2_complete_browser_science_memory_documentation_and_public_preview",
       "handoff_ref": "docs/audits/handoffs/WP-V2-P02-10-F9-CLOSE.md",
       "evidence_ref": "docs/audits/handoffs/WP-V2-P02-10-F9-CLOSE.md"
+    },
+    {
+      "wp_id": "WP-V2-P03-01-F3-LFT",
+      "front": "f3-frequency",
+      "phase": "V2.0-Phase-3",
+      "title": "Construir os mapas de retorno e analisar bloco cheio",
+      "allowed_paths": [
+        "control_lab/frequency/mimo/",
+        "tests/unit/f3/"
+      ],
+      "dependencies": [
+        "WP-V2-P02-10-F9-CLOSE"
+      ],
+      "acceptance_cmd": "python -m pytest -q tests/oracles/test_mimo_uncertainty_oracles.py -k \"return or hidden\"",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Robustez_MIMO.md"
+    },
+    {
+      "wp_id": "WP-V2-P03-02-F3-SYNTH",
+      "front": "f3-frequency",
+      "phase": "V2.0-Phase-3",
+      "title": "Sintetizar para bloco cheio com teste conjunto",
+      "allowed_paths": [
+        "control_lab/frequency/mimo/",
+        "tests/unit/f3/"
+      ],
+      "dependencies": [
+        "WP-V2-P03-01-F3-LFT"
+      ],
+      "acceptance_cmd": "python -m pytest -q tests/oracles/test_mimo_uncertainty_oracles.py -k synthesis",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Robustez_MIMO.md"
+    },
+    {
+      "wp_id": "WP-V2-P03-03-F3-DK",
+      "front": "f3-frequency",
+      "phase": "V2.0-Phase-3",
+      "title": "Analisar incerteza diagonal e sintetizar por D–K constante",
+      "allowed_paths": [
+        "control_lab/frequency/mimo/",
+        "tests/unit/f3/"
+      ],
+      "dependencies": [
+        "WP-V2-P03-02-F3-SYNTH"
+      ],
+      "acceptance_cmd": "python -m pytest -q tests/oracles/test_mimo_uncertainty_oracles.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Robustez_MIMO.md"
+    },
+    {
+      "wp_id": "WP-V2-P03-04-F1-RPC",
+      "front": "f1-core-io",
+      "phase": "V2.0-Phase-3",
+      "title": "Expor análise, síntese e controlador canônico no RPC",
+      "allowed_paths": [
+        "control_lab/core/",
+        "tests/unit/f1/"
+      ],
+      "dependencies": [
+        "WP-V2-P03-03-F3-DK"
+      ],
+      "acceptance_cmd": "python -m pytest -q tests/unit/f1/test_rpc_mimo_synthesis.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Robustez_MIMO.md"
+    },
+    {
+      "wp_id": "WP-V2-P03-05-F7-WORKER",
+      "front": "f7-worker-bridge",
+      "phase": "V2.0-Phase-3",
+      "title": "Resolver revisões de planta e controlador no Worker",
+      "allowed_paths": [
+        "web/bridge/",
+        "web/worker/",
+        "web/storage/",
+        "tests/unit/f7/"
+      ],
+      "dependencies": [
+        "WP-V2-P03-04-F1-RPC"
+      ],
+      "acceptance_cmd": "npm --prefix web run test:unit:f7",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Robustez_MIMO.md"
+    },
+    {
+      "wp_id": "WP-V2-P03-06-F8-DIAGRAM",
+      "front": "f8-ui-charts",
+      "phase": "V2.0-Phase-3",
+      "title": "Montar os diagramas e separar as jornadas nominal e robusta",
+      "allowed_paths": [
+        "web/features/",
+        "web/app/",
+        "tests/unit/f8/"
+      ],
+      "dependencies": [
+        "WP-V2-P03-05-F7-WORKER"
+      ],
+      "acceptance_cmd": "npm --prefix web test",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Robustez_MIMO.md"
+    },
+    {
+      "wp_id": "WP-V2-P03-07-F9-CLOSE",
+      "front": "f9-integration-qa",
+      "phase": "V2.0-Phase-3",
+      "title": "Auditar ciência, navegador, documentação e a prévia",
+      "allowed_paths": [
+        "tests/oracles/",
+        "tests/e2e/",
+        "docs/",
+        "README.md"
+      ],
+      "dependencies": [
+        "WP-V2-P03-06-F8-DIAGRAM"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python -m pytest -q tests/oracles/test_mimo_uncertainty_oracles.py tests/e2e/test_mimo_uncertainty_e2e.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Robustez_MIMO.md"
     }
   ],
   "audit_history": [
@@ -3017,6 +3134,21 @@
           "WP-V2-P02-10-F9-CLOSE"
         ],
         "exit_work_package": "WP-V2-P02-10-F9-CLOSE"
+      },
+      {
+        "id": "V2.0-Phase-3",
+        "title": "Robustez com incerteza explícita na bancada MIMO",
+        "spec_ref": "docs/architecture/ControlLab_Web_2.0_Robustez_MIMO.md",
+        "work_package_ids": [
+          "WP-V2-P03-01-F3-LFT",
+          "WP-V2-P03-02-F3-SYNTH",
+          "WP-V2-P03-03-F3-DK",
+          "WP-V2-P03-04-F1-RPC",
+          "WP-V2-P03-05-F7-WORKER",
+          "WP-V2-P03-06-F8-DIAGRAM",
+          "WP-V2-P03-07-F9-CLOSE"
+        ],
+        "exit_work_package": "WP-V2-P03-07-F9-CLOSE"
       }
     ]
   },

@@ -30,7 +30,7 @@ const PLANT_OPERATIONS = new Set([
   "frequency.root_locus", "frequency.step_response", "frequency.singular_values",
   "frequency.design_pid", "frequency.tune_siso", "frequency.design_lead", "frequency.design_lag", "frequency.design_lead_lag",
   "mimo.singular_values", "mimo.rga", "mimo.sensitivity",
-  "mimo.design_decoupler", "mimo.simulate_closed_loop", "mimo.design_hinf",
+  "mimo.design_decoupler", "mimo.simulate_closed_loop", "mimo.design_hinf", "mimo.synthesize_uncertainty",
   "io.export_pvm",
 ]);
 
@@ -146,6 +146,10 @@ function sources(operation: string, payload: Record<string, unknown>): readonly 
       { target: "decoupler", inline: ["decoupler"], refs: ["decoupler_ref"], kinds: ["StateSpace", "TransferFunction"] },
       { target: "controller", inline: ["controller"], refs: ["controller_ref"], kinds: ["StateSpace", "TransferFunction", "DynamicController"] },
     ];
+  }
+  if (operation === "mimo.analyze_uncertainty") {
+    return [plant, { target: "controller", inline: ["controller"], refs: ["controller_ref"],
+      kinds: ["StateSpace", "TransferFunction", "DynamicController"] }];
   }
   if (!PLANT_OPERATIONS.has(operation)) return [];
   return [operation.startsWith("statespace.")

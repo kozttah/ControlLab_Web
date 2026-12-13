@@ -520,10 +520,20 @@ export function extractHinfControllerMatrices(
   };
 }
 
+function formatHinfMatrixEntry(value: number, decimals: number, decimalSeparator = ","): string {
+  // The general formatter limits the mantissa length at large magnitudes.
+  // For controller coefficients, display the configured absolute precision instead.
+  if (Number.isFinite(value) && Math.abs(value) >= 1e7) {
+    const places = Number.isInteger(decimals) ? Math.min(15, Math.max(0, decimals)) : 4;
+    return value.toFixed(places).replace(".", decimalSeparator);
+  }
+  return formatNumericDisplay(value, decimals, { decimalSeparator });
+}
+
 function formatMatrixCopyBlock(name: string, mat: number[][] | null, decimals: number): string {
   if (!mat || mat.length === 0) return `${name} = []`;
   const rows = mat.map(
-    (row) => `  [${row.map((v) => formatNumericDisplay(v, decimals, { decimalSeparator: "." })).join(", ")}]`,
+    (row) => `  [${row.map((v) => formatHinfMatrixEntry(v, decimals, ".")).join(", ")}]`,
   );
   return `${name} = [\n${rows.join(",\n")}\n]`;
 }
@@ -563,7 +573,7 @@ function renderMatrixCardHtml(
   const bodyRows = mat
     .map((row) => {
       const cells = row
-        .map((v) => `<td class="tabular-num">${escapeHtml(formatNumericDisplay(v, decimals))}</td>`)
+        .map((v) => `<td class="tabular-num">${escapeHtml(formatHinfMatrixEntry(v, decimals))}</td>`)
         .join("");
       return `<tr>${cells}</tr>`;
     })
@@ -2402,7 +2412,7 @@ export class MimoView {
 
     if (!this.hinfSnapshot) {
       if (this.hinfSummaryEl) {
-        this.hinfSummaryEl.innerHTML = `<p>Configure os filtros W_S, W_U e W_T e teste se a meta γ admite um controlador dinâmico.</p>`;
+        this.hinfSummaryEl.innerHTML = `<p>Configure os filtros W_S, W_U e W_T e sintetize o controlador ótimo/subótimo K∞.</p>`;
       }
       if (this.hinfChartSlotEl) this.hinfChartSlotEl.innerHTML = "";
       return;
@@ -2421,7 +2431,6 @@ export class MimoView {
         ? `n_states=${h.gpSummary.n_states}, n_w=${h.gpSummary.n_w}, n_u=${h.gpSummary.n_u}, n_z=${h.gpSummary.n_z}, n_y=${h.gpSummary.n_y}`
         : "N/D";
       const proofParts: string[] = [];
-      const gammaLabel = h.strictBrlVerified ? "γ alvo certificado:" : "γ atingido:";
       if (h.strictBrlVerified) {
         proofParts.push(`<span class="badge badge-stable">BRL estrito verificado em toda a faixa ✓</span>`);
       }
@@ -2457,11 +2466,16 @@ export class MimoView {
       );
 
       this.hinfSummaryEl.innerHTML = [
-        `<p>${badge} <strong>${gammaLabel}</strong> <code>${escapeHtml(gammaStr)}</code> | <strong>||T_zw||∞ (grade):</strong> <code>${escapeHtml(normStr)}</code></p>`,
+        `<p>${badge} <strong>γ atingido:</strong> <code>${escapeHtml(gammaStr)}</code> | <strong>||T_zw||∞ (grade):</strong> <code>${escapeHtml(normStr)}</code></p>`,
         proofParts.length > 0 ? `<p id="mimo-hinf-status">${proofParts.join(" | ")}</p>` : "",
         `<p><strong>Planta Generalizada P(s):</strong> <code>${escapeHtml(gpStr)}</code></p>`,
         controllerDisplayHtml,
       ].join("");
+
+      if (h.strictBrlVerified) {
+        const label = this.hinfSummaryEl.querySelector<HTMLElement>("strong");
+        if (label) label.textContent = "γ alvo certificado:";
+      }
 
       this.hinfSummaryEl
         .querySelector<HTMLElement>("#btn-mimo-copy-hinf-matrices")

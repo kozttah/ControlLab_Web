@@ -4,6 +4,7 @@
 Os máximos em frequência são provados analiticamente no roteiro. Aqui as
 comparações de norma são feitas pelos quadrados, com aritmética racional.
 """
+
 from fractions import Fraction as Q
 from math import sqrt
 
@@ -23,7 +24,7 @@ def freqs_at_ends():
 
 
 def nominal_poles():
-    return [Q(-(1+b), 1+a) for a, b in CHANNELS]
+    return [Q(-(1 + b), 1 + a) for a, b in CHANNELS]
 
 
 def det_at_endpoint(index):
@@ -31,20 +32,17 @@ def det_at_endpoint(index):
 
 
 def return_norm():
-    return max(W*Q(g, 1+g) for g in freqs_at_ends())
+    return max(W * Q(g, 1 + g) for g in freqs_at_ends())
 
 
 def perf_norm2(delta):
     gain_factor = 1 + W * delta
-    return max(E2 / (1 + gain_factor * g)**2 for g in freqs_at_ends())
+    return max(E2 / (1 + gain_factor * g) ** 2 for g in freqs_at_ends())
 
 
 def scaled_augmented_norm2(gamma, alpha):
     c2 = E2 / gamma**2
-    return max(
-        (alpha**2 + c2) * ((W * g / alpha)**2 + 1) / (1+g)**2
-        for g in freqs_at_ends()
-    )
+    return max((alpha**2 + c2) * ((W * g / alpha) ** 2 + 1) / (1 + g) ** 2 for g in freqs_at_ends())
 
 
 def run():
@@ -59,7 +57,7 @@ def run():
     assert with_d < 1 < without_d
     print(f"Polos nominais abertos: -1, -1; fechados: {', '.join(map(str, nominal_poles()))}")
     print(f"det(I+GK): DC={det_at_endpoint(1)}; alta frequência={det_at_endpoint(0)}")
-    print(f"Norma do retorno: {float(stability):.9f}; raio de estabilidade: {1/stability}")
+    print(f"Norma do retorno: {float(stability):.9f}; raio de estabilidade: {1 / stability}")
     print(f"Norma nominal r→z: {sqrt(nominal):.9f}")
     print(f"Norma com Δ=−I: {sqrt(witness):.9f} (refuta γ={float(GAMMA_TIGHT):.2f})")
     print(f"γ={float(GAMMA_OK):.2f}; teste sem escala: {sqrt(without_d):.9f}")

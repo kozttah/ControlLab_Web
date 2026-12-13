@@ -339,6 +339,15 @@ test("WP-UX11-04: helpers de extração e formatação de K∞ suportam DynamicC
   assert.ok(copyText.includes("D_k = ["));
 });
 
+test("MIMO H∞ mantém a resolução absoluta de coeficientes grandes", () => {
+  const coefficient = -28666390.84448907;
+  const controller = { state_space: { A: [[coefficient]], B: [[1]], C: [[1]], D: [[0]] } };
+  const html = formatHinfControllerMatricesHtml(controller, 4);
+  const copy = formatHinfControllerCopyText(controller, 4);
+  assert.ok(html.includes("-28666390,8445"));
+  assert.ok(copy.includes("-28666390.8445"));
+});
+
 test("WP-UX11-04: Aba 4 exibe #mimo-hinf-controller-display (A_k, B_k, C_k, D_k) e cópia logo após síntese H∞", async () => {
   const doc = new FakeDocument();
   const root = doc.createElement("div");

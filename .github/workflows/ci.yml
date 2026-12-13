@@ -226,6 +226,13 @@ jobs:
         run: |
           set -o pipefail
           python -m pytest tests/e2e/test_optimal_control_e2e.py -k preview_prefix_analytic -v -s --junitxml=reports/E-firefox-optimal-control.xml 2>&1 | tee reports/E-firefox-optimal-control.log
+      - name: MIMO robustness bench in Firefox
+        shell: bash
+        env:
+          CONTROLLAB_BROWSER: firefox
+        run: |
+          set -o pipefail
+          python -m pytest tests/e2e/test_mimo_uncertainty_e2e.py -v -s --junitxml=reports/E-firefox-mimo-robustness.xml 2>&1 | tee reports/E-firefox-mimo-robustness.log
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4; GitHub ref verified 2026-11-14
         if: always()
         with:

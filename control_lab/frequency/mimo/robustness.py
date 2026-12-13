@@ -92,8 +92,8 @@ def _signed_controller(controller: Any, p: dict[str, Any]) -> StateSpace:
         expected_shape=(p["n_u"], p["n_y"]),
         name="controlador",
     )
-    if getattr(controller, "feedback_sign", "negative") == "positive":
-        return k
+    if getattr(controller, "feedback_sign", "negative") != "negative":
+        raise UnsupportedModelError("Este diagrama e perfil exigem realimentação negativa.")
     return StateSpace(A=k.A, B=k.B, C=-k.C, D=-k.D, dt=None)
 
 

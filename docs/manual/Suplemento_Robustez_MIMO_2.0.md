@@ -13,6 +13,8 @@ Em **Projeto H∞ · Sensibilidade mista**, ajuste os pesos de sensibilidade e e
 5. Abra **Sintetizar com incerteza e meta de desempenho**. Comece com os pesos de erro 1, esforço 0,10 e γ alvo 1,2. O motor busca um controlador considerando Δ já na síntese. Para blocos diagonais, alterna a síntese H∞ com escalonamentos diagonais constantes. Um número finito de passos não assegura ótimo global.
 6. Se a meta for certificada, **Registrar controlador** salva K e a configuração da síntese. Selecione-o no topo para analisar. Depois de reabrir um projeto que contenha K, use **Usar configuração salva no controlador selecionado**. O formulário volta, mas o certificado deve ser recalculado para a planta ativa.
 
+**Referência de conferência:** com a planta de exemplo, (K=I) e W constante de 0,30, o limite inferior calculado para o raio multiplicativo na entrada é aproximadamente 5,655 no bloco cheio e 5,833 no diagonal. Ambos certificam W no valor declarado. Serve para conferir a comparação mantendo o resto fixo; não implica que a diferença será grande em qualquer planta.
+
 ## Como ler a saída
 
 | Indicador | O que responde |
@@ -24,4 +26,4 @@ Em **Projeto H∞ · Sensibilidade mista**, ajuste os pesos de sensibilidade e e
 
 Em **Não certificado**, o teste não demonstrou a garantia solicitada. Isso por si só não é um contraexemplo. Para provocar essa distinção, mantenha o peso declarado e tente sintetizar com γ alvo 0,01. A aba não oferece um candidato sem certificado conjunto para registro.
 
-**Limites do perfil:** LTI contínuo; até quatro canais e 36 estados contando o peso; W escalar constante ou de primeira ordem na interface; bloco dinâmico complexo cheio ou diagonal. O resultado não é μ real/misto, nem D–K com escalonamentos dinâmicos. A [proposta técnica](../architecture/ControlLab_Web_2.0_Robustez_MIMO.md) descreve os sinais e as condições de aceite.
+**Limites do perfil:** LTI contínuo com realimentação negativa; até quatro canais e 36 estados contando o peso; W escalar constante ou de primeira ordem na interface; bloco dinâmico complexo cheio ou diagonal. O resultado não é μ real/misto, nem D–K com escalonamentos dinâmicos. A [proposta técnica](../architecture/ControlLab_Web_2.0_Robustez_MIMO.md) descreve os sinais e as condições de aceite.

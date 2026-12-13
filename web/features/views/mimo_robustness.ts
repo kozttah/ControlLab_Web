@@ -28,7 +28,7 @@ function diagram(key: keyof typeof ROBUST_TOPOLOGIES): string {
       <g fill="currentColor" font-family="system-ui, sans-serif" font-size="15" text-anchor="middle">
         <text x="15" y="116">w</text><text x="60" y="116">+</text><text x="75" y="143">−</text>
         <text x="129" y="117">K</text><text x="311" y="117">G₀</text><text x="${sum}" y="117">+</text>
-        <text x="294" y="44">Δ</text><text x="377" y="44">W</text><text x="335" y="30">d</text>
+        <text x="294" y="44" data-robust-delta>Δ</text><text x="377" y="44">W</text><text x="335" y="30">d</text>
         <text x="${tap === 399 ? 330 : 224}" y="${tap === 399 ? 67 : 29}">${tap === 185 ? "q = u" : "q = y₀"}</text>
         <text x="185" y="103">u</text><text x="397" y="103">y₀</text><text x="539" y="116">y</text>
         <text x="278" y="159">e = w − y; z = [Wₑ e; Wᵤ u]</text>
@@ -178,8 +178,12 @@ export class MimoRobustnessPanel {
       fig.hidden = fig.getAttribute("data-robust-diagram") !== this.field("topology");
     const dynamic = this.field("weight-mode") === "dynamic";
     for (const field of Array.from(this.root.querySelectorAll<HTMLElement>("[data-robust-dynamic]"))) field.hidden = !dynamic;
+    const isDiagonal = this.field("structure") === "diagonal";
+    for (const label of Array.from(this.root.querySelectorAll("[data-robust-delta]"))) {
+      label.textContent = isDiagonal ? "Δ diag" : "Δ";
+    }
     const note = this.root.querySelector<HTMLElement>("#mimo-robust-structure-note");
-    if (note) note.textContent = this.field("structure") === "diagonal"
+    if (note) note.textContent = isDiagonal
       ? "Δ = diag(δ₁, δ₂, …). Sem mistura entre canais. A cota de μ usa escalonamento D constante; não é μ exato."
       : "Δ é um bloco cheio e pode misturar canais. O teste de estabilidade usa ganho pequeno.";
   }
@@ -252,7 +256,7 @@ export class MimoRobustnessPanel {
     const rows: [string, string][] = [];
     if (stability.upper_bound !== undefined)
       rows.push([result.structure === "diagonal" ? "Cota superior de μ em toda a faixa" : "Cota do ganho de retorno em toda a faixa",
-        fmt(stability.upper_bound)], ["Margem: fator mínimo certificado para o peso W",
+        fmt(stability.upper_bound)], ["Raio: limite inferior do fator de W",
         stability.return_is_static_zero ? "sem limite no modelo" : fmt(stability.radius_lower_bound)]);
     if (synthesis) rows.push(
       ["Cota de γ nominal, w → z (Δ = 0)", fmt(result.nominal_performance_upper_bound)],

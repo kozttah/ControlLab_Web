@@ -8,7 +8,6 @@ from typing import Any, Callable, Sequence
 import numpy as np
 import scipy.linalg
 import scipy.sparse
-import scipy.sparse.linalg
 
 from control_lab.diagnostics import CancelledError
 
@@ -17,6 +16,7 @@ from ._native_certificates import (
     _validate_strict_farkas_certificate,
 )
 from ._native_cones import (
+    _assemble_scalar_cone,
     _count_schur_modes,
     _fill_f3_scaled_cols,
     _gondzio_psd_delta_M,
@@ -123,48 +123,13 @@ def _run_primal_dual_cone_loop(
     lp_vec_buf2: np.ndarray | None = None
 
     if q_lp > 0:
-        F0_lp = np.empty((q_lp,), dtype=np.float64)
-        f_lp_row_norms = np.empty((q_lp,), dtype=np.float64)
-        nnz_lp = 0
-        for pos, orig_i in enumerate(lp_indices):
-            blk = blocks[orig_i]
-            F0_lp[pos] = float(blk.F0[0, 0])
-            f_lp_row_norms[pos] = blk._f_norm_sum
-            nnz_lp += int(blk._active_keys.size)
-
-        use_sparse_lp = (q_lp * m > 16384) and (nnz_lp < int(0.15 * q_lp * m))
-        if use_sparse_lp:
-            lp_rows_parts: list[np.ndarray] = []
-            lp_cols_parts: list[np.ndarray] = []
-            lp_vals_parts: list[np.ndarray] = []
-            for pos, orig_i in enumerate(lp_indices):
-                blk = blocks[orig_i]
-                ak = blk._active_keys
-                if ak.size > 0:
-                    assert blk._F_cols is not None
-                    lp_rows_parts.append(np.full((ak.size,), pos, dtype=np.int32))
-                    lp_cols_parts.append(ak.astype(np.int32, copy=False))
-                    lp_vals_parts.append(blk._F_cols[0, :])
-            if lp_rows_parts:
-                F_lp_csr = scipy.sparse.csr_matrix(
-                    (
-                        np.concatenate(lp_vals_parts),
-                        (np.concatenate(lp_rows_parts), np.concatenate(lp_cols_parts)),
-                    ),
-                    shape=(q_lp, m),
-                    dtype=np.float64,
-                )
-            else:
-                F_lp_csr = scipy.sparse.csr_matrix((q_lp, m), dtype=np.float64)
-            F_lp_csc = F_lp_csr.tocsc()
-        else:
-            F_lp_dense = np.zeros((q_lp, m), dtype=np.float64)
-            for pos, orig_i in enumerate(lp_indices):
-                blk = blocks[orig_i]
-                if blk._active_keys.size > 0:
-                    assert blk._F_cols is not None
-                    F_lp_dense[pos, blk._active_keys] = blk._F_cols[0, :]
-            F_lp_scaled = np.empty((q_lp, m), dtype=np.float64)
+        lp = _assemble_scalar_cone(blocks, lp_indices, m)
+        F0_lp, f_lp_row_norms = lp.offset, lp.row_norms
+        F_lp_dense, F_lp_scaled = lp.dense, lp.scaled
+        F_lp_csr, F_lp_csc = lp.csr, lp.csc
+        use_sparse_lp = F_lp_csr is not None
+        # Keep buffers under the same lifetime as before (no extra owner).
+        del lp
 
         s_lp = np.empty((q_lp,), dtype=np.float64)
         s_lp_eval = np.empty((q_lp,), dtype=np.float64)

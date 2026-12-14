@@ -19,7 +19,6 @@ from scipy.stats import qmc
 from control_lab.core.models import TSStateSpace
 from control_lab.diagnostics import (
     ControlLabError,
-    DimensionMismatchError,
     HypothesisViolatedError,
     Result,
     ValidationError,
@@ -27,6 +26,7 @@ from control_lab.diagnostics import (
     build_provenance,
 )
 
+from ._symbolic_plant import evaluate_symbolic_matrix_batch, parse_symbolic_plant
 from .symbolic_qlpv import (
     ParsedExpression,
     evaluate_scalar,
@@ -38,7 +38,6 @@ from .symbolic_qlpv import (
 
 MAX_SECTOR_PREMISES_WARN = 6
 MAX_SECTOR_PREMISES_HARD = 8
-ALLOWED_GENERALIZED_CHANNELS: frozenset[str] = frozenset({"Bw", "Dyw", "Cz", "Dzu", "Dzw"})
 
 
 def _normalize_bounds_map(
@@ -82,28 +81,6 @@ def _resolve_measured_flags(
     raise ValidationError("Especificação de variáveis medidas deve ser Mapping[str, bool] ou lista de nomes.")
 
 
-def _parse_symbolic_matrix(
-    raw_mat: Sequence[Sequence[str | float | int | ParsedExpression]],
-    *,
-    name: str,
-) -> list[list[ParsedExpression]]:
-    if not isinstance(raw_mat, Sequence) or isinstance(raw_mat, (str, bytes)) or len(raw_mat) == 0:
-        raise ValidationError(f"Matriz simbólica {name!r} deve ser uma lista 2D não vazia.")
-    parsed_rows: list[list[ParsedExpression]] = []
-    n_cols: int | None = None
-    for i, row in enumerate(raw_mat):
-        if not isinstance(row, Sequence) or isinstance(row, (str, bytes)) or len(row) == 0:
-            raise ValidationError(f"Linha {i} de {name!r} deve ser sequência não vazia.")
-        if n_cols is None:
-            n_cols = len(row)
-        elif len(row) != n_cols:
-            raise DimensionMismatchError(
-                f"Linhas de {name!r} têm comprimentos inconsistentes ({n_cols} vs {len(row)})."
-            )
-        parsed_rows.append([parse_expression(cell) for cell in row])
-    return parsed_rows
-
-
 def _eval_symbolic_matrix_scalar(
     parsed_mat: list[list[ParsedExpression]],
     env: Mapping[str, float],
@@ -114,22 +91,6 @@ def _eval_symbolic_matrix_scalar(
     for i in range(n_r):
         for j in range(n_c):
             out[i, j] = evaluate_scalar(parsed_mat[i][j], env)
-    return out
-
-
-def _eval_symbolic_matrix_batch(
-    parsed_mat: list[list[ParsedExpression]],
-    env_vec: Mapping[str, np.ndarray],
-    n_pts: int,
-) -> np.ndarray:
-    """Retorna array (n_pts, n_r, n_c) com avaliação vetorizada da matriz simbólica."""
-    n_r = len(parsed_mat)
-    n_c = len(parsed_mat[0])
-    out: np.ndarray = np.empty((n_pts, n_r, n_c), dtype=np.float64)
-    for i in range(n_r):
-        for j in range(n_c):
-            vals = evaluate_vectorized(parsed_mat[i][j], env_vec)
-            out[:, i, j] = np.broadcast_to(vals, (n_pts,))
     return out
 
 
@@ -427,10 +388,10 @@ def _run_offgrid_fidelity_audit(
     max_sum_deviation = float(np.max(np.abs(np.sum(H, axis=1) - 1.0)))
 
     # Avalia matriz empacotada original S(z(xi)) = [A B; C D]
-    A_batch = _eval_symbolic_matrix_batch(parsed_A, z_env, n_pts)
-    B_batch = _eval_symbolic_matrix_batch(parsed_B, z_env, n_pts)
-    C_batch = _eval_symbolic_matrix_batch(parsed_C, z_env, n_pts)
-    D_batch = _eval_symbolic_matrix_batch(parsed_D, z_env, n_pts)
+    A_batch = evaluate_symbolic_matrix_batch(parsed_A, z_env, n_pts)
+    B_batch = evaluate_symbolic_matrix_batch(parsed_B, z_env, n_pts)
+    C_batch = evaluate_symbolic_matrix_batch(parsed_C, z_env, n_pts)
+    D_batch = evaluate_symbolic_matrix_batch(parsed_D, z_env, n_pts)
 
     top = np.concatenate([A_batch, B_batch], axis=2)
     bot = np.concatenate([C_batch, D_batch], axis=2)
@@ -509,91 +470,10 @@ def derive_ts_sector(
                 next_step="Remova as premissas constantes e substitua seus valores escalares em A(z), B(z), C(z), D(z).",
             )
 
-        # Parse e validação dimensional das matrizes simbólicas A, B, C, D
-        parsed_A = _parse_symbolic_matrix(A_expr, name="A")
-        n = len(parsed_A)
-        if len(parsed_A[0]) != n:
-            raise DimensionMismatchError(
-                f"Matriz simbólica A deve ser quadrada (n x n), recebido ({n}, {len(parsed_A[0])})."
-            )
-        parsed_B = _parse_symbolic_matrix(B_expr, name="B")
-        if len(parsed_B) != n:
-            raise DimensionMismatchError(
-                f"Matriz simbólica B deve ter {n} linhas para coincidir com A, recebido {len(parsed_B)}."
-            )
-        m = len(parsed_B[0])
-
-        if C_expr is None:
-            C_raw: list[list[str | float | int]] = [
-                [1.0 if i == j else 0.0 for j in range(n)] for i in range(n)
-            ]
-        else:
-            C_raw = [list(r) for r in C_expr]
-        parsed_C = _parse_symbolic_matrix(C_raw, name="C")
-        p_out = len(parsed_C)
-        if len(parsed_C[0]) != n:
-            raise DimensionMismatchError(
-                f"Matriz simbólica C deve ter {n} colunas para coincidir com A, recebido {len(parsed_C[0])}."
-            )
-
-        if D_expr is None:
-            D_raw: list[list[str | float | int]] = [[0.0 for _ in range(m)] for _ in range(p_out)]
-        else:
-            D_raw = [list(r) for r in D_expr]
-        parsed_D = _parse_symbolic_matrix(D_raw, name="D")
-        if len(parsed_D) != p_out or len(parsed_D[0]) != m:
-            raise DimensionMismatchError(
-                f"Matriz simbólica D deve ter shape ({p_out}, {m}), recebido ({len(parsed_D)}, {len(parsed_D[0])})."
-            )
-
-        # Canais generalizados opcionais (Bw, Dyw, Cz, Dzu, Dzw)
-        parsed_gen: dict[str, list[list[ParsedExpression]]] = {}
-        if generalized_channels is not None:
-            if not isinstance(generalized_channels, Mapping):
-                raise ValidationError("generalized_channels deve ser um mapeamento de matrizes simbólicas.")
-            unknown_ch = set(generalized_channels.keys()) - ALLOWED_GENERALIZED_CHANNELS
-            if unknown_ch:
-                raise ValidationError(
-                    f"Canais generalizados desconhecidos: {sorted(unknown_ch)}. "
-                    f"Permitidos: {sorted(ALLOWED_GENERALIZED_CHANNELS)}."
-                )
-            nw: int | None = None
-            nz: int | None = None
-            for ch_name, ch_raw in generalized_channels.items():
-                pm = _parse_symbolic_matrix(ch_raw, name=ch_name)
-                cr, cc = len(pm), len(pm[0])
-                if ch_name == "Bw":
-                    if cr != n:
-                        raise DimensionMismatchError(f"Bw deve ter {n} linhas, recebido {cr}.")
-                    nw = cc if nw is None else nw
-                    if cc != nw:
-                        raise DimensionMismatchError(f"Dimensão nw inconsistente em Bw ({cc} vs {nw}).")
-                elif ch_name == "Dyw":
-                    if cr != p_out:
-                        raise DimensionMismatchError(f"Dyw deve ter {p_out} linhas, recebido {cr}.")
-                    nw = cc if nw is None else nw
-                    if cc != nw:
-                        raise DimensionMismatchError(f"Dimensão nw inconsistente em Dyw ({cc} vs {nw}).")
-                elif ch_name == "Cz":
-                    if cc != n:
-                        raise DimensionMismatchError(f"Cz deve ter {n} colunas, recebido {cc}.")
-                    nz = cr if nz is None else nz
-                    if cr != nz:
-                        raise DimensionMismatchError(f"Dimensão nz inconsistente em Cz ({cr} vs {nz}).")
-                elif ch_name == "Dzu":
-                    if cc != m:
-                        raise DimensionMismatchError(f"Dzu deve ter {m} colunas, recebido {cc}.")
-                    nz = cr if nz is None else nz
-                    if cr != nz:
-                        raise DimensionMismatchError(f"Dimensão nz inconsistente em Dzu ({cr} vs {nz}).")
-                elif ch_name == "Dzw":
-                    nz = cr if nz is None else nz
-                    nw = cc if nw is None else nw
-                    if cr != nz or cc != nw:
-                        raise DimensionMismatchError(
-                            f"Dzw deve ter shape ({nz}, {nw}), recebido ({cr}, {cc})."
-                        )
-                parsed_gen[ch_name] = pm
+        plant = parse_symbolic_plant(A_expr, B_expr, C_expr, D_expr, generalized_channels)
+        parsed_A, parsed_B, parsed_C, parsed_D = plant.A, plant.B, plant.C, plant.D
+        parsed_gen = plant.generalized
+        n, m, p_out = plant.n, plant.m, plant.p
 
         # Validação estrutural de isolamento e multilinearidade em z
         premise_names = [p["name"] for p in analyzed]

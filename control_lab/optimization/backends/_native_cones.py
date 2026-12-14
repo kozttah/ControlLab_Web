@@ -446,6 +446,65 @@ class _InternalConeBlock:
         return _sym_into(tmp, out)
 
 
+@dataclass(frozen=True)
+class _ScalarConeStorage:
+    offset: np.ndarray
+    row_norms: np.ndarray
+    dense: np.ndarray | None
+    scaled: np.ndarray | None
+    csr: scipy.sparse.csr_matrix | None
+    csc: scipy.sparse.csc_matrix | None
+
+
+def _assemble_scalar_cone(
+    blocks: Sequence[_InternalConeBlock], lp_indices: Sequence[int], m: int
+) -> _ScalarConeStorage:
+    """Empacota os blocos 1×1 na mesma ordem, para ambos os métodos nativos."""
+    q_lp = len(lp_indices)
+    F0_lp = np.empty((q_lp,), dtype=np.float64)
+    f_lp_row_norms = np.empty((q_lp,), dtype=np.float64)
+    nnz_lp = 0
+    for pos, orig_i in enumerate(lp_indices):
+        blk = blocks[orig_i]
+        F0_lp[pos] = float(blk.F0[0, 0])
+        f_lp_row_norms[pos] = blk._f_norm_sum
+        nnz_lp += int(blk._active_keys.size)
+
+    use_sparse_lp = (q_lp * m > 16384) and (nnz_lp < int(0.15 * q_lp * m))
+    if use_sparse_lp:
+        lp_rows_parts: list[np.ndarray] = []
+        lp_cols_parts: list[np.ndarray] = []
+        lp_vals_parts: list[np.ndarray] = []
+        for pos, orig_i in enumerate(lp_indices):
+            blk = blocks[orig_i]
+            ak = blk._active_keys
+            if ak.size > 0:
+                assert blk._F_cols is not None
+                lp_rows_parts.append(np.full((ak.size,), pos, dtype=np.int32))
+                lp_cols_parts.append(ak.astype(np.int32, copy=False))
+                lp_vals_parts.append(blk._F_cols[0, :])
+        if lp_rows_parts:
+            F_lp_csr = scipy.sparse.csr_matrix(
+                (
+                    np.concatenate(lp_vals_parts),
+                    (np.concatenate(lp_rows_parts), np.concatenate(lp_cols_parts)),
+                ),
+                shape=(q_lp, m),
+                dtype=np.float64,
+            )
+        else:
+            F_lp_csr = scipy.sparse.csr_matrix((q_lp, m), dtype=np.float64)
+        return _ScalarConeStorage(F0_lp, f_lp_row_norms, None, None, F_lp_csr, F_lp_csr.tocsc())
+    F_lp_dense = np.zeros((q_lp, m), dtype=np.float64)
+    for pos, orig_i in enumerate(lp_indices):
+        blk = blocks[orig_i]
+        if blk._active_keys.size > 0:
+            assert blk._F_cols is not None
+            F_lp_dense[pos, blk._active_keys] = blk._F_cols[0, :]
+    F_lp_scaled = np.empty((q_lp, m), dtype=np.float64)
+    return _ScalarConeStorage(F0_lp, f_lp_row_norms, F_lp_dense, F_lp_scaled, None, None)
+
+
 def _fill_f3_scaled_cols(
     F_cols: np.ndarray,
     G_invT_b: np.ndarray,

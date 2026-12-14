@@ -11,6 +11,9 @@
  *   diretamente em um `CanonicalSDPProblem` JSON compatível com `CanonicalSDPProblem.from_dict`.
  */
 
+import { invertLmiSquare } from "./lmi_matrix_inverse.ts";
+import { tokenizeLmiExpression, type LmiExpressionToken as Token } from "./lmi_expression_tokens.ts";
+
 import type { PackedSparseCooPayload } from "../../bridge/protocol.ts";
 import {
   parseLmiDsl,
@@ -145,93 +148,6 @@ interface AffineMatrix {
     constCoeff: number;
     terms: Map<number, number>;
   };
-}
-
-interface Token {
-  type: "num" | "id" | "op" | "lparen" | "rparen" | "lbracket" | "rbracket" | "comma" | "semi" | "quote" | "dotT" | "star";
-  val: string;
-  pos: number;
-}
-
-function tokenizeExpr(expr: string): Token[] {
-  const tokens: Token[] = [];
-  let i = 0;
-  const len = expr.length;
-  while (i < len) {
-    const ch = expr[i];
-    if (ch === " " || ch === "\t" || ch === "\n" || ch === "\r") {
-      i += 1;
-      continue;
-    }
-    if (ch === "(") {
-      tokens.push({ type: "lparen", val: ch, pos: i });
-      i += 1;
-      continue;
-    }
-    if (ch === ")") {
-      tokens.push({ type: "rparen", val: ch, pos: i });
-      i += 1;
-      continue;
-    }
-    if (ch === "[") {
-      tokens.push({ type: "lbracket", val: ch, pos: i });
-      i += 1;
-      continue;
-    }
-    if (ch === "]") {
-      tokens.push({ type: "rbracket", val: ch, pos: i });
-      i += 1;
-      continue;
-    }
-    if (ch === ",") {
-      tokens.push({ type: "comma", val: ch, pos: i });
-      i += 1;
-      continue;
-    }
-    if (ch === ";") {
-      tokens.push({ type: "semi", val: ch, pos: i });
-      i += 1;
-      continue;
-    }
-    if (ch === "'") {
-      tokens.push({ type: "quote", val: ch, pos: i });
-      i += 1;
-      continue;
-    }
-    if (ch === "*" && (tokens.length === 0 || ["comma", "semi", "lbracket"].includes(tokens[tokens.length - 1].type))) {
-      // Standalone '*' inside bmat cell
-      const nextNonSpace = expr.slice(i + 1).trimStart()[0];
-      if (nextNonSpace === "," || nextNonSpace === ";" || nextNonSpace === "]") {
-        tokens.push({ type: "star", val: "*", pos: i });
-        i += 1;
-        continue;
-      }
-    }
-    if (ch === "+" || ch === "-" || ch === "*" || ch === "@" || ch === "/") {
-      tokens.push({ type: "op", val: ch, pos: i });
-      i += 1;
-      continue;
-    }
-    if (expr.slice(i, i + 2) === ".T" && (i + 2 >= len || !/[A-Za-z0-9_]/.test(expr[i + 2]))) {
-      tokens.push({ type: "dotT", val: ".T", pos: i });
-      i += 2;
-      continue;
-    }
-    const numMatch = /^\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/.exec(expr.slice(i));
-    if (numMatch) {
-      tokens.push({ type: "num", val: numMatch[0], pos: i });
-      i += numMatch[0].length;
-      continue;
-    }
-    const idMatch = /^[A-Za-z_][A-Za-z0-9_]*/.exec(expr.slice(i));
-    if (idMatch) {
-      tokens.push({ type: "id", val: idMatch[0], pos: i });
-      i += idMatch[0].length;
-      continue;
-    }
-    throw new Error(`Caractere inesperado '${ch}' na posição ${i} da expressão '${expr}'.`);
-  }
-  return tokens;
 }
 
 function makeZeroAffine(rows: number, cols: number): AffineMatrix {
@@ -607,50 +523,9 @@ function invertConstantMatrix(a: AffineMatrix): AffineMatrix {
     throw new Error(`inv(X) requer matriz quadrada, recebido (${a.rows}×${a.cols}).`);
   }
   const n = a.rows;
-  const aug: number[][] = Array.from({ length: n }, (_, i) => {
-    const row: number[] = [];
-    for (let j = 0; j < n; j += 1) row.push(a.constMat[i * n + j]);
-    for (let j = 0; j < n; j += 1) row.push(i === j ? 1 : 0);
-    return row;
-  });
-
-  for (let col = 0; col < n; col += 1) {
-    let pivotRow = col;
-    let maxAbs = Math.abs(aug[col][col]);
-    for (let r = col + 1; r < n; r += 1) {
-      const cand = Math.abs(aug[r][col]);
-      if (cand > maxAbs) {
-        maxAbs = cand;
-        pivotRow = r;
-      }
-    }
-    if (maxAbs <= 1e-13) {
-      throw new Error("Matriz singular encontrada em inv(...).");
-    }
-    if (pivotRow !== col) {
-      const tmp = aug[col];
-      aug[col] = aug[pivotRow];
-      aug[pivotRow] = tmp;
-    }
-    const pivot = aug[col][col];
-    for (let j = 0; j < 2 * n; j += 1) aug[col][j] /= pivot;
-    for (let r = 0; r < n; r += 1) {
-      if (r === col) continue;
-      const factor = aug[r][col];
-      if (factor === 0) continue;
-      for (let j = 0; j < 2 * n; j += 1) {
-        aug[r][j] -= factor * aug[col][j];
-      }
-    }
-  }
-
-  const invMat = new Float64Array(n * n);
-  for (let i = 0; i < n; i += 1) {
-    for (let j = 0; j < n; j += 1) {
-      invMat[i * n + j] = aug[i][n + j];
-    }
-  }
-  return { rows: n, cols: n, constMat: invMat, terms: new Map<number, Float64Array>() };
+  const inverse = invertLmiSquare(a.constMat, n);
+  if (!inverse.ok) throw new Error("Matriz singular encontrada em inv(...).");
+  return { rows: n, cols: n, constMat: Float64Array.from(inverse.data), terms: new Map() };
 }
 
 function traceAffine(a: AffineMatrix): AffineMatrix {
@@ -776,7 +651,7 @@ class ExprEvaluator {
     paramMap: ReadonlyMap<string, number>,
     nVerts: number,
   ) {
-    this.tokens = tokenizeExpr(expr);
+    this.tokens = tokenizeLmiExpression(expr, "compile");
     this.binding = binding;
     this.ctx = ctx;
     this.varMap = varMap;

@@ -10,6 +10,8 @@
  *   `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `sinh`, `cosh`, `tanh`, `exp`, `log`, `sqrt`, `abs`, `min`, `max`.
  */
 
+import { tokenizeLmiExpression, type LmiExpressionToken as MathToken } from "./lmi_expression_tokens.ts";
+
 export interface TsPremiseDomain {
   name: string;
   min: number;
@@ -36,11 +38,6 @@ type MathAstNode =
   | { kind: "binary"; op: "+" | "-" | "*" | "/" | "^"; left: MathAstNode; right: MathAstNode }
   | { kind: "call"; fn: string; args: MathAstNode[] };
 
-interface MathToken {
-  type: "num" | "id" | "op" | "lparen" | "rparen" | "comma";
-  val: string;
-  pos: number;
-}
 
 const UNARY_FUNCTIONS: Record<string, (x: number) => number> = {
   sin: Math.sin,
@@ -73,52 +70,6 @@ const BINARY_FUNCTIONS: Record<string, (a: number, b: number) => number> = {
   max: Math.max,
 };
 
-function tokenizeMathExpr(expr: string): MathToken[] {
-  const tokens: MathToken[] = [];
-  let i = 0;
-  const len = expr.length;
-  while (i < len) {
-    const ch = expr[i];
-    if (ch === " " || ch === "\t" || ch === "\n" || ch === "\r") {
-      i += 1;
-      continue;
-    }
-    if (ch === "(") {
-      tokens.push({ type: "lparen", val: ch, pos: i });
-      i += 1;
-      continue;
-    }
-    if (ch === ")") {
-      tokens.push({ type: "rparen", val: ch, pos: i });
-      i += 1;
-      continue;
-    }
-    if (ch === ",") {
-      tokens.push({ type: "comma", val: ch, pos: i });
-      i += 1;
-      continue;
-    }
-    if (ch === "+" || ch === "-" || ch === "*" || ch === "/" || ch === "^") {
-      tokens.push({ type: "op", val: ch, pos: i });
-      i += 1;
-      continue;
-    }
-    const numMatch = /^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/.exec(expr.slice(i));
-    if (numMatch) {
-      tokens.push({ type: "num", val: numMatch[0], pos: i });
-      i += numMatch[0].length;
-      continue;
-    }
-    const idMatch = /^[A-Za-z_][A-Za-z0-9_]*/.exec(expr.slice(i));
-    if (idMatch) {
-      tokens.push({ type: "id", val: idMatch[0], pos: i });
-      i += idMatch[0].length;
-      continue;
-    }
-    throw new Error(`Caractere inesperado '${ch}' na posição ${i}.`);
-  }
-  return tokens;
-}
 
 class MathExprParser {
   private readonly tokens: MathToken[];
@@ -350,7 +301,7 @@ export function compileMathExpression(
   expression: string,
 ): (env: Record<string, number>) => number {
   const trimmed = expression.trim();
-  const tokens = tokenizeMathExpr(trimmed);
+  const tokens = tokenizeLmiExpression(trimmed, "membership");
   const ast = new MathExprParser(tokens).parse();
   return (env: Record<string, number>): number => {
     const val = evalAstNode(ast, env);

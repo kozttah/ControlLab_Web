@@ -323,9 +323,9 @@ def _projection_operators(
     """
     import numpy as np
 
+    from control_lab.fuzzy._symbolic_plant import ParsedPlant, assemble_block_batch
     from control_lab.fuzzy.femt import femt_svd_decompose
     from control_lab.fuzzy.tpmt import (
-        _assemble_block_batch,
         hooi_sampled_func,
         hosvd_sampled_func,
         resample_basis_1d,
@@ -346,11 +346,8 @@ def _projection_operators(
     generalized = {key: value for key, value in parsed.items() if key not in {"A", "B", "C", "D"}}
     nw = next((len(parsed[key][0]) for key in ("Bw", "Dyw", "Dzw") if key in parsed), 0)
     nz = next((len(parsed[key]) for key in ("Cz", "Dzu", "Dzw") if key in parsed), 0)
-    samples = _assemble_block_batch(
-        parsed["A"], parsed["B"], parsed["C"], parsed["D"], generalized, env,
-        math.prod(dimensions),
-        n=model.n_states, m=model.n_inputs, p_out=model.n_outputs, nw=nw, nz=nz,
-    )
+    plant = ParsedPlant(parsed["A"], parsed["B"], parsed["C"], parsed["D"], generalized, nw, nz)
+    samples = assemble_block_batch(plant, env, math.prod(dimensions))
 
     if topology == "femt_simplicial":
         bases = [femt_svd_decompose(samples, rank=int(recipe["svd_rank"])).U_raw]

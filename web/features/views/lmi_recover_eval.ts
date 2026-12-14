@@ -9,6 +9,9 @@
  *   seguido de `recover alpha_eff = trace(P) / 2`).
  */
 
+import { invertLmiSquare, LMI_PIVOT_TOLERANCE } from "./lmi_matrix_inverse.ts";
+import { tokenizeLmiExpression, type LmiExpressionToken as RecToken } from "./lmi_expression_tokens.ts";
+
 import type {
   LmiDslParseResult,
   LmiDslQuantifier,
@@ -46,89 +49,6 @@ interface EvalValue {
   isScalar?: boolean;
   isZeroLiteral?: boolean;
   scalableIdentity?: number;
-}
-
-interface RecToken {
-  type:
-    | "num"
-    | "id"
-    | "op"
-    | "lparen"
-    | "rparen"
-    | "lbracket"
-    | "rbracket"
-    | "comma"
-    | "quote"
-    | "dotT";
-  val: string;
-  pos: number;
-}
-
-function tokenizeRecoverExpr(expr: string): RecToken[] {
-  const tokens: RecToken[] = [];
-  let i = 0;
-  const len = expr.length;
-  while (i < len) {
-    const ch = expr[i];
-    if (ch === " " || ch === "\t" || ch === "\n" || ch === "\r") {
-      i += 1;
-      continue;
-    }
-    if (ch === "(") {
-      tokens.push({ type: "lparen", val: ch, pos: i });
-      i += 1;
-      continue;
-    }
-    if (ch === ")") {
-      tokens.push({ type: "rparen", val: ch, pos: i });
-      i += 1;
-      continue;
-    }
-    if (ch === "[") {
-      tokens.push({ type: "lbracket", val: ch, pos: i });
-      i += 1;
-      continue;
-    }
-    if (ch === "]") {
-      tokens.push({ type: "rbracket", val: ch, pos: i });
-      i += 1;
-      continue;
-    }
-    if (ch === ",") {
-      tokens.push({ type: "comma", val: ch, pos: i });
-      i += 1;
-      continue;
-    }
-    if (ch === "'") {
-      tokens.push({ type: "quote", val: ch, pos: i });
-      i += 1;
-      continue;
-    }
-    if (ch === "+" || ch === "-" || ch === "*" || ch === "@" || ch === "/") {
-      tokens.push({ type: "op", val: ch, pos: i });
-      i += 1;
-      continue;
-    }
-    if (expr.slice(i, i + 2) === ".T" && (i + 2 >= len || !/[A-Za-z0-9_]/.test(expr[i + 2]))) {
-      tokens.push({ type: "dotT", val: ".T", pos: i });
-      i += 2;
-      continue;
-    }
-    const numMatch = /^\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/.exec(expr.slice(i));
-    if (numMatch) {
-      tokens.push({ type: "num", val: numMatch[0], pos: i });
-      i += numMatch[0].length;
-      continue;
-    }
-    const idMatch = /^[A-Za-z_][A-Za-z0-9_]*/.exec(expr.slice(i));
-    if (idMatch) {
-      tokens.push({ type: "id", val: idMatch[0], pos: i });
-      i += idMatch[0].length;
-      continue;
-    }
-    throw new Error(`Caractere inesperado '${ch}' na posição ${i} da expressão '${expr}'.`);
-  }
-  return tokens;
 }
 
 function makeScalarVal(v: number, isZeroLiteral = false): EvalValue {
@@ -325,60 +245,21 @@ export function invertDenseMatrix(mat: DenseMatrixValue): DenseMatrixValue {
   }
   if (n === 1) {
     const v = mat.data[0];
-    if (!Number.isFinite(v) || Math.abs(v) <= 1e-13) {
+    if (!Number.isFinite(v) || Math.abs(v) <= LMI_PIVOT_TOLERANCE) {
       throw new Error("Matriz/escalar singular em inv(...) — pivô nulo.");
     }
     return { rows: 1, cols: 1, data: [1 / v] };
   }
 
-  const aug: number[][] = Array.from({ length: n }, (_, i) => {
-    const row: number[] = [];
-    for (let j = 0; j < n; j += 1) row.push(mat.data[i * n + j]);
-    for (let j = 0; j < n; j += 1) row.push(i === j ? 1 : 0);
-    return row;
-  });
-
-  for (let col = 0; col < n; col += 1) {
-    let pivotRow = col;
-    let maxAbs = Math.abs(aug[col][col]);
-    for (let r = col + 1; r < n; r += 1) {
-      const cand = Math.abs(aug[r][col]);
-      if (cand > maxAbs) {
-        maxAbs = cand;
-        pivotRow = r;
-      }
-    }
-    if (!Number.isFinite(maxAbs) || maxAbs <= 1e-13) {
-      throw new Error(`Matriz singular ou mal-condicionada em inv(...) (pivô ${maxAbs.toExponential(2)} na coluna ${col + 1}).`);
-    }
-    if (pivotRow !== col) {
-      const tmp = aug[col];
-      aug[col] = aug[pivotRow];
-      aug[pivotRow] = tmp;
-    }
-    const pivot = aug[col][col];
-    for (let j = 0; j < 2 * n; j += 1) aug[col][j] /= pivot;
-    for (let r = 0; r < n; r += 1) {
-      if (r === col) continue;
-      const factor = aug[r][col];
-      if (factor === 0) continue;
-      for (let j = 0; j < 2 * n; j += 1) {
-        aug[r][j] -= factor * aug[col][j];
-      }
-    }
+  const inverse = invertLmiSquare(mat.data, n, true);
+  if (!inverse.ok) {
+    const { pivotMagnitude, column } = inverse;
+    throw new Error(`Matriz singular ou mal-condicionada em inv(...) (pivô ${pivotMagnitude.toExponential(2)} na coluna ${column + 1}).`);
   }
-
-  const invData: number[] = [];
-  for (let i = 0; i < n; i += 1) {
-    for (let j = 0; j < n; j += 1) {
-      const v = aug[i][n + j];
-      if (!Number.isFinite(v)) {
-        throw new Error("Resultado não finito ao inverter matriz em inv(...).");
-      }
-      invData.push(v);
-    }
+  if (!inverse.data.every(Number.isFinite)) {
+    throw new Error("Resultado não finito ao inverter matriz em inv(...).");
   }
-  return { rows: n, cols: n, data: invData };
+  return { rows: n, cols: n, data: inverse.data };
 }
 
 class RecoverExprEvaluator {
@@ -398,7 +279,7 @@ class RecoverExprEvaluator {
     compileCtx: LmiCompileContext | undefined,
     nVerts: number,
   ) {
-    this.tokens = tokenizeRecoverExpr(expr);
+    this.tokens = tokenizeLmiExpression(expr, "recover");
     this.binding = binding;
     this.varMap = varMap;
     this.paramMap = paramMap;

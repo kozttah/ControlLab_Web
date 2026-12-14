@@ -37,13 +37,16 @@ from control_lab.diagnostics import (
     build_provenance,
 )
 
+from ._symbolic_plant import (
+    active_premises,
+    assemble_block_batch,
+    build_ast_varying_mask,
+    parse_symbolic_plant,
+)
 from .sector_nonlinearity import (
-    ALLOWED_GENERALIZED_CHANNELS,
     _normalize_bounds_map,
-    _parse_symbolic_matrix,
     _resolve_measured_flags,
 )
-from .symbolic_qlpv import ParsedExpression
 from .tpmt import (
     MAX_TPMT_DIMS_HARD,
     MAX_TPMT_DIMS_WARN,
@@ -54,7 +57,6 @@ from .tpmt import (
     MAX_TPMT_RULES_HARD,
     MAX_TPMT_RULES_WARN,
     SUPPORTED_HULL_TYPES,
-    _assemble_block_batch,
     _resolve_per_axis_int,
     cno_matrix,
     mgk_matrix,
@@ -548,49 +550,6 @@ def evaluate_femt_delaunay(
 # ---------------------------------------------------------------------------
 
 
-def _build_ast_varying_mask(
-    parsed_A: list[list[ParsedExpression]],
-    parsed_B: list[list[ParsedExpression]],
-    parsed_C: list[list[ParsedExpression]],
-    parsed_D: list[list[ParsedExpression]],
-    parsed_gen: Mapping[str, list[list[ParsedExpression]]],
-    *,
-    n: int,
-    m: int,
-    p_out: int,
-    nw: int,
-    nz: int,
-) -> np.ndarray:
-    """Constrói máscara booleana `(M1, M2)` indicando entradas com variáveis ativas na AST."""
-    m1 = n + p_out + nz
-    m2 = n + m + nw
-    mask: np.ndarray = np.zeros((m1, m2), dtype=bool)
-
-    def _fill(block: list[list[ParsedExpression]], r0: int, c0: int) -> None:
-        for i, row in enumerate(block):
-            for j, pe in enumerate(row):
-                if len(pe.active_variables) > 0:
-                    mask[r0 + i, c0 + j] = True
-
-    _fill(parsed_A, 0, 0)
-    _fill(parsed_B, 0, n)
-    _fill(parsed_C, n, 0)
-    _fill(parsed_D, n, n)
-    if nw > 0:
-        if "Bw" in parsed_gen:
-            _fill(parsed_gen["Bw"], 0, n + m)
-        if "Dyw" in parsed_gen:
-            _fill(parsed_gen["Dyw"], n, n + m)
-    if nz > 0:
-        if "Cz" in parsed_gen:
-            _fill(parsed_gen["Cz"], n + p_out, 0)
-        if "Dzu" in parsed_gen:
-            _fill(parsed_gen["Dzu"], n + p_out, n)
-        if nw > 0 and "Dzw" in parsed_gen:
-            _fill(parsed_gen["Dzw"], n + p_out, n + m)
-    return mask
-
-
 def derive_ts_femt(
     state_bounds: Mapping[str, Sequence[float]],
     A_expr: Sequence[Sequence[str | float | int]],
@@ -643,116 +602,12 @@ def derive_ts_femt(
                 f"mesh_kind inválido: {mesh_kind!r}. Suportados: {sorted(SUPPORTED_FEMT_MESH_KINDS)}."
             )
 
-        # Parse e validação dimensional das matrizes A, B, C, D e canais generalizados
-        parsed_A = _parse_symbolic_matrix(A_expr, name="A")
-        n = len(parsed_A)
-        if len(parsed_A[0]) != n:
-            raise DimensionMismatchError(
-                f"Matriz simbólica A deve ser quadrada (n x n), recebido ({n}, {len(parsed_A[0])})."
-            )
-        parsed_B = _parse_symbolic_matrix(B_expr, name="B")
-        if len(parsed_B) != n:
-            raise DimensionMismatchError(
-                f"Matriz simbólica B deve ter {n} linhas para coincidir com A, recebido {len(parsed_B)}."
-            )
-        m = len(parsed_B[0])
-
-        if C_expr is None:
-            C_raw: list[list[str | float | int]] = [
-                [1.0 if i == j else 0.0 for j in range(n)] for i in range(n)
-            ]
-        else:
-            C_raw = [list(r) for r in C_expr]
-        parsed_C = _parse_symbolic_matrix(C_raw, name="C")
-        p_out = len(parsed_C)
-        if len(parsed_C[0]) != n:
-            raise DimensionMismatchError(
-                f"Matriz simbólica C deve ter {n} colunas para coincidir com A, recebido {len(parsed_C[0])}."
-            )
-
-        if D_expr is None:
-            D_raw: list[list[str | float | int]] = [[0.0 for _ in range(m)] for _ in range(p_out)]
-        else:
-            D_raw = [list(r) for r in D_expr]
-        parsed_D = _parse_symbolic_matrix(D_raw, name="D")
-        if len(parsed_D) != p_out or len(parsed_D[0]) != m:
-            raise DimensionMismatchError(
-                f"Matriz simbólica D deve ter shape ({p_out}, {m}), recebido ({len(parsed_D)}, {len(parsed_D[0])})."
-            )
-
-        parsed_gen: dict[str, list[list[ParsedExpression]]] = {}
-        nw = 0
-        nz = 0
-        if generalized_channels is not None:
-            if not isinstance(generalized_channels, Mapping):
-                raise ValidationError("generalized_channels deve ser um mapeamento de matrizes simbólicas.")
-            unknown_ch = set(generalized_channels.keys()) - ALLOWED_GENERALIZED_CHANNELS
-            if unknown_ch:
-                raise ValidationError(
-                    f"Canais generalizados desconhecidos: {sorted(unknown_ch)}. "
-                    f"Permitidos: {sorted(ALLOWED_GENERALIZED_CHANNELS)}."
-                )
-            nw_opt: int | None = None
-            nz_opt: int | None = None
-            for ch_name, ch_raw in generalized_channels.items():
-                pm = _parse_symbolic_matrix(ch_raw, name=ch_name)
-                cr, cc = len(pm), len(pm[0])
-                if ch_name == "Bw":
-                    if cr != n:
-                        raise DimensionMismatchError(f"Bw deve ter {n} linhas, recebido {cr}.")
-                    nw_opt = cc if nw_opt is None else nw_opt
-                    if cc != nw_opt:
-                        raise DimensionMismatchError(f"Dimensão nw inconsistente em Bw ({cc} vs {nw_opt}).")
-                elif ch_name == "Dyw":
-                    if cr != p_out:
-                        raise DimensionMismatchError(f"Dyw deve ter {p_out} linhas, recebido {cr}.")
-                    nw_opt = cc if nw_opt is None else nw_opt
-                    if cc != nw_opt:
-                        raise DimensionMismatchError(f"Dimensão nw inconsistente em Dyw ({cc} vs {nw_opt}).")
-                elif ch_name == "Cz":
-                    if cc != n:
-                        raise DimensionMismatchError(f"Cz deve ter {n} colunas, recebido {cc}.")
-                    nz_opt = cr if nz_opt is None else nz_opt
-                    if cr != nz_opt:
-                        raise DimensionMismatchError(f"Dimensão nz inconsistente em Cz ({cr} vs {nz_opt}).")
-                elif ch_name == "Dzu":
-                    if cc != m:
-                        raise DimensionMismatchError(f"Dzu deve ter {m} colunas, recebido {cc}.")
-                    nz_opt = cr if nz_opt is None else nz_opt
-                    if cr != nz_opt:
-                        raise DimensionMismatchError(f"Dimensão nz inconsistente em Dzu ({cr} vs {nz_opt}).")
-                elif ch_name == "Dzw":
-                    nz_opt = cr if nz_opt is None else nz_opt
-                    nw_opt = cc if nw_opt is None else nw_opt
-                    if cr != nz_opt or cc != nw_opt:
-                        raise DimensionMismatchError(
-                            f"Dzw deve ter shape ({nz_opt}, {nw_opt}), recebido ({cr}, {cc})."
-                        )
-                parsed_gen[ch_name] = pm
-            nw = nw_opt or 0
-            nz = nz_opt or 0
-
-        # Extração automática das variáveis não-lineares ativas p = [p_1, ..., p_D]
-        warnings_list: list[WarningItem] = []
-        active_set: set[str] = set()
-        for pm in (parsed_A, parsed_B, parsed_C, parsed_D, *parsed_gen.values()):
-            for row in pm:
-                for pe in row:
-                    warnings_list.extend(pe.rewrites)
-                    for v in pe.active_variables:
-                        active_set.add(v)
-
-        unknown_vars = sorted(v for v in active_set if v not in all_domain_bounds)
-        if unknown_vars:
-            raise ValidationError(
-                message=(
-                    f"Expressões matriciais referenciam variáveis sem limites em "
-                    f"state_bounds/external_bounds: {unknown_vars}."
-                ),
-                parameters={"unknown_variables": unknown_vars},
-            )
-
-        p_names = [v for v in all_domain_bounds.keys() if v in active_set]
+        plant = parse_symbolic_plant(A_expr, B_expr, C_expr, D_expr, generalized_channels)
+        parsed_A, parsed_B, parsed_C, parsed_D = plant.A, plant.B, plant.C, plant.D
+        parsed_gen = plant.generalized
+        n, m, p_out = plant.n, plant.m, plant.p
+        nw, nz = plant.nw, plant.nz
+        p_names, warnings_list = active_premises(plant, all_domain_bounds)
         d_len = len(p_names)
         if d_len == 0:
             raise ValidationError(
@@ -880,37 +735,13 @@ def derive_ts_femt(
         nodes = np.column_stack([m_d.ravel() for m_d in mesh])  # (N_g, D)
         env_grid = {p_names[d]: nodes[:, d] for d in range(d_len)}
 
-        S_batch_grid = _assemble_block_batch(
-            parsed_A,
-            parsed_B,
-            parsed_C,
-            parsed_D,
-            parsed_gen,
-            env_grid,
-            total_nodes,
-            n=n,
-            m=m,
-            p_out=p_out,
-            nw=nw,
-            nz=nz,
-        )  # (N_g, M1, M2)
+        S_batch_grid = assemble_block_batch(plant, env_grid, total_nodes)  # (N_g, M1, M2)
 
         # 2. Partição estrutural I_const U I_var + SVD econômica centrada sobre o delta
         X_T = S_batch_grid.reshape(total_nodes, m_vec)
         mean_full = np.mean(X_T, axis=0)
         delta_full = X_T - mean_full[None, :]
-        ast_varying_mask = _build_ast_varying_mask(
-            parsed_A,
-            parsed_B,
-            parsed_C,
-            parsed_D,
-            parsed_gen,
-            n=n,
-            m=m,
-            p_out=p_out,
-            nw=nw,
-            nz=nz,
-        ).reshape(-1)
+        ast_varying_mask = build_ast_varying_mask(plant).reshape(-1)
         num_varying_mask = np.max(np.abs(delta_full), axis=0) > 1e-14 * (1.0 + np.abs(mean_full))
         varying_mask = ast_varying_mask & num_varying_mask
         n_varying_entries = int(np.sum(varying_mask))
@@ -1182,20 +1013,7 @@ def derive_ts_femt(
         n_val_actual = int(val_pts.shape[0])
         env_val = {p_names[d]: val_pts[:, d] for d in range(d_len)}
 
-        S_val_true = _assemble_block_batch(
-            parsed_A,
-            parsed_B,
-            parsed_C,
-            parsed_D,
-            parsed_gen,
-            env_val,
-            n_val_actual,
-            n=n,
-            m=m,
-            p_out=p_out,
-            nw=nw,
-            nz=nz,
-        )
+        S_val_true = assemble_block_batch(plant, env_val, n_val_actual)
         if m_kind == "kuhn_delaunay":
             H_val = evaluate_femt_kuhn_delaunay(val_pts, axes_grids, W_nodal)
         else:

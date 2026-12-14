@@ -1,3 +1,4 @@
+import { invertLmiSquare } from "./lmi_matrix_inverse.ts";
 import { syncSelectOptions } from "../../app/select_options.ts";
 import { parseDecimalInput, decimalInputText } from "../../app/decimal_input.ts";
 /**
@@ -316,50 +317,9 @@ function invertMatrix(
 ): { rows: number; cols: number; data: number[] } | null {
   const n = mat.rows;
   if (n !== mat.cols || n < 1 || n > 16) return null;
-  const aug: number[][] = Array.from({ length: n }, (_, i) => {
-    const row: number[] = [];
-    for (let j = 0; j < n; j += 1) row.push(mat.data[i * n + j]);
-    for (let j = 0; j < n; j += 1) row.push(i === j ? 1 : 0);
-    return row;
-  });
-
-  for (let col = 0; col < n; col += 1) {
-    let pivotRow = col;
-    let maxAbs = Math.abs(aug[col][col]);
-    for (let r = col + 1; r < n; r += 1) {
-      const cand = Math.abs(aug[r][col]);
-      if (cand > maxAbs) {
-        maxAbs = cand;
-        pivotRow = r;
-      }
-    }
-    if (maxAbs <= 1e-13) return null;
-    if (pivotRow !== col) {
-      const tmp = aug[col];
-      aug[col] = aug[pivotRow];
-      aug[pivotRow] = tmp;
-    }
-    const pivot = aug[col][col];
-    for (let j = 0; j < 2 * n; j += 1) aug[col][j] /= pivot;
-    for (let r = 0; r < n; r += 1) {
-      if (r === col) continue;
-      const factor = aug[r][col];
-      if (factor === 0) continue;
-      for (let j = 0; j < 2 * n; j += 1) {
-        aug[r][j] -= factor * aug[col][j];
-      }
-    }
-  }
-
-  const invData: number[] = [];
-  for (let i = 0; i < n; i += 1) {
-    for (let j = 0; j < n; j += 1) {
-      const v = aug[i][n + j];
-      if (!Number.isFinite(v)) return null;
-      invData.push(v);
-    }
-  }
-  return { rows: n, cols: n, data: invData };
+  const inverse = invertLmiSquare(mat.data, n);
+  if (!inverse.ok || !inverse.data.every(Number.isFinite)) return null;
+  return { rows: n, cols: n, data: inverse.data };
 }
 
 function formatGainFromQY(

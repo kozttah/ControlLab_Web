@@ -1,0 +1,532 @@
+"""Approximate harmonic GPI with an actor-only verification rollout."""
+
+from __future__ import annotations
+
+from math import ceil
+from time import perf_counter
+
+import numpy as np
+from scipy.special import expit
+
+from control_lab.diagnostics import ResourceLimitError, ValidationError
+
+from .meshless_greedy import greedy_action
+from .meshless_model import MeshlessModel, harmonic_transport
+
+
+class Network:
+    """Two width-32 ReLU layers; output activation is task specific."""
+
+    def __init__(self, n, p, rng, actor=False):
+        self.actor = actor
+        self.params = []
+        for a, b in ((n, 32), (32, 32), (32, p)):
+            self.params.extend((rng.normal(0, np.sqrt(2 / (a + b)), (a, b)), np.zeros(b)))
+        self.m = [np.zeros_like(p) for p in self.params]
+        self.v = [np.zeros_like(p) for p in self.params]
+        self.t = 0
+
+    def forward(self, x):
+        z = np.maximum(0, x @ self.params[0] + self.params[1])
+        h = np.maximum(0, z @ self.params[2] + self.params[3])
+        raw = h @ self.params[4] + self.params[5]
+        return (np.tanh(raw) if self.actor else expit(raw)), z, h
+
+    def epoch(self, x, target, batch, rng, cancelled):
+        for start in range(0, len(x), batch):
+            if cancelled():
+                return False
+            if start == 0:
+                indices = rng.permutation(len(x))
+            i = indices[start : start + batch]
+            y, z, h = self.forward(x[i])
+            d = 2 * (y - target[i]) / y.size
+            d *= (1 - y * y) if self.actor else y * (1 - y)
+            d2 = (d @ self.params[4].T) * (h > 0)
+            d1 = (d2 @ self.params[2].T) * (z > 0)
+            grads = (x[i].T @ d1, d1.sum(0), z.T @ d2, d2.sum(0), h.T @ d, d.sum(0))
+            self.t += 1
+            for j, g in enumerate(grads):
+                self.m[j] = 0.9 * self.m[j] + 0.1 * g
+                self.v[j] = 0.999 * self.v[j] + 0.001 * g * g
+                self.params[j] -= (
+                    0.001
+                    * (self.m[j] / (1 - 0.9**self.t))
+                    / (np.sqrt(self.v[j] / (1 - 0.999**self.t)) + 1e-8)
+                )
+                if not np.isfinite(self.params[j]).all():
+                    raise FloatingPointError("nonfinite meshless network")
+        return True
+
+    def export(self):
+        return dict(
+            weights=[p.tolist() for p in self.params[::2]],
+            biases=[p.tolist() for p in self.params[1::2]],
+        )
+
+
+def _actor(model, network):
+    return lambda x: np.asarray(
+        model.denormalize_action(
+            network.forward(np.asarray(model.normalize_state(np.asarray(x)))[None, :])[0][0]
+        )
+    )
+
+
+def meshless_actor(problem, weights):
+    """Reconstruct a physical-state policy from validated finite dense tensors."""
+    model = MeshlessModel.from_problem(problem)
+    n = len(model.state_lower)
+    m = len(model.action_lower)
+    ws = [np.asarray(a, dtype=float) for a in weights["weights"]]
+    bs = [np.asarray(a, dtype=float) for a in weights["biases"]]
+    if (
+        [w.shape for w in ws] != [(n, 32), (32, 32), (32, m)]
+        or [b.shape for b in bs] != [(32,), (32,), (m,)]
+        or not all(np.isfinite(a).all() for a in (*ws, *bs))
+    ):
+        raise ValueError("invalid meshless actor weights")
+    network = Network(n, m, np.random.default_rng(0), True)
+    network.params = [p for pair in zip(ws, bs) for p in pair]
+    return _actor(model, network)
+
+
+def _inside(problem, x):
+    return bool(
+        np.all(x >= np.asarray(problem.target_lower))
+        and np.all(x <= np.asarray(problem.target_upper))
+    )
+
+
+def _dist(problem, x):
+    return float(
+        np.linalg.norm(
+            np.maximum(
+                np.maximum(
+                    np.asarray(problem.target_lower) - x, x - np.asarray(problem.target_upper)
+                ),
+                0,
+            )
+        )
+    )
+
+
+def diagnose_meshless_actor(problem, actor, options=None, *, progress=None, cancelled=None):
+    """Run the same actor both before and after contact. No teacher is accepted."""
+    spec = options or problem.test_battery
+    cancel = cancelled or (lambda: False)
+    model = MeshlessModel.from_problem(problem)
+    rows = []
+    partial = False
+    decision_count = 0
+    decision_seconds = 0.0
+    for j, initial in enumerate(spec.initial_states):
+        if cancel():
+            partial = True
+            break
+        x = np.asarray(initial, dtype=float)
+        t = cost = outside = 0.0
+        max_distance = _dist(problem, x)
+        first = None
+        actions, states, times = [], [x.tolist()], [0.0]
+        exits = returns = 0
+        was_inside = False
+        reason = "arrival_timeout"
+        transition_status = None
+        phase_elapsed = 0.0
+        post_steps = 0
+        while True:
+            phase_limit = spec.arrival_timeout if first is None else spec.post_contact_window
+            remaining = phase_limit - phase_elapsed
+            if remaining <= 0.0:
+                if first is not None and post_steps:
+                    reason = "observation_complete"
+                elif first is not None:
+                    reason = "numerical_failure"
+                break
+            step = min(problem.dt, remaining)
+            next_t = t + step
+            next_elapsed = phase_limit if step == remaining else phase_elapsed + step
+            if (
+                not np.isfinite(next_t)
+                or next_t <= t
+                or next_elapsed <= phase_elapsed
+                or step / spec.substeps <= 0.0
+            ):
+                reason = "numerical_failure"
+                break
+            if cancel():
+                partial, reason = True, "cancelled"
+                break
+            started = perf_counter()
+            try:
+                u = np.asarray(actor(x), dtype=float)
+            except (ValueError, TypeError, ArithmeticError):
+                partial, reason = True, "infrastructure_error"
+                break
+            decision_seconds += perf_counter() - started
+            decision_count += 1
+            if (
+                u.shape != model.action_lower.shape
+                or not np.isfinite(u).all()
+                or np.any(u < model.action_lower)
+                or np.any(u > model.action_upper)
+            ):
+                reason = "invalid_action"
+                break
+            tr = model.transition(
+                x,
+                u,
+                substeps=spec.substeps,
+                stop_at_target=False,
+                duration=step,
+                accumulate_cost=first is None,
+            )
+            if tr.status != "ok":
+                transition_status = tr.status
+                reason = "numerical_failure" if tr.status == "invalid_cost" else tr.status
+                break
+            x = tr.x_next
+            t = next_t
+            phase_elapsed = next_elapsed
+            inside = _inside(problem, x)
+            actions.append(u.tolist())
+            times.append(t)
+            states.append(x.tolist())
+            max_distance = max(max_distance, _dist(problem, x))
+            if first is None:
+                cost += tr.cost
+                if inside:
+                    first = t
+                    phase_elapsed = 0.0
+            else:
+                post_steps += 1
+                exits += int(was_inside and not inside)
+                returns += int(not was_inside and inside)
+                outside += step if not inside else 0.0
+            was_inside = inside
+        complete = first is not None and reason == "observation_complete"
+        rows.append(
+            dict(
+                initial_state=list(initial),
+                arrival_time=first,
+                arrival_cost=cost if first is not None else None,
+                reached=first is not None,
+                window_completed=complete,
+                stayed=complete and exits == 0,
+                outside_time=outside,
+                exits=exits,
+                returns=returns,
+                final_in_target=was_inside,
+                max_distance=max_distance,
+                transition_status=transition_status,
+                stop_reason=reason,
+                reason=reason,
+                states=states,
+                actions=actions,
+                times=times,
+            )
+        )
+        if progress:
+            progress({"phase": "test", "completed": j + 1, "total": len(spec.initial_states)})
+        if partial:
+            break
+    occurrences = any(not r["stayed"] for r in rows)
+    return dict(
+        status=(
+            "incomplete"
+            if partial
+            else "completed_with_issues"
+            if occurrences
+            else "completed_without_issues"
+        ),
+        rows=rows,
+        runs=rows,
+        requested=len(spec.initial_states),
+        executed=len(rows),
+        arrived=sum(r["reached"] for r in rows),
+        windows_completed=sum(r["window_completed"] for r in rows),
+        uninterrupted=sum(r["stayed"] for r in rows),
+        seed=spec.seed,
+        arrival_timeout=spec.arrival_timeout,
+        post_contact_window=spec.post_contact_window,
+        substeps=spec.substeps,
+        decisions=decision_count,
+        mean_actor_latency_seconds=decision_seconds / decision_count if decision_count else None,
+    )
+
+
+def estimate_meshless_gpi_resources(problem, options=None):
+    """Conservative working-set estimate, not measured worker memory."""
+    spec = options or problem.training
+    n, m = len(problem.states), len(problem.actions)
+    pc = (n + 1) * 32 + 33 * 32 + 33
+    pa = (n + 1) * 32 + 33 * 32 + 33 * m
+    batch = min(spec.points, spec.batch_size)
+    diagnostic_steps = len(problem.test_battery.initial_states) * (
+        2
+        + ceil(
+            (problem.test_battery.arrival_timeout + problem.test_battery.post_contact_window)
+            / problem.dt
+        )
+    )
+    cache = spec.points * (8 * n + 256)
+    arrays = 8 * (
+        spec.points * (5 * n + 4 * m + 16)
+        + spec.validation_points * (4 * n + 4 * m + 16)
+        + batch * (10 * 32 + n + m)
+        + 6 * (pc + pa)
+    )
+    trajectories = diagnostic_steps * (n + m + 3) * 160
+    return dict(
+        estimated_peak_bytes=3 * (cache + arrays + trajectories),
+        transition_cache_bytes=cache,
+        diagnostic_steps=diagnostic_steps,
+        actor_parameters=pa,
+        critic_parameters=pc,
+    )
+
+
+def train_meshless_gpi(problem, options=None, *, progress=None, cancelled=None):
+    """Frozen-target regression. Test trajectories are never training labels."""
+    spec = options or problem.training
+    cancel = cancelled or (lambda: False)
+    if not 0 <= spec.warmup <= spec.updates:
+        raise ValidationError("warmup cannot exceed total critic updates")
+    resources = estimate_meshless_gpi_resources(problem, spec)
+    ceiling = 256_000_000 if getattr(problem, "profile", "desktop") == "mobile" else 1_400_000_000
+    if resources["estimated_peak_bytes"] > ceiling:
+        raise ResourceLimitError("Orçamento sem malha insuficiente para treino e bateria.")
+    model = MeshlessModel.from_problem(problem)
+    rng = np.random.default_rng(spec.seed)
+    samples = model.sample_splits(spec.points, spec.validation_points, 1, spec.seed)
+    x, val = np.asarray(samples["train"]), np.asarray(samples["validation"])
+    normx = np.asarray(model.normalize_state(x))
+    n, m = normx.shape[1], model.action_lower.size
+    critic, actor = Network(n, 1, rng), Network(n, m, rng, True)
+    if len(x) <= max(sum(p.size for p in net.params) for net in (critic, actor)):
+        raise ValidationError(
+            "effective training sample count must exceed parameters of each network"
+        )
+    policy = _actor(model, actor)
+    nominal = np.asarray(
+        problem.nominal_action
+        if problem.nominal_action is not None
+        else (model.action_lower + model.action_upper) / 2
+    )
+    if len(val) == 0:
+        raise ValidationError("validation requires at least one sample")
+    history = []
+    start = perf_counter()
+
+    def logit(y):
+        _, _, h = critic.forward(np.asarray(model.normalize_state(y))[None, :])
+        return float((h @ critic.params[4] + critic.params[5])[0, 0])
+
+    cost = problem.cost
+    stage_factor = None
+    if all(
+        hasattr(cost, name)
+        for name in ("q", "r", "constant", "state_reference", "action_reference")
+    ):
+
+        def factor(matrix):
+            d, q = np.linalg.eigh(np.asarray(matrix, dtype=float))
+            return np.sqrt(np.maximum(d, 0))[:, None] * q.T
+
+        lq, lr = factor(cost.q), factor(cost.r)
+        xr, ur = np.asarray(cost.state_reference), np.asarray(cost.action_reference)
+
+        def stage_factor(xi, u, yi, integrated):
+            h = problem.dt
+            return np.concatenate(
+                (
+                    [np.sqrt(h * cost.constant)],
+                    np.sqrt(h / 2) * (lq @ (xi - xr)),
+                    np.sqrt(h / 2) * (lq @ (yi - xr)),
+                    np.sqrt(h) * (lr @ (u - ur)),
+                )
+            )
+
+    def value(y):
+        if _inside(problem, y):
+            return 0.0
+        return float(critic.forward(np.asarray(model.normalize_state(y))[None, :])[0][0, 0])
+
+    failure_kinds = ("domain_exit", "invalid_action", "invalid_cost", "numerical_failure")
+    phase_failures = {
+        phase: dict.fromkeys(failure_kinds, 0) for phase in ("proposal", "greedy", "fixed")
+    }
+    teacher_no_candidate = 0
+
+    def step(xi, u, phase):
+        try:
+            tr = model.transition(xi, u)
+        except FloatingPointError:
+            phase_failures[phase]["numerical_failure"] += 1
+            return None
+        if tr.status != "ok":
+            kind = tr.status if tr.status in failure_kinds else "numerical_failure"
+            phase_failures[phase][kind] += 1
+            return None
+        return tr.x_next, tr.cost, tr.terminal
+
+    def improve(points, proposal=True):
+        nonlocal teacher_no_candidate
+        actions, q, selected = [], [], []
+        gn_count = 0
+        for xi in points:
+            if cancel():
+                return None
+            old = policy(xi)
+            candidates = [nominal]
+            if proposal:
+                reflected = np.clip(2 * nominal - old, model.action_lower, model.action_upper)
+                successor = step(xi, reflected, "proposal")
+                if successor is not None and _dist(problem, successor[0]) < _dist(problem, xi):
+                    candidates.append(reflected)
+            result = greedy_action(
+                model.action_lower,
+                model.action_upper,
+                old,
+                candidates,
+                lambda u: step(xi, u, "greedy"),
+                value,
+                use_gauss_newton=problem.use_gauss_newton,
+                logit=logit,
+                stage_residual=(
+                    None if stage_factor is None else lambda u, y, g: stage_factor(xi, u, y, g)
+                ),
+            )
+            valid = result.action is not None
+            selected.append(valid)
+            teacher_no_candidate += int(not valid)
+            actions.append(model.normalize_action(result.action if valid else old))
+            q.append(result.score if valid else 1.0)
+            gn_count += int(result.gn_gain > 0)
+        return np.asarray(actions), np.asarray(q)[:, None], np.asarray(selected), gn_count
+
+    def evaluation(points, cache=None):
+        if cache is None:
+            cache = []
+            for xi in points:
+                if cancel():
+                    return None
+                cache.append(step(xi, policy(xi), "fixed"))
+        targets = [
+            1.0 if tr is None else harmonic_transport(0.0 if tr[2] else value(tr[0]), tr[1])
+            for tr in cache
+        ]
+        return np.asarray(targets)[:, None], cache
+
+    def note(phase, i, gn=0):
+        nonlocal history
+        ev = evaluation(val)
+        if ev is None:
+            return False
+        residual = ev[0].ravel() - np.asarray([value(v) for v in val])
+        row = dict(
+            phase=phase,
+            iteration=i,
+            rms=float(np.sqrt(np.mean(residual**2))),
+            maximum=float(np.max(abs(residual))),
+            gn_accepted=gn,
+            teacher_no_candidate=teacher_no_candidate,
+            transition_failures={k: v.copy() for k, v in phase_failures.items()},
+            validation_terminal_fraction=float(np.mean([tr is not None and tr[2] for tr in ev[1]])),
+            validation_invalid=sum(tr is None for tr in ev[1]),
+        )
+        history.append(row)
+        if progress:
+            progress(dict(row, completed=i, total=spec.updates))
+        return True
+
+    def actor_epoch(teacher):
+        ua, _, valid, _ = teacher
+        if valid.sum() <= sum(p.size for p in actor.params):
+            raise ValidationError("effective actor coverage after exclusions is insufficient")
+        return actor.epoch(normx[valid], ua[valid], spec.batch_size, rng, cancel)
+
+    stopped = False
+    for i in range(spec.warmup):
+        teacher = improve(x)
+        if (
+            teacher is None
+            or not critic.epoch(normx, teacher[1], spec.batch_size, rng, cancel)
+            or not actor_epoch(teacher)
+            or not note("warmup", i + 1, teacher[3])
+        ):
+            stopped = True
+            break
+    cache = None
+    remaining = spec.updates - spec.warmup
+    for i in range(remaining if not stopped else 0):
+        ev = evaluation(x, cache)
+        if ev is None or not critic.epoch(normx, ev[0], spec.batch_size, rng, cancel):
+            stopped = True
+            break
+        cache = ev[1]
+        gn = 0
+        if (i + 1) % spec.block_size == 0 or i + 1 == remaining:
+            teacher = improve(x)
+            if teacher is None or not actor_epoch(teacher):
+                stopped = True
+                break
+            gn = teacher[3]
+            cache = None
+        if not note("training", spec.warmup + i + 1, gn):
+            stopped = True
+            break
+    training_seconds = perf_counter() - start
+    probes = None
+    if not stopped:
+        teaching = improve(val)
+        actor_eval = evaluation(val)
+        if teaching is not None and actor_eval is not None:
+            actions, scores, valid, gn_count = teaching
+            predictions = np.asarray([model.normalize_action(policy(xi)) for xi in val])
+            residual = actor_eval[0].ravel() - np.asarray([value(xi) for xi in val])
+            probes = dict(
+                points=len(val),
+                admissible=int(valid.sum()),
+                gn_accepted=gn_count,
+                bellman_rms=float(np.sqrt(np.mean(residual**2))),
+                bellman_max=float(np.max(abs(residual))),
+                local_defect_rms=float(
+                    np.sqrt(np.mean((scores.ravel() - np.asarray([value(xi) for xi in val])) ** 2))
+                ),
+                q_actor_minus_teacher=float(np.mean((actor_eval[0] - scores)[valid]))
+                if np.any(valid)
+                else None,
+                action_rmse=float(np.sqrt(np.mean((predictions[valid] - actions[valid]) ** 2)))
+                if np.any(valid)
+                else None,
+                saturation_fraction=float(np.mean(abs(predictions) >= 0.99)),
+            )
+    battery = (
+        dict(
+            status="incomplete",
+            rows=[],
+            runs=[],
+            executed=0,
+            requested=len(problem.test_battery.initial_states),
+        )
+        if stopped
+        else diagnose_meshless_actor(problem, policy, progress=progress, cancelled=cancel)
+    )
+    return dict(
+        status="cancelled" if stopped or battery["status"] == "incomplete" else "completed",
+        use_gauss_newton=problem.use_gauss_newton,
+        seed=spec.seed,
+        history=history,
+        actor=actor.export(),
+        critic=critic.export(),
+        diagnostic=battery,
+        battery=battery,
+        training_seconds=training_seconds,
+        model_revision=problem.model_revision,
+        validation=probes,
+        transition_failures=phase_failures,
+        teacher_no_candidate=teacher_no_candidate,
+        resources=resources,
+    )

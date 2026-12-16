@@ -1,0 +1,175 @@
+from types import SimpleNamespace
+
+import numpy as np
+
+from control_lab.optimization.optimal_control import meshless_gpi as g
+
+
+def test_diagnose_continues_same_actor_after_contact(monkeypatch):
+    class Model:
+        action_lower = np.array([-1.0])
+        action_upper = np.array([1.0])
+
+        def transition(self, x, u, **kw):
+            assert not kw["stop_at_target"]
+            return SimpleNamespace(
+                status="ok",
+                x_next=x + u * kw["duration"],
+                cost=kw["duration"] if kw["accumulate_cost"] else 0.0,
+            )
+
+    monkeypatch.setattr(g.MeshlessModel, "from_problem", lambda problem: Model())
+    specification = SimpleNamespace(
+        initial_states=[[-1.0]], arrival_timeout=2.0, post_contact_window=1.25, seed=1, substeps=2
+    )
+    problem = SimpleNamespace(
+        dt=1.0, target_lower=[-0.1], target_upper=[0.1], test_battery=specification
+    )
+    calls = []
+
+    def actor(x):
+        calls.append(x.copy())
+        return np.array([1.0])
+
+    result = g.diagnose_meshless_actor(problem, actor)
+    trial = result["runs"][0]
+    assert result["status"] == "completed_with_issues"
+    assert trial["arrival_time"] == trial["arrival_cost"] == 1.0
+    assert trial["times"][-1] == 2.25
+    assert trial["exits"] == 1 and trial["window_completed"]
+    assert len(calls) == 3
+
+
+def test_frozen_targets_compatible_with_dense_training():
+    rng = np.random.default_rng(4)
+    net = g.Network(6, 1, rng)
+    x = rng.normal(size=(120, 6))
+    y = np.full((120, 1), 0.2)
+    before = np.mean((net.forward(x)[0] - y) ** 2)
+    for _ in range(10):
+        assert net.epoch(x, y, 20, rng, lambda: False)
+    assert np.mean((net.forward(x)[0] - y) ** 2) < before
+    assert len(net.export()["weights"]) == 3
+
+
+def test_paired_modes_and_replay_without_online_teacher(monkeypatch):
+    opts = SimpleNamespace(
+        points=1400, validation_points=9, updates=2, warmup=1, block_size=2, batch_size=128, seed=42
+    )
+    diag = SimpleNamespace(
+        initial_states=[[-1.0] * 6],
+        arrival_timeout=0.1,
+        post_contact_window=0.2,
+        seed=10,
+        substeps=2,
+    )
+    variable = SimpleNamespace(lower=-2.0, upper=2.0)
+    action = SimpleNamespace(lower=-1.0, upper=1.0)
+    problem = SimpleNamespace(
+        states=[variable] * 6,
+        actions=[action],
+        dt=0.1,
+        substeps=1,
+        target_lower=[-0.25] * 6,
+        target_upper=[0.25] * 6,
+        nominal_action=(0.0,),
+        cost=None,
+        model_revision=1,
+        training=opts,
+        test_battery=diag,
+        dynamics_at=lambda x, u: 0.2 * (-x + u[0]),
+        cost_at=lambda x, u: 1.0,
+    )
+    actual = g.greedy_action
+    flags = []
+
+    def traced(*args, **kw):
+        flags.append(kw["use_gauss_newton"])
+        # Real proposal scoring, with cheap locked GN here. Dedicated F6 tests
+        # verify Gauss–Newton; this test verifies routing and reproducibility.
+        return actual(*args, **dict(kw, use_gauss_newton=False))
+
+    monkeypatch.setattr(g, "greedy_action", traced)
+    results = []
+    failures = []
+    transition = g.MeshlessModel.transition
+
+    def inject(model, x, u, **kw):
+        if failures:
+            kind = failures.pop(0)
+            if kind == "numeric_exception":
+                raise FloatingPointError("injected")
+            return SimpleNamespace(status=kind)
+        return transition(model, x, u, **kw)
+
+    monkeypatch.setattr(g.MeshlessModel, "transition", inject)
+    for gn in (False, True):
+        flags.clear()
+        problem.use_gauss_newton = gn
+        progress = []
+        failures[:] = ["invalid_cost", "numeric_exception"]
+
+        def collect(row):
+            progress.append(row)
+            if row["phase"] == "warmup":
+                failures.append("numerical_failure")
+
+        result = g.train_meshless_gpi(problem, progress=collect)
+        counts = result["transition_failures"]
+        assert counts["proposal"]["invalid_cost"] == 1
+        assert counts["greedy"]["numerical_failure"] == 1
+        assert counts["fixed"]["numerical_failure"] == 1
+        assert result["teacher_no_candidate"] == 0
+        assert [row["iteration"] for row in result["history"]] == [1, 2]
+        assert [(row["completed"], row["total"]) for row in progress if row["phase"] != "test"] == [
+            (1, 2),
+            (2, 2),
+        ]
+        assert flags and all(f is gn for f in flags)
+        assert result["status"] == "completed"
+        calls_before = len(flags)
+        replay = g.diagnose_meshless_actor(problem, g.meshless_actor(problem, result["actor"]))
+        assert replay["runs"] == result["diagnostic"]["runs"]
+        assert len(flags) == calls_before
+        results.append(result)
+    assert results[0]["actor"] == results[1]["actor"]
+    assert results[0]["diagnostic"]["runs"][0]["initial_state"] == list(diag.initial_states[0])
+
+
+def test_positive_tiny_post_contact_window_requires_an_integrated_hold(monkeypatch):
+    calls = []
+
+    class Model:
+        action_lower = np.array([-1.0])
+        action_upper = np.array([1.0])
+
+        def transition(self, x, u, **kw):
+            calls.append(kw["duration"])
+            return SimpleNamespace(
+                status="ok",
+                x_next=x + u * kw["duration"],
+                cost=kw["duration"] if kw["accumulate_cost"] else 0.0,
+            )
+
+    monkeypatch.setattr(g.MeshlessModel, "from_problem", lambda problem: Model())
+    spec = SimpleNamespace(
+        initial_states=[[-1.0]], arrival_timeout=2.0, post_contact_window=1e-13, seed=1, substeps=2
+    )
+    problem = SimpleNamespace(dt=1.0, target_lower=[-0.1], target_upper=[0.1], test_battery=spec)
+
+    def policy(x):
+        return np.array([1.0])
+
+    result = g.diagnose_meshless_actor(problem, policy)
+    run = result["runs"][0]
+    assert calls == [1.0, 1e-13]
+    assert run["window_completed"] and run["times"][-1] > run["arrival_time"] == 1.0
+    assert run["arrival_cost"] == 1.0
+
+    calls.clear()
+    spec.post_contact_window = 1e-20
+    result = g.diagnose_meshless_actor(problem, policy)
+    run = result["runs"][0]
+    assert calls == [1.0]
+    assert not run["window_completed"] and run["reason"] == "numerical_failure"
+    assert result["status"] == "completed_with_issues"

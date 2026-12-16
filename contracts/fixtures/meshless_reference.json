@@ -1,0 +1,95 @@
+{
+  "version": 1,
+  "dimensions": [
+    6,
+    12,
+    20
+  ],
+  "greedy": {
+    "h": "1/2",
+    "x1": "1/2",
+    "target": "-1",
+    "box": [
+      "-5/4",
+      "1/2"
+    ],
+    "candidates": [
+      "0",
+      "-1/2"
+    ],
+    "gn_off_u": "-1/2",
+    "gn_on_u": "-1",
+    "gn_off_q": "35/51",
+    "gn_on_q": "2/3"
+  },
+  "closed_loop": {
+    "hold": {
+      "arrival": "1",
+      "cost_to_arrival": "1",
+      "exits": 0,
+      "returns": 0,
+      "outside_samples": 0,
+      "inside_final": true,
+      "window_complete": true,
+      "stop": "post_contact_window"
+    },
+    "exit_return": {
+      "arrival": "1",
+      "cost_to_arrival": "1",
+      "exits": 2,
+      "returns": 1,
+      "outside_samples": 2,
+      "inside_final": false,
+      "window_complete": true,
+      "stop": "post_contact_window"
+    },
+    "violation": {
+      "arrival": null,
+      "cost_to_arrival": null,
+      "exits": 0,
+      "returns": 0,
+      "outside_samples": 0,
+      "inside_final": false,
+      "window_complete": false,
+      "stop": "domain_exit"
+    },
+    "no_arrival": {
+      "arrival": null,
+      "cost_to_arrival": null,
+      "exits": 0,
+      "returns": 0,
+      "outside_samples": 0,
+      "inside_final": false,
+      "window_complete": false,
+      "stop": "deadline"
+    },
+    "exit_without_return": {
+      "arrival": "1",
+      "cost_to_arrival": "1",
+      "exits": 1,
+      "returns": 0,
+      "outside_samples": 3,
+      "inside_final": false,
+      "window_complete": true,
+      "stop": "post_contact_window"
+    }
+  },
+  "nonlinear": {
+    "h": "1/2",
+    "u": "1/2",
+    "x1": "1/4",
+    "x2": "1/2",
+    "y12": [
+      "43/96",
+      "3/4"
+    ],
+    "g": "25465/36864"
+  },
+  "tolerances": {
+    "scalar_transport_abs": 1e-12,
+    "polynomial_rk4_endpoint_abs": 1e-12,
+    "polynomial_cost_abs": 1e-12,
+    "analytic_gn_box_u_abs": 0.000001,
+    "analytic_gn_box_q_abs": 1e-8
+  }
+}

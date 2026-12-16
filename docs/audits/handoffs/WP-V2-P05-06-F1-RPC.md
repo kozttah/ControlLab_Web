@@ -7,13 +7,13 @@ Aceite independente de escopo, sem publicação ou promoção da Fase 5.
 | Item | Evidência |
 | --- | --- |
 | 1. | Prepare/train/diagnose, estimativa autoritativa e persistência passiva. |
-| 2. | 17 testes RPC (novo e legado). Mesmo problema 20D, 4.096 pontos e 8 subpassos aceito desktop com 9.913.664 avaliações estimadas e recusado mobile antes da execução. Orçamento inclui refinamento, proposta refletida e avaliação do conjunto de validação. Identidade dos pesos, diagnóstico e revisão são preservadas; curvas ficam na resposta imediata e diagnóstico pode ser repetido sem treinar. |
+| 2. | 18 testes RPC (novo e legado). Mesmo problema 20D, 4.096 pontos e 8 subpassos aceito desktop com 9.913.664 avaliações estimadas e recusado mobile antes da execução. Orçamento inclui refinamento, proposta refletida e avaliação do conjunto de validação. Identidade dos pesos, diagnóstico e revisão são preservadas, inclusive após round-trip JS de zero com sinal; curvas ficam na resposta imediata e diagnóstico pode ser repetido sem treinar. |
 | 3. | Oráculos WP01 precedem a implementação e não foram modificados. |
 | 4. | F9 executou probes independentes além dos testes de produtor. |
 | 5. | Escopo de mudança por frente, sem alteração no método legado nem relaxamento de fixture. |
 | 6. | Parecer de CPython; navegador, memória medida e dispositivos reais ficam no WP09. |
 | 7. | Contrato independente versionado, diagnóstico separado dos pesos; nenhuma migração de projetos legados. |
-| 8. | 21 testes GPI/RPC passaram; testes-oráculo e Worker têm evidência separada. |
+| 8. | 18 testes RPC novos e legados após o ajuste de canonicalização passaram; testes-oráculo e Worker têm evidência separada. |
 | 9. | Aproximação empírica; não se anuncia otimalidade, estabilidade ou viabilidade garantida. |
 | 10. | Falhas distinguíveis e limites documentados. Pendência de evidência final da Fase 5 no WP09. |
 

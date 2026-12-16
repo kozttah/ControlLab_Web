@@ -163,12 +163,21 @@ def _run(
         train_meshless_gpi,
     )
 
+    def publish(row: dict[str, Any]) -> None:
+        if progress is not None:
+            kind = (
+                "meshless_diagnose"
+                if operation == DIAGNOSE or row.get("phase") == "test"
+                else "meshless_train"
+            )
+            progress({**row, "kind": kind})
+
     normalized = problem.to_dict()
     train_metadata: dict[str, Any] = {}
     if cancel_check is not None and cancel_check():
         raise CancelledError("Ensaio sem malha cancelado antes de começar.")
     if operation == TRAIN:
-        trained = train_meshless_gpi(problem, progress=progress, cancelled=cancel_check)
+        trained = train_meshless_gpi(problem, progress=publish, cancelled=cancel_check)
         if trained.get("actor") is None or trained.get("critic") is None:
             return {
                 "weights": None,
@@ -198,7 +207,7 @@ def _run(
         diagnostic = diagnose_meshless_actor(
             problem,
             meshless_actor(problem, weights["actor"]),
-            progress=progress,
+            progress=publish,
             cancelled=cancel_check,
         )
     stored = validate_meshless_record({"problem": normalized, "snapshot": weights})

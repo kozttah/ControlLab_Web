@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 
-FIXTURES = Path(__file__).resolve().parents[2] / "contracts" / "fixtures"
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
 FIXTURE = FIXTURES / "meshless_reference.json"
 F = Fraction
 DIMS = (6, 12, 20)

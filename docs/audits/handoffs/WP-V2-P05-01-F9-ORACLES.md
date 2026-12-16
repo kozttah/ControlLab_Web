@@ -7,7 +7,7 @@ paridade WASM, desempenho, convergência neural, estabilidade ou publicação.
 
 ## Referências fixadas antes da produção
 
-- Fixture `contracts/fixtures/meshless_reference.json` e SHA-256 adjacente.
+- Fixture `tests/oracles/fixtures/meshless_reference.json` e SHA-256 adjacente.
   Todas as referências são racionais, não derivadas de código F1–F8.
   Comparações de referência são exatas; a fixture também fixa tolerâncias
   absolutas para a futura paridade em ponto flutuante.

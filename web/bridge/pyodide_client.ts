@@ -26,6 +26,7 @@ import {
   EXPERIMENT_OPERATIONS,
   EXPERIMENT_PROGRESS_STAGES,
   OPTIMAL_CONTROL_OPERATIONS,
+  parseMeshlessProgress,
   isOptimalControlOperation,
   parseOptimalControlProgress,
   validateRpcResponse,
@@ -977,6 +978,16 @@ export class PyodideEngineClient extends BaseEngineClient {
 
   private handleWorkerMessage(rawData: unknown): void {
     if (!isPlainObject(rawData)) {
+      return;
+    }
+    if (rawData.type === "meshless_progress") {
+      const requestId = rawData.request_id;
+      const pending = typeof requestId === "string" ? this.pendingRpc.get(requestId) : undefined;
+      if (typeof requestId === "string" && pending && !pending.cooperativeCancelled && !pending.timedOut &&
+        !this.coordinator.isStaleRevision(pending.request.project_id, pending.request.project_revision)) {
+        const progress = parseMeshlessProgress(rawData.progress, pending.request.operation);
+        if (progress) this.emitMeshlessProgress({ request_id: requestId, progress });
+      }
       return;
     }
     if (rawData.type === "optimal_control_progress") {

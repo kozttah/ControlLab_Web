@@ -19,6 +19,10 @@ import {
   checkExperimentResponse,
   EXPERIMENT_OPERATIONS,
   OPTIMAL_CONTROL_OPERATIONS,
+  MESHLESS_OPERATIONS,
+  isMeshlessOperation,
+  parseMeshlessProgress,
+  type MeshlessProgressEvent,
   isOptimalControlOperation,
   optimalControlToken,
   parseOptimalControlProgress,
@@ -431,7 +435,7 @@ export class PyodideWorkerRuntime {
     };
   }
 
-  private emit(message: WorkerOutboundMessage | WorkerProgressMessage | WorkerTsModelingProgressMessage | WorkerExperimentProgressMessage | WorkerOptimalControlProgressMessage | (MimoRobustProgressEvent & { type: "mimo_robust_progress" }), transfer?: ArrayBuffer[]): void {
+  private emit(message: WorkerOutboundMessage | WorkerProgressMessage | WorkerTsModelingProgressMessage | WorkerExperimentProgressMessage | WorkerOptimalControlProgressMessage | (MeshlessProgressEvent & { type: "meshless_progress" }) | (MimoRobustProgressEvent & { type: "mimo_robust_progress" }), transfer?: ArrayBuffer[]): void {
     safeWorkerPostMessage(
       this.postFn,
       message,
@@ -1077,6 +1081,15 @@ export class PyodideWorkerRuntime {
           });
         }
       }
+      if (isMeshlessOperation(request.operation)) {
+        const problem = resolvedPayload.problem;
+        const states = isPlainObject(problem) ? problem.states : undefined;
+        if (!Array.isArray(states) || states.length < 6 || states.length > 20) {
+          throw new ControlLabBridgeError("VALIDATION_ERROR", "O modo sem malha aceita de 6 a 20 estados.", {
+            parameters: { field: "problem.states" },
+          });
+        }
+      }
       const result = await this.executePython(request, resolvedPayload, signal, packedBuffers, interrupt);
       if (optimalSolve && !signal.aborted && (!interrupt || Atomics.load(interrupt, 1) === 0)) {
         const validated = validateRpcResponse(result);
@@ -1210,16 +1223,31 @@ export class PyodideWorkerRuntime {
                 throw new ControlLabBridgeError("SOLVER_UNAVAILABLE", "Pyodide não expõe os callbacks do motor.");
               }
               const cancelled = () => signal.aborted || (interrupt !== undefined && Atomics.load(interrupt, 1) !== 0);
+              let lastMeshlessAt = -Infinity;
+              let lastMeshlessStage: string | undefined;
               let lastPolicyAt = -Infinity;
               let lastPolicyLevel = -1;
               const progress = (entry: unknown) => {
-                if (cancelled() || request.operation !== OPTIMAL_CONTROL_OPERATIONS.solve) return;
+                if (cancelled() || (request.operation !== OPTIMAL_CONTROL_OPERATIONS.solve &&
+                  request.operation !== MESHLESS_OPERATIONS.train && request.operation !== MESHLESS_OPERATIONS.diagnose)) return;
                 try {
                   // Borrowed callback arguments must not escape to asynchronous listeners.
                   const isProxy = entry !== null && typeof entry === "object" && typeof (entry as PyProxyLike).toJs === "function";
                   const value = isProxy
                     ? (entry as PyProxyLike).toJs?.({ dict_converter: Object.fromEntries, create_pyproxies: false })
                     : entry;
+                  if (isMeshlessOperation(request.operation)) {
+                    const row = parseMeshlessProgress(value, request.operation);
+                    if (row && !cancelled()) {
+                      const now = nowMs();
+                      if (row.kind !== lastMeshlessStage || row.completed === row.total || now - lastMeshlessAt >= 32) {
+                        lastMeshlessAt = now;
+                        lastMeshlessStage = row.kind;
+                        this.emit({ type: "meshless_progress", request_id: request.request_id, progress: row });
+                      }
+                    }
+                    return;
+                  }
                   const row = parseOptimalControlProgress(value);
                   if (row && !cancelled()) {
                     if (row.kind === "policy") {

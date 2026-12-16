@@ -8,11 +8,34 @@ export const OPTIMAL_CONTROL_OPERATIONS = {
   rollout: "optimal_control.rollout",
 } as const;
 
-export type OptimalControlOperation = typeof OPTIMAL_CONTROL_OPERATIONS[keyof typeof OPTIMAL_CONTROL_OPERATIONS];
+export const MESHLESS_OPERATIONS = {
+  prepare: "optimal_control.meshless_prepare",
+  train: "optimal_control.meshless_train",
+  diagnose: "optimal_control.meshless_diagnose",
+} as const;
+type MeshlessOperation = typeof MESHLESS_OPERATIONS[keyof typeof MESHLESS_OPERATIONS];
+export type MeshlessProgress = { kind: "meshless_train" | "meshless_diagnose"; completed: number; total: number };
+export interface MeshlessProgressEvent { request_id: string; progress: MeshlessProgress; }
+export function isMeshlessOperation(operation: string): operation is MeshlessOperation {
+  return operation === MESHLESS_OPERATIONS.prepare || operation === MESHLESS_OPERATIONS.train ||
+    operation === MESHLESS_OPERATIONS.diagnose;
+}
+export function parseMeshlessProgress(value: unknown, operation: string): MeshlessProgress | undefined {
+  if (!isPlainObject(value)) return undefined;
+  const {kind, completed, total} = value;
+  if ((kind === "meshless_train" && operation === MESHLESS_OPERATIONS.train ||
+    kind === "meshless_diagnose" && (operation === MESHLESS_OPERATIONS.diagnose || operation === MESHLESS_OPERATIONS.train)) &&
+    natural(completed) && natural(total) && total > 0 && completed <= total) {
+    return {kind, completed, total};
+  }
+  return undefined;
+}
+
+export type OptimalControlOperation = typeof OPTIMAL_CONTROL_OPERATIONS[keyof typeof OPTIMAL_CONTROL_OPERATIONS] | MeshlessOperation;
 
 export function isOptimalControlOperation(operation: string): operation is OptimalControlOperation {
   return operation === OPTIMAL_CONTROL_OPERATIONS.prepare || operation === OPTIMAL_CONTROL_OPERATIONS.solve ||
-    operation === OPTIMAL_CONTROL_OPERATIONS.rollout;
+    operation === OPTIMAL_CONTROL_OPERATIONS.rollout || isMeshlessOperation(operation);
 }
 
 export interface OptimalControlVariableDto { name: string; lower: number; upper: number; unit?: string; }

@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  OPTIMAL_CONTROL_OPERATIONS as OPS, parseOptimalControlProgress, type OptimalControlProblemDto,
+  OPTIMAL_CONTROL_OPERATIONS as OPS, MESHLESS_OPERATIONS as MESH, type MeshlessProgressEvent, parseOptimalControlProgress, type OptimalControlProblemDto,
   type OptimalControlProgressEvent, type RpcRequest, type RpcResponse,
 } from "../../../web/bridge/protocol.ts";
 import { PyodideEngineClient } from "../../../web/bridge/pyodide_client.ts";
@@ -40,7 +40,7 @@ function fakeWorker() {
     });
     const normal = (proxy: PyProxyLike) => {
       const {request: doc} = proxy.toJs?.() as {request: RpcRequest};
-      return output(doc, doc.operation === "core.capabilities" ? { supported_operations: ["core.capabilities", ...Object.values(OPS)] } : {});
+      return output(doc, doc.operation === "core.capabilities" ? { supported_operations: ["core.capabilities", ...Object.values(OPS), ...Object.values(MESH)] } : {});
     };
     return {
       pyodide: {
@@ -58,6 +58,14 @@ function fakeWorker() {
               send({toJs:() => ({...report, untrusted:"must not escape"})});
               if (delay) return new Promise<RpcResponse>(()=>{ /* simulated busy Worker */ });
               return output(doc,{status:"converged",policy_status:"converged",solution_token:token});
+            }
+            if (doc.operation === MESH.train || doc.operation === MESH.diagnose) {
+              const send=kwargs.progress as (event: unknown) => void;
+              send({kind:"meshless_train", completed:4, total:2});
+              if (doc.operation === MESH.train) send({kind:"meshless_train",completed:1,total:1});
+              send({kind:"meshless_diagnose",completed:1,total:1,untrusted:"drop"});
+              if (delay) return new Promise<RpcResponse>(()=>{ /* simulated busy Worker */ });
+              return output(doc,{weights:doc.payload.weights ?? [1,2], diagnostic:{status:"completed"}});
             }
             return output(doc,{stop_reason:"fixture_only"});
           }}),
@@ -145,4 +153,36 @@ test("optimal no-SAB hard timeout remains RESOURCE_LIMIT, not caller cancellatio
     f.setDelay(false);
     assert.equal((await f.client.execute(request(OPS.solve,{problem}))).status,"success");
   } finally { f.client.dispose(); }
+});
+
+
+test("meshless emits training and mandatory diagnostics separately, cancels and reuses serializable weights", async () => {
+  const f=fakeWorker();
+  const problem={states:Array.from({length:6},(_,i)=>({name:`x${i}`}))};
+  const events:MeshlessProgressEvent[]=[];
+  try {
+    f.client.subscribeMeshlessProgress(event=>events.push(event));
+    const trained=await f.client.execute(request(MESH.train,{problem}));
+    assert.equal(trained.status,"success");
+    assert.deepEqual(events.map(e=>e.progress),[
+      {kind:"meshless_train",completed:1,total:1},
+      {kind:"meshless_diagnose",completed:1,total:1},
+    ]);
+    const invalid=await f.client.execute(request(MESH.prepare,{problem:{states:Array(21).fill("x")}}));
+    assert.equal(invalid.error?.code,"VALIDATION_ERROR");
+    const persisted=JSON.parse(JSON.stringify(trained.result!.weights));
+    f.setDelay(true);
+    const req=request(MESH.diagnose,{problem,weights:persisted});
+    const started=new Promise<void>(resolve=>{
+      f.client.subscribeMeshlessProgress(event=>{if(event.request_id===req.request_id) resolve();});
+    });
+    const pending=f.client.execute(req);
+    await started;
+    assert.equal(await f.client.cancel(req.request_id,{forceTerminate:true}),true);
+    assert.equal((await pending).error?.code,"CANCELLED");
+    f.setDelay(false);
+    const restored=await f.client.execute(request(MESH.diagnose,{problem,weights:persisted}));
+    assert.equal(restored.status,"success");
+    assert.deepEqual(restored.result!.weights,persisted);
+  } finally {f.client.dispose();}
 });

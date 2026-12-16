@@ -18,6 +18,7 @@ import {
   type BuildExperimentPiResult,
   type ExperimentProgressEvent,
   type OptimalControlProgressEvent,
+  type MeshlessProgressEvent,
   isOptimalControlOperation,
   type RunExperimentPayload,
   type RunExperimentResult,
@@ -375,6 +376,7 @@ export interface ControlLabEngineClient {
   // Phase 15 — Core / IO
   buildExperimentPi?(context: RpcCallContext, payload: BuildExperimentPiPayload, options?: ExecuteOptions): Promise<TypedRpcResponse<BuildExperimentPiResult>>;
   runExperiment?(context: RpcCallContext, payload: RunExperimentPayload, options?: ExecuteOptions): Promise<TypedRpcResponse<RunExperimentResult>>;
+  subscribeMeshlessProgress?(listener: (event: MeshlessProgressEvent) => void): () => void;
   subscribeOptimalControlProgress?(listener: (event: OptimalControlProgressEvent) => void): () => void;
   subscribeExperimentProgress?(listener: (event: ExperimentProgressEvent) => void): () => void;
   subscribeMimoRobustProgress?(listener: (event: MimoRobustProgressEvent) => void): () => void;
@@ -796,6 +798,19 @@ export abstract class BaseEngineClient implements TsModelingEngineClient {
     return () => {
       this.progressListeners.delete(listener);
     };
+  }
+
+  private readonly meshlessProgress = new Set<(event: MeshlessProgressEvent) => void>();
+
+  public subscribeMeshlessProgress(listener: (event: MeshlessProgressEvent) => void): () => void {
+    this.meshlessProgress.add(listener);
+    return () => { this.meshlessProgress.delete(listener); };
+  }
+
+  protected emitMeshlessProgress(event: MeshlessProgressEvent): void {
+    for (const listener of this.meshlessProgress) {
+      try { listener(event); } catch { /* Listeners cannot interrupt the worker. */ }
+    }
   }
 
   private readonly optimalControlProgress = new Set<(event: OptimalControlProgressEvent) => void>();
@@ -1791,6 +1806,7 @@ export abstract class BaseEngineClient implements TsModelingEngineClient {
     this.coalescer.cancelAll();
     this.progressListeners.clear();
     this.tsModelingProgressListeners.clear();
+    this.meshlessProgress.clear();
     this.optimalControlProgress.clear();
     this.store.close();
   }

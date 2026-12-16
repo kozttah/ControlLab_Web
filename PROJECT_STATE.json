@@ -44,7 +44,7 @@
       "2026-12-07": 22,
       "2026-12-11": 31,
       "2026-12-13": 6,
-      "2026-12-16": 1
+      "2026-12-16": 4
     }
   },
   "audit_reference": {
@@ -3202,8 +3202,13 @@
         "WP-V2-P05-01-F9-ORACLES"
       ],
       "acceptance_cmd": "python -m pytest -q tests/unit/f1/test_meshless_contract.py",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md",
+      "f9_review": "accepted",
+      "assessed_commit": "f66ddedb82e0ffb943958c25415b363bad652a71",
+      "acceptance_scope": "f9_cpython_contract_and_numerical_oracles_only",
+      "handoff_ref": "docs/audits/handoffs/WP-V2-P05-02-F1-CONTRACT.md",
+      "evidence_ref": "docs/audits/handoffs/WP-V2-P05-02-F1-CONTRACT.md"
     },
     {
       "wp_id": "WP-V2-P05-03-F6-MODEL",
@@ -3219,8 +3224,13 @@
         "WP-V2-P05-02-F1-CONTRACT"
       ],
       "acceptance_cmd": "python -m pytest -q tests/unit/f6/test_meshless_model.py",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md",
+      "f9_review": "accepted",
+      "assessed_commit": "72135c81e075649fc365867bd31f255415750c2a",
+      "acceptance_scope": "f9_cpython_contract_and_numerical_oracles_only",
+      "handoff_ref": "docs/audits/handoffs/WP-V2-P05-03-F6-MODEL.md",
+      "evidence_ref": "docs/audits/handoffs/WP-V2-P05-03-F6-MODEL.md"
     },
     {
       "wp_id": "WP-V2-P05-04-F6-GREEDY",
@@ -3236,8 +3246,13 @@
         "WP-V2-P05-03-F6-MODEL"
       ],
       "acceptance_cmd": "python -m pytest -q tests/unit/f6/test_meshless_greedy.py",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md",
+      "f9_review": "accepted",
+      "assessed_commit": "7ba6bf6d3b3b805086771bab8f6cf080b7fa860c",
+      "acceptance_scope": "f9_cpython_contract_and_numerical_oracles_only",
+      "handoff_ref": "docs/audits/handoffs/WP-V2-P05-04-F6-GREEDY.md",
+      "evidence_ref": "docs/audits/handoffs/WP-V2-P05-04-F6-GREEDY.md"
     },
     {
       "wp_id": "WP-V2-P05-05-F6-GPI",

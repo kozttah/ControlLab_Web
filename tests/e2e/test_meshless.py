@@ -108,3 +108,27 @@ def test_meshless_cancel_does_not_claim_diagnostic(browser_fixture):  # noqa: F8
         expect(page.locator("#optimal-meshless-rerun")).to_be_disabled()
     finally:
         page.close()
+
+
+def test_coupled_thermal_gallery_loads_two_actuators_and_six_starts(browser_fixture):  # noqa: F811
+    browser, origin = browser_fixture
+    page = browser.new_page(viewport={"width": 390, "height": 850}, service_workers="block")
+    page.add_init_script(f"({TAP})();")
+    try:
+        page.goto(origin + "/preview/")
+        page.locator("#tab-optimal_control").click()
+        page.locator("#optimal-example").select_option("meshless-thermal")
+        page.locator("#optimal-load-example").click()
+        expect(page.get_by_text("Só as zonas 1 e 4", exact=False)).to_be_visible()
+        expect(page.locator("#optimal-use-gauss-newton")).not_to_be_checked()
+        page.locator("#optimal-prepare").click()
+        reply = wait_rpc(page, "optimal_control.meshless_prepare", 1)
+        assert reply["status"] == "success", reply
+        result = reply["result"]
+        assert len(result["problem"]["states"]) == 6
+        assert len(result["problem"]["actions"]) == 2
+        assert result["budget"]["test_starts"] == 6
+        assert result["budget"]["profile"] == "mobile"
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+    finally:
+        page.close()

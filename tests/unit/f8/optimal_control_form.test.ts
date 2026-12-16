@@ -27,7 +27,7 @@ test("galeria contém somente dados passivos e o integrador oferece oráculo ana
   assert.equal(two.observation.initial_state.length, 2);
 });
 
-import { batteryDefaults, readBatteryStates, batteryLabels, meshlessOps, meshlessTraining } from "../../../web/features/optimal_control/meshless.ts";
+import { batteryDefaults, readBatteryStates, batteryLabels, meshlessOps, meshlessTraining, meshlessThermalExample } from "../../../web/features/optimal_control/meshless.ts";
 
 test("bateria sem malha tem partidas determinísticas distintas fora do alvo", () => {
   const vars=Array.from({length:20},(_,i)=>({name:`x${i}`,unit:"",lower:-2,upper:1}));
@@ -52,4 +52,18 @@ test("orçamento reduzido reserva uma avaliação e reabertura preserva aquecime
   const restored={points:3000,updates:4,warmup:4,seed:42,block_size:2};
   assert.deepEqual(meshlessTraining(restored,3000,4,42),restored);
   assert.deepEqual(meshlessTraining(restored,3000,2,42),{...restored,updates:2,warmup:1});
+});
+
+test("galeria oferece rede térmica acoplada com quatro zonas sem atuação direta", () => {
+  const { problem } = meshlessThermalExample("mobile");
+  assert.equal(problem.states.length, 6);
+  assert.equal(problem.actions.length, 2);
+  assert.equal(problem.use_gauss_newton, false);
+  assert.equal(problem.test_battery.initial_states.length, 6);
+  for (const [i, equation] of problem.dynamics.entries()) {
+    assert.match(equation, new RegExp(`x${(i + 5) % 6 + 1}\\b`));
+    assert.match(equation, new RegExp(`x${(i + 1) % 6 + 1}\\b`));
+    assert.equal(/\bu[12]\b/.test(equation), i === 0 || i === 3);
+    assert.match(equation, /\^3/);
+  }
 });

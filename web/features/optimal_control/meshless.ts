@@ -50,6 +50,45 @@ export function meshlessExample(profile:MeshlessProblem["profile"]):MeshlessReco
       initial_states:[[0.25,0.20,0,0,0,0],[0.70,0,-0.4,0,0.3,0]]}},diagnostic:{status:"pending"}};
 }
 
+/** Six thermal zones in a ring. Only zones 1 and 4 can be heated/cooled directly. */
+export function meshlessThermalExample(profile: MeshlessProblem["profile"]): MeshlessRecord {
+  const states = Array.from({ length: 6 }, (_, i) => ({
+    name: `x${i + 1}`, unit: "", lower: -1, upper: 1,
+  }));
+  const conductance = [0.85, 1.1, 0.92, 0.72, 1.2, 1];
+  const leakage = [0.20, 0.16, 0.24, 0.14, 0.22, 0.18];
+  const dynamics = states.map(({ name }, i) => {
+    const previous = (i + 5) % 6;
+    const left = `(${states[previous].name}-${name})`;
+    const right = `(${states[(i + 1) % 6].name}-${name})`;
+    const actuator = i === 0 ? "+1.6*u1" : i === 3 ? "+1.6*u2" : "";
+    return `${conductance[previous]}*${left}+${conductance[i]}*${right}+0.16*(${left}^3+${right}^3)-${leakage[i]}*${name}${actuator}`;
+  });
+  return {
+    version: "1.0",
+    problem: {
+      version: "1.0", mode: "meshless", states,
+      actions: ["u1", "u2"].map(name => ({ name, unit: "", lower: -1, upper: 1 })),
+      dynamics,
+      target: { lower: states.map(() => -0.18), upper: states.map(() => 0.18) },
+      dt: 0.2, substeps: 1, use_gauss_newton: false, profile, model_revision: 0,
+      training: { points: 3072, validation_points: 512, updates: 64, seed: 0 },
+      test_battery: {
+        arrival_timeout: 3.6, post_contact_window: 1, substeps: 4, seed: 1,
+        initial_states: [
+          [0.10, 0.65, 0.55, 0.08, 0.45, 0.60],
+          [-0.10, -0.55, -0.62, -0.05, -0.65, -0.45],
+          [0.45, 0.55, 0.28, -0.23, -0.38, -0.48],
+          [-0.40, -0.46, -0.28, 0.22, 0.55, 0.41],
+          [0.40, 0.30, 0.45, 0.48, 0.30, 0.49],
+          [-0.36, -0.48, -0.29, -0.44, -0.33, -0.48],
+        ],
+      },
+    },
+    diagnostic: { status: "pending" },
+  };
+}
+
 /** Short budgets still leave at least one evaluation pass. Preserve persisted identity. */
 export function meshlessTraining(template:Training|undefined, points:number, updates:number, seed:number):Training {
   const warmup=template?.updates===updates&&template.warmup!==undefined

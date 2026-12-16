@@ -53,11 +53,15 @@ Em **Registro no Workspace**, use **Guardar ensaio na sessão** e depois **Salva
 
 **Fase 5 · roteiro experimental da prévia 2.0.** As seções anteriores continuam valendo para **Malha · 1 a 5 estados**. A opção **Experimental · sem malha, 6 a 20 estados** é explícita e não usa uma grade cartesiana de estados ou de ações. A dimensão é um limite de entrada, não uma promessa de viabilidade, precisão ou velocidade. O modo experimental não altera a linha estável 1.x.
 
-### Comece pelo exemplo de seis estados
+### Comece pela rede térmica não linear de seis estados
 
-1. Na **Galeria de exemplos**, carregue **Sistema dissipativo 6D · aproximação sem malha**. Confira a caixa do alvo, o passo de síntese e os limites de estados e comandos. O tempo mínimo usa custo de estágio unitário; se mudar o custo, o acumulado deixa de representar necessariamente segundos. No modelo próprio, o custo deve ser positivo fora do alvo. A checagem de uma expressão livre em amostras não prova positividade ou convexidade globais.
+1. Na **Galeria de exemplos**, carregue **Rede térmica não linear 6D · aproximação sem malha**. Seis zonas trocam calor em anel por termos lineares e cúbicos; só as zonas 1 e 4 têm atuação direta. As outras quatro só respondem aos comandos pelo acoplamento. Confira a caixa do alvo, o passo de síntese e os limites de estados e comandos. O tempo mínimo usa custo de estágio unitário; se mudar o custo, o acumulado deixa de representar necessariamente segundos. No modelo próprio, o custo deve ser positivo fora do alvo. A checagem de uma expressão livre em amostras não prova positividade ou convexidade globais.
 2. Comece com **Refinar ações com Gauss–Newton** desligado. Em **Partidas e janela da bateria obrigatória**, confira a semente, os estados iniciais distintos fora do alvo, o prazo de chegada e a janela positiva depois do contato. Faça a verificação da configuração. A estimativa inclui o treino e a bateria; não é medição de pico de RAM da página ou do Worker. Se o orçamento for recusado, reveja amostras, iterações ou duração dos testes sem sacrificar cobertura silenciosamente.
 3. Clique em **Treinar e testar em malha fechada**. A bancada roda a bateria automaticamente, com progresso e cancelamento. Para comparar o efeito de Gauss–Newton, mantenha sementes, amostras, passo, orçamento e partidas iguais, marque a caixa e volte a treinar. A troca da opção invalida os pesos anteriores e o diagnóstico associado. Compare as trajetórias, não só a perda de treino.
+
+[Baixar a configuração do exemplo (.ctrlab)](https://raw.githubusercontent.com/kozttah/ControlLab_Web/main/docs/manual/assets/rede_termica_6d.ctrlab) para abrir direto na bancada.
+
+Compare com comando nulo nas mesmas partidas. No modelo, sem atuação e com observação estendida, as duas partidas com zonas quentes e frias chegam em 1,2 s pela própria troca de calor. As outras quatro levam 4,4 s para todas as zonas entrarem no alvo. O prazo de 3,6 s é só um parâmetro da bateria, não uma condição de treino. O **Teste rápido · 6D dissipativo desacoplado** continua na galeria para verificar a interface, não como demonstração de controle acoplado.
 
 ### O que é treinado
 

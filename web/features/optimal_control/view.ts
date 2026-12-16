@@ -7,7 +7,7 @@ import { OPTIMAL_CONTROL_OPERATIONS as ops, optimalControlToken,
   type OptimalControlProgressEvent as ProgressEvent, type OptimalControlPolicyProgress as PolicyProgress } from "../../bridge/protocol/optimal_control.ts";
 import { historyChart, timeCharts, valueChart } from "../../charts/optimal_control_charts.ts";
 import { expressionToWire, numberFrom, numberText, samples } from "./form.ts";
-import { batteryDefaults,batteryLabels,meshlessExample,meshlessOps,meshlessTraining,readBatteryStates,type MeshlessProblem,type MeshlessRecord,type MeshlessResult,type MeshlessRun as MeshlessResultRun } from "./meshless.ts";
+import { batteryDefaults,batteryLabels,meshlessExample,meshlessThermalExample,meshlessOps,meshlessTraining,readBatteryStates,type MeshlessProblem,type MeshlessRecord,type MeshlessResult,type MeshlessRun as MeshlessResultRun } from "./meshless.ts";
 import { element, show } from "../../app/optimal_control_ui_util.ts";
 
 type Identity = { project_id: string; project_revision: number };
@@ -128,15 +128,19 @@ export class OptimalControlView {
     this.panel.append(this.el("h3","Síntese estacionária por transformação harmônica"),this.el("span","Beta · estudo e demonstração","badge"),
       this.el("p","HJB estática de horizonte infinito com alvo absorvente. O tempo de observação só limita a simulação, não a síntese."));
     const gallery = this.section("Galeria de exemplos");
-    const example = this.select(gallery,"example","Exemplo", [["","Selecione para carregar"], ...samples.map((item,i): [string,string]=>[String(i),item.title]),["meshless-demo","Sistema dissipativo 6D · aproximação sem malha"]]);
+    const example = this.select(gallery,"example","Exemplo", [["","Selecione para carregar"], ...samples.map((item,i): [string,string]=>[String(i),item.title]),["meshless-thermal","Rede térmica não linear 6D · aproximação sem malha"],["meshless-demo","Teste rápido · 6D dissipativo desacoplado"]]);
     this.exampleStatus = this.el("p"); gallery.append(this.exampleStatus);
     const loadExample=this.button(gallery,"load-example","Carregar exemplo",()=>{
       if (!example.value) { this.say("Escolha um exemplo da galeria."); example.focus(); return; }
-      if(example.value==="meshless-demo"){
+      if(example.value==="meshless-demo"||example.value==="meshless-thermal"){
         const original=this.meshlessArchive;
-        this.setMeshlessRecord(meshlessExample((this.doc.defaultView?.innerWidth??900)<700?"mobile":"desktop"));
+        const thermal=example.value==="meshless-thermal";
+        const profile=(this.doc.defaultView?.innerWidth??900)<700?"mobile":"desktop";
+        this.setMeshlessRecord((thermal?meshlessThermalExample:meshlessExample)(profile));
         this.meshlessArchive=original;
-        this.exampleStatus.textContent="Exemplo sintético dissipativo de seis estados. Gauss–Newton desligado; duas partidas, com janela de observação após o contato.";
+        this.exampleStatus.textContent=thermal
+          ?"Seis zonas trocam calor de forma não linear. Só as zonas 1 e 4 têm atuação direta; as outras respondem pelo acoplamento. Seis partidas, GN desligado."
+          :"Teste rápido do fluxo: só o primeiro estado é atuado e os outros decaem sozinhos. Não é um teste de controle acoplado.";
         this.say("Exemplo sem malha carregado. Verifique o orçamento ou treine e teste.");
         return;
       }

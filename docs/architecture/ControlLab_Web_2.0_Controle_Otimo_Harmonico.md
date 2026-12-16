@@ -1,5 +1,5 @@
 # Bancada de controle ótimo
-_Subtítulo: Proposta técnica para a bancada · ControlLab Web 2.0 · v0.4 · Fases 2 e 5_
+_Subtítulo: Proposta técnica para a bancada · ControlLab Web 2.0 · v0.5 · Fases 2 e 5_
 
 ## 1. Objetivo e jornada
 
@@ -94,9 +94,13 @@ Impor $w=0$ no alvo, inclusive ao consultar a rede. Descartar transições invá
 
 Usar MLPs independentes com duas camadas ReLU de 32 unidades como ponto de partida. Crítico escalar $w_\theta=\sigma(s_\theta)$ e ator $\pi_\phi=m_u+D_u\tanh a_\phi$, com centro e semiamplitudes da caixa. Só centralizar logits no equilíbrio quando a ação correspondente for conhecida e compatível com o mapa. Para entrada d e saída p, contar $(d+1)32+33\cdot32+33p$ parâmetros por rede. Exigir menos parâmetros por rede que pontos efetivos de treino, reavaliando a cobertura após exclusões. Usar lotes, Adam, sementes explícitas e conjuntos disjuntos de treino, validação e teste. Estratificar junto ao alvo, no interior e nos limites, com diagnóstico da fração de sucessores terminais. Nunca treinar com rótulos da solução em malha.
 
-### 6.2. Melhoria local por Gauss–Newton
+### 6.2. Escolha da melhoria de política
 
-Congelar o crítico. Comparar comando atual, comando nominal admissível e, quando disponível, candidato que reduz a distância prevista ao alvo. Manter o atual no empate. Para custo quadrático positivo com piso, fatorar $Q=L_Q^T L_Q$, $R=L_R^T L_R$. Com erro e e desvio de comando v, minimizar localmente a norma quadrática do vetor
+Na etapa de cálculo, oferecer a caixa **Refinar ações com Gauss–Newton**, desmarcada por padrão. Explicar que a opção aumenta o trabalho de treino e pode piorar o desempenho em malha fechada. O comando online vem sempre do ator. Persistir o booleano `use_gauss_newton` na configuração, RPC, histórico e resultado. Ao mudar a opção, recalcular a prévia e invalidar pesos e diagnósticos da configuração anterior.
+
+Congelar o crítico. Comparar comando atual, comando nominal admissível e, quando disponível, candidato que reduz a distância prevista ao alvo. Manter o atual no empate. Com a opção desligada, usar diretamente a melhor proposta admissível como alvo do ator e seu escore no aquecimento. Pular jacobianos, equações normais e recuo de GN. Com a opção ligada, refinar a mesma proposta inicial conforme abaixo, conservando-a se o refinamento falhar. Registrar quantas melhorias foram efetivamente aceitas.
+
+Para custo quadrático positivo com piso, fatorar $Q=L_Q^T L_Q$, $R=L_R^T L_R$. Com erro e e desvio de comando v, minimizar localmente a norma quadrática do vetor
 
 $$
 r(u)=\left[\sqrt{h\epsilon},\,\sqrt{h/2}L_Q e(x),\,\sqrt{h/2}L_Q e(y),\,\sqrt h L_R v,\,{\bf1}_{y\notin A}\exp(s_\theta(y)/2)\right]^T .
@@ -115,9 +119,9 @@ Limitar a norma infinita do passo e recuar. Repropagar cada tentativa, reavalian
 1. Inicializar as redes e fixar amostras de validação. No aquecimento, obter ação melhorada e valor correspondente com os mesmos pesos congelados. Ajustar o crítico ao valor e o ator à ação normalizada por erros quadráticos, sem diferenciar através do alvo.
 2. Congelar o ator por B ciclos. Armazenar uma transição por ponto para sua ação. A cada ciclo recalcular o alvo $T^\pi w_{\theta_k}$ com o crítico anterior congelado e fazer uma época de regressão. Invalidar o cache ao mudar ator, modelo, passo ou amostras.
 3. Congelar o novo crítico. Melhorar as ações como em 6.2 e ajustar o ator aos comandos com uma época. Repetir até o orçamento ou parada declarada. Medir separadamente qualidade do professor e perda na passagem ao ator.
-4. Simular somente com o ator e retenção de ordem zero. Nenhuma busca ou rede auxiliar para obter o comando online. Parar no alvo por padrão. Continuação diagnóstica explícita com o mesmo ator, sem chaveamento, deve separar custo até contato, saídas, retornos e eventual divergência.
+4. Simular somente com o ator e retenção de ordem zero. Nenhuma busca ou rede auxiliar para obter o comando online. Na simulação livre, parar no alvo por padrão. No teste automático obrigatório, continuar com o mesmo ator conforme a seção 6.6.
 
-Perfil experimental inicial com 3.072 pontos de treino, 512 de validação, 64 atualizações do crítico, oito de aquecimento e B=8. São 15 melhorias e 15 épocas do ator. Comparar B=1, B=8, com e sem GN e passo reduzido antes de definir o padrão. Expor orçamento simples e semente, guardar a configuração completa. Proibir seleção de pesos pelas trajetórias de teste.
+Perfil experimental inicial com 3.072 pontos de treino, 512 de validação, 64 atualizações do crítico, oito de aquecimento e B=8. São 15 melhorias e 15 épocas do ator. Comparar B=1, B=8, com e sem GN e passo reduzido na avaliação do perfil inicial. Expor orçamento simples e semente, guardar a configuração completa. Proibir seleção de pesos pelas trajetórias de teste.
 
 ### 6.4. O que se pode concluir
 
@@ -130,3 +134,19 @@ Monitorar em sondas inéditas e fixas RMS e máximo de $T^\pi w-w$, defeito fren
 Prévia com amostras, parâmetros, lotes, avaliações de dinâmica, custo de diferenças finitas, cache, otimizador, cópias e pico estimado. Respeitar o orçamento da seção 5 com margem e perfil móvel. Worker Pyodide com NumPy/SciPy, progresso e cancelamento entre lotes, sem produto cartesiano de estados ou ações. Salvar versão, pesos finitos, escalas, configuração, sementes, modelo, revisão e histórico resumido. Reabrir e repetir o comando sem retreinar. Invalidar resultados obsoletos. Substituir mapas nodais por curvas de treino, sondas e trajetórias com limites e unidades.
 
 F9 deve fixar tolerâncias antes da implementação, conferir GN contra diferenças e busca densa em baixa dimensão, testar 5/6/12/20/21 estados, custos constante e variável, caixa assimétrica, alvo e saída, ausência de candidato, falha de memória, cancelamento e reabertura. Executar em navegador real casos lineares e não lineares, incluindo falhas conhecidas, com sementes pareadas e métricas por semente. Manter exemplos autocontidos no ControlLab. Comparar com e sem refinamento, registrando violações após o primeiro contato. Uma redução no custo de um passo não garante segurança em malha fechada.
+
+### 6.6. Diagnóstico obrigatório em malha fechada
+
+Para ambos os modos, executar automaticamente uma bateria de simulações após o treino, antes de apresentar a avaliação da política. Incluir sua duração estimada no orçamento e mostrar progresso e cancelamento. Fixar antes do ajuste as condições iniciais inéditas, a semente, o prazo para chegar e uma janela positiva de observação após o contato. Oferecer valores iniciais editáveis e registrar os efetivamente usados. Usar múltiplas partidas admissíveis fora do alvo, incluindo condições próximas e afastadas quando possível. Não selecionar pesos com essa bateria. Para comparar configurações, reutilizar as mesmas partidas, horizontes, sementes e tolerâncias.
+
+Simular no modelo declarado com a integração de verificação, comando retido e somente o ator. Registrar o primeiro contato e encerrar ali a acumulação do custo do problema. Continuar a trajetória pelo intervalo pós-contato, sem mudar a lei. Interromper em saída do domínio, comando inválido ou falha numérica. Distinguir esses eventos do fim do prazo sem chegada. Uma saída do alvo com retorno dentro do domínio deve aparecer separadamente de divergência.
+
+Exibir por partida e no resumo, com denominadores explícitos e resultados por semente quando houver várias:
+
+- chegada, tempo e custo até o primeiro contato, identificando estatísticas condicionadas à chegada;
+- conclusão da janela, permanência ininterrupta, tempo fora, saídas, retornos e presença no alvo ao final;
+- violações de limites, máximo afastamento do alvo, falhas e motivo de parada, com acesso às curvas de estados e ações.
+
+Distinguir **pendente**, **incompleto**, **concluído com ocorrências** e **concluído sem ocorrências**. Uma partida encerrada por violação é evidência de falha da política e entra na contagem. Bateria ausente, cancelada ou interrompida por erro de infraestrutura não pode receber selo de conclusão. Manter os resultados parciais visíveis com aviso e permitir repetir os testes sem retreinar. Mudar só as condições de teste invalida apenas o diagnóstico. Persistir a associação entre pesos, modelo, configuração e bateria. A conclusão é empírica e não certifica estabilidade.
+
+**Aceite F9.** Testar no navegador as duas posições do seletor, o padrão desligado, a persistência e a invalidação. Instrumentar a execução para confirmar zero refinamentos GN no modo desligado e zero buscas online nos dois modos. Verificar a bateria automática inclusive com resíduo pequeno e política divergente, saída seguida de retorno, ausência de chegada, cancelamento e reabertura. Conferir que o custo de chegada independe da duração da janela posterior. A falta do diagnóstico obrigatório impede o aceite da entrega.

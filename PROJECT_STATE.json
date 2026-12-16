@@ -3164,7 +3164,7 @@
       "wp_id": "WP-V2-P05-01-F9-ORACLES",
       "front": "f9-integration-qa",
       "phase": "V2.0-Phase-5",
-      "title": "Fixar oráculos, tolerâncias, sementes e casos de falha 6D, 12D e 20D",
+      "title": "Fixar oráculos pareados com e sem GN e falhas em malha fechada em 6D, 12D e 20D",
       "allowed_paths": [
         "contracts/fixtures/",
         "tests/oracles/",
@@ -3183,7 +3183,7 @@
       "wp_id": "WP-V2-P05-02-F1-CONTRACT",
       "front": "f1-core-io",
       "phase": "V2.0-Phase-5",
-      "title": "Versionar contrato, limites 5/6/20/21, pesos e diagnósticos",
+      "title": "Versionar contrato, limites 5/6/20/21, pesos, escolha de GN e bateria obrigatória",
       "allowed_paths": [
         "control_lab/core/",
         "control_lab/io/",
@@ -3220,7 +3220,7 @@
       "wp_id": "WP-V2-P05-04-F6-GREEDY",
       "front": "f6-optimization-lmi",
       "phase": "V2.0-Phase-5",
-      "title": "Implementar candidatos, GN projetado, recuo e verificação de admissibilidade",
+      "title": "Implementar seleção de candidatos com GN opcional, recuo e admissibilidade",
       "allowed_paths": [
         "control_lab/optimization/optimal_control/",
         "tests/unit/f6/",
@@ -3237,7 +3237,7 @@
       "wp_id": "WP-V2-P05-05-F6-GPI",
       "front": "f6-optimization-lmi",
       "phase": "V2.0-Phase-5",
-      "title": "Treinar crítico e ator por blocos, validar e simular somente o ator",
+      "title": "Treinar por blocos e executar bateria obrigatória com o ator antes e após contato",
       "allowed_paths": [
         "control_lab/optimization/optimal_control/",
         "tests/unit/f6/",
@@ -3254,7 +3254,7 @@
       "wp_id": "WP-V2-P05-06-F1-RPC",
       "front": "f1-core-io",
       "phase": "V2.0-Phase-5",
-      "title": "Expor orçamento, síntese, simulação e validação dos resultados via RPC",
+      "title": "Expor orçamento, opção de GN, síntese e diagnósticos obrigatórios via RPC",
       "allowed_paths": [
         "control_lab/core/",
         "control_lab/io/",
@@ -3274,7 +3274,7 @@
       "wp_id": "WP-V2-P05-07-F7-WORKER",
       "front": "f7-worker-bridge",
       "phase": "V2.0-Phase-5",
-      "title": "Integrar progresso, cancelamento, limites de memória e persistência versionada",
+      "title": "Integrar progresso, cancelamento, limites de memória e persistência de opção e diagnósticos",
       "allowed_paths": [
         "web/bridge/",
         "web/worker/",
@@ -3293,7 +3293,7 @@
       "wp_id": "WP-V2-P05-08-F8-UI",
       "front": "f8-ui-charts",
       "phase": "V2.0-Phase-5",
-      "title": "Oferecer modo aproximado de 6 a 20 estados, métricas, avisos e simulação",
+      "title": "Oferecer modo 6–20D com GN opcional desligado por padrão e painel obrigatório de malha fechada",
       "allowed_paths": [
         "web/features/",
         "web/charts/",
@@ -3312,7 +3312,7 @@
       "wp_id": "WP-V2-P05-09-F9-CLOSE",
       "front": "f9-integration-qa",
       "phase": "V2.0-Phase-5",
-      "title": "Auditar paridade, regressões, recursos e jornadas no navegador. Revisar README, índice, Wiki, manuais e PDF com evidências no handoff",
+      "title": "Auditar ambos os modos, diagnósticos obrigatórios, regressões, recursos e jornadas no navegador. Revisar README, índice, Wiki, manuais e PDF com evidências no handoff",
       "allowed_paths": [
         "tests/oracles/",
         "tests/integration/",

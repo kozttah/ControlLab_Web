@@ -46,3 +46,33 @@ O perfil **Móvel (menor)** tem limites menores. O perfil **Desktop** aceita mal
 Em **Registro no Workspace**, use **Guardar ensaio na sessão** e depois **Salvar .ctrlab** no cabeçalho. **Incluir só a configuração** omite resultados e observação. O arquivo é passivo: **Abrir .ctrlab** restaura a configuração e os dados salvos sem rodar cálculo; use **Calcular política** de novo para simular.
 
 **Referências:** [Campos, Neto e Macharet · transformação harmônica e esquema semi-lagrangiano, §3.1.1 e Apêndice A](https://arxiv.org/html/2403.16859v4#S3.SS1.SSS1) · [Grüne · refinamento adaptativo para a HJB discreta](https://epub.uni-bayreuth.de/id/eprint/5439/).
+
+---
+
+## 6. Modo experimental sem malha
+
+**Fase 5 · roteiro do candidato, ainda não publicado.** As seções anteriores continuam valendo para **Malha · 1 a 5 estados**. A opção **Experimental · sem malha, 6 a 20 estados** é explícita e não usa uma grade cartesiana de estados ou de ações. A dimensão é um limite de entrada, não uma promessa de viabilidade, precisão ou velocidade. O modo experimental não altera a linha estável 1.x.
+
+### Comece pelo exemplo de seis estados
+
+1. Na **Galeria de exemplos**, carregue **Sistema dissipativo 6D · aproximação sem malha**. Confira a caixa do alvo, o passo de síntese e os limites de estados e comandos. O tempo mínimo usa custo de estágio unitário; se mudar o custo, o acumulado deixa de representar necessariamente segundos. No modelo próprio, o custo deve ser positivo fora do alvo. A checagem de uma expressão livre em amostras não prova positividade ou convexidade globais.
+2. Comece com **Refinar ações com Gauss–Newton** desligado. Em **Partidas e janela da bateria obrigatória**, confira a semente, os estados iniciais distintos fora do alvo, o prazo de chegada e a janela positiva depois do contato. Faça a verificação da configuração. A estimativa inclui o treino e a bateria; não é medição de pico de RAM da página ou do Worker. Se o orçamento for recusado, reveja amostras, iterações ou duração dos testes sem sacrificar cobertura silenciosamente.
+3. Clique em **Treinar e testar em malha fechada**. A bancada roda a bateria automaticamente, com progresso e cancelamento. Para comparar o efeito de Gauss–Newton, mantenha sementes, amostras, passo, orçamento e partidas iguais, marque a caixa e volte a treinar. A troca da opção invalida os pesos anteriores e o diagnóstico associado. Compare as trajetórias, não só a perda de treino.
+
+### O que é treinado
+
+O **crítico** aproxima o valor harmônico. Para cada ação considerada durante o treino, a bancada mantém o comando por um passo, integra o estado por RK4 com subpassos e aproxima o custo pela média trapezoidal das taxas do início e do fim. O alvo vale zero; a chegada da síntese é amostrada e cobra o último passo inteiro. Para o custo integrado g e o valor sucessor w, a atualização é (w + g(1 − w))/(1 + g(1 − w)). As metas da regressão usam redes congeladas durante a atualização.
+
+O **ator** aprende a reproduzir comandos melhorados dentro da caixa. Sem Gauss–Newton, ele aprende com a melhor proposta admissível; com a opção ligada, a bancada tenta refinar essa proposta no treino, descartando refinamentos que não melhorem o escore ou violem as restrições. O refinamento custa avaliações adicionais, pode piorar o desempenho em malha fechada e não garante mínimo global. **Na simulação, as duas opções aplicam exclusivamente a ação do ator, sem Gauss–Newton, busca gulosa ou troca de controlador.**
+
+### Como ler a bateria obrigatória
+
+- **Primeiro contato.** Leia quantas partidas chegaram, o tempo de chegada e o custo acumulado somente até esse instante. As médias de tempo e custo de chegada se referem às partidas que chegaram; confira o denominador.
+- **Depois do contato.** O mesmo ator continua durante a janela escolhida. Diferencie ficar dentro sem interrupção, sair e voltar dentro do domínio, terminar fora e violar o domínio ou o comando. Confira as curvas de estados e comandos, o máximo afastamento, o tempo fora e o motivo de parada. Uma saída com retorno não é o mesmo que divergência.
+- **Estado da bateria.** Um ensaio pode estar pendente, incompleto, concluído com ocorrências ou concluído sem ocorrências. Cancelamento ou falha de infraestrutura não vale como conclusão; falhas da própria política entram na contagem de ocorrências. A janela não adiciona custo ao primeiro contato. Mesmo um diagnóstico concluído sem ocorrências descreve apenas as partidas ensaiadas. Nem esse resultado nem um resíduo pequeno certificam estabilidade, alcance ou otimalidade.
+
+### Retome o ensaio sem retreinar
+
+No **Registro no Workspace**, guarde o ensaio completo e use **Salvar .ctrlab**. Ao reabrir, os pesos salvos permitem repetir os testes sem retreinar. A opção de guardar só a configuração não leva os pesos. Mudar somente a bateria preserva a política, mas invalida o diagnóstico anterior; use **Repetir testes sem retreinar**. Mudar a síntese (por exemplo, dinâmica, custo ou Gauss–Newton) exige novo treino.
+
+Veja também a [seção 6 do documento diretor](../architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md#6-fase-5--controle-aproximado-sem-malha-de-6-a-20-estados) para os detalhes numéricos e critérios de aceite.

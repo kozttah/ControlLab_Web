@@ -1,0 +1,58 @@
+import { parseDecimalInput } from "../../app/decimal_input.ts";
+import type { OptimalControlProblemDto as Problem } from "../../bridge/protocol/optimal_control.ts";
+
+export const meshlessOps={prepare:"optimal_control.meshless_prepare",train:"optimal_control.meshless_train",diagnose:"optimal_control.meshless_diagnose"} as const;
+export type Battery={initial_states:number[][]; arrival_timeout:number; post_contact_window:number; substeps:number; seed:number};
+export type Training={points?:number; validation_points?:number; updates:number; warmup?:number; block_size?:number; batch_size?:number; seed:number};
+export type MeshlessProblem=Pick<Problem,"states"|"actions"|"dynamics"|"target"|"dt"|"model_revision">&{
+  version:"1.0";mode:"meshless"; use_gauss_newton:boolean; profile:"desktop"|"mobile";substeps:number;
+  nominal_action?:number[];
+  training:Training;test_battery:Battery;
+  cost?:string|null|{constant:number;q:number[][];r:number[][];state_reference:number[];action_reference:number[]};
+};
+export type MeshlessRun=Record<string,unknown>&{reason:string};
+export type MeshlessDiagnostic={status:"pending"|"incomplete"|"completed_with_issues"|"completed_without_issues";battery_hash?:string;runs?:MeshlessRun[]};
+export type MeshlessSnapshot={synthesis_hash:string;weights_hash:string;actor:unknown;critic:unknown;history:unknown[]};
+export type MeshlessRecord={version:"1.0";problem:MeshlessProblem;snapshot?:MeshlessSnapshot|null;diagnostic?:MeshlessDiagnostic};
+export type MeshlessResult={problem?:MeshlessProblem;config_hash?:string;budget?:Record<string,unknown>;weights?:MeshlessSnapshot;weights_hash?:string;
+  diagnostic?:MeshlessDiagnostic;workspace_snapshot?:MeshlessRecord;history?:Record<string,unknown>[]};
+export const batteryLabels:Record<MeshlessDiagnostic["status"],string>={
+  pending:"Pendente",incomplete:"Incompleto",completed_with_issues:"Concluído com ocorrências",completed_without_issues:"Concluído sem ocorrências",
+};
+export function readBatteryStates(raw:string,n:number):number[][] {
+  const rows=raw.trim().split(/\r?\n/u).map(line=>line.split(";").map(s=>s.trim()?parseDecimalInput(s):NaN));
+  if(rows.length<2||rows.length>32||rows.some(line=>line.length!==n||line.some(x=>!Number.isFinite(x))))
+    throw new Error(`Partidas: informe 2 a 32 linhas, com ${n} números separados por ponto e vírgula em cada linha.`);
+  return rows;
+}
+export function batteryDefaults(states:Problem["states"],target:Problem["target"]):number[][] {
+  const middle=states.map((s,i)=>s.lower===s.upper?s.lower:(target.lower[i]+target.upper[i])/2);
+  for(const f of [0.35,0.65]) for(let i=0;i<states.length;i++){
+    const low=target.lower[i]-states[i].lower,high=states[i].upper-target.upper[i];
+    if(Math.max(low,high)<=0)continue;
+    const near=middle.slice(),far=middle.slice();
+    near[i]=low>=high?target.lower[i]-f*low:target.upper[i]+f*high;
+    far[i]=low>=high?states[i].lower:states[i].upper;
+    if(near[i]!==far[i])return [near,far];
+  }
+  return [];
+}
+
+/** Passive gallery data. No training or certificate is run to construct the example. */
+export function meshlessExample(profile:MeshlessProblem["profile"]):MeshlessRecord {
+  const states=Array.from({length:6},(_,i)=>({name:`x${i+1}`,unit:"",lower:-1,upper:1}));
+  const target={lower:states.map(()=>-0.15),upper:states.map(()=>0.15)};
+  return {version:"1.0",problem:{version:"1.0",mode:"meshless",states,
+    actions:[{name:"u",unit:"",lower:-0.5,upper:0.5}],
+    dynamics:states.map(({name},i)=>i===0?`-${name} + u`:`-${name}`),target,dt:0.125,substeps:1,
+    use_gauss_newton:false, profile, model_revision:0,
+    training:{points:3072,updates:64,seed:0},test_battery:{arrival_timeout:3,post_contact_window:1,substeps:4,seed:1,
+      initial_states:[[0.25,0.20,0,0,0,0],[0.70,0,-0.4,0,0.3,0]]}},diagnostic:{status:"pending"}};
+}
+
+/** Short budgets still leave at least one evaluation pass. Preserve persisted identity. */
+export function meshlessTraining(template:Training|undefined, points:number, updates:number, seed:number):Training {
+  const warmup=template?.updates===updates&&template.warmup!==undefined
+    ? template.warmup : Math.max(0,Math.min(template?.warmup??8,updates-1));
+  return {...template,points,updates,seed,warmup};
+}

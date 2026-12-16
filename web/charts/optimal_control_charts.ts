@@ -169,7 +169,7 @@ export function valueChart(doc: Document, problem: Problem, data: NonNullable<Re
   return box;
 }
 
-export function timeCharts(doc: Document, problem: Problem, observation: Rollout, fallbackInitial: number[]): HTMLElement {
+export function timeCharts(doc: Document, problem: Pick<Problem,"states"|"actions"|"target">, observation: Pick<Rollout,"times"|"states"|"actions">, fallbackInitial: number[]): HTMLElement {
   const box = element(doc,"div",undefined,"optimal-time-charts");
   const finalTime = observation.times.at(-1) ?? 0;
   const available = observation.states.length > 0;

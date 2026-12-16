@@ -26,3 +26,30 @@ test("galeria contém somente dados passivos e o integrador oferece oráculo ana
   assert.equal(typeof two.problem.cost, "object");
   assert.equal(two.observation.initial_state.length, 2);
 });
+
+import { batteryDefaults, readBatteryStates, batteryLabels, meshlessOps, meshlessTraining } from "../../../web/features/optimal_control/meshless.ts";
+
+test("bateria sem malha tem partidas determinísticas distintas fora do alvo", () => {
+  const vars=Array.from({length:20},(_,i)=>({name:`x${i}`,unit:"",lower:-2,upper:1}));
+  const target={lower:vars.map(()=>-0.1),upper:vars.map(()=>0.1)};
+  const points=batteryDefaults(vars,target);
+  assert.equal(points.length,2);assert.notEqual(points[0].join(";"),points[1].join(";"));
+  assert.ok(points.every(row=>row.length===20 && row.some(x=>x < -0.1 || x > 0.1)));
+  assert.deepEqual(batteryDefaults(vars,{lower:vars.map(x=>x.lower),upper:vars.map(x=>x.upper)}),[]);
+});
+test("partidas editáveis reconhecem vírgula sem aceitar campos vazios",()=>{
+  assert.deepEqual(readBatteryStates("0,5; 1\n-0,8; 0",2),[[0.5,1],[-0.8,0]]);
+  for(const text of ["0; 1","0; \n1; 0","0;1;2\n2;0;1","0;1\nNaN;0"])
+    assert.throws(()=>readBatteryStates(text,2),/2 a 32/);
+  assert.equal(meshlessOps.diagnose,"optimal_control.meshless_diagnose");
+  assert.notEqual(batteryLabels.incomplete,batteryLabels.completed_with_issues);
+});
+
+test("orçamento reduzido reserva uma avaliação e reabertura preserva aquecimento recebido",()=>{
+  assert.equal(meshlessTraining(undefined,3072,1,0).warmup,0);
+  assert.equal(meshlessTraining(undefined,3072,4,0).warmup,3);
+  assert.equal(meshlessTraining(undefined,3072,64,0).warmup,8);
+  const restored={points:3000,updates:4,warmup:4,seed:42,block_size:2};
+  assert.deepEqual(meshlessTraining(restored,3000,4,42),restored);
+  assert.deepEqual(meshlessTraining(restored,3000,2,42),{...restored,updates:2,warmup:1});
+});

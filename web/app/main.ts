@@ -1,3 +1,4 @@
+import type { MeshlessRecord } from "../features/optimal_control/meshless.ts";
 import { OptimalControlView } from "../features/optimal_control/view.ts";
 import type { OptimalControlRecordDto } from "../bridge/protocol/optimal_control.ts";
 import { makeFloat64Tensor } from "../features/tensor_payload.ts";
@@ -635,6 +636,10 @@ export function mountControlLabApp(
   };
 
   let optimalControlView: OptimalControlView | null = null;
+  let pendingMeshlessRecord: MeshlessRecord|undefined;
+  shell.setMeshlessControlRestore(record=>{
+    pendingMeshlessRecord=record;optimalControlView?.setMeshlessRecord(record);
+  });
   let pendingOptimalRecord: OptimalControlRecordDto | undefined;
   shell.setOptimalControlRestore((record) => {
     pendingOptimalRecord = record;
@@ -649,8 +654,10 @@ export function mountControlLabApp(
           return { project_id, project_revision: Math.max(lqr.getProjectRevision(), client.getCommittedRevision(project_id)) };
         },
         onRecordChange: () => shell.setOptimalControlRecord(optimalControlView?.getRecord()),
+        onMeshlessRecordChange: () => shell.setMeshlessControlRecord(optimalControlView?.getMeshlessRecord()),
       });
       if (pendingOptimalRecord) optimalControlView.setRecord(pendingOptimalRecord);
+      if (pendingMeshlessRecord) optimalControlView.setMeshlessRecord(pendingMeshlessRecord);
     }
     optimalControlView?.render(active);
   };

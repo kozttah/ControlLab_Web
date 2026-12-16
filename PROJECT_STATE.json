@@ -43,7 +43,8 @@
       "2026-12-06": 2,
       "2026-12-07": 22,
       "2026-12-11": 31,
-      "2026-12-13": 6
+      "2026-12-13": 6,
+      "2026-12-16": 1
     }
   },
   "audit_reference": {
@@ -3176,8 +3177,13 @@
         "WP-V2-P04-06-F9-CLOSE"
       ],
       "acceptance_cmd": "python -m pytest -q tests/oracles/test_meshless_reference.py",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md",
+      "f9_review": "accepted",
+      "assessed_commit": "df24d27a2ffb9459bde5cf00574aa684bcabdf8f",
+      "acceptance_scope": "independent_analytic_fixtures_and_cpython_reference_tests_only",
+      "handoff_ref": "docs/audits/handoffs/WP-V2-P05-01-F9-ORACLES.md",
+      "evidence_ref": "docs/audits/handoffs/WP-V2-P05-01-F9-ORACLES.md"
     },
     {
       "wp_id": "WP-V2-P05-02-F1-CONTRACT",

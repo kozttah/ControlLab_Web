@@ -51,7 +51,7 @@ Em **Registro no Workspace**, use **Guardar ensaio na sessão** e depois **Salva
 
 ## 6. Modo experimental sem malha
 
-**Fase 5 · roteiro do candidato, ainda não publicado.** As seções anteriores continuam valendo para **Malha · 1 a 5 estados**. A opção **Experimental · sem malha, 6 a 20 estados** é explícita e não usa uma grade cartesiana de estados ou de ações. A dimensão é um limite de entrada, não uma promessa de viabilidade, precisão ou velocidade. O modo experimental não altera a linha estável 1.x.
+**Fase 5 · roteiro experimental da prévia 2.0.** As seções anteriores continuam valendo para **Malha · 1 a 5 estados**. A opção **Experimental · sem malha, 6 a 20 estados** é explícita e não usa uma grade cartesiana de estados ou de ações. A dimensão é um limite de entrada, não uma promessa de viabilidade, precisão ou velocidade. O modo experimental não altera a linha estável 1.x.
 
 ### Comece pelo exemplo de seis estados
 

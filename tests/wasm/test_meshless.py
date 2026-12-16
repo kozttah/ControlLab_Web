@@ -92,3 +92,89 @@ def test_meshless_refusal_is_memory_specific(browser_harness):
         browser_harness.rpc(meshless_request("prepare", {**p, "profile": "desktop"}))["status"]
         == "success"
     )
+
+
+def _actor_at_knots(knots):
+    """Build scalar logit spline in the first coordinate of [-1, 1]^6."""
+    w0, w1, w2 = (
+        [[0.0] * 32 for _ in range(6)],
+        [[0.0] * 32 for _ in range(32)],
+        [[0.0] for _ in range(32)],
+    )
+    b0, b1 = [0.0] * 32, [0.0] * 32
+    ys = [math.atanh(u) for _, u in knots]
+    incoming = 0.0
+    for i, ((x, _), (next_x, _)) in enumerate(zip(knots, knots[1:])):
+        slope = (ys[i + 1] - ys[i]) / (next_x - x)
+        w0[0][i], b0[i], w1[i][i], w2[i][0] = 1.0, -x, 1.0, slope - incoming
+        incoming = slope
+    return {"weights": [w0, w1, w2], "biases": [b0, b1, [ys[0]]]}
+
+
+@pytest.mark.parametrize("case", ["exit_return", "no_arrival", "domain_exit"])
+def test_real_meshless_bad_policies(browser_harness, case):
+    p = meshless_problem(6, False, "desktop")
+    p.update(dynamics=["u", "0", "0", "0", "0", "0"], dt=1)
+    p["target"] = {"lower": [-0.05] * 6, "upper": [0.05] * 6}
+    start = 0.9 if case == "domain_exit" else 0.3
+    p["test_battery"].update(
+        initial_states=[[start, marker, 0, 0, 0, 0] for marker in [0, 0.02]],
+        arrival_timeout=1,
+        post_contact_window=2,
+    )
+    if case == "exit_return":
+        actor = _actor_at_knots([(0.01, 0.08), (0.09, -0.08), (0.3, -0.29)])
+    else:
+        actor = _actor_at_knots([(0, 0.25 if case == "domain_exit" else 0)])
+    critic = _actor_at_knots([(0, 0)])
+    critic["biases"][-1][0] = 20
+    if case == "domain_exit":
+        assert start + 0.25 > 1
+        # Invalid fixed action has Bellman target 1 at both initial states.
+        # The fitted constant critic is sigmoid(20), near that sentinel.
+        defect = 1 - 1 / (1 + math.exp(-20))
+        assert 0 < defect < 3e-9
+
+    h = browser_harness
+    pre = h.rpc(meshless_request("prepare", p))
+    req = meshless_request("diagnose", p)
+    req["payload"]["weights"] = {
+        "synthesis_hash": pre["result"]["config_hash"],
+        "actor": actor,
+        "critic": critic,
+    }
+    response = h.rpc(req)
+    assert response["status"] == "warning", response
+    diag = response["result"]["diagnostic"]
+    assert diag["status"] == "completed_with_issues"
+    assert len(diag["runs"]) == 2
+    for row in diag["runs"]:
+        if case == "exit_return":
+            assert row["reached"] and row["window_completed"]
+            assert row["exits"] == row["returns"] == 1
+            assert row["final_in_target"] and not row["uninterrupted"]
+            assert row["arrival_cost"] == row["arrival_time"] == 1
+        else:
+            assert row["reason"] == ("arrival_timeout" if case == "no_arrival" else case)
+            assert not row["reached"] and not row["window_completed"]
+
+
+def test_real_meshless_paired_gn(browser_harness):
+    h = browser_harness
+    paired = {}
+    for gn in (False, True):
+        p = meshless_problem(6, gn, "desktop")
+        p["training"]["seed"] = 73
+        response = h.rpc(meshless_request("train", p))
+        assert response["status"] == "warning", response
+        result = response["result"]
+        diag = result["diagnostic"]
+        assert diag["status"].startswith("completed_")
+        assert result["problem"]["training"]["seed"] == 73
+        assert [run["initial_state"] for run in diag["runs"]] == p["test_battery"]["initial_states"]
+        paired[str(gn)] = {
+            key: diag[key] for key in ("arrived", "windows_completed", "uninterrupted")
+        }
+        paired[str(gn)]["gn_accepted"] = sum(row["gn_accepted"] for row in result["history"])
+    assert paired["False"]["gn_accepted"] == 0
+    h.record("meshless-6d-paired-seed-73", paired)

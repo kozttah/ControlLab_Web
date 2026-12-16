@@ -1,0 +1,288 @@
+"""Versioned input contract for the approximate meshless route."""
+
+from __future__ import annotations
+
+import hashlib
+import math
+from dataclasses import asdict, dataclass
+from typing import TYPE_CHECKING, Any
+
+import numpy as np
+
+from control_lab.core.optimal_control import (
+    Variable,
+    _count,
+    _expression,
+    _invalid,
+    _list,
+    _number,
+    _object,
+)
+from control_lab.diagnostics import ResourceLimitError, strict_json_dumps
+
+if TYPE_CHECKING:
+    from control_lab.fuzzy.symbolic_qlpv import ParsedExpression
+
+VERSION = "1.0"
+
+
+def _vector(raw: Any, field: str, n: int) -> tuple[float, ...]:
+    return tuple(_number(v, f"{field}[{i}]") for i, v in enumerate(_list(raw, field, n)))
+
+
+def _positive(raw: Any, field: str) -> float:
+    out = _number(raw, field)
+    if out <= 0:
+        raise _invalid(field, "Informe um valor positivo.")
+    return out
+
+
+def _digest(body: Any) -> str:
+    return hashlib.sha256(strict_json_dumps(body, sort_keys=True).encode()).hexdigest()
+
+
+def _matrix(raw: Any, field: str, n: int) -> tuple[tuple[float, ...], ...]:
+    rows = tuple(_vector(row, field, n) for row in _list(raw, field, n))
+    mat = np.asarray(rows)
+    if not np.array_equal(mat, mat.T):
+        raise _invalid(field, "Exija matriz simétrica.")
+    if np.linalg.eigvalsh(mat / max(1.0, float(np.max(np.abs(mat))))).min() < 0:
+        raise _invalid(field, "Exija matriz semidefinida positiva.")
+    return rows
+
+
+@dataclass(frozen=True)
+class QuadraticCost:
+    constant: float
+    q: tuple[tuple[float, ...], ...]
+    r: tuple[tuple[float, ...], ...]
+    state_reference: tuple[float, ...]
+    action_reference: tuple[float, ...]
+
+
+@dataclass(frozen=True)
+class Training:
+    points: int
+    validation_points: int
+    updates: int
+    warmup: int
+    block_size: int
+    batch_size: int
+    seed: int
+
+
+@dataclass(frozen=True)
+class TestBattery:
+    initial_states: tuple[tuple[float, ...], ...]
+    arrival_timeout: float
+    post_contact_window: float
+    substeps: int
+    seed: int
+
+
+@dataclass(frozen=True)
+class MeshlessProblem:
+    states: tuple[Variable, ...]
+    actions: tuple[Variable, ...]
+    dynamics: tuple[ParsedExpression, ...]
+    target_lower: tuple[float, ...]
+    target_upper: tuple[float, ...]
+    dt: float
+    substeps: int
+    nominal_action: tuple[float, ...]
+    cost: QuadraticCost | ParsedExpression | None
+    use_gauss_newton: bool
+    training: Training
+    test_battery: TestBattery
+    profile: str
+    model_revision: int
+
+    @classmethod
+    def from_dict(cls, value: Any) -> MeshlessProblem:
+        d = _object(
+            value,
+            "problem",
+            {
+                "version",
+                "mode",
+                "states",
+                "actions",
+                "dynamics",
+                "target",
+                "dt",
+                "substeps",
+                "nominal_action",
+                "cost",
+                "use_gauss_newton",
+                "training",
+                "test_battery",
+                "profile",
+                "model_revision",
+            },
+        )
+        if d.get("version", VERSION) != VERSION or d.get("mode") != "meshless":
+            raise _invalid("mode/version", "Exija um problema sem malha de versão 1.0.")
+        raw_x, raw_u = d.get("states"), d.get("actions")
+        if not isinstance(raw_x, (list, tuple)) or not 6 <= len(raw_x) <= 20:
+            raise _invalid("states", "O modo sem malha exige de 6 a 20 estados.")
+        if not isinstance(raw_u, (list, tuple)) or not 1 <= len(raw_u) <= 4:
+            raise _invalid("actions", "Declare de 1 a 4 ações.")
+        n, m = len(raw_x), len(raw_u)
+        states = tuple(Variable.from_dict(v, f"states[{i}]") for i, v in enumerate(raw_x))
+        actions = tuple(Variable.from_dict(v, f"actions[{i}]") for i, v in enumerate(raw_u))
+        names = {v.name for v in states + actions}
+        if len(names) != n + m:
+            raise _invalid("states/actions", "Nomes de estados e ações devem ser únicos.")
+        if any(0.5 * (v.upper - v.lower) <= 0 for v in states + actions):
+            raise _invalid("states/actions", "Intervalo pequeno demais para normalização.")
+        target = _object(d.get("target"), "target", {"lower", "upper"})
+        lo = _vector(target.get("lower"), "target.lower", n)
+        hi = _vector(target.get("upper"), "target.upper", n)
+        if any(not v.lower <= a <= b <= v.upper for v, a, b in zip(states, lo, hi, strict=True)):
+            raise _invalid("target", "O alvo deve ser uma caixa fechada dentro do domínio.")
+        nominal = _vector(
+            d.get("nominal_action", [v.lower + 0.5 * (v.upper - v.lower) for v in actions]),
+            "nominal_action",
+            m,
+        )
+        if any(not v.lower <= u <= v.upper for v, u in zip(actions, nominal, strict=True)):
+            raise _invalid("nominal_action", "A ação nominal deve estar na caixa admissível.")
+        dt = _positive(d.get("dt"), "dt")
+        substeps = _count(d.get("substeps", 1), "substeps", 1, 64)
+        if dt / substeps <= 0:
+            raise _invalid("dt", "O passo integrado não é representável.")
+        use_gn = d.get("use_gauss_newton", False)
+        if type(use_gn) is not bool:
+            raise _invalid("use_gauss_newton", "Informe um booleano.")
+        profile = d.get("profile", "desktop")
+        if profile not in ("desktop", "mobile"):
+            raise _invalid("profile", "Perfil deve ser desktop ou mobile.")
+        defaults = {
+            "points": (3072, 1, 4096 if profile == "mobile" else 16384),
+            "validation_points": (512, 1, 2048),
+            "updates": (64, 1, 256),
+            "warmup": (8, 0, 64),
+            "block_size": (8, 1, 64),
+            "batch_size": (128, 1, 512),
+            "seed": (0, 0, 2**32 - 1),
+        }
+        raw_t = _object(d.get("training", {}), "training", set(defaults))
+        training = Training(
+            **{
+                key: _count(raw_t.get(key, value), f"training.{key}", lower, upper)
+                for key, (value, lower, upper) in defaults.items()
+            }
+        )
+        if training.points <= parameter_count(n, max(m, 1)):
+            raise _invalid("training.points", "Exija mais pontos que parâmetros por rede.")
+        if training.warmup > training.updates:
+            raise _invalid("training.warmup", "O aquecimento excede o orçamento de atualizações.")
+        if training.batch_size > training.points:
+            raise _invalid("training.batch_size", "O lote excede os pontos de treino.")
+        b = _object(
+            d.get("test_battery"),
+            "test_battery",
+            {"initial_states", "arrival_timeout", "post_contact_window", "substeps", "seed"},
+        )
+        initial = b.get("initial_states")
+        if not isinstance(initial, (list, tuple)) or not 2 <= len(initial) <= 32:
+            raise _invalid("test_battery.initial_states", "Informe de 2 a 32 partidas.")
+        xs = tuple(
+            _vector(x, f"test_battery.initial_states[{i}]", n) for i, x in enumerate(initial)
+        )
+        if len(set(xs)) != len(xs) or any(
+            any(not v.lower <= y <= v.upper for v, y in zip(states, x, strict=True))
+            or all(a <= y <= c for a, y, c in zip(lo, x, hi, strict=True))
+            for x in xs
+        ):
+            raise _invalid(
+                "test_battery.initial_states", "Partidas distintas no domínio e fora do alvo."
+            )
+        battery = TestBattery(
+            xs,
+            _positive(b.get("arrival_timeout"), "test_battery.arrival_timeout"),
+            _positive(b.get("post_contact_window"), "test_battery.post_contact_window"),
+            _count(b.get("substeps", max(4, substeps)), "test_battery.substeps", 1, 64),
+            _count(b.get("seed", 1), "test_battery.seed", 0, 2**32 - 1),
+        )
+        ratios = (battery.arrival_timeout / dt, battery.post_contact_window / dt)
+        if (
+            dt / battery.substeps <= 0
+            or any(not math.isfinite(r) or r > 4096 for r in ratios)
+            or (sum(map(math.ceil, ratios)) * battery.substeps * len(xs) > 131_072)
+        ):
+            raise ResourceLimitError("A bateria sem malha excede o orçamento de integração.")
+        revision = _count(d.get("model_revision", 0), "model_revision", 0, 2**53 - 1)
+        dynamics = tuple(
+            _expression(expr, f"dynamics[{i}]", names)
+            for i, expr in enumerate(_list(d.get("dynamics"), "dynamics", n))
+        )
+        raw_c = d.get("cost")
+        cost: QuadraticCost | ParsedExpression | None
+        if isinstance(raw_c, dict):
+            c = _object(
+                raw_c, "cost", {"constant", "q", "r", "state_reference", "action_reference"}
+            )
+            cost = QuadraticCost(
+                _positive(c.get("constant"), "cost.constant"),
+                _matrix(c.get("q"), "cost.q", n),
+                _matrix(c.get("r"), "cost.r", m),
+                _vector(c.get("state_reference"), "cost.state_reference", n),
+                _vector(c.get("action_reference"), "cost.action_reference", m),
+            )
+        else:
+            cost = None if raw_c is None else _expression(raw_c, "cost", names)
+        return cls(
+            states,
+            actions,
+            dynamics,
+            lo,
+            hi,
+            dt,
+            substeps,
+            nominal,
+            cost,
+            use_gn,
+            training,
+            battery,
+            profile,
+            revision,
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        cost = (
+            asdict(self.cost)
+            if isinstance(self.cost, QuadraticCost)
+            else (None if self.cost is None else self.cost.source)
+        )
+        return {
+            "version": VERSION,
+            "mode": "meshless",
+            "states": [v.to_dict() for v in self.states],
+            "actions": [v.to_dict() for v in self.actions],
+            "dynamics": [expr.source for expr in self.dynamics],
+            "target": {"lower": self.target_lower, "upper": self.target_upper},
+            "dt": self.dt,
+            "substeps": self.substeps,
+            "nominal_action": self.nominal_action,
+            "cost": cost,
+            "use_gauss_newton": self.use_gauss_newton,
+            "training": asdict(self.training),
+            "test_battery": asdict(self.test_battery),
+            "profile": self.profile,
+            "model_revision": self.model_revision,
+        }
+
+    @property
+    def synthesis_hash(self) -> str:
+        d = self.to_dict()
+        del d["test_battery"]
+        return _digest(d)
+
+    def battery_hash(self, weights_hash: str) -> str:
+        return _digest([self.synthesis_hash, weights_hash, asdict(self.test_battery)])
+
+
+def parameter_count(d: int, p: int) -> int:
+    """Count affine weights and biases for the initial 32 x 32 MLP."""
+    return (d + 1) * 32 + 33 * 32 + 33 * p

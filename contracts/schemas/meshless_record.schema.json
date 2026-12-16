@@ -1,0 +1,449 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://controllab-web.local/schemas/v1.0.0/meshless_record.schema.json",
+  "type": "object",
+  "properties": {
+    "version": {
+      "const": "1.0"
+    },
+    "problem": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "const": "meshless"
+        },
+        "version": {
+          "const": "1.0"
+        },
+        "states": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "lower": {
+                "type": "number"
+              },
+              "upper": {
+                "type": "number"
+              },
+              "unit": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "lower",
+              "upper"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 6,
+          "maxItems": 20
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "lower": {
+                "type": "number"
+              },
+              "upper": {
+                "type": "number"
+              },
+              "unit": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "lower",
+              "upper"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1,
+          "maxItems": 4
+        },
+        "dynamics": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 6,
+          "maxItems": 20
+        },
+        "target": {
+          "type": "object",
+          "properties": {
+            "lower": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 1,
+              "maxItems": 20
+            },
+            "upper": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 1,
+              "maxItems": 20
+            }
+          },
+          "required": [
+            "lower",
+            "upper"
+          ],
+          "additionalProperties": false
+        },
+        "dt": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "substeps": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "nominal_action": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 1,
+          "maxItems": 4
+        },
+        "use_gauss_newton": {
+          "type": "boolean",
+          "default": false
+        },
+        "training": {
+          "type": "object",
+          "properties": {
+            "points": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "validation_points": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "updates": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "warmup": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "block_size": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "batch_size": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "seed": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "test_battery": {
+          "type": "object",
+          "properties": {
+            "initial_states": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 1,
+                "maxItems": 20
+              },
+              "minItems": 2,
+              "maxItems": 32
+            },
+            "arrival_timeout": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "post_contact_window": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "seed": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "substeps": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "initial_states",
+            "arrival_timeout",
+            "post_contact_window"
+          ],
+          "additionalProperties": false
+        },
+        "cost": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "constant": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "q": {
+                  "type": "array",
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 1,
+                    "maxItems": 20
+                  },
+                  "minItems": 6,
+                  "maxItems": 20
+                },
+                "r": {
+                  "type": "array",
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 1,
+                    "maxItems": 20
+                  },
+                  "minItems": 1,
+                  "maxItems": 4
+                },
+                "state_reference": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 1,
+                  "maxItems": 20
+                },
+                "action_reference": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 1,
+                  "maxItems": 4
+                }
+              },
+              "required": [
+                "constant",
+                "q",
+                "r",
+                "state_reference",
+                "action_reference"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "profile": {
+          "enum": [
+            "mobile",
+            "desktop"
+          ]
+        },
+        "model_revision": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "mode",
+        "states",
+        "actions",
+        "dynamics",
+        "target",
+        "dt",
+        "test_battery"
+      ],
+      "additionalProperties": false
+    },
+    "snapshot": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "synthesis_hash": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "weights_hash": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "actor": {
+              "type": "object",
+              "properties": {
+                "weights": {
+                  "type": "array",
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "number"
+                      },
+                      "minItems": 1,
+                      "maxItems": 32
+                    },
+                    "minItems": 1,
+                    "maxItems": 32
+                  },
+                  "minItems": 3,
+                  "maxItems": 3
+                },
+                "biases": {
+                  "type": "array",
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 1,
+                    "maxItems": 32
+                  },
+                  "minItems": 3,
+                  "maxItems": 3
+                }
+              },
+              "required": [
+                "weights",
+                "biases"
+              ],
+              "additionalProperties": false
+            },
+            "critic": {
+              "type": "object",
+              "properties": {
+                "weights": {
+                  "type": "array",
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "number"
+                      },
+                      "minItems": 1,
+                      "maxItems": 32
+                    },
+                    "minItems": 1,
+                    "maxItems": 32
+                  },
+                  "minItems": 3,
+                  "maxItems": 3
+                },
+                "biases": {
+                  "type": "array",
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 1,
+                    "maxItems": 32
+                  },
+                  "minItems": 3,
+                  "maxItems": 3
+                }
+              },
+              "required": [
+                "weights",
+                "biases"
+              ],
+              "additionalProperties": false
+            },
+            "history": {
+              "type": "array",
+              "items": {},
+              "minItems": 0,
+              "maxItems": 512
+            }
+          },
+          "required": [
+            "synthesis_hash",
+            "actor",
+            "critic"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "diagnostic": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "enum": [
+                "pending",
+                "incomplete",
+                "completed_with_issues",
+                "completed_without_issues"
+              ]
+            },
+            "battery_hash": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "runs": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              },
+              "minItems": 0,
+              "maxItems": 32
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    }
+  },
+  "required": [
+    "problem"
+  ],
+  "additionalProperties": false
+}

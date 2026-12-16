@@ -3159,6 +3159,176 @@
       "acceptance_scope": "f9_phase4_science_ci_wiki_and_public_preview",
       "handoff_ref": "docs/audits/handoffs/WP-V2-P04-06-F9-CLOSE.md",
       "evidence_ref": "docs/audits/handoffs/WP-V2-P04-06-F9-CLOSE.md"
+    },
+    {
+      "wp_id": "WP-V2-P05-01-F9-ORACLES",
+      "front": "f9-integration-qa",
+      "phase": "V2.0-Phase-5",
+      "title": "Fixar oráculos, tolerâncias, sementes e casos de falha 6D, 12D e 20D",
+      "allowed_paths": [
+        "contracts/fixtures/",
+        "tests/oracles/",
+        "tests/integration/",
+        "tests/performance/",
+        "docs/audits/"
+      ],
+      "dependencies": [
+        "WP-V2-P04-06-F9-CLOSE"
+      ],
+      "acceptance_cmd": "python -m pytest -q tests/oracles/test_meshless_reference.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md"
+    },
+    {
+      "wp_id": "WP-V2-P05-02-F1-CONTRACT",
+      "front": "f1-core-io",
+      "phase": "V2.0-Phase-5",
+      "title": "Versionar contrato, limites 5/6/20/21, pesos e diagnósticos",
+      "allowed_paths": [
+        "control_lab/core/",
+        "control_lab/io/",
+        "control_lab/diagnostics/",
+        "contracts/schemas/",
+        "tests/unit/f1/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-V2-P05-01-F9-ORACLES"
+      ],
+      "acceptance_cmd": "python -m pytest -q tests/unit/f1/test_meshless_contract.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md"
+    },
+    {
+      "wp_id": "WP-V2-P05-03-F6-MODEL",
+      "front": "f6-optimization-lmi",
+      "phase": "V2.0-Phase-5",
+      "title": "Amostrar domínio, integrar RK4, quadratura e transporte harmônico",
+      "allowed_paths": [
+        "control_lab/optimization/optimal_control/",
+        "tests/unit/f6/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-V2-P05-02-F1-CONTRACT"
+      ],
+      "acceptance_cmd": "python -m pytest -q tests/unit/f6/test_meshless_model.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md"
+    },
+    {
+      "wp_id": "WP-V2-P05-04-F6-GREEDY",
+      "front": "f6-optimization-lmi",
+      "phase": "V2.0-Phase-5",
+      "title": "Implementar candidatos, GN projetado, recuo e verificação de admissibilidade",
+      "allowed_paths": [
+        "control_lab/optimization/optimal_control/",
+        "tests/unit/f6/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-V2-P05-03-F6-MODEL"
+      ],
+      "acceptance_cmd": "python -m pytest -q tests/unit/f6/test_meshless_greedy.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md"
+    },
+    {
+      "wp_id": "WP-V2-P05-05-F6-GPI",
+      "front": "f6-optimization-lmi",
+      "phase": "V2.0-Phase-5",
+      "title": "Treinar crítico e ator por blocos, validar e simular somente o ator",
+      "allowed_paths": [
+        "control_lab/optimization/optimal_control/",
+        "tests/unit/f6/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-V2-P05-04-F6-GREEDY"
+      ],
+      "acceptance_cmd": "python -m pytest -q tests/unit/f6/test_meshless_gpi.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md"
+    },
+    {
+      "wp_id": "WP-V2-P05-06-F1-RPC",
+      "front": "f1-core-io",
+      "phase": "V2.0-Phase-5",
+      "title": "Expor orçamento, síntese, simulação e validação dos resultados via RPC",
+      "allowed_paths": [
+        "control_lab/core/",
+        "control_lab/io/",
+        "control_lab/diagnostics/",
+        "contracts/schemas/",
+        "tests/unit/f1/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-V2-P05-05-F6-GPI"
+      ],
+      "acceptance_cmd": "python -m pytest -q tests/unit/f1/test_meshless_rpc.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md"
+    },
+    {
+      "wp_id": "WP-V2-P05-07-F7-WORKER",
+      "front": "f7-worker-bridge",
+      "phase": "V2.0-Phase-5",
+      "title": "Integrar progresso, cancelamento, limites de memória e persistência versionada",
+      "allowed_paths": [
+        "web/bridge/",
+        "web/worker/",
+        "web/storage/",
+        "tests/unit/f7/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-V2-P05-06-F1-RPC"
+      ],
+      "acceptance_cmd": "npm --prefix web run typecheck && npm --prefix web run test:unit:f7",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md"
+    },
+    {
+      "wp_id": "WP-V2-P05-08-F8-UI",
+      "front": "f8-ui-charts",
+      "phase": "V2.0-Phase-5",
+      "title": "Oferecer modo aproximado de 6 a 20 estados, métricas, avisos e simulação",
+      "allowed_paths": [
+        "web/features/",
+        "web/charts/",
+        "web/app/",
+        "tests/unit/f8/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-V2-P05-07-F7-WORKER"
+      ],
+      "acceptance_cmd": "npm --prefix web run typecheck && npm --prefix web test",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md"
+    },
+    {
+      "wp_id": "WP-V2-P05-09-F9-CLOSE",
+      "front": "f9-integration-qa",
+      "phase": "V2.0-Phase-5",
+      "title": "Auditar paridade, regressões, recursos e jornadas no navegador. Revisar README, índice, Wiki, manuais e PDF com evidências no handoff",
+      "allowed_paths": [
+        "tests/oracles/",
+        "tests/integration/",
+        "tests/wasm/",
+        "tests/e2e/",
+        "tests/performance/",
+        "tests/security/",
+        "docs/",
+        "README.md"
+      ],
+      "dependencies": [
+        "WP-V2-P05-08-F8-UI"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python -m pytest -q tests/oracles/test_meshless_reference.py tests/wasm/test_meshless.py tests/performance/test_meshless_budget.py tests/e2e/test_meshless.py tests/e2e/test_optimal_control_e2e.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md"
     }
   ],
   "audit_history": [
@@ -3340,6 +3510,23 @@
           "WP-V2-P04-06-F9-CLOSE"
         ],
         "exit_work_package": "WP-V2-P04-06-F9-CLOSE"
+      },
+      {
+        "id": "V2.0-Phase-5",
+        "title": "Controle ótimo aproximado sem malha de 6 a 20 estados",
+        "spec_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md",
+        "work_package_ids": [
+          "WP-V2-P05-01-F9-ORACLES",
+          "WP-V2-P05-02-F1-CONTRACT",
+          "WP-V2-P05-03-F6-MODEL",
+          "WP-V2-P05-04-F6-GREEDY",
+          "WP-V2-P05-05-F6-GPI",
+          "WP-V2-P05-06-F1-RPC",
+          "WP-V2-P05-07-F7-WORKER",
+          "WP-V2-P05-08-F8-UI",
+          "WP-V2-P05-09-F9-CLOSE"
+        ],
+        "exit_work_package": "WP-V2-P05-09-F9-CLOSE"
       }
     ]
   },

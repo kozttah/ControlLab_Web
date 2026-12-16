@@ -1,16 +1,16 @@
 # Bancada de controle ótimo
-_Subtítulo: Proposta técnica para a bancada · ControlLab Web 2.0 · v0.3 · referência da Fase 2_
+_Subtítulo: Proposta técnica para a bancada · ControlLab Web 2.0 · v0.4 · Fases 2 e 5_
 
 ## 1. Objetivo e jornada
 
-A bancada permite formular e resolver um problema **monoobjetivo de horizonte infinito**, com chegada a um alvo absorvente, usando o método semi-lagrangiano com transformação harmônica para a **HJB estática**. A política calculada é estacionária. A duração escolhida na simulação serve apenas para observar essa política em malha fechada. É uma ferramenta de ensino, estudo e demonstração do grupo. A primeira versão roda integralmente em **Python no Pyodide**, no Web Worker do ControlLab, sem Numba, motor alternativo ou módulo Wasm adicional. Este documento trata apenas da bancada de controle ótimo. A [fila da Fase 2](ControlLab_Web_2.0_Fases_WorkPackages.md#fase-2--bancada-de-controle-ótimo-harmônico) define os pacotes, suas dependências e o aceite; não altera a arquitetura geral do ControlLab.
+A bancada permite formular e resolver um problema **monoobjetivo de horizonte infinito**, com chegada a um alvo absorvente, usando o método semi-lagrangiano com transformação harmônica para a **HJB estática**. A política calculada é estacionária. A duração escolhida na simulação serve apenas para observar essa política em malha fechada. É uma ferramenta de ensino, estudo e demonstração do grupo. A primeira versão roda integralmente em **Python no Pyodide**, no Web Worker do ControlLab, sem Numba, motor alternativo ou módulo Wasm adicional. Este documento trata apenas da bancada de controle ótimo. A [fila das Fases 2 e 5](ControlLab_Web_2.0_Fases_WorkPackages.md) define os pacotes, suas dependências e o aceite; não altera a arquitetura geral do ControlLab.
 
 A tela segue a lógica da bancada de obtenção de modelos fuzzy: **declarar variáveis → escrever o modelo → definir o problema → resolver → simular**. Organizar em cinco blocos, nessa ordem:
 
-1. **Estados e ações:** nomes únicos, unidades opcionais, limites inferior e superior. Entre 1 e 5 estados; limites finitos e estritamente ordenados. Os nomes entram no editor por uma lista de símbolos.
+1. **Estados e ações:** nomes únicos, unidades opcionais, limites inferior e superior. De 1 a 5 estados com malha. De 6 a 20, oferecer a opção aproximada sem malha da seção 6 após o aceite da Fase 5. Usar limites finitos e estritamente ordenados. Os nomes entram no editor por uma lista de símbolos.
 2. **Dinâmica:** uma expressão para cada derivada, com validação dimensional e prévia formatada. Modelo contínuo autônomo em x e u; começar com exemplos de dinâmica afim em u. Se aceitar formas gerais, distingui-las do perfil coberto pela análise de convergência do artigo. Sem importação ou execução de Python/JavaScript do usuário.
 3. **Alvo e custo:** região-alvo fechada dentro do domínio, inicialmente uma caixa por intervalos (centro e tolerâncias podem ser o formulário padrão). Editor escalar opcional para ℓ(x,u). Campo vazio significa **ℓ = 1, tempo mínimo**, anunciado antes de rodar.
-4. **Malha e cálculo:** escolher uniforme ou adaptativa; informar passo Δt da síntese e resolução de ações por entrada. A prévia mostra nós, ações conjuntas, trabalho estimado, memória estimada e alertas. Executar, acompanhar e cancelar sem travar a interface.
+4. **Método e cálculo.** Em 6–20D usar a prévia amostral da seção 6. Em 1–5D escolher uniforme ou adaptativa; informar passo Δt da síntese e resolução de ações por entrada. A prévia mostra nós, ações conjuntas, trabalho estimado, memória estimada e alertas. Executar, acompanhar e cancelar sem travar a interface.
 5. **Resultados e simulação:** consultar a evolução do cálculo; informar x₀ e tempo máximo de simulação; traçar todos os estados e comandos. Permitir várias condições iniciais sem recalcular a política.
 
 **Entradas declarativas.** Reaproveitar os padrões de UX da bancada fuzzy, não sua semântica. Usar uma gramática matemática restrita, com funções permitidas e árvore de expressão validada. Respeitar vírgula decimal nos campos pt-BR sem ambiguidade com separadores; símbolos não definidos, domínios inválidos e resultados não finitos têm diagnóstico no campo. O problema aceito deve ter alvo representado pela discretização; sinalizar se o alvo for menor que a resolução, sem deslocá-lo ou ampliá-lo às escondidas.
@@ -65,7 +65,7 @@ Na hipótese de um modelo afim no estado, usar a solução algébrica equivalent
 
 ## 5. Limites e critérios de aceite
 
-**Orçamento antes de alocar.** Aplicar, simultaneamente, até 5 estados e tetos de nós, ações e tamanho dos estênceis. Mostrar produto de pontos por dimensão, ações conjuntas e estimativa conservadora de memória. Incluir índices, pesos, custos, valores anterior/novo, política, temporários, buffers e overhead do navegador. Medir o pico total atribuível à página e aos Workers, com meta **abaixo de 2 GB**, usando teto operacional mais baixo e um perfil móvel próprio. Acima do orçamento, indicar como reduzir a grade. Mesmo em 5D, não prometer qualquer resolução. Evitar duplicar a malha entre interface e Worker.
+**Orçamento em malha antes de alocar.** Aplicar, simultaneamente, até 5 estados e tetos de nós, ações e tamanho dos estênceis. Mostrar produto de pontos por dimensão, ações conjuntas e estimativa conservadora de memória. Incluir índices, pesos, custos, valores anterior/novo, política, temporários, buffers e overhead do navegador. Medir o pico total atribuível à página e aos Workers, com meta **abaixo de 2 GB**, usando teto operacional mais baixo e um perfil móvel próprio. Acima do orçamento, indicar como reduzir a grade. Mesmo em 5D, não prometer qualquer resolução. Evitar duplicar a malha entre interface e Worker.
 
 **Aceite independente (F9).** Começar com um integrador 1D em tempo mínimo, de valor analítico conhecido, e um caso 2D com dinâmica dependente de x e custo não constante. Testar isoladamente a solução trapezoidal e a quadratura; ℓ constante, por si só, não distingue regras de quadratura. Comparar refinamento uniforme e adaptativo contra referência fina, com sondagem fora dos nós. Exercitar um caso acoplado até 5D para definir o teto prático. No navegador, verificar erro de entrada, custo inválido, alvo não representado, ponto saturado, trajetória até o horizonte e saída precoce, cancelamento, recusa de memória e reabertura. Registrar tolerâncias e oráculos antes de paridade. Mostrar tempo completo, pico medido, dispositivo, versão e motivo de parada.
 
@@ -73,3 +73,60 @@ Na hipótese de um modelo afim no estado, usar a solução algébrica equivalent
 
 - [Campos, Neto e Macharet · transformação harmônica e esquema semi-lagrangiano, §3.1.1 e Apêndice A](https://arxiv.org/html/2403.16859v4#S3.SS1.SSS1).
 - [Lars Grüne · An adaptive grid scheme for the discrete Hamilton-Jacobi-Bellman equation, Numerische Mathematik, §§2–3](https://epub.uni-bayreuth.de/id/eprint/5439/).
+
+## 6. Fase 5 · Controle aproximado sem malha, de 6 a 20 estados
+
+**Decisão de produto em planejamento.** Oferecer “Sem malha · aproximação por ator e crítico” com adesão explícita em 6 ≤ n ≤ 20. Conservar o caminho em malha de 1 a 5 e os projetos salvos. Recusar n > 20 antes de alocar. O limite de dimensão é de interface. A viabilidade e a qualidade dependem do problema e do dispositivo. Os requisitos de nós, catálogo de ações, interpolações, mapas e política nodal das seções 3–5 são específicos da malha. Permanecem a gramática segura, a validação do domínio, o alvo, a positividade do custo, o orçamento de memória e as causas de interrupção.
+
+### 6.1. Transição, transporte e duas redes
+
+Normalizar estados por centro e semiamplitude do domínio. Para cada estado de colocação fora do alvo e comando constante na caixa U, obter $y=F_h(x,u)$ por RK4 com subpassos e calcular $g=h[\ell(x,u)+\ell(y,u)]/2$. Validar também os estágios e registrar a convenção de chegada amostrada. Cobrar o último passo inteiro até o primeiro contato amostrado. A simulação independente deve permitir conferir a sensibilidade aos subpassos. Preservar os integradores da implementação em malha.
+
+Para $w=V/(1+V)$, o transporte de um custo adicional é
+
+$$
+H_g(w)=\frac{w+g(1-w)}{1+g(1-w)},\qquad
+Q_\theta(x,u)=H_g(w_\theta(y)),\qquad
+T^\pi w_\theta(x)=Q_\theta(x,\pi(x)).
+$$
+
+Impor $w=0$ no alvo, inclusive ao consultar a rede. Descartar transições inválidas antes da minimização. Se a política fixa for inválida, aplicar sentinela 1 e contar o evento. Se todas as tentativas falharem, marcar “sem candidato admissível”, excluir da regressão do ator e usar 1 no crítico. Isso não prova inalcançabilidade. Separar custo inválido ou falha numérica de ausência de candidato.
+
+Usar MLPs independentes com duas camadas ReLU de 32 unidades como ponto de partida. Crítico escalar $w_\theta=\sigma(s_\theta)$ e ator $\pi_\phi=m_u+D_u\tanh a_\phi$, com centro e semiamplitudes da caixa. Só centralizar logits no equilíbrio quando a ação correspondente for conhecida e compatível com o mapa. Para entrada d e saída p, contar $(d+1)32+33\cdot32+33p$ parâmetros por rede. Exigir menos parâmetros por rede que pontos efetivos de treino, reavaliando a cobertura após exclusões. Usar lotes, Adam, sementes explícitas e conjuntos disjuntos de treino, validação e teste. Estratificar junto ao alvo, no interior e nos limites, com diagnóstico da fração de sucessores terminais. Nunca treinar com rótulos da solução em malha.
+
+### 6.2. Melhoria local por Gauss–Newton
+
+Congelar o crítico. Comparar comando atual, comando nominal admissível e, quando disponível, candidato que reduz a distância prevista ao alvo. Manter o atual no empate. Para custo quadrático positivo com piso, fatorar $Q=L_Q^T L_Q$, $R=L_R^T L_R$. Com erro e e desvio de comando v, minimizar localmente a norma quadrática do vetor
+
+$$
+r(u)=\left[\sqrt{h\epsilon},\,\sqrt{h/2}L_Q e(x),\,\sqrt{h/2}L_Q e(y),\,\sqrt h L_R v,\,{\bf1}_{y\notin A}\exp(s_\theta(y)/2)\right]^T .
+$$
+
+Essa norma ao quadrado vale $g+V_\theta(y)$ e preserva a ordenação harmônica. Para tempo mínimo substituir as parcelas do estágio por $\sqrt h$. Para custo geral positivo usar $\sqrt g$ e validar finitude. Evitar inversão de valores saturados, escalando as equações pelo maior expoente quando necessário. Calcular $J=\partial r/\partial u$ em comandos normalizados por sensibilidades do integrador ou diferenças finitas respeitando a caixa. Congelar o indicador apenas na derivada local. Resolver nas coordenadas livres
+
+$$
+(J^TJ+\lambda I)d=-J^Tr,\qquad u^+=\Pi_U(u+\alpha d).
+$$
+
+Limitar a norma infinita do passo e recuar. Repropagar cada tentativa, reavaliando alvo, domínio e o próprio Q harmônico. Aceitar apenas redução finita além da tolerância. Registrar candidatos, ganho e rejeições. Comparar com os candidatos sem GN, inclusive quando a derivada for nula ou mal condicionada. A fronteira do alvo, ReLUs e saturações limitam a busca local. Não há garantia de mínimo global.
+
+### 6.3. Iteração de política generalizada aproximada
+
+1. Inicializar as redes e fixar amostras de validação. No aquecimento, obter ação melhorada e valor correspondente com os mesmos pesos congelados. Ajustar o crítico ao valor e o ator à ação normalizada por erros quadráticos, sem diferenciar através do alvo.
+2. Congelar o ator por B ciclos. Armazenar uma transição por ponto para sua ação. A cada ciclo recalcular o alvo $T^\pi w_{\theta_k}$ com o crítico anterior congelado e fazer uma época de regressão. Invalidar o cache ao mudar ator, modelo, passo ou amostras.
+3. Congelar o novo crítico. Melhorar as ações como em 6.2 e ajustar o ator aos comandos com uma época. Repetir até o orçamento ou parada declarada. Medir separadamente qualidade do professor e perda na passagem ao ator.
+4. Simular somente com o ator e retenção de ordem zero. Nenhuma busca ou rede auxiliar para obter o comando online. Parar no alvo por padrão. Continuação diagnóstica explícita com o mesmo ator, sem chaveamento, deve separar custo até contato, saídas, retornos e eventual divergência.
+
+Perfil experimental inicial com 3.072 pontos de treino, 512 de validação, 64 atualizações do crítico, oito de aquecimento e B=8. São 15 melhorias e 15 épocas do ator. Comparar B=1, B=8, com e sem GN e passo reduzido antes de definir o padrão. Expor orçamento simples e semente, guardar a configuração completa. Proibir seleção de pesos pelas trajetórias de teste.
+
+### 6.4. O que se pode concluir
+
+Como $\partial_w H_g=[1+g(1-w)]^{-2}\le1$, composição com transição fixa e mínimo exato preservam não expansividade na norma uniforme. Mesmo com piso de custo positivo a derivada vale 1 em w=1. Uma contração uniforme exige hipóteses adicionais, por exemplo domínio invariante com $w\le1-\delta$ e $g\ge g_0>0$, dando fator $(1+g_0\delta)^{-2}$. A regressão neural, a minimização local dependente da inicialização e a aproximação do ator podem ampliar erros. Estabilização da perda não certifica otimalidade, estabilidade ou alcance.
+
+Monitorar em sondas inéditas e fixas RMS e máximo de $T^\pi w-w$, defeito frente à busca local, diferença de Q entre ator e professor, RMSE de ação, saturação, mudança dos pesos ou saídas, viabilidade e fração de chegadas. Parar por orçamento, cancelamento, falha ou estabilização empírica com janela e tolerâncias documentadas. Mostrar “aproximação” mesmo em estabilização. Registrar primeiro contato, permanência, violações, custo, tempo de treino e latência por decisão separadamente. Resultados com divergência devem exibir aviso explícito.
+
+### 6.5. Entrega, evidência e aceite
+
+Prévia com amostras, parâmetros, lotes, avaliações de dinâmica, custo de diferenças finitas, cache, otimizador, cópias e pico estimado. Respeitar o orçamento da seção 5 com margem e perfil móvel. Worker Pyodide com NumPy/SciPy, progresso e cancelamento entre lotes, sem produto cartesiano de estados ou ações. Salvar versão, pesos finitos, escalas, configuração, sementes, modelo, revisão e histórico resumido. Reabrir e repetir o comando sem retreinar. Invalidar resultados obsoletos. Substituir mapas nodais por curvas de treino, sondas e trajetórias com limites e unidades.
+
+F9 deve fixar tolerâncias antes da implementação, conferir GN contra diferenças e busca densa em baixa dimensão, testar 5/6/12/20/21 estados, custos constante e variável, caixa assimétrica, alvo e saída, ausência de candidato, falha de memória, cancelamento e reabertura. Executar em navegador real casos lineares e não lineares, incluindo falhas conhecidas, com sementes pareadas e métricas por semente. Manter exemplos autocontidos no ControlLab. Comparar com e sem refinamento, registrando violações após o primeiro contato. Uma redução no custo de um passo não garante segurança em malha fechada.

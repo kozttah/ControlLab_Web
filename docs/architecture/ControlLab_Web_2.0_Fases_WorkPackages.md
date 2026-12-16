@@ -71,3 +71,19 @@ A [proposta técnica](ControlLab_Web_2.0_Robustez_MIMO.md) define as três topol
 ## Fase 4 · Projeto por LMI, escalas dinâmicas e Nyquist MIMO
 
 A [proposta técnica](ControlLab_Web_2.0_MIMO_LMI_Nyquist.md) amplia a fase anterior sem alterar a linha estável. Os pacotes WP-V2-P04 e o aceite independente são rastreados no [PROJECT_STATE](../../PROJECT_STATE.json).
+
+## Fase 5 · Controle ótimo aproximado sem malha de 6 a 20 estados
+
+A [seção 6 da proposta](ControlLab_Web_2.0_Controle_Otimo_Harmonico.md) define o método e o aceite. Pacotes abertos na main após a Fase 4. Estado, escopos e comandos no [PROJECT_STATE](../../PROJECT_STATE.json). A abertura não publica a funcionalidade.
+
+| Pacote | Entrega | Depende de |
+|---|---|---|
+| `WP-V2-P05-01-F9-ORACLES` | Fixar oráculos, tolerâncias, sementes e casos de falha 6D, 12D e 20D | `WP-V2-P04-06-F9-CLOSE` |
+| `WP-V2-P05-02-F1-CONTRACT` | Versionar contrato, limites 5/6/20/21, pesos e diagnósticos | `WP-V2-P05-01-F9-ORACLES` |
+| `WP-V2-P05-03-F6-MODEL` | Amostrar domínio, integrar RK4, quadratura e transporte harmônico | `WP-V2-P05-02-F1-CONTRACT` |
+| `WP-V2-P05-04-F6-GREEDY` | Implementar candidatos, GN projetado, recuo e verificação de admissibilidade | `WP-V2-P05-03-F6-MODEL` |
+| `WP-V2-P05-05-F6-GPI` | Treinar crítico e ator por blocos, validar e simular somente o ator | `WP-V2-P05-04-F6-GREEDY` |
+| `WP-V2-P05-06-F1-RPC` | Expor orçamento, síntese, simulação e validação dos resultados via RPC | `WP-V2-P05-05-F6-GPI` |
+| `WP-V2-P05-07-F7-WORKER` | Integrar progresso, cancelamento, limites de memória e persistência versionada | `WP-V2-P05-06-F1-RPC` |
+| `WP-V2-P05-08-F8-UI` | Oferecer modo aproximado de 6 a 20 estados, métricas, avisos e simulação | `WP-V2-P05-07-F7-WORKER` |
+| `WP-V2-P05-09-F9-CLOSE` | Auditar paridade, regressões, recursos e jornadas no navegador. Revisar README, índice, Wiki, manuais e PDF com evidências no handoff | `WP-V2-P05-08-F8-UI` |

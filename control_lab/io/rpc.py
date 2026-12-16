@@ -6,9 +6,10 @@ from dataclasses import replace
 from typing import Any
 
 from control_lab.core.serialization import restore_model
-from control_lab.diagnostics import ResourceLimitError, Result, ValidationError
+from control_lab.diagnostics import ResourceLimitError, Result, ValidationError, strict_json_dumps
 
 from .ctrlab import DEFAULT_MAX_ARCHIVE_BYTES, DEFAULT_MAX_MEMBER_BYTES, export_ctrlab, load_ctrlab
+from .meshless import ARTIFACT_PATH, meshless_from_artifacts, validate_meshless_record
 from .optimal_control import MEMBER, optimal_control_from_artifacts, with_optimal_control_record
 from .pvm import DEFAULT_MAX_PVM_BYTES, export_pvm, import_pvm
 
@@ -37,7 +38,17 @@ def _file_bytes(payload: dict, limit: int) -> bytes:
 
 
 def _ctrlab_project(payload: dict, project_id: str, project_revision: int) -> dict:
-    _fields(payload, {"project"}, {"project", "optimal_control", "optimal_control_config_only"})
+    _fields(
+        payload,
+        {"project"},
+        {
+            "project",
+            "optimal_control",
+            "optimal_control_config_only",
+            "meshless_control",
+            "meshless_control_config_only",
+        },
+    )
     if not isinstance(payload["project"], dict):
         raise ValidationError("project deve ser um objeto.")
     project = dict(payload["project"])
@@ -79,6 +90,21 @@ def _ctrlab_project(payload: dict, project_id: str, project_revision: int) -> di
             payload["optimal_control"],
             config_only=payload.get("optimal_control_config_only", False),
         )
+    if "meshless_control_config_only" in payload and (
+        "meshless_control" not in payload
+        or type(payload["meshless_control_config_only"]) is not bool
+    ):
+        raise ValidationError("meshless_control_config_only exige registro e deve ser booleano.")
+    if "meshless_control" in payload:
+        exports = project.get("exports", {})
+        name = ARTIFACT_PATH.removeprefix("exports/")
+        if name in exports or ARTIFACT_PATH in exports:
+            raise ValidationError("Os exports não podem substituir o registro sem malha.")
+        record = validate_meshless_record(
+            payload["meshless_control"],
+            config_only=payload.get("meshless_control_config_only", False),
+        )
+        project["exports"] = {**exports, name: strict_json_dumps(record, sort_keys=True)}
     return project
 
 
@@ -86,14 +112,18 @@ def dispatch_file(operation: str, payload: dict[str, Any], project_id: str,
                   project_revision: int) -> Result:
     if operation == "io.import_ctrlab":
         imported = load_ctrlab(_file_bytes(payload, DEFAULT_MAX_ARCHIVE_BYTES))
-        if imported.data is not None and MEMBER in imported.data["artifacts"]:
-            return replace(
-                imported,
-                data={
-                    **imported.data,
-                    "optimal_control": optimal_control_from_artifacts(imported.data["artifacts"]),
-                },
-            )
+        if imported.data is not None:
+            data = dict(imported.data)
+            artifacts = data["artifacts"]
+            restored = False
+            if MEMBER in artifacts:
+                data["optimal_control"] = optimal_control_from_artifacts(artifacts)
+                restored = True
+            if ARTIFACT_PATH in artifacts:
+                data["meshless_control"] = meshless_from_artifacts(artifacts)
+                restored = True
+            if restored:
+                return replace(imported, data=data)
         return imported
     if operation == "io.import_pvm":
         return import_pvm(_file_bytes(payload, DEFAULT_MAX_PVM_BYTES))

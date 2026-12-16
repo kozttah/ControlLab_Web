@@ -1,0 +1,232 @@
+"""Serialization boundary for the opt-in meshless optimal-control workflow."""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Callable
+from threading import Lock
+from typing import Any
+
+from control_lab.diagnostics import CancelledError, ResourceLimitError, build_provenance
+
+from .meshless import MeshlessProblem, parameter_count
+from .optimal_control import _invalid, _object
+from .rpc_support import _build_rpc_response
+
+_LOCK = Lock()
+PREPARE = "optimal_control.meshless_prepare"
+TRAIN = "optimal_control.meshless_train"
+DIAGNOSE = "optimal_control.meshless_diagnose"
+
+
+def budget(problem: MeshlessProblem) -> dict[str, Any]:
+    """Reject oversized work before allocating model transitions or networks."""
+    t, d, m = problem.training, len(problem.states), len(problem.actions)
+    critic_parameters, actor_parameters = parameter_count(d, 1), parameter_count(d, m)
+    fixed_blocks = math.ceil((t.updates - t.warmup) / t.block_size)
+    improvements = t.warmup + fixed_blocks
+    # Include propagation for the reflected proposal itself, as well as scoring it.
+    attempts_per_improvement = 4 + (2 * m + 12 if problem.use_gauss_newton else 0)
+    training_transitions = t.points * (improvements * attempts_per_improvement + fixed_blocks)
+    verification = problem.test_battery
+    steps_ratio = (verification.arrival_timeout + verification.post_contact_window) / problem.dt
+    if not math.isfinite(steps_ratio) or steps_ratio > 4096:
+        raise ResourceLimitError(
+            "Reduza os horizontes da bateria ou aumente o passo de comando.",
+            parameters={"max_steps_per_start": 4096},
+        )
+    starts = len(verification.initial_states)
+    steps = math.ceil(steps_ratio)
+    trace_points = starts * (steps + 1)
+    verify_calls = trace_points * verification.substeps * 4
+    validation_transitions = t.validation_points * (t.updates + 1 + attempts_per_improvement)
+    train_calls = (training_transitions + validation_transitions) * problem.substeps * 4
+    # A conservative working estimate includes Python/JS serialization copies,
+    # Adam buffers, layer activations, a fixed-actor cache, and all test traces.
+    estimate = (
+        (critic_parameters + actor_parameters) * 8 * 16
+        + (t.points + t.validation_points) * (6 * d + 4 * m + 24) * 8 * 4
+        + t.batch_size * (d + m + 256) * 8 * 8
+        + trace_points * (d + m + 8) * 8 * 16
+    )
+    ceilings = {
+        "mobile": (64 * 1024**2, 4_000_000, 12_000),
+        "desktop": (256 * 1024**2, 32_000_000, 32_000),
+    }
+    max_bytes, max_calls, max_trace = ceilings[problem.profile]
+    if estimate > max_bytes or train_calls + verify_calls > max_calls or trace_points > max_trace:
+        raise ResourceLimitError(
+            "O ensaio sem malha excede o orçamento. Reduza pontos, atualizações ou a bateria.",
+            parameters={
+                "estimated_bytes": estimate,
+                "max_bytes": max_bytes,
+                "estimated_dynamics_evaluations": train_calls + verify_calls,
+                "max_dynamics_evaluations": max_calls,
+                "trace_points": trace_points,
+                "max_trace_points": max_trace,
+            },
+        )
+    return {
+        "profile": problem.profile,
+        "train_points": t.points,
+        "validation_points": t.validation_points,
+        "test_starts": starts,
+        "critic_parameters": critic_parameters,
+        "actor_parameters": actor_parameters,
+        "estimated_dynamics_evaluations": train_calls + verify_calls,
+        "estimated_bytes": estimate,
+        "trace_points": trace_points,
+        "use_gauss_newton": problem.use_gauss_newton,
+    }
+
+
+def _response(
+    req: dict[str, Any],
+    problem: MeshlessProblem,
+    result: dict[str, Any],
+    warnings: list[str],
+) -> dict[str, Any]:
+    status = result.get("diagnostic", {}).get("status")
+    return _build_rpc_response(
+        request_id=req["request_id"],
+        project_id=req["project_id"],
+        project_revision=req["project_revision"],
+        status="inconclusive" if status == "incomplete" else "warning" if warnings else "success",
+        result=result,
+        assumptions={
+            "model_based": True,
+            "approximation": True,
+            "continuous_time": True,
+            "stability_certified": False,
+        },
+        diagnostics={},
+        provenance=build_provenance(req["operation"], model_revision=problem.model_revision),
+        warnings=warnings,
+        error=None,
+        fallback_algorithm=req["operation"],
+    )
+
+
+def handle(
+    req: dict[str, Any],
+    *,
+    progress: Callable[[dict[str, Any]], None] | None = None,
+    cancel_check: Callable[[], bool] | None = None,
+) -> dict[str, Any]:
+    operation = req["operation"]
+    fields = {"problem", "profile"} | ({"weights"} if operation == DIAGNOSE else set())
+    payload = _object(req["payload"], "payload", fields)
+    raw = payload.get("problem")
+    if "profile" in payload:
+        if not isinstance(raw, dict):
+            raise _invalid("problem", "Informe a configuração do problema.")
+        raw = {**raw, "profile": payload["profile"]}
+    problem = MeshlessProblem.from_dict(raw)
+    result = {
+        "problem": problem.to_dict(),
+        "config_hash": problem.synthesis_hash,
+        "budget": budget(problem),
+    }
+    if operation == PREPARE:
+        return _response(req, problem, result, [])
+    if not _LOCK.acquire(blocking=False):
+        raise ResourceLimitError("Já há um ensaio sem malha em execução neste motor.")
+    try:
+        solved = _run(operation, problem, payload.get("weights"), progress, cancel_check)
+        result.update(solved)
+    except KeyboardInterrupt as exc:
+        raise CancelledError("Ensaio sem malha interrompido.") from exc
+    finally:
+        _LOCK.release()
+    warnings = ["meshless_approximation"]
+    diagnostic_status = solved["diagnostic"]["status"]
+    if diagnostic_status != "completed_without_issues":
+        warnings.append(diagnostic_status)
+    return _response(req, problem, result, warnings)
+
+
+def _without_traces(run: dict[str, Any]) -> dict[str, Any]:
+    return {k: v for k, v in run.items() if k not in {"times", "states", "actions"}}
+
+
+def _run(
+    operation: str,
+    problem: MeshlessProblem,
+    weights: Any,
+    progress: Callable[[dict[str, Any]], None] | None,
+    cancel_check: Callable[[], bool] | None,
+) -> dict[str, Any]:
+    from control_lab.io.meshless import validate_meshless_record
+    from control_lab.optimization.optimal_control.meshless_gpi import (
+        diagnose_meshless_actor,
+        meshless_actor,
+        train_meshless_gpi,
+    )
+
+    normalized = problem.to_dict()
+    train_metadata: dict[str, Any] = {}
+    if cancel_check is not None and cancel_check():
+        raise CancelledError("Ensaio sem malha cancelado antes de começar.")
+    if operation == TRAIN:
+        trained = train_meshless_gpi(problem, progress=progress, cancelled=cancel_check)
+        if trained.get("actor") is None or trained.get("critic") is None:
+            return {
+                "weights": None,
+                "weights_hash": None,
+                "diagnostic_hash": None,
+                "history": trained.get("history", []),
+                "diagnostic": {"status": "incomplete", "runs": []},
+                "workspace_snapshot": validate_meshless_record({"problem": normalized}),
+            }
+        weights = {
+            "synthesis_hash": problem.synthesis_hash,
+            "actor": trained["actor"],
+            "critic": trained["critic"],
+            "history": trained.get("history", []),
+        }
+        diagnostic = trained["diagnostic"]
+        train_metadata = {
+            k: trained[k]
+            for k in ("training_seconds", "validation", "resources", "transition_failures", "seed")
+            if k in trained
+        }
+    else:
+        stored = validate_meshless_record({"problem": normalized, "snapshot": weights})
+        weights = stored["snapshot"]
+        if weights is None:
+            raise _invalid("weights", "Recalcule os pesos para a configuração atual.")
+        diagnostic = diagnose_meshless_actor(
+            problem,
+            meshless_actor(problem, weights["actor"]),
+            progress=progress,
+            cancelled=cancel_check,
+        )
+    stored = validate_meshless_record({"problem": normalized, "snapshot": weights})
+    snapshot = stored["snapshot"]
+    weights_hash = snapshot["weights_hash"]
+    diagnostic_hash = problem.battery_hash(weights_hash)
+    diagnostic = {
+        **{k: v for k, v in diagnostic.items() if k not in {"rows", "runs"}},
+        "battery_hash": diagnostic_hash,
+        "runs": [
+            {**run, "uninterrupted": run.get("uninterrupted", run.get("stayed", False))}
+            for run in diagnostic.get("runs", [])
+        ],
+    }
+    # Preserve trajectory samples in the immediate RPC result, not the portable record.
+    compact = {
+        "battery_hash": diagnostic_hash,
+        "status": diagnostic["status"],
+        "runs": [_without_traces(run) for run in diagnostic["runs"]],
+    }
+    return {
+        **train_metadata,
+        "weights": snapshot,
+        "weights_hash": weights_hash,
+        "diagnostic_hash": diagnostic_hash,
+        "history": snapshot["history"],
+        "diagnostic": diagnostic,
+        "workspace_snapshot": validate_meshless_record(
+            {"problem": normalized, "snapshot": snapshot, "diagnostic": compact}
+        ),
+    }

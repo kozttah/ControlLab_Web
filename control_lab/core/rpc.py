@@ -334,7 +334,23 @@ def _handle_optimal_control(
     return handle(req, progress=progress, cancel_check=cancel_check)
 
 
+def _handle_meshless(
+    req: dict[str, Any],
+    store: Any,
+    *,
+    progress: Callable[[dict[str, Any]], None] | None = None,
+    cancel_check: Callable[[], bool] | None = None,
+) -> dict[str, Any]:
+    del store
+    from .rpc_meshless import handle
+
+    return handle(req, progress=progress, cancel_check=cancel_check)
+
+
 _DISPATCH_TABLE: dict[str, Callable[[dict[str, Any], Any], dict[str, Any]]] = {
+    "optimal_control.meshless_prepare": _handle_meshless,
+    "optimal_control.meshless_train": _handle_meshless,
+    "optimal_control.meshless_diagnose": _handle_meshless,
     "optimal_control.prepare": _handle_optimal_control,
     "optimal_control.solve": _handle_optimal_control,
     "optimal_control.rollout": _handle_optimal_control,
@@ -615,6 +631,10 @@ def dispatch(
     try:
         if handler is _handle_optimal_control:
             return _handle_optimal_control(
+                validated_req, resolved_store, progress=progress, cancel_check=cancel_check
+            )
+        if handler is _handle_meshless:
+            return _handle_meshless(
                 validated_req, resolved_store, progress=progress, cancel_check=cancel_check
             )
         return handler(validated_req, resolved_store)

@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://controllab-web.local/schemas/v1.0.0/meshless_rpc.schema.json",
+  "$defs": {
+    "problem_only": {
+      "type": "object",
+      "required": ["problem"],
+      "additionalProperties": false,
+      "properties": {
+        "problem": {"type": "object"},
+        "profile": {"enum": ["mobile", "desktop"]}
+      }
+    },
+    "diagnose": {
+      "type": "object",
+      "required": ["problem", "weights"],
+      "additionalProperties": false,
+      "properties": {
+        "problem": {"type": "object"},
+        "profile": {"enum": ["mobile", "desktop"]},
+        "weights": {"type": "object", "required": ["synthesis_hash", "actor", "critic"]}
+      }
+    }
+  }
+}

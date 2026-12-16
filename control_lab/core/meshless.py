@@ -38,7 +38,18 @@ def _positive(raw: Any, field: str) -> float:
 
 
 def _digest(body: Any) -> str:
-    return hashlib.sha256(strict_json_dumps(body, sort_keys=True).encode()).hexdigest()
+    # JSON.stringify normalizes -0 to 0. Preserve a weight/config identity
+    # when the same mathematical value crosses the browser boundary.
+    def canonical(value: Any) -> Any:
+        if isinstance(value, float) and value == 0:
+            return 0.0
+        if isinstance(value, dict):
+            return {k: canonical(v) for k, v in value.items()}
+        if isinstance(value, (list, tuple)):
+            return [canonical(v) for v in value]
+        return value
+
+    return hashlib.sha256(strict_json_dumps(canonical(body), sort_keys=True).encode()).hexdigest()
 
 
 def _matrix(raw: Any, field: str, n: int) -> tuple[tuple[float, ...], ...]:

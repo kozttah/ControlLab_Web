@@ -1,0 +1,136 @@
+"""Meshless RPC validation, trajectory/summary separation, and passive replay."""
+
+import sys
+from types import ModuleType
+
+import pytest
+
+from control_lab.core.rpc import dispatch_rpc
+
+PREFIX = "optimal_control.meshless_"
+
+
+def request(operation, payload, **callbacks):
+    return dispatch_rpc(
+        {
+            "request_id": "rpc",
+            "project_id": "p5",
+            "project_revision": 0,
+            "api_version": "1.0",
+            "operation": operation,
+            "payload": payload,
+            "options": {},
+            "timeout_policy": {"hard_timeout_ms": 30000},
+        },
+        **callbacks,
+    )
+
+
+def problem(n=6):
+    return {
+        "mode": "meshless",
+        "states": [{"name": f"x{i}", "lower": -1, "upper": 1} for i in range(n)],
+        "actions": [{"name": "u", "lower": -1, "upper": 1}],
+        "dynamics": ["u", *["0"] * (n - 1)],
+        "target": {"lower": [-0.1] * n, "upper": [0.1] * n},
+        "dt": 0.1,
+        "test_battery": {
+            "initial_states": [[0.5] * n, [-0.5] * n],
+            "arrival_timeout": 2,
+            "post_contact_window": 1,
+        },
+    }
+
+
+@pytest.mark.parametrize("n", [5, 6, 12, 20, 21])
+def test_prepare(n):
+    p = problem(n)
+    output = request(PREFIX + "prepare", {"problem": p})
+    if n in (5, 21):
+        assert output["error"]["code"] == "VALIDATION_ERROR"
+        return
+    assert output["status"] == "success"
+    config = output["result"]
+    assert not config["budget"]["use_gauss_newton"]
+    assert config["budget"]["critic_parameters"] == (n + 1) * 32 + 33 * 32 + 33
+    p["use_gauss_newton"] = True
+    changed = request(PREFIX + "prepare", {"problem": p})["result"]
+    assert changed["config_hash"] != config["config_hash"]
+    assert (
+        changed["budget"]["estimated_dynamics_evaluations"]
+        > (config["budget"]["estimated_dynamics_evaluations"])
+    )
+
+
+def test_budget_refusal_precedes_model_import():
+    p = problem(20)
+    p["test_battery"]["post_contact_window"] = 900
+    result = request(PREFIX + "train", {"problem": p})
+    assert result["error"]["code"] == "RESOURCE_LIMIT"
+
+
+@pytest.fixture
+def stub_train(monkeypatch):
+    backend = ModuleType("control_lab.optimization.optimal_control.meshless_gpi")
+
+    def run(problem, _actor, *, progress, cancelled):
+        return {
+            "status": "completed_without_issues",
+            "runs": [
+                {"reason": "observation_complete", "stayed": True, "times": [0.0]}
+                for _ in problem.test_battery.initial_states
+            ],
+        }
+
+    def train(p, *, progress, cancelled):
+        network = {
+            "weights": [[[0] * 32] * 6, [[0] * 32] * 32, [[0]] * 32],
+            "biases": [[0] * 32, [0] * 32, [0]],
+        }
+        if progress:
+            progress({"kind": "meshless_train", "completed": 1, "total": 1})
+        return {
+            "actor": network,
+            "critic": network,
+            "diagnostic": run(p, None, progress=progress, cancelled=cancelled),
+        }
+
+    backend.meshless_actor = lambda _p, weights: weights
+    backend.train_meshless_gpi = train
+    backend.diagnose_meshless_actor = run
+    monkeypatch.setitem(sys.modules, backend.__name__, backend)
+
+
+def test_train_reopen_and_diagnose(stub_train):
+    p = problem()
+    updates = []
+    r = request(PREFIX + "train", {"problem": p}, progress=updates.append)
+    assert r["status"] == "warning" and updates
+    data = r["result"]
+    assert data["diagnostic"]["runs"][0]["times"] == [0.0]
+    snapshot = data["workspace_snapshot"]
+    assert "times" not in snapshot["diagnostic"]["runs"][0]
+    exported = request("io.export_ctrlab", {"project": {}, "meshless_control": snapshot})
+    imported = request("io.import_ctrlab", {"bytes_base64": exported["result"]["bytes_base64"]})
+    assert imported["result"]["meshless_control"] == snapshot
+    p["test_battery"]["post_contact_window"] += 1
+    redo = request(PREFIX + "diagnose", {"problem": p, "weights": data["weights"]})["result"]
+    assert redo["weights_hash"] == data["weights_hash"]
+    assert redo["diagnostic_hash"] != data["diagnostic_hash"]
+    p["use_gauss_newton"] = True
+    stale = request(PREFIX + "diagnose", {"problem": p, "weights": data["weights"]})
+    assert stale["error"]["code"] == "VALIDATION_ERROR"
+
+
+def test_already_cancelled(stub_train):
+    r = request(PREFIX + "train", {"problem": problem()}, cancel_check=lambda: True)
+    assert r["error"]["code"] == "CANCELLED"
+
+
+def test_signed_zero_survives_browser_json_roundtrip(stub_train):
+    p = problem()
+    data = request(PREFIX + "train", {"problem": p})["result"]
+    weights = data["weights"]
+    weights["actor"]["biases"][0][0] = -0.0
+    returned = request(PREFIX + "diagnose", {"problem": p, "weights": weights})
+    assert returned["result"]["weights_hash"] == data["weights_hash"]

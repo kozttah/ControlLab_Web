@@ -87,3 +87,15 @@ A [seção 6 da proposta](ControlLab_Web_2.0_Controle_Otimo_Harmonico.md) define
 | `WP-V2-P05-07-F7-WORKER` | Integrar progresso, cancelamento, limites de memória e persistência de opção e diagnósticos | `WP-V2-P05-06-F1-RPC` |
 | `WP-V2-P05-08-F8-UI` | Oferecer modo 6–20D com GN opcional desligado por padrão e painel obrigatório de malha fechada | `WP-V2-P05-07-F7-WORKER` |
 | `WP-V2-P05-09-F9-CLOSE` | Auditar ambos os modos, diagnósticos obrigatórios, regressões, recursos e jornadas no navegador. Revisar README, índice, Wiki, manuais e PDF com evidências no handoff | `WP-V2-P05-08-F8-UI` |
+
+## Fase 6 · Arquiteturas configuráveis no controle ótimo sem malha
+
+A [seção 7](ControlLab_Web_2.0_Controle_Otimo_Harmonico.md#7-fase-6--arquiteturas-editáveis-no-modo-sem-malha) define o painel, a compatibilidade e os gates. A abertura não altera a versão estável nem dá aceite.
+
+| Pacote | Entrega | Depende de |
+|---|---|---|
+| `WP-V2-P06-01-F1-CONTRACT` | Validar topologias e preservar compatibilidade de RPC e arquivos | `WP-V2-P05-09-F9-CLOSE` |
+| `WP-V2-P06-02-F6-ENGINE` | Treinar as topologias solicitadas e limitar alocação e amostras efetivas | `WP-V2-P06-01-F1-CONTRACT` |
+| `WP-V2-P06-03-F7-WORKER` | Transportar e persistir topologias com invalidação e cancelamento | `WP-V2-P06-01-F1-CONTRACT`, `WP-V2-P06-02-F6-ENGINE` |
+| `WP-V2-P06-04-F8-PANEL` | Desenhar ator e crítico e editar larguras só no modo sem malha | `WP-V2-P06-03-F7-WORKER` |
+| `WP-V2-P06-05-F9-CLOSE` | Auditar dimensões, compatibilidade, jornada real, orçamento e fechar os guias | `WP-V2-P06-04-F8-PANEL` |

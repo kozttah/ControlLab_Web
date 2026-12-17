@@ -3375,6 +3375,103 @@
       "acceptance_scope": "f9_science_browser_diagnostics_docs_and_verified_public_preview",
       "handoff_ref": "docs/audits/handoffs/WP-V2-P05-09-F9-CLOSE.md",
       "evidence_ref": "docs/audits/handoffs/WP-V2-P05-09-F9-CLOSE.md"
+    },
+    {
+      "wp_id": "WP-V2-P06-01-F1-CONTRACT",
+      "front": "f1-core-io",
+      "phase": "V2.0-Phase-6",
+      "title": "Validar topologias e preservar compatibilidade de RPC e arquivos",
+      "allowed_paths": [
+        "control_lab/core/",
+        "control_lab/io/",
+        "tests/unit/f1/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-V2-P05-09-F9-CLOSE"
+      ],
+      "acceptance_cmd": "python -m pytest -q tests/unit/f1/test_meshless_contract.py tests/unit/f1/test_meshless_rpc.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md"
+    },
+    {
+      "wp_id": "WP-V2-P06-02-F6-ENGINE",
+      "front": "f6-optimization-lmi",
+      "phase": "V2.0-Phase-6",
+      "title": "Treinar as topologias solicitadas e limitar alocação e amostras efetivas",
+      "allowed_paths": [
+        "control_lab/optimization/",
+        "tests/unit/f6/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-V2-P06-01-F1-CONTRACT"
+      ],
+      "acceptance_cmd": "python -m pytest -q tests/unit/f6/test_meshless_gpi.py tests/unit/f6/test_meshless_model.py tests/unit/f6/test_meshless_greedy.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md"
+    },
+    {
+      "wp_id": "WP-V2-P06-03-F7-WORKER",
+      "front": "f7-worker-bridge",
+      "phase": "V2.0-Phase-6",
+      "title": "Transportar e persistir topologias com invalidação e cancelamento",
+      "allowed_paths": [
+        "web/bridge/",
+        "web/worker/",
+        "web/storage/",
+        "tests/unit/f7/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-V2-P06-01-F1-CONTRACT",
+        "WP-V2-P06-02-F6-ENGINE"
+      ],
+      "acceptance_cmd": "npm --prefix web run typecheck && npm --prefix web test",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md"
+    },
+    {
+      "wp_id": "WP-V2-P06-04-F8-PANEL",
+      "front": "f8-ui-charts",
+      "phase": "V2.0-Phase-6",
+      "title": "Desenhar ator e crítico e editar larguras só no modo sem malha",
+      "allowed_paths": [
+        "web/features/",
+        "web/charts/",
+        "web/app/",
+        "tests/unit/f8/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-V2-P06-03-F7-WORKER"
+      ],
+      "acceptance_cmd": "npm --prefix web run typecheck && npm --prefix web test",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md"
+    },
+    {
+      "wp_id": "WP-V2-P06-05-F9-CLOSE",
+      "front": "f9-integration-qa",
+      "phase": "V2.0-Phase-6",
+      "title": "Auditar dimensões, compatibilidade, jornada real, orçamento e fechar os guias",
+      "allowed_paths": [
+        "contracts/",
+        "tests/oracles/",
+        "tests/integration/",
+        "tests/wasm/",
+        "tests/e2e/",
+        "tests/performance/",
+        "tests/security/",
+        "docs/",
+        "README.md"
+      ],
+      "dependencies": [
+        "WP-V2-P06-04-F8-PANEL"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python -m pytest -q tests/e2e/test_meshless.py tests/e2e/test_optimal_control_e2e.py tests/wasm/test_meshless.py tests/performance/test_meshless_budget.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md"
     }
   ],
   "audit_history": [
@@ -3573,6 +3670,19 @@
           "WP-V2-P05-09-F9-CLOSE"
         ],
         "exit_work_package": "WP-V2-P05-09-F9-CLOSE"
+      },
+      {
+        "id": "V2.0-Phase-6",
+        "title": "Arquiteturas configuráveis no controle ótimo sem malha",
+        "spec_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md",
+        "work_package_ids": [
+          "WP-V2-P06-01-F1-CONTRACT",
+          "WP-V2-P06-02-F6-ENGINE",
+          "WP-V2-P06-03-F7-WORKER",
+          "WP-V2-P06-04-F8-PANEL",
+          "WP-V2-P06-05-F9-CLOSE"
+        ],
+        "exit_work_package": "WP-V2-P06-05-F9-CLOSE"
       }
     ]
   },

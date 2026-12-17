@@ -1,8 +1,8 @@
 import { parseDecimalInput } from "../../app/decimal_input.ts";
-import type { MeshlessNetworkArchitectureDto, OptimalControlProblemDto as Problem } from "../../bridge/protocol/optimal_control.ts";
+import { MESHLESS_BATTERY_ACTION_LIMITS, type MeshlessBatteryActionSelectionDto, type MeshlessNetworkArchitectureDto, type OptimalControlProblemDto as Problem } from "../../bridge/protocol/optimal_control.ts";
 
 export const meshlessOps={prepare:"optimal_control.meshless_prepare",train:"optimal_control.meshless_train",diagnose:"optimal_control.meshless_diagnose"} as const;
-export type Battery={initial_states:number[][]; arrival_timeout:number; post_contact_window:number; substeps:number; seed:number};
+export type Battery=MeshlessBatteryActionSelectionDto & {initial_states:number[][]; arrival_timeout:number; post_contact_window:number; substeps:number; seed:number};
 export type Training={points?:number; validation_points?:number; updates:number; warmup?:number; block_size?:number; batch_size?:number; seed:number};
 export type MeshlessProblem=MeshlessNetworkArchitectureDto & Pick<Problem,"states"|"actions"|"dynamics"|"target"|"dt"|"model_revision">&{
   version:"1.0";mode:"meshless"; use_gauss_newton:boolean; profile:"desktop"|"mobile";substeps:number;
@@ -94,4 +94,22 @@ export function meshlessTraining(template:Training|undefined, points:number, upd
   const warmup=template?.updates===updates&&template.warmup!==undefined
     ? template.warmup : Math.max(0,Math.min(template?.warmup??8,updates-1));
   return {...template,points,updates,seed,warmup};
+}
+
+export const maximumDiagnosticActions = MESHLESS_BATTERY_ACTION_LIMITS.maxJointActions;
+export function diagnosticActionSettings(selection: string, levels: string, actuators: number): Pick<Battery, "action_selection" | "action_points"> {
+  if (selection === "actor") return {};
+  if (selection !== "enumeration") throw new Error("Regra de ação desconhecida.");
+  const points = Number(levels);
+  if ((points !== 3 && points !== 5) || points ** actuators > maximumDiagnosticActions) {
+    throw Object.assign(new Error(`A enumeração admite até ${maximumDiagnosticActions} ações conjuntas. Escolha menos níveis por atuador ou use MLP (ator).`),
+      { parameters: { field: "test_battery.action_points" } });
+  }
+  return { action_selection: "enumeration", action_points: points };
+}
+
+export function diagnosticActionLabel(battery?: Battery, actuators = 0): string {
+  if (battery?.action_selection !== "enumeration") return "MLP (ator)";
+  const points = battery.action_points ?? MESHLESS_BATTERY_ACTION_LIMITS.defaultActionPoints;
+  return `Enumeração (crítico) · ${points} níveis por atuador, ${points ** actuators} ações conjuntas`;
 }

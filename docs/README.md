@@ -55,7 +55,7 @@ A **Fase 17 está encerrada**: [escopo e limites de inspeção, simulação e si
 ## Histórico e planejamento
 
 - [Fila herdada de manutenção pós-Fase 17](./audits/MAINTENANCE-QUEUE-POST-PHASE17.md) e [parecer F9 do conjunto herdado](./audits/handoffs/WP-MNT17-13-F9-CLOSE.md): registros da origem e da auditoria, não a fila ativa.
-- [Fases da 2.0](./architecture/ControlLab_Web_2.0_Fases_WorkPackages.md) e [PROJECT_STATE.json](../PROJECT_STATE.json): dependências e estado de aceite. A bancada beta de controle ótimo tem [aceite de interface F9](./audits/handoffs/WP-V2-P02-09-F8-BENCH.md) para a revisão auditada. O fechamento da fase e a publicação são registros separados. Consulte também [como configurar ator e crítico](./manual/Suplemento_Controle_Otimo_2.0.md#configurar-as-redes).
+- [Fases da 2.0](./architecture/ControlLab_Web_2.0_Fases_WorkPackages.md) e [PROJECT_STATE.json](../PROJECT_STATE.json): dependências e estado de aceite. A bancada beta de controle ótimo tem [aceite de interface F9](./audits/handoffs/WP-V2-P02-09-F8-BENCH.md) para a revisão auditada. O fechamento da fase e a publicação são registros separados. Consulte também [como configurar ator e crítico](./manual/Suplemento_Controle_Otimo_2.0.md#configurar-as-redes). O mesmo suplemento explica como repetir a bateria com a outra regra de ação.
 - [Documento Diretor do primeiro release](./architecture/ControlLab_Web_Release_Inicial_Diretor_Proposta.md): proposta histórica para a linha inicial.
 
 ## Bancada MIMO: extensão de robustez da 2.0

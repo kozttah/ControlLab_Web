@@ -236,3 +236,54 @@ test("meshless rejects supplied invalid architecture before invoking Python", as
     f.client.dispose();
   }
 });
+
+test("meshless forwards battery action selection and retains legacy defaults", async () => {
+  const f = fakeWorker();
+  const states = Array.from({ length: 6 }, (_, i) => ({ name: `x${i}` }));
+  const actions = Array.from({ length: 4 }, (_, i) => ({ name: `u${i}` }));
+  try {
+    for (const battery of [undefined, { action_selection: "actor", action_points: 5 },
+      { action_selection: "enumeration" }, { action_selection: "enumeration", action_points: 3 }]) {
+      const problem = { states, actions, ...(battery ? { test_battery: battery } : {}) };
+      for (const operation of Object.values(MESH)) {
+        const input = request(operation, { problem });
+        assert.equal((await f.client.execute(input)).status, "success");
+        assert.deepEqual(f.dispatched.find(row => row.request_id === input.request_id)?.payload.problem, problem);
+      }
+    }
+  } finally {
+    f.client.dispose();
+  }
+});
+
+test("meshless refuses invalid battery fields and joint enumeration above 81 before Python", async () => {
+  const f = fakeWorker();
+  const states = Array.from({ length: 6 }, (_, i) => ({ name: `x${i}` }));
+  const actions = Array.from({ length: 3 }, (_, i) => ({ name: `u${i}` }));
+  try {
+    for (const [field, samples] of [
+      ["action_selection", [null, "grid", true]],
+      ["action_points", [null, "3", 1, 4, 5.1]],
+    ] as const) {
+      for (const invalid of samples) {
+        const input = request(MESH.prepare, { problem: { states, actions, test_battery: { [field]: invalid } } });
+        const response = await f.client.execute(input);
+        assert.equal(response.error?.code, "VALIDATION_ERROR");
+        assert.equal(response.error?.parameters?.field, `test_battery.${field}`);
+        assert.ok(!f.dispatched.some(row => row.request_id === input.request_id));
+      }
+    }
+    for (const operation of Object.values(MESH)) {
+      const input = request(operation, { problem: { states, actions, test_battery: {
+        action_selection: "enumeration", action_points: 5,
+      } } });
+      const response = await f.client.execute(input);
+      assert.equal(response.error?.code, "RESOURCE_LIMIT");
+      assert.equal(response.error?.parameters?.joint_actions, 125);
+      assert.equal(response.error?.parameters?.max_joint_actions, 81);
+      assert.ok(!f.dispatched.some(row => row.request_id === input.request_id));
+    }
+  } finally {
+    f.client.dispose();
+  }
+});

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from itertools import product
 from math import ceil
 from time import perf_counter
 
@@ -9,7 +10,7 @@ import numpy as np
 from scipy.special import expit
 
 from control_lab.core.meshless import DEFAULT_HIDDEN_LAYERS, parameter_count
-from control_lab.diagnostics import ResourceLimitError, ValidationError
+from control_lab.diagnostics import CancelledError, ResourceLimitError, ValidationError
 
 from .meshless_greedy import greedy_action
 from .meshless_model import MeshlessModel, harmonic_transport
@@ -89,24 +90,29 @@ def _actor(model, network):
     )
 
 
-def meshless_actor(problem, weights):
-    """Reconstruct a physical-state policy from validated finite dense tensors."""
-    model = MeshlessModel.from_problem(problem)
+def _network_from_weights(problem, model, role, weights):
     n = len(model.state_lower)
-    m = len(model.action_lower)
+    is_actor = role == "actor"
+    outputs = len(model.action_lower) if is_actor else 1
     ws = [np.asarray(a, dtype=float) for a in weights["weights"]]
     bs = [np.asarray(a, dtype=float) for a in weights["biases"]]
-    hidden = _hidden_layers(problem, "actor")
-    sizes = (n, *hidden, m)
+    hidden = _hidden_layers(problem, role)
+    sizes = (n, *hidden, outputs)
     if (
         [w.shape for w in ws] != list(zip(sizes[:-1], sizes[1:], strict=True))
         or [b.shape for b in bs] != [(size,) for size in sizes[1:]]
         or not all(np.isfinite(a).all() for a in (*ws, *bs))
     ):
-        raise ValueError("invalid meshless actor weights")
-    network = Network(n, m, np.random.default_rng(0), True, hidden_layers=hidden)
-    network.params = [p for pair in zip(ws, bs) for p in pair]
-    return _actor(model, network)
+        raise ValueError(f"invalid meshless {role} weights")
+    network = Network(n, outputs, np.random.default_rng(0), is_actor, hidden_layers=hidden)
+    network.params = [p for pair in zip(ws, bs, strict=True) for p in pair]
+    return network
+
+
+def meshless_actor(problem, weights):
+    """Reconstruct a physical-state policy from validated finite dense tensors."""
+    model = MeshlessModel.from_problem(problem)
+    return _actor(model, _network_from_weights(problem, model, "actor", weights))
 
 
 def _inside(problem, x):
@@ -131,9 +137,44 @@ def _dist(problem, x):
 
 def diagnose_meshless_actor(problem, actor, options=None, *, progress=None, cancelled=None):
     """Run the same actor both before and after contact. No teacher is accepted."""
-    spec = options or problem.test_battery
-    cancel = cancelled or (lambda: False)
+    return _diagnose_meshless(
+        problem, actor, options or problem.test_battery, progress=progress, cancelled=cancelled
+    )
+
+
+def diagnose_meshless_policy(problem, actor, critic_weights, *, progress=None, cancelled=None):
+    """Evaluate the selected rollout rule with unchanged trained weights."""
+    spec = problem.test_battery
+    if getattr(spec, "action_selection", "actor") == "actor":
+        return diagnose_meshless_actor(problem, actor, progress=progress, cancelled=cancelled)
     model = MeshlessModel.from_problem(problem)
+    critic = _network_from_weights(problem, model, "critic", critic_weights)
+    return _diagnose_meshless(
+        problem, None, spec, critic=critic, model=model, progress=progress, cancelled=cancelled
+    )
+
+
+def _enumeration_catalog(problem, model, points):
+    inputs = len(model.action_lower)
+    if points not in (3, 5) or points**inputs > 81:
+        raise ValidationError("Invalid meshless action enumeration catalog")
+    nominal = problem.nominal_action
+    center = np.zeros(inputs) if nominal is None else model.normalize_action(np.asarray(nominal))
+    normalized = sorted(
+        product(np.linspace(-1.0, 1.0, points), repeat=inputs),
+        key=lambda u: (float(np.sum((np.asarray(u) - center) ** 2)), u),
+    )
+    return [model.denormalize_action(np.asarray(u)) for u in normalized]
+
+
+def _diagnose_meshless(
+    problem, actor, spec, *, critic=None, model=None, progress=None, cancelled=None
+):
+    cancel = cancelled or (lambda: False)
+    if model is None:
+        model = MeshlessModel.from_problem(problem)
+    catalog = _enumeration_catalog(problem, model, spec.action_points) if critic is not None else []
+    candidate_evaluations = 0
     rows = []
     partial = False
     decision_count = 0
@@ -177,29 +218,68 @@ def diagnose_meshless_actor(problem, actor, options=None, *, progress=None, canc
                 partial, reason = True, "cancelled"
                 break
             started = perf_counter()
-            try:
-                u = np.asarray(actor(x), dtype=float)
-            except (ValueError, TypeError, ArithmeticError):
-                partial, reason = True, "infrastructure_error"
-                break
-            decision_seconds += perf_counter() - started
-            decision_count += 1
-            if (
-                u.shape != model.action_lower.shape
-                or not np.isfinite(u).all()
-                or np.any(u < model.action_lower)
-                or np.any(u > model.action_upper)
-            ):
-                reason = "invalid_action"
-                break
-            tr = model.transition(
-                x,
-                u,
-                substeps=spec.substeps,
-                stop_at_target=False,
-                duration=step,
-                accumulate_cost=first is None,
-            )
+            if catalog:
+                best = None
+                best_score = float("inf")
+                try:
+                    for command in catalog:
+                        if cancel():
+                            raise CancelledError("Enumeração sem malha cancelada.")
+                        candidate_evaluations += 1
+                        candidate = model.transition(
+                            x,
+                            command,
+                            substeps=spec.substeps,
+                            stop_at_target=False,
+                            duration=step,
+                            accumulate_cost=True,
+                            cancel_check=cancel,
+                        )
+                        if candidate.status != "ok":
+                            continue
+                        w = 0.0
+                        if not candidate.terminal:
+                            norm = np.asarray(model.normalize_state(candidate.x_next))
+                            w = float(critic.forward(norm[None, :])[0][0, 0])
+                            if not np.isfinite(w):
+                                continue
+                        q = harmonic_transport(w, candidate.cost)
+                        if q < best_score:
+                            best = command, candidate
+                            best_score = q
+                except CancelledError:
+                    partial, reason = True, "cancelled"
+                    break
+                decision_seconds += perf_counter() - started
+                decision_count += 1
+                if best is None:
+                    reason = "no_admissible_action"
+                    break
+                u, tr = best
+            else:
+                try:
+                    u = np.asarray(actor(x), dtype=float)
+                except (ValueError, TypeError, ArithmeticError):
+                    partial, reason = True, "infrastructure_error"
+                    break
+                decision_seconds += perf_counter() - started
+                decision_count += 1
+                if (
+                    u.shape != model.action_lower.shape
+                    or not np.isfinite(u).all()
+                    or np.any(u < model.action_lower)
+                    or np.any(u > model.action_upper)
+                ):
+                    reason = "invalid_action"
+                    break
+                tr = model.transition(
+                    x,
+                    u,
+                    substeps=spec.substeps,
+                    stop_at_target=False,
+                    duration=step,
+                    accumulate_cost=first is None,
+                )
             if tr.status != "ok":
                 transition_status = tr.status
                 reason = "numerical_failure" if tr.status == "invalid_cost" else tr.status
@@ -250,7 +330,7 @@ def diagnose_meshless_actor(problem, actor, options=None, *, progress=None, canc
         if partial:
             break
     occurrences = any(not r["stayed"] for r in rows)
-    return dict(
+    result = dict(
         status=(
             "incomplete"
             if partial
@@ -272,6 +352,16 @@ def diagnose_meshless_actor(problem, actor, options=None, *, progress=None, canc
         decisions=decision_count,
         mean_actor_latency_seconds=decision_seconds / decision_count if decision_count else None,
     )
+
+    if catalog:
+        result.update(
+            action_selection="enumeration",
+            action_points=spec.action_points,
+            mean_decision_latency_seconds=result["mean_actor_latency_seconds"],
+            candidate_evaluations=candidate_evaluations,
+        )
+        result["mean_actor_latency_seconds"] = None
+    return result
 
 
 def estimate_meshless_gpi_resources(problem, options=None):
@@ -530,6 +620,7 @@ def train_meshless_gpi(problem, options=None, *, progress=None, cancelled=None):
                 else None,
                 saturation_fraction=float(np.mean(abs(predictions) >= 0.99)),
             )
+    critic_weights = critic.export()
     battery = (
         dict(
             status="incomplete",
@@ -539,7 +630,9 @@ def train_meshless_gpi(problem, options=None, *, progress=None, cancelled=None):
             requested=len(problem.test_battery.initial_states),
         )
         if stopped
-        else diagnose_meshless_actor(problem, policy, progress=progress, cancelled=cancel)
+        else diagnose_meshless_policy(
+            problem, policy, critic_weights, progress=progress, cancelled=cancel
+        )
     )
     return dict(
         status="cancelled" if stopped or battery["status"] == "incomplete" else "completed",
@@ -547,7 +640,7 @@ def train_meshless_gpi(problem, options=None, *, progress=None, cancelled=None):
         seed=spec.seed,
         history=history,
         actor=actor.export(),
-        critic=critic.export(),
+        critic=critic_weights,
         diagnostic=battery,
         battery=battery,
         training_seconds=training_seconds,

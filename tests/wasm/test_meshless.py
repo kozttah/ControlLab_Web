@@ -223,3 +223,83 @@ def test_custom_actor_exact_multilayer_action_in_real_worker(browser_harness):
         u = -0.5 + 1.5 * math.tanh(2 * x0 - 0.1)
         assert run["actions"][0] == pytest.approx([u], rel=1e-12, abs=1e-12)
         assert run["states"][1][0] == pytest.approx(x0 + 0.5 * u, rel=1e-12, abs=1e-12)
+
+
+@pytest.mark.parametrize("levels", [3, 5])
+def test_enumeration_analytic_actions_before_and_after_contact(browser_harness, levels):
+    """Distinguish both grids from a fixed actor without training either network."""
+    p = meshless_problem(6, False, "desktop")
+    p.update(dynamics=["u", "0", "0", "0", "0", "0"], dt=1)
+    p["actions"] = [{"name": "u", "lower": -0.2, "upper": 0.4}]
+    p["target"] = {"lower": [-0.075] * 6, "upper": [0.075] * 6}
+    p["test_battery"].update(
+        initial_states=[[0.45, marker, 0, 0, 0, 0] for marker in [0, 0.02]],
+        arrival_timeout=4,
+        post_contact_window=1,
+        action_selection="enumeration",
+        action_points=levels,
+    )
+    h = browser_harness
+    prepared = h.rpc(meshless_request("prepare", p))
+    assert prepared["status"] == "success", prepared
+    response = meshless_request("diagnose", p)
+    response["payload"]["weights"] = {
+        "synthesis_hash": prepared["result"]["config_hash"],
+        "actor": _actor_at_knots([(0, 0)]),
+        "critic": _actor_at_knots([(-1, math.tanh(-1)), (1, math.tanh(1))]),
+    }
+    reply = h.rpc(response)
+    assert reply["status"] == "warning", reply
+    # Monotone critic and ell=1 make the least admissible successor uniquely
+    # best unless a candidate hits the target. With 5 nodes, the post-contact
+    # command -0.05 reaches 0; with 3 nodes no command keeps the state inside.
+    for run in reply["result"]["diagnostic"]["runs"]:
+        commands = [row[0] for row in run["actions"]]
+        assert commands == pytest.approx([-0.2, -0.2, -0.2 if levels == 3 else -0.05])
+        assert run["arrival_time"] == run["arrival_cost"] == 2
+        assert run["window_completed"]
+        assert run["uninterrupted"] is (levels == 5)
+
+
+def test_enumeration_reports_empty_admissible_set(browser_harness):
+    p = meshless_problem(6, False, "desktop")
+    p.update(dynamics=["1.5+u", "0", "0", "0", "0", "0"], dt=1)
+    p["actions"] = [{"name": "u", "lower": -0.2, "upper": 0.4}]
+    p["test_battery"].update(
+        initial_states=[[0.6, marker, 0, 0, 0, 0] for marker in [0, 0.02]],
+        action_selection="enumeration",
+        action_points=3,
+    )
+    h = browser_harness
+    prepared = h.rpc(meshless_request("prepare", p))
+    assert prepared["status"] == "success", prepared
+    response = meshless_request("diagnose", p)
+    response["payload"]["weights"] = {
+        "synthesis_hash": prepared["result"]["config_hash"],
+        "actor": _actor_at_knots([(0, 0)]),
+        "critic": _actor_at_knots([(0, 0)]),
+    }
+    reply = h.rpc(response)
+    assert reply["status"] == "warning", reply
+    diagnostic = reply["result"]["diagnostic"]
+    assert diagnostic["status"] == "completed_with_issues"
+    for run in diagnostic["runs"]:
+        assert run["reason"] == "no_admissible_action"
+        assert not run["reached"]
+        assert run["actions"] == []
+
+
+def test_enumeration_real_worker_joint_action_cap(browser_harness):
+    p = meshless_problem(6, False, "desktop")
+    p["actions"] += [{"name": f"u{i}", "lower": -1, "upper": 1} for i in range(2, 5)]
+    p["test_battery"].update(action_selection="enumeration", action_points=3)
+    response = browser_harness.rpc(meshless_request("prepare", p))
+    assert response["status"] == "success", response
+    plan = response["result"]["budget"]
+    assert plan["diagnostic_joint_actions"] == 81
+    assert plan["estimated_diagnostic_candidate_evaluations"] >= 2 * 81
+    p["test_battery"]["action_points"] = 5
+    response = browser_harness.rpc(meshless_request("prepare", p))
+    assert response["error"]["code"] == "RESOURCE_LIMIT", response
+    assert response["error"]["parameters"]["max_joint_actions"] == 81
+    assert response["error"]["parameters"]["joint_actions"] == 625

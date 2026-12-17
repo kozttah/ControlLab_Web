@@ -191,6 +191,20 @@
             "substeps": {
               "type": "integer",
               "minimum": 0
+            },
+            "action_selection": {
+              "enum": [
+                "actor",
+                "enumeration"
+              ],
+              "default": "actor"
+            },
+            "action_points": {
+              "enum": [
+                3,
+                5
+              ],
+              "default": 3
             }
           },
           "required": [

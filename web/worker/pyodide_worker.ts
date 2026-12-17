@@ -23,6 +23,7 @@ import {
   isMeshlessOperation,
   isMeshlessHiddenLayers,
   MESHLESS_ARCHITECTURE_LIMITS,
+  MESHLESS_BATTERY_ACTION_LIMITS,
   parseMeshlessProgress,
   type MeshlessProgressEvent,
   isOptimalControlOperation,
@@ -1098,6 +1099,30 @@ export class PyodideWorkerRuntime {
               `Informe de 1 a ${maxHiddenLayers} camadas ocultas, com 1 a ${maxHiddenWidth} neurônios por camada.`, {
                 parameters: { field },
               });
+          }
+        }
+        const battery = problem.test_battery;
+        if (isPlainObject(battery)) {
+          const { action_selection: selection, action_points: points } = battery;
+          const { maxJointActions, defaultActionPoints, actionPoints } = MESHLESS_BATTERY_ACTION_LIMITS;
+          if (Object.hasOwn(battery, "action_selection") && selection !== "actor" && selection !== "enumeration") {
+            throw new ControlLabBridgeError("VALIDATION_ERROR", "Selecione ator ou enumeração.", {
+              parameters: { field: "test_battery.action_selection" },
+            });
+          }
+          if (Object.hasOwn(battery, "action_points") && points !== actionPoints[0] && points !== actionPoints[1]) {
+            throw new ControlLabBridgeError("VALIDATION_ERROR", "Informe 3 ou 5 pontos por atuador.", {
+              parameters: { field: "test_battery.action_points" },
+            });
+          }
+          if (selection === "enumeration" && Array.isArray(problem.actions)) {
+            const pointsPerAction = points === actionPoints[1] ? points : defaultActionPoints;
+            const jointActions = pointsPerAction ** problem.actions.length;
+            if (jointActions > maxJointActions) {
+              throw new ControlLabBridgeError("RESOURCE_LIMIT", "A enumeração excede o limite de ações conjuntas.", {
+                parameters: { field: "test_battery.action_points", ...(Number.isSafeInteger(jointActions) ? { joint_actions: jointActions } : {}), max_joint_actions: maxJointActions },
+              });
+            }
           }
         }
       }

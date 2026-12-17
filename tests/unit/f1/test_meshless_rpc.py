@@ -170,3 +170,69 @@ def test_preview_rejects_equality_of_points_and_parameters(field):
     result = request(PREFIX + "prepare", {"problem": p})
     assert result["error"]["code"] == "VALIDATION_ERROR"
     assert result["error"]["parameters"]["field"] == "training.points"
+
+
+def test_enumeration_is_diagnostic_only_and_budgeted():
+    p = problem()
+    pre = request(PREFIX + "prepare", {"problem": p})["result"]
+    p["test_battery"].update(action_selection="actor", action_points=5)
+    actor = request(PREFIX + "prepare", {"problem": p})["result"]
+    assert actor == pre
+    p["test_battery"]["action_selection"] = "enumeration"
+    p["test_battery"]["arrival_timeout"] = 2.05
+    p["test_battery"]["post_contact_window"] = 1.05
+    enum = request(PREFIX + "prepare", {"problem": p})["result"]
+    assert enum["config_hash"] == pre["config_hash"]
+    assert enum["budget"]["diagnostic_joint_actions"] == 5
+    assert enum["budget"]["estimated_diagnostic_candidate_evaluations"] == 2 * (21 + 11) * 5
+    assert (
+        enum["budget"]["estimated_dynamics_evaluations"]
+        > pre["budget"]["estimated_dynamics_evaluations"]
+    )
+
+
+@pytest.mark.parametrize("points", [4, "5", 5.0, False, 7])
+def test_malformed_battery_action_points(points):
+    p = problem()
+    p["test_battery"].update(action_selection="enumeration", action_points=points)
+    result = request(PREFIX + "prepare", {"problem": p})
+    assert result["error"]["code"] == "VALIDATION_ERROR"
+
+
+def test_joint_action_cap_before_training():
+    p = problem()
+    p["actions"] += [dict(name=f"u{i}", lower=-1, upper=1) for i in range(3)]
+    p["test_battery"].update(action_selection="enumeration", action_points=3)
+    result = request(PREFIX + "prepare", {"problem": p})
+    assert result["result"]["budget"]["diagnostic_joint_actions"] == 81
+    p["test_battery"]["action_points"] = 5
+    result = request(PREFIX + "train", {"problem": p})
+    assert result["error"]["code"] == "RESOURCE_LIMIT"
+
+
+def test_enum_diagnoses_frozen_critic_without_actor_then_reopens(stub_train):
+    def enumerate_policy(problem, actor, critic, *, progress, cancelled):
+        assert actor is None and critic["weights"]
+        assert problem.test_battery.action_points == 3
+        return {
+            "status": "completed_with_issues",
+            "runs": [
+                {"reason": "no_admissible_action", "stayed": False}
+                for _ in problem.test_battery.initial_states
+            ],
+        }
+
+    sys.modules[
+        "control_lab.optimization.optimal_control.meshless_gpi"
+    ].diagnose_meshless_policy = enumerate_policy
+    p = problem()
+    data = request(PREFIX + "train", {"problem": p})["result"]
+    p["test_battery"]["action_selection"] = "enumeration"
+    enum = request(PREFIX + "diagnose", {"problem": p, "weights": data["weights"]})["result"]
+    assert enum["weights_hash"] == data["weights_hash"]
+    assert enum["diagnostic_hash"] != data["diagnostic_hash"]
+    assert enum["diagnostic"]["runs"][0]["reason"] == "no_admissible_action"
+    snapshot = enum["workspace_snapshot"]
+    exported = request("io.export_ctrlab", {"project": {}, "meshless_control": snapshot})
+    imported = request("io.import_ctrlab", {"bytes_base64": exported["result"]["bytes_base64"]})
+    assert imported["result"]["meshless_control"] == snapshot

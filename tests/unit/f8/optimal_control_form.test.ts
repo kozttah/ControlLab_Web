@@ -85,3 +85,13 @@ test("contagem de pesos e vieses inclui a camada de saída do ator e do crítico
   assert.equal(countTrainableParameters(6, [4,7,3], 1), 91);
   assert.equal(countTrainableParameters(20, [128,128,128], 4), 36228);
 });
+
+import { diagnosticActionLabel, diagnosticActionSettings } from "../../../web/features/optimal_control/meshless.ts";
+
+test("regra de diagnóstico preserva o ator legado e limita somente a enumeração conjunta", () => {
+  assert.deepEqual(diagnosticActionSettings("actor", "5", 4), {});
+  assert.deepEqual(diagnosticActionSettings("enumeration", "3", 4), { action_selection:"enumeration", action_points:3 });
+  assert.deepEqual(diagnosticActionSettings("enumeration", "5", 2), { action_selection:"enumeration", action_points:5 });
+  assert.throws(() => diagnosticActionSettings("enumeration", "5", 3), /até 81/);
+  assert.equal(diagnosticActionLabel(), "MLP (ator)");
+});

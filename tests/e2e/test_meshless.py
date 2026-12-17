@@ -269,3 +269,58 @@ def test_vant_offline_weights_replay_in_public_entry_flow(browser_fixture):  # n
         assert not rpc_results(page, "optimal_control.meshless_train")
     finally:
         page.close()
+
+
+def test_switch_action_policy_without_retraining_and_reopen(browser_fixture, tmp_path):  # noqa: F811
+    browser, origin = browser_fixture
+    project = (
+        Path(__file__).resolve().parents[2]
+        / "docs/manual/assets/vant_longitudinal_6d_ensaio.ctrlab"
+    )
+    page = browser.new_page(viewport={"width": 390, "height": 850}, service_workers="block")
+    page.add_init_script(f"({TAP})();")
+    try:
+        page.goto(origin + "/preview/")
+        page.locator("#tab-optimal_control").click()
+        select = page.locator("#optimal-meshless-action-selection")
+        page.locator("#optimal-mode").select_option("grid")
+        page.locator("#optimal-states-count").select_option("5")
+        expect(select.locator("xpath=ancestor::details[1]")).not_to_be_visible()
+        page.locator("#ctrlab-file-input").set_input_files(project)
+        wait_rpc(page, "io.import_ctrlab", 1)
+        if page.locator("#tab-optimal_control").get_attribute("aria-selected") != "true":
+            page.locator("#tab-optimal_control").click()
+        expect(select).to_have_value("actor")
+        page.locator("#optimal-meshless-rerun").click()
+        actor = wait_rpc(page, "optimal_control.meshless_diagnose", 1)["result"]
+        page.get_by_text("Partidas e janela da bateria obrigatória", exact=True).click()
+        select.select_option("enumeration")
+        page.locator("#optimal-meshless-action-points").select_option("3")
+        expect(page.locator("#optimal-meshless-rerun")).to_be_enabled()
+        page.locator("#optimal-meshless-rerun").click()
+        enumeration = wait_rpc(page, "optimal_control.meshless_diagnose", 2)["result"]
+        assert enumeration["weights_hash"] == actor["weights_hash"]
+        assert enumeration["diagnostic_hash"] != actor["diagnostic_hash"]
+        assert enumeration["config_hash"] == actor["config_hash"]
+        assert enumeration["problem"]["test_battery"]["action_selection"] == "enumeration"
+        assert all(
+            min(abs(command - grid) for grid in (-1, 0, 1)) < 1e-12
+            for run in enumeration["diagnostic"]["runs"]
+            for pair in run["actions"]
+            for command in pair
+        )
+        assert any(run["actions"] for run in enumeration["diagnostic"]["runs"])
+        page.locator("#optimal-workspace-save").click()
+        page.locator("#btn-header-export-ctrlab").click()
+        with page.expect_download(timeout=30_000) as download:
+            page.locator("#export-modal-download").click()
+        archive = tmp_path / "policy-enumeration.ctrlab"
+        download.value.save_as(archive)
+        page.locator("#ctrlab-file-input").set_input_files(archive)
+        wait_rpc(page, "io.import_ctrlab", 2)
+        if page.locator("#tab-optimal_control").get_attribute("aria-selected") != "true":
+            page.locator("#tab-optimal_control").click()
+        expect(select).to_have_value("enumeration")
+        assert not rpc_results(page, "optimal_control.meshless_train")
+    finally:
+        page.close()

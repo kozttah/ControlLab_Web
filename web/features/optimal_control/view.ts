@@ -1,13 +1,13 @@
 import type { ControlLabEngineClient } from "../../bridge/client.ts";
 import { RPC_API_VERSION, type RpcResponse } from "../../bridge/protocol.ts";
-import { OPTIMAL_CONTROL_OPERATIONS as ops, optimalControlToken,
+import { MESHLESS_BATTERY_ACTION_LIMITS, OPTIMAL_CONTROL_OPERATIONS as ops, optimalControlToken,
   type OptimalControlObservationDto as Observation, type OptimalControlPrepareResult as Preparation,
   type OptimalControlProblemDto as Problem, type OptimalControlRecordDto as RecordDto,
   type OptimalControlRolloutResult as Rollout, type OptimalControlSolveResult as Result,
   type OptimalControlProgressEvent as ProgressEvent, type OptimalControlPolicyProgress as PolicyProgress } from "../../bridge/protocol/optimal_control.ts";
 import { historyChart, timeCharts, valueChart } from "../../charts/optimal_control_charts.ts";
 import { expressionToWire, numberFrom, numberText, samples } from "./form.ts";
-import { batteryDefaults,batteryLabels,meshlessExample,meshlessThermalExample,meshlessOps,meshlessTraining,readBatteryStates,type MeshlessProblem,type MeshlessRecord,type MeshlessResult,type MeshlessRun as MeshlessResultRun } from "./meshless.ts";
+import { batteryDefaults,batteryLabels,diagnosticActionLabel,diagnosticActionSettings,maximumDiagnosticActions,meshlessExample,meshlessThermalExample,meshlessOps,meshlessTraining,readBatteryStates,type MeshlessProblem,type MeshlessRecord,type MeshlessResult,type MeshlessRun as MeshlessResultRun } from "./meshless.ts";
 import { NetworkArchitecture } from "./network_architecture.ts";
 import { meshlessVantExample, vantExampleDescription, vantExampleTitle } from "./vant_longitudinal.ts";
 import { element, show } from "../../app/optimal_control_ui_util.ts";
@@ -25,7 +25,7 @@ const stops: Record<string,string> = {
   numerical_failure:"Falha numérica", step_limit:"Limite de passos de observação", cancelled:"Operação cancelada",
 };
 const budgetNames:Record<string,string>={estimated_bytes:"Ressalva: bytes estimados, não RAM medida",parameters:"Parâmetros",training_points:"Amostras de treino",validation_points:"Amostras de validação",diagnostic_steps:"Passos estimados da bateria"};
-const runReasons:Record<string,string>={observation_complete:"Janela concluída",arrival_timeout:"Prazo encerrado sem chegar",domain_exit:"Saída do domínio",invalid_action:"Comando inválido",numerical_failure:"Falha numérica",cancelled:"Cancelada",infrastructure_error:"Erro de infraestrutura"};
+const runReasons:Record<string,string>={observation_complete:"Janela concluída",arrival_timeout:"Prazo encerrado sem chegar",domain_exit:"Saída do domínio",invalid_action:"Comando inválido",no_admissible_action:"Nenhuma ação admissível no catálogo",numerical_failure:"Falha numérica",cancelled:"Cancelada",infrastructure_error:"Erro de infraestrutura"};
 const runNames:Record<string,string>={reached:"Chegou",stayed:"Permanência ininterrupta",outside_time:"Tempo fora do alvo (s)",window_completed:"Janela concluída",final_in_target:"No alvo ao final",max_distance:"Máximo afastamento",first_contact:"Primeiro contato (s)",arrival_time:"Tempo de chegada (s)",cost_until_contact:"Custo até contato",arrival_cost:"Custo de chegada",uninterrupted:"Permanência ininterrupta",out_of_target_time:"Tempo fora do alvo (s)",time_outside:"Tempo fora do alvo (s)",exits:"Saídas",returns:"Retornos",in_target_at_end:"No alvo ao final",max_target_distance:"Máximo afastamento",arrived:"Chegou",observation_complete:"Janela concluída"};
 const describe = (value: string): string => Object.hasOwn(stops,value) ? stops[value] : value;
 const settings: { key: keyof Settings; label: string; initial: number; adaptiveOnly?: boolean }[] = [
@@ -84,6 +84,9 @@ export class OptimalControlView {
   private readonly verifySubsteps: HTMLInputElement;
   private readonly trainSubsteps: HTMLInputElement;
   private readonly testSeed: HTMLInputElement;
+  private readonly diagnosticRule: HTMLSelectElement;
+  private readonly diagnosticLevels: HTMLSelectElement;
+  private readonly diagnosticCatalog: HTMLParagraphElement;
   private readonly starts: HTMLTextAreaElement;
   private readonly batteryFields: HTMLElement;
   private readonly rerun: HTMLButtonElement;
@@ -225,6 +228,14 @@ export class OptimalControlView {
     startsLabel.htmlFor=this.starts.id;this.batteryFields.append(startsLabel,this.starts);
     this.diagnosticFields.set("test_battery.initial_states",this.starts);
     const bfields=this.el("div",undefined,"optimal-fields");this.batteryFields.append(bfields);
+    this.diagnosticRule=this.select(bfields,"meshless-action-selection","Regra de ação em malha fechada",
+      [["actor","MLP (ator)"],["enumeration","Enumeração (crítico)"]],"test_battery.action_selection");
+    this.diagnosticLevels=this.select(bfields,"meshless-action-points","Níveis por atuador",
+      MESHLESS_BATTERY_ACTION_LIMITS.actionPoints.map(n=>[String(n),`${n} níveis`]),"test_battery.action_points");
+    this.diagnosticCatalog=this.el("p");
+    this.diagnosticCatalog.setAttribute("role","status");
+    this.batteryFields.append(this.diagnosticCatalog, this.el("p",
+      "A enumeração compara as ações de um catálogo finito com o crítico; não usa Gauss–Newton em malha fechada. Trocar a regra não muda o treino: use Repetir testes sem retreinar."));
     this.arrival=this.field(bfields,"meshless-arrival","Prazo de chegada (s)","3",true,32,"test_battery.arrival_timeout");
     this.window=this.field(bfields,"meshless-window","Janela após primeiro contato (s)","1",true,32,"test_battery.post_contact_window");
     this.verifySubsteps=this.field(bfields,"meshless-verify-substeps","Subpassos RK4 do diagnóstico","4",true,8,"test_battery.substeps");
@@ -284,6 +295,7 @@ export class OptimalControlView {
           this.meshlessResult={...this.meshlessResult,diagnostic:{status:"pending"}};
           this.meshlessRecord=undefined;this.drawMeshless(this.meshlessResult);
         }
+        this.refreshDiagnosticActions();
         this.meshlessPrepared=undefined;this.preview.textContent="";this.updateControls();
         this.say("Bateria alterada. A política continua disponível; repita os testes.");
         return;
@@ -411,7 +423,10 @@ export class OptimalControlView {
   }
 
   private refreshHints():void {
-    if (this.isMeshless()) this.architecture.render(this.states.length, this.actions.length, numberFrom(this.trainingPoints));
+    if (this.isMeshless()) {
+      this.architecture.render(this.states.length, this.actions.length, numberFrom(this.trainingPoints));
+      this.refreshDiagnosticActions();
+    }
     const names=[...this.states,...this.actions].map(row=>row.name.value.trim()).filter(Boolean);
     this.dynamicsPreview.textContent=`Símbolos: ${names.join("; ")||"—"}. `+
       this.states.map((row,i)=>`d(${row.name.value||`x${i+1}`})/dt = ${row.expression.value||"…"}`).join(" · ");
@@ -569,7 +584,7 @@ export class OptimalControlView {
     }));
     this.meshFields.hidden=meshless;this.approximation.hidden=!meshless;this.gridObservation.hidden=meshless;
     this.solve.textContent=meshless?"Treinar e testar em malha fechada":"Calcular política";
-    if(resize){this.gn.checked=false;this.starts.value="";this.meshlessTemplate=undefined;this.architecture.restore();this.resize();}
+    if(resize){this.diagnosticRule.value="actor";this.diagnosticLevels.value=String(MESHLESS_BATTERY_ACTION_LIMITS.defaultActionPoints);this.gn.checked=false;this.starts.value="";this.meshlessTemplate=undefined;this.architecture.restore();this.resize();}
   }
   public getMeshlessRecord():MeshlessRecord|undefined {
     return this.meshlessArchive?structuredClone(this.meshlessArchive):undefined;
@@ -590,10 +605,13 @@ export class OptimalControlView {
     this.arrival.value=numberText(p.test_battery.arrival_timeout);this.window.value=numberText(p.test_battery.post_contact_window);
     this.verifySubsteps.value=numberText(p.test_battery.substeps);this.testSeed.value=numberText(p.test_battery.seed);
     this.starts.value=p.test_battery.initial_states.map(row=>row.map(numberText).join("; ")).join("\n");
+    this.diagnosticRule.value=p.test_battery.action_selection??"actor";
+    this.diagnosticLevels.value=String(p.test_battery.action_points??MESHLESS_BATTERY_ACTION_LIMITS.defaultActionPoints);
+    this.refreshDiagnosticActions();
     this.architecture.restore(p);
     this.architecture.render(this.states.length, this.actions.length, numberFrom(this.trainingPoints));
     this.meshlessRecord=record;this.meshlessPrepared=p;this.meshlessIdentity=this.opts.context();
-    this.meshlessResult={weights:record.snapshot??undefined,
+    this.meshlessResult={problem:p,weights:record.snapshot??undefined,
       history:record.snapshot?.history as MeshlessResult["history"],diagnostic:record.diagnostic};
     this.drawMeshless(this.meshlessResult);
     this.say(record.snapshot?"Política sem malha reaberta. É possível repetir os testes sem retreinar.":"Configuração sem malha reaberta. Treine para obter a política.");
@@ -619,7 +637,7 @@ export class OptimalControlView {
       ...(previous?.nominal_action?.length===actions.length?{nominal_action:previous.nominal_action}:{}),
       ...architecture,
       training:meshlessTraining(previous?.training,points,numberFrom(this.updates),numberFrom(this.trainingSeed)),
-      test_battery:{initial_states,arrival_timeout:numberFrom(this.arrival),post_contact_window:numberFrom(this.window),
+      test_battery:{...diagnosticActionSettings(this.diagnosticRule.value,this.diagnosticLevels.value,actions.length),initial_states,arrival_timeout:numberFrom(this.arrival),post_contact_window:numberFrom(this.window),
         substeps:numberFrom(this.verifySubsteps),seed:numberFrom(this.testSeed)}};
   }
   private saveMeshless():void {
@@ -628,10 +646,19 @@ export class OptimalControlView {
     this.record=undefined;this.opts.onMeshlessRecordChange?.();
     this.say("Registro sem malha atualizado. Use Salvar .ctrlab no cabeçalho para gravar.");
   }
+  private refreshDiagnosticActions():void {
+    const enumerate=this.diagnosticRule.value==="enumeration";
+    this.diagnosticLevels.parentElement!.hidden=!enumerate;
+    const count=Number(this.diagnosticLevels.value)**this.actions.length;
+    this.diagnosticCatalog.hidden=!enumerate;
+    this.diagnosticCatalog.textContent=count>maximumDiagnosticActions
+      ? `${count} ações conjuntas excedem o máximo de ${maximumDiagnosticActions}. Escolha menos níveis por atuador ou use MLP (ator).`
+      : `${count} ações conjuntas no catálogo.`;
+  }
   private showMeshlessPreview(problem:MeshlessProblem,budget?:Record<string,unknown>):void {
       // Show the exact deterministic battery used, including default values chosen above.
       const used=problem.test_battery.initial_states;
-      this.preview.textContent=`Aproximação sem malha · semente do treino ${show(problem.training.seed)}, da bateria ${show(problem.test_battery.seed)} · ${used.length} partidas: ${used.map(row=>row.map(show).join("; ")).join(" | ")}.`;
+      this.preview.textContent=`Aproximação sem malha · semente do treino ${show(problem.training.seed)}, da bateria ${show(problem.test_battery.seed)} · ação: ${diagnosticActionLabel(problem.test_battery,problem.actions.length)} · ${used.length} partidas: ${used.map(row=>row.map(show).join("; ")).join(" | ")}.`;
       if(budget){
         const list=this.el("ul");
         for(const [key,val] of Object.entries(budget))if(typeof val==="number")list.append(this.el("li",`${budgetNames[key]??key}: ${show(val)}`));
@@ -669,7 +696,7 @@ export class OptimalControlView {
       this.showMeshlessPreview(this.meshlessPrepared,result.budget);
       if(kind==="prepare"){this.say("Configuração validada; nenhum diagnóstico foi concluído.");return;}
       this.meshlessRecord=result.workspace_snapshot??(this.meshlessRecord?{...this.meshlessRecord,problem:this.meshlessPrepared,diagnostic:result.diagnostic}:undefined);
-      this.meshlessResult={...previous,...result,weights:result.weights??(kind==="diagnose"?weights:undefined)};
+      this.meshlessResult={...previous,...result,problem:this.meshlessPrepared,weights:result.weights??(kind==="diagnose"?weights:undefined)};
       this.drawMeshless(this.meshlessResult);
       this.say(`Diagnóstico: ${batteryLabels[result.diagnostic?.status??"pending"]}.`);
     }catch(error){
@@ -687,11 +714,13 @@ export class OptimalControlView {
       this.el("p",`${batteryLabels[result.diagnostic?.status??"pending"]} · Aproximação experimental, sem certificado de estabilidade.`)];
     if(result.diagnostic?.runs?.length){
       const runs=result.diagnostic.runs;
-      const total=(result.problem??this.meshlessPrepared)?.test_battery.initial_states.length??runs.length;
+      const diagnosticProblem=result.problem??this.meshlessPrepared;
+      if(diagnosticProblem) output.push(this.el("p",`Regra aplicada: ${diagnosticActionLabel(diagnosticProblem.test_battery,diagnosticProblem.actions.length)}.`));
+      const total=diagnosticProblem?.test_battery.initial_states.length??runs.length;
       const arrived=runs.filter(r=>r.reached===true||typeof r.arrival_time==="number");
       const count=(f:(r:MeshlessResultRun)=>boolean)=>runs.filter(f).length;
       const mean=(key:string)=>{const values=arrived.map(r=>r[key]).filter((v):v is number=>typeof v==="number");return values.length?values.reduce((a,b)=>a+b,0)/values.length:null;};
-      output.push(this.el("p",`Partidas com dados: ${runs.length}/${total}; chegadas: ${arrived.length}/${total}; janelas concluídas: ${count(r=>r.window_completed===true)}/${total}; permanência ininterrupta: ${count(r=>r.stayed===true||r.uninterrupted===true)}/${total}; violações: ${count(r=>["domain_exit","invalid_action","numerical_failure"].includes(r.reason))}/${total}.`),
+      output.push(this.el("p",`Partidas com dados: ${runs.length}/${total}; chegadas: ${arrived.length}/${total}; janelas concluídas: ${count(r=>r.window_completed===true)}/${total}; permanência ininterrupta: ${count(r=>r.stayed===true||r.uninterrupted===true)}/${total}; violações: ${count(r=>["domain_exit","invalid_action","no_admissible_action","numerical_failure"].includes(r.reason))}/${total}.`),
         this.el("p",`Médias condicionadas às ${arrived.length} chegadas: tempo ${show(mean("arrival_time"))} s; custo até o contato ${show(mean("arrival_cost"))}.`));
       runs.forEach((run,i)=>{
         const details=this.el("details");details.append(this.el("summary",`Partida ${i+1}: ${runReasons[run.reason]??run.reason}`));

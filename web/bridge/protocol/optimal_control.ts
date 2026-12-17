@@ -13,6 +13,17 @@ export const MESHLESS_OPERATIONS = {
   train: "optimal_control.meshless_train",
   diagnose: "optimal_control.meshless_diagnose",
 } as const;
+export const MESHLESS_BATTERY_ACTION_LIMITS = {
+  maxJointActions: 81,
+  defaultActionPoints: 3,
+  actionPoints: [3, 5],
+} as const;
+
+export interface MeshlessBatteryActionSelectionDto {
+  action_selection?: "actor" | "enumeration";
+  action_points?: typeof MESHLESS_BATTERY_ACTION_LIMITS.actionPoints[number];
+}
+
 export const MESHLESS_ARCHITECTURE_LIMITS = {
   maxHiddenLayers: 3,
   maxHiddenWidth: 128,

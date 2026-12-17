@@ -67,17 +67,17 @@ Compare com comando nulo nas mesmas partidas. No modelo, sem atuação e com obs
 
 O **crítico** aproxima o valor harmônico. Para cada ação considerada durante o treino, a bancada mantém o comando por um passo, integra o estado por RK4 com subpassos e aproxima o custo pela média trapezoidal das taxas do início e do fim. O alvo vale zero; a chegada da síntese é amostrada e cobra o último passo inteiro. Para o custo integrado g e o valor sucessor w, a atualização é (w + g(1 − w))/(1 + g(1 − w)). As metas da regressão usam redes congeladas durante a atualização.
 
-O **ator** aprende a reproduzir comandos melhorados dentro da caixa. Sem Gauss–Newton, ele aprende com a melhor proposta admissível; com a opção ligada, a bancada tenta refinar essa proposta no treino, descartando refinamentos que não melhorem o escore ou violem as restrições. O refinamento custa avaliações adicionais, pode piorar o desempenho em malha fechada e não garante mínimo global. **Na simulação, as duas opções aplicam exclusivamente a ação do ator, sem Gauss–Newton, busca gulosa ou troca de controlador.**
+O **ator** aprende a reproduzir comandos melhorados dentro da caixa. Sem Gauss–Newton, ele aprende com a melhor proposta admissível; com a opção ligada, a bancada tenta refinar essa proposta no treino, descartando refinamentos que não melhorem o escore ou violem as restrições. O refinamento custa avaliações adicionais, pode piorar o desempenho em malha fechada e não garante mínimo global. Na simulação, Gauss–Newton nunca é executado. A opção padrão aplica a saída do ator; a enumeração é uma escolha separada para a bateria.
 
 ### Como ler a bateria obrigatória
 
 - **Primeiro contato.** Leia quantas partidas chegaram, o tempo de chegada e o custo acumulado somente até esse instante. As médias de tempo e custo de chegada se referem às partidas que chegaram; confira o denominador.
-- **Depois do contato.** O mesmo ator continua durante a janela escolhida. Diferencie ficar dentro sem interrupção, sair e voltar dentro do domínio, terminar fora e violar o domínio ou o comando. Confira as curvas de estados e comandos, o máximo afastamento, o tempo fora e o motivo de parada. Uma saída com retorno não é o mesmo que divergência.
+- **Depois do contato.** A mesma regra de ação continua durante a janela escolhida. Diferencie ficar dentro sem interrupção, sair e voltar dentro do domínio, terminar fora e violar o domínio ou o comando. Confira as curvas de estados e comandos, o máximo afastamento, o tempo fora e o motivo de parada. Uma saída com retorno não é o mesmo que divergência.
 - **Estado da bateria.** Um ensaio pode estar pendente, incompleto, concluído com ocorrências ou concluído sem ocorrências. Cancelamento ou falha de infraestrutura não vale como conclusão; falhas da própria política entram na contagem de ocorrências. A janela não adiciona custo ao primeiro contato. Mesmo um diagnóstico concluído sem ocorrências descreve apenas as partidas ensaiadas. Nem esse resultado nem um resíduo pequeno certificam estabilidade, alcance ou otimalidade.
 
 ### Retome o ensaio sem retreinar
 
-No **Registro no Workspace**, guarde o ensaio completo e use **Salvar .ctrlab**. Ao reabrir, os pesos salvos permitem repetir os testes sem retreinar. A opção de guardar só a configuração não leva os pesos. Mudar somente a bateria preserva a política, mas invalida o diagnóstico anterior; use **Repetir testes sem retreinar**. Mudar a síntese (por exemplo, dinâmica, custo ou Gauss–Newton) exige novo treino.
+No **Registro no Workspace**, guarde o ensaio completo e use **Salvar .ctrlab**. Ao reabrir, os pesos salvos permitem repetir os testes sem retreinar. A opção de guardar só a configuração não leva os pesos. Mudar somente a bateria preserva os pesos, mas invalida o diagnóstico anterior; use **Repetir testes sem retreinar**. Mudar a síntese (por exemplo, dinâmica, custo ou Gauss–Newton) exige novo treino.
 
 Veja também a [seção 6 do documento diretor](../architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md#6-fase-5--controle-aproximado-sem-malha-de-6-a-20-estados) para os detalhes numéricos e critérios de aceite.
 
@@ -89,3 +89,12 @@ No modo experimental, abra **Arquitetura das redes**. Escolha de uma a três cam
 Cada rede precisa ter menos parâmetros que os pontos efetivos usados para ajustá-la, inclusive após excluir amostras sem ação admissível no caso do ator. Uma rede maior também pode exigir mais memória e tempo. Ao trocar a arquitetura, prepare e treine de novo. O arquivo de projeto guarda as duas topologias; projetos anteriores mantêm o padrão.
 
 Para comparar uma camada de 64 neurônios com duas de 32, mude só a rede que quer estudar. Mantenha semente, pontos, atualizações, integração e partidas. Como a inicialização e o embaralhamento compartilham um gerador, mudar uma largura pode mudar os sorteios seguintes mesmo com a mesma semente; repita com outras sementes. Compare tempo, chegadas e permanência no alvo além da perda de treino. Aumentar a rede não corrige, por si só, uma política que recebeu exemplos de ação ruins.
+
+
+### Comparar a seleção de ações sem retreinar
+
+Em **Partidas e janela da bateria obrigatória**, selecione **MLP (ator)** ou **Enumeração (crítico)**. No primeiro caso, a ação sai diretamente da rede do ator. No segundo, a bancada prevê um passo para cada ação do catálogo e escolhe a de menor custo previsto pelo crítico; não usa o ator nem o Gauss–Newton. São três ou cinco níveis por entrada, com até 81 combinações. Essa busca não usa uma malha de estados.
+
+Se já tiver pesos, mude a regra e selecione **Repetir testes sem retreinar**. Compare as mesmas partidas e os tempos de chegada, permanência e decisão. Projetos anteriores abrem com MLP por padrão. Nenhuma das regras muda no instante do primeiro contato.
+
+Para um exemplo comparável, abra o [ensaio longitudinal já treinado](https://raw.githubusercontent.com/kozttah/ControlLab_Web/main/docs/manual/assets/vant_longitudinal_6d_ensaio.ctrlab). Com os mesmos pesos e quatro partidas, a MLP permaneceu no alvo em quatro; a enumeração com nove comandos permaneceu em uma e, com 25, em duas. Em algumas partidas a enumeração chegou antes. Não conclua que mais comandos sempre melhoram a trajetória: a busca minimiza o escore de um passo e o crítico é aproximado.

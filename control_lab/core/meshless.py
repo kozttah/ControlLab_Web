@@ -98,6 +98,15 @@ class TestBattery:
     post_contact_window: float
     substeps: int
     seed: int
+    action_selection: str = "actor"
+    action_points: int = 3
+
+    def to_dict(self) -> dict[str, Any]:
+        out = asdict(self)
+        if self.action_selection == "actor":
+            # Actor-only records retain their historical diagnostic identity.
+            del out["action_selection"], out["action_points"]
+        return out
 
 
 @dataclass(frozen=True)
@@ -214,7 +223,15 @@ class MeshlessProblem:
         b = _object(
             d.get("test_battery"),
             "test_battery",
-            {"initial_states", "arrival_timeout", "post_contact_window", "substeps", "seed"},
+            {
+                "initial_states",
+                "arrival_timeout",
+                "post_contact_window",
+                "substeps",
+                "seed",
+                "action_selection",
+                "action_points",
+            },
         )
         initial = b.get("initial_states")
         if not isinstance(initial, (list, tuple)) or not 2 <= len(initial) <= 32:
@@ -230,12 +247,25 @@ class MeshlessProblem:
             raise _invalid(
                 "test_battery.initial_states", "Partidas distintas no domínio e fora do alvo."
             )
+        selection = b.get("action_selection", "actor")
+        if selection not in ("actor", "enumeration"):
+            raise _invalid("test_battery.action_selection", "Informe actor ou enumeration.")
+        points = _count(b.get("action_points", 3), "test_battery.action_points", 3, 5)
+        if points == 4:
+            raise _invalid("test_battery.action_points", "Informe 3 ou 5 pontos por atuador.")
+        if selection == "enumeration" and points**m > 81:
+            raise ResourceLimitError(
+                "A enumeração aceita até 81 ações conjuntas. Reduza os pontos por atuador.",
+                parameters={"joint_actions": points**m, "max_joint_actions": 81},
+            )
         battery = TestBattery(
             xs,
             _positive(b.get("arrival_timeout"), "test_battery.arrival_timeout"),
             _positive(b.get("post_contact_window"), "test_battery.post_contact_window"),
             _count(b.get("substeps", max(4, substeps)), "test_battery.substeps", 1, 64),
             _count(b.get("seed", 1), "test_battery.seed", 0, 2**32 - 1),
+            selection,
+            points if selection == "enumeration" else 3,
         )
         ratios = (battery.arrival_timeout / dt, battery.post_contact_window / dt)
         if (
@@ -311,7 +341,7 @@ class MeshlessProblem:
             "cost": cost,
             "use_gauss_newton": self.use_gauss_newton,
             "training": asdict(self.training),
-            "test_battery": asdict(self.test_battery),
+            "test_battery": self.test_battery.to_dict(),
             "profile": self.profile,
             "model_revision": self.model_revision,
             **topology,
@@ -324,7 +354,7 @@ class MeshlessProblem:
         return _digest(d)
 
     def battery_hash(self, weights_hash: str) -> str:
-        return _digest([self.synthesis_hash, weights_hash, asdict(self.test_battery)])
+        return _digest([self.synthesis_hash, weights_hash, self.test_battery.to_dict()])
 
 
 def parameter_count(d: int, p: int, hidden_layers: Sequence[int] = DEFAULT_HIDDEN_LAYERS) -> int:

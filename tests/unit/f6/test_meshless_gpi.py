@@ -257,3 +257,78 @@ def test_oversized_architecture_rejected_before_allocation(monkeypatch):
     monkeypatch.setattr(g.MeshlessModel, "from_problem", unexpected)
     with pytest.raises(ValidationError, match="effective training sample count"):
         g.train_meshless_gpi(problem)
+
+
+def test_enumeration_reselects_after_contact_and_accounts_for_fractional_hold(monkeypatch):
+    class Model:
+        action_lower = np.array([-1.0])
+        action_upper = np.array([1.0])
+        state_lower = np.array([-2.0])
+
+        def normalize_action(self, u):
+            return u
+
+        def denormalize_action(self, u):
+            return u
+
+        def normalize_state(self, x):
+            return x
+
+        def transition(self, x, u, **kw):
+            assert kw["accumulate_cost"] and not kw["stop_at_target"] and kw["substeps"] == 3
+            seen.append(kw["duration"])
+            y = x + kw["duration"] * u
+            return SimpleNamespace(
+                status="ok",
+                x_next=y,
+                terminal=bool(abs(y[0]) <= 0.1),
+                cost=kw["duration"],
+            )
+
+    seen = []
+    monkeypatch.setattr(g.MeshlessModel, "from_problem", lambda problem: Model())
+    spec = SimpleNamespace(
+        initial_states=[[-1.0]],
+        arrival_timeout=2,
+        post_contact_window=0.3,
+        seed=1,
+        substeps=3,
+        action_selection="enumeration",
+        action_points=3,
+    )
+    problem = SimpleNamespace(
+        dt=1.0,
+        target_lower=[-0.1],
+        target_upper=[0.1],
+        test_battery=spec,
+        critic_hidden_layers=(1,),
+        nominal_action=(0.0,),
+    )
+    weights = dict(weights=[[[0.0]], [[0.0]]], biases=[[0.0], [0.0]])
+
+    def actor(_):
+        pytest.fail("enumeration must not call the actor")
+
+    diag = g.diagnose_meshless_policy(problem, actor, weights)
+    row = diag["runs"][0]
+    assert row["actions"] == [[1.0], [0.0]]
+    assert row["arrival_cost"] == 1.0
+    assert row["window_completed"] and row["stayed"]
+    assert diag["candidate_evaluations"] == 6
+    assert diag["mean_actor_latency_seconds"] is None
+    assert seen == [1.0] * 3 + [0.3] * 3
+
+    calls = 0
+
+    def reject(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        return SimpleNamespace(status="domain_exit")
+
+    monkeypatch.setattr(Model, "transition", reject)
+    none = g.diagnose_meshless_policy(problem, actor, weights)
+    assert none["runs"][0]["reason"] == "no_admissible_action" and calls == 3
+    calls = 0
+    stopped = g.diagnose_meshless_policy(problem, actor, weights, cancelled=lambda: calls == 1)
+    assert stopped["runs"][0]["reason"] == "cancelled"
+    assert stopped["status"] == "incomplete" and calls == 1

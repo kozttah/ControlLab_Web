@@ -38,9 +38,16 @@ def budget(problem: MeshlessProblem) -> dict[str, Any]:
             parameters={"max_steps_per_start": 4096},
         )
     starts = len(verification.initial_states)
-    steps = math.ceil(steps_ratio)
+    steps = math.ceil(verification.arrival_timeout / problem.dt) + math.ceil(
+        verification.post_contact_window / problem.dt
+    )
+    joint_actions = (
+        verification.action_points**m if verification.action_selection == "enumeration" else 0
+    )
     trace_points = starts * (steps + 1)
-    verify_calls = trace_points * verification.substeps * 4
+    # Include all candidate propagations and a separately verified selected command.
+    candidate_evaluations = starts * steps * joint_actions
+    verify_calls = (trace_points + candidate_evaluations) * verification.substeps * 4
     validation_transitions = t.validation_points * (t.updates + 1 + attempts_per_improvement)
     train_calls = (training_transitions + validation_transitions) * problem.substeps * 4
     # A conservative working estimate includes Python/JS serialization copies,
@@ -50,6 +57,7 @@ def budget(problem: MeshlessProblem) -> dict[str, Any]:
         + (t.points + t.validation_points) * (6 * d + 4 * m + 24) * 8 * 4
         + t.batch_size * (d + m + 4 * hidden_activations) * 8 * 8
         + trace_points * (d + m + 8) * 8 * 16
+        + joint_actions * (d + m + 8) * 8 * 8
     )
     ceilings = {
         "mobile": (64 * 1024**2, 4_000_000, 12_000),
@@ -78,6 +86,8 @@ def budget(problem: MeshlessProblem) -> dict[str, Any]:
         "estimated_dynamics_evaluations": train_calls + verify_calls,
         "estimated_bytes": estimate,
         "trace_points": trace_points,
+        "diagnostic_joint_actions": joint_actions,
+        "estimated_diagnostic_candidate_evaluations": candidate_evaluations,
         "use_gauss_newton": problem.use_gauss_newton,
     }
 
@@ -206,12 +216,21 @@ def _run(
         weights = stored["snapshot"]
         if weights is None:
             raise _invalid("weights", "Recalcule os pesos para a configuração atual.")
-        diagnostic = diagnose_meshless_actor(
-            problem,
-            meshless_actor(problem, weights["actor"]),
-            progress=publish,
-            cancelled=cancel_check,
-        )
+        if problem.test_battery.action_selection == "enumeration":
+            from control_lab.optimization.optimal_control.meshless_gpi import (
+                diagnose_meshless_policy,
+            )
+
+            diagnostic = diagnose_meshless_policy(
+                problem, None, weights["critic"], progress=publish, cancelled=cancel_check
+            )
+        else:
+            diagnostic = diagnose_meshless_actor(
+                problem,
+                meshless_actor(problem, weights["actor"]),
+                progress=publish,
+                cancelled=cancel_check,
+            )
     stored = validate_meshless_record({"problem": normalized, "snapshot": weights})
     snapshot = stored["snapshot"]
     weights_hash = snapshot["weights_hash"]

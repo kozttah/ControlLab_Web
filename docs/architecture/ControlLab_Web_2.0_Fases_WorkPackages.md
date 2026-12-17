@@ -99,3 +99,15 @@ A [seção 7](ControlLab_Web_2.0_Controle_Otimo_Harmonico.md#7-fase-6--arquitetu
 | `WP-V2-P06-03-F7-WORKER` | Transportar e persistir topologias com invalidação e cancelamento | `WP-V2-P06-01-F1-CONTRACT`, `WP-V2-P06-02-F6-ENGINE` |
 | `WP-V2-P06-04-F8-PANEL` | Desenhar ator e crítico e editar larguras só no modo sem malha | `WP-V2-P06-03-F7-WORKER` |
 | `WP-V2-P06-05-F9-CLOSE` | Auditar dimensões, compatibilidade, jornada real, orçamento e fechar os guias | `WP-V2-P06-04-F8-PANEL` |
+
+## Fase 7 · Seleção da ação no modo sem malha
+
+A [seção 8](ControlLab_Web_2.0_Controle_Otimo_Harmonico.md#8-fase-7--seleção-da-ação-no-modo-sem-malha) descreve as duas regras em malha fechada, a reutilização dos pesos e o limite de comandos conjuntos.
+
+| Pacote | Entrega | Depende de |
+|---|---|---|
+| `WP-V2-P07-01-F1-CONTRACT` | Persistir a regra de ação e contabilizar a busca na bateria | `WP-V2-P06-05-F9-CLOSE` |
+| `WP-V2-P07-02-F6-ENUM` | Enumerar ações com o crítico, sem trocar a política após a chegada | `WP-V2-P07-01-F1-CONTRACT` |
+| `WP-V2-P07-03-F7-WORKER` | Validar e transportar regra e tamanho do catálogo no Worker | `WP-V2-P07-01-F1-CONTRACT`, `WP-V2-P07-02-F6-ENUM` |
+| `WP-V2-P07-04-F8-SELECTOR` | Oferecer a escolha apenas no modo sem malha | `WP-V2-P07-03-F7-WORKER` |
+| `WP-V2-P07-05-F9-CLOSE` | Verificar oráculos, jornada real, publicação e documentação | `WP-V2-P07-04-F8-SELECTOR` |

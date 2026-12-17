@@ -101,6 +101,7 @@ def validate_meshless_record(value: Any, *, config_only: bool = False) -> dict[s
                         "arrival_timeout",
                         "domain_exit",
                         "invalid_action",
+                        "no_admissible_action",
                         "numerical_failure",
                         "cancelled",
                         "infrastructure_error",

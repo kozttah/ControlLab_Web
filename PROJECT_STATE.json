@@ -3498,6 +3498,102 @@
       "acceptance_scope": "f9_cpython_chromium_pyodide_ci_pages_and_wiki_verified",
       "evidence_ref": "docs/audits/handoffs/WP-V2-P06-05-F9-CLOSE.md",
       "handoff_ref": "docs/audits/handoffs/WP-V2-P06-05-F9-CLOSE.md"
+    },
+    {
+      "wp_id": "WP-V2-P07-01-F1-CONTRACT",
+      "front": "f1-core-io",
+      "phase": "V2.0-Phase-7",
+      "title": "Persistir a regra de ação e contabilizar a busca na bateria",
+      "allowed_paths": [
+        "control_lab/core/",
+        "control_lab/io/",
+        "tests/unit/f1/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-V2-P06-05-F9-CLOSE"
+      ],
+      "acceptance_cmd": "python -m pytest -q tests/unit/f1/test_meshless_contract.py tests/unit/f1/test_meshless_rpc.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md"
+    },
+    {
+      "wp_id": "WP-V2-P07-02-F6-ENUM",
+      "front": "f6-optimization-lmi",
+      "phase": "V2.0-Phase-7",
+      "title": "Enumerar ações com o crítico, sem trocar a política após a chegada",
+      "allowed_paths": [
+        "control_lab/optimization/",
+        "tests/unit/f6/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-V2-P07-01-F1-CONTRACT"
+      ],
+      "acceptance_cmd": "python -m pytest -q tests/unit/f6/test_meshless_gpi.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md"
+    },
+    {
+      "wp_id": "WP-V2-P07-03-F7-WORKER",
+      "front": "f7-worker-bridge",
+      "phase": "V2.0-Phase-7",
+      "title": "Validar e transportar regra e tamanho do catálogo no Worker",
+      "allowed_paths": [
+        "web/bridge/",
+        "web/worker/",
+        "web/storage/",
+        "tests/unit/f7/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-V2-P07-01-F1-CONTRACT",
+        "WP-V2-P07-02-F6-ENUM"
+      ],
+      "acceptance_cmd": "npm --prefix web run typecheck && npm --prefix web run test:unit:f7",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md"
+    },
+    {
+      "wp_id": "WP-V2-P07-04-F8-SELECTOR",
+      "front": "f8-ui-charts",
+      "phase": "V2.0-Phase-7",
+      "title": "Oferecer a escolha apenas no modo sem malha",
+      "allowed_paths": [
+        "web/features/",
+        "web/charts/",
+        "web/app/",
+        "tests/unit/f8/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-V2-P07-03-F7-WORKER"
+      ],
+      "acceptance_cmd": "npm --prefix web run typecheck && npm --prefix web test",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md"
+    },
+    {
+      "wp_id": "WP-V2-P07-05-F9-CLOSE",
+      "front": "f9-integration-qa",
+      "phase": "V2.0-Phase-7",
+      "title": "Verificar oráculos, jornada real, publicação e documentação",
+      "allowed_paths": [
+        "contracts/",
+        "tests/oracles/",
+        "tests/e2e/",
+        "tests/wasm/",
+        "tests/performance/",
+        "tests/security/",
+        "docs/",
+        "README.md"
+      ],
+      "dependencies": [
+        "WP-V2-P07-04-F8-SELECTOR"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python -m pytest -q tests/wasm/test_meshless.py tests/e2e/test_meshless.py tests/e2e/test_optimal_control_e2e.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md"
     }
   ],
   "audit_history": [
@@ -3709,6 +3805,19 @@
           "WP-V2-P06-05-F9-CLOSE"
         ],
         "exit_work_package": "WP-V2-P06-05-F9-CLOSE"
+      },
+      {
+        "id": "V2.0-Phase-7",
+        "title": "Seleção da ação no modo sem malha",
+        "spec_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md",
+        "work_package_ids": [
+          "WP-V2-P07-01-F1-CONTRACT",
+          "WP-V2-P07-02-F6-ENUM",
+          "WP-V2-P07-03-F7-WORKER",
+          "WP-V2-P07-04-F8-SELECTOR",
+          "WP-V2-P07-05-F9-CLOSE"
+        ],
+        "exit_work_package": "WP-V2-P07-05-F9-CLOSE"
       }
     ]
   },

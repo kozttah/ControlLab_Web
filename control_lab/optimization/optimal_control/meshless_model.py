@@ -280,7 +280,11 @@ class MeshlessModel:
         a, b = self.target_lower, self.target_upper
         source = getattr(self.problem, "source", self.problem)
         terminal = getattr(source, "terminal_controller", None)
-        fixed = () if terminal is None else source.terminal_lqr.constant_indices
+        fixed = (
+            ()
+            if terminal is None
+            else tuple(i for i in range(len(a)) if i not in terminal.trim.active)
+        )
         sides = [
             (i, side)
             for i in range(len(a))
@@ -315,7 +319,7 @@ class MeshlessModel:
                         row[axis] = (1 - z) * edge + z * face
                     elif j % 3 == 2:
                         row[axis] = face
-                    if fixed:
+                    if terminal is not None and fixed:
                         row[list(fixed)] = terminal.trim.x[list(fixed)]
                     row = np.clip(row, lower, upper)
                     key = tuple(row)

@@ -263,13 +263,15 @@ def _solve(
     if token is not None:
         # Rollout reads just the mesh and action catalog, not nodal transport tables.
         empty = np.empty(0)
-        session_terminal_args = (
-            {"terminal": tr.terminal, "terminal_mode": tr.terminal_mode}
-            if terminal is not None
-            else {}
-        )
         compact = Transport(
-            tr.mesh, tr.actions, empty, empty, empty, empty, **session_terminal_args
+            tr.mesh,
+            tr.actions,
+            empty,
+            empty,
+            empty,
+            empty,
+            terminal=tr.terminal,
+            terminal_mode=tr.terminal_mode,
         )
         _SESSION = _Session(
             token,

@@ -38,7 +38,9 @@ class TerminalLQR:
 
     def bounding_box(self):
         half = np.zeros_like(self.trim.x)
-        half[list(self.trim.active)] = np.sqrt(self.rho * np.diag(np.linalg.inv(self.P)))
+        basis = np.eye(len(self.trim.active))
+        support = np.linalg.solve(np.linalg.cholesky(self.P), basis)
+        half[list(self.trim.active)] = np.sqrt(self.rho * np.sum(support**2, axis=0))
         return self.trim.x - half, self.trim.x + half
 
     def action(self, state):

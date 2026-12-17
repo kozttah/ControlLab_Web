@@ -1,6 +1,9 @@
 """Passive .ctrlab extension for the versioned optimal control bench."""
 
+from __future__ import annotations
+
 from collections.abc import Mapping
+from typing import TYPE_CHECKING
 from typing import Any
 
 from control_lab.core.optimal_control import (
@@ -17,6 +20,9 @@ from control_lab.core.optimal_control import (
 from control_lab.diagnostics import ResourceLimitError, strict_json_dumps
 from control_lab.io._document_json import _load_document_json
 from control_lab.io.ctrlab import export_ctrlab_bytes, load_ctrlab_objects
+
+if TYPE_CHECKING:
+    from control_lab.core.meshless import MeshlessProblem
 
 MEMBER = "exports/optimal_control.json"
 MAX_RECORD_BYTES = 1024 * 1024
@@ -93,10 +99,58 @@ def _observation(problem: OptimalControlProblem, value: Any) -> dict[str, Any]:
     return {"initial_state": x, "horizon": horizon, "step": step}
 
 
+def passive_terminal_evidence(
+    problem: OptimalControlProblem | MeshlessProblem, evidence: Any
+) -> dict[str, Any]:
+    """Validate shape only; imported diagnostics never authorize controller execution."""
+    target = problem.terminal_lqr
+    if target is None:
+        raise _invalid("target_lqr", "Evidências só se aplicam ao alvo por ponto.")
+    scalar = {"rho", "dynamics_residual", "map_residual", "riccati_residual", "spectral_radius"}
+    e = _object(
+        evidence, "target_lqr", scalar | {"x", "u", "active", "a", "b", "p", "k", "verification"}
+    )
+    n, m = len(problem.states), len(problem.actions)
+    active = [i for i in range(n) if i not in target.constant_indices]
+    na = len(active)
+
+    def vector(value: Any, field: str, size: int) -> list[float]:
+        return [_number(v, field) for v in _list(value, field, size)]
+
+    x = vector(e.get("x"), "target_lqr.x", n)
+    if tuple(x) != target.point or e.get("active") != active:
+        raise _invalid("target_lqr", "Ponto ou coordenadas físicas incompatíveis.")
+    u = vector(e.get("u"), "target_lqr.u", m)
+    if any(not v.lower <= a <= v.upper for a, v in zip(u, problem.actions, strict=True)):
+        raise _invalid("target_lqr.u", "Equilíbrio fora da caixa de comandos.")
+    normalized: dict[str, Any] = {"x": x, "u": u, "active": active}
+    for field in sorted(scalar):
+        normalized[field] = _number(e.get(field), f"target_lqr.{field}")
+    for field, rows, cols in (("a", na, na), ("b", na, m), ("p", na, na), ("k", m, na)):
+        normalized[field] = [
+            vector(row, f"target_lqr.{field}", cols)
+            for row in _list(e.get(field), f"target_lqr.{field}", rows)
+        ]
+    verification = e.get("verification")
+    if not isinstance(verification, Mapping) or verification.get("method") != "sampled_numerical":
+        raise _invalid("target_lqr.verification", "Exija verificação numérica por amostragem.")
+    try:
+        if len(strict_json_dumps(verification).encode()) > 8192:
+            raise _invalid("target_lqr.verification", "Evidência excede o limite.")
+    except (TypeError, ValueError, OverflowError, RecursionError) as exc:
+        raise _invalid(
+            "target_lqr.verification", "A evidência deve conter apenas JSON finito."
+        ) from exc
+    normalized["verification"] = dict(verification)
+    return normalized
+
+
 def validate_optimal_control_record(value: Any, *, config_only: bool = False) -> dict[str, Any]:
     """Normalize record shapes, not a claim of numerical convergence or validity."""
     d = _object(
-        value, "record", {"version", "problem", "result", "observation", "requires_recalculation"}
+        value,
+        "record",
+        {"version", "problem", "result", "observation", "requires_recalculation", "target_lqr"},
     )
     if d.get("version", CONTRACT_VERSION) != CONTRACT_VERSION:
         raise _invalid("record.version", "Versão de registro não suportada.")
@@ -112,6 +166,8 @@ def validate_optimal_control_record(value: Any, *, config_only: bool = False) ->
         # Reported convergence and numerical arrays are passive snapshots,
         # not proof of a valid policy. Reopening always requires recalculation.
         record["result"] = _result(problem, d["result"])
+    if not config_only and d.get("target_lqr") is not None:
+        record["target_lqr"] = passive_terminal_evidence(problem, d["target_lqr"])
     if len(strict_json_dumps(record).encode("utf-8")) > MAX_RECORD_BYTES:
         raise ResourceLimitError(
             "Registro de controle ótimo excede o limite. Exporte apenas a configuração.",

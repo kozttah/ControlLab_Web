@@ -12,7 +12,7 @@ from control_lab.core.optimal_control import _invalid, _list, _object
 from control_lab.diagnostics import ResourceLimitError, strict_json_dumps
 from control_lab.io._document_json import _load_document_json
 from control_lab.io.ctrlab import export_ctrlab_bytes, load_ctrlab_objects
-from control_lab.io.optimal_control import MAX_RECORD_BYTES
+from control_lab.io.optimal_control import MAX_RECORD_BYTES, passive_terminal_evidence
 
 ARTIFACT_PATH = "exports/meshless_control.json"
 
@@ -41,7 +41,7 @@ def _network(
 
 
 def validate_meshless_record(value: Any, *, config_only: bool = False) -> dict[str, Any]:
-    raw = _object(value, "record", {"version", "problem", "snapshot", "diagnostic"})
+    raw = _object(value, "record", {"version", "problem", "snapshot", "diagnostic", "target_lqr"})
     if raw.get("version", VERSION) != VERSION:
         raise _invalid("record.version", "Versão de registro sem malha não suportada.")
     problem = MeshlessProblem.from_dict(raw.get("problem"))
@@ -128,6 +128,9 @@ def validate_meshless_record(value: Any, *, config_only: bool = False) -> dict[s
                                 "diagnostic.status", "Resumo não corresponde às partidas."
                             )
                     diagnostic = {"battery_hash": battery_hash, "status": status, "runs": runs}
+    evidence = {}
+    if not config_only and snapshot is not None and raw.get("target_lqr") is not None:
+        evidence["target_lqr"] = passive_terminal_evidence(problem, raw["target_lqr"])
     try:
         text = strict_json_dumps(
             {
@@ -135,6 +138,7 @@ def validate_meshless_record(value: Any, *, config_only: bool = False) -> dict[s
                 "problem": problem.to_dict(),
                 "snapshot": snapshot,
                 "diagnostic": diagnostic,
+                **evidence,
             }
         )
     except (TypeError, ValueError, OverflowError, RecursionError) as exc:

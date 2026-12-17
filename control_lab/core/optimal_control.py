@@ -118,6 +118,69 @@ def _expression(value: Any, field: str, names: set[str]) -> ParsedExpression:
 
 
 @dataclass(frozen=True)
+class TerminalLqrTarget:
+    point: tuple[float, ...]
+    constant_indices: tuple[int, ...]
+    terminal_value: str = "zero"
+    use_local_lqr: bool = True
+
+    def to_dict(self, states: Sequence[Variable]) -> dict[str, Any]:
+        return {
+            "kind": "point_lqr",
+            "point": list(self.point),
+            "constant_references": [states[i].name for i in self.constant_indices],
+            "terminal_value": self.terminal_value,
+            "use_local_lqr": self.use_local_lqr,
+        }
+
+
+def _parse_target(
+    raw: Any, states: Sequence[Variable]
+) -> tuple[tuple[float, ...], tuple[float, ...], TerminalLqrTarget | None]:
+    def vector(raw_values: Any, field: str) -> tuple[float, ...]:
+        return tuple(
+            _number(x, f"{field}[{i}]") for i, x in enumerate(_list(raw_values, field, len(states)))
+        )
+
+    if isinstance(raw, Mapping) and raw.get("kind") == "point_lqr":
+        t = _object(
+            raw,
+            "target",
+            {"kind", "point", "constant_references", "terminal_value", "use_local_lqr"},
+        )
+        point = vector(t.get("point"), "target.point")
+        if any(not x.lower <= a <= x.upper for x, a in zip(states, point, strict=True)):
+            raise _invalid("target.point", "O ponto deve estar no domínio.")
+        refs = t.get("constant_references", [])
+        names = {v.name for v in states}
+        if (
+            not isinstance(refs, (list, tuple))
+            or len(refs) >= len(states)
+            or any(not isinstance(r, str) or r not in names for r in refs)
+            or len(set(refs)) != len(refs)
+        ):
+            raise _invalid(
+                "target.constant_references",
+                "Declare referências distintas dentre os estados, preservando ao menos um estado físico.",
+            )
+        indices = tuple(i for i, v in enumerate(states) if v.name in refs)
+        terminal = t.get("terminal_value", "zero")
+        if terminal not in ("zero", "quadratic"):
+            raise _invalid("target.terminal_value", "Informe zero ou quadratic.")
+        local = t.get("use_local_lqr", True)
+        if type(local) is not bool:
+            raise _invalid("target.use_local_lqr", "Informe um booleano.")
+        return point, point, TerminalLqrTarget(point, indices, terminal, local)
+
+    target = _object(raw, "target", {"lower", "upper"})
+    lo = vector(target.get("lower"), "target.lower")
+    hi = vector(target.get("upper"), "target.upper")
+    if any(not v.lower <= a <= b <= v.upper for a, b, v in zip(lo, hi, states, strict=True)):
+        raise _invalid("target", "O alvo deve ser uma caixa fechada dentro do domínio.")
+    return lo, hi, None
+
+
+@dataclass(frozen=True)
 class OptimalControlProblem:
     states: tuple[Variable, ...]
     actions: tuple[Variable, ...]
@@ -136,6 +199,7 @@ class OptimalControlProblem:
     adaptive_tolerance: float
     max_refinements: int
     model_revision: int
+    terminal_lqr: TerminalLqrTarget | None = None
 
     @classmethod
     def from_dict(cls, value: Any) -> OptimalControlProblem:
@@ -175,16 +239,7 @@ class OptimalControlProblem:
             _expression(s, f"dynamics[{i}]", names)
             for i, s in enumerate(_list(d.get("dynamics"), "dynamics", n))
         )
-        target = _object(d.get("target"), "target", {"lower", "upper"})
-        lo, hi = [
-            tuple(
-                _number(x, f"target.{side}[{i}]")
-                for i, x in enumerate(_list(target.get(side), f"target.{side}", n))
-            )
-            for side in ("lower", "upper")
-        ]
-        if any(not v.lower <= a <= b <= v.upper for a, b, v in zip(lo, hi, states, strict=True)):
-            raise _invalid("target", "O alvo deve ser uma caixa fechada dentro do domínio.")
+        lo, hi, terminal_lqr = _parse_target(d.get("target"), states)
         raw_cost = d.get("cost")
         cost: (
             ParsedExpression | tuple[float, tuple[float, ...], tuple[tuple[float, ...], ...]] | None
@@ -283,12 +338,21 @@ class OptimalControlProblem:
             adapt_tol,
             _count(options.get("max_refinements", 2), "options.max_refinements", 0, 8),
             _count(d.get("model_revision", 0), "model_revision", 0, 2**53 - 1),
+            terminal_lqr,
         )
+        if (
+            terminal_lqr
+            and terminal_lqr.terminal_value == "quadratic"
+            and not isinstance(cost, tuple)
+        ):
+            raise _invalid(
+                "target.terminal_value", "O valor terminal quadrático exige custo quadrático."
+            )
         problem.grid_budget()
         for i, axis in enumerate(problem.state_axes()):
             if not np.all(axis[1:] > axis[:-1]):
                 raise _invalid(f"grid.points[{i}]", "A resolução excede a precisão dos limites.")
-            if not np.any((axis >= lo[i]) & (axis <= hi[i])):
+            if terminal_lqr is None and not np.any((axis >= lo[i]) & (axis <= hi[i])):
                 raise _invalid(f"target[{i}]", "A malha inicial não contém nenhum nó no alvo.")
         for i, axis in enumerate(problem.action_axes()):
             if not np.all(axis[1:] > axis[:-1]):
@@ -498,7 +562,11 @@ class OptimalControlProblem:
             "states": [v.to_dict() for v in self.states],
             "actions": [v.to_dict() for v in self.actions],
             "dynamics": [e.source for e in self.dynamics],
-            "target": {"lower": list(self.target_lower), "upper": list(self.target_upper)},
+            "target": (
+                self.terminal_lqr.to_dict(self.states)
+                if self.terminal_lqr
+                else {"lower": list(self.target_lower), "upper": list(self.target_upper)}
+            ),
             "cost": cost,
             "dt": self.dt,
             "grid": {

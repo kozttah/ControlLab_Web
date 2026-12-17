@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from control_lab.core.optimal_control import (
+    TerminalLqrTarget,
     Variable,
     _count,
     _expression,
@@ -19,6 +20,7 @@ from control_lab.core.optimal_control import (
     _list,
     _number,
     _object,
+    _parse_target,
 )
 from control_lab.diagnostics import ResourceLimitError, strict_json_dumps
 
@@ -127,6 +129,7 @@ class MeshlessProblem:
     model_revision: int
     actor_hidden_layers: tuple[int, ...] = DEFAULT_HIDDEN_LAYERS
     critic_hidden_layers: tuple[int, ...] = DEFAULT_HIDDEN_LAYERS
+    terminal_lqr: TerminalLqrTarget | None = None
 
     @classmethod
     def from_dict(cls, value: Any) -> MeshlessProblem:
@@ -168,11 +171,7 @@ class MeshlessProblem:
             raise _invalid("states/actions", "Nomes de estados e ações devem ser únicos.")
         if any(0.5 * (v.upper - v.lower) <= 0 for v in states + actions):
             raise _invalid("states/actions", "Intervalo pequeno demais para normalização.")
-        target = _object(d.get("target"), "target", {"lower", "upper"})
-        lo = _vector(target.get("lower"), "target.lower", n)
-        hi = _vector(target.get("upper"), "target.upper", n)
-        if any(not v.lower <= a <= b <= v.upper for v, a, b in zip(states, lo, hi, strict=True)):
-            raise _invalid("target", "O alvo deve ser uma caixa fechada dentro do domínio.")
+        lo, hi, terminal_lqr = _parse_target(d.get("target"), states)
         nominal = _vector(
             d.get("nominal_action", [v.lower + 0.5 * (v.upper - v.lower) for v in actions]),
             "nominal_action",
@@ -241,7 +240,13 @@ class MeshlessProblem:
         )
         if len(set(xs)) != len(xs) or any(
             any(not v.lower <= y <= v.upper for v, y in zip(states, x, strict=True))
-            or all(a <= y <= c for a, y, c in zip(lo, x, hi, strict=True))
+            or (
+                terminal_lqr is None and all(a <= y <= c for a, y, c in zip(lo, x, hi, strict=True))
+            )
+            or (
+                terminal_lqr is not None
+                and any(x[i] != terminal_lqr.point[i] for i in terminal_lqr.constant_indices)
+            )
             for x in xs
         ):
             raise _invalid(
@@ -294,6 +299,14 @@ class MeshlessProblem:
             )
         else:
             cost = None if raw_c is None else _expression(raw_c, "cost", names)
+        if (
+            terminal_lqr
+            and terminal_lqr.terminal_value == "quadratic"
+            and not isinstance(cost, QuadraticCost)
+        ):
+            raise _invalid(
+                "target.terminal_value", "O valor terminal quadrático exige custo quadrático."
+            )
         return cls(
             states,
             actions,
@@ -311,6 +324,7 @@ class MeshlessProblem:
             revision,
             topology["actor_hidden_layers"],
             topology["critic_hidden_layers"],
+            terminal_lqr,
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -334,7 +348,11 @@ class MeshlessProblem:
             "states": [v.to_dict() for v in self.states],
             "actions": [v.to_dict() for v in self.actions],
             "dynamics": [expr.source for expr in self.dynamics],
-            "target": {"lower": self.target_lower, "upper": self.target_upper},
+            "target": (
+                self.terminal_lqr.to_dict(self.states)
+                if self.terminal_lqr
+                else {"lower": self.target_lower, "upper": self.target_upper}
+            ),
             "dt": self.dt,
             "substeps": self.substeps,
             "nominal_action": self.nominal_action,
@@ -351,10 +369,15 @@ class MeshlessProblem:
     def synthesis_hash(self) -> str:
         d = self.to_dict()
         del d["test_battery"]
+        if self.terminal_lqr is not None:
+            del d["target"]["use_local_lqr"]
         return _digest(d)
 
     def battery_hash(self, weights_hash: str) -> str:
-        return _digest([self.synthesis_hash, weights_hash, self.test_battery.to_dict()])
+        data = self.test_battery.to_dict()
+        if self.terminal_lqr is not None:
+            data["use_local_lqr"] = self.terminal_lqr.use_local_lqr
+        return _digest([self.synthesis_hash, weights_hash, data])
 
 
 def parameter_count(d: int, p: int, hidden_layers: Sequence[int] = DEFAULT_HIDDEN_LAYERS) -> int:

@@ -9,6 +9,7 @@ import { historyChart, timeCharts, valueChart } from "../../charts/optimal_contr
 import { expressionToWire, numberFrom, numberText, samples } from "./form.ts";
 import { batteryDefaults,batteryLabels,meshlessExample,meshlessThermalExample,meshlessOps,meshlessTraining,readBatteryStates,type MeshlessProblem,type MeshlessRecord,type MeshlessResult,type MeshlessRun as MeshlessResultRun } from "./meshless.ts";
 import { NetworkArchitecture } from "./network_architecture.ts";
+import { meshlessVantExample, vantExampleDescription, vantExampleTitle } from "./vant_longitudinal.ts";
 import { element, show } from "../../app/optimal_control_ui_util.ts";
 
 type Identity = { project_id: string; project_revision: number };
@@ -130,19 +131,41 @@ export class OptimalControlView {
     this.panel.append(this.el("h3","Síntese estacionária por transformação harmônica"),this.el("span","Beta · estudo e demonstração","badge"),
       this.el("p","HJB estática de horizonte infinito com alvo absorvente. O tempo de observação só limita a simulação, não a síntese."));
     const gallery = this.section("Galeria de exemplos");
-    const example = this.select(gallery,"example","Exemplo", [["","Selecione para carregar"], ...samples.map((item,i): [string,string]=>[String(i),item.title]),["meshless-thermal","Rede térmica não linear 6D · aproximação sem malha"],["meshless-demo","Teste rápido · 6D dissipativo desacoplado"]]);
-    this.exampleStatus = this.el("p"); gallery.append(this.exampleStatus);
+    const meshlessExamples = new Map([
+      ["meshless-thermal", {
+        title: "Rede térmica não linear 6D · aproximação sem malha", create: meshlessThermalExample,
+        description: "Seis zonas trocam calor de forma não linear. Só as zonas 1 e 4 têm atuação direta; as outras respondem pelo acoplamento. Seis partidas, GN desligado.",
+      }],
+      ["meshless-vant", {
+        title: vantExampleTitle, create: meshlessVantExample, description: vantExampleDescription,
+      }],
+      ["meshless-demo", {
+        title: "Teste rápido · 6D dissipativo desacoplado", create: meshlessExample,
+        description: "Teste rápido do fluxo: só o primeiro estado é atuado e os outros decaem sozinhos. Não é um teste de controle acoplado.",
+      }],
+    ]);
+    const example = this.select(gallery, "example", "Exemplo", [
+      ["", "Selecione para carregar"],
+      ...samples.map((item, i): [string, string] => [String(i), item.title]),
+      ...Array.from(meshlessExamples, ([key, item]): [string, string] => [key, item.title]),
+    ]);
+    this.exampleStatus = this.el("p");
+    const vantGuide = this.el("a", "Comparação e ensaio já treinado");
+    vantGuide.href = "https://github.com/kozttah/ControlLab_Web/blob/main/docs/audits/Controle_Otimo_VANT_Longitudinal_6D.md";
+    vantGuide.target = "_blank";
+    vantGuide.rel = "noopener noreferrer";
+    vantGuide.hidden = true;
+    gallery.append(this.exampleStatus, vantGuide);
     const loadExample=this.button(gallery,"load-example","Carregar exemplo",()=>{
       if (!example.value) { this.say("Escolha um exemplo da galeria."); example.focus(); return; }
-      if(example.value==="meshless-demo"||example.value==="meshless-thermal"){
-        const original=this.meshlessArchive;
-        const thermal=example.value==="meshless-thermal";
-        const profile=(this.doc.defaultView?.innerWidth??900)<700?"mobile":"desktop";
-        this.setMeshlessRecord((thermal?meshlessThermalExample:meshlessExample)(profile));
-        this.meshlessArchive=original;
-        this.exampleStatus.textContent=thermal
-          ?"Seis zonas trocam calor de forma não linear. Só as zonas 1 e 4 têm atuação direta; as outras respondem pelo acoplamento. Seis partidas, GN desligado."
-          :"Teste rápido do fluxo: só o primeiro estado é atuado e os outros decaem sozinhos. Não é um teste de controle acoplado.";
+      const meshless = meshlessExamples.get(example.value);
+      vantGuide.hidden = example.value !== "meshless-vant";
+      if (meshless) {
+        const original = this.meshlessArchive;
+        const profile = (this.doc.defaultView?.innerWidth ?? 900) < 700 ? "mobile" : "desktop";
+        this.setMeshlessRecord(meshless.create(profile));
+        this.meshlessArchive = original;
+        this.exampleStatus.textContent = meshless.description;
         this.say("Exemplo sem malha carregado. Verifique o orçamento ou treine e teste.");
         return;
       }

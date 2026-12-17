@@ -2,6 +2,7 @@
 
 import json
 import zipfile
+from pathlib import Path
 
 import pytest
 from playwright.sync_api import expect
@@ -207,5 +208,64 @@ def test_custom_networks_through_mobile_browser(browser_fixture, tmp_path):  # n
         expect(page.locator("#optimal-critic-hidden-3")).to_have_value("5")
         page.locator("#optimal-actor-hidden-1").fill("8")
         expect(page.locator("#optimal-meshless-rerun")).to_be_disabled()
+    finally:
+        page.close()
+
+
+def test_longitudinal_vant_gallery_preserves_reference_coordinates(browser_fixture):  # noqa: F811
+    browser, origin = browser_fixture
+    page = browser.new_page(viewport={"width": 390, "height": 850}, service_workers="block")
+    page.add_init_script(f"({TAP})();")
+    try:
+        page.goto(origin + "/preview/")
+        page.locator("#tab-optimal_control").click()
+        page.locator("#optimal-example").select_option(label="Controle longitudinal de um VANT")
+        page.locator("#optimal-load-example").click()
+        expect(
+            page.get_by_text("Referências de altitude e velocidade", exact=False)
+        ).to_be_visible()
+        expect(page.locator("#optimal-network-architecture")).to_be_visible()
+        page.locator("#optimal-prepare").click()
+        reply = wait_rpc(page, "optimal_control.meshless_prepare", 1)
+        assert reply["status"] == "success", reply
+        problem = reply["result"]["problem"]
+        assert [s["name"] for s in problem["states"]] == ["ev", "a", "q", "pitch", "eh", "rv"]
+        assert [u["name"] for u in problem["actions"]] == ["de", "dp"]
+        assert problem["dynamics"][-1] == "0"
+        assert problem["target"]["lower"][-1] == -1
+        assert problem["target"]["upper"][-1] == 1
+        first, second, *_ = problem["test_battery"]["initial_states"]
+        assert 18 + 0.5 * first[-1] + first[0] == pytest.approx(18)
+        assert 18 + 0.5 * second[-1] + second[0] == pytest.approx(18)
+        assert first[-1] != second[-1] and first[-2] != second[-2]
+        assert reply["result"]["budget"]["profile"] == "mobile"
+    finally:
+        page.close()
+
+
+def test_vant_offline_weights_replay_in_public_entry_flow(browser_fixture):  # noqa: F811
+    browser, origin = browser_fixture
+    project = (
+        Path(__file__).resolve().parents[2]
+        / "docs/manual/assets/vant_longitudinal_6d_ensaio.ctrlab"
+    )
+    page = browser.new_page(viewport={"width": 390, "height": 850}, service_workers="block")
+    page.add_init_script(f"({TAP})();")
+    try:
+        page.goto(origin + "/preview/")
+        page.locator("#tab-optimal_control").click()
+        page.locator("#ctrlab-file-input").set_input_files(project)
+        imported = wait_rpc(page, "io.import_ctrlab", 1)
+        assert imported["status"] == "success", imported
+        artifact = imported["result"]["meshless_control"]
+        assert artifact["snapshot"]["weights_hash"]
+        if page.locator("#tab-optimal_control").get_attribute("aria-selected") != "true":
+            page.locator("#tab-optimal_control").click()
+        page.locator("#optimal-meshless-rerun").click()
+        reply = wait_rpc(page, "optimal_control.meshless_diagnose", 1)
+        result = reply["result"]
+        assert result["weights_hash"] == artifact["snapshot"]["weights_hash"]
+        assert result["diagnostic"]["arrived"] == result["diagnostic"]["uninterrupted"] == 4
+        assert not rpc_results(page, "optimal_control.meshless_train")
     finally:
         page.close()

@@ -1,5 +1,5 @@
 # Bancada de controle ótimo
-_Subtítulo: Proposta técnica para a bancada · ControlLab Web 2.0 · v0.5 · Fases 2 e 5_
+_Subtítulo: Proposta técnica para a bancada · ControlLab Web 2.0 · v0.6 · Fases 2 e 5–9_
 
 ## 1. Objetivo e jornada
 
@@ -170,3 +170,57 @@ Na enumeração, usar produto cartesiano de 3 ou 5 níveis equiespaçados na cai
 Persistir a escolha e o tamanho do catálogo na bateria; alterar só a ação em malha fechada invalida o diagnóstico, não a assinatura de síntese nem os pesos. Mostrar cardinalidade explícita e latência por decisão, além da estimativa conservadora de avaliações de dinâmica, que inclui busca e verificação, antes de executar. O custo da busca cresce exponencialmente com o número de entradas, e a política do ator dispensa essa busca online. Um catálogo mais denso pode reduzir o melhor escore de um passo quando contém o catálogo anterior, mas isso não garante melhor desempenho da política aproximada ao longo da trajetória.
 
 A F9 deve testar um caso analítico cuja ação ótima em um passo seja conhecida, transição sem candidato, ingresso no alvo, o que ocorre depois do contato, arquivo legado e novo, troca de regra sem recálculo dos pesos, limites de dimensão e de orçamento, e publicar sem alterar a versão estável.
+
+
+## 9. Fase 8 · Alvo automático por ponto e LQR local
+
+Extensão planejada para os dois motores. Preservar a caixa e o comportamento dos arquivos antigos. Ao escolher **Ponto com estabilização local**, o usuário informa apenas o estado desejado no bloco de alvo. Exibir o equilíbrio, a entrada calculada, pesos, ganho, região, método de verificação e eventuais recusas. Calcular tudo no Worker. Manter a divisão entre malha (1–5) e aproximação (6–20).
+
+### 9.1. Equilíbrio e regulador
+
+Resolver $f(x_*,u_*)=0$ na caixa de comandos, com critério determinístico de proximidade ao nominal entre soluções encontradas. Conferir resíduo escalonado, finitude, margens e equilíbrio no mapa integrado. Se não encontrar solução válida, explicar a falha, sem deslocar o ponto. Para referências declaradas constantes, projetar no espaço do erro físico. Manter a referência fixa por trecho e recalcular após mudança. Um ganho comum para toda uma família exige verificação sobre a família. Recusar modos não estabilizáveis no erro.
+
+Linearizar a transição sob retenção no período efetivo da lei. Com $e=x-x_*$ e $v=u-u_*$, escrever $e^+=Ae+Bv$ localmente. Reutilizar Q e R compatíveis do custo quadrático. Para tempo mínimo e demais casos escolher diagonais positivas pelo inverso do quadrado das escalas físicas. Validar detectabilidade, condicionamento, compatibilidade de centros e definitude. Não modificar o custo externo silenciosamente. Para a quadratura trapezoidal usar
+
+$$
+\begin{bmatrix}Q_d&S\\S^T&R_d\end{bmatrix}
+=\frac h2\left[\mathrm{diag}(Q,2R)+[A\ B]^TQ[A\ B]\right].
+$$
+
+Resolver a Riccati discreta com termo cruzado S. Obter $K=(R_d+B^TPB)^{-1}(B^TPA+S^T)$ por solução linear. Conferir resíduo, $P\succ0$ e raio espectral de $A-BK$ menor que um.
+
+### 9.2. Construção e verificação
+
+Definir $W=e^TPe$ e alvo $W\le\rho$. Para cada face de estado e comando escrita como $a^Te\le b$ após substituir $v=-Ke$, limitar $\rho\le b^2/(a^TP^{-1}a)$ com margem positiva. Tratar faces nulas, limites assimétricos e equilíbrios na fronteira. Começar abaixo do mínimo com margem documentada e reduzir o raio se necessário. Nunca pressupor que saturar o comando mantém a prova.
+
+Verificar com a dinâmica não linear, em borda e interior, restrições nos estágios, comando mantido e decréscimo $W(e^+)-W(e)\le-\alpha\|e\|^2$ para algum $\alpha>0$. Usar sondas reproduzíveis e busca do pior caso. Registrar o pior ponto, raio, passo, integrador e margens. Distinguir invariância nos instantes de comando de segurança entre amostras. Rotular amostragem como **verificação numérica**, reservando “certificado” para demonstração válida sobre todo o conjunto. Se falhar, reduzir o raio ou recusar o modo com diagnóstico. Conferir resolução do alvo na malha e nas amostras e exigir refinamento ou recusa se insuficiente. Não inflar o alvo para passar nos testes.
+
+### 9.3. Síntese e execução
+
+Fora do alvo aplicar o seletor previsto para cada motor. Dentro aplicar $u_*-Ke$ desde o primeiro instante admissível, inclusive partida interna. Reavaliar a pertinência em cada amostra e retomar a lei externa se sair. Registrar cada troca. Esta opção explícita estende as regras anteriores de continuidade da política. Preservar também a execução sem troca para comparação.
+
+Por padrão, valor terminal zero para primeiro contato. Como opção avançada no quadrático compatível, usar $W/(1+W)$ na fronteira e no interior, inclusive nos sucessores, antes da interpolação e na regressão. O piso temporal só incide até contato. O custo terminal altera o problema. Para interpretar W como cota do custo quadrático restante exigir $\Delta W\le-g_{\rm quad}$ em toda a região com a lei local. A Riccati linear isolada não demonstra essa desigualdade na planta não linear.
+
+Separar chegada, prazo vencido, custo externo, parcela terminal e violações anteriores do diagnóstico posterior de permanência, reentradas, violações e convergência ao ponto. Avaliar pares com o mesmo alvo e pesos com e sem troca. A troca isolada deve preservar a trajetória até o contato. Persistir configuração e evidências, invalidando ao mudar planta, referência, limites ou discretização.
+
+## 10. Fase 9 · GPI com diferenciação reversa própria
+
+Opção experimental para 6–20 estados após a Fase 8. Preservar métodos anteriores, inclusive enumeração para diagnóstico. Implementar em NumPy no Worker, com a gramática segura existente. A opção de treino direto dispensa GN e catálogo de rótulos. Desabilitar esses controles de treino incompatíveis. O ator atua sozinho no exterior quando selecionado, com LQR interno apenas se solicitado.
+
+### 10.1. Atualizações
+
+Iniciar com 40 épocas do crítico e 80 do ator como perfil de ensaio, B=1 e alternativa B=5. Para cada bloco, congelar o ator e armazenar as transições de um passo das origens externas. Recalcular em cada época o alvo harmônico com o crítico anterior congelado, ajustando o crítico por erro quadrático. Congelar depois o crítico por 2B épocas e minimizar diretamente a média de $H_g(w)$ da seção 6.1, sem diferenciar pelo ajuste do crítico. Invalidar o cache ao mudar o ator. Registrar sementes, lotes, cobertura, parâmetros, custo e número de avaliações. Estratificar também fora da elipsoide quando aplicável.
+
+Com $y=F_h(x,u)$, $w=\bar V(y)$ e $D=1+g(1-w)$, propagar o adjunto
+
+$$
+\nabla_u H_g=D^{-2}\left[(\partial_u F_h)^T \nabla_y w+(1-w)^2\nabla_u g\right].
+$$
+
+Incluir em g as duas pontas do trapézio e a dependência indireta pelo sucessor. Na região terminal usar gradiente zero para valor nulo ou $2Pe/(1+W)^2$ para a extensão quadrática. Diferenciar o ramo ativo. Tratar a fronteira de contato como não suave. Registrar ações inválidas com sentinela 1 e gradiente local zero, monitorando pontos sem sinal de correção. Aplicar a cadeia ao mapa físico, tanh e pesos do ator. Não interpretar redução do escore como garantia de chegada.
+
+### 10.2. Motor e aceite
+
+Implementar fita de operações da árvore validada e produtos vetor-jacobiano para todas as primitivas suportadas, com acumulação em símbolos repetidos e regras explícitas em pontos não suaves. Recusar operações sem derivada suportada com mensagem localizada. Retropropagar nos subpassos em ordem inversa e nos quatro estágios RK4 de k4 até k1, acumulando a contribuição de cada uso do comando retido. Evitar jacobiano completo por amostra. Orçar ativações, fita, cópias e lotes antes de executar. Preservar cancelamento e diagnóstico obrigatório.
+
+F9 deve comparar contra derivadas analíticas, diferenças centrais fora de quinas e biblioteca independente somente nos testes offline. Cobrir composição não linear, custo variável, escala, múltiplos subpassos, ambos os contornos e modos inválidos. Medir tempo e memória em 6/12/20 estados com 2/4/8 entradas e paridade no navegador. Em malha fechada comparar sementes pareadas, política fixa, frequências de alternância, método anterior e enumeração onde viável. Fixar limiares antes de medir. Exigir resultados por semente e separar treinamento da ação externa da estabilização local. Manter o modo optativo até avaliação independente.

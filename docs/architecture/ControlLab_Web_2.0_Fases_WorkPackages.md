@@ -111,3 +111,35 @@ A [seção 8](ControlLab_Web_2.0_Controle_Otimo_Harmonico.md#8-fase-7--seleção
 | `WP-V2-P07-03-F7-WORKER` | Validar e transportar regra e tamanho do catálogo no Worker | `WP-V2-P07-01-F1-CONTRACT`, `WP-V2-P07-02-F6-ENUM` |
 | `WP-V2-P07-04-F8-SELECTOR` | Oferecer a escolha apenas no modo sem malha | `WP-V2-P07-03-F7-WORKER` |
 | `WP-V2-P07-05-F9-CLOSE` | Verificar oráculos, jornada real, publicação e documentação | `WP-V2-P07-04-F8-SELECTOR` |
+
+## Fase 8 · Região terminal automática por ponto e LQR local
+
+[Especificação na seção 9](ControlLab_Web_2.0_Controle_Otimo_Harmonico.md). Pacotes pendentes na main.
+
+| Pacote | Entrega | Dependência |
+|---|---|---|
+| `WP-V2-P08-01-F9-ORACLES` | Fixar oráculos de Riccati, invariância e primeiro contato | `WP-V2-P07-05-F9-CLOSE` |
+| `WP-V2-P08-02-F1-CONTRACT` | Versionar ponto, referências, diagnósticos e compatibilidade | `WP-V2-P08-01-F9-ORACLES` |
+| `WP-V2-P08-03-F6-TRIM` | Resolver equilíbrio restrito e linearização discreta | `WP-V2-P08-02-F1-CONTRACT` |
+| `WP-V2-P08-04-F6-LQR` | Calcular Riccati, região admissível e verificar planta não linear | `WP-V2-P08-03-F6-TRIM` |
+| `WP-V2-P08-05-F6-TERMINAL` | Integrar contorno e troca nas duas sínteses e simulações | `WP-V2-P08-04-F6-LQR` |
+| `WP-V2-P08-06-F1-RPC` | Expor cálculo, recusas, resultados e invalidação | `WP-V2-P08-05-F6-TERMINAL` |
+| `WP-V2-P08-07-F7-WORKER` | Transportar região, evidências, progresso e cancelamento | `WP-V2-P08-06-F1-RPC` |
+| `WP-V2-P08-08-F8-PANEL` | Oferecer ponto como única entrada do alvo e separar métricas | `WP-V2-P08-07-F7-WORKER` |
+| `WP-V2-P08-09-F9-CLOSE` | Auditar dois motores, navegador, README, índice, manuais, PDF e Wiki | `WP-V2-P08-08-F8-PANEL` |
+
+## Fase 9 · GPI sem malha com diferenciação reversa própria
+
+[Especificação na seção 10](ControlLab_Web_2.0_Controle_Otimo_Harmonico.md). Pacotes pendentes na main.
+
+| Pacote | Entrega | Dependência |
+|---|---|---|
+| `WP-V2-P09-01-F9-ORACLES` | Fixar referências de derivadas, desempenho e política | `WP-V2-P08-09-F9-CLOSE` |
+| `WP-V2-P09-02-F1-CONTRACT` | Versionar modo direto, orçamento e histórico | `WP-V2-P09-01-F9-ORACLES` |
+| `WP-V2-P09-03-F6-TAPE` | Implementar fita reversa da gramática validada | `WP-V2-P09-02-F1-CONTRACT` |
+| `WP-V2-P09-04-F6-RK4` | Retropropagar retenção, RK4, custo e contorno | `WP-V2-P09-03-F6-TAPE` |
+| `WP-V2-P09-05-F6-GPI` | Alternar Bellman congelado e gradiente harmônico do ator | `WP-V2-P09-04-F6-RK4` |
+| `WP-V2-P09-06-F1-RPC` | Integrar orçamento, API e diagnósticos | `WP-V2-P09-05-F6-GPI` |
+| `WP-V2-P09-07-F7-WORKER` | Validar paridade, memória, cancelamento e persistência | `WP-V2-P09-06-F1-RPC` |
+| `WP-V2-P09-08-F8-PANEL` | Expor GPI direta e compatibilizar opções de execução | `WP-V2-P09-07-F7-WORKER` |
+| `WP-V2-P09-09-F9-CLOSE` | Auditar ciência, navegador, recursos, README, índice, manuais, PDF e Wiki | `WP-V2-P09-08-F8-PANEL` |

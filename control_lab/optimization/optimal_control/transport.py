@@ -52,7 +52,17 @@ def _cartesian(axes: tuple[np.ndarray, ...]) -> np.ndarray:
     return nodes
 
 
-def _target(problem: OptimalControlProblem, x: np.ndarray) -> np.ndarray:
+class GridTerminal(Protocol):
+    def contains(self, x: np.ndarray) -> bool: ...
+    def action(self, x: np.ndarray) -> np.ndarray: ...
+    def harmonic_value(self, x: np.ndarray, mode: str) -> float: ...
+
+
+def _target(
+    problem: OptimalControlProblem, x: np.ndarray, terminal: GridTerminal | None = None
+) -> np.ndarray:
+    if terminal is not None:
+        return np.asarray([terminal.contains(row) for row in x], dtype=bool)
     return np.all((x >= problem.target_lower) & (x <= problem.target_upper), axis=1)
 
 
@@ -75,13 +85,16 @@ class CartesianMesh:
     target_mask: np.ndarray
     lower: np.ndarray
     upper: np.ndarray
+    terminal: GridTerminal | None = None
 
     @classmethod
-    def from_problem(cls, problem: OptimalControlProblem) -> Self:
+    def from_problem(
+        cls, problem: OptimalControlProblem, *, terminal: GridTerminal | None = None
+    ) -> Self:
         problem.grid_budget()
         axes = tuple(_readonly(a) for a in problem.state_axes())
         nodes = _cartesian(axes)
-        target = _target(problem, nodes)
+        target = _target(problem, nodes, terminal)
         if not np.any(target):
             raise ValidationError(
                 "A malha não contém nenhum nó no alvo.", parameters={"field": "target"}
@@ -92,6 +105,7 @@ class CartesianMesh:
             _readonly(target),
             _readonly(nodes[0].copy()),
             _readonly(nodes[-1].copy()),
+            terminal,
         )
 
     def stencils(self, points: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -340,11 +354,18 @@ def _costs(
 
 
 def held_transition(
-    problem: OptimalControlProblem, x: Vector, u: Vector
+    problem: OptimalControlProblem,
+    x: Vector,
+    u: Vector,
+    *,
+    terminal: GridTerminal | None = None,
+    allow_terminal_start: bool = False,
 ) -> tuple[np.ndarray, float] | None:
     """Admissible endpoint and cost; None for an absorbing start or exit."""
     sx, su = _inputs(problem, x, u)
-    if problem.contains_target(sx):
+    if not allow_terminal_start and (
+        terminal.contains(sx) if terminal is not None else problem.contains_target(sx)
+    ):
         return None
     row = sx[None, :]
     rates = _positive_rates(problem, row, su)
@@ -364,6 +385,15 @@ class Transport:
     weights: np.ndarray
     costs: np.ndarray
     admissible: np.ndarray
+    terminal: GridTerminal | None = None
+    terminal_mode: str = "zero"
+    terminal_nodes: np.ndarray | None = None
+    terminal_successors: np.ndarray | None = None
+
+    def boundary_values(self) -> np.ndarray:
+        return (
+            np.zeros(len(self.mesh.nodes)) if self.terminal_nodes is None else self.terminal_nodes
+        )
 
 
 def build_transport(
@@ -371,11 +401,16 @@ def build_transport(
     mesh: TransportMesh | None = None,
     *,
     cancel_check: Callable[[], bool] | None = None,
+    terminal: GridTerminal | None = None,
 ) -> Transport:
     """Precompute shape (nodes, actions, d+1) and (nodes, actions) tables."""
     _check_cancel(cancel_check)
+    if getattr(problem, "terminal_lqr", None) is not None and terminal is None:
+        raise ValidationError(
+            "Resolva o alvo LQR antes do transporte.", parameters={"field": "target"}
+        )
     if mesh is None:
-        mesh = CartesianMesh.from_problem(problem)
+        mesh = CartesianMesh.from_problem(problem, terminal=terminal)
     n, d = len(mesh.nodes), len(problem.states)
     budget = check_transport_budget(problem, n)
     lower = np.asarray([x.lower for x in problem.states])
@@ -387,7 +422,7 @@ def build_transport(
         or not np.array_equal(mesh.lower, lower)
         or not np.array_equal(mesh.upper, upper)
         or not np.all(np.isfinite(mesh.nodes) & (mesh.nodes >= lower) & (mesh.nodes <= upper))
-        or not np.array_equal(mesh.target_mask, _target(problem, mesh.nodes))
+        or not np.array_equal(mesh.target_mask, _target(problem, mesh.nodes, terminal))
         or not np.any(mesh.target_mask)
     ):
         raise ValidationError(
@@ -399,6 +434,14 @@ def build_transport(
     weights = np.zeros((*shape, d + 1))
     costs = np.zeros(shape)
     admissible = np.zeros(shape, dtype=bool)
+    terminal_config = getattr(problem, "terminal_lqr", None)
+    mode = getattr(terminal_config, "terminal_value", "zero")
+    nodes_terminal = np.zeros(n) if terminal is not None else None
+    direct = np.full(shape, np.nan) if terminal is not None else None
+    if terminal is not None and nodes_terminal is not None:
+        nodes_terminal[mesh.target_mask] = [
+            terminal.harmonic_value(x, mode) for x in mesh.nodes[mesh.target_mask]
+        ]
     active = np.flatnonzero(~mesh.target_mask)
     for j, u in enumerate(actions):
         for lo in range(0, len(active), _BATCH_SIZE):
@@ -427,6 +470,22 @@ def build_transport(
             good = rows[inside]
             indices[good, j] = ids
             weights[good, j] = w
+            if terminal is not None and direct is not None:
+                yy = y[inside]
+                hit = _target(problem, yy, terminal)
+                direct[good[hit], j] = [terminal.harmonic_value(x, mode) for x in yy[hit]]
+                weights[good[hit], j] = 0.0
             costs[good, j] = _costs(problem, x[inside], y[inside], u, r0[inside])
             admissible[good, j] = True
-    return Transport(mesh, *(_readonly(a) for a in (actions, indices, weights, costs, admissible)))
+    return Transport(
+        mesh,
+        _readonly(actions),
+        _readonly(indices),
+        _readonly(weights),
+        _readonly(costs),
+        _readonly(admissible),
+        terminal,
+        mode,
+        None if nodes_terminal is None else _readonly(nodes_terminal),
+        None if direct is None else _readonly(direct),
+    )

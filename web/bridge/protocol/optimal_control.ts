@@ -74,31 +74,58 @@ export function isOptimalControlOperation(operation: string): operation is Optim
 }
 
 export interface OptimalControlVariableDto { name: string; lower: number; upper: number; unit?: string; }
-export interface OptimalControlProblemDto {
+export interface OptimalControlBoxTargetDto { lower: number[]; upper: number[]; }
+export interface OptimalControlPointLqrTargetDto {
+  kind: "point_lqr";
+  point: number[];
+  constant_references?: string[];
+  terminal_value?: "zero" | "quadratic";
+  use_local_lqr?: boolean;
+}
+/** Numerically verified terminal-region evidence as supplied by the Python engine. */
+export interface OptimalControlPointLqrEvidenceDto {
+  x: number[];
+  u: number[];
+  active: number[];
+  a: number[][];
+  b: number[][];
+  p: number[][];
+  k: number[][];
+  rho: number;
+  dynamics_residual: number;
+  map_residual: number;
+  riccati_residual: number;
+  spectral_radius: number;
+  verification: Readonly<Record<string, unknown>>;
+}
+export type OptimalControlTargetDto = OptimalControlBoxTargetDto | OptimalControlPointLqrTargetDto;
+
+export interface OptimalControlProblemDto<Target extends OptimalControlTargetDto = OptimalControlBoxTargetDto> {
   version?: "1.0";
   states: OptimalControlVariableDto[];
   actions: OptimalControlVariableDto[];
   dynamics: string[];
-  target: { lower: number[]; upper: number[] };
+  target: Target;
   cost?: string | null | { constant: number; state_weights: number[]; action_matrix: number[][] };
   dt: number;
   grid: { kind?: "uniform" | "adaptive"; points: number[]; action_points: number[]; profile?: "desktop" | "mobile" };
   options?: { tolerance?: number; adaptive_tolerance?: number; max_policy_iterations?: number; max_value_iterations?: number; max_refinements?: number };
   model_revision?: number;
 }
-export interface OptimalControlProblemPayload { problem: OptimalControlProblemDto; }
+export interface OptimalControlProblemPayload<Target extends OptimalControlTargetDto = OptimalControlBoxTargetDto> { problem: OptimalControlProblemDto<Target>; }
 export interface OptimalControlObservationDto { initial_state: number[]; horizon: number; step?: number; }
-export interface OptimalControlRolloutPayload extends OptimalControlProblemPayload, OptimalControlObservationDto { solution_token: string; }
+export interface OptimalControlRolloutPayload<Target extends OptimalControlTargetDto = OptimalControlBoxTargetDto> extends OptimalControlProblemPayload<Target>, OptimalControlObservationDto { solution_token: string; }
 
 export interface OptimalControlSnapshotResult {
   status: "converged" | "partial";
   stop_reason: string;
   nodes: number; actions: number; iterations: number; residual: number;
 }
-export interface OptimalControlRecordDto {
+export interface OptimalControlRecordDto<Target extends OptimalControlTargetDto = OptimalControlBoxTargetDto> {
   version: "1.0";
-  problem: OptimalControlProblemDto;
+  problem: OptimalControlProblemDto<Target>;
   requires_recalculation: true;
+  target_lqr?: OptimalControlPointLqrEvidenceDto | null;
   result?: OptimalControlSnapshotResult;
   observation?: OptimalControlObservationDto;
 }
@@ -120,16 +147,17 @@ export type OptimalControlProgress = ({ kind: "policy" } & OptimalControlPolicyP
   ({ kind: "adaptive" } & OptimalControlAdaptiveProgress);
 export interface OptimalControlProgressEvent { request_id: string; progress: OptimalControlProgress; }
 
-export interface OptimalControlPrepareResult extends Record<string, unknown> {
-  problem: OptimalControlProblemDto; config_hash: string;
+export interface OptimalControlPrepareResult<Target extends OptimalControlTargetDto = OptimalControlBoxTargetDto> extends Record<string, unknown> {
+  problem: OptimalControlProblemDto<Target>; config_hash: string;
   budget: { nodes: number; actions: number; pairs: number; stencil_width: number; estimated_bytes: number };
   cost_assurance: "time_minimum" | "structured_positive_convex" | "user_declared_not_certified";
   dynamics_is_affine_in_actions: boolean;
+  target_lqr?: OptimalControlPointLqrEvidenceDto | null;
 }
 export type OptimalControlPolicyStatus = "converged" | "value_iteration_limit" | "policy_iteration_limit" | "policy_cycle";
 export type OptimalControlAdaptiveStatus = "indicator_tolerance" | "refinement_limit" | "resource_limit" | "mesh_resolution" | "policy_partial";
-export interface OptimalControlSolveResult extends Record<string, unknown>, OptimalControlSnapshotResult {
-  problem: OptimalControlProblemDto; config_hash: string; solution_token: string | null;
+export interface OptimalControlSolveResult<Target extends OptimalControlTargetDto = OptimalControlBoxTargetDto> extends Record<string, unknown>, OptimalControlSnapshotResult {
+  problem: OptimalControlProblemDto<Target>; config_hash: string; solution_token: string | null;
   policy_status: OptimalControlPolicyStatus; adaptive_status: OptimalControlAdaptiveStatus | null;
   history: OptimalControlPolicyProgress[]; history_total: number; history_decimated: boolean;
   adaptive_history: OptimalControlAdaptiveProgress[];
@@ -138,15 +166,19 @@ export interface OptimalControlSolveResult extends Record<string, unknown>, Opti
     mesh: { nodes: number[][]; triangles: number[][]; values?: number[] } | null;
     interpolation?: "mesh_linear" | "sampled";
   } | null;
-  workspace_snapshot: OptimalControlRecordDto;
+  workspace_snapshot: OptimalControlRecordDto<Target>;
+  target_lqr?: OptimalControlPointLqrEvidenceDto | null;
 }
 export interface OptimalControlRolloutResult extends Record<string, unknown> {
   times: number[]; states: number[][]; actions: number[][]; action_indices: number[];
   accumulated_cost: number; initial_value: number | null; stop_reason: string;
   method: string; step: number; hold_period: number; warnings: string[]; detail: string | null;
+  target_lqr?: OptimalControlPointLqrEvidenceDto | null;
 }
-export type OptimalControlPrepareResponse = TypedRpcResponse<OptimalControlPrepareResult>;
-export type OptimalControlSolveResponse = TypedRpcResponse<OptimalControlSolveResult>;
+export type OptimalControlPrepareResponse<Target extends OptimalControlTargetDto = OptimalControlBoxTargetDto> =
+  TypedRpcResponse<OptimalControlPrepareResult<Target>>;
+export type OptimalControlSolveResponse<Target extends OptimalControlTargetDto = OptimalControlBoxTargetDto> =
+  TypedRpcResponse<OptimalControlSolveResult<Target>>;
 export type OptimalControlRolloutResponse = TypedRpcResponse<OptimalControlRolloutResult>;
 
 const natural = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;

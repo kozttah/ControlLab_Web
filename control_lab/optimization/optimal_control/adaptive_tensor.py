@@ -119,7 +119,8 @@ class AdaptiveTensorMesh(CartesianMesh):
         return AdaptiveTensorMesh(
             axes,
             _readonly(nodes),
-            _readonly(_target(problem, nodes)),
+            _readonly(_target(problem, nodes, self.terminal)),
             self.lower,
             self.upper,
+            self.terminal,
         )

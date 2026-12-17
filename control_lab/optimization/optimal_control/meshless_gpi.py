@@ -14,6 +14,7 @@ from control_lab.diagnostics import CancelledError, ResourceLimitError, Validati
 
 from .meshless_greedy import greedy_action
 from .meshless_model import MeshlessModel, harmonic_transport
+from .terminal_meshless import resolve_meshless_terminal
 
 
 def _hidden_layers(problem, role):
@@ -116,6 +117,8 @@ def meshless_actor(problem, weights):
 
 
 def _inside(problem, x):
+    if hasattr(problem, "terminal_controller"):
+        return problem.contains_target(x)
     return bool(
         np.all(x >= np.asarray(problem.target_lower))
         and np.all(x <= np.asarray(problem.target_upper))
@@ -123,6 +126,9 @@ def _inside(problem, x):
 
 
 def _dist(problem, x):
+    if hasattr(problem, "terminal_controller"):
+        local = problem.terminal_controller
+        return max(0.0, np.sqrt(local.value(x)) - np.sqrt(local.rho))
     return float(
         np.linalg.norm(
             np.maximum(
@@ -144,6 +150,7 @@ def diagnose_meshless_actor(problem, actor, options=None, *, progress=None, canc
 
 def diagnose_meshless_policy(problem, actor, critic_weights, *, progress=None, cancelled=None):
     """Evaluate the selected rollout rule with unchanged trained weights."""
+    problem = resolve_meshless_terminal(problem, cancelled=cancelled)
     spec = problem.test_battery
     if getattr(spec, "action_selection", "actor") == "actor":
         return diagnose_meshless_actor(problem, actor, progress=progress, cancelled=cancelled)
@@ -171,6 +178,8 @@ def _diagnose_meshless(
     problem, actor, spec, *, critic=None, model=None, progress=None, cancelled=None
 ):
     cancel = cancelled or (lambda: False)
+    problem = resolve_meshless_terminal(problem, cancelled=cancelled)
+    local = getattr(problem, "terminal_controller", None)
     if model is None:
         model = MeshlessModel.from_problem(problem)
     catalog = _enumeration_catalog(problem, model, spec.action_points) if critic is not None else []
@@ -186,10 +195,11 @@ def _diagnose_meshless(
         x = np.asarray(initial, dtype=float)
         t = cost = outside = 0.0
         max_distance = _dist(problem, x)
-        first = None
+        first = 0.0 if local is not None and _inside(problem, x) else None
         actions, states, times = [], [x.tolist()], [0.0]
         exits = returns = 0
-        was_inside = False
+        was_inside = first is not None
+        controls = []
         reason = "arrival_timeout"
         transition_status = None
         phase_elapsed = 0.0
@@ -218,7 +228,10 @@ def _diagnose_meshless(
                 partial, reason = True, "cancelled"
                 break
             started = perf_counter()
-            if catalog:
+            local_active = (
+                local is not None and problem.terminal_lqr.use_local_lqr and _inside(problem, x)
+            )
+            if catalog and not local_active:
                 best = None
                 best_score = float("inf")
                 try:
@@ -237,7 +250,11 @@ def _diagnose_meshless(
                         )
                         if candidate.status != "ok":
                             continue
-                        w = 0.0
+                        w = (
+                            problem.terminal_value(candidate.x_next)
+                            if (candidate.terminal and local is not None)
+                            else 0.0
+                        )
                         if not candidate.terminal:
                             norm = np.asarray(model.normalize_state(candidate.x_next))
                             w = float(critic.forward(norm[None, :])[0][0, 0])
@@ -258,7 +275,7 @@ def _diagnose_meshless(
                 u, tr = best
             else:
                 try:
-                    u = np.asarray(actor(x), dtype=float)
+                    u = np.asarray(local.action(x) if local_active else actor(x), dtype=float)
                 except (ValueError, TypeError, ArithmeticError):
                     partial, reason = True, "infrastructure_error"
                     break
@@ -289,6 +306,8 @@ def _diagnose_meshless(
             phase_elapsed = next_elapsed
             inside = _inside(problem, x)
             actions.append(u.tolist())
+            if local is not None:
+                controls.append("lqr" if local_active else "external")
             times.append(t)
             states.append(x.tolist())
             max_distance = max(max_distance, _dist(problem, x))
@@ -325,6 +344,17 @@ def _diagnose_meshless(
                 times=times,
             )
         )
+        if local is not None:
+            rows[-1].update(
+                control_modes=controls,
+                switches=sum(a != b for a, b in zip(controls[:-1], controls[1:], strict=True)),
+                final_target_value=local.value(x),
+                terminal_cost=(
+                    problem.terminal_value(np.asarray(states[times.index(first)]))
+                    if first is not None
+                    else None
+                ),
+            )
         if progress:
             progress({"phase": "test", "completed": j + 1, "total": len(spec.initial_states)})
         if partial:
@@ -403,6 +433,7 @@ def estimate_meshless_gpi_resources(problem, options=None):
 
 def train_meshless_gpi(problem, options=None, *, progress=None, cancelled=None):
     """Frozen-target regression. Test trajectories are never training labels."""
+    problem = resolve_meshless_terminal(problem, cancelled=cancelled)
     spec = options or problem.training
     cancel = cancelled or (lambda: False)
     if not 0 <= spec.warmup <= spec.updates:
@@ -437,6 +468,8 @@ def train_meshless_gpi(problem, options=None, *, progress=None, cancelled=None):
     start = perf_counter()
 
     def logit(y):
+        if hasattr(problem, "terminal_controller") and _inside(problem, y):
+            return float(np.log(max(problem.terminal_controller.value(y), 1e-300)))
         _, _, raw = critic.forward(np.asarray(model.normalize_state(y))[None, :])
         return float(raw[0, 0])
 
@@ -467,7 +500,7 @@ def train_meshless_gpi(problem, options=None, *, progress=None, cancelled=None):
 
     def value(y):
         if _inside(problem, y):
-            return 0.0
+            return problem.terminal_value(y) if hasattr(problem, "terminal_controller") else 0.0
         return float(critic.forward(np.asarray(model.normalize_state(y))[None, :])[0][0, 0])
 
     failure_kinds = ("domain_exit", "invalid_action", "invalid_cost", "numerical_failure")
@@ -488,6 +521,15 @@ def train_meshless_gpi(problem, options=None, *, progress=None, cancelled=None):
             return None
         return tr.x_next, tr.cost, tr.terminal
 
+    def greedy_step(xi, u):
+        tr = step(xi, u, "greedy")
+        if tr is not None and hasattr(problem, "terminal_controller"):
+            if problem.terminal_lqr.terminal_value == "quadratic":
+                # Let the greedy implementation use the terminal extension
+                # instead of its built-in zero for a terminal flag.
+                return tr[0], tr[1], False
+        return tr
+
     def improve(points, proposal=True):
         nonlocal teacher_no_candidate
         actions, q, selected = [], [], []
@@ -507,7 +549,7 @@ def train_meshless_gpi(problem, options=None, *, progress=None, cancelled=None):
                 model.action_upper,
                 old,
                 candidates,
-                lambda u: step(xi, u, "greedy"),
+                lambda u: greedy_step(xi, u),
                 value,
                 use_gauss_newton=problem.use_gauss_newton,
                 logit=logit,
@@ -531,7 +573,12 @@ def train_meshless_gpi(problem, options=None, *, progress=None, cancelled=None):
                     return None
                 cache.append(step(xi, policy(xi), "fixed"))
         targets = [
-            1.0 if tr is None else harmonic_transport(0.0 if tr[2] else value(tr[0]), tr[1])
+            1.0
+            if tr is None
+            else harmonic_transport(
+                0.0 if tr[2] and not hasattr(problem, "terminal_controller") else value(tr[0]),
+                tr[1],
+            )
             for tr in cache
         ]
         return np.asarray(targets)[:, None], cache

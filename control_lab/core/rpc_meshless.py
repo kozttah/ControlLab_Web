@@ -119,6 +119,22 @@ def _response(
     )
 
 
+def _prepare_terminal_evidence(
+    problem: MeshlessProblem,
+    cancel_check: Callable[[], bool] | None,
+) -> dict[str, Any]:
+    if problem.terminal_lqr is None:
+        return {}
+    from control_lab.optimization.optimal_control.terminal_lqr import (
+        build_terminal_lqr,
+        terminal_lqr_evidence,
+    )
+
+    return {
+        "target_lqr": terminal_lqr_evidence(build_terminal_lqr(problem, cancelled=cancel_check))
+    }
+
+
 def handle(
     req: dict[str, Any],
     *,
@@ -140,6 +156,7 @@ def handle(
         "budget": budget(problem),
     }
     if operation == PREPARE:
+        result.update(_prepare_terminal_evidence(problem, cancel_check))
         return _response(req, problem, result, [])
     if not _LOCK.acquire(blocking=False):
         raise ResourceLimitError("Já há um ensaio sem malha em execução neste motor.")
@@ -188,8 +205,18 @@ def _run(
     train_metadata: dict[str, Any] = {}
     if cancel_check is not None and cancel_check():
         raise CancelledError("Ensaio sem malha cancelado antes de começar.")
+    resolved: Any = problem
+    evidence: dict[str, Any] = {}
+    if problem.terminal_lqr is not None:
+        from control_lab.optimization.optimal_control.terminal_lqr import terminal_lqr_evidence
+        from control_lab.optimization.optimal_control.terminal_meshless import (
+            resolve_meshless_terminal,
+        )
+
+        resolved = resolve_meshless_terminal(problem, cancelled=cancel_check)
+        evidence["target_lqr"] = terminal_lqr_evidence(resolved.terminal_controller)
     if operation == TRAIN:
-        trained = train_meshless_gpi(problem, progress=publish, cancelled=cancel_check)
+        trained = train_meshless_gpi(resolved, progress=publish, cancelled=cancel_check)
         if trained.get("actor") is None or trained.get("critic") is None:
             return {
                 "weights": None,
@@ -222,12 +249,12 @@ def _run(
             )
 
             diagnostic = diagnose_meshless_policy(
-                problem, None, weights["critic"], progress=publish, cancelled=cancel_check
+                resolved, None, weights["critic"], progress=publish, cancelled=cancel_check
             )
         else:
             diagnostic = diagnose_meshless_actor(
-                problem,
-                meshless_actor(problem, weights["actor"]),
+                resolved,
+                meshless_actor(resolved, weights["actor"]),
                 progress=publish,
                 cancelled=cancel_check,
             )
@@ -251,12 +278,13 @@ def _run(
     }
     return {
         **train_metadata,
+        **evidence,
         "weights": snapshot,
         "weights_hash": weights_hash,
         "diagnostic_hash": diagnostic_hash,
         "history": snapshot["history"],
         "diagnostic": diagnostic,
         "workspace_snapshot": validate_meshless_record(
-            {"problem": normalized, "snapshot": snapshot, "diagnostic": compact}
+            {"problem": normalized, "snapshot": snapshot, "diagnostic": compact, **evidence}
         ),
     }

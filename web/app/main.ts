@@ -1,6 +1,7 @@
 import type { MeshlessRecord } from "../features/optimal_control/meshless.ts";
 import { OptimalControlView } from "../features/optimal_control/view.ts";
-import type { OptimalControlRecordDto } from "../bridge/protocol/optimal_control.ts";
+import type { OptimalControlRecordDto as RecordDto, OptimalControlTargetDto } from "../bridge/protocol/optimal_control.ts";
+type OptimalControlRecordDto = RecordDto<OptimalControlTargetDto>;
 import { makeFloat64Tensor } from "../features/tensor_payload.ts";
 import { decimalInputText, parseDecimalInput, numericInputTokens } from "./decimal_input.ts";
 /**

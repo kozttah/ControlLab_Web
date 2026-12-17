@@ -1084,6 +1084,31 @@ export class PyodideWorkerRuntime {
           });
         }
       }
+      if (isOptimalControlOperation(request.operation)) {
+        const problem = resolvedPayload.problem;
+        const target = isPlainObject(problem) ? problem.target : undefined;
+        if (isPlainObject(target) && target.kind === "point_lqr") {
+          const states = isPlainObject(problem) ? problem.states : undefined;
+          const point = target.point;
+          const references = target.constant_references;
+          const invalidField = !Array.isArray(states) || !Array.isArray(point) ||
+            point.length !== states.length || !point.every(x => typeof x === "number" && Number.isFinite(x))
+            ? "point"
+            : Object.hasOwn(target, "constant_references") && (!Array.isArray(references) ||
+                references.length > states.length || !references.every(name => typeof name === "string"))
+              ? "constant_references"
+              : Object.hasOwn(target, "terminal_value") && target.terminal_value !== "zero" &&
+                  target.terminal_value !== "quadratic"
+                ? "terminal_value"
+                : Object.hasOwn(target, "use_local_lqr") && typeof target.use_local_lqr !== "boolean"
+                  ? "use_local_lqr" : undefined;
+          if (invalidField) {
+            throw new ControlLabBridgeError("VALIDATION_ERROR", "Configuração inválida do alvo por ponto.", {
+              parameters: { field: `target.${invalidField}` },
+            });
+          }
+        }
+      }
       if (isMeshlessOperation(request.operation)) {
         const problem = resolvedPayload.problem;
         if (!isPlainObject(problem) || !Array.isArray(problem.states) ||

@@ -287,3 +287,57 @@ test("meshless refuses invalid battery fields and joint enumeration above 81 bef
     f.client.dispose();
   }
 });
+
+test("point-LQR configuration traverses grid solve/rollout and meshless prepare/diagnose unchanged", async () => {
+  const f = fakeWorker();
+  const target = { kind: "point_lqr", point: [0], terminal_value: "quadratic", use_local_lqr: false };
+  const grid = { ...problem, target };
+  const meshless = {
+    states: Array.from({ length: 6 }, (_, i) => ({ name: `x${i}` })),
+    target: { ...target, point: Array(6).fill(0), constant_references: ["x5"] },
+  };
+  try {
+    const solved = await f.client.execute(request(OPS.solve, { problem: grid }));
+    const token = solved.result?.solution_token;
+    assert.equal(solved.status, "success");
+    assert.equal(typeof token, "string");
+    const rollout = await f.client.execute(request(OPS.rollout, {
+      problem: grid, solution_token: token, initial_state: [0.5], horizon: 1,
+    }));
+    assert.equal(rollout.status, "success");
+    const restored = JSON.parse(JSON.stringify(meshless));
+    for (const operation of Object.values(MESH)) {
+      const input = request(operation, { problem: restored });
+      assert.equal((await f.client.execute(input)).status, "success");
+      assert.deepEqual(f.dispatched.find(row => row.request_id === input.request_id)?.payload.problem, meshless);
+    }
+    assert.deepEqual(f.dispatched.filter(row => row.operation === OPS.solve || row.operation === OPS.rollout)
+      .map(row => row.payload.problem), [grid, grid]);
+  } finally {
+    f.client.dispose();
+  }
+});
+
+test("point-LQR preflight bounds supplied shape and does not pass invalid requests to Python", async () => {
+  const f = fakeWorker();
+  try {
+    for (const [field, values] of [
+      ["point", [null, [], ["0"], [0, 0]]],
+      ["constant_references", [null, [0], ["x", "other"]]],
+      ["terminal_value", [null, "arbitrary"]],
+      ["use_local_lqr", [null, 1, "true"]],
+    ] as const) {
+      for (const value of values) {
+        const input = request(OPS.prepare, { problem: { ...problem, target: {
+          kind: "point_lqr", point: [0], [field]: value,
+        } } });
+        const response = await f.client.execute(input);
+        assert.equal(response.error?.code, "VALIDATION_ERROR");
+        assert.equal(response.error?.parameters?.field, `target.${field}`);
+        assert.ok(!f.dispatched.some(row => row.request_id === input.request_id));
+      }
+    }
+  } finally {
+    f.client.dispose();
+  }
+});

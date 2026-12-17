@@ -87,7 +87,7 @@ def _initial_values(transport: Transport, initial_values: np.ndarray) -> np.ndar
             "Os valores iniciais devem pertencer a [0,1], um por nó.",
             parameters={"field": "initial_values"},
         )
-    v[transport.mesh.target_mask] = 0.0
+    v[transport.mesh.target_mask] = transport.boundary_values()[transport.mesh.target_mask]
     return v
 
 
@@ -124,7 +124,17 @@ def _support(
     if policy is None:
         any_action = transport.admissible.any(axis=1) & ~target
         witness[any_action] = transport.admissible[any_action].argmax(axis=1)
-    frontier = deque(map(int, np.flatnonzero(target)))
+    if transport.terminal_successors is not None:
+        direct = np.isfinite(transport.terminal_successors)
+        if policy is None:
+            seeds = np.flatnonzero(direct.any(axis=1))
+            witness[seeds] = direct[seeds].argmax(axis=1)
+        else:
+            candidates = np.flatnonzero(policy >= 0)
+            seeds = candidates[direct[candidates, policy[candidates]]]
+            witness[seeds] = policy[seeds]
+        reachable[seeds] = True
+    frontier = deque(map(int, np.flatnonzero(reachable)))
     visits = 0
     while frontier:
         if visits % _BATCH == 0:
@@ -141,12 +151,20 @@ def _support(
     return reachable, witness
 
 
-def _scores(v: np.ndarray, inds: np.ndarray, weights: np.ndarray, g: np.ndarray) -> np.ndarray:
+def _scores(
+    v: np.ndarray,
+    inds: np.ndarray,
+    weights: np.ndarray,
+    g: np.ndarray,
+    terminal: np.ndarray | None = None,
+) -> np.ndarray:
     picked = v[inds]
     z = np.sum(picked * weights, axis=-1)
     # Enforce the saturated fixed point exactly despite rounding in the weights;
     # interpolate directly near zero rather than subtract two almost equal values.
     z = np.where(z > 0.5, 1 - np.sum((1 - picked) * weights, axis=-1), z)
+    if terminal is not None:
+        z = np.where(np.isfinite(terminal), terminal, z)
     return harmonic_update(z, g)
 
 
@@ -162,11 +180,18 @@ def _evaluate(
     target = transport.mesh.target_mask
     active = np.flatnonzero(support & ~target)
     v = np.where(support, 0.0, 1.0)
-    upper = np.where(target, 0.0, 1.0)
+    boundary = transport.boundary_values()
+    v[target] = boundary[target]
+    upper = np.where(target, boundary, 1.0)
     actions = policy[active]
     inds = transport.indices[active, actions]
     weights = transport.weights[active, actions]
     costs = transport.costs[active, actions]
+    direct = (
+        None
+        if transport.terminal_successors is None
+        else transport.terminal_successors[active, actions]
+    )
 
     for i in range(problem.max_value_iterations + 1):
         residual = 0.0
@@ -175,10 +200,12 @@ def _evaluate(
         for lo in range(0, len(active), _BATCH):
             _cancel(check)
             s = slice(lo, lo + _BATCH)
-            nxt = _scores(v, inds[s], weights[s], costs[s])
+            nxt = _scores(v, inds[s], weights[s], costs[s], None if direct is None else direct[s])
             residual = max(residual, float(np.max(np.abs(nxt - v[active[s]]))))
             next_v[active[s]] = nxt
-            next_upper[active[s]] = _scores(upper, inds[s], weights[s], costs[s])
+            next_upper[active[s]] = _scores(
+                upper, inds[s], weights[s], costs[s], None if direct is None else direct[s]
+            )
         converged = residual <= problem.tolerance and span <= problem.tolerance
         if converged or i == problem.max_value_iterations:
             return PolicyEvaluation(_readonly(v), residual, i, converged, span)
@@ -232,14 +259,25 @@ def _greedy(
     active = np.flatnonzero(transport.admissible.any(axis=1) & ~transport.mesh.target_mask)
     residual = float(
         np.max(
-            np.abs((~transport.mesh.target_mask).astype(float)[incumbent < 0] - v[incumbent < 0]),
+            np.abs(
+                np.where(transport.mesh.target_mask, transport.boundary_values(), 1.0)[
+                    incumbent < 0
+                ]
+                - v[incumbent < 0]
+            ),
             initial=0,
         )
     )
     for lo in range(0, len(active), _BATCH):
         _cancel(check)
         rows = active[lo : lo + _BATCH]
-        scores = _scores(v, transport.indices[rows], transport.weights[rows], transport.costs[rows])
+        scores = _scores(
+            v,
+            transport.indices[rows],
+            transport.weights[rows],
+            transport.costs[rows],
+            None if transport.terminal_successors is None else transport.terminal_successors[rows],
+        )
         scores[~transport.admissible[rows]] = np.inf
         choices = scores.argmin(axis=1)
         m = np.arange(len(rows))

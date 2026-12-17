@@ -1,5 +1,6 @@
-import type { OptimalControlProblemDto as Problem, OptimalControlSolveResult as Result,
+import type { OptimalControlProblemDto, OptimalControlTargetDto, OptimalControlSolveResult as Result,
   OptimalControlPolicyProgress as History, OptimalControlRolloutResult as Rollout } from "../bridge/protocol/optimal_control.ts";
+type Problem = OptimalControlProblemDto<OptimalControlTargetDto>;
 import { element, show } from "../app/optimal_control_ui_util.ts";
 
 import { cartesianValueTriangles, contourPaths, harmonicLevels, harmonicPalette,
@@ -156,9 +157,12 @@ export function valueChart(doc: Document, problem: Problem, data: NonNullable<Re
     check.addEventListener("change",()=>geometry.setAttribute("display",check.checked?"inline":"none"));
     label.append(check," Mostrar elementos da malha adaptativa"); box.append(label);
   }
-  const [a,b] = problem.target.lower, [c,d] = problem.target.upper;
+  const spec=problem.target;
+  const [a,b] = "point" in spec?spec.point:spec.lower;
+  const [c,d] = "point" in spec?spec.point:spec.upper;
   const target = { x:x(a)-1, y:y(d)-1, width:Math.max(2,x(c)-x(a)+2), height:Math.max(2,y(b)-y(d)+2), fill:"none" };
-  plot.append(svgNode(doc, "rect", { ...target, stroke:"#fff", "stroke-width":4, opacity:0.85 }),
+  if ("point" in spec) plot.append(svgNode(doc,"circle",{cx:x(a),cy:y(b),r:5,class:"optimal-target",fill:"none"}));
+  else plot.append(svgNode(doc, "rect", { ...target, stroke:"#fff", "stroke-width":4, opacity:0.85 }),
     svgNode(doc, "rect", { ...target, class:"optimal-target" }));
   if (rollout?.states.length) {
     const trace = rollout.states.map(state => [state[0], state[1]] as const);
@@ -186,7 +190,8 @@ export function timeCharts(doc: Document, problem: Pick<Problem,"states"|"action
         box.append(section); return;
       }
       const datums = values.map((row,j): Point => [observation.times[j]??0,row[i]??fallbackInitial[i]]);
-      const targetBounds = kind === "state" ? [...new Set([problem.target.lower[i], problem.target.upper[i]])] : [];
+      const spec=problem.target;
+      const targetBounds = kind === "state" ? ("point" in spec?[spec.point[i]]:[...new Set([spec.lower[i], spec.upper[i]])]) : [];
       const { svg, plot, x, y } = frame(doc,title,"tempo (s)",unit ? `${name} (${unit})` : name,[0,finalTime || 1,
         datums.reduce((v,[,b])=>Math.min(v,b),Math.min(lower,...targetBounds)),
         datums.reduce((v,[,b])=>Math.max(v,b),Math.max(upper,...targetBounds))],true);

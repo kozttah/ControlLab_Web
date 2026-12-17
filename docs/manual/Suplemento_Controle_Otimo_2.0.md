@@ -98,3 +98,11 @@ Em **Partidas e janela da bateria obrigatória**, selecione **MLP (ator)** ou **
 Se já tiver pesos, mude a regra e selecione **Repetir testes sem retreinar**. Compare as mesmas partidas e os tempos de chegada, permanência e decisão. Projetos anteriores abrem com MLP por padrão. Nenhuma das regras muda no instante do primeiro contato.
 
 Para um exemplo comparável, abra o [ensaio longitudinal já treinado](https://raw.githubusercontent.com/kozttah/ControlLab_Web/main/docs/manual/assets/vant_longitudinal_6d_ensaio.ctrlab). Com os mesmos pesos e quatro partidas, a MLP permaneceu no alvo em quatro; a enumeração com nove comandos permaneceu em uma e, com 25, em duas. Em algumas partidas a enumeração chegou antes. Não conclua que mais comandos sempre melhoram a trajetória: a busca minimiza o escore de um passo e o crítico é aproximado.
+
+### Informar um ponto e comparar a estabilização local
+
+Em **Alvo e custo instantâneo**, escolha **Ponto com estabilização local** e informe as coordenadas desse ponto. A caixa manual continua disponível. Em **Referências constantes e comparação local**, indique apenas os estados de referência que não mudam naquele trecho. A bancada calcula o equilíbrio, a ação de equilíbrio, o ganho LQR discreto e uma região em torno do ponto. Se o alvo não admitir equilíbrio ou a região não puder ser construída e verificada, a bancada informa a recusa. Ela não desloca automaticamente o ponto.
+
+A região é **verificada numericamente em amostras**, não certificada para toda a planta não linear. Não interprete o controle nos instantes de comando como garantia entre amostras. Para primeiro contato, deixe valor terminal zero; a extensão quadrática está disponível no caso compatível e muda o problema. O custo do problema fora do alvo não é trocado pelo custo do regulador local.
+
+Compare o mesmo alvo com e sem LQR local. Ao desmarcar a ação local, a lei externa segue ativa; a solução em malha ou os pesos salvos são preservados. Leia separadamente a chegada e os custos antes do contato e, depois, a permanência, saídas, retornos e trocas da ação. Essa opção também se aplica a partidas que já começam dentro da região.

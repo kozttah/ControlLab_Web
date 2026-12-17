@@ -28,6 +28,7 @@ from .transport import (
     _positive_rates,
     _readonly,
     _target,
+    GridTerminal,
     build_transport,
     check_transport_budget,
 )
@@ -67,24 +68,34 @@ class AdaptiveMesh:
     upper: np.ndarray
     triangles: np.ndarray
     _triangulation: Delaunay
+    terminal: GridTerminal | None = None
 
     @property
     def cell_count(self) -> int:
         return len(self.triangles)
 
     @classmethod
-    def from_problem(cls, problem: OptimalControlProblem) -> AdaptiveMesh:
+    def from_problem(
+        cls, problem: OptimalControlProblem, *, terminal: GridTerminal | None = None
+    ) -> AdaptiveMesh:
         if len(problem.states) != 2:
             raise ValidationError(
                 "Refinamento adaptativo disponível apenas em 2D.", parameters={"field": "grid"}
             )
         _budget(problem, int(np.prod(problem.points)))
-        initial_mesh = CartesianMesh.from_problem(problem)
-        return cls._from_nodes(problem, initial_mesh.nodes, initial_mesh.lower, initial_mesh.upper)
+        initial_mesh = CartesianMesh.from_problem(problem, terminal=terminal)
+        return cls._from_nodes(
+            problem, initial_mesh.nodes, initial_mesh.lower, initial_mesh.upper, terminal
+        )
 
     @classmethod
     def _from_nodes(
-        cls, problem: OptimalControlProblem, nodes: np.ndarray, lo: np.ndarray, hi: np.ndarray
+        cls,
+        problem: OptimalControlProblem,
+        nodes: np.ndarray,
+        lo: np.ndarray,
+        hi: np.ndarray,
+        terminal: GridTerminal | None = None,
     ) -> AdaptiveMesh:
         _budget(problem, len(nodes))
         with np.errstate(over="ignore", invalid="ignore"):
@@ -107,11 +118,12 @@ class AdaptiveMesh:
             raise _coverage_error()
         return cls(
             _readonly(nodes),
-            _readonly(_target(problem, nodes)),
+            _readonly(_target(problem, nodes, terminal)),
             lo,
             hi,
             _readonly(triangles.copy()),
             triangulation,
+            terminal,
         )
 
     def stencils(self, points: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -167,7 +179,7 @@ class AdaptiveMesh:
         nodes = np.unique(np.concatenate((self.nodes, midpoint)), axis=0)
         if len(nodes) == len(self.nodes):
             return self
-        return self._from_nodes(problem, nodes, self.lower, self.upper)
+        return self._from_nodes(problem, nodes, self.lower, self.upper, self.terminal)
 
 
 def _sampled_residuals(
@@ -183,8 +195,14 @@ def _sampled_residuals(
         raise ValidationError("A malha deve ser adaptativa.", parameters={"field": "grid"})
     _check_cancel(cancel_check)
     interpolated = mesh.interpolate(sample, values)
-    target = _target(problem, sample)
+    target = _target(problem, sample, transport.terminal)
     optimal = np.where(target, 0.0, 1.0)
+    if transport.terminal is not None:
+        boundary = [
+            transport.terminal.harmonic_value(x, transport.terminal_mode) for x in sample[target]
+        ]
+        optimal[target] = boundary
+        interpolated[target] = boundary
     active = np.flatnonzero(~target)
     x = sample[active]
     if len(active):
@@ -200,7 +218,15 @@ def _sampled_residuals(
             if not np.all(valid):
                 raise _coverage_error()
             rows = active[inside]
-            optimal[rows] = np.minimum(optimal[rows], _scores(values, ids, weights, g))
+            direct = None
+            if transport.terminal is not None:
+                yy = y[inside]
+                hit = _target(problem, yy, transport.terminal)
+                direct = np.full(len(yy), np.nan)
+                direct[hit] = [
+                    transport.terminal.harmonic_value(x, transport.terminal_mode) for x in yy[hit]
+                ]
+            optimal[rows] = np.minimum(optimal[rows], _scores(values, ids, weights, g, direct))
     return (interpolated - optimal).reshape(cell_count, -1)
 
 
@@ -302,6 +328,7 @@ def solve_adaptive(
     progress: Callable[[AdaptiveStage], None] | None = None,
     policy_progress: Callable[[PolicyProgress], None] | None = None,
     cancel_check: Callable[[], bool] | None = None,
+    terminal: GridTerminal | None = None,
 ) -> AdaptiveSolution:
     """Solve successive local grids; the sampled defect is not an error bound."""
     _check_cancel(cancel_check)
@@ -309,9 +336,9 @@ def solve_adaptive(
     dimension = len(problem.states)
     mesh: AdaptiveMesh | AdaptiveTensorMesh
     if dimension == 2:
-        mesh = AdaptiveMesh.from_problem(problem)
+        mesh = AdaptiveMesh.from_problem(problem, terminal=terminal)
     elif dimension in (1, 3):
-        mesh = AdaptiveTensorMesh.from_problem(problem)
+        mesh = AdaptiveTensorMesh.from_problem(problem, terminal=terminal)
     else:
         raise ValidationError(
             "A malha adaptativa está disponível para 1 a 3 estados.",
@@ -320,7 +347,7 @@ def solve_adaptive(
     history: list[AdaptiveStage] = []
     warm = None
     for level in range(problem.max_refinements + 1):
-        transport = build_transport(problem, mesh, cancel_check=cancel_check)
+        transport = build_transport(problem, mesh, cancel_check=cancel_check, terminal=terminal)
         solution = solve_policy(
             problem,
             transport,

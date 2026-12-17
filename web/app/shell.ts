@@ -1,5 +1,6 @@
 import type { MeshlessRecord } from "../features/optimal_control/meshless.ts";
-import type { OptimalControlRecordDto } from "../bridge/protocol/optimal_control.ts";
+import type { OptimalControlRecordDto as RecordDto, OptimalControlTargetDto } from "../bridge/protocol/optimal_control.ts";
+type OptimalControlRecordDto = RecordDto<OptimalControlTargetDto>;
 /**
  * Shell principal da aplicação ControlLab Web: roteamento acessível por teclado
  * entre as 6 abas, painel de ciclo de vida do motor F7, apresentador das 12 categorias

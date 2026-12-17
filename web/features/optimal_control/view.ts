@@ -1,17 +1,23 @@
 import type { ControlLabEngineClient } from "../../bridge/client.ts";
 import { RPC_API_VERSION, type RpcResponse } from "../../bridge/protocol.ts";
 import { MESHLESS_BATTERY_ACTION_LIMITS, OPTIMAL_CONTROL_OPERATIONS as ops, optimalControlToken,
-  type OptimalControlObservationDto as Observation, type OptimalControlPrepareResult as Preparation,
-  type OptimalControlProblemDto as Problem, type OptimalControlRecordDto as RecordDto,
-  type OptimalControlRolloutResult as Rollout, type OptimalControlSolveResult as Result,
+  type OptimalControlObservationDto as Observation, type OptimalControlPrepareResult,
+  type OptimalControlProblemDto, type OptimalControlTargetDto, type OptimalControlRecordDto,
+  type OptimalControlRolloutResult as Rollout, type OptimalControlSolveResult,
   type OptimalControlProgressEvent as ProgressEvent, type OptimalControlPolicyProgress as PolicyProgress } from "../../bridge/protocol/optimal_control.ts";
 import { historyChart, timeCharts, valueChart } from "../../charts/optimal_control_charts.ts";
 import { expressionToWire, numberFrom, numberText, samples } from "./form.ts";
 import { batteryDefaults,batteryLabels,diagnosticActionLabel,diagnosticActionSettings,maximumDiagnosticActions,meshlessExample,meshlessThermalExample,meshlessOps,meshlessTraining,readBatteryStates,type MeshlessProblem,type MeshlessRecord,type MeshlessResult,type MeshlessRun as MeshlessResultRun } from "./meshless.ts";
+import { contactMetrics, terminalEvidence } from "./terminal_view.ts";
 import { NetworkArchitecture } from "./network_architecture.ts";
 import { meshlessVantExample, vantExampleDescription, vantExampleTitle } from "./vant_longitudinal.ts";
 import { element, show } from "../../app/optimal_control_ui_util.ts";
 
+type Problem = OptimalControlProblemDto<OptimalControlTargetDto>;
+type Preparation = OptimalControlPrepareResult<OptimalControlTargetDto>;
+type RecordDto = OptimalControlRecordDto<OptimalControlTargetDto>;
+type Result = OptimalControlSolveResult<OptimalControlTargetDto>;
+const pointTarget=(target:OptimalControlTargetDto): target is Extract<OptimalControlTargetDto,{kind:"point_lqr"}> => "kind" in target && target.kind==="point_lqr";
 type Identity = { project_id: string; project_revision: number };
 type Settings = NonNullable<Problem["options"]>;
 const stops: Record<string,string> = {
@@ -36,7 +42,7 @@ const settings: { key: keyof Settings; label: string; initial: number; adaptiveO
   { key:"max_refinements",label:"Limite de refinamentos",initial:3,adaptiveOnly:true },
 ];
 interface Row { name: HTMLInputElement; unit: HTMLInputElement; lower: HTMLInputElement; upper: HTMLInputElement; points: HTMLInputElement; }
-interface StateRow extends Row { expression: HTMLInputElement; targetLower: HTMLInputElement; targetUpper: HTMLInputElement; initial: HTMLInputElement; }
+interface StateRow extends Row { expression: HTMLInputElement; targetPoint: HTMLInputElement; targetReference: HTMLInputElement; targetLower: HTMLInputElement; targetUpper: HTMLInputElement; initial: HTMLInputElement; }
 interface Options {
   client: ControlLabEngineClient; container: HTMLElement; context: () => Identity;
   onRecordChange: () => void;
@@ -56,6 +62,12 @@ export class OptimalControlView {
   private readonly variables: HTMLElement;
   private readonly dynamics: HTMLElement;
   private readonly dynamicsPreview: HTMLElement;
+  private readonly targetHelp: HTMLElement;
+  private readonly targetKind: HTMLSelectElement;
+  private readonly pointFields: HTMLElement;
+  private readonly localOptions: HTMLElement;
+  private readonly terminalValue: HTMLSelectElement;
+  private readonly localEnabled: HTMLInputElement;
   private readonly targets: HTMLElement;
   private readonly meshRows: HTMLElement;
   private readonly initialRows: HTMLElement;
@@ -191,8 +203,18 @@ export class OptimalControlView {
     this.dynamics=this.el("div",undefined,"optimal-fields"); this.dynamicsPreview=this.el("output",undefined,"optimal-equations");
     equations.append(this.dynamics,this.dynamicsPreview);
     const objective=this.section("3. Alvo e custo instantâneo");
-    objective.append(this.el("p","Caixa fechada dentro do domínio. Uma coordenada pode ter limites iguais. No modo em malha, o alvo precisa de pelo menos um nó."));
+    this.targetHelp=this.el("p"); objective.append(this.targetHelp);
+    this.targetKind=this.select(objective,"target-kind","Forma do alvo",[["box","Caixa manual"],["point_lqr","Ponto com estabilização local"]],"target.kind");
     this.targets=this.el("div",undefined,"optimal-fields"); objective.append(this.targets);
+    this.pointFields=this.el("div",undefined,"optimal-fields");objective.append(this.pointFields);
+    this.localOptions=this.el("details");this.localOptions.append(this.el("summary","Referências constantes e comparação local"));
+    objective.append(this.localOptions);
+    const labelLocal=this.el("label",undefined,"optimal-toggle");
+    this.localEnabled=this.el("input");this.localEnabled.type="checkbox";this.localEnabled.checked=true;
+    this.localEnabled.id="optimal-use-local-lqr";
+    labelLocal.append(this.localEnabled," Aplicar LQR local dentro da região");
+    this.localOptions.append(labelLocal,this.el("p","Desmarque para manter a lei externa após o primeiro contato. Referências constantes ficam fixas durante cada ensaio."));
+    this.terminalValue=this.select(this.localOptions,"terminal-value","Valor terminal",[["zero","Zero no primeiro contato"],["quadratic","Extensão quadrática (altera o problema)"]],"target.terminal_value");
     this.costMode=this.select(objective,"cost-mode","Forma do custo",[["expression","Expressão (vazio = tempo mínimo)"],["quadratic","Quadrático estruturado"]]);
     this.free=this.el("div"); this.structured=this.el("div"); objective.append(this.free,this.structured);
     this.costs=this.field(this.free,"cost","Custo ℓ(x,u)","",false,512,"cost");
@@ -290,7 +312,7 @@ export class OptimalControlView {
       if (target instanceof this.doc.defaultView!.HTMLElement) target.removeAttribute("aria-invalid");
       if (target===example||target===this.configOnly||target===this.shapeStates||target===this.shapeActions||target===this.mode||
           (target instanceof this.doc.defaultView!.Node && this.resultView.contains(target))) return;
-      if (this.isMeshless() && target instanceof this.doc.defaultView!.Node && this.batteryFields.contains(target)) {
+      if (this.isMeshless() && target instanceof this.doc.defaultView!.Node && (this.batteryFields.contains(target)||target===this.localEnabled)) {
         if(this.meshlessResult) {
           this.meshlessResult={...this.meshlessResult,diagnostic:{status:"pending"}};
           this.meshlessRecord=undefined;this.drawMeshless(this.meshlessResult);
@@ -301,7 +323,7 @@ export class OptimalControlView {
         return;
       }
       if ((target instanceof this.doc.defaultView!.HTMLElement) &&
-          (this.initialRows.contains(target)||target===this.horizon||target===this.step)) {
+          (this.initialRows.contains(target)||target===this.horizon||target===this.step||target===this.localEnabled)) {
         this.lastObservation=undefined; this.observationView.replaceChildren();
         if (this.session) this.draw(this.session.result);
       } else this.invalidate();
@@ -341,7 +363,7 @@ export class OptimalControlView {
   private resize(): void {
     const olds=this.states, olda=this.actions, oldC=this.costConstant, oldW=this.costWeights, oldR=this.costMatrix;
     for(const [key,field] of this.diagnosticFields) if(!this.panel.contains(field)) this.diagnosticFields.delete(key);
-    for(const slot of [this.variables,this.dynamics,this.targets,this.initialRows,this.meshRows,this.structured]) slot.replaceChildren();
+    for(const slot of [this.variables,this.dynamics,this.targets,this.pointFields,this.initialRows,this.meshRows,this.structured]) slot.replaceChildren();
     const build=(kind:"state"|"action",i:number,old?:Row):Row=>{
       const label=`${kind==="state"?"Estado":"Ação"} ${i+1}`;
       const group=this.el("fieldset",undefined,"optimal-fields"); group.append(this.el("legend",label)); this.variables.append(group);
@@ -356,11 +378,21 @@ export class OptimalControlView {
           `grid.${kind==="state"?"points":"action_points"}[${i}]`),
       };
     };
+    this.localOptions.querySelectorAll(".optimal-reference-toggle").forEach(node=>node.remove());
     this.states=Array.from({length:Number(this.shapeStates.value)},(_,i)=>{
       const label=`Estado ${i+1}`;
+      const reference=this.el("input");
+      reference.type="checkbox";
+      reference.id=`optimal-target-reference-${i}`;
+      reference.checked=olds[i]?.targetReference.checked??false;
+      const refLabel=this.el("label",undefined,"optimal-toggle optimal-reference-toggle");
+      refLabel.append(reference,` ${label} é referência constante`);
+      this.localOptions.append(refLabel);
       return {
         ...build("state",i,olds[i]),
         expression:this.field(this.dynamics,`dynamics-${i}`,`Derivada do ${label.toLowerCase()}`,olds[i]?.expression.value??"0",false,512,`dynamics[${i}]`),
+        targetPoint:this.field(this.pointFields,`target-point-${i}`,`Ponto desejado · ${label}`,olds[i]?.targetPoint.value??"0",true,32,`target.point[${i}]`),
+        targetReference:reference,
         targetLower:this.field(this.targets,`target-lower-${i}`,`Alvo · ${label}: inferior`,olds[i]?.targetLower.value??"0",true,32,`target.lower[${i}]`),
         targetUpper:this.field(this.targets,`target-upper-${i}`,`Alvo · ${label}: superior`,olds[i]?.targetUpper.value??"0",true,32,`target.upper[${i}]`),
         initial:this.field(this.initialRows,`initial-${i}`,`Condição inicial · ${label}`,olds[i]?.initial.value??"0",true,32,`initial_state[${i}]`),
@@ -383,10 +415,16 @@ export class OptimalControlView {
       fields.name.value=value.name; fields.unit.value=value.unit??""; fields.lower.value=numberText(value.lower);
       fields.upper.value=numberText(value.upper); fields.points.value=numberText(points);
     };
+    const target=problem.target;
+    this.targetKind.value=pointTarget(target)?"point_lqr":"box";
+    this.localEnabled.checked=pointTarget(target)?target.use_local_lqr!==false:true;
+    this.terminalValue.value=pointTarget(target)?target.terminal_value??"zero":"zero";
     this.states.forEach((row,i)=>{
       set(row,problem.states[i],problem.grid.points[i]);
-      row.expression.value=problem.dynamics[i].replace(/(\d)\.(?=\d)/gu,"$1,"); row.targetLower.value=numberText(problem.target.lower[i]);
-      row.targetUpper.value=numberText(problem.target.upper[i]); row.initial.value=numberText(observation?.initial_state[i]??0);
+      row.expression.value=problem.dynamics[i].replace(/(\d)\.(?=\d)/gu,"$1,"); row.targetLower.value=numberText(pointTarget(target)?target.point[i]:target.lower[i]);
+      row.targetPoint.value=numberText(pointTarget(target)?target.point[i]:0);
+      row.targetReference.checked=pointTarget(target)&&!!target.constant_references?.includes(problem.states[i].name);
+      row.targetUpper.value=numberText(pointTarget(target)?target.point[i]:target.upper[i]); row.initial.value=numberText(observation?.initial_state[i]??0);
     });
     this.actions.forEach((row,i)=>set(row,problem.actions[i],problem.grid.action_points[i]));
     const cost=problem.cost;
@@ -412,7 +450,7 @@ export class OptimalControlView {
     return {
       version:"1.0",states:this.states.map(get),actions:this.actions.map(get),model_revision:this.revision,
       dynamics:this.states.map(row=>expressionToWire(row.expression.value)),
-      target:{lower:this.states.map(row=>numberFrom(row.targetLower)),upper:this.states.map(row=>numberFrom(row.targetUpper))},
+      target:this.readTarget(),
       cost:structured?{constant:numberFrom(this.costConstant),state_weights:this.costWeights.map(numberFrom),action_matrix:this.costMatrix.map(row=>row.map(numberFrom))}:expressionToWire(this.costs.value),
       dt:numberFrom(this.dt),
       grid:{kind:adaptive?"adaptive":"uniform",profile:this.profile.value==="mobile"?"mobile":"desktop",
@@ -422,7 +460,30 @@ export class OptimalControlView {
     };
   }
 
+  private readTarget():OptimalControlTargetDto {
+    if (this.targetKind.value==="point_lqr") {
+      return {kind:"point_lqr",point:this.states.map(row=>numberFrom(row.targetPoint)),
+        constant_references:this.states.flatMap(row=>row.targetReference.checked?[row.name.value.trim()]:[]),
+        terminal_value:this.terminalValue.value==="quadratic"?"quadratic":"zero",
+        use_local_lqr:this.localEnabled.checked};
+    }
+    return {lower:this.states.map(row=>numberFrom(row.targetLower)),upper:this.states.map(row=>numberFrom(row.targetUpper))};
+  }
+
+  private withLocalChoice(problem:Problem):Problem {
+    return pointTarget(problem.target)
+      ? {...problem,target:{...problem.target,use_local_lqr:this.localEnabled.checked}}
+      : problem;
+  }
+
   private refreshHints():void {
+    const point=this.targetKind.value==="point_lqr";
+    this.targetHelp.textContent=point
+      ?"Informe as coordenadas do ponto desejado. O motor calcula o equilíbrio e testa a região local sem deslocar o ponto."
+      :"Caixa fechada dentro do domínio. Uma coordenada pode ter limites iguais. No modo em malha, o alvo precisa de pelo menos um nó.";
+    this.targets.hidden=point;
+    this.pointFields.hidden=!point;
+    this.localOptions.hidden=!point;
     if (this.isMeshless()) {
       this.architecture.render(this.states.length, this.actions.length, numberFrom(this.trainingPoints));
       this.refreshDiagnosticActions();
@@ -476,6 +537,8 @@ export class OptimalControlView {
     if(this.busy) void this.stop();
     if(!record){ this.load(samples[0].problem,samples[0].observation); return; }
     this.load(record.problem,record.observation);
+    const terminal=terminalEvidence(this.doc,record.target_lqr);
+    if(terminal)this.preview.append(terminal);
     this.exampleStatus.textContent="";
     this.say(record.result ? `Ensaio reaberto: ${describe(record.result.stop_reason)}, resíduo ${show(record.result.residual)}. Recalcule para simular.`:"Configuração reaberta. Calcule a política antes de simular.");
   }
@@ -483,9 +546,11 @@ export class OptimalControlView {
     if(this.isMeshless()){this.saveMeshless();return;}
     if(!this.prepared) return;
     const result=this.session?.result.workspace_snapshot;
+    const prepared=this.prepared.problem;
+    const problem=this.withLocalChoice(prepared);
     this.record=this.configOnly.checked||!result
-      ? {version:"1.0",problem:this.prepared.problem,requires_recalculation:true}
-      : {...result,...(this.lastObservation?{observation:this.lastObservation}:{})};
+      ? {version:"1.0",problem,requires_recalculation:true}
+      : {...result,problem,...(this.lastObservation?{observation:this.lastObservation}:{})};
     this.say("Registro atualizado no Workspace. Para gravá-lo em arquivo, use Salvar .ctrlab no cabeçalho.");
     this.opts.onRecordChange();
   }
@@ -538,6 +603,8 @@ export class OptimalControlView {
         `estêncil de ${show(budget.stencil_width)}; ${show(budget.estimated_bytes/1048576)} MiB estimados para os dados numéricos (não é medição da RAM do navegador). `+
         `${cost_assurance==="user_declared_not_certified"?"Custo livre: sem certificado global.":cost_assurance==="time_minimum"?"Tempo mínimo (ℓ = 1).":"Custo quadrático estruturado."} `+
         `${dynamics_is_affine_in_actions?"Dinâmica afim nas ações.":"Dinâmica não afim nas ações; fora desse perfil analítico."}`;
+      const terminal=terminalEvidence(this.doc,this.prepared.target_lqr);
+      if(terminal)this.preview.append(terminal);
       this.say("Configuração validada. A resolução do alvo e a admissibilidade das transições serão testadas pelo motor na síntese.");
       if(!calculate) return;
       this.session=null; this.lastObservation=undefined; this.resultView.replaceChildren(); this.observationView.replaceChildren();
@@ -611,7 +678,7 @@ export class OptimalControlView {
     this.architecture.restore(p);
     this.architecture.render(this.states.length, this.actions.length, numberFrom(this.trainingPoints));
     this.meshlessRecord=record;this.meshlessPrepared=p;this.meshlessIdentity=this.opts.context();
-    this.meshlessResult={problem:p,weights:record.snapshot??undefined,
+    this.meshlessResult={problem:p,weights:record.snapshot??undefined,target_lqr:record.target_lqr,
       history:record.snapshot?.history as MeshlessResult["history"],diagnostic:record.diagnostic};
     this.drawMeshless(this.meshlessResult);
     this.say(record.snapshot?"Política sem malha reaberta. É possível repetir os testes sem retreinar.":"Configuração sem malha reaberta. Treine para obter a política.");
@@ -620,14 +687,18 @@ export class OptimalControlView {
   private readMeshless():MeshlessProblem {
     const get=(row:Row)=>({name:row.name.value.trim(),unit:row.unit.value.trim(),lower:numberFrom(row.lower),upper:numberFrom(row.upper)});
     const states=this.states.map(get),actions=this.actions.map(get);
-    const target={lower:this.states.map(row=>numberFrom(row.targetLower)),upper:this.states.map(row=>numberFrom(row.targetUpper))};
+    const target=this.readTarget();
     const previous=this.meshlessTemplate;
     const before=previous?.cost;
     const cost=this.costMode.value==="quadratic"?{constant:numberFrom(this.costConstant),q:this.costWeights.map((f,i)=>states.map((_,j)=>i===j?numberFrom(f):typeof before==="object"&&before?.q.length===states.length?before.q[i][j]:0)),r:this.costMatrix.map(row=>row.map(numberFrom)),
       state_reference:typeof before==="object"&&before?.state_reference.length===states.length?before.state_reference:states.map(()=>0),
       action_reference:typeof before==="object"&&before?.action_reference.length===actions.length?before.action_reference:actions.map(()=>0)}
       :expressionToWire(this.costs.value)||null;
-    const initial_states=this.starts.value.trim()?readBatteryStates(this.starts.value,states.length):batteryDefaults(states,target);
+    const defaultStartDomain=pointTarget(target)
+      ? states.map((state,i)=>target.constant_references?.includes(state.name)?{...state,lower:target.point[i],upper:target.point[i]}:state)
+      : states;
+    const initial_states=this.starts.value.trim()?readBatteryStates(this.starts.value,states.length)
+      :batteryDefaults(defaultStartDomain,pointTarget(target)?{lower:target.point,upper:target.point}:target);
     if(initial_states.length<2)throw new Error("Não há duas partidas padrão fora do alvo. Informe partidas admissíveis.");
     const points = numberFrom(this.trainingPoints);
     const architecture = this.architecture.read(points, states.length, actions.length, previous);
@@ -655,7 +726,7 @@ export class OptimalControlView {
       ? `${count} ações conjuntas excedem o máximo de ${maximumDiagnosticActions}. Escolha menos níveis por atuador ou use MLP (ator).`
       : `${count} ações conjuntas no catálogo.`;
   }
-  private showMeshlessPreview(problem:MeshlessProblem,budget?:Record<string,unknown>):void {
+  private showMeshlessPreview(problem:MeshlessProblem,budget?:Record<string,unknown>, evidence?:Readonly<Record<string,unknown>>):void {
       // Show the exact deterministic battery used, including default values chosen above.
       const used=problem.test_battery.initial_states;
       this.preview.textContent=`Aproximação sem malha · semente do treino ${show(problem.training.seed)}, da bateria ${show(problem.test_battery.seed)} · ação: ${diagnosticActionLabel(problem.test_battery,problem.actions.length)} · ${used.length} partidas: ${used.map(row=>row.map(show).join("; ")).join(" | ")}.`;
@@ -664,6 +735,8 @@ export class OptimalControlView {
         for(const [key,val] of Object.entries(budget))if(typeof val==="number")list.append(this.el("li",`${budgetNames[key]??key}: ${show(val)}`));
         this.preview.append(list);
       }
+      const terminal=terminalEvidence(this.doc,evidence);
+      if(terminal)this.preview.append(terminal);
   }
   private async checkMeshless(kind:keyof typeof meshlessOps):Promise<void> {
     if(this.busy)return;
@@ -686,14 +759,14 @@ export class OptimalControlView {
         const validated=pre.result as MeshlessResult;
         problem=validated.problem??problem;
         this.meshlessPrepared=problem;
-        this.showMeshlessPreview(problem,validated.budget);
+        this.showMeshlessPreview(problem,validated.budget,validated.target_lqr);
       }
       const response=await this.execute(meshlessOps[kind],{problem,profile:problem.profile,...(kind==="diagnose"?{weights}:{})},identity);
       if(!response||this.probe!==identity)return;
       const result=response.result as MeshlessResult;
       this.meshlessIdentity=identity;
       this.meshlessPrepared=result.problem??result.workspace_snapshot?.problem??problem;
-      this.showMeshlessPreview(this.meshlessPrepared,result.budget);
+      this.showMeshlessPreview(this.meshlessPrepared,result.budget,result.target_lqr);
       if(kind==="prepare"){this.say("Configuração validada; nenhum diagnóstico foi concluído.");return;}
       this.meshlessRecord=result.workspace_snapshot??(this.meshlessRecord?{...this.meshlessRecord,problem:this.meshlessPrepared,diagnostic:result.diagnostic}:undefined);
       this.meshlessResult={...previous,...result,problem:this.meshlessPrepared,weights:result.weights??(kind==="diagnose"?weights:undefined)};
@@ -712,6 +785,8 @@ export class OptimalControlView {
   private drawMeshless(result:MeshlessResult):void {
     const output:HTMLElement[]=[this.el("h4","Diagnóstico obrigatório em malha fechada"),
       this.el("p",`${batteryLabels[result.diagnostic?.status??"pending"]} · Aproximação experimental, sem certificado de estabilidade.`)];
+    const terminal=terminalEvidence(this.doc,result.target_lqr);
+    if(terminal) output.push(terminal);
     if(result.diagnostic?.runs?.length){
       const runs=result.diagnostic.runs;
       const diagnosticProblem=result.problem??this.meshlessPrepared;
@@ -729,7 +804,7 @@ export class OptimalControlView {
           if(!Object.hasOwn(run,key))continue;
           const value=run[key]; if(value==null||typeof value==="number"||typeof value==="boolean")dl.append(this.el("dt",label),this.el("dd",typeof value==="boolean"?(value?"Sim":"Não"):show(value)));
         }
-        details.append(dl);
+        details.append(diagnosticProblem&&pointTarget(diagnosticProblem.target)?contactMetrics(this.doc,run):dl);
         const problem=result.problem??this.meshlessPrepared;
         if(problem && Array.isArray(run.times)&&Array.isArray(run.states)&&Array.isArray(run.actions)&&Array.isArray(run.initial_state)){
           const trace={times:run.times as number[],states:run.states as number[][],actions:run.actions as number[][]};
@@ -807,14 +882,15 @@ export class OptimalControlView {
     this.busy=true; const proof=this.opts.context(); this.probe=proof; this.updateControls();
     this.say("Simulando em malha fechada…");
     try {
-      const response=await this.execute(ops.rollout,{...observation,problem:session.result.problem,solution_token:session.token},session.identity);
+      const response=await this.execute(ops.rollout,{...observation,problem:this.withLocalChoice(session.result.problem),solution_token:session.token},session.identity);
       if(!response||this.probe!==proof)return;
       const result=response.result as Rollout;
       this.lastObservation=["target_reached","simulation_horizon"].includes(result.stop_reason) &&
         observation.horizon/result.step <= 100_000 ? {...observation,step:result.step} : undefined;
       const description=`${describe(result.stop_reason)}. Tempo: ${show(result.times.at(-1)??0)} s; V̄(x₀): ${show(result.initial_value)}; custo acumulado: ${show(result.accumulated_cost)}. `+
         `Integrador: ${result.method}; subpasso: ${show(result.step)} s; retenção do comando: ${show(result.hold_period)} s.`;
-      const nodes=[this.el("p",description)];
+      const nodes:HTMLElement[]=[this.el("p",description)];
+      if(pointTarget(session.result.problem.target))nodes.push(contactMetrics(this.doc,result));
       if(result.detail)nodes.push(this.el("p",result.detail));
       if(result.warnings.includes("near_saturation")) nodes.push(this.el("p","Valor próximo da saturação. Valor finito não certifica chegada."));
       this.observationView.replaceChildren(...nodes,timeCharts(this.doc,session.result.problem,result,observation.initial_state));

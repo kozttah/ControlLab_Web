@@ -174,6 +174,10 @@ class MeshlessModel:
         )
 
     def contains_target(self, x: np.ndarray) -> bool:
+        source = getattr(self.problem, "source", self.problem)
+        terminal = getattr(source, "terminal_controller", None)
+        if terminal is not None:
+            return terminal.contains(x)
         return bool(np.all((self.target_lower <= x) & (x <= self.target_upper)))
 
     def _inside(self, x: np.ndarray) -> bool:
@@ -274,11 +278,14 @@ class MeshlessModel:
             raise ResourceLimitError("Limite de 65536 pontos de colocação.")
         lower, upper = self.state_lower, self.state_upper
         a, b = self.target_lower, self.target_upper
+        source = getattr(self.problem, "source", self.problem)
+        terminal = getattr(source, "terminal_controller", None)
+        fixed = () if terminal is None else source.terminal_lqr.constant_indices
         sides = [
             (i, side)
             for i in range(len(a))
             for side in (-1, 1)
-            if (a[i] > lower[i] if side < 0 else b[i] < upper[i])
+            if i not in fixed and (a[i] > lower[i] if side < 0 else b[i] < upper[i])
         ]
         seen: set[tuple[float, ...]] = set(self._reserved)
         result: dict[str, np.ndarray] = {}
@@ -308,6 +315,8 @@ class MeshlessModel:
                         row[axis] = (1 - z) * edge + z * face
                     elif j % 3 == 2:
                         row[axis] = face
+                    if fixed:
+                        row[list(fixed)] = terminal.trim.x[list(fixed)]
                     row = np.clip(row, lower, upper)
                     key = tuple(row)
                     if not self.contains_target(row) and key not in seen:

@@ -69,7 +69,13 @@ _SESSION: _Session | None = None
 
 def _identity(problem: OptimalControlProblem) -> tuple[dict[str, Any], str]:
     normalized = problem.to_dict()
-    canonical = strict_json_dumps(normalized, sort_keys=True)
+    identity = normalized
+    if problem.terminal_lqr is not None:
+        identity = {
+            **normalized,
+            "target": {k: v for k, v in normalized["target"].items() if k != "use_local_lqr"},
+        }
+    canonical = strict_json_dumps(identity, sort_keys=True)
     return normalized, hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
@@ -189,16 +195,20 @@ def _solve(
         if progress is not None:
             progress({"kind": "adaptive", **report})
 
+    terminal = _build_terminal(problem, cancel_check)
+    terminal_args: dict[str, Any] = {"terminal": terminal} if terminal is not None else {}
+    evidence = _terminal_evidence(terminal)
     if problem.grid_kind == "adaptive":
         refined = solve_adaptive(
             problem,
             progress=publish_stage,
             policy_progress=publish_policy,
             cancel_check=cancel_check,
+            **terminal_args,
         )
         tr, solution, adaptive_status = refined.transport, refined.solution, refined.status
     else:
-        tr = build_transport(problem, cancel_check=cancel_check)
+        tr = build_transport(problem, cancel_check=cancel_check, **terminal_args)
         solution = solve_policy(problem, tr, progress=publish_policy, cancel_check=cancel_check)
 
     converged = solution.converged and adaptive_status in (None, "indicator_tolerance")
@@ -232,8 +242,9 @@ def _solve(
         "history_decimated": len(history_view) < len(history),
         "adaptive_history": adaptive_history,
         "plot": _plot(problem, tr, solution),
+        **evidence,
         "workspace_snapshot": validate_optimal_control_record(
-            {"version": CONTRACT_VERSION, "problem": normalized, "result": snapshot}
+            {"version": CONTRACT_VERSION, "problem": normalized, "result": snapshot, **evidence}
         ),
     }
     response = _response(
@@ -252,7 +263,14 @@ def _solve(
     if token is not None:
         # Rollout reads just the mesh and action catalog, not nodal transport tables.
         empty = np.empty(0)
-        compact = Transport(tr.mesh, tr.actions, empty, empty, empty, empty)
+        session_terminal_args = (
+            {"terminal": tr.terminal, "terminal_mode": tr.terminal_mode}
+            if terminal is not None
+            else {}
+        )
+        compact = Transport(
+            tr.mesh, tr.actions, empty, empty, empty, empty, **session_terminal_args
+        )
         _SESSION = _Session(
             token,
             req["project_id"],
@@ -292,6 +310,9 @@ def _rollout(
             _list(payload.get("initial_state"), "initial_state", len(problem.states))
         )
     ]
+    point_target = problem.terminal_lqr
+    if point_target and any(x0[i] != point_target.point[i] for i in point_target.constant_indices):
+        raise _invalid("initial_state", "As referências devem coincidir com o ponto de equilíbrio.")
     horizon = _number(payload.get("horizon"), "horizon")
     if horizon < 0:
         raise _invalid("horizon", "Informe horizonte de observação não negativo.")
@@ -304,7 +325,7 @@ def _rollout(
         raise _invalid("step", "Informe passo de observação positivo.")
     holds, substeps = horizon / problem.dt, min(horizon, problem.dt) / step
     if (
-        not problem.contains_target(x0)
+        (problem.terminal_lqr is not None or not problem.contains_target(x0))
         and all(
             var.lower <= value <= var.upper for var, value in zip(problem.states, x0, strict=True)
         )
@@ -318,6 +339,10 @@ def _rollout(
             "Reduza o horizonte ou use um passo maior para produzir um traçado limitado.",
             parameters={"field": "horizon", "max_trace_steps": _MAX_TRACE_STEPS},
         )
+    opts: dict[str, Any] = {}
+    if problem.terminal_lqr is not None:
+        opts["continue_after_contact"] = True
+        opts["use_local_lqr"] = problem.terminal_lqr.use_local_lqr
     r = rollout_policy(
         problem,
         session.transport,
@@ -326,6 +351,7 @@ def _rollout(
         horizon,
         step=step,
         cancel_check=cancel_check,
+        **opts,
     )
     if len(r.actions) > _MAX_TRACE_STEPS:
         raise ResourceLimitError(
@@ -349,6 +375,15 @@ def _rollout(
         "warnings": warnings,
         "detail": r.detail,
     }
+    if point_target is not None:
+        result.update(
+            arrival_time=r.arrival_time,
+            terminal_cost=r.terminal_cost,
+            switches=r.switches,
+            target_exits=r.target_exits,
+            target_returns=r.target_returns,
+            **_terminal_evidence(session.transport.terminal),
+        )
     return _response(
         req,
         problem,
@@ -359,6 +394,22 @@ def _rollout(
         diagnostics={"config_hash": config_hash, "adaptive_status": session.adaptive_status},
         warnings=warnings,
     )
+
+
+def _build_terminal(problem: OptimalControlProblem, cancel_check: Callable[[], bool] | None) -> Any:
+    if problem.terminal_lqr is None:
+        return None
+    from control_lab.optimization.optimal_control.terminal_lqr import build_terminal_lqr
+
+    return build_terminal_lqr(problem, cancelled=cancel_check)
+
+
+def _terminal_evidence(terminal: Any) -> dict[str, Any]:
+    if terminal is None:
+        return {}
+    from control_lab.optimization.optimal_control.terminal_lqr import terminal_lqr_evidence
+
+    return {"target_lqr": terminal_lqr_evidence(terminal)}
 
 
 def handle(
@@ -387,6 +438,7 @@ def handle(
                 "budget": problem.grid_budget(),
                 "cost_assurance": problem.cost_assurance,
                 "dynamics_is_affine_in_actions": problem.dynamics_is_affine_in_actions,
+                **_terminal_evidence(_build_terminal(problem, cancel_check)),
             },
         )
     if not _LOCK.acquire(blocking=False):

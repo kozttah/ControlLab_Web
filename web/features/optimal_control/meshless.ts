@@ -1,9 +1,10 @@
 import { parseDecimalInput } from "../../app/decimal_input.ts";
-import { MESHLESS_BATTERY_ACTION_LIMITS, type MeshlessBatteryActionSelectionDto, type MeshlessNetworkArchitectureDto, type OptimalControlProblemDto as Problem } from "../../bridge/protocol/optimal_control.ts";
+import { MESHLESS_BATTERY_ACTION_LIMITS, type MeshlessBatteryActionSelectionDto, type MeshlessNetworkArchitectureDto, type OptimalControlTargetDto, type OptimalControlProblemDto } from "../../bridge/protocol/optimal_control.ts";
 
 export const meshlessOps={prepare:"optimal_control.meshless_prepare",train:"optimal_control.meshless_train",diagnose:"optimal_control.meshless_diagnose"} as const;
 export type Battery=MeshlessBatteryActionSelectionDto & {initial_states:number[][]; arrival_timeout:number; post_contact_window:number; substeps:number; seed:number};
 export type Training={points?:number; validation_points?:number; updates:number; warmup?:number; block_size?:number; batch_size?:number; seed:number};
+type Problem = OptimalControlProblemDto<OptimalControlTargetDto>;
 export type MeshlessProblem=MeshlessNetworkArchitectureDto & Pick<Problem,"states"|"actions"|"dynamics"|"target"|"dt"|"model_revision">&{
   version:"1.0";mode:"meshless"; use_gauss_newton:boolean; profile:"desktop"|"mobile";substeps:number;
   nominal_action?:number[];
@@ -13,8 +14,8 @@ export type MeshlessProblem=MeshlessNetworkArchitectureDto & Pick<Problem,"state
 export type MeshlessRun=Record<string,unknown>&{reason:string};
 export type MeshlessDiagnostic={status:"pending"|"incomplete"|"completed_with_issues"|"completed_without_issues";battery_hash?:string;runs?:MeshlessRun[]};
 export type MeshlessSnapshot={synthesis_hash:string;weights_hash:string;actor:unknown;critic:unknown;history:unknown[]};
-export type MeshlessRecord={version:"1.0";problem:MeshlessProblem;snapshot?:MeshlessSnapshot|null;diagnostic?:MeshlessDiagnostic};
-export type MeshlessResult={problem?:MeshlessProblem;config_hash?:string;budget?:Record<string,unknown>;weights?:MeshlessSnapshot;weights_hash?:string;
+export type MeshlessRecord={version:"1.0";problem:MeshlessProblem;snapshot?:MeshlessSnapshot|null;diagnostic?:MeshlessDiagnostic;target_lqr?:Readonly<Record<string,unknown>>};
+export type MeshlessResult={problem?:MeshlessProblem;config_hash?:string;budget?:Record<string,unknown>;target_lqr?:Readonly<Record<string,unknown>>;weights?:MeshlessSnapshot;weights_hash?:string;
   diagnostic?:MeshlessDiagnostic;workspace_snapshot?:MeshlessRecord;history?:Record<string,unknown>[]};
 export const batteryLabels:Record<MeshlessDiagnostic["status"],string>={
   pending:"Pendente",incomplete:"Incompleto",completed_with_issues:"Concluído com ocorrências",completed_without_issues:"Concluído sem ocorrências",
@@ -25,7 +26,7 @@ export function readBatteryStates(raw:string,n:number):number[][] {
     throw new Error(`Partidas: informe 2 a 32 linhas, com ${n} números separados por ponto e vírgula em cada linha.`);
   return rows;
 }
-export function batteryDefaults(states:Problem["states"],target:Problem["target"]):number[][] {
+export function batteryDefaults(states:Problem["states"],target:Extract<Problem["target"],{ lower: number[] }>):number[][] {
   const middle=states.map((s,i)=>s.lower===s.upper?s.lower:(target.lower[i]+target.upper[i])/2);
   for(const f of [0.35,0.65]) for(let i=0;i<states.length;i++){
     const low=target.lower[i]-states[i].lower,high=states[i].upper-target.upper[i];

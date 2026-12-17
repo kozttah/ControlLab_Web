@@ -53,6 +53,11 @@ class RolloutResult:
     hold_period: float
     warnings: tuple[str, ...]
     detail: str | None
+    arrival_time: float | None = None
+    terminal_cost: float | None = None
+    switches: tuple[tuple[float, str], ...] = ()
+    target_exits: int = 0
+    target_returns: int = 0
 
 
 class _OutsideDomain(Exception):
@@ -98,6 +103,8 @@ def _inside(x: np.ndarray, transport: Transport) -> bool:
 
 
 def _value_at(x: np.ndarray, transport: Transport, values: np.ndarray) -> float:
+    if transport.terminal is not None and transport.terminal.contains(x):
+        return transport.terminal.harmonic_value(x, transport.terminal_mode)
     indices, weights, valid = transport.mesh.stencils(x[None, :])
     width = len(x) + 1
     if (
@@ -128,12 +135,16 @@ def _choose(
     values: np.ndarray,
     x: np.ndarray,
     cancel_check: Callable[[], bool] | None,
+    *,
+    allow_terminal_start: bool = False,
 ) -> int | None:
     best = math.inf
     selected = None
     for i, u in enumerate(transport.actions):
         _check_cancel(cancel_check)
-        transition = held_transition(problem, x, u)
+        transition = held_transition(
+            problem, x, u, terminal=transport.terminal, allow_terminal_start=allow_terminal_start
+        )
         if transition is None:
             continue
         endpoint, g = transition
@@ -144,7 +155,13 @@ def _choose(
 
 
 def _rk4(
-    problem: OptimalControlProblem, transport: Transport, x: np.ndarray, u: np.ndarray, h: float
+    problem: OptimalControlProblem,
+    transport: Transport,
+    x: np.ndarray,
+    u: np.ndarray,
+    h: float,
+    *,
+    accumulate_cost: bool = True,
 ) -> tuple[np.ndarray, float]:
     def domain_checked(z: np.ndarray) -> None:
         if not np.all(np.isfinite(z)):
@@ -154,7 +171,7 @@ def _rk4(
 
     def rates(z: np.ndarray) -> tuple[np.ndarray, float]:
         domain_checked(z)  # Never evaluate a user expression outside its declared box.
-        return problem.dynamics_at(z, u), problem.cost_at(z, u)
+        return problem.dynamics_at(z, u), problem.cost_at(z, u) if accumulate_cost else 0.0
 
     with np.errstate(over="ignore", invalid="ignore", under="ignore"):
         k1, c1 = rates(x)
@@ -184,6 +201,8 @@ def rollout_policy(
     *,
     step: float | None = None,
     cancel_check: Callable[[], bool] | None = None,
+    continue_after_contact: bool = False,
+    use_local_lqr: bool | None = None,
 ) -> RolloutResult:
     """Run bounded RK4 using only the supplied, in-memory solution and catalogue.
 
@@ -209,7 +228,28 @@ def rollout_policy(
     times = [0.0]
     states = [x]
     indices: list[int] = []
+    controls: list[np.ndarray] = []
     cost = 0.0
+    arrival: float | None = None
+    terminal_cost: float | None = None
+    switches: list[tuple[float, str]] = []
+    target_exits = target_returns = 0
+    terminal = transport.terminal
+    local_enabled = bool(
+        getattr(getattr(problem, "terminal_lqr", None), "use_local_lqr", False)
+        if use_local_lqr is None
+        else use_local_lqr
+    )
+
+    def in_target(x: np.ndarray) -> bool:
+        return terminal.contains(x) if terminal is not None else problem.contains_target(x)
+
+    def contribution(x: np.ndarray) -> float:
+        if terminal is None:
+            return 0.0
+        w = terminal.harmonic_value(x, transport.terminal_mode)
+        return float(w / (1 - w)) if w < 1 else float("inf")
+
     initial_value: float | None = None
     warnings = ["sampled_target_detection"]
     if not solution.converged:
@@ -217,7 +257,12 @@ def rollout_policy(
 
     def finish(reason: StopReason, detail: str | None = None) -> RolloutResult:
         ua = np.asarray(indices, dtype=np.int32)
-        arrays = (np.asarray(times), np.stack(states), transport.actions[ua], ua)
+        arrays = (
+            np.asarray(times),
+            np.stack(states),
+            np.asarray(controls).reshape(-1, len(problem.actions)),
+            ua,
+        )
         for a in arrays:
             a.flags.writeable = False
         return RolloutResult(
@@ -230,16 +275,24 @@ def rollout_policy(
             problem.dt,
             tuple(warnings),
             detail,
+            arrival,
+            terminal_cost,
+            tuple(switches),
+            target_exits,
+            target_returns,
         )
 
     try:
         _check_cancel(cancel_check)
         if not _inside(x, transport):
             return finish("initial_state_outside_domain")
-        if problem.contains_target(x):
-            initial_value = 0.0
-            return finish("target_reached")
-        initial_value = _value_at(x, transport, values)
+        if in_target(x):
+            initial_value = _value_at(x, transport, values) if terminal is not None else 0.0
+            arrival, terminal_cost = 0.0, contribution(x)
+            if terminal is None or not (continue_after_contact or local_enabled):
+                return finish("target_reached")
+        else:
+            initial_value = _value_at(x, transport, values)
         if initial_value == 1:
             return finish("saturated", "O valor em malha não certifica inalcançabilidade contínua.")
         if initial_value >= 0.95:
@@ -255,15 +308,34 @@ def rollout_policy(
         if n_holds * max(1, math.ceil(per_hold)) > limit:
             return finish("step_limit", "Diminua o horizonte ou aumente o passo de observação.")
 
-        # Anchor both clocks to avoid unnecessary reselection at RK4 substeps.
+        # A detected contact interrupts the exterior hold for the local law.
         t = 0.0
-        for k in range(1, n_holds + 1):
-            chosen = _choose(problem, transport, values, x, cancel_check)
-            if chosen is None:
-                return finish("no_admissible_action")
-            u = transport.actions[chosen]
-            hold_end = end if k == n_holds else min(end, k * problem.dt)
-            hold_start = t
+        previous_mode = "external"
+        while t < end:
+            use_local = terminal is not None and local_enabled and in_target(x)
+            mode = "local" if use_local else "external"
+            if previous_mode != mode:
+                switches.append((t, mode))
+                previous_mode = mode
+            if use_local and terminal is not None:
+                chosen, u = -1, np.asarray(terminal.action(x), dtype=float)
+                if not np.all(np.isfinite(u)) or any(
+                    not v.lower <= q <= v.upper for q, v in zip(u, problem.actions, strict=True)
+                ):
+                    return finish("no_admissible_action", "Comando local fora dos limites.")
+            else:
+                found = _choose(
+                    problem,
+                    transport,
+                    values,
+                    x,
+                    cancel_check,
+                    allow_terminal_start=terminal is not None and arrival is not None,
+                )
+                if found is None:
+                    return finish("no_admissible_action")
+                chosen, u = found, transport.actions[found]
+            hold_start, hold_end = t, min(end, t + problem.dt)
             for j in range(1, limit + 1):
                 _check_cancel(cancel_check)
                 if len(indices) >= limit:
@@ -271,20 +343,31 @@ def rollout_policy(
                 next_t = min(hold_end, hold_start + j * maximum)
                 if next_t <= t:
                     return finish("numerical_failure", "O relógio não avança no passo solicitado.")
-                candidate, step_cost = _rk4(problem, transport, x, u, next_t - t)
+                was_inside = in_target(x)
+                candidate, step_cost = _rk4(
+                    problem, transport, x, u, next_t - t, accumulate_cost=arrival is None
+                )
                 if not math.isfinite(cost + step_cost):
                     return finish("numerical_failure", "Custo acumulado não finito.")
                 x, t, cost = candidate, next_t, cost + step_cost
-                times.append(t)
                 states.append(x)
+                times.append(t)
                 indices.append(chosen)
-                if problem.contains_target(x):
-                    return finish("target_reached")
-                if next_t == hold_end:
+                controls.append(u.copy())
+                inside = in_target(x)
+                first = arrival is None and inside
+                if first:
+                    arrival, terminal_cost = t, contribution(x)
+                    if terminal is None or not (continue_after_contact or local_enabled):
+                        return finish("target_reached")
+                elif arrival is not None:
+                    target_exits += int(was_inside and not inside)
+                    target_returns += int(not was_inside and inside)
+                if (
+                    terminal is not None and local_enabled and inside != use_local
+                ) or t == hold_end:
                     break
-            if t == end:
-                return finish("simulation_horizon")
-        return finish("step_limit")
+        return finish("simulation_horizon")
     except CancelledError:
         return finish("cancelled")
     except _OutsideDomain as exc:

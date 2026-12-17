@@ -1,10 +1,10 @@
 import { parseDecimalInput } from "../../app/decimal_input.ts";
-import type { OptimalControlProblemDto as Problem } from "../../bridge/protocol/optimal_control.ts";
+import type { MeshlessNetworkArchitectureDto, OptimalControlProblemDto as Problem } from "../../bridge/protocol/optimal_control.ts";
 
 export const meshlessOps={prepare:"optimal_control.meshless_prepare",train:"optimal_control.meshless_train",diagnose:"optimal_control.meshless_diagnose"} as const;
 export type Battery={initial_states:number[][]; arrival_timeout:number; post_contact_window:number; substeps:number; seed:number};
 export type Training={points?:number; validation_points?:number; updates:number; warmup?:number; block_size?:number; batch_size?:number; seed:number};
-export type MeshlessProblem=Pick<Problem,"states"|"actions"|"dynamics"|"target"|"dt"|"model_revision">&{
+export type MeshlessProblem=MeshlessNetworkArchitectureDto & Pick<Problem,"states"|"actions"|"dynamics"|"target"|"dt"|"model_revision">&{
   version:"1.0";mode:"meshless"; use_gauss_newton:boolean; profile:"desktop"|"mobile";substeps:number;
   nominal_action?:number[];
   training:Training;test_battery:Battery;

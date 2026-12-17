@@ -278,6 +278,12 @@
         "model_revision": {
           "type": "integer",
           "minimum": 0
+        },
+        "actor_hidden_layers": {
+          "$ref": "#/$defs/hiddenLayers"
+        },
+        "critic_hidden_layers": {
+          "$ref": "#/$defs/hiddenLayers"
         }
       },
       "required": [
@@ -320,13 +326,13 @@
                         "type": "number"
                       },
                       "minItems": 1,
-                      "maxItems": 32
+                      "maxItems": 128
                     },
                     "minItems": 1,
-                    "maxItems": 32
+                    "maxItems": 128
                   },
-                  "minItems": 3,
-                  "maxItems": 3
+                  "minItems": 2,
+                  "maxItems": 4
                 },
                 "biases": {
                   "type": "array",
@@ -336,10 +342,10 @@
                       "type": "number"
                     },
                     "minItems": 1,
-                    "maxItems": 32
+                    "maxItems": 128
                   },
-                  "minItems": 3,
-                  "maxItems": 3
+                  "minItems": 2,
+                  "maxItems": 4
                 }
               },
               "required": [
@@ -361,13 +367,13 @@
                         "type": "number"
                       },
                       "minItems": 1,
-                      "maxItems": 32
+                      "maxItems": 128
                     },
                     "minItems": 1,
-                    "maxItems": 32
+                    "maxItems": 128
                   },
-                  "minItems": 3,
-                  "maxItems": 3
+                  "minItems": 2,
+                  "maxItems": 4
                 },
                 "biases": {
                   "type": "array",
@@ -377,10 +383,10 @@
                       "type": "number"
                     },
                     "minItems": 1,
-                    "maxItems": 32
+                    "maxItems": 128
                   },
-                  "minItems": 3,
-                  "maxItems": 3
+                  "minItems": 2,
+                  "maxItems": 4
                 }
               },
               "required": [
@@ -445,5 +451,21 @@
   "required": [
     "problem"
   ],
-  "additionalProperties": false
+  "additionalProperties": false,
+  "$defs": {
+    "hiddenLayers": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 128
+      },
+      "minItems": 1,
+      "maxItems": 3,
+      "default": [
+        32,
+        32
+      ]
+    }
+  }
 }

@@ -8,29 +8,37 @@ from time import perf_counter
 import numpy as np
 from scipy.special import expit
 
+from control_lab.core.meshless import DEFAULT_HIDDEN_LAYERS, parameter_count
 from control_lab.diagnostics import ResourceLimitError, ValidationError
 
 from .meshless_greedy import greedy_action
 from .meshless_model import MeshlessModel, harmonic_transport
 
 
-class Network:
-    """Two width-32 ReLU layers; output activation is task specific."""
+def _hidden_layers(problem, role):
+    # Legacy callers without explicit topology retain the original architecture.
+    return getattr(problem, f"{role}_hidden_layers", DEFAULT_HIDDEN_LAYERS)
 
-    def __init__(self, n, p, rng, actor=False):
+
+class Network:
+    """Dense ReLU hidden layers; the task fixes the output activation."""
+
+    def __init__(self, n, p, rng, actor=False, *, hidden_layers=DEFAULT_HIDDEN_LAYERS):
         self.actor = actor
         self.params = []
-        for a, b in ((n, 32), (32, 32), (32, p)):
+        sizes = (n, *hidden_layers, p)
+        for a, b in zip(sizes[:-1], sizes[1:], strict=True):
             self.params.extend((rng.normal(0, np.sqrt(2 / (a + b)), (a, b)), np.zeros(b)))
         self.m = [np.zeros_like(p) for p in self.params]
         self.v = [np.zeros_like(p) for p in self.params]
         self.t = 0
 
     def forward(self, x):
-        z = np.maximum(0, x @ self.params[0] + self.params[1])
-        h = np.maximum(0, z @ self.params[2] + self.params[3])
-        raw = h @ self.params[4] + self.params[5]
-        return (np.tanh(raw) if self.actor else expit(raw)), z, h
+        activations = [x]
+        for weights, biases in zip(self.params[:-2:2], self.params[1:-2:2], strict=True):
+            activations.append(np.maximum(0, activations[-1] @ weights + biases))
+        raw = activations[-1] @ self.params[-2] + self.params[-1]
+        return (np.tanh(raw) if self.actor else expit(raw)), activations, raw
 
     def epoch(self, x, target, batch, rng, cancelled):
         for start in range(0, len(x), batch):
@@ -39,12 +47,20 @@ class Network:
             if start == 0:
                 indices = rng.permutation(len(x))
             i = indices[start : start + batch]
-            y, z, h = self.forward(x[i])
-            d = 2 * (y - target[i]) / y.size
-            d *= (1 - y * y) if self.actor else y * (1 - y)
-            d2 = (d @ self.params[4].T) * (h > 0)
-            d1 = (d2 @ self.params[2].T) * (z > 0)
-            grads = (x[i].T @ d1, d1.sum(0), z.T @ d2, d2.sum(0), h.T @ d, d.sum(0))
+            y, activations, _ = self.forward(x[i])
+            delta = 2 * (y - target[i]) / y.size
+            delta *= (1 - y * y) if self.actor else y * (1 - y)
+            # Compute all gradients before updating any layer (including its
+            # outgoing weights, which are needed to backpropagate the delta).
+            deltas = [delta]
+            for layer in range(len(activations) - 1, 0, -1):
+                delta = (delta @ self.params[2 * layer].T) * (activations[layer] > 0)
+                deltas.append(delta)
+            grads = [
+                grad
+                for inputs, layer_delta in zip(activations, reversed(deltas), strict=True)
+                for grad in (inputs.T @ layer_delta, layer_delta.sum(0))
+            ]
             self.t += 1
             for j, g in enumerate(grads):
                 self.m[j] = 0.9 * self.m[j] + 0.1 * g
@@ -80,13 +96,15 @@ def meshless_actor(problem, weights):
     m = len(model.action_lower)
     ws = [np.asarray(a, dtype=float) for a in weights["weights"]]
     bs = [np.asarray(a, dtype=float) for a in weights["biases"]]
+    hidden = _hidden_layers(problem, "actor")
+    sizes = (n, *hidden, m)
     if (
-        [w.shape for w in ws] != [(n, 32), (32, 32), (32, m)]
-        or [b.shape for b in bs] != [(32,), (32,), (m,)]
+        [w.shape for w in ws] != list(zip(sizes[:-1], sizes[1:], strict=True))
+        or [b.shape for b in bs] != [(size,) for size in sizes[1:]]
         or not all(np.isfinite(a).all() for a in (*ws, *bs))
     ):
         raise ValueError("invalid meshless actor weights")
-    network = Network(n, m, np.random.default_rng(0), True)
+    network = Network(n, m, np.random.default_rng(0), True, hidden_layers=hidden)
     network.params = [p for pair in zip(ws, bs) for p in pair]
     return _actor(model, network)
 
@@ -260,8 +278,14 @@ def estimate_meshless_gpi_resources(problem, options=None):
     """Conservative working-set estimate, not measured worker memory."""
     spec = options or problem.training
     n, m = len(problem.states), len(problem.actions)
-    pc = (n + 1) * 32 + 33 * 32 + 33
-    pa = (n + 1) * 32 + 33 * 32 + 33 * m
+    actor_hidden = _hidden_layers(problem, "actor")
+    critic_hidden = _hidden_layers(problem, "critic")
+    pc = parameter_count(n, 1, critic_hidden)
+    pa = parameter_count(n, m, actor_hidden)
+    # Only one network is backpropagated at any moment. Account for its
+    # forward activations, deltas, matmul temporaries and ReLU masks, while
+    # retaining the original conservative padding for small networks.
+    batch_layer_slots = max(320, 5 * sum(actor_hidden), 5 * sum(critic_hidden))
     batch = min(spec.points, spec.batch_size)
     diagnostic_steps = len(problem.test_battery.initial_states) * (
         2
@@ -274,7 +298,7 @@ def estimate_meshless_gpi_resources(problem, options=None):
     arrays = 8 * (
         spec.points * (5 * n + 4 * m + 16)
         + spec.validation_points * (4 * n + 4 * m + 16)
-        + batch * (10 * 32 + n + m)
+        + batch * (batch_layer_slots + n + m)
         + 6 * (pc + pa)
     )
     trajectories = diagnostic_steps * (n + m + 3) * 160
@@ -297,17 +321,20 @@ def train_meshless_gpi(problem, options=None, *, progress=None, cancelled=None):
     ceiling = 256_000_000 if getattr(problem, "profile", "desktop") == "mobile" else 1_400_000_000
     if resources["estimated_peak_bytes"] > ceiling:
         raise ResourceLimitError("Orçamento sem malha insuficiente para treino e bateria.")
+    largest_network = max(resources["actor_parameters"], resources["critic_parameters"])
+    coverage_error = "effective training sample count must exceed parameters of each network"
+    if spec.points <= largest_network:
+        raise ValidationError(coverage_error)
     model = MeshlessModel.from_problem(problem)
     rng = np.random.default_rng(spec.seed)
     samples = model.sample_splits(spec.points, spec.validation_points, 1, spec.seed)
     x, val = np.asarray(samples["train"]), np.asarray(samples["validation"])
     normx = np.asarray(model.normalize_state(x))
     n, m = normx.shape[1], model.action_lower.size
-    critic, actor = Network(n, 1, rng), Network(n, m, rng, True)
-    if len(x) <= max(sum(p.size for p in net.params) for net in (critic, actor)):
-        raise ValidationError(
-            "effective training sample count must exceed parameters of each network"
-        )
+    if len(x) <= largest_network:
+        raise ValidationError(coverage_error)
+    critic = Network(n, 1, rng, hidden_layers=_hidden_layers(problem, "critic"))
+    actor = Network(n, m, rng, True, hidden_layers=_hidden_layers(problem, "actor"))
     policy = _actor(model, actor)
     nominal = np.asarray(
         problem.nominal_action
@@ -320,8 +347,8 @@ def train_meshless_gpi(problem, options=None, *, progress=None, cancelled=None):
     start = perf_counter()
 
     def logit(y):
-        _, _, h = critic.forward(np.asarray(model.normalize_state(y))[None, :])
-        return float((h @ critic.params[4] + critic.params[5])[0, 0])
+        _, _, raw = critic.forward(np.asarray(model.normalize_state(y))[None, :])
+        return float(raw[0, 0])
 
     cost = problem.cost
     stage_factor = None
@@ -443,7 +470,7 @@ def train_meshless_gpi(problem, options=None, *, progress=None, cancelled=None):
 
     def actor_epoch(teacher):
         ua, _, valid, _ = teacher
-        if valid.sum() <= sum(p.size for p in actor.params):
+        if valid.sum() <= resources["actor_parameters"]:
             raise ValidationError("effective actor coverage after exclusions is insufficient")
         return actor.epoch(normx[valid], ua[valid], spec.batch_size, rng, cancel)
 

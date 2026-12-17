@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import hashlib
+import itertools
 import math
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -24,10 +26,17 @@ if TYPE_CHECKING:
     from control_lab.fuzzy.symbolic_qlpv import ParsedExpression
 
 VERSION = "1.0"
+DEFAULT_HIDDEN_LAYERS = (32, 32)
 
 
 def _vector(raw: Any, field: str, n: int) -> tuple[float, ...]:
     return tuple(_number(v, f"{field}[{i}]") for i, v in enumerate(_list(raw, field, n)))
+
+
+def _hidden_layers(raw: Any, field: str) -> tuple[int, ...]:
+    if not isinstance(raw, (list, tuple)) or not 1 <= len(raw) <= 3:
+        raise _invalid(field, "Informe de 1 a 3 camadas ocultas.")
+    return tuple(_count(width, f"{field}[{i}]", 1, 128) for i, width in enumerate(raw))
 
 
 def _positive(raw: Any, field: str) -> float:
@@ -107,6 +116,8 @@ class MeshlessProblem:
     test_battery: TestBattery
     profile: str
     model_revision: int
+    actor_hidden_layers: tuple[int, ...] = DEFAULT_HIDDEN_LAYERS
+    critic_hidden_layers: tuple[int, ...] = DEFAULT_HIDDEN_LAYERS
 
     @classmethod
     def from_dict(cls, value: Any) -> MeshlessProblem:
@@ -129,6 +140,8 @@ class MeshlessProblem:
                 "test_battery",
                 "profile",
                 "model_revision",
+                "actor_hidden_layers",
+                "critic_hidden_layers",
             },
         )
         if d.get("version", VERSION) != VERSION or d.get("mode") != "meshless":
@@ -184,7 +197,15 @@ class MeshlessProblem:
                 for key, (value, lower, upper) in defaults.items()
             }
         )
-        if training.points <= parameter_count(n, max(m, 1)):
+        topology = {
+            field: _hidden_layers(d.get(field, DEFAULT_HIDDEN_LAYERS), field)
+            for field in ("actor_hidden_layers", "critic_hidden_layers")
+        }
+        counts = (
+            parameter_count(n, m, topology["actor_hidden_layers"]),
+            parameter_count(n, 1, topology["critic_hidden_layers"]),
+        )
+        if training.points <= max(counts):
             raise _invalid("training.points", "Exija mais pontos que parâmetros por rede.")
         if training.warmup > training.updates:
             raise _invalid("training.warmup", "O aquecimento excede o orçamento de atualizações.")
@@ -258,6 +279,8 @@ class MeshlessProblem:
             battery,
             profile,
             revision,
+            topology["actor_hidden_layers"],
+            topology["critic_hidden_layers"],
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -266,6 +289,15 @@ class MeshlessProblem:
             if isinstance(self.cost, QuadraticCost)
             else (None if self.cost is None else self.cost.source)
         )
+        # Omit the legacy default so existing archives and hashes stay compatible.
+        topology = {
+            field: list(layers)
+            for field, layers in (
+                ("actor_hidden_layers", self.actor_hidden_layers),
+                ("critic_hidden_layers", self.critic_hidden_layers),
+            )
+            if layers != DEFAULT_HIDDEN_LAYERS
+        }
         return {
             "version": VERSION,
             "mode": "meshless",
@@ -282,6 +314,7 @@ class MeshlessProblem:
             "test_battery": asdict(self.test_battery),
             "profile": self.profile,
             "model_revision": self.model_revision,
+            **topology,
         }
 
     @property
@@ -294,6 +327,7 @@ class MeshlessProblem:
         return _digest([self.synthesis_hash, weights_hash, asdict(self.test_battery)])
 
 
-def parameter_count(d: int, p: int) -> int:
-    """Count affine weights and biases for the initial 32 x 32 MLP."""
-    return (d + 1) * 32 + 33 * 32 + 33 * p
+def parameter_count(d: int, p: int, hidden_layers: Sequence[int] = DEFAULT_HIDDEN_LAYERS) -> int:
+    """Count trainable affine weights and biases, including the output layer."""
+    widths = (d, *hidden_layers, p)
+    return sum((a + 1) * b for a, b in itertools.pairwise(widths))

@@ -1,5 +1,6 @@
 """Meshless RPC validation, trajectory/summary separation, and passive replay."""
 
+import itertools
 import sys
 from types import ModuleType
 
@@ -83,15 +84,19 @@ def stub_train(monkeypatch):
         }
 
     def train(p, *, progress, cancelled):
-        network = {
-            "weights": [[[0] * 32] * 6, [[0] * 32] * 32, [[0]] * 32],
-            "biases": [[0] * 32, [0] * 32, [0]],
-        }
+        def network(hidden, outputs):
+            widths = (len(p.states), *hidden, outputs)
+            dims = list(itertools.pairwise(widths))
+            return {
+                "weights": [[[0] * b for _ in range(a)] for a, b in dims],
+                "biases": [[0] * b for _, b in dims],
+            }
+
         if progress:
             progress({"kind": "meshless_train", "completed": 1, "total": 1})
         return {
-            "actor": network,
-            "critic": network,
+            "actor": network(p.actor_hidden_layers, len(p.actions)),
+            "critic": network(p.critic_hidden_layers, 1),
             "diagnostic": run(p, None, progress=progress, cancelled=cancelled),
         }
 
@@ -101,8 +106,11 @@ def stub_train(monkeypatch):
     monkeypatch.setitem(sys.modules, backend.__name__, backend)
 
 
-def test_train_reopen_and_diagnose(stub_train):
+@pytest.mark.parametrize("custom", [False, True])
+def test_train_reopen_and_diagnose(stub_train, custom):
     p = problem()
+    if custom:
+        p.update(actor_hidden_layers=[16, 8, 4], critic_hidden_layers=[128])
     updates = []
     r = request(PREFIX + "train", {"problem": p}, progress=updates.append)
     assert r["status"] == "warning" and updates
@@ -117,7 +125,7 @@ def test_train_reopen_and_diagnose(stub_train):
     redo = request(PREFIX + "diagnose", {"problem": p, "weights": data["weights"]})["result"]
     assert redo["weights_hash"] == data["weights_hash"]
     assert redo["diagnostic_hash"] != data["diagnostic_hash"]
-    p["use_gauss_newton"] = True
+    p["actor_hidden_layers"] = [1]
     stale = request(PREFIX + "diagnose", {"problem": p, "weights": data["weights"]})
     assert stale["error"]["code"] == "VALIDATION_ERROR"
 
@@ -134,3 +142,31 @@ def test_signed_zero_survives_browser_json_roundtrip(stub_train):
     weights["actor"]["biases"][0][0] = -0.0
     returned = request(PREFIX + "diagnose", {"problem": p, "weights": weights})
     assert returned["result"]["weights_hash"] == data["weights_hash"]
+
+
+def test_preview_counts_and_memory_follow_topology():
+    p = problem()
+    pre = request(PREFIX + "prepare", {"problem": p})["result"]
+    p.update(actor_hidden_layers=[16, 8, 4], critic_hidden_layers=[128, 8])
+    changed = request(PREFIX + "prepare", {"problem": p})["result"]
+    assert changed["config_hash"] != pre["config_hash"]
+    assert changed["problem"]["actor_hidden_layers"] == [16, 8, 4]
+    assert changed["problem"]["critic_hidden_layers"] == [128, 8]
+    budget = changed["budget"]
+    assert budget["actor_parameters"] == 7 * 16 + 17 * 8 + 9 * 4 + 5
+    assert budget["critic_parameters"] == 7 * 128 + 129 * 8 + 9
+    assert budget["estimated_bytes"] > pre["budget"]["estimated_bytes"]
+    assert (
+        budget["estimated_dynamics_evaluations"] == pre["budget"]["estimated_dynamics_evaluations"]
+    )
+
+
+@pytest.mark.parametrize("field", ["actor_hidden_layers", "critic_hidden_layers"])
+def test_preview_rejects_equality_of_points_and_parameters(field):
+    p = problem()
+    p.update(actor_hidden_layers=[1], critic_hidden_layers=[1])
+    p[field] = [16]  # 16 * 7 + 17 * 1 == 129.
+    p["training"] = {"points": 129}
+    result = request(PREFIX + "prepare", {"problem": p})
+    assert result["error"]["code"] == "VALIDATION_ERROR"
+    assert result["error"]["parameters"]["field"] == "training.points"

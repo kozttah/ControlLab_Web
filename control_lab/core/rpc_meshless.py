@@ -22,7 +22,9 @@ DIAGNOSE = "optimal_control.meshless_diagnose"
 def budget(problem: MeshlessProblem) -> dict[str, Any]:
     """Reject oversized work before allocating model transitions or networks."""
     t, d, m = problem.training, len(problem.states), len(problem.actions)
-    critic_parameters, actor_parameters = parameter_count(d, 1), parameter_count(d, m)
+    critic_parameters = parameter_count(d, 1, problem.critic_hidden_layers)
+    actor_parameters = parameter_count(d, m, problem.actor_hidden_layers)
+    hidden_activations = max(sum(problem.actor_hidden_layers), sum(problem.critic_hidden_layers))
     fixed_blocks = math.ceil((t.updates - t.warmup) / t.block_size)
     improvements = t.warmup + fixed_blocks
     # Include propagation for the reflected proposal itself, as well as scoring it.
@@ -46,7 +48,7 @@ def budget(problem: MeshlessProblem) -> dict[str, Any]:
     estimate = (
         (critic_parameters + actor_parameters) * 8 * 16
         + (t.points + t.validation_points) * (6 * d + 4 * m + 24) * 8 * 4
-        + t.batch_size * (d + m + 256) * 8 * 8
+        + t.batch_size * (d + m + 4 * hidden_activations) * 8 * 8
         + trace_points * (d + m + 8) * 8 * 16
     )
     ceilings = {
@@ -56,7 +58,7 @@ def budget(problem: MeshlessProblem) -> dict[str, Any]:
     max_bytes, max_calls, max_trace = ceilings[problem.profile]
     if estimate > max_bytes or train_calls + verify_calls > max_calls or trace_points > max_trace:
         raise ResourceLimitError(
-            "O ensaio sem malha excede o orçamento. Reduza pontos, atualizações ou a bateria.",
+            "O ensaio sem malha excede o orçamento. Reduza a arquitetura, pontos, atualizações ou a bateria.",
             parameters={
                 "estimated_bytes": estimate,
                 "max_bytes": max_bytes,

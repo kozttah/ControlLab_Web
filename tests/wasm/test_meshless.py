@@ -178,3 +178,48 @@ def test_real_meshless_paired_gn(browser_harness):
         paired[str(gn)]["gn_accepted"] = sum(row["gn_accepted"] for row in result["history"])
     assert paired["False"]["gn_accepted"] == 0
     h.record("meshless-6d-paired-seed-73", paired)
+
+
+def test_custom_actor_exact_multilayer_action_in_real_worker(browser_harness):
+    """The real actor uses all configured layers, the fixed tanh and box scaling."""
+    p = meshless_problem(6, False, "desktop")
+    p.update(
+        dynamics=["u", "0", "0", "0", "0", "0"],
+        actions=[{"name": "u", "lower": -2, "upper": 1}],
+        actor_hidden_layers=[2, 3, 2],
+        critic_hidden_layers=[1],
+        dt=0.5,
+    )
+    p["test_battery"].update(
+        initial_states=[[0.3, 0, 0, 0, 0, 0], [0.4, 0, 0, 0, 0, 0.02]],
+        arrival_timeout=1,
+    )
+    h = browser_harness
+    pre = h.rpc(meshless_request("prepare", p))
+    assert pre["status"] == "success", pre
+    plan = pre["result"]["budget"]
+    assert (plan["actor_parameters"], plan["critic_parameters"]) == (14 + 9 + 8 + 3, 9)
+    req = meshless_request("diagnose", p)
+    req["payload"]["weights"] = {
+        "synthesis_hash": pre["result"]["config_hash"],
+        "actor": {
+            "weights": [
+                [[1, -1]] + [[0, 0]] * 5,
+                [[2, 0, 0], [0, 0, 0]],
+                [[1, 0], [0, 0], [0, 0]],
+                [[1], [0]],
+            ],
+            "biases": [[0.4, 0], [-0.8, 0, 0], [-0.2, 0], [0.1]],
+        },
+        "critic": {"weights": [[[0]] * 6, [[0]]], "biases": [[0], [0]]},
+    }
+    response = h.rpc(req)
+    assert response["status"] == "warning", response
+    runs = response["result"]["diagnostic"]["runs"]
+    assert len(runs) == 2
+    for run, x0 in zip(runs, (0.3, 0.4), strict=True):
+        # On these samples the logit is exactly 2*x0 - 0.1 by direct algebra.
+        # The input box is [-2, 1]; the plant is an integrator with held input.
+        u = -0.5 + 1.5 * math.tanh(2 * x0 - 0.1)
+        assert run["actions"][0] == pytest.approx([u], rel=1e-12, abs=1e-12)
+        assert run["states"][1][0] == pytest.approx(x0 + 0.5 * u, rel=1e-12, abs=1e-12)

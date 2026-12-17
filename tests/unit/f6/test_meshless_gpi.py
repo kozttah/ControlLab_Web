@@ -1,6 +1,9 @@
 from types import SimpleNamespace
 
 import numpy as np
+import pytest
+
+from control_lab.diagnostics import ValidationError
 
 from control_lab.optimization.optimal_control import meshless_gpi as g
 
@@ -40,19 +43,59 @@ def test_diagnose_continues_same_actor_after_contact(monkeypatch):
     assert len(calls) == 3
 
 
-def test_frozen_targets_compatible_with_dense_training():
+@pytest.mark.parametrize("hidden", [(32, 32), (9,), (5, 7, 3)])
+@pytest.mark.parametrize("actor", [False, True])
+def test_frozen_targets_compatible_with_dense_training(hidden, actor):
     rng = np.random.default_rng(4)
-    net = g.Network(6, 1, rng)
+    net = g.Network(6, 1, rng, actor, hidden_layers=hidden)
     x = rng.normal(size=(120, 6))
     y = np.full((120, 1), 0.2)
     before = np.mean((net.forward(x)[0] - y) ** 2)
     for _ in range(10):
         assert net.epoch(x, y, 20, rng, lambda: False)
     assert np.mean((net.forward(x)[0] - y) ** 2) < before
-    assert len(net.export()["weights"]) == 3
+    shapes = [np.shape(w) for w in net.export()["weights"]]
+    widths = (6, *hidden, 1)
+    assert shapes == list(zip(widths[:-1], widths[1:], strict=True))
+    pred, _, raw = net.forward(x)
+    np.testing.assert_array_equal(pred, np.tanh(raw) if actor else g.expit(raw))
 
 
-def test_paired_modes_and_replay_without_online_teacher(monkeypatch):
+@pytest.mark.parametrize("actor", [False, True])
+def test_custom_backprop_matches_finite_difference(actor):
+    rng = np.random.default_rng(81)
+    net = g.Network(2, 2 if actor else 1, rng, actor, hidden_layers=(3, 2, 4))
+    # Avoid ReLU kinks for the central finite-difference oracle.
+    for w, b in zip(net.params[::2], net.params[1::2], strict=True):
+        w *= 0.1
+        b[:] = 0.2
+    x = rng.normal(size=(4, 2))
+    target = rng.uniform(size=(4, 2 if actor else 1))
+
+    def loss():
+        return np.mean((net.forward(x)[0] - target) ** 2)
+
+    oracle = []
+    h = 1e-6
+    for layer in net.params:
+        expected = np.zeros_like(layer)
+        for i in np.ndindex(layer.shape):
+            saved = layer[i]
+            layer[i] = saved + h
+            plus = loss()
+            layer[i] = saved - h
+            minus = loss()
+            layer[i] = saved
+            expected[i] = (plus - minus) / (2 * h)
+        oracle.append(expected)
+    assert net.epoch(x, target, len(x), rng, lambda: False)
+    for m, expected in zip(net.m, oracle, strict=True):
+        # First Adam update has m = (1 - beta_1) times the initial gradient.
+        np.testing.assert_allclose(m / 0.1, expected, rtol=1e-5, atol=2e-9)
+
+
+@pytest.mark.parametrize("topologies", [None, ((9,), (17, 7, 9))])
+def test_paired_modes_and_replay_without_online_teacher(monkeypatch, topologies):
     opts = SimpleNamespace(
         points=1400, validation_points=9, updates=2, warmup=1, block_size=2, batch_size=128, seed=42
     )
@@ -80,6 +123,8 @@ def test_paired_modes_and_replay_without_online_teacher(monkeypatch):
         dynamics_at=lambda x, u: 0.2 * (-x + u[0]),
         cost_at=lambda x, u: 1.0,
     )
+    if topologies is not None:
+        problem.actor_hidden_layers, problem.critic_hidden_layers = topologies
     actual = g.greedy_action
     flags = []
 
@@ -127,6 +172,16 @@ def test_paired_modes_and_replay_without_online_teacher(monkeypatch):
         ]
         assert flags and all(f is gn for f in flags)
         assert result["status"] == "completed"
+        for role, p in [("actor", 1), ("critic", 1)]:
+            widths = (6, *getattr(problem, f"{role}_hidden_layers", (32, 32)), p)
+            pairs = list(zip(widths[:-1], widths[1:], strict=True))
+            assert [np.shape(w) for w in result[role]["weights"]] == pairs
+            assert result["resources"][f"{role}_parameters"] == sum((a + 1) * b for a, b in pairs)
+        if topologies is not None:
+            problem.actor_hidden_layers = (32, 32)
+            with pytest.raises(ValueError, match="invalid meshless actor weights"):
+                g.meshless_actor(problem, result["actor"])
+            problem.actor_hidden_layers = topologies[0]
         calls_before = len(flags)
         replay = g.diagnose_meshless_actor(problem, g.meshless_actor(problem, result["actor"]))
         assert replay["runs"] == result["diagnostic"]["runs"]
@@ -173,3 +228,32 @@ def test_positive_tiny_post_contact_window_requires_an_integrated_hold(monkeypat
     assert calls == [1.0]
     assert not run["window_completed"] and run["reason"] == "numerical_failure"
     assert result["status"] == "completed_with_issues"
+
+
+def test_oversized_architecture_rejected_before_allocation(monkeypatch):
+    problem = SimpleNamespace(
+        states=[None] * 6,
+        actions=[None],
+        dt=0.1,
+        actor_hidden_layers=(128, 128, 128),
+        critic_hidden_layers=(32, 32),
+        training=SimpleNamespace(
+            points=3072, validation_points=512, updates=64, warmup=8, batch_size=128
+        ),
+        test_battery=SimpleNamespace(
+            initial_states=[None, None], arrival_timeout=1, post_contact_window=1
+        ),
+    )
+    wide_resources = g.estimate_meshless_gpi_resources(problem)
+    assert wide_resources["actor_parameters"] == 7 * 128 + 2 * 129 * 128 + 129
+    problem.actor_hidden_layers = (32, 32)
+    default_resources = g.estimate_meshless_gpi_resources(problem)
+    assert wide_resources["estimated_peak_bytes"] > default_resources["estimated_peak_bytes"]
+    problem.actor_hidden_layers = (128, 128, 128)
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("training tried to construct the model before rejecting infeasible coverage")
+
+    monkeypatch.setattr(g.MeshlessModel, "from_problem", unexpected)
+    with pytest.raises(ValidationError, match="effective training sample count"):
+        g.train_meshless_gpi(problem)

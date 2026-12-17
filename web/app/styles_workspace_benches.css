@@ -93,6 +93,13 @@
 .optimal-control-bench input[type=checkbox] { flex: none; }
 .optimal-equations { display: block; margin-block: .7rem; font-family: monospace; }
 .optimal-toggle { display: flex; gap: .5rem; align-items: center; margin-block: .4rem; }
+.optimal-network-architecture { margin-block: .8rem; }
+.optimal-network-flow { list-style: none; display: grid; gap: 1.25rem; padding: 0; margin-block: 1rem; }
+.optimal-network-flow li { position: relative; border: 1px solid currentColor; border-radius: .35rem; padding: .45rem .65rem; }
+.optimal-network-flow li:not(:first-child)::before { content: "↓"; position: absolute; inset: -1.3rem auto auto calc(50% - .35em); }
+.optimal-network-flow .optimal-network-fixed { border-style: dashed; }
+.optimal-network-flow .optimal-network-trained { border-inline-start: .3rem solid var(--accent); }
+.optimal-network-flow span, .optimal-network-count { display: block; }
 .optimal-table { max-height: 17rem; overflow: auto; }
 .optimal-plot { display: block; width: 100%; max-width: 42rem; height: auto; }
 .optimal-plot text { font-size: 17px; }

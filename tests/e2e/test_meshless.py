@@ -132,3 +132,80 @@ def test_coupled_thermal_gallery_loads_two_actuators_and_six_starts(browser_fixt
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
     finally:
         page.close()
+
+
+def test_custom_networks_through_mobile_browser(browser_fixture, tmp_path):  # noqa: F811
+    """Different depths really reach the trainer, not only a cosmetic diagram."""
+    browser, origin = browser_fixture
+    page = browser.new_page(viewport={"width": 390, "height": 840}, service_workers="block")
+    page.set_default_timeout(30_000)
+    page.add_init_script(f"({TAP})();")
+    try:
+        page.goto(origin + "/preview/")
+        page.locator("#tab-optimal_control").click()
+        arch = page.locator("#optimal-network-architecture")
+        page.locator("#optimal-mode").select_option("grid")
+        page.locator("#optimal-states-count").select_option("5")
+        expect(arch).not_to_be_visible()
+        page.locator("#optimal-example").select_option("meshless-demo")
+        page.locator("#optimal-load-example").click()
+        expect(arch).to_be_visible()
+        arch.locator("summary").click()
+        page.locator("#optimal-actor-hidden-count").select_option("1")
+        page.locator("#optimal-actor-hidden-1").fill("9")
+        page.locator("#optimal-critic-hidden-count").select_option("3")
+        for i, width in enumerate(("11", "7", "5"), start=1):
+            page.locator(f"#optimal-critic-hidden-{i}").fill(width)
+        for label in ("ator", "crítico"):
+            expect(page.get_by_role("list", name=f"Diagrama em sequência: {label}")).to_be_visible()
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+        page.locator("#optimal-meshless-updates").fill("2")
+        page.locator("#optimal-meshless-points").fill("256")
+        page.locator("#optimal-prepare").click()
+        prepared = wait_rpc(page, "optimal_control.meshless_prepare", 1)
+        assert prepared["status"] == "success", prepared
+        budget = prepared["result"]["budget"]
+        assert (budget["actor_parameters"], budget["critic_parameters"]) == (73, 207)
+        page.locator("#optimal-solve").click()
+        trained = wait_rpc(page, "optimal_control.meshless_train", 1)
+        assert trained["status"] == "warning", trained
+        result = trained["result"]
+        snapshot = result["weights"]
+        for role, widths, rows in (
+            ("actor", [9, 1], [6, 9]),
+            ("critic", [11, 7, 5, 1], [6, 11, 7, 5]),
+        ):
+            assert [len(b) for b in snapshot[role]["biases"]] == widths
+            assert [len(w) for w in snapshot[role]["weights"]] == rows
+            assert all(
+                len(row) == width
+                for matrix, width in zip(snapshot[role]["weights"], widths, strict=True)
+                for row in matrix
+            )
+        page.locator("#optimal-workspace-save").click()
+        page.locator("#btn-header-export-ctrlab").click()
+        with page.expect_download(timeout=30_000) as download:
+            page.locator("#export-modal-download").click()
+        archive = tmp_path / "arch.ctrlab"
+        download.value.save_as(archive)
+        with zipfile.ZipFile(archive) as handle:
+            persisted = json.loads(handle.read("exports/meshless_control.json"))
+        assert persisted["problem"]["actor_hidden_layers"] == [9]
+        assert persisted["problem"]["critic_hidden_layers"] == [11, 7, 5]
+        assert persisted["snapshot"]["weights_hash"] == result["weights_hash"]
+        page.locator("#ctrlab-file-input").set_input_files(archive)
+        wait_rpc(page, "io.import_ctrlab", 1)
+        if page.locator("#tab-optimal_control").get_attribute("aria-selected") != "true":
+            page.locator("#tab-optimal_control").click()
+        page.locator("#optimal-meshless-rerun").click()
+        repeated = wait_rpc(page, "optimal_control.meshless_diagnose", 1)["result"]
+        assert repeated["weights_hash"] == result["weights_hash"]
+        assert repeated["diagnostic_hash"] == result["diagnostic_hash"]
+        assert len(rpc_results(page, "optimal_control.meshless_train")) == 1
+        if arch.get_attribute("open") is None:
+            arch.locator("summary").click()
+        expect(page.locator("#optimal-critic-hidden-3")).to_have_value("5")
+        page.locator("#optimal-actor-hidden-1").fill("8")
+        expect(page.locator("#optimal-meshless-rerun")).to_be_disabled()
+    finally:
+        page.close()

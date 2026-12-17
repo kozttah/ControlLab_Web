@@ -13,6 +13,30 @@ export const MESHLESS_OPERATIONS = {
   train: "optimal_control.meshless_train",
   diagnose: "optimal_control.meshless_diagnose",
 } as const;
+export const MESHLESS_ARCHITECTURE_LIMITS = {
+  maxHiddenLayers: 3,
+  maxHiddenWidth: 128,
+  defaultHiddenLayers: [32, 32],
+} as const;
+
+/** Optional only for older projects; Python owns the legacy-default expansion. */
+export interface MeshlessNetworkArchitectureDto {
+  actor_hidden_layers?: number[];
+  critic_hidden_layers?: number[];
+}
+
+export function isMeshlessHiddenLayers(value: unknown): value is number[] {
+  if (!Array.isArray(value) || value.length < 1 || value.length > MESHLESS_ARCHITECTURE_LIMITS.maxHiddenLayers) {
+    return false;
+  }
+  // Index explicitly so a sparse array cannot evade validation.
+  for (let i = 0; i < value.length; ++i) {
+    const width: unknown = value[i];
+    if (typeof width !== "number" || !Number.isInteger(width) || width < 1 ||
+        width > MESHLESS_ARCHITECTURE_LIMITS.maxHiddenWidth) return false;
+  }
+  return true;
+}
 type MeshlessOperation = typeof MESHLESS_OPERATIONS[keyof typeof MESHLESS_OPERATIONS];
 export type MeshlessProgress = { kind: "meshless_train" | "meshless_diagnose"; completed: number; total: number };
 export interface MeshlessProgressEvent { request_id: string; progress: MeshlessProgress; }

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import json
 from collections.abc import Mapping
 from typing import Any
@@ -16,11 +17,14 @@ from control_lab.io.optimal_control import MAX_RECORD_BYTES
 ARTIFACT_PATH = "exports/meshless_control.json"
 
 
-def _network(raw: Any, field: str, inputs: int, outputs: int) -> dict[str, Any]:
+def _network(
+    raw: Any, field: str, inputs: int, outputs: int, hidden_layers: tuple[int, ...]
+) -> dict[str, Any]:
     data = _object(raw, field, {"weights", "biases"})
-    shapes = ((inputs, 32), (32, 32), (32, outputs))
-    matrices = _list(data.get("weights"), f"{field}.weights", 3)
-    vectors = _list(data.get("biases"), f"{field}.biases", 3)
+    widths = (inputs, *hidden_layers, outputs)
+    shapes = tuple(itertools.pairwise(widths))
+    matrices = _list(data.get("weights"), f"{field}.weights", len(shapes))
+    vectors = _list(data.get("biases"), f"{field}.biases", len(shapes))
     return {
         "weights": [
             [
@@ -51,9 +55,19 @@ def validate_meshless_record(value: Any, *, config_only: bool = False) -> dict[s
         )
         if s.get("synthesis_hash") == problem.synthesis_hash:
             actor = _network(
-                s.get("actor"), "snapshot.actor", len(problem.states), len(problem.actions)
+                s.get("actor"),
+                "snapshot.actor",
+                len(problem.states),
+                len(problem.actions),
+                problem.actor_hidden_layers,
             )
-            critic = _network(s.get("critic"), "snapshot.critic", len(problem.states), 1)
+            critic = _network(
+                s.get("critic"),
+                "snapshot.critic",
+                len(problem.states),
+                1,
+                problem.critic_hidden_layers,
+            )
             weights_hash = _digest([actor, critic])
             if s.get("weights_hash", weights_hash) != weights_hash:
                 raise _invalid("snapshot.weights_hash", "Assinatura dos pesos não confere.")

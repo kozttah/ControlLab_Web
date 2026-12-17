@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  OPTIMAL_CONTROL_OPERATIONS as OPS, MESHLESS_OPERATIONS as MESH, type MeshlessProgressEvent, parseOptimalControlProgress, type OptimalControlProblemDto,
+  OPTIMAL_CONTROL_OPERATIONS as OPS, MESHLESS_OPERATIONS as MESH, type MeshlessNetworkArchitectureDto,
+  type MeshlessProgressEvent, parseOptimalControlProgress, type OptimalControlProblemDto,
   type OptimalControlProgressEvent, type RpcRequest, type RpcResponse,
 } from "../../../web/bridge/protocol.ts";
 import { PyodideEngineClient } from "../../../web/bridge/pyodide_client.ts";
@@ -30,6 +31,7 @@ function fakeWorker() {
   let runtimes = 0;
   let delay = false;
   let proxyReleases = 0;
+  const dispatched: RpcRequest[] = [];
   const loader: PyodideLoaderFn = async () => {
     const token = (++runtimes).toString(16).padStart(48,"a");
     const output = (doc: RpcRequest, data: Record<string, unknown>): RpcResponse => ({
@@ -52,6 +54,7 @@ function fakeWorker() {
           ) => {
             const {request:doc} = proxy.toJs?.() as {request:RpcRequest};
             assert.equal(typeof kwargs.cancel_check,"function");
+            dispatched.push(structuredClone(doc));
             if (doc.operation === OPS.solve) {
               const send = kwargs.progress as (event: unknown) => void;
               send({...report, mean_value:Infinity});
@@ -78,7 +81,7 @@ function fakeWorker() {
     workerFactory:()=>createMessageChannelWorkerTransport({pyodideLoader:loader}),
     storeOptions:{dbName:`optimal-test-${++serial}`,idbFactory:new InMemoryIDBFactory()},
   });
-  return {client,setDelay:(value:boolean)=>{delay=value;},released:()=>proxyReleases};
+  return {client,setDelay:(value:boolean)=>{delay=value;},released:()=>proxyReleases,dispatched};
 }
 
 test("optimal progress whitelists numeric fields and bounds without forwarding supplied extra keys", () => {
@@ -185,4 +188,51 @@ test("meshless emits training and mandatory diagnostics separately, cancels and 
     assert.equal(restored.status,"success");
     assert.deepEqual(restored.result!.weights,persisted);
   } finally {f.client.dispose();}
+});
+
+
+test("meshless preserves independent architectures from prepare to restored diagnose", async () => {
+  const f = fakeWorker();
+  const custom = {
+    states: Array.from({ length: 6 }, (_, i) => ({ name: `x${i}` })),
+    actor_hidden_layers: [1, 128],
+    critic_hidden_layers: [16, 8, 4],
+  } satisfies MeshlessNetworkArchitectureDto & { states: unknown[] };
+  try {
+    const prepared = await f.client.execute(request(MESH.prepare, { problem: custom }));
+    assert.equal(prepared.status, "success");
+    const trained = await f.client.execute(request(MESH.train, { problem: custom }));
+    assert.equal(trained.status, "success");
+    const payload = JSON.parse(JSON.stringify({ problem: custom, weights: trained.result!.weights }));
+    const diagnosed = await f.client.execute(request(MESH.diagnose, payload));
+    assert.equal(diagnosed.status, "success");
+    assert.deepEqual(f.dispatched.filter(row => Object.values(MESH).includes(row.operation as typeof MESH[keyof typeof MESH]))
+      .map(row => [row.operation, row.payload.problem]), [
+        [MESH.prepare, custom], [MESH.train, custom], [MESH.diagnose, custom],
+    ]);
+    assert.deepEqual(diagnosed.result?.weights, trained.result?.weights);
+    const legacy = { states: custom.states };
+    assert.equal((await f.client.execute(request(MESH.prepare, { problem: legacy }))).status, "success");
+    assert.deepEqual(f.dispatched.at(-1)?.payload.problem, legacy);
+  } finally {
+    f.client.dispose();
+  }
+});
+
+test("meshless rejects supplied invalid architecture before invoking Python", async () => {
+  const f = fakeWorker();
+  const states = Array.from({ length: 6 }, (_, i) => ({ name: `x${i}` }));
+  try {
+    for (const field of ["actor_hidden_layers", "critic_hidden_layers"]) {
+      for (const invalid of [null, "32", [], [0], [-1], [129], [1.5], ["2"], [true], [2, 2, 2, 2]]) {
+        const input = request(MESH.train, { problem: { states, [field]: invalid } });
+        const response = await f.client.execute(input);
+        assert.equal(response.error?.code, "VALIDATION_ERROR", JSON.stringify(invalid));
+        assert.equal(response.error?.parameters?.field, field);
+        assert.ok(!f.dispatched.some(row => row.request_id === input.request_id));
+      }
+    }
+  } finally {
+    f.client.dispose();
+  }
 });

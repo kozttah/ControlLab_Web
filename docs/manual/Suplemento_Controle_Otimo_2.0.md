@@ -80,3 +80,12 @@ O **ator** aprende a reproduzir comandos melhorados dentro da caixa. Sem Gauss�
 No **Registro no Workspace**, guarde o ensaio completo e use **Salvar .ctrlab**. Ao reabrir, os pesos salvos permitem repetir os testes sem retreinar. A opção de guardar só a configuração não leva os pesos. Mudar somente a bateria preserva a política, mas invalida o diagnóstico anterior; use **Repetir testes sem retreinar**. Mudar a síntese (por exemplo, dinâmica, custo ou Gauss–Newton) exige novo treino.
 
 Veja também a [seção 6 do documento diretor](../architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md#6-fase-5--controle-aproximado-sem-malha-de-6-a-20-estados) para os detalhes numéricos e critérios de aceite.
+
+
+### Configurar as redes
+
+No modo experimental, abra **Arquitetura das redes**. Escolha de uma a três camadas ocultas para cada rede, com 1 a 128 neurônios em cada camada. O padrão continua sendo duas camadas de 32 para o ator e para o crítico. O diagrama indica o que é treinado (pesos e vieses) e o que é fixo (normalização, ativações e escalas). Só o ator produz o comando, limitado pela caixa de atuação. A saída do crítico é o valor harmônico estimado, não o custo em segundos.
+
+Cada rede precisa ter menos parâmetros que os pontos efetivos usados para ajustá-la, inclusive após excluir amostras sem ação admissível no caso do ator. Uma rede maior também pode exigir mais memória e tempo. Ao trocar a arquitetura, prepare e treine de novo. O arquivo de projeto guarda as duas topologias; projetos anteriores mantêm o padrão.
+
+Para comparar uma camada de 64 neurônios com duas de 32, mude só a rede que quer estudar. Mantenha semente, pontos, atualizações, integração e partidas. Como a inicialização e o embaralhamento compartilham um gerador, mudar uma largura pode mudar os sorteios seguintes mesmo com a mesma semente; repita com outras sementes. Compare tempo, chegadas e permanência no alvo além da perda de treino. Aumentar a rede não corrige, por si só, uma política que recebeu exemplos de ação ruins.

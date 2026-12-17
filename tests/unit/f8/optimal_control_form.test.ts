@@ -67,3 +67,21 @@ test("galeria oferece rede térmica acoplada com quatro zonas sem atuação dire
     assert.match(equation, /\^3/);
   }
 });
+
+import { MESHLESS_ARCHITECTURE_LIMITS } from "../../../web/bridge/protocol/optimal_control.ts";
+import { countTrainableParameters, readHiddenLayers } from "../../../web/features/optimal_control/network_architecture.ts";
+
+test("arquiteturas aceitam de uma a três camadas, sem notação ambígua", () => {
+  assert.deepEqual(readHiddenLayers(["1"]), [1]);
+  assert.deepEqual(readHiddenLayers([" 4 ", "7", "128"]), [4, 7, 128]);
+  for (const widths of [[], ["1","2","3","4"], [""], ["0"], ["129"], ["1,5"], ["2.5"], ["2e0"], ["-2"]]) {
+    assert.throws(() => readHiddenLayers(widths), /camadas ocultas|neurônios/);
+  }
+});
+
+test("contagem de pesos e vieses inclui a camada de saída do ator e do crítico", () => {
+  assert.equal(countTrainableParameters(6, MESHLESS_ARCHITECTURE_LIMITS.defaultHiddenLayers, 2), 1346);
+  assert.equal(countTrainableParameters(6, [4], 2), 38);
+  assert.equal(countTrainableParameters(6, [4,7,3], 1), 91);
+  assert.equal(countTrainableParameters(20, [128,128,128], 4), 36228);
+});

@@ -8,6 +8,7 @@ import { OPTIMAL_CONTROL_OPERATIONS as ops, optimalControlToken,
 import { historyChart, timeCharts, valueChart } from "../../charts/optimal_control_charts.ts";
 import { expressionToWire, numberFrom, numberText, samples } from "./form.ts";
 import { batteryDefaults,batteryLabels,meshlessExample,meshlessThermalExample,meshlessOps,meshlessTraining,readBatteryStates,type MeshlessProblem,type MeshlessRecord,type MeshlessResult,type MeshlessRun as MeshlessResultRun } from "./meshless.ts";
+import { NetworkArchitecture } from "./network_architecture.ts";
 import { element, show } from "../../app/optimal_control_ui_util.ts";
 
 type Identity = { project_id: string; project_revision: number };
@@ -73,6 +74,7 @@ export class OptimalControlView {
   private readonly approximation: HTMLElement;
   private readonly gridObservation: HTMLElement;
   private readonly gn: HTMLInputElement;
+  private readonly architecture: NetworkArchitecture;
   private readonly trainingPoints: HTMLInputElement;
   private readonly trainingSeed: HTMLInputElement;
   private readonly updates: HTMLInputElement;
@@ -191,6 +193,8 @@ export class OptimalControlView {
     this.trainingSeed=this.field(train,"meshless-seed","Semente do treino","0",true,16,"training.seed");
     this.updates=this.field(train,"meshless-updates","Atualizações do crítico","64",true,8,"training.updates");
     this.trainSubsteps=this.field(train,"meshless-substeps","Subpassos RK4 no treino","1",true,8,"substeps");
+    this.architecture = new NetworkArchitecture(this.doc, (key, node) => this.diagnosticFields.set(key, node));
+    this.approximation.append(this.architecture.panel);
     this.batteryFields=this.el("details");this.batteryFields.append(this.el("summary","Partidas e janela da bateria obrigatória"));this.approximation.append(this.batteryFields);
     this.batteryFields.append(this.el("p","Uma partida por linha. Separe coordenadas por ponto e vírgula. Em branco, use duas partidas determinísticas fora do alvo; os valores usados aparecem na prévia."));
     const startsLabel=this.el("label","Partidas inéditas (opcional)");
@@ -384,6 +388,7 @@ export class OptimalControlView {
   }
 
   private refreshHints():void {
+    if (this.isMeshless()) this.architecture.render(this.states.length, this.actions.length, numberFrom(this.trainingPoints));
     const names=[...this.states,...this.actions].map(row=>row.name.value.trim()).filter(Boolean);
     this.dynamicsPreview.textContent=`Símbolos: ${names.join("; ")||"—"}. `+
       this.states.map((row,i)=>`d(${row.name.value||`x${i+1}`})/dt = ${row.expression.value||"…"}`).join(" · ");
@@ -541,7 +546,7 @@ export class OptimalControlView {
     }));
     this.meshFields.hidden=meshless;this.approximation.hidden=!meshless;this.gridObservation.hidden=meshless;
     this.solve.textContent=meshless?"Treinar e testar em malha fechada":"Calcular política";
-    if(resize){this.gn.checked=false;this.starts.value="";this.meshlessTemplate=undefined;this.resize();}
+    if(resize){this.gn.checked=false;this.starts.value="";this.meshlessTemplate=undefined;this.architecture.restore();this.resize();}
   }
   public getMeshlessRecord():MeshlessRecord|undefined {
     return this.meshlessArchive?structuredClone(this.meshlessArchive):undefined;
@@ -562,6 +567,8 @@ export class OptimalControlView {
     this.arrival.value=numberText(p.test_battery.arrival_timeout);this.window.value=numberText(p.test_battery.post_contact_window);
     this.verifySubsteps.value=numberText(p.test_battery.substeps);this.testSeed.value=numberText(p.test_battery.seed);
     this.starts.value=p.test_battery.initial_states.map(row=>row.map(numberText).join("; ")).join("\n");
+    this.architecture.restore(p);
+    this.architecture.render(this.states.length, this.actions.length, numberFrom(this.trainingPoints));
     this.meshlessRecord=record;this.meshlessPrepared=p;this.meshlessIdentity=this.opts.context();
     this.meshlessResult={weights:record.snapshot??undefined,
       history:record.snapshot?.history as MeshlessResult["history"],diagnostic:record.diagnostic};
@@ -581,11 +588,14 @@ export class OptimalControlView {
       :expressionToWire(this.costs.value)||null;
     const initial_states=this.starts.value.trim()?readBatteryStates(this.starts.value,states.length):batteryDefaults(states,target);
     if(initial_states.length<2)throw new Error("Não há duas partidas padrão fora do alvo. Informe partidas admissíveis.");
+    const points = numberFrom(this.trainingPoints);
+    const architecture = this.architecture.read(points, states.length, actions.length, previous);
     return {version:"1.0",mode:"meshless",states,actions,dynamics:this.states.map(row=>expressionToWire(row.expression.value)),target,
       model_revision:this.revision,cost,dt:numberFrom(this.dt),substeps:numberFrom(this.trainSubsteps),use_gauss_newton:this.gn.checked,
       profile:this.profile.value==="mobile"?"mobile":"desktop",
       ...(previous?.nominal_action?.length===actions.length?{nominal_action:previous.nominal_action}:{}),
-      training:meshlessTraining(previous?.training,numberFrom(this.trainingPoints),numberFrom(this.updates),numberFrom(this.trainingSeed)),
+      ...architecture,
+      training:meshlessTraining(previous?.training,points,numberFrom(this.updates),numberFrom(this.trainingSeed)),
       test_battery:{initial_states,arrival_timeout:numberFrom(this.arrival),post_contact_window:numberFrom(this.window),
         substeps:numberFrom(this.verifySubsteps),seed:numberFrom(this.testSeed)}};
   }

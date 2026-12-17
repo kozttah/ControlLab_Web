@@ -21,6 +21,8 @@ import {
   OPTIMAL_CONTROL_OPERATIONS,
   MESHLESS_OPERATIONS,
   isMeshlessOperation,
+  isMeshlessHiddenLayers,
+  MESHLESS_ARCHITECTURE_LIMITS,
   parseMeshlessProgress,
   type MeshlessProgressEvent,
   isOptimalControlOperation,
@@ -1083,11 +1085,20 @@ export class PyodideWorkerRuntime {
       }
       if (isMeshlessOperation(request.operation)) {
         const problem = resolvedPayload.problem;
-        const states = isPlainObject(problem) ? problem.states : undefined;
-        if (!Array.isArray(states) || states.length < 6 || states.length > 20) {
+        if (!isPlainObject(problem) || !Array.isArray(problem.states) ||
+          problem.states.length < 6 || problem.states.length > 20) {
           throw new ControlLabBridgeError("VALIDATION_ERROR", "O modo sem malha aceita de 6 a 20 estados.", {
             parameters: { field: "problem.states" },
           });
+        }
+        for (const field of ["actor_hidden_layers", "critic_hidden_layers"] as const) {
+          if (Object.hasOwn(problem, field) && !isMeshlessHiddenLayers(problem[field])) {
+            const { maxHiddenLayers, maxHiddenWidth } = MESHLESS_ARCHITECTURE_LIMITS;
+            throw new ControlLabBridgeError("VALIDATION_ERROR",
+              `Informe de 1 a ${maxHiddenLayers} camadas ocultas, com 1 a ${maxHiddenWidth} neurônios por camada.`, {
+                parameters: { field },
+              });
+          }
         }
       }
       const result = await this.executePython(request, resolvedPayload, signal, packedBuffers, interrupt);

@@ -1,5 +1,5 @@
 # Bancada de controle ótimo
-_Subtítulo: Proposta técnica para a bancada · ControlLab Web 2.0 · v0.6 · Fases 2 e 5–9_
+_Subtítulo: Proposta técnica para a bancada · ControlLab Web 2.0 · v0.7 · Fases 2 e 5–10_
 
 ## 1. Objetivo e jornada
 
@@ -224,3 +224,46 @@ Incluir em g as duas pontas do trapézio e a dependência indireta pelo sucessor
 Implementar fita de operações da árvore validada e produtos vetor-jacobiano para todas as primitivas suportadas, com acumulação em símbolos repetidos e regras explícitas em pontos não suaves. Recusar operações sem derivada suportada com mensagem localizada. Retropropagar nos subpassos em ordem inversa e nos quatro estágios RK4 de k4 até k1, acumulando a contribuição de cada uso do comando retido. Evitar jacobiano completo por amostra. Orçar ativações, fita, cópias e lotes antes de executar. Preservar cancelamento e diagnóstico obrigatório.
 
 F9 deve comparar contra derivadas analíticas, diferenças centrais fora de quinas e biblioteca independente somente nos testes offline. Cobrir composição não linear, custo variável, escala, múltiplos subpassos, ambos os contornos e modos inválidos. Medir tempo e memória em 6/12/20 estados com 2/4/8 entradas e paridade no navegador. Em malha fechada comparar sementes pareadas, política fixa, frequências de alternância, método anterior e enumeração onde viável. Fixar limiares antes de medir. Exigir resultados por semente e separar treinamento da ação externa da estabilização local. Manter o modo optativo até avaliação independente.
+
+
+## 11. Fase 10 · VI harmônica e perda configurável do ator
+
+Após aceite da F9, **VI com crítico congelado e refinamento D16** será a sugestão inicial para novos treinos com ator MLP sem malha (6–20 estados). Esta seção prevalece sobre padrões de treino anteriores. Preservar GPI e a escolha independente de execução por enumeração ou MLP. Manter a malha de 1–5 estados e os modos legados. Projetos anteriores abrem com o método original e só migram por escolha explícita. A condição terminal segue a seção 9. O horizonte de treino não muda o problema de horizonte infinito.
+
+### 11.1. Sequência de cálculo
+
+1. Ajustar o crítico por iteração de valor (VI). Congelar a rede anterior durante cada regressão para o mínimo aproximado de $\bar Q(x,u)=H(g(x,u),\bar V(F(x,u)))$, com $H(s,w)=1-(1-w)/(1+s(1-w))$. Usar RK4 com retenção, custo trapezoidal e limites físicos. Resolver a busca sem consultar o ator. Referência contínua em comandos normalizados começa no nominal, testa extremos por coordenada e refina com gradiente projetado e busca de passo incluindo zero. Manter Gauss–Newton opcional, desligado por padrão. Registrar orçamento, desempate determinístico, validação inédita e parada por tolerância ou limite. A regressão neural não herda garantia de contração.
+2. Congelar os parâmetros finais e recalcular comandos gulosos $u_g$ e escores com esse crítico. Excluir e contar pontos sem sucessor admissível na supervisão. Falhar explicitamente se faltar suporte. O gradiente em relação ao estado continua disponível.
+3. Pré-treinar o ator limitado por tanh, depois refiná-lo mantendo o estado do Adam. Somente o ator muda. Na execução MLP externa basta uma avaliação determinística, sem busca, ruído ou otimização de horizonte. Dentro do alvo aplicar a estratégia terminal configurada.
+
+### 11.2. Composição da perda
+
+Cada etapa minimiza $\sum_i a_i L_i$ com pesos absolutos independentes. Médias em lote, ações em coordenadas normalizadas e retornos harmônicos. Não renormalizar a soma ao alterar uma caixa.
+
+| Termo selecionável | Definição | Pré-treino D16 | Refinamento D16 |
+|---|---|---:|---:|
+| Regressão R | Média dos erros quadráticos por componente entre ator e $u_g$ | 1 | 1 |
+| Bellman B | Média de $[\bar Q(x,\pi(x))-\bar Q(x,u_g)]_+$, derivada zero no empate | λ/2 | λ/2 |
+| Gradiente determinístico C | Média de $\bar Q(x,\pi(x))$ nos estados visitados ativos, cortando a derivada da distribuição dos estados | 0 | 0 |
+| Retropropagação no tempo D | Média do retorno $J_N$ diferenciado através da trajetória | 0 | λ/2 |
+| REINFORCE E | Estimador por razão de verossimilhança do retorno estocástico | 0 | 0 |
+
+Sugerir λ=1 para tempo mínimo e λ=100 para quadrático com tempo, portanto **0,5 ou 50** para cada termo de retorno ao ativá-lo. São pontos de partida do VANT normalizado. Para custo personalizado iniciar com λ=1 e sinalizar a necessidade de verificar escalas. Os pesos da perda não alteram Q, R ou o termo temporal do problema físico. B mede a perda frente ao professor aproximado. C coincide com o gradiente do resíduo assinado em estados fixos, mas não com B nem com o resíduo ao quadrado.
+
+Para D e E usar $S_t=\sum_{j<t}g_j$ e $J_N=H(S_\tau,w_\tau)$ até o primeiro contato, violação ou horizonte N. Usar crítico na truncagem, contorno harmônico configurado no contato e retorno 1 na violação. D propaga adjuntos pela fita da Fase 9, incluindo dependência do comando no estado e parâmetros compartilhados. Aplicar $\partial_s H=(1-w)^2/[1+s(1-w)]^2$ e $\partial_w H=1/[1+s(1-w)]^2$. Diferenciar o ramo ativo, sem derivar comparações. Contar saturação e gradiente nulo.
+
+Para E, amostrar $z_t=\mu_\theta(x_t)+\sigma\xi_t$ antes da tanh com ruído normal padrão. Usar a média por trajetória da soma temporal de $(J_N-H(S_t,\bar V(x_t)))\log p_\theta(z_t|x_t)$, destacando do grafo a vantagem, os estados e a amostra z. Diferenciar apenas a log-densidade com a amostra fixa. Registrar retorno separado dessa perda auxiliar. Fluxo aleatório independente e reprodutível. Em F somar D determinístico e E estocástico.
+
+### 11.3. Painel e rastreabilidade
+
+Mostrar D16 pronto para uso. Em **Personalizar perda do ator**, oferecer por etapa caixas, pesos, descrição e fórmula efetiva, opção de omitir etapa, restaurar sugestões e salvar combinação personalizada. Peso zero desativa cálculo e consumo correspondente. Exigir ao menos uma etapa e um termo positivo por etapa ativa, pesos finitos não negativos, horizonte inteiro positivo para C/D/E (16 inicialmente) e σ positivo finito para E (0,12 inicialmente). Aceitar vírgula decimal. Revalidar no núcleo. Preservar edições manuais ao mudar custo e oferecer reaplicação das sugestões. Bloquear combinações sem suporte ou orçamento explicando o motivo.
+
+Atalhos de reprodução com R de peso 1 e demais termos ativos de peso λ/2. A usa R nas duas etapas, B usa R+B, C usa R seguido de R+C. Os demais partem de R+B e mantêm ambos, acrescentando C em C+, D em D2/4/8/16, E em E ou D e E em F. Expor horizonte e orçamento em opções avançadas. Referência experimental de 160 iterações VI, 80 épocas iniciais e 100 atualizações de refinamento com lotes de 128, sujeita à estimativa prévia de recursos. Não reduzir silenciosamente o horizonte.
+
+Persistir versão, etapas, termos, pesos efetivos, horizonte, σ, sementes, orçamentos e motivo de parada no contrato, RPC, projeto e exportação. Exibir históricos brutos e ponderados, normas de gradiente por termo, tempo e memória. Permitir repetir só o ajuste do ator com crítico compatível, invalidando resultados obsoletos. Exigir diagnóstico em malha fechada após cada alteração antes de qualificar a política.
+
+### 11.4. Evidência e aceite
+
+No ensaio VANT 6D de 16 sementes, B e D16 atingiram respectivamente 1160 e 1230 permanências em 1384 partidas de tempo mínimo, 1306 e 1382 no quadrático com tempo. F obteve 1280 e 1362. O LQR local participou da permanência. São referências experimentais, sem garantia de transferência ou limiar automático de aceite.
+
+F9 deve pré-fixar tolerâncias, comparar sementes e partidas pareadas sem escolher épocas pelo teste, separar entrada, permanência, saídas, violações, custo nos sucessos comuns e latência. Comparar gulosa, GPI, A–F e ablações de pesos. Verificar crítico imutável, derivadas direcionais fora das quinas, estimador E em expectativa, cancelamento, orçamento em 6/12/20D, paridade CPython/Pyodide, persistência antiga e nova e regressão da malha. Publicar limites e resultados por semente antes de promover o padrão.

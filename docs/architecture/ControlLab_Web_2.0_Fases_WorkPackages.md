@@ -143,3 +143,21 @@ A [seção 8](ControlLab_Web_2.0_Controle_Otimo_Harmonico.md#8-fase-7--seleção
 | `WP-V2-P09-07-F7-WORKER` | Validar paridade, memória, cancelamento e persistência | `WP-V2-P09-06-F1-RPC` |
 | `WP-V2-P09-08-F8-PANEL` | Expor GPI direta e compatibilizar opções de execução | `WP-V2-P09-07-F7-WORKER` |
 | `WP-V2-P09-09-F9-CLOSE` | Auditar ciência, navegador, recursos, README, índice, manuais, PDF e Wiki | `WP-V2-P09-08-F8-PANEL` |
+
+## Fase 10 · VI harmônica e perda configurável do ator
+
+[Seção 11 da diretiva](ControlLab_Web_2.0_Controle_Otimo_Harmonico.md). Após a Fase 9, reutilizar a fita reversa e preservar a GPI opcional. D16 passa a padrão de novos treinos MLP após aceite da F9. Todos os pacotes abrem pendentes.
+
+| Pacote | Entrega | Dependência |
+|---|---|---|
+| `WP-V2-P10-01-F9-ORACLES` | Fixar oráculos de VI, gradientes, sementes e critérios de malha fechada | `WP-V2-P09-09-F9-CLOSE` |
+| `WP-V2-P10-02-F1-CONTRACT` | Versionar etapas, termos, pesos, sugestões e validação | `WP-V2-P10-01-F9-ORACLES` |
+| `WP-V2-P10-03-F6-VI` | Implementar VI independente do ator, busca e congelamento do crítico | `WP-V2-P10-02-F1-CONTRACT` |
+| `WP-V2-P10-04-F6-LOSS` | Compor regressão, lacuna de Bellman e gradiente determinístico | `WP-V2-P10-03-F6-VI` |
+| `WP-V2-P10-05-F6-BPTT` | Propagar adjuntos harmônicos com parada e horizonte configurável | `WP-V2-P10-04-F6-LOSS` |
+| `WP-V2-P10-06-F6-SCORE` | Implementar REINFORCE com baseline, sementes e combinação F | `WP-V2-P10-05-F6-BPTT` |
+| `WP-V2-P10-07-F6-TRAIN` | Integrar pré-treino, refinamento D16, perfis e métricas por termo | `WP-V2-P10-06-F6-SCORE` |
+| `WP-V2-P10-08-F1-RPC` | Validar orçamento, identidade do crítico, diagnósticos e RPC | `WP-V2-P10-07-F6-TRAIN` |
+| `WP-V2-P10-09-F7-WORKER` | Persistir configurações, migrar projetos e testar cancelamento | `WP-V2-P10-08-F1-RPC` |
+| `WP-V2-P10-10-F8-PANEL` | Oferecer D16, editor por etapa, sugestões e comparação em malha fechada | `WP-V2-P10-09-F7-WORKER` |
+| `WP-V2-P10-11-F9-CLOSE` | Auditar ciência, recursos, navegador, compatibilidade, README, índice, manuais, PDF e Wiki | `WP-V2-P10-10-F8-PANEL` |

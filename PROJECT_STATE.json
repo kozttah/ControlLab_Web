@@ -3957,6 +3957,209 @@
       "acceptance_cmd": "python scripts/project_governance.py && python -m pytest -q tests/wasm/test_meshless.py tests/e2e/test_meshless.py tests/e2e/test_optimal_control_e2e.py && python -m pytest -q tests/e2e/test_reverse_gpi_close.py",
       "status": "PENDING",
       "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md"
+    },
+    {
+      "wp_id": "WP-V2-P10-01-F9-ORACLES",
+      "front": "f9-integration-qa",
+      "phase": "V2.0-Phase-10",
+      "title": "Fixar oráculos de VI, gradientes, sementes e critérios de malha fechada",
+      "allowed_paths": [
+        "contracts/",
+        "tests/oracles/",
+        "tests/e2e/",
+        "tests/wasm/",
+        "tests/performance/",
+        "tests/security/",
+        "docs/",
+        "README.md"
+      ],
+      "dependencies": [
+        "WP-V2-P09-09-F9-CLOSE"
+      ],
+      "acceptance_cmd": "python -m pytest -q tests/oracles/test_actor_loss_oracles.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md"
+    },
+    {
+      "wp_id": "WP-V2-P10-02-F1-CONTRACT",
+      "front": "f1-core-io",
+      "phase": "V2.0-Phase-10",
+      "title": "Versionar etapas, termos, pesos, sugestões e validação",
+      "allowed_paths": [
+        "control_lab/core/",
+        "control_lab/io/",
+        "tests/unit/f1/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-V2-P10-01-F9-ORACLES"
+      ],
+      "acceptance_cmd": "python -m pytest -q tests/unit/f1/test_actor_loss_contract.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md"
+    },
+    {
+      "wp_id": "WP-V2-P10-03-F6-VI",
+      "front": "f6-optimization-lmi",
+      "phase": "V2.0-Phase-10",
+      "title": "Implementar VI independente do ator, busca e congelamento do crítico",
+      "allowed_paths": [
+        "control_lab/optimization/",
+        "tests/unit/f6/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-V2-P10-02-F1-CONTRACT"
+      ],
+      "acceptance_cmd": "python -m pytest -q tests/unit/f6/test_actor_loss_vi.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md"
+    },
+    {
+      "wp_id": "WP-V2-P10-04-F6-LOSS",
+      "front": "f6-optimization-lmi",
+      "phase": "V2.0-Phase-10",
+      "title": "Compor regressão, lacuna de Bellman e gradiente determinístico",
+      "allowed_paths": [
+        "control_lab/optimization/",
+        "tests/unit/f6/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-V2-P10-03-F6-VI"
+      ],
+      "acceptance_cmd": "python -m pytest -q tests/unit/f6/test_actor_loss_loss.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md"
+    },
+    {
+      "wp_id": "WP-V2-P10-05-F6-BPTT",
+      "front": "f6-optimization-lmi",
+      "phase": "V2.0-Phase-10",
+      "title": "Propagar adjuntos harmônicos com parada e horizonte configurável",
+      "allowed_paths": [
+        "control_lab/optimization/",
+        "tests/unit/f6/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-V2-P10-04-F6-LOSS"
+      ],
+      "acceptance_cmd": "python -m pytest -q tests/unit/f6/test_actor_loss_bptt.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md"
+    },
+    {
+      "wp_id": "WP-V2-P10-06-F6-SCORE",
+      "front": "f6-optimization-lmi",
+      "phase": "V2.0-Phase-10",
+      "title": "Implementar REINFORCE com baseline, sementes e combinação F",
+      "allowed_paths": [
+        "control_lab/optimization/",
+        "tests/unit/f6/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-V2-P10-05-F6-BPTT"
+      ],
+      "acceptance_cmd": "python -m pytest -q tests/unit/f6/test_actor_loss_score.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md"
+    },
+    {
+      "wp_id": "WP-V2-P10-07-F6-TRAIN",
+      "front": "f6-optimization-lmi",
+      "phase": "V2.0-Phase-10",
+      "title": "Integrar pré-treino, refinamento D16, perfis e métricas por termo",
+      "allowed_paths": [
+        "control_lab/optimization/",
+        "tests/unit/f6/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-V2-P10-06-F6-SCORE"
+      ],
+      "acceptance_cmd": "python -m pytest -q tests/unit/f6/test_actor_loss_train.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md"
+    },
+    {
+      "wp_id": "WP-V2-P10-08-F1-RPC",
+      "front": "f1-core-io",
+      "phase": "V2.0-Phase-10",
+      "title": "Validar orçamento, identidade do crítico, diagnósticos e RPC",
+      "allowed_paths": [
+        "control_lab/core/",
+        "control_lab/io/",
+        "tests/unit/f1/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-V2-P10-07-F6-TRAIN"
+      ],
+      "acceptance_cmd": "python -m pytest -q tests/unit/f1/test_actor_loss_rpc.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md"
+    },
+    {
+      "wp_id": "WP-V2-P10-09-F7-WORKER",
+      "front": "f7-worker-bridge",
+      "phase": "V2.0-Phase-10",
+      "title": "Persistir configurações, migrar projetos e testar cancelamento",
+      "allowed_paths": [
+        "web/bridge/",
+        "web/worker/",
+        "web/storage/",
+        "tests/unit/f7/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-V2-P10-08-F1-RPC"
+      ],
+      "acceptance_cmd": "npm --prefix web run typecheck && npm --prefix web run test:unit:f7",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md"
+    },
+    {
+      "wp_id": "WP-V2-P10-10-F8-PANEL",
+      "front": "f8-ui-charts",
+      "phase": "V2.0-Phase-10",
+      "title": "Oferecer D16, editor por etapa, sugestões e comparação em malha fechada",
+      "allowed_paths": [
+        "web/features/",
+        "web/charts/",
+        "web/app/",
+        "tests/unit/f8/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-V2-P10-09-F7-WORKER"
+      ],
+      "acceptance_cmd": "npm --prefix web run typecheck && npm --prefix web test",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md"
+    },
+    {
+      "wp_id": "WP-V2-P10-11-F9-CLOSE",
+      "front": "f9-integration-qa",
+      "phase": "V2.0-Phase-10",
+      "title": "Auditar ciência, recursos, navegador, compatibilidade, README, índice, manuais, PDF e Wiki",
+      "allowed_paths": [
+        "contracts/",
+        "tests/oracles/",
+        "tests/e2e/",
+        "tests/wasm/",
+        "tests/performance/",
+        "tests/security/",
+        "docs/",
+        "README.md"
+      ],
+      "dependencies": [
+        "WP-V2-P10-10-F8-PANEL"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python -m pytest -q tests/wasm/test_meshless.py tests/e2e/test_meshless.py tests/e2e/test_optimal_control_e2e.py && python -m pytest -q tests/e2e/test_actor_loss_close.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md"
     }
   ],
   "audit_history": [
@@ -4215,6 +4418,25 @@
           "WP-V2-P09-09-F9-CLOSE"
         ],
         "exit_work_package": "WP-V2-P09-09-F9-CLOSE"
+      },
+      {
+        "id": "V2.0-Phase-10",
+        "title": "VI harmônica e perda configurável do ator",
+        "spec_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md",
+        "work_package_ids": [
+          "WP-V2-P10-01-F9-ORACLES",
+          "WP-V2-P10-02-F1-CONTRACT",
+          "WP-V2-P10-03-F6-VI",
+          "WP-V2-P10-04-F6-LOSS",
+          "WP-V2-P10-05-F6-BPTT",
+          "WP-V2-P10-06-F6-SCORE",
+          "WP-V2-P10-07-F6-TRAIN",
+          "WP-V2-P10-08-F1-RPC",
+          "WP-V2-P10-09-F7-WORKER",
+          "WP-V2-P10-10-F8-PANEL",
+          "WP-V2-P10-11-F9-CLOSE"
+        ],
+        "exit_work_package": "WP-V2-P10-11-F9-CLOSE"
       }
     ]
   },

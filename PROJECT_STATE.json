@@ -44,7 +44,8 @@
       "2026-12-07": 22,
       "2026-12-11": 31,
       "2026-12-13": 6,
-      "2026-12-16": 9
+      "2026-12-16": 9,
+      "2026-12-17": 4
     }
   },
   "audit_reference": {
@@ -3391,8 +3392,13 @@
         "WP-V2-P05-09-F9-CLOSE"
       ],
       "acceptance_cmd": "python -m pytest -q tests/unit/f1/test_meshless_contract.py tests/unit/f1/test_meshless_rpc.py",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md",
+      "f9_review": "accepted",
+      "assessed_commit": "90e251f013c51000380715a3769f7d48a2d7b0c1",
+      "acceptance_scope": "f9_local_integrated_cpython_chromium_pyodide_pending_public_pages",
+      "handoff_ref": "docs/audits/handoffs/WP-V2-P06-01-F1-CONTRACT.md",
+      "evidence_ref": "docs/audits/handoffs/WP-V2-P06-01-F1-CONTRACT.md"
     },
     {
       "wp_id": "WP-V2-P06-02-F6-ENGINE",
@@ -3408,8 +3414,13 @@
         "WP-V2-P06-01-F1-CONTRACT"
       ],
       "acceptance_cmd": "python -m pytest -q tests/unit/f6/test_meshless_gpi.py tests/unit/f6/test_meshless_model.py tests/unit/f6/test_meshless_greedy.py",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md",
+      "f9_review": "accepted",
+      "assessed_commit": "90e251f013c51000380715a3769f7d48a2d7b0c1",
+      "acceptance_scope": "f9_local_integrated_cpython_chromium_pyodide_pending_public_pages",
+      "handoff_ref": "docs/audits/handoffs/WP-V2-P06-02-F6-ENGINE.md",
+      "evidence_ref": "docs/audits/handoffs/WP-V2-P06-02-F6-ENGINE.md"
     },
     {
       "wp_id": "WP-V2-P06-03-F7-WORKER",
@@ -3428,8 +3439,13 @@
         "WP-V2-P06-02-F6-ENGINE"
       ],
       "acceptance_cmd": "npm --prefix web run typecheck && npm --prefix web test",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md",
+      "f9_review": "accepted",
+      "assessed_commit": "90e251f013c51000380715a3769f7d48a2d7b0c1",
+      "acceptance_scope": "f9_local_integrated_cpython_chromium_pyodide_pending_public_pages",
+      "handoff_ref": "docs/audits/handoffs/WP-V2-P06-03-F7-WORKER.md",
+      "evidence_ref": "docs/audits/handoffs/WP-V2-P06-03-F7-WORKER.md"
     },
     {
       "wp_id": "WP-V2-P06-04-F8-PANEL",
@@ -3447,8 +3463,13 @@
         "WP-V2-P06-03-F7-WORKER"
       ],
       "acceptance_cmd": "npm --prefix web run typecheck && npm --prefix web test",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md",
+      "f9_review": "accepted",
+      "assessed_commit": "90e251f013c51000380715a3769f7d48a2d7b0c1",
+      "acceptance_scope": "f9_local_integrated_cpython_chromium_pyodide_pending_public_pages",
+      "handoff_ref": "docs/audits/handoffs/WP-V2-P06-04-F8-PANEL.md",
+      "evidence_ref": "docs/audits/handoffs/WP-V2-P06-04-F8-PANEL.md"
     },
     {
       "wp_id": "WP-V2-P06-05-F9-CLOSE",

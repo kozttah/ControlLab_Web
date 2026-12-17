@@ -95,3 +95,11 @@ test("regra de diagnóstico preserva o ator legado e limita somente a enumeraç�
   assert.throws(() => diagnosticActionSettings("enumeration", "5", 3), /até 81/);
   assert.equal(diagnosticActionLabel(), "MLP (ator)");
 });
+
+import { directMeshlessTraining } from "../../../web/features/optimal_control/meshless.ts";
+
+test("GPI direto preserva o orçamento selecionado e impõe aquecimento zero", () => {
+  const legacy = {updates:64, warmup:8, block_size:8, seed:1, validation_points:21};
+  assert.deepEqual(directMeshlessTraining(legacy,1600,40,7,5),
+    {updates:40,warmup:0,block_size:5,seed:7,points:1600,validation_points:21});
+});

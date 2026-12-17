@@ -13,6 +13,16 @@ export const MESHLESS_OPERATIONS = {
   train: "optimal_control.meshless_train",
   diagnose: "optimal_control.meshless_diagnose",
 } as const;
+export const MESHLESS_TRAINING_LIMITS = {
+  legacyMaxActions: 4,
+  directMaxActions: 8,
+  directBlockSizes: [1, 5],
+} as const;
+
+export interface MeshlessTrainingMethodDto {
+  training_method?: "gpi" | "direct_gpi";
+}
+
 export const MESHLESS_BATTERY_ACTION_LIMITS = {
   maxJointActions: 81,
   defaultActionPoints: 3,

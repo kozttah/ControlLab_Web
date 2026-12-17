@@ -69,7 +69,7 @@
             "additionalProperties": false
           },
           "minItems": 1,
-          "maxItems": 4
+          "maxItems": 8
         },
         "dynamics": {
           "type": "array",
@@ -164,7 +164,7 @@
             "type": "number"
           },
           "minItems": 1,
-          "maxItems": 4
+          "maxItems": 8
         },
         "use_gauss_newton": {
           "type": "boolean",
@@ -295,10 +295,10 @@
                       "type": "number"
                     },
                     "minItems": 1,
-                    "maxItems": 20
+                    "maxItems": 8
                   },
                   "minItems": 1,
-                  "maxItems": 4
+                  "maxItems": 8
                 },
                 "state_reference": {
                   "type": "array",
@@ -314,7 +314,7 @@
                     "type": "number"
                   },
                   "minItems": 1,
-                  "maxItems": 4
+                  "maxItems": 8
                 }
               },
               "required": [
@@ -343,6 +343,13 @@
         },
         "critic_hidden_layers": {
           "$ref": "#/$defs/hiddenLayers"
+        },
+        "training_method": {
+          "enum": [
+            "gpi",
+            "direct_gpi"
+          ],
+          "default": "gpi"
         }
       },
       "required": [
@@ -354,7 +361,31 @@
         "dt",
         "test_battery"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "training_method"
+            ],
+            "properties": {
+              "training_method": {
+                "const": "direct_gpi"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "actions": {
+                "maxItems": 4
+              },
+              "nominal_action": {
+                "maxItems": 4
+              }
+            }
+          }
+        }
+      ]
     },
     "snapshot": {
       "oneOf": [

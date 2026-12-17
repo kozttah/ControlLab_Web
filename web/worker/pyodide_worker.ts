@@ -24,6 +24,7 @@ import {
   isMeshlessHiddenLayers,
   MESHLESS_ARCHITECTURE_LIMITS,
   MESHLESS_BATTERY_ACTION_LIMITS,
+  MESHLESS_TRAINING_LIMITS,
   parseMeshlessProgress,
   type MeshlessProgressEvent,
   isOptimalControlOperation,
@@ -1116,6 +1117,34 @@ export class PyodideWorkerRuntime {
           throw new ControlLabBridgeError("VALIDATION_ERROR", "O modo sem malha aceita de 6 a 20 estados.", {
             parameters: { field: "problem.states" },
           });
+        }
+        const method = problem.training_method;
+        const direct = method === "direct_gpi";
+        const failTraining = (field: string, message: string): never => {
+          throw new ControlLabBridgeError("VALIDATION_ERROR", message, { parameters: { field } });
+        };
+        if (Object.hasOwn(problem, "training_method") && method !== "gpi" && !direct) {
+          failTraining("training_method", "Informe gpi ou direct_gpi.");
+        }
+        const { legacyMaxActions, directMaxActions, directBlockSizes } = MESHLESS_TRAINING_LIMITS;
+        const maxActions = direct ? directMaxActions : legacyMaxActions;
+        if (Array.isArray(problem.actions) && (problem.actions.length < 1 || problem.actions.length > maxActions)) {
+          failTraining("actions", `Declare de 1 a ${maxActions} ações.`);
+        }
+        if (direct) {
+          if (Object.hasOwn(problem, "use_gauss_newton") && problem.use_gauss_newton !== false) {
+            failTraining("use_gauss_newton", "Gauss–Newton não se aplica ao GPI direto.");
+          }
+          const training = problem.training;
+          if (isPlainObject(training)) {
+            if (Object.hasOwn(training, "warmup") && training.warmup !== 0) {
+              failTraining("training.warmup", "O GPI direto não usa aquecimento.");
+            }
+            if (Object.hasOwn(training, "block_size") && training.block_size !== directBlockSizes[0] &&
+                training.block_size !== directBlockSizes[1]) {
+              failTraining("training.block_size", "O GPI direto exige bloco de 1 ou 5 épocas.");
+            }
+          }
         }
         for (const field of ["actor_hidden_layers", "critic_hidden_layers"] as const) {
           if (Object.hasOwn(problem, field) && !isMeshlessHiddenLayers(problem[field])) {

@@ -51,30 +51,42 @@ class Network:
             i = indices[start : start + batch]
             y, activations, _ = self.forward(x[i])
             delta = 2 * (y - target[i]) / y.size
-            delta *= (1 - y * y) if self.actor else y * (1 - y)
-            # Compute all gradients before updating any layer (including its
-            # outgoing weights, which are needed to backpropagate the delta).
-            deltas = [delta]
-            for layer in range(len(activations) - 1, 0, -1):
-                delta = (delta @ self.params[2 * layer].T) * (activations[layer] > 0)
-                deltas.append(delta)
-            grads = [
-                grad
-                for inputs, layer_delta in zip(activations, reversed(deltas), strict=True)
-                for grad in (inputs.T @ layer_delta, layer_delta.sum(0))
-            ]
-            self.t += 1
-            for j, g in enumerate(grads):
-                self.m[j] = 0.9 * self.m[j] + 0.1 * g
-                self.v[j] = 0.999 * self.v[j] + 0.001 * g * g
-                self.params[j] -= (
-                    0.001
-                    * (self.m[j] / (1 - 0.9**self.t))
-                    / (np.sqrt(self.v[j] / (1 - 0.999**self.t)) + 1e-8)
-                )
-                if not np.isfinite(self.params[j]).all():
-                    raise FloatingPointError("nonfinite meshless network")
+            self.apply_output_gradient(y, activations, delta)
         return True
+
+    def input_gradient(self, x):
+        y, activations, _ = self.forward(np.asarray(x)[None, :])
+        if y.size != 1:
+            raise ValueError("input_gradient requires scalar output")
+        delta = (1 - y * y) if self.actor else y * (1 - y)
+        for layer in range(len(activations) - 1, 0, -1):
+            delta = (delta @ self.params[2 * layer].T) * (activations[layer] > 0)
+        return float(y[0, 0]), (delta @ self.params[0].T)[0]
+
+    def apply_output_gradient(self, y, activations, delta):
+        delta *= (1 - y * y) if self.actor else y * (1 - y)
+        # Compute all gradients before updating any layer (including its
+        # outgoing weights, which are needed to backpropagate the delta).
+        deltas = [delta]
+        for layer in range(len(activations) - 1, 0, -1):
+            delta = (delta @ self.params[2 * layer].T) * (activations[layer] > 0)
+            deltas.append(delta)
+        grads = [
+            grad
+            for inputs, layer_delta in zip(activations, reversed(deltas), strict=True)
+            for grad in (inputs.T @ layer_delta, layer_delta.sum(0))
+        ]
+        self.t += 1
+        for j, g in enumerate(grads):
+            self.m[j] = 0.9 * self.m[j] + 0.1 * g
+            self.v[j] = 0.999 * self.v[j] + 0.001 * g * g
+            self.params[j] -= (
+                0.001
+                * (self.m[j] / (1 - 0.9**self.t))
+                / (np.sqrt(self.v[j] / (1 - 0.999**self.t)) + 1e-8)
+            )
+            if not np.isfinite(self.params[j]).all():
+                raise FloatingPointError("nonfinite meshless network")
 
     def export(self):
         return dict(
@@ -456,6 +468,45 @@ def train_meshless_gpi(problem, options=None, *, progress=None, cancelled=None):
         raise ValidationError(coverage_error)
     critic = Network(n, 1, rng, hidden_layers=_hidden_layers(problem, "critic"))
     actor = Network(n, m, rng, True, hidden_layers=_hidden_layers(problem, "actor"))
+    direct = getattr(problem, "training_method", "gpi") == "direct_gpi"
+    if direct and (problem.use_gauss_newton or spec.warmup):
+        raise ValidationError("GPI direta exige GN desativado e aquecimento supervisionado zero.")
+    if direct:
+        from .reverse_objective import adjoint_problem_score
+
+        score_action = adjoint_problem_score(problem, model, critic, cancel=cancel)
+        action_scale = (model.action_upper - model.action_lower) / 2
+    direct_actor_updates = 0
+
+    def direct_actor_epoch():
+        nonlocal direct_actor_updates
+        valid_count = 0
+        total = 0.0
+        order = rng.permutation(len(x))
+        for start in range(0, len(x), spec.batch_size):
+            if cancel():
+                return None
+            ids = order[start : start + spec.batch_size]
+            y, activations, _ = actor.forward(normx[ids])
+            gradients = np.zeros_like(y)
+            for k, i in enumerate(ids):
+                try:
+                    result = score_action(x[i], model.denormalize_action(y[k]))
+                except CancelledError:
+                    return None
+                valid_count += int(result.valid)
+                total += result.value
+                if result.valid:
+                    gradients[k] = result.du * action_scale / len(ids)
+            if np.any(gradients):
+                actor.apply_output_gradient(y, activations, gradients)
+        direct_actor_updates += 1
+        return {
+            "actor_updates": direct_actor_updates,
+            "actor_objective": total / len(x),
+            "actor_invalid": len(x) - valid_count,
+        }
+
     policy = _actor(model, actor)
     nominal = np.asarray(
         problem.nominal_action
@@ -583,7 +634,7 @@ def train_meshless_gpi(problem, options=None, *, progress=None, cancelled=None):
         ]
         return np.asarray(targets)[:, None], cache
 
-    def note(phase, i, gn=0):
+    def note(phase, i, gn=0, metrics=None):
         nonlocal history
         ev = evaluation(val)
         if ev is None:
@@ -600,6 +651,8 @@ def train_meshless_gpi(problem, options=None, *, progress=None, cancelled=None):
             validation_terminal_fraction=float(np.mean([tr is not None and tr[2] for tr in ev[1]])),
             validation_invalid=sum(tr is None for tr in ev[1]),
         )
+        if metrics is not None:
+            row.update(metrics)
         history.append(row)
         if progress:
             progress(dict(row, completed=i, total=spec.updates))
@@ -631,19 +684,42 @@ def train_meshless_gpi(problem, options=None, *, progress=None, cancelled=None):
             break
         cache = ev[1]
         gn = 0
+        metrics = None
         if (i + 1) % spec.block_size == 0 or i + 1 == remaining:
-            teacher = improve(x)
-            if teacher is None or not actor_epoch(teacher):
-                stopped = True
-                break
-            gn = teacher[3]
+            if direct:
+                count = 2 * (i % spec.block_size + 1)
+                for _ in range(count):
+                    metrics = direct_actor_epoch()
+                    if metrics is None:
+                        stopped = True
+                        break
+                if stopped:
+                    break
+            else:
+                teacher = improve(x)
+                if teacher is None or not actor_epoch(teacher):
+                    stopped = True
+                    break
+                gn = teacher[3]
             cache = None
-        if not note("training", spec.warmup + i + 1, gn):
+        if not note("training", spec.warmup + i + 1, gn, metrics):
             stopped = True
             break
     training_seconds = perf_counter() - start
     probes = None
-    if not stopped:
+    if not stopped and direct:
+        actor_eval = evaluation(val)
+        if actor_eval is not None:
+            residual = actor_eval[0].ravel() - np.asarray([value(xi) for xi in val])
+            predictions = np.asarray([model.normalize_action(policy(xi)) for xi in val])
+            probes = dict(
+                points=len(val),
+                admissible=sum(tr is not None for tr in actor_eval[1]),
+                bellman_rms=float(np.sqrt(np.mean(residual**2))),
+                bellman_max=float(np.max(abs(residual))),
+                saturation_fraction=float(np.mean(abs(predictions) >= 0.99)),
+            )
+    if not stopped and not direct:
         teaching = improve(val)
         actor_eval = evaluation(val)
         if teaching is not None and actor_eval is not None:

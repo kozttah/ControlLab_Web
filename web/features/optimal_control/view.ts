@@ -1,13 +1,13 @@
 import type { ControlLabEngineClient } from "../../bridge/client.ts";
 import { RPC_API_VERSION, type RpcResponse } from "../../bridge/protocol.ts";
-import { MESHLESS_BATTERY_ACTION_LIMITS, OPTIMAL_CONTROL_OPERATIONS as ops, optimalControlToken,
+import { MESHLESS_BATTERY_ACTION_LIMITS, MESHLESS_TRAINING_LIMITS, OPTIMAL_CONTROL_OPERATIONS as ops, optimalControlToken,
   type OptimalControlObservationDto as Observation, type OptimalControlPrepareResult,
   type OptimalControlProblemDto, type OptimalControlTargetDto, type OptimalControlRecordDto,
   type OptimalControlRolloutResult as Rollout, type OptimalControlSolveResult,
   type OptimalControlProgressEvent as ProgressEvent, type OptimalControlPolicyProgress as PolicyProgress } from "../../bridge/protocol/optimal_control.ts";
 import { historyChart, timeCharts, valueChart } from "../../charts/optimal_control_charts.ts";
 import { expressionToWire, numberFrom, numberText, samples } from "./form.ts";
-import { batteryDefaults,batteryLabels,diagnosticActionLabel,diagnosticActionSettings,maximumDiagnosticActions,meshlessExample,meshlessThermalExample,meshlessOps,meshlessTraining,readBatteryStates,type MeshlessProblem,type MeshlessRecord,type MeshlessResult,type MeshlessRun as MeshlessResultRun } from "./meshless.ts";
+import { batteryDefaults,batteryLabels,diagnosticActionLabel,diagnosticActionSettings,maximumDiagnosticActions,directMeshlessTraining,meshlessExample,meshlessThermalExample,meshlessOps,meshlessTraining,readBatteryStates,type MeshlessProblem,type MeshlessRecord,type MeshlessResult,type MeshlessRun as MeshlessResultRun } from "./meshless.ts";
 import { contactMetrics, terminalEvidence } from "./terminal_view.ts";
 import { NetworkArchitecture } from "./network_architecture.ts";
 import { meshlessVantExample, vantExampleDescription, vantExampleTitle } from "./vant_longitudinal.ts";
@@ -86,6 +86,9 @@ export class OptimalControlView {
   private readonly meshFields: HTMLElement;
   private readonly approximation: HTMLElement;
   private readonly gridObservation: HTMLElement;
+  private readonly trainingMethod: HTMLSelectElement;
+  private readonly directBlock: HTMLSelectElement;
+  private readonly directHelp: HTMLElement;
   private readonly gn: HTMLInputElement;
   private readonly architecture: NetworkArchitecture;
   private readonly trainingPoints: HTMLInputElement;
@@ -232,7 +235,12 @@ export class OptimalControlView {
     const optionFields=this.el("div",undefined,"optimal-fields"); advanced.append(optionFields); this.meshFields.append(advanced);
     for (const item of settings) this.settingFields.set(item.key,this.field(optionFields,item.key,item.label,numberText(item.initial),true,32,`options.${item.key}`));
     this.approximation=this.el("div");grid.append(this.approximation);
-    this.approximation.append(this.el("p","Aproximação experimental por ator e crítico, sem malha. O comando aplicado vem só do ator. Os diagnósticos são empíricos e não certificam estabilidade, alcance nem otimalidade."));
+    this.approximation.append(this.el("p","Aproximação experimental por ator e crítico, sem malha. Na simulação, escolha entre o ator MLP e a enumeração pelo crítico. Os diagnósticos são empíricos e não certificam estabilidade, alcance nem otimalidade."));
+    this.trainingMethod=this.select(this.approximation,"meshless-training-method","Método de treino",
+      [["gpi","GPI com ajuste por alvos (legado)"],["direct_gpi","GPI direto (experimental)"]],"training_method");
+    this.directBlock=this.select(this.approximation,"meshless-direct-block","Épocas do crítico por bloco",
+      MESHLESS_TRAINING_LIMITS.directBlockSizes.map(n=>[String(n),n===1?"1 época":`${n} épocas`]),"training.block_size");
+    this.directHelp=this.el("p"); this.approximation.append(this.directHelp);
     const gnLabel=this.el("label",undefined,"optimal-toggle");
     this.gn=this.el("input");this.gn.type="checkbox";this.gn.id="optimal-use-gauss-newton";
     gnLabel.append(this.gn," Refinar ações com Gauss–Newton");this.approximation.append(gnLabel,this.el("p","Desligado por padrão. Refinar aumenta o trabalho de treino e pode piorar a malha fechada."));
@@ -304,6 +312,19 @@ export class OptimalControlView {
     });
     this.shapeStates.addEventListener("change",()=>this.resize());
     this.shapeActions.addEventListener("change",()=>this.resize());
+    this.trainingMethod.addEventListener("change",event=>{
+      if (!this.isDirect()&&this.actions.length>MESHLESS_TRAINING_LIMITS.legacyMaxActions) {
+        this.trainingMethod.value="direct_gpi";
+        event.stopPropagation();
+        this.say("Reduza para até quatro ações antes de voltar ao treino legado.");
+        return;
+      }
+      const direct=this.isDirect();
+      this.updates.value=direct?"40":"64";
+      if(direct)this.gn.checked=false;
+      this.directBlock.value="1";
+      this.refreshActionOptions();
+    });
     this.costMode.addEventListener("change",()=>this.refreshHints());
     const onEdit=(event:Event):void=>{
       const target = event.target;
@@ -488,6 +509,7 @@ export class OptimalControlView {
       this.architecture.render(this.states.length, this.actions.length, numberFrom(this.trainingPoints));
       this.refreshDiagnosticActions();
     }
+    this.refreshDirectHelp();
     const names=[...this.states,...this.actions].map(row=>row.name.value.trim()).filter(Boolean);
     this.dynamicsPreview.textContent=`Símbolos: ${names.join("; ")||"—"}. `+
       this.states.map((row,i)=>`d(${row.name.value||`x${i+1}`})/dt = ${row.expression.value||"…"}`).join(" · ");
@@ -515,6 +537,7 @@ export class OptimalControlView {
     this.solve.disabled=this.busy; this.prepare.disabled=this.busy; this.cancel.disabled=!this.busy;
     this.rollout.disabled=this.busy||!this.session?.token; this.recordButton.disabled=this.busy||!(this.isMeshless()?this.meshlessPrepared:this.prepared);
     this.panel.querySelectorAll<HTMLInputElement|HTMLSelectElement>("input, select, textarea, button[data-optimal-pending]").forEach(f=>{ f.disabled=this.busy; });
+    this.gn.disabled=this.busy||this.isDirect();
     for (const {key,adaptiveOnly} of settings) {
       if(adaptiveOnly) this.settingFields.get(key)!.disabled=this.busy||this.gridType.value!=="adaptive";
     }
@@ -535,6 +558,7 @@ export class OptimalControlView {
   public setRecord(record:RecordDto|undefined):void {
     this.record=record;
     if(this.busy) void this.stop();
+    this.trainingMethod.value="gpi";
     if(!record){ this.load(samples[0].problem,samples[0].observation); return; }
     this.load(record.problem,record.observation);
     const terminal=terminalEvidence(this.doc,record.target_lqr);
@@ -644,6 +668,26 @@ export class OptimalControlView {
     this.progress.textContent=`${caption}: ${show(progress.completed)} de ${show(progress.total)}.`;
   }
   private isMeshless():boolean { return this.mode.value==="meshless"; }
+  private isDirect():boolean { return this.isMeshless()&&this.trainingMethod.value==="direct_gpi"; }
+  private refreshActionOptions():void {
+    const limit=this.isDirect()?MESHLESS_TRAINING_LIMITS.directMaxActions:MESHLESS_TRAINING_LIMITS.legacyMaxActions;
+    const selected=Math.min(Number(this.shapeActions.value)||1,limit);
+    this.shapeActions.replaceChildren(...Array.from({length:limit},(_,i)=>{
+      const option=this.el("option",String(i+1));option.value=String(i+1);return option;
+    }));
+    this.shapeActions.value=String(selected);
+  }
+  private refreshDirectHelp():void {
+    const direct=this.isDirect();
+    this.directBlock.parentElement!.hidden=!direct;
+    this.directHelp.hidden=!direct;
+    const updates=numberFrom(this.updates);
+    const block=Number(this.directBlock.value);
+    const valid=Number.isInteger(updates)&&updates>0;
+    this.directHelp.textContent=valid
+      ? `${updates} épocas do crítico e ${2*updates} do ator, em blocos de até ${block}. Sem aquecimento ou Gauss–Newton no treino. A enumeração continua disponível para diagnóstico quando o catálogo couber no limite.`
+      : "Informe o número de épocas do crítico.";
+  }
   private applyMode(resize:boolean):void {
     const meshless=this.isMeshless();
     this.shapeStates.replaceChildren(...Array.from({length:meshless?15:5},(_,i)=>{
@@ -651,7 +695,8 @@ export class OptimalControlView {
     }));
     this.meshFields.hidden=meshless;this.approximation.hidden=!meshless;this.gridObservation.hidden=meshless;
     this.solve.textContent=meshless?"Treinar e testar em malha fechada":"Calcular política";
-    if(resize){this.diagnosticRule.value="actor";this.diagnosticLevels.value=String(MESHLESS_BATTERY_ACTION_LIMITS.defaultActionPoints);this.gn.checked=false;this.starts.value="";this.meshlessTemplate=undefined;this.architecture.restore();this.resize();}
+    if(resize){this.trainingMethod.value="gpi";this.directBlock.value="1";this.refreshActionOptions();this.diagnosticRule.value="actor";this.diagnosticLevels.value=String(MESHLESS_BATTERY_ACTION_LIMITS.defaultActionPoints);this.gn.checked=false;this.starts.value="";this.meshlessTemplate=undefined;this.architecture.restore();this.resize();}
+    else this.refreshActionOptions();
   }
   public getMeshlessRecord():MeshlessRecord|undefined {
     return this.meshlessArchive?structuredClone(this.meshlessArchive):undefined;
@@ -661,6 +706,8 @@ export class OptimalControlView {
     if(!record)return;
     if(this.busy)void this.stop();
     const p=record.problem; this.meshlessTemplate=p;
+    this.trainingMethod.value=p.training_method??"gpi";
+    this.directBlock.value=String(p.training.block_size===5?5:1);
     this.load({...p,cost:typeof p.cost==="object"&&p.cost?{constant:p.cost.constant,state_weights:p.cost.q.map((row,i)=>row[i]),action_matrix:p.cost.r}:p.cost??undefined,
       grid:{kind:"uniform",points:p.states.map(()=>9),action_points:p.actions.map(()=>3)}});
     this.mode.value="meshless";this.applyMode(false);
@@ -669,6 +716,7 @@ export class OptimalControlView {
     this.profile.value=p.profile;this.gn.checked=p.use_gauss_newton;
     this.trainingPoints.value=numberText(p.training.points??3072);this.trainingSeed.value=numberText(p.training.seed);
     this.updates.value=numberText(p.training.updates);this.trainSubsteps.value=numberText(p.substeps);
+    this.refreshDirectHelp();
     this.arrival.value=numberText(p.test_battery.arrival_timeout);this.window.value=numberText(p.test_battery.post_contact_window);
     this.verifySubsteps.value=numberText(p.test_battery.substeps);this.testSeed.value=numberText(p.test_battery.seed);
     this.starts.value=p.test_battery.initial_states.map(row=>row.map(numberText).join("; ")).join("\n");
@@ -703,11 +751,14 @@ export class OptimalControlView {
     const points = numberFrom(this.trainingPoints);
     const architecture = this.architecture.read(points, states.length, actions.length, previous);
     return {version:"1.0",mode:"meshless",states,actions,dynamics:this.states.map(row=>expressionToWire(row.expression.value)),target,
-      model_revision:this.revision,cost,dt:numberFrom(this.dt),substeps:numberFrom(this.trainSubsteps),use_gauss_newton:this.gn.checked,
+      model_revision:this.revision,cost,dt:numberFrom(this.dt),substeps:numberFrom(this.trainSubsteps),use_gauss_newton:!this.isDirect()&&this.gn.checked,
       profile:this.profile.value==="mobile"?"mobile":"desktop",
       ...(previous?.nominal_action?.length===actions.length?{nominal_action:previous.nominal_action}:{}),
       ...architecture,
-      training:meshlessTraining(previous?.training,points,numberFrom(this.updates),numberFrom(this.trainingSeed)),
+      ...(this.isDirect()?{training_method:"direct_gpi" as const}:{}),
+      training:this.isDirect()
+        ?directMeshlessTraining(previous?.training,points,numberFrom(this.updates),numberFrom(this.trainingSeed),this.directBlock.value==="5"?5:1)
+        :meshlessTraining(previous?.training_method==="direct_gpi"?undefined:previous?.training,points,numberFrom(this.updates),numberFrom(this.trainingSeed)),
       test_battery:{...diagnosticActionSettings(this.diagnosticRule.value,this.diagnosticLevels.value,actions.length),initial_states,arrival_timeout:numberFrom(this.arrival),post_contact_window:numberFrom(this.window),
         substeps:numberFrom(this.verifySubsteps),seed:numberFrom(this.testSeed)}};
   }

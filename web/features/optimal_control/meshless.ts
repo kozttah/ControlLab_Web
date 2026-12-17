@@ -1,11 +1,11 @@
 import { parseDecimalInput } from "../../app/decimal_input.ts";
-import { MESHLESS_BATTERY_ACTION_LIMITS, type MeshlessBatteryActionSelectionDto, type MeshlessNetworkArchitectureDto, type OptimalControlTargetDto, type OptimalControlProblemDto } from "../../bridge/protocol/optimal_control.ts";
+import { MESHLESS_BATTERY_ACTION_LIMITS, type MeshlessBatteryActionSelectionDto, type MeshlessTrainingMethodDto, type MeshlessNetworkArchitectureDto, type OptimalControlTargetDto, type OptimalControlProblemDto } from "../../bridge/protocol/optimal_control.ts";
 
 export const meshlessOps={prepare:"optimal_control.meshless_prepare",train:"optimal_control.meshless_train",diagnose:"optimal_control.meshless_diagnose"} as const;
 export type Battery=MeshlessBatteryActionSelectionDto & {initial_states:number[][]; arrival_timeout:number; post_contact_window:number; substeps:number; seed:number};
 export type Training={points?:number; validation_points?:number; updates:number; warmup?:number; block_size?:number; batch_size?:number; seed:number};
 type Problem = OptimalControlProblemDto<OptimalControlTargetDto>;
-export type MeshlessProblem=MeshlessNetworkArchitectureDto & Pick<Problem,"states"|"actions"|"dynamics"|"target"|"dt"|"model_revision">&{
+export type MeshlessProblem=MeshlessTrainingMethodDto & MeshlessNetworkArchitectureDto & Pick<Problem,"states"|"actions"|"dynamics"|"target"|"dt"|"model_revision">&{
   version:"1.0";mode:"meshless"; use_gauss_newton:boolean; profile:"desktop"|"mobile";substeps:number;
   nominal_action?:number[];
   training:Training;test_battery:Battery;
@@ -113,4 +113,8 @@ export function diagnosticActionLabel(battery?: Battery, actuators = 0): string 
   if (battery?.action_selection !== "enumeration") return "MLP (ator)";
   const points = battery.action_points ?? MESHLESS_BATTERY_ACTION_LIMITS.defaultActionPoints;
   return `Enumeração (crítico) · ${points} níveis por atuador, ${points ** actuators} ações conjuntas`;
+}
+
+export function directMeshlessTraining(template:Training|undefined, points:number, updates:number, seed:number, block:1|5):Training {
+  return {...template,points,updates,seed,warmup:0,block_size:block};
 }

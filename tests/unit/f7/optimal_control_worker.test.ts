@@ -341,3 +341,69 @@ test("point-LQR preflight bounds supplied shape and does not pass invalid reques
     f.client.dispose();
   }
 });
+
+test("direct GPI keeps training controls stable on prepare, train and diagnostic replay", async () => {
+  const f = fakeWorker();
+  const states = Array.from({ length: 6 }, (_, i) => ({ name: `x${i}` }));
+  const actions = Array.from({ length: 8 }, (_, i) => ({ name: `u${i}` }));
+  const problem = {
+    states, actions, training_method: "direct_gpi", training: { updates: 40, block_size: 5, warmup: 0 },
+    test_battery: { action_selection: "actor" }, use_gauss_newton: false,
+  };
+  try {
+    const events: MeshlessProgressEvent[] = [];
+    f.client.subscribeMeshlessProgress(event => events.push(event));
+    let weights: unknown;
+    for (const operation of Object.values(MESH)) {
+      const input = request(operation, JSON.parse(JSON.stringify({ problem, weights })));
+      const result = await f.client.execute(input);
+      assert.equal(result.status, "success");
+      assert.deepEqual(f.dispatched.find(row => row.request_id === input.request_id)?.payload.problem, problem);
+      if (operation === MESH.train) weights = result.result?.weights;
+      if (operation === MESH.diagnose) assert.deepEqual(result.result?.weights, weights);
+    }
+    assert.deepEqual(events.map(row => row.progress.kind),
+      ["meshless_train", "meshless_diagnose", "meshless_diagnose"]);
+    f.setDelay(true);
+    const input = request(MESH.train, { problem });
+    const started = new Promise<void>(resolve => {
+      f.client.subscribeMeshlessProgress(row => { if (row.request_id === input.request_id) resolve(); });
+    });
+    const pending = f.client.execute(input);
+    await started;
+    assert.equal(await f.client.cancel(input.request_id, { forceTerminate: true }), true);
+    assert.equal((await pending).error?.code, "CANCELLED");
+  } finally {
+    f.client.dispose();
+  }
+});
+
+test("meshless refuses malformed direct training and preserves legacy/enum channel caps", async () => {
+  const f = fakeWorker();
+  const states = Array.from({ length: 6 }, (_, i) => ({ name: `x${i}` }));
+  const actions = Array.from({ length: 8 }, (_, i) => ({ name: `u${i}` }));
+  const problem = { states, actions, training_method: "direct_gpi" };
+  try {
+    for (const [override, key] of [
+      [{ training_method: null }, "training_method"],
+      [{ training_method: "gpi" }, "actions"],
+      [{ actions: [...actions, { name: "u9" }] }, "actions"],
+      [{ use_gauss_newton: true }, "use_gauss_newton"],
+      [{ training: { warmup: "0" } }, "training.warmup"],
+      [{ training: { block_size: 2 } }, "training.block_size"],
+    ] as const) {
+      const input = request(MESH.train, { problem: { ...problem, ...override } });
+      const result = await f.client.execute(input);
+      assert.equal(result.error?.code, "VALIDATION_ERROR");
+      assert.equal(result.error?.parameters?.field, key);
+      assert.ok(!f.dispatched.some(row => row.request_id === input.request_id));
+    }
+    const input = request(MESH.prepare, { problem: { ...problem, test_battery: { action_selection: "enumeration" } } });
+    const result = await f.client.execute(input);
+    assert.equal(result.error?.code, "RESOURCE_LIMIT");
+    assert.equal(result.error?.parameters?.joint_actions, 3 ** 8);
+    assert.ok(!f.dispatched.some(row => row.request_id === input.request_id));
+  } finally {
+    f.client.dispose();
+  }
+});

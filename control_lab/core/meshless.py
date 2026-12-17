@@ -130,6 +130,7 @@ class MeshlessProblem:
     actor_hidden_layers: tuple[int, ...] = DEFAULT_HIDDEN_LAYERS
     critic_hidden_layers: tuple[int, ...] = DEFAULT_HIDDEN_LAYERS
     terminal_lqr: TerminalLqrTarget | None = None
+    training_method: str = "gpi"
 
     @classmethod
     def from_dict(cls, value: Any) -> MeshlessProblem:
@@ -149,6 +150,7 @@ class MeshlessProblem:
                 "cost",
                 "use_gauss_newton",
                 "training",
+                "training_method",
                 "test_battery",
                 "profile",
                 "model_revision",
@@ -158,11 +160,16 @@ class MeshlessProblem:
         )
         if d.get("version", VERSION) != VERSION or d.get("mode") != "meshless":
             raise _invalid("mode/version", "Exija um problema sem malha de versão 1.0.")
+        method = d.get("training_method", "gpi")
+        if method not in ("gpi", "direct_gpi"):
+            raise _invalid("training_method", "Informe gpi ou direct_gpi.")
+        direct = method == "direct_gpi"
         raw_x, raw_u = d.get("states"), d.get("actions")
         if not isinstance(raw_x, (list, tuple)) or not 6 <= len(raw_x) <= 20:
             raise _invalid("states", "O modo sem malha exige de 6 a 20 estados.")
-        if not isinstance(raw_u, (list, tuple)) or not 1 <= len(raw_u) <= 4:
-            raise _invalid("actions", "Declare de 1 a 4 ações.")
+        action_limit = 8 if direct else 4
+        if not isinstance(raw_u, (list, tuple)) or not 1 <= len(raw_u) <= action_limit:
+            raise _invalid("actions", f"Declare de 1 a {action_limit} ações.")
         n, m = len(raw_x), len(raw_u)
         states = tuple(Variable.from_dict(v, f"states[{i}]") for i, v in enumerate(raw_x))
         actions = tuple(Variable.from_dict(v, f"actions[{i}]") for i, v in enumerate(raw_u))
@@ -189,12 +196,14 @@ class MeshlessProblem:
         profile = d.get("profile", "desktop")
         if profile not in ("desktop", "mobile"):
             raise _invalid("profile", "Perfil deve ser desktop ou mobile.")
+        if direct and use_gn:
+            raise _invalid("use_gauss_newton", "O GPI direto não combina com Gauss–Newton.")
         defaults = {
             "points": (3072, 1, 4096 if profile == "mobile" else 16384),
             "validation_points": (512, 1, 2048),
-            "updates": (64, 1, 256),
-            "warmup": (8, 0, 64),
-            "block_size": (8, 1, 64),
+            "updates": (40 if direct else 64, 1, 256),
+            "warmup": (0 if direct else 8, 0, 64),
+            "block_size": (1 if direct else 8, 1, 64),
             "batch_size": (128, 1, 512),
             "seed": (0, 0, 2**32 - 1),
         }
@@ -205,6 +214,10 @@ class MeshlessProblem:
                 for key, (value, lower, upper) in defaults.items()
             }
         )
+        if direct and training.warmup != 0:
+            raise _invalid("training.warmup", "O GPI direto exige aquecimento zero.")
+        if direct and training.block_size not in (1, 5):
+            raise _invalid("training.block_size", "O GPI direto exige blocos de 1 ou 5 épocas.")
         topology = {
             field: _hidden_layers(d.get(field, DEFAULT_HIDDEN_LAYERS), field)
             for field in ("actor_hidden_layers", "critic_hidden_layers")
@@ -325,6 +338,7 @@ class MeshlessProblem:
             topology["actor_hidden_layers"],
             topology["critic_hidden_layers"],
             terminal_lqr,
+            method,
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -359,6 +373,7 @@ class MeshlessProblem:
             "cost": cost,
             "use_gauss_newton": self.use_gauss_newton,
             "training": asdict(self.training),
+            **({"training_method": self.training_method} if self.training_method != "gpi" else {}),
             "test_battery": self.test_battery.to_dict(),
             "profile": self.profile,
             "model_revision": self.model_revision,

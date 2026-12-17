@@ -30,6 +30,18 @@ def budget(problem: MeshlessProblem) -> dict[str, Any]:
     # Include propagation for the reflected proposal itself, as well as scoring it.
     attempts_per_improvement = 4 + (2 * m + 12 if problem.use_gauss_newton else 0)
     training_transitions = t.points * (improvements * attempts_per_improvement + fixed_blocks)
+    direct = problem.training_method == "direct_gpi"
+    actor_epochs = 2 * t.updates if direct else improvements
+    reverse_evaluations = t.points * actor_epochs if direct else 0
+    auxiliary_bytes = 0
+    if direct:
+        # One transition cache per block; two actor sweeps per critic epoch.
+        training_transitions = t.points * fixed_blocks + reverse_evaluations
+        # For preorder DSL trees the tokenized source length bounds the number
+        # of tape entries. Actor samples are differentiated serially inside a batch.
+        tape_bound = sum(len(e.source) for e in problem.dynamics)
+        tape_bound += len(getattr(problem.cost, "source", ""))
+        auxiliary_bytes = (tape_bound + d + m + 1) * 8 * (32 * problem.substeps + 8)
     verification = problem.test_battery
     steps_ratio = (verification.arrival_timeout + verification.post_contact_window) / problem.dt
     if not math.isfinite(steps_ratio) or steps_ratio > 4096:
@@ -48,8 +60,11 @@ def budget(problem: MeshlessProblem) -> dict[str, Any]:
     # Include all candidate propagations and a separately verified selected command.
     candidate_evaluations = starts * steps * joint_actions
     verify_calls = (trace_points + candidate_evaluations) * verification.substeps * 4
-    validation_transitions = t.validation_points * (t.updates + 1 + attempts_per_improvement)
+    validation_transitions = t.validation_points * (
+        t.updates + 1 + (0 if direct else attempts_per_improvement)
+    )
     train_calls = (training_transitions + validation_transitions) * problem.substeps * 4
+    reverse_work = reverse_evaluations * problem.substeps * 4
     # A conservative working estimate includes Python/JS serialization copies,
     # Adam buffers, layer activations, a fixed-actor cache, and all test traces.
     estimate = (
@@ -58,13 +73,18 @@ def budget(problem: MeshlessProblem) -> dict[str, Any]:
         + t.batch_size * (d + m + 4 * hidden_activations) * 8 * 8
         + trace_points * (d + m + 8) * 8 * 16
         + joint_actions * (d + m + 8) * 8 * 8
+        + auxiliary_bytes
     )
     ceilings = {
         "mobile": (64 * 1024**2, 4_000_000, 12_000),
         "desktop": (256 * 1024**2, 32_000_000, 32_000),
     }
     max_bytes, max_calls, max_trace = ceilings[problem.profile]
-    if estimate > max_bytes or train_calls + verify_calls > max_calls or trace_points > max_trace:
+    if (
+        estimate > max_bytes
+        or train_calls + verify_calls + reverse_work > max_calls
+        or trace_points > max_trace
+    ):
         raise ResourceLimitError(
             "O ensaio sem malha excede o orçamento. Reduza a arquitetura, pontos, atualizações ou a bateria.",
             parameters={
@@ -73,6 +93,7 @@ def budget(problem: MeshlessProblem) -> dict[str, Any]:
                 "estimated_dynamics_evaluations": train_calls + verify_calls,
                 "max_dynamics_evaluations": max_calls,
                 "trace_points": trace_points,
+                "estimated_reverse_stage_evaluations": reverse_work,
                 "max_trace_points": max_trace,
             },
         )
@@ -89,6 +110,17 @@ def budget(problem: MeshlessProblem) -> dict[str, Any]:
         "diagnostic_joint_actions": joint_actions,
         "estimated_diagnostic_candidate_evaluations": candidate_evaluations,
         "use_gauss_newton": problem.use_gauss_newton,
+        **(
+            {
+                "training_method": "direct_gpi",
+                "critic_epochs": t.updates,
+                "actor_epochs": actor_epochs,
+                "estimated_reverse_stage_evaluations": reverse_work,
+                "estimated_reverse_tape_bytes": auxiliary_bytes,
+            }
+            if direct
+            else {}
+        ),
     }
 
 

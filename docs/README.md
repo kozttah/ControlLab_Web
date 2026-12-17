@@ -31,6 +31,7 @@ Abra o laboratório e aguarde **Motor: ready**. O Workspace reúne os modelos, o
 | Inspeção e projeto SISO (Fase 17) | Inspecione uma malha nominal e compare controladores LTI em SISO contínuo com grade explícita, sem saturação. Confira os métodos de sintonia em `s`/`z` e os limites de simulação e exportação. | [Roteiro da Fase 17](./manual/Manual_de_Uso_ControlLab_Web.md#14-fase-17--inspecionar-a-malha-sintonizar-e-comparar) |
 | Controle ótimo (bancada beta da prévia 2.0) | Reproduza o tempo mínimo do integrador 1D e observe a mesma política com dois tempos de simulação. Conheça os limites da versão adaptativa 2D. | [Suplemento em Markdown](./manual/Suplemento_Controle_Otimo_2.0.md) · [Suplemento em PDF A4](./manual/Suplemento_Controle_Otimo_2.0.pdf) |
 | Controle ótimo sem malha (Fase 5, prévia 2.0) | Entenda as duas redes, compare Gauss–Newton desligado e ligado, e leia a bateria obrigatória antes de interpretar a política. | [Roteiro sem malha](./manual/Suplemento_Controle_Otimo_2.0.md#6-modo-experimental-sem-malha) · [Suplemento em PDF A4](./manual/Suplemento_Controle_Otimo_2.0.pdf) |
+| GPI direto experimental (Fase 9 da bancada de controle ótimo) | Compare B1 e B5, confira o orçamento da diferenciação reversa e interprete a bateria. | [Roteiro do GPI direto](./manual/Suplemento_Controle_Otimo_2.0.md#testar-o-gpi-direto-com-diferenciação-reversa) |
 
 ## Documentos diretores
 

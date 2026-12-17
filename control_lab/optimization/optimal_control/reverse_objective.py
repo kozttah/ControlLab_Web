@@ -1,0 +1,63 @@
+"""Physical-coordinate shift and harmonic score for direct actor optimization."""
+
+import numpy as np
+
+from .reverse_gpi_rk4 import harmonic_hold_vjp
+from .reverse_gpi_tape import ReverseTape
+
+
+def adjoint_problem_score(problem, model, network, *, cancel=None):
+    symbols = [v.name for v in (*problem.states, *problem.actions)]
+    tape = ReverseTape(problem.dynamics, symbols)
+    n = len(problem.states)
+    sx = (model.state_upper - model.state_lower) / 2
+    cost = problem.cost
+    qt = hasattr(cost, "state_reference")
+    cost_tape = ReverseTape([cost], symbols) if cost is not None and not qt else None
+
+    def cost_gradient(x, u):
+        if qt:
+            dx, du = x - cost.state_reference, u - cost.action_reference
+            q, r = np.asarray(cost.q) @ dx, np.asarray(cost.r) @ du
+            return float(cost.constant + dx @ q + du @ r), 2 * q, 2 * r
+        if cost_tape is not None:
+            values, saved = cost_tape.forward(np.r_[x, u])
+            grad = cost_tape.backward(saved, np.ones(1))
+            return float(values[0]), grad[:n], grad[n:]
+        return 1.0, np.zeros_like(x), np.zeros_like(u)
+
+    def critic(x):
+        value, gradient = network.input_gradient(model.normalize_state(x))
+        return value, gradient / sx
+
+    local = getattr(problem, "terminal_controller", None)
+    boundary = None
+    if local is not None and problem.terminal_lqr.terminal_value == "quadratic":
+        ac = list(local.trim.active)
+
+        def boundary(x):
+            e = x[ac] - local.trim.x[ac]
+            w = e @ local.P @ e
+            gradient = np.zeros_like(x)
+            gradient[ac] = 2 * (local.P @ e) / (1 + w) ** 2
+            return float(w / (1 + w)), gradient
+
+    def score(x, u):
+        return harmonic_hold_vjp(
+            tape,
+            x,
+            u,
+            duration=model.dt,
+            substeps=model.substeps,
+            inside=model._inside,
+            action_valid=lambda v: bool(
+                np.all(v >= model.action_lower) and np.all(v <= model.action_upper)
+            ),
+            terminal=model.contains_target,
+            cost=cost_gradient,
+            critic=critic,
+            boundary=boundary,
+            cancel_check=cancel,
+        )
+
+    return score

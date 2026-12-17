@@ -32,6 +32,8 @@ A branch `main` reúne o desenvolvimento da 2.0 e alimenta a prévia pública. A
 
 A prévia permite [informar um ponto e comparar o LQR local](./docs/manual/Suplemento_Controle_Otimo_2.0.md#informar-um-ponto-e-comparar-a-estabilização-local), sem alterar a opção de caixa manual.
 
+**Controle ótimo sem malha · GPI direto experimental.** O [roteiro do GPI direto](./docs/manual/Suplemento_Controle_Otimo_2.0.md#testar-o-gpi-direto-com-diferenciação-reversa) explica a diferenciação pelo modelo, os blocos B1/B5 e os limites da bateria. O treino legado continua como padrão.
+
 **Bancada 4 · Robustez MIMO na prévia 2.0.** Veja a [proposta técnica](./docs/architecture/ControlLab_Web_2.0_Robustez_MIMO.md) e o [roteiro de análise e síntese](./docs/manual/Suplemento_Robustez_MIMO_2.0.md) · [PDF A4](./docs/manual/Suplemento_Robustez_MIMO_2.0.pdf). Veja também o [projeto por LMI, escalas dinâmicas e Nyquist](./docs/architecture/ControlLab_Web_2.0_MIMO_LMI_Nyquist.md) e o [exercício de Nyquist e desempenho robusto](./docs/manual/Nyquist_MIMO_Estabilidade_Desempenho.md).
 
 A versão estável permite utilizar suas sete bancadas sem instalar Python ou Node.js. Na primeira abertura, o navegador precisa baixar e inicializar o motor Pyodide e seus pacotes; esse carregamento pode demorar alguns segundos. Aguarde o indicador **Motor: ready** antes de confirmar um cálculo. Todo o processamento ocorre no próprio dispositivo e os projetos ficam no armazenamento local do navegador; exporte o arquivo `.ctrlab` para guardar ou transferir seu workspace completo (incluindo sistemas lineares, politópicos, Takagi-Sugeno, datasets e condições LMI).

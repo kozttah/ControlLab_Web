@@ -139,7 +139,9 @@ def probe_bench(page):
     expect(bench).to_be_visible()
     name = "Integrador 1D"
     select_example(page, name)
-    horizon = bench.get_by_label(re.compile("horizonte|tempo máximo|tempo de observação", re.I))
+    expect(bench.locator("#optimal-actor-loss")).to_be_hidden()
+    horizon = bench.get_by_label("Tempo máximo de observação (s)", exact=True)
+    expect(horizon).to_be_visible()
     horizon.fill("0,25")
     page.locator("#optimal-prepare").click()
     prep = wait_rpc(page, "optimal_control.prepare", 1)

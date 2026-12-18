@@ -13,7 +13,8 @@ ROOT = Path(__file__).resolve().parents[2]
 CASE = json.loads((ROOT / "contracts/fixtures/optimal_control/oracles_v1.json").read_text())[
     "budget_5d"
 ]
-PERIOD = 0.075
+BASELINE_PERIOD = 0.075
+SOLVE_PERIOD = 0.025
 
 
 def _process_tree():
@@ -75,18 +76,20 @@ def _measure(page, request):
     baseline_samples = []
     for _ in range(6):
         baseline_samples.append(_sample())
-        time.sleep(PERIOD)
+        time.sleep(BASELINE_PERIOD)
     samples, errors = [], []
     done = Event()
 
     def poll():
         while not done.is_set():
+            started = time.monotonic()
             try:
                 samples.append(_sample())
             except Exception as exc:  # reported on the test thread
                 errors.append(repr(exc))
                 return
-            done.wait(PERIOD)
+            # Include time spent reading /proc in the sampling period.
+            done.wait(max(0.0, SOLVE_PERIOD - (time.monotonic() - started)))
 
     sampler = Thread(target=poll, daemon=True)
     sampler.start()
@@ -107,7 +110,7 @@ def _measure(page, request):
         done.set()
         sampler.join(timeout=5)
     assert not sampler.is_alive()
-    assert not errors and len(samples) >= 3, (errors, len(samples))
+    assert not errors and len(samples) >= 3, (errors, len(samples), result["elapsed_ms"])
     baseline = {m: max(row[m] for row in baseline_samples) for m in ("rss_bytes", "pss_bytes")}
     peak = {m: max(row[m] for row in samples) for m in ("rss_bytes", "pss_bytes")}
     assert max(peak.values()) < CASE["memory_goal_bytes"], peak
@@ -189,7 +192,7 @@ def test_5d_worker_profile_process_memory(browser_harness, profile, width):
             "profile": profile,
             "viewport_width_css_px": width,
             "platform": platform.platform(),
-            "memory_method": "sum of Linux smaps_rollup RSS/PSS over pytest's Chromium and descendants, approximately 75 ms samples",
+            "memory_method": "sum of Linux smaps_rollup RSS/PSS over pytest's Chromium and descendants, 25 ms target cadence during solve",
             "hardware_scope": "same Linux host, viewport/profile simulation, not an Android browser or all feasible 5D resolutions",
             "conservative_total_includes_browser_overhead": True,
             "memory_goal_decimal_bytes": CASE["memory_goal_bytes"],

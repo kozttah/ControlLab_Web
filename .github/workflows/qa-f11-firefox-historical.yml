@@ -1,0 +1,52 @@
+name: QA Firefox historical F11 baseline
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  historical-firefox:
+    if: github.repository == 'kozttah/ControlLab_Web' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    env:
+      CONTROLLAB_BROWSER: firefox
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 5938618fb034bb78f2b43a3070c5bc2e71ae05f3
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.22.1'
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12.14'
+      - name: Build and verify the immutable baseline
+        shell: bash
+        run: |
+          mkdir -p reports/f11
+          test "$(git rev-parse HEAD)" = 5938618fb034bb78f2b43a3070c5bc2e71ae05f3
+          python -m pip install -r scripts/requirements-ci.lock -r scripts/requirements-browser.lock 2>&1 | tee reports/f11/dependencies.log
+          python -m playwright install --with-deps chromium firefox 2>&1 | tee reports/f11/browsers.log
+          npm --prefix web ci 2>&1 | tee reports/f11/npm.log
+          npm --prefix web run build 2>&1 | tee reports/f11/build.log
+          echo 'd440b86005e917bf460f8d35e21b15ca1182dabd082dc2e74fb85b46225d1cba  web/dist/release-manifest.json' | sha256sum -c | tee reports/f11/manifest.log
+      - name: Run both original Firefox gate commands
+        shell: bash
+        run: |
+          set +e
+          set -uo pipefail
+          (python scripts/project_governance.py && python -m pytest -q tests/wasm/test_meshless.py tests/e2e/test_meshless.py tests/e2e/test_optimal_control_e2e.py && python -m pytest -q tests/e2e/test_reverse_gpi_close.py) 2>&1 | tee reports/f11/p09.log
+          p09=$?
+          (python scripts/project_governance.py && python -m pytest -q tests/wasm/test_meshless.py tests/e2e/test_meshless.py tests/e2e/test_optimal_control_e2e.py && python -m pytest -q tests/e2e/test_actor_loss_close.py) 2>&1 | tee reports/f11/p10.log
+          p10=$?
+          printf 'P09=%s P10=%s\n' "$p09" "$p10" | tee reports/f11/results.log
+          (( p09 == 0 && p10 == 0 ))
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: f11-firefox-historical-evidence
+          path: reports/f11/
+          if-no-files-found: error

@@ -161,3 +161,16 @@ A [seção 8](ControlLab_Web_2.0_Controle_Otimo_Harmonico.md#8-fase-7--seleção
 | `WP-V2-P10-09-F7-WORKER` | Persistir configurações, migrar projetos e testar cancelamento | `WP-V2-P10-08-F1-RPC` |
 | `WP-V2-P10-10-F8-PANEL` | Oferecer D16, editor por etapa, sugestões e comparação em malha fechada | `WP-V2-P10-09-F7-WORKER` |
 | `WP-V2-P10-11-F9-CLOSE` | Auditar ciência, recursos, navegador, compatibilidade, README, índice, manuais, PDF e Wiki | `WP-V2-P10-10-F8-PANEL` |
+
+## Fase 11 · Manutenção da prévia 2.0
+
+[Seção 12 da diretiva](ControlLab_Web_2.0_Controle_Otimo_Harmonico.md). A abertura não concede aceite, não inicia publicação e não muda a linha estável. A F9 fixa a referência antes de qualquer alteração e pode concluir que determinado componente deve permanecer como está.
+
+| Pacote | Entrega | Dependência |
+|---|---|---|
+| `WP-V2-P11-01-F9-BASELINE` | Inventariar duplicações, fixar versão de referência e medir regressão antes de refatorar | `WP-V2-P10-11-F9-CLOSE` |
+| `WP-V2-P11-02-F1-CONTRACT` | Simplificar contratos, RPC e arquivos sem mudar as identidades ou o formato | `WP-V2-P11-01-F9-BASELINE` |
+| `WP-V2-P11-03-F6-SCIENCE` | Simplificar apenas mecanismos científicos equivalentes, preservando fórmulas e resultados | `WP-V2-P11-01-F9-BASELINE` |
+| `WP-V2-P11-04-F7-WORKER` | Consolidar transporte e persistência sem alterar execução, cancelamento ou protocolo | `WP-V2-P11-02-F1-CONTRACT`, `WP-V2-P11-03-F6-SCIENCE` |
+| `WP-V2-P11-05-F8-UI` | Simplificar componentes duplicados sem redesenhar nem alterar as jornadas | `WP-V2-P11-04-F7-WORKER` |
+| `WP-V2-P11-06-F9-CLOSE` | Auditar equivalência, CI, publicação da prévia e impacto documental | `WP-V2-P11-02-F1-CONTRACT`, `WP-V2-P11-03-F6-SCIENCE`, `WP-V2-P11-04-F7-WORKER`, `WP-V2-P11-05-F8-UI` |

@@ -267,3 +267,30 @@ Persistir versão, etapas, termos, pesos efetivos, horizonte, σ, sementes, orç
 No ensaio VANT 6D de 16 sementes, B e D16 atingiram respectivamente 1160 e 1230 permanências em 1384 partidas de tempo mínimo, 1306 e 1382 no quadrático com tempo. F obteve 1280 e 1362. O LQR local participou da permanência. São referências experimentais, sem garantia de transferência ou limiar automático de aceite.
 
 F9 deve pré-fixar tolerâncias, comparar sementes e partidas pareadas sem escolher épocas pelo teste, separar entrada, permanência, saídas, violações, custo nos sucessos comuns e latência. Comparar gulosa, GPI, A–F e ablações de pesos. Verificar crítico imutável, derivadas direcionais fora das quinas, estimador E em expectativa, cancelamento, orçamento em 6/12/20D, paridade CPython/Pyodide, persistência antiga e nova e regressão da malha. Publicar limites e resultados por semente antes de promover o padrão.
+
+## 12. Fase 11 · Manutenção da prévia 2.0
+
+Abrir depois do aceite formal de `WP-V2-P10-11-F9-CLOSE`. A referência é a árvore de código da prévia aprovada no fechamento da Fase 10, identificada pelo SHA de aceite e pelo manifesto publicado. Não trabalhar em `stable` nem usar essa linha como referência para comparar resultados. A abertura não autoriza publicar por si só.
+
+### 12.1. Inventário antes da mudança
+
+A F9 registra, no handoff de `WP-V2-P11-01-F9-BASELINE`, a árvore, ambiente, versões, comandos e resultados da bateria anterior. Para cada candidato, indicar arquivos e chamadores, semântica em comum, risco, teste que cobre a mudança e redução verificável (por exemplo, eliminar duas implementações independentes do mesmo contrato). Código descrito como morto exige evidência de ausência de chamadores, inclusive despacho dinâmico e importações. Escolher poucos recortes independentes; se não houver ganho demonstrável, registrar **sem alteração** no pacote, com justificativa e sem mudança estética.
+
+Usar as mesmas configurações, arquivos, sementes, condições iniciais e perfis da referência e do candidato, com versões fixadas. Registrar tempo de ponta a ponta e pico de memória por perfil, ambiente e amostra, separando ruído de medição de regressão. Congelar a regra de comparação antes de alterar código. Não afrouxar tolerâncias, remover testes ou trocar oráculos para passar.
+
+### 12.2. Frentes e invariantes
+
+- **F1:** reduzir duplicações de validação, despacho e persistência só onde o contrato coincide. Manter envelopes, códigos de erro, chaves, versões, formatos, roundtrip de `.ctrlab`, política de recálculo e identidades de síntese, diagnóstico e crítico. Comparar snapshots novos, legados e somente configuração; não migrar destrutivamente.
+- **F6:** separar responsabilidades e extrair implementações compartilhadas quando a semântica for a mesma. Não fundir trapézio e RK4, contorno e custo, nem buscas diferentes por semelhança superficial. Preservar fórmulas, pesos, políticas, tolerâncias, limites, ordem de desempate, sementes e critérios de parada. Para os mesmos ensaios, comparar etapas, contagens, violação, ações, custo, entrada e permanência; diferenças numéricas devem permanecer dentro das tolerâncias já aprovadas.
+- **F7:** consolidar rotas, tipos ou validações duplicadas sem alterar conteúdo das mensagens, progresso, cancelamento, persistência ou proteção contra resultado obsoleto. Verificar malha e sem malha, restauro de sessão, orçamento e cancelamento real no Worker.
+- **F8:** simplificar componentes e conexões da tela sem alterar interface pública, controles, textos, valores iniciais ou sequência de uso. Testar as jornadas existentes em 390 e 1180 px, navegação por teclado, estados vazios, erros, progresso e cancelamento. Não refazer manuais por estética.
+
+O escopo abrange caixa manual, LQR terminal, malha, GPI legada e direta, VI/D16 e seleção por enumeração, quando tocados. Não acrescentar modos, alterar o custo físico ou promover a maturidade de resultados. Outros achados ficam no inventário, fora desta rodada.
+
+### 12.3. Gates e fechamento
+
+Antes de rodar os **dois comandos de fechamento históricos, preservados integralmente** em `WP-V2-P09-09-F9-CLOSE` e `WP-V2-P10-11-F9-CLOSE`, instalar as dependências fixadas e os binários reais de Chromium e Firefox conforme a CI (`scripts/requirements-browser.lock` e `python -m playwright install --with-deps chromium firefox`), conferir Node e o artefato local servido sob `/preview/`, e verificar bootstrap do Worker/Pyodide e uma resposta RPC real em cada navegador. Executar as jornadas aplicáveis nos dois navegadores com o seletor `CONTROLLAB_BROWSER`, registrando versão, resultados, skips e motivo. Ausência de navegador, build, Worker ou cenário obrigatório bloqueia o aceite; não substituir por mock. O comando consolidado dos pacotes F9 não substitui o registro dos dois comandos históricos.
+
+Antes do push do candidato, repetir também o fluxo do campo de observação em 390 e 1180 px (tests/e2e/test_optimal_control_e2e.py) e a amostragem RSS/PSS dos dois perfis 5D (tests/performance/test_optimal_control_budget.py, Linux/Chromium). Usar versões, comando e teto da CI, com pelo menos três amostras em execução. Rodar os casos afetados de síntese e análise MIMO se um recorte científico tocar código compartilhado.
+
+A F9 confirma escopo, equivalência, regressão CPython/Wasm/E2E, recursos e CI A–G e verifica o manifesto e a jornada da prévia publicada, mantendo o hash estável intacto. Revisa README, índice, Wiki, manuais e PDF apenas para corrigir impacto real; se a experiência permaneceu igual, registra por que a documentação não precisou mudar. Nenhum pacote nasce aceito.

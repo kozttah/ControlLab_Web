@@ -4442,7 +4442,7 @@
       "dependencies": [
         "WP-V2-P10-11-F9-CLOSE"
       ],
-      "acceptance_cmd": "python -m pytest -q tests/oracles/test_vi_stages_oracles.py tests/oracles/test_actor_loss_oracles.py",
+      "acceptance_cmd": "python -m pytest -q tests/oracles/test_actor_loss_oracles.py tests/oracles/test_actor_loss_integration.py tests/unit/f1/test_actor_loss_rpc.py::test_explicit_critic_then_actor_without_dummy_fit",
       "status": "PENDING",
       "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md"
     },
@@ -4460,7 +4460,7 @@
       "dependencies": [
         "WP-V2-P12-01-F9-ORACLES"
       ],
-      "acceptance_cmd": "python -m pytest -q tests/unit/f1/test_vi_stages_contract.py tests/unit/f1/test_actor_loss_contract.py tests/unit/f1/test_actor_loss_rpc.py",
+      "acceptance_cmd": "python -m pytest -q tests/unit/f1/test_actor_loss_contract.py tests/unit/f1/test_actor_loss_rpc.py tests/unit/f1/test_meshless_contract.py",
       "status": "PENDING",
       "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md"
     },
@@ -4477,7 +4477,7 @@
       "dependencies": [
         "WP-V2-P12-02-F1-CONTRACT"
       ],
-      "acceptance_cmd": "python -m pytest -q tests/unit/f6/test_vi_stages.py tests/unit/f6/test_actor_loss_train.py",
+      "acceptance_cmd": "python -m pytest -q tests/unit/f6/test_actor_loss_train.py tests/unit/f6/test_actor_loss_vi.py tests/unit/f1/test_actor_loss_rpc.py::test_explicit_critic_then_actor_without_dummy_fit",
       "status": "PENDING",
       "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md"
     },
@@ -4515,7 +4515,7 @@
       "dependencies": [
         "WP-V2-P12-04-F7-WORKER"
       ],
-      "acceptance_cmd": "npm --prefix web run typecheck && npm --prefix web test",
+      "acceptance_cmd": "npm --prefix web run typecheck && npm --prefix web test && python -m pytest -q tests/e2e/test_actor_loss_close.py",
       "status": "PENDING",
       "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md"
     },
@@ -4537,7 +4537,7 @@
       "dependencies": [
         "WP-V2-P12-05-F8-UI"
       ],
-      "acceptance_cmd": "python scripts/project_governance.py && python -m pytest -q tests/wasm/test_meshless.py tests/e2e/test_meshless.py tests/e2e/test_optimal_control_e2e.py && python -m pytest -q tests/e2e/test_reverse_gpi_close.py tests/e2e/test_actor_loss_close.py && python -m pytest -q tests/e2e/test_vi_stages_close.py",
+      "acceptance_cmd": "python scripts/project_governance.py && python -m pytest -q tests/wasm/test_meshless.py tests/wasm/test_actor_loss_parity.py tests/e2e/test_meshless.py tests/e2e/test_optimal_control_e2e.py && python -m pytest -q tests/e2e/test_reverse_gpi_close.py tests/e2e/test_actor_loss_close.py",
       "status": "PENDING",
       "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md"
     }

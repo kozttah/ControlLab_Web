@@ -19,7 +19,9 @@ TRAIN = "optimal_control.meshless_train"
 DIAGNOSE = "optimal_control.meshless_diagnose"
 
 
-def budget(problem: MeshlessProblem, *, refit: bool = False) -> dict[str, Any]:
+def budget(
+    problem: MeshlessProblem, *, refit: bool = False, critic_only: bool = False
+) -> dict[str, Any]:
     """Reject oversized work before allocating model transitions or networks."""
     t, d, m = problem.training, len(problem.states), len(problem.actions)
     critic_parameters = parameter_count(d, 1, problem.critic_hidden_layers)
@@ -53,7 +55,7 @@ def budget(problem: MeshlessProblem, *, refit: bool = False) -> dict[str, Any]:
         actor_epochs = 0
         reverse_evaluations = vi_transitions
         horizon = 1
-        for stage in (loss.pretrain, loss.refinement):
+        for stage in () if critic_only else (loss.pretrain, loss.refinement):
             if stage.epochs == 0:
                 continue
             w = stage.weights
@@ -76,17 +78,24 @@ def budget(problem: MeshlessProblem, *, refit: bool = False) -> dict[str, Any]:
         ) * 8 * 8
     verification = problem.test_battery
     steps_ratio = (verification.arrival_timeout + verification.post_contact_window) / problem.dt
-    if not math.isfinite(steps_ratio) or steps_ratio > 4096:
+    if not critic_only and (not math.isfinite(steps_ratio) or steps_ratio > 4096):
         raise ResourceLimitError(
             "Reduza os horizontes da bateria ou aumente o passo de comando.",
             parameters={"max_steps_per_start": 4096},
         )
-    starts = len(verification.initial_states)
-    steps = math.ceil(verification.arrival_timeout / problem.dt) + math.ceil(
-        verification.post_contact_window / problem.dt
+    starts = 0 if critic_only else len(verification.initial_states)
+    steps = (
+        0
+        if critic_only
+        else (
+            math.ceil(verification.arrival_timeout / problem.dt)
+            + math.ceil(verification.post_contact_window / problem.dt)
+        )
     )
     joint_actions = (
-        verification.action_points**m if verification.action_selection == "enumeration" else 0
+        verification.action_points**m
+        if not critic_only and verification.action_selection == "enumeration"
+        else 0
     )
     trace_points = starts * (steps + 1)
     # Include all candidate propagations and a separately verified selected command.
@@ -223,6 +232,8 @@ def handle(
 ) -> dict[str, Any]:
     operation = req["operation"]
     fields = {"problem", "profile"} | ({"weights"} if operation in (TRAIN, DIAGNOSE) else set())
+    if operation in (PREPARE, TRAIN):
+        fields.add("phase")
     payload = _object(req["payload"], "payload", fields)
     raw = payload.get("problem")
     if "profile" in payload:
@@ -230,13 +241,27 @@ def handle(
             raise _invalid("problem", "Informe a configuração do problema.")
         raw = {**raw, "profile": payload["profile"]}
     problem = MeshlessProblem.from_dict(raw)
-    refit = operation == TRAIN and "weights" in payload
-    if refit and (problem.training_method != "harmonic_vi" or payload.get("weights") is None):
+    phase = payload.get("phase")
+    if "phase" in payload and (
+        phase not in ("critic", "actor") or problem.training_method != "harmonic_vi"
+    ):
+        raise _invalid("phase", "A separação de treino exige harmonic_vi.")
+    critic_only = phase == "critic"
+    if critic_only and "weights" in payload:
+        raise _invalid("weights", "O treino do crítico não recebe pesos anteriores.")
+    if phase == "actor" and operation == TRAIN and "weights" not in payload:
+        raise _invalid("weights", "Treine o crítico antes do ator.")
+    refit = (operation == TRAIN and "weights" in payload) or phase == "actor"
+    if (
+        operation == TRAIN
+        and refit
+        and (problem.training_method != "harmonic_vi" or payload.get("weights") is None)
+    ):
         raise _invalid("weights", "O reajuste requer pesos de um crítico harmonic_vi compatível.")
     result = {
         "problem": problem.to_dict(),
         "config_hash": problem.synthesis_hash,
-        "budget": budget(problem, refit=refit),
+        "budget": budget(problem, refit=refit, critic_only=critic_only),
     }
     if operation == PREPARE:
         result.update(_prepare_terminal_evidence(problem, cancel_check))
@@ -244,13 +269,22 @@ def handle(
     if not _LOCK.acquire(blocking=False):
         raise ResourceLimitError("Já há um ensaio sem malha em execução neste motor.")
     try:
-        solved = _run(operation, problem, payload.get("weights"), progress, cancel_check)
+        solved = _run(
+            operation,
+            problem,
+            payload.get("weights"),
+            progress,
+            cancel_check,
+            critic_only=critic_only,
+        )
         result.update(solved)
     except KeyboardInterrupt as exc:
         raise CancelledError("Ensaio sem malha interrompido.") from exc
     finally:
         _LOCK.release()
     warnings = ["meshless_approximation"]
+    if critic_only:
+        return _response(req, problem, result, warnings)
     diagnostic_status = solved["diagnostic"]["status"]
     if diagnostic_status != "completed_without_issues":
         warnings.append(diagnostic_status)
@@ -267,6 +301,8 @@ def _run(
     weights: Any,
     progress: Callable[[dict[str, Any]], None] | None,
     cancel_check: Callable[[], bool] | None,
+    *,
+    critic_only: bool = False,
 ) -> dict[str, Any]:
     from control_lab.io.meshless import validate_meshless_record, validate_refit_critic
     from control_lab.optimization.optimal_control.meshless_gpi import (
@@ -298,6 +334,20 @@ def _run(
 
         resolved = resolve_meshless_terminal(problem, cancelled=cancel_check)
         evidence["target_lqr"] = terminal_lqr_evidence(resolved.terminal_controller)
+    if critic_only:
+        from control_lab.io.meshless import build_critic_snapshot
+        from control_lab.optimization.optimal_control.actor_loss_train import train_harmonic_vi
+
+        trained = train_harmonic_vi(
+            resolved, critic_only=True, progress=publish, cancelled=cancel_check
+        )
+        return {
+            **evidence,
+            "critic_snapshot": build_critic_snapshot(problem, trained["critic"]),
+            "vi_history": trained["vi_history"],
+            "training_seconds": trained["training_seconds"],
+            "validation": trained["validation"],
+        }
     if operation == TRAIN:
         if weights is not None:
             from control_lab.optimization.optimal_control.actor_loss_train import train_harmonic_vi

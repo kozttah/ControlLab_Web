@@ -25,8 +25,12 @@
       "then": {"properties": {"payload": {"$ref": "optimal_control_rpc.schema.json#/$defs/rollout"}}}
     },
     {
-      "if": {"properties": {"operation": {"enum": ["optimal_control.meshless_prepare", "optimal_control.meshless_train"]}}},
+      "if": {"properties": {"operation": {"const": "optimal_control.meshless_prepare"}}},
       "then": {"properties": {"payload": {"$ref": "meshless_rpc.schema.json#/$defs/problem_only"}}}
+    },
+    {
+      "if": {"properties": {"operation": {"const": "optimal_control.meshless_train"}}},
+      "then": {"properties": {"payload": {"$ref": "meshless_rpc.schema.json#/$defs/train"}}}
     },
     {
       "if": {"properties": {"operation": {"const": "optimal_control.meshless_diagnose"}}},

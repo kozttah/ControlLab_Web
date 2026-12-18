@@ -25,6 +25,7 @@ export function countTrainableParameters(inputs: number, hidden: readonly number
 }
 
 interface NetworkEditor {
+  panel: HTMLFieldSetElement;
   count: HTMLSelectElement;
   widths: HTMLInputElement[];
   items: HTMLElement[];
@@ -88,13 +89,17 @@ export class NetworkArchitecture {
       parameters.setAttribute("aria-label", `Parâmetros treináveis do ${title.toLowerCase()}`);
       panel.append(diagram, parameters);
       columns.append(panel);
-      return { count, widths, items, diagram, parameters };
+      return { panel, count, widths, items, diagram, parameters };
     };
     this.editors = {
       actor_hidden_layers: build("actor_hidden_layers", "Ator"),
       critic_hidden_layers: build("critic_hidden_layers", "Crítico"),
     };
     this.restore();
+  }
+
+  setActorVisible(visible: boolean): void {
+    this.editors.actor_hidden_layers.panel.hidden = !visible;
   }
 
   restore(architecture?: MeshlessNetworkArchitectureDto): void {
@@ -114,11 +119,16 @@ export class NetworkArchitecture {
     return editor.widths.slice(0, Number(editor.count.value));
   }
 
-  read(points: number, states: number, actions: number, architecture?: MeshlessNetworkArchitectureDto): MeshlessNetworkArchitectureDto {
+  read(points: number, states: number, actions: number, architecture?: MeshlessNetworkArchitectureDto, criticOnly = false): MeshlessNetworkArchitectureDto {
     const result: MeshlessNetworkArchitectureDto = {};
     for (const key of layerKeys) {
       const editor = this.editors[key];
       const actor = key === "actor_hidden_layers";
+      // Critic identity excludes actor topology; don't validate hidden actor fields.
+      if (actor && criticOnly) {
+        result[key] = [1];
+        continue;
+      }
       let widths: number[];
       try {
         widths = readHiddenLayers(this.widths(editor).map(field => field.value));

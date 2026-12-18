@@ -4322,8 +4322,14 @@
         "WP-V2-P10-11-F9-CLOSE"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python -m pytest -q tests/wasm/test_meshless.py tests/e2e/test_meshless.py tests/e2e/test_optimal_control_e2e.py && python -m pytest -q tests/e2e/test_reverse_gpi_close.py && python -m pytest -q tests/e2e/test_actor_loss_close.py",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md"
+      "status": "BLOCKED_BY_GATE",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md",
+      "external_blockers": [
+        {
+          "source": "https://github.com/kozttah/ControlLab_Web/actions/runs/50264295397",
+          "condition": "F9 deve reproduzir e registrar a aprovação integral da linha de base sem alterações de produto, nos gates e ambientes históricos da seção 12.3; não usar o candidato em seu lugar."
+        }
+      ]
     },
     {
       "wp_id": "WP-V2-P11-02-F1-CONTRACT",
@@ -4420,6 +4426,118 @@
         "WP-V2-P11-05-F8-UI"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python -m pytest -q tests/wasm/test_meshless.py tests/e2e/test_meshless.py tests/e2e/test_optimal_control_e2e.py && python -m pytest -q tests/e2e/test_reverse_gpi_close.py && python -m pytest -q tests/e2e/test_actor_loss_close.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md"
+    },
+    {
+      "wp_id": "WP-V2-P12-01-F9-ORACLES",
+      "front": "f9-integration-qa",
+      "phase": "V2.0-Phase-12",
+      "title": "Fixar provas de equivalência de etapas, artefatos e ausência de atuação no resultado só-crítico",
+      "allowed_paths": [
+        "contracts/",
+        "tests/oracles/",
+        "docs/audits/"
+      ],
+      "dependencies": [
+        "WP-V2-P10-11-F9-CLOSE"
+      ],
+      "acceptance_cmd": "python -m pytest -q tests/oracles/test_vi_stages_oracles.py tests/oracles/test_actor_loss_oracles.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md"
+    },
+    {
+      "wp_id": "WP-V2-P12-02-F1-CONTRACT",
+      "front": "f1-core-io",
+      "phase": "V2.0-Phase-12",
+      "title": "Distinguir configuração, artefatos, RPCs e identidades de cada etapa preservando projetos antigos",
+      "allowed_paths": [
+        "control_lab/core/",
+        "control_lab/io/",
+        "tests/unit/f1/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-V2-P12-01-F9-ORACLES"
+      ],
+      "acceptance_cmd": "python -m pytest -q tests/unit/f1/test_vi_stages_contract.py tests/unit/f1/test_actor_loss_contract.py tests/unit/f1/test_actor_loss_rpc.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md"
+    },
+    {
+      "wp_id": "WP-V2-P12-03-F6-STAGES",
+      "front": "f6-optimization-lmi",
+      "phase": "V2.0-Phase-12",
+      "title": "Executar VI sozinha e ajustar só o ator com o crítico congelado; resolver comparação pareada",
+      "allowed_paths": [
+        "control_lab/optimization/",
+        "tests/unit/f6/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-V2-P12-02-F1-CONTRACT"
+      ],
+      "acceptance_cmd": "python -m pytest -q tests/unit/f6/test_vi_stages.py tests/unit/f6/test_actor_loss_train.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md"
+    },
+    {
+      "wp_id": "WP-V2-P12-04-F7-WORKER",
+      "front": "f7-worker-bridge",
+      "phase": "V2.0-Phase-12",
+      "title": "Roteamento, orçamento, persistência e cancelamento por etapa",
+      "allowed_paths": [
+        "web/bridge/",
+        "web/worker/",
+        "web/storage/",
+        "tests/unit/f7/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-V2-P12-03-F6-STAGES"
+      ],
+      "acceptance_cmd": "npm --prefix web run typecheck && npm --prefix web run test:unit:f7",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md"
+    },
+    {
+      "wp_id": "WP-V2-P12-05-F8-UI",
+      "front": "f8-ui-charts",
+      "phase": "V2.0-Phase-12",
+      "title": "Separar comandos de treino e mostrar atalhos A–F com fórmulas e IDs preservados",
+      "allowed_paths": [
+        "web/features/",
+        "web/charts/",
+        "web/app/",
+        "tests/unit/f8/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-V2-P12-04-F7-WORKER"
+      ],
+      "acceptance_cmd": "npm --prefix web run typecheck && npm --prefix web test",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md"
+    },
+    {
+      "wp_id": "WP-V2-P12-06-F9-CLOSE",
+      "front": "f9-integration-qa",
+      "phase": "V2.0-Phase-12",
+      "title": "Auditar etapas, compatibilidade, navegadores, recursos e prévia publicada",
+      "allowed_paths": [
+        "contracts/",
+        "tests/oracles/",
+        "tests/e2e/",
+        "tests/wasm/",
+        "tests/performance/",
+        "tests/security/",
+        "docs/",
+        "README.md"
+      ],
+      "dependencies": [
+        "WP-V2-P12-05-F8-UI"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python -m pytest -q tests/wasm/test_meshless.py tests/e2e/test_meshless.py tests/e2e/test_optimal_control_e2e.py && python -m pytest -q tests/e2e/test_reverse_gpi_close.py tests/e2e/test_actor_loss_close.py && python -m pytest -q tests/e2e/test_vi_stages_close.py",
       "status": "PENDING",
       "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md"
     }
@@ -4713,6 +4831,20 @@
           "WP-V2-P11-06-F9-CLOSE"
         ],
         "exit_work_package": "WP-V2-P11-06-F9-CLOSE"
+      },
+      {
+        "id": "V2.0-Phase-12",
+        "title": "VI harmônica + refinamento do ator",
+        "spec_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md",
+        "work_package_ids": [
+          "WP-V2-P12-01-F9-ORACLES",
+          "WP-V2-P12-02-F1-CONTRACT",
+          "WP-V2-P12-03-F6-STAGES",
+          "WP-V2-P12-04-F7-WORKER",
+          "WP-V2-P12-05-F8-UI",
+          "WP-V2-P12-06-F9-CLOSE"
+        ],
+        "exit_work_package": "WP-V2-P12-06-F9-CLOSE"
       }
     ]
   },

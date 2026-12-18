@@ -66,6 +66,11 @@ function fakeWorker() {
               const send=kwargs.progress as (event: unknown) => void;
               send({kind:"meshless_train", completed:4, total:2});
               if (doc.operation === MESH.train) send({kind:"meshless_train",completed:1,total:1});
+              if (doc.payload.phase === "critic" && doc.operation === MESH.train) {
+                if (delay) return new Promise<RpcResponse>(()=>{ /* simulated busy Worker */ });
+                return output(doc,{critic_snapshot:{critic_config_hash:"a".repeat(64),critic_weights_hash:"b".repeat(64),
+                  critic:{weights:[[0.5]],biases:[[0]]}}});
+              }
               send({kind:"meshless_diagnose",completed:1,total:1,untrusted:"drop"});
               if (delay) return new Promise<RpcResponse>(()=>{ /* simulated busy Worker */ });
               return output(doc,{weights:doc.payload.weights ?? [1,2], diagnostic:{status:"completed"}});
@@ -449,6 +454,47 @@ test("harmonic VI refuses malformed actor loss and refit identity before Python"
       assert.equal(result.error?.parameters?.field, field);
       assert.ok(!f.dispatched.some(row => row.request_id === input.request_id));
     }
+  } finally {
+    f.client.dispose();
+  }
+});
+
+test("staged harmonic VI retries actor with the exact critic snapshot after cancellation", async () => {
+  const f = fakeWorker();
+  const problem = { states: Array.from({ length: 6 }, () => ({})), training_method: "harmonic_vi" };
+  const events: MeshlessProgressEvent[] = [];
+  try {
+    f.client.subscribeMeshlessProgress(event => events.push(event));
+    const first = await f.client.execute(request(MESH.train, { problem, phase: "critic" }));
+    assert.equal(first.status, "success");
+    assert.equal(first.result?.diagnostic, undefined);
+    const weights = JSON.parse(JSON.stringify(first.result?.critic_snapshot));
+    assert.equal(weights.critic_config_hash, "a".repeat(64));
+    assert.deepEqual(events.map(row => row.progress.kind), ["meshless_train"]);
+    for (const [extra, field] of [
+      [{ phase: "other" }, "phase"],
+      [{ phase: "actor" }, "weights"],
+      [{ phase: "critic", weights }, "weights"],
+    ] as const) {
+      const call = request(MESH.train, { problem, ...extra });
+      assert.equal((await f.client.execute(call)).error?.parameters?.field, field);
+      assert.ok(!f.dispatched.some(row => row.request_id === call.request_id));
+    }
+    f.setDelay(true);
+    const actor = { problem: { ...problem, actor_loss: { horizon: 20 } }, phase: "actor", weights };
+    const input = request(MESH.train, actor);
+    const started = new Promise<void>(resolve => {
+      f.client.subscribeMeshlessProgress(row => { if (row.request_id === input.request_id) resolve(); });
+    });
+    const pending = f.client.execute(input);
+    await started;
+    assert.equal(await f.client.cancel(input.request_id, { forceTerminate: true }), true);
+    assert.equal((await pending).error?.code, "CANCELLED");
+    f.setDelay(false);
+    const retried = await f.client.execute(request(MESH.train, actor));
+    assert.equal(retried.status, "success");
+    assert.deepEqual(retried.result?.weights, weights);
+    assert.equal(f.dispatched.filter(row => row.payload.phase === "critic").length, 1);
   } finally {
     f.client.dispose();
   }

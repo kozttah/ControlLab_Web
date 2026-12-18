@@ -174,3 +174,16 @@ A [seção 8](ControlLab_Web_2.0_Controle_Otimo_Harmonico.md#8-fase-7--seleção
 | `WP-V2-P11-04-F7-WORKER` | Consolidar transporte e persistência sem alterar execução, cancelamento ou protocolo | `WP-V2-P11-02-F1-CONTRACT`, `WP-V2-P11-03-F6-SCIENCE` |
 | `WP-V2-P11-05-F8-UI` | Simplificar componentes duplicados sem redesenhar nem alterar as jornadas | `WP-V2-P11-04-F7-WORKER` |
 | `WP-V2-P11-06-F9-CLOSE` | Auditar equivalência, CI, publicação da prévia e impacto documental | `WP-V2-P11-02-F1-CONTRACT`, `WP-V2-P11-03-F6-SCIENCE`, `WP-V2-P11-04-F7-WORKER`, `WP-V2-P11-05-F8-UI` |
+
+## Fase 12 · VI harmônica + refinamento do ator
+
+[Seção 13 da diretiva](ControlLab_Web_2.0_Controle_Otimo_Harmonico.md). Cadeia aditiva dependente do fechamento da Fase 10, não da manutenção da Fase 11. A manutenção e seus gates não são encerrados, substituídos ou dispensados.
+
+| Pacote | Entrega | Dependência |
+|---|---|---|
+| `WP-V2-P12-01-F9-ORACLES` | Fixar provas de equivalência de etapas, artefatos e ausência de atuação no resultado só-crítico | `WP-V2-P10-11-F9-CLOSE` |
+| `WP-V2-P12-02-F1-CONTRACT` | Distinguir configuração, artefatos, RPCs e identidades de cada etapa preservando projetos antigos | `WP-V2-P12-01-F9-ORACLES` |
+| `WP-V2-P12-03-F6-STAGES` | Executar VI sozinha e ajustar só o ator com o crítico congelado; resolver comparação pareada | `WP-V2-P12-02-F1-CONTRACT` |
+| `WP-V2-P12-04-F7-WORKER` | Roteamento, orçamento, persistência e cancelamento por etapa | `WP-V2-P12-03-F6-STAGES` |
+| `WP-V2-P12-05-F8-UI` | Separar comandos de treino e mostrar atalhos A–F com fórmulas e IDs preservados | `WP-V2-P12-04-F7-WORKER` |
+| `WP-V2-P12-06-F9-CLOSE` | Auditar etapas, compatibilidade, navegadores, recursos e prévia publicada | `WP-V2-P12-05-F8-UI` |

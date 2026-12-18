@@ -50,3 +50,32 @@ def test_real_actor_refit_keeps_the_critic_hash_and_can_change_actor_topology():
     p["dt"] *= 2
     stale = request(PREFIX + "train", {"problem": p, "weights": first["weights"]})
     assert stale["error"]["code"] == "VALIDATION_ERROR"
+
+
+def test_explicit_critic_then_actor_without_dummy_fit(monkeypatch):
+    from control_lab.optimization.optimal_control.meshless_gpi import Network
+
+    p = sample()
+    full = request(PREFIX + "train", {"problem": p})["result"]["weights"]
+    original = Network.__init__
+
+    def no_actor(self, *args, **kwargs):
+        assert not kwargs.get("actor") and (len(args) < 4 or not args[3])
+        original(self, *args, **kwargs)
+
+    with monkeypatch.context() as mp:
+        mp.setattr(Network, "__init__", no_actor)
+        response = request(PREFIX + "train", {"problem": p, "phase": "critic"})
+    assert response["error"] is None, response
+    trained = response["result"]
+    snapshot = trained["critic_snapshot"]
+    assert snapshot["critic"] == full["critic"]
+    assert snapshot["critic_weights_hash"] == full["critic_weights_hash"]
+    assert "diagnostic" not in trained and "weights" not in trained
+    assert trained["budget"]["actor_epochs"] == trained["budget"]["trace_points"] == 0
+    p["actor_hidden_layers"] = [5]
+    p["actor_loss"]["pretrain"]["weights"]["b"] = 0.2
+    result = request(PREFIX + "train", {"problem": p, "phase": "actor", "weights": snapshot})
+    assert result["error"] is None, result
+    assert result["result"]["weights"]["critic_weights_hash"] == snapshot["critic_weights_hash"]
+    assert result["result"]["budget"]["critic_epochs"] == 0

@@ -43,6 +43,13 @@ export interface MeshlessCriticRefitDto {
   critic: unknown;
 }
 
+export type MeshlessTrainingPhaseDto = "critic" | "actor";
+
+/** The second stage consumes the snapshot from a successful first stage. */
+export type MeshlessStagedTrainingPayloadDto<Problem = Record<string, unknown>> =
+  | { problem: Problem; phase: "critic"; weights?: never }
+  | { problem: Problem; phase: "actor"; weights: MeshlessCriticRefitDto };
+
 export interface MeshlessTrainingMethodDto {
   training_method?: "gpi" | "direct_gpi" | "harmonic_vi";
   actor_loss?: MeshlessActorLossDto;

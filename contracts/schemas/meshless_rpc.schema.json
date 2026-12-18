@@ -8,8 +8,33 @@
       "additionalProperties": false,
       "properties": {
         "problem": {"type": "object"},
-        "profile": {"enum": ["mobile", "desktop"]}
+        "profile": {"enum": ["mobile", "desktop"]},
+        "phase": {"enum": ["critic", "actor"]}
       }
+    },
+    "train": {
+      "type": "object",
+      "required": ["problem"],
+      "additionalProperties": false,
+      "properties": {
+        "problem": {"type": "object"},
+        "profile": {"enum": ["mobile", "desktop"]},
+        "phase": {"enum": ["critic", "actor"]},
+        "weights": {
+          "type": "object",
+          "required": ["critic_config_hash", "critic_weights_hash", "critic"]
+        }
+      },
+      "allOf": [
+        {
+          "if": {"required": ["phase"], "properties": {"phase": {"const": "actor"}}},
+          "then": {"required": ["weights"]}
+        },
+        {
+          "if": {"required": ["phase"], "properties": {"phase": {"const": "critic"}}},
+          "then": {"not": {"required": ["weights"]}}
+        }
+      ]
     },
     "diagnose": {
       "type": "object",

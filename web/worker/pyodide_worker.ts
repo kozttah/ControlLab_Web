@@ -1153,6 +1153,20 @@ export class PyodideWorkerRuntime {
           const invalid = invalidMeshlessActorLossField(problem.actor_loss);
           if (invalid) failTraining(invalid, "Configuração inválida da perda do ator.");
         }
+        if ((request.operation === MESHLESS_OPERATIONS.prepare || request.operation === MESHLESS_OPERATIONS.train) &&
+          Object.hasOwn(resolvedPayload, "phase")) {
+          const phase = resolvedPayload.phase;
+          if (!harmonicVi || (phase !== "critic" && phase !== "actor")) {
+            failTraining("phase", "As etapas critic e actor são exclusivas da VI harmônica.");
+          }
+          const hasWeights = Object.hasOwn(resolvedPayload, "weights");
+          if ((phase === "critic" && hasWeights) ||
+            (phase === "actor" && request.operation === MESHLESS_OPERATIONS.train && !hasWeights)) {
+            failTraining("weights", phase === "critic"
+              ? "O treino do crítico não recebe pesos."
+              : "Treine o crítico antes do ator e informe o snapshot obtido.");
+          }
+        }
         if (harmonicVi && request.operation === MESHLESS_OPERATIONS.train && Object.hasOwn(resolvedPayload, "weights")) {
           const weights = resolvedPayload.weights;
           if (!isPlainObject(weights)) {

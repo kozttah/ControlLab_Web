@@ -40,6 +40,19 @@ def _network(
     }
 
 
+def build_critic_snapshot(problem: MeshlessProblem, raw: Any) -> dict[str, Any]:
+    """Create the portable identity already understood by actor-only refit."""
+    config_hash = problem.critic_config_hash
+    if config_hash is None:
+        raise _invalid("weights", "Crítico independente exige harmonic_vi.")
+    critic = _network(raw, "critic", len(problem.states), 1, problem.critic_hidden_layers)
+    return {
+        "critic_config_hash": config_hash,
+        "critic_weights_hash": _digest(critic),
+        "critic": critic,
+    }
+
+
 def validate_refit_critic(problem: MeshlessProblem, raw: Any) -> dict[str, Any]:
     """Bind frozen critic weights to the VI inputs without reusing the old actor."""
     if problem.critic_config_hash is None or not isinstance(raw, Mapping):

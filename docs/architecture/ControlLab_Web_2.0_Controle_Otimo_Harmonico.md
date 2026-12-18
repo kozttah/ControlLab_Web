@@ -294,3 +294,34 @@ Antes de rodar os **dois comandos de fechamento históricos, preservados integra
 Antes do push do candidato, repetir também o fluxo do campo de observação em 390 e 1180 px (tests/e2e/test_optimal_control_e2e.py) e a amostragem RSS/PSS dos dois perfis 5D (tests/performance/test_optimal_control_budget.py, Linux/Chromium). Usar versões, comando e teto da CI, com pelo menos três amostras em execução. Rodar os casos afetados de síntese e análise MIMO se um recorte científico tocar código compartilhado.
 
 A F9 confirma escopo, equivalência, regressão CPython/Wasm/E2E, recursos e CI A–G e verifica o manifesto e a jornada da prévia publicada, mantendo o hash estável intacto. Revisa README, índice, Wiki, manuais e PDF apenas para corrigir impacto real; se a experiência permaneceu igual, registra por que a documentação não precisou mudar. Nenhum pacote nasce aceito.
+
+## 13. Fase 12 · VI harmônica + refinamento do ator
+
+Cadeia aditiva a partir do aceite formal de `WP-V2-P10-11-F9-CLOSE`. Não incorpora candidatos de manutenção pendentes, não dispensa o bloqueio da linha de base da Fase 11 e não altera `stable`. Somente o método `harmonic_vi` sem malha recebe a nova jornada. Preservar os demais métodos, a operação combinada já publicada, os presets e os arquivos anteriores.
+
+### 13.1. Treinar em duas etapas
+
+1. **Treinar crítico (VI harmônica).** Preparar e executar só os controles de problema, arquitetura do crítico e orçamento da VI. Não exigir configuração de ator, executar atualização de ator ou emitir pesos fictícios de ator. Expor histórico e motivo de parada da VI, orçamento e identidade do crítico. Salvar e reabrir o artefato de crítico sem criar política nem diagnóstico de malha fechada.
+2. **Treinar/refinar ator.** Selecionar um crítico compatível já disponível e configurar arquitetura, etapas e perda do ator separadamente. Validar ação, modelo, discretização, alvo geométrico e terminal, parâmetros da VI e identidade e integridade dos pesos. Recalcular o professor com o crítico preparado, sem repetir VI ou modificar seus pesos. Executar as etapas ativas da perda e a bateria de malha fechada do ator; guardar histórico, motivos de parada, identidades e evidência. Alterar só as opções do ator ou da bateria não invalida o crítico compatível; alterar uma entrada científica da VI invalida a associação. Um crítico incompleto, cancelado ou incompatível não habilita a etapa.
+
+Cada etapa tem preparação, estimativa conservadora, execução, progresso, cancelamento e persistência próprios, com os limites existentes. Não usar a falta de ator na primeira etapa como exceção aos tetos. Distinguir um crítico parcial de um pronto para o ator. Ao restaurar projetos, não inventar pesos do ator nem reexecutar treino implicitamente. Limitar a qualificação em malha fechada à política e à bateria efetivamente executadas.
+
+### 13.2. Nomes dos atalhos
+
+Exibir **VI harmônica + refinamento do ator**. Apresentar nome descritivo junto do ID existente, mantendo a fórmula, o código persistido e as sugestões dependentes do custo. Onde as etapas diferem, explicitar pré-treino → refinamento:
+
+| ID preservado | Termos exibidos |
+|---|---|
+| A | Regressão (R) |
+| B | Regressão + Bellman (R+B) |
+| C | Regressão → regressão + gradiente determinístico (R → R+C) |
+| C+ | Regressão + Bellman → acrescentar gradiente determinístico (R+B → R+B+C) |
+| D2, D4, D8, D16 | Regressão + Bellman → acrescentar retropropagação no tempo (R+B → R+B+D; horizonte 2, 4, 8, 16) |
+| E | Regressão + Bellman → acrescentar REINFORCE (R+B → R+B+E) |
+| F | Regressão + Bellman → acrescentar retropropagação no tempo e REINFORCE (R+B → R+B+D+E) |
+
+### 13.3. Aceite independente
+
+F9 fixa comparação com sementes e orçamentos pareados antes da implementação. Comprovar que o modo só-crítico não instancia, treina nem executa um ator; a identidade dos pesos do crítico é a mesma antes e depois da segunda etapa; e o resultado separado preserva a semântica do caminho combinado para os mesmos parâmetros. Incluir reabertura de crítico isolado, arquivo legado, alteração só na perda do ator, recusa de crítico obsoleto ou adulterado, cancelamento em cada etapa, ausência de diagnóstico fictício e execução da bateria quando há política.
+
+Os arquivos novos de aceite são `tests/oracles/test_vi_stages_oracles.py` (F9), `tests/unit/f1/test_vi_stages_contract.py` (F1), `tests/unit/f6/test_vi_stages.py` (F6) e `tests/e2e/test_vi_stages_close.py` (F9). F7/F8 ampliam suas suítes existentes. Manter gates, tolerâncias, tetos e comandos históricos. No fechamento, repetir a bateria real em Chromium/Firefox com Worker Pyodide e confirmar CI A–G, manifesto e jornada sob a prévia publicada, além de revisar documentação afetada. Nenhuma mudança de fórmula decorre desta organização em etapas.

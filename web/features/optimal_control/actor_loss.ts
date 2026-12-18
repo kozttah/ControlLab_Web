@@ -25,6 +25,19 @@ export function suggestedActorLoss(quadratic:boolean):ActorLoss {
 }
 
 const presets=["A","B","C","C+","D2","D4","D8","D16","E","F"] as const;
+const presetLabels: Record<typeof presets[number], string> = {
+  A:"A · Regressão",
+  B:"B · Regressão e diferença de Bellman",
+  C:"C · Regressão + gradiente determinístico no refinamento",
+  "C+":"C+ · Regressão e Bellman + gradiente determinístico no refinamento",
+  D2:"D2 · Regressão e Bellman + trajetória de 2 passos",
+  D4:"D4 · Regressão e Bellman + trajetória de 4 passos",
+  D8:"D8 · Regressão e Bellman + trajetória de 8 passos",
+  D16:"D16 · Regressão e Bellman + trajetória de 16 passos",
+  E:"E · Regressão e Bellman + REINFORCE",
+  F:"F · Regressão e Bellman + trajetória e REINFORCE",
+};
+
 export function actorLossPreset(name:typeof presets[number],quadratic:boolean):ActorLoss {
   const loss=suggestedActorLoss(quadratic), weight=quadratic?50:0.5;
   for(const stage of stageKeys) {
@@ -69,7 +82,7 @@ export class ActorLossPanel {
     const choices=el("select",undefined,"touch-control"), presetLabel=el("label","Atalho de reprodução");
     choices.id="optimal-loss-preset";presetLabel.htmlFor=choices.id;
     const custom=el("option","Personalizado");custom.value="";choices.append(custom);
-    for(const name of presets){const option=el("option",name);option.value=name;choices.append(option);}
+    for(const name of presets){const option=el("option",presetLabels[name]);option.value=name;choices.append(option);}
     choices.addEventListener("change",event=>{
       if(!choices.value)return;
       event.stopPropagation();

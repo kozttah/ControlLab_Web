@@ -1,5 +1,5 @@
 import { parseDecimalInput } from "../../app/decimal_input.ts";
-import { MESHLESS_BATTERY_ACTION_LIMITS, type MeshlessBatteryActionSelectionDto, type MeshlessTrainingMethodDto, type MeshlessNetworkArchitectureDto, type OptimalControlTargetDto, type OptimalControlProblemDto } from "../../bridge/protocol/optimal_control.ts";
+import { MESHLESS_BATTERY_ACTION_LIMITS, type MeshlessBatteryActionSelectionDto, type MeshlessCriticRefitDto, type MeshlessTrainingMethodDto, type MeshlessNetworkArchitectureDto, type OptimalControlTargetDto, type OptimalControlProblemDto } from "../../bridge/protocol/optimal_control.ts";
 
 export const meshlessOps={prepare:"optimal_control.meshless_prepare",train:"optimal_control.meshless_train",diagnose:"optimal_control.meshless_diagnose"} as const;
 export type Battery=MeshlessBatteryActionSelectionDto & {initial_states:number[][]; arrival_timeout:number; post_contact_window:number; substeps:number; seed:number};
@@ -17,7 +17,7 @@ export type MeshlessRun=Record<string,unknown>&{reason:string};
 export type MeshlessDiagnostic={status:"pending"|"incomplete"|"completed_with_issues"|"completed_without_issues";battery_hash?:string;runs?:MeshlessRun[]};
 export type MeshlessSnapshot={synthesis_hash:string;weights_hash:string;critic_config_hash?:string;critic_weights_hash?:string;actor:unknown;critic:unknown;history:unknown[]};
 export type MeshlessRecord={version:"1.0";problem:MeshlessProblem;snapshot?:MeshlessSnapshot|null;diagnostic?:MeshlessDiagnostic;target_lqr?:Readonly<Record<string,unknown>>};
-export type MeshlessResult={problem?:MeshlessProblem;config_hash?:string;budget?:Record<string,unknown>;target_lqr?:Readonly<Record<string,unknown>>;weights?:MeshlessSnapshot;weights_hash?:string;
+export type MeshlessResult={critic_snapshot?:MeshlessCriticRefitDto;vi_history?:Record<string,unknown>[];problem?:MeshlessProblem;config_hash?:string;budget?:Record<string,unknown>;target_lqr?:Readonly<Record<string,unknown>>;weights?:MeshlessSnapshot;weights_hash?:string;
   diagnostic?:MeshlessDiagnostic;workspace_snapshot?:MeshlessRecord;history?:Record<string,unknown>[]};
 export const batteryLabels:Record<MeshlessDiagnostic["status"],string>={
   pending:"Pendente",incomplete:"Incompleto",completed_with_issues:"Concluído com ocorrências",completed_without_issues:"Concluído sem ocorrências",

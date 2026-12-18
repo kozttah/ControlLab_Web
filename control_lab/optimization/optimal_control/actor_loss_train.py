@@ -16,7 +16,9 @@ from .reverse_objective import adjoint_problem_score
 from .terminal_meshless import resolve_meshless_terminal
 
 
-def train_harmonic_vi(problem, *, critic_weights=None, progress=None, cancelled=None):
+def train_harmonic_vi(
+    problem, *, critic_weights=None, critic_only=False, progress=None, cancelled=None
+):
     """Train the two networks in separate stages, with no actor input to VI."""
     from .meshless_gpi import (
         Network,
@@ -40,7 +42,11 @@ def train_harmonic_vi(problem, *, critic_weights=None, progress=None, cancelled=
     ]
     n, m = len(problem.states), len(problem.actions)
     critic = Network(n, 1, critic_rng, hidden_layers=_hidden_layers(problem, "critic"))
-    actor = Network(n, m, actor_rng, True, hidden_layers=_hidden_layers(problem, "actor"))
+    actor = (
+        None
+        if critic_only
+        else Network(n, m, actor_rng, True, hidden_layers=_hidden_layers(problem, "actor"))
+    )
     nominal = np.asarray(problem.nominal_action)
     if problem.nominal_action is None:
         nominal = (model.action_lower + model.action_upper) / 2
@@ -140,6 +146,14 @@ def train_harmonic_vi(problem, *, critic_weights=None, progress=None, cancelled=
             greedy = teach(x, parameters)
             vi_history = [{"stop_reason": "reused_critic", "critic_hash": digest}]
         critic_weights = critic.export()
+        if critic_only:
+            return {
+                "critic": critic_weights,
+                "vi_history": vi_history,
+                "training_seconds": perf_counter() - start,
+                "validation": {"vi_evaluations": evaluations},
+            }
+        assert actor is not None
         if greedy.admissible.sum() <= sum(w.size for w in actor.params):
             raise ValidationError("Cobertura efetiva insuficiente para supervisionar ator VI.")
         X = x[greedy.admissible]
@@ -259,6 +273,8 @@ def train_harmonic_vi(problem, *, critic_weights=None, progress=None, cancelled=
             cancelled=check,
         )
     except CancelledError:
+        if critic_only:
+            raise
         finished = {
             "status": "incomplete",
             "rows": [],

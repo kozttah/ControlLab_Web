@@ -42,7 +42,7 @@ def adjoint_problem_score(problem, model, network, *, cancel=None):
             gradient[ac] = 2 * (local.P @ e) / (1 + w) ** 2
             return float(w / (1 + w)), gradient
 
-    def score(x, u):
+    def score(x, u, *, tail=None):
         return harmonic_hold_vjp(
             tape,
             x,
@@ -55,7 +55,7 @@ def adjoint_problem_score(problem, model, network, *, cancel=None):
             ),
             terminal=model.contains_target,
             cost=cost_gradient,
-            critic=critic,
+            critic=critic if tail is None else tail,
             boundary=boundary,
             cancel_check=cancel,
         )

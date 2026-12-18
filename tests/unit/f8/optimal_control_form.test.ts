@@ -103,3 +103,16 @@ test("GPI direto preserva o orçamento selecionado e impõe aquecimento zero", (
   assert.deepEqual(directMeshlessTraining(legacy,1600,40,7,5),
     {updates:40,warmup:0,block_size:5,seed:7,points:1600,validation_points:21});
 });
+
+import { actorLossPreset, suggestedActorLoss } from "../../../web/features/optimal_control/actor_loss.ts";
+
+test("D16 distingue escala quadrática e mantém pesos absolutos por etapa", () => {
+  const d16=suggestedActorLoss(true);
+  assert.deepEqual(d16.refinement.weights,{r:1,b:50,c:0,d:50,e:0});
+  assert.deepEqual(d16.pretrain.weights,{r:1,b:50,c:0,d:0,e:0});
+  assert.equal(d16.horizon,16);
+  const d4=actorLossPreset("D4",false);
+  assert.equal(d4.horizon,4);
+  assert.equal(d4.refinement.weights.d,0.5);
+  assert.deepEqual(actorLossPreset("C",false).refinement.weights,{r:1,b:0,c:0.5,d:0,e:0});
+});

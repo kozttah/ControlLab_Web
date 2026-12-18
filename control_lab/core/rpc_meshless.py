@@ -19,7 +19,7 @@ TRAIN = "optimal_control.meshless_train"
 DIAGNOSE = "optimal_control.meshless_diagnose"
 
 
-def budget(problem: MeshlessProblem) -> dict[str, Any]:
+def budget(problem: MeshlessProblem, *, refit: bool = False) -> dict[str, Any]:
     """Reject oversized work before allocating model transitions or networks."""
     t, d, m = problem.training, len(problem.states), len(problem.actions)
     critic_parameters = parameter_count(d, 1, problem.critic_hidden_layers)
@@ -42,6 +42,38 @@ def budget(problem: MeshlessProblem) -> dict[str, Any]:
         tape_bound = sum(len(e.source) for e in problem.dynamics)
         tape_bound += len(getattr(problem.cost, "source", ""))
         auxiliary_bytes = (tape_bound + d + m + 1) * 8 * (32 * problem.substeps + 8)
+    loss = problem.actor_loss
+    vi = problem.training_method == "harmonic_vi" and loss is not None
+    vi_transitions = 0
+    actor_transitions = 0
+    if vi and loss is not None:
+        teacher_attempts = 5 + 2 * m + (2 * m + 12 if problem.use_gauss_newton else 0)
+        critic_epochs = 0 if refit else t.updates
+        vi_transitions = (critic_epochs + 1) * (t.points + t.validation_points) * teacher_attempts
+        actor_epochs = 0
+        reverse_evaluations = vi_transitions
+        horizon = 1
+        for stage in (loss.pretrain, loss.refinement):
+            if stage.epochs == 0:
+                continue
+            w = stage.weights
+            h = loss.horizon
+            actor_epochs += stage.epochs
+            origins = stage.epochs * t.points
+            actor_transitions += origins * (
+                int(w.b > 0) + 2 * h * int(w.c > 0) + 2 * h * int(w.d > 0) + h * int(w.e > 0)
+            )
+            reverse_evaluations += origins * (
+                int(w.b > 0) + h * int(w.c > 0 or w.d > 0) + h * int(w.c > 0 and w.d > 0)
+            )
+            if w.c > 0 or w.d > 0 or w.e > 0:
+                horizon = h
+        training_transitions = vi_transitions + actor_transitions
+        tape_bound = sum(len(expr.source) for expr in problem.dynamics)
+        tape_bound += len(getattr(problem.cost, "source", ""))
+        auxiliary_bytes = (tape_bound + d + m + 1) * 8 * (32 * problem.substeps + 8) + horizon * (
+            d + m + 4 * hidden_activations + 24
+        ) * 8 * 8
     verification = problem.test_battery
     steps_ratio = (verification.arrival_timeout + verification.post_contact_window) / problem.dt
     if not math.isfinite(steps_ratio) or steps_ratio > 4096:
@@ -63,6 +95,8 @@ def budget(problem: MeshlessProblem) -> dict[str, Any]:
     validation_transitions = t.validation_points * (
         t.updates + 1 + (0 if direct else attempts_per_improvement)
     )
+    if vi:
+        validation_transitions = 0  # Included in VI teacher bound.
     train_calls = (training_transitions + validation_transitions) * problem.substeps * 4
     reverse_work = reverse_evaluations * problem.substeps * 4
     # A conservative working estimate includes Python/JS serialization copies,
@@ -121,6 +155,20 @@ def budget(problem: MeshlessProblem) -> dict[str, Any]:
             if direct
             else {}
         ),
+        **(
+            {
+                "training_method": "harmonic_vi",
+                "critic_epochs": 0 if refit else t.updates,
+                "actor_epochs": actor_epochs,
+                "estimated_reverse_stage_evaluations": reverse_work,
+                "estimated_reverse_tape_bytes": auxiliary_bytes,
+                "estimated_vi_teacher_transitions": vi_transitions,
+                "estimated_actor_transitions": actor_transitions,
+                "refit": refit,
+            }
+            if vi
+            else {}
+        ),
     }
 
 
@@ -174,7 +222,7 @@ def handle(
     cancel_check: Callable[[], bool] | None = None,
 ) -> dict[str, Any]:
     operation = req["operation"]
-    fields = {"problem", "profile"} | ({"weights"} if operation == DIAGNOSE else set())
+    fields = {"problem", "profile"} | ({"weights"} if operation in (TRAIN, DIAGNOSE) else set())
     payload = _object(req["payload"], "payload", fields)
     raw = payload.get("problem")
     if "profile" in payload:
@@ -182,10 +230,13 @@ def handle(
             raise _invalid("problem", "Informe a configuração do problema.")
         raw = {**raw, "profile": payload["profile"]}
     problem = MeshlessProblem.from_dict(raw)
+    refit = operation == TRAIN and "weights" in payload
+    if refit and (problem.training_method != "harmonic_vi" or payload.get("weights") is None):
+        raise _invalid("weights", "O reajuste requer pesos de um crítico harmonic_vi compatível.")
     result = {
         "problem": problem.to_dict(),
         "config_hash": problem.synthesis_hash,
-        "budget": budget(problem),
+        "budget": budget(problem, refit=refit),
     }
     if operation == PREPARE:
         result.update(_prepare_terminal_evidence(problem, cancel_check))
@@ -217,7 +268,7 @@ def _run(
     progress: Callable[[dict[str, Any]], None] | None,
     cancel_check: Callable[[], bool] | None,
 ) -> dict[str, Any]:
-    from control_lab.io.meshless import validate_meshless_record
+    from control_lab.io.meshless import validate_meshless_record, validate_refit_critic
     from control_lab.optimization.optimal_control.meshless_gpi import (
         diagnose_meshless_actor,
         meshless_actor,
@@ -248,7 +299,15 @@ def _run(
         resolved = resolve_meshless_terminal(problem, cancelled=cancel_check)
         evidence["target_lqr"] = terminal_lqr_evidence(resolved.terminal_controller)
     if operation == TRAIN:
-        trained = train_meshless_gpi(resolved, progress=publish, cancelled=cancel_check)
+        if weights is not None:
+            from control_lab.optimization.optimal_control.actor_loss_train import train_harmonic_vi
+
+            frozen = validate_refit_critic(problem, weights)
+            trained = train_harmonic_vi(
+                resolved, critic_weights=frozen, progress=publish, cancelled=cancel_check
+            )
+        else:
+            trained = train_meshless_gpi(resolved, progress=publish, cancelled=cancel_check)
         if trained.get("actor") is None or trained.get("critic") is None:
             return {
                 "weights": None,
@@ -263,6 +322,7 @@ def _run(
             "actor": trained["actor"],
             "critic": trained["critic"],
             "history": trained.get("history", []),
+            **({"vi_history": trained["vi_history"]} if "vi_history" in trained else {}),
         }
         diagnostic = trained["diagnostic"]
         train_metadata = {
@@ -315,6 +375,7 @@ def _run(
         "weights_hash": weights_hash,
         "diagnostic_hash": diagnostic_hash,
         "history": snapshot["history"],
+        **({"vi_history": snapshot["vi_history"]} if "vi_history" in snapshot else {}),
         "diagnostic": diagnostic,
         "workspace_snapshot": validate_meshless_record(
             {"problem": normalized, "snapshot": snapshot, "diagnostic": compact, **evidence}

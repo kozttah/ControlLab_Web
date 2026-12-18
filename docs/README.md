@@ -32,6 +32,7 @@ Abra o laboratório e aguarde **Motor: ready**. O Workspace reúne os modelos, o
 | Controle ótimo (bancada beta da prévia 2.0) | Reproduza o tempo mínimo do integrador 1D e observe a mesma política com dois tempos de simulação. Conheça os limites da versão adaptativa 2D. | [Suplemento em Markdown](./manual/Suplemento_Controle_Otimo_2.0.md) · [Suplemento em PDF A4](./manual/Suplemento_Controle_Otimo_2.0.pdf) |
 | Controle ótimo sem malha (Fase 5, prévia 2.0) | Entenda as duas redes, compare Gauss–Newton desligado e ligado, e leia a bateria obrigatória antes de interpretar a política. | [Roteiro sem malha](./manual/Suplemento_Controle_Otimo_2.0.md#6-modo-experimental-sem-malha) · [Suplemento em PDF A4](./manual/Suplemento_Controle_Otimo_2.0.pdf) |
 | GPI direto experimental (Fase 9 da bancada de controle ótimo) | Compare B1 e B5, confira o orçamento da diferenciação reversa e interprete a bateria. | [Roteiro do GPI direto](./manual/Suplemento_Controle_Otimo_2.0.md#testar-o-gpi-direto-com-diferenciação-reversa) |
+| VI harmônica e perda do ator (Fase 10 da bancada de controle ótimo) | Configure D16 e os cinco termos, valide recursos e repita o ajuste do ator com crítico compatível. | [Roteiro da VI e perda do ator](./manual/Suplemento_Controle_Otimo_2.0.md#configurar-a-vi-harmônica-e-a-perda-do-ator) |
 
 ## Documentos diretores
 

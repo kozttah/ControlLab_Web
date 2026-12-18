@@ -40,6 +40,22 @@ def _network(
     }
 
 
+def validate_refit_critic(problem: MeshlessProblem, raw: Any) -> dict[str, Any]:
+    """Bind frozen critic weights to the VI inputs without reusing the old actor."""
+    if problem.critic_config_hash is None or not isinstance(raw, Mapping):
+        raise _invalid("weights", "O reajuste com crítico congelado exige harmonic_vi.")
+    if raw.get("critic_config_hash") != problem.critic_config_hash:
+        raise _invalid(
+            "weights.critic_config_hash", "Recalcule o crítico para a configuração atual."
+        )
+    critic = _network(
+        raw.get("critic"), "weights.critic", len(problem.states), 1, problem.critic_hidden_layers
+    )
+    if raw.get("critic_weights_hash") != _digest(critic):
+        raise _invalid("weights.critic_weights_hash", "A assinatura do crítico não confere.")
+    return critic
+
+
 def validate_meshless_record(value: Any, *, config_only: bool = False) -> dict[str, Any]:
     raw = _object(value, "record", {"version", "problem", "snapshot", "diagnostic", "target_lqr"})
     if raw.get("version", VERSION) != VERSION:
@@ -51,7 +67,16 @@ def validate_meshless_record(value: Any, *, config_only: bool = False) -> dict[s
         s = _object(
             raw["snapshot"],
             "snapshot",
-            {"synthesis_hash", "weights_hash", "actor", "critic", "history"},
+            {
+                "synthesis_hash",
+                "weights_hash",
+                "actor",
+                "critic",
+                "history",
+                "critic_config_hash",
+                "critic_weights_hash",
+                "vi_history",
+            },
         )
         if s.get("synthesis_hash") == problem.synthesis_hash:
             actor = _network(
@@ -74,12 +99,30 @@ def validate_meshless_record(value: Any, *, config_only: bool = False) -> dict[s
             history = s.get("history", [])
             if not isinstance(history, (tuple, list)) or len(history) > 512:
                 raise _invalid("snapshot.history", "Histórico deve conter até 512 entradas.")
+            critic_identity = {}
+            if problem.critic_config_hash is not None:
+                critic_identity = {
+                    "critic_config_hash": problem.critic_config_hash,
+                    "critic_weights_hash": _digest(critic),
+                }
+                if any(s.get(k, v) != v for k, v in critic_identity.items()):
+                    raise _invalid("snapshot.critic", "Identidade do crítico incompatível.")
+            vi_history = {}
+            if "vi_history" in s:
+                rows = s["vi_history"]
+                if not isinstance(rows, (list, tuple)) or len(rows) > 256:
+                    raise _invalid(
+                        "snapshot.vi_history", "Histórico VI deve conter até 256 entradas."
+                    )
+                vi_history["vi_history"] = rows
             snapshot = {
                 "synthesis_hash": problem.synthesis_hash,
                 "weights_hash": weights_hash,
                 "actor": actor,
                 "critic": critic,
                 "history": history,
+                **critic_identity,
+                **vi_history,
             }
             if raw.get("diagnostic") is not None:
                 d = _object(raw["diagnostic"], "diagnostic", {"battery_hash", "status", "runs"})

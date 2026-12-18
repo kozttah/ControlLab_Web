@@ -19,8 +19,61 @@ export const MESHLESS_TRAINING_LIMITS = {
   directBlockSizes: [1, 5],
 } as const;
 
+export const MESHLESS_ACTOR_LOSS_LIMITS = {
+  maxEpochs: 256,
+  maxHorizon: 64,
+  terms: ["r", "b", "c", "d", "e"],
+} as const;
+
+export interface MeshlessActorLossStageDto {
+  epochs?: number;
+  weights?: Partial<Record<typeof MESHLESS_ACTOR_LOSS_LIMITS.terms[number], number>>;
+}
+
+export interface MeshlessActorLossDto {
+  pretrain?: MeshlessActorLossStageDto;
+  refinement?: MeshlessActorLossStageDto;
+  horizon?: number;
+  sigma?: number;
+}
+
+export interface MeshlessCriticRefitDto {
+  critic_config_hash: string;
+  critic_weights_hash: string;
+  critic: unknown;
+}
+
 export interface MeshlessTrainingMethodDto {
-  training_method?: "gpi" | "direct_gpi";
+  training_method?: "gpi" | "direct_gpi" | "harmonic_vi";
+  actor_loss?: MeshlessActorLossDto;
+}
+
+/** Return the first malformed transport field. F1 owns semantic combinations. */
+export function invalidMeshlessActorLossField(value: unknown): string | undefined {
+  if (!isPlainObject(value)) return "actor_loss";
+  const { maxEpochs, maxHorizon, terms } = MESHLESS_ACTOR_LOSS_LIMITS;
+  if (Object.keys(value).some(key => !["pretrain", "refinement", "horizon", "sigma"].includes(key))) {
+    return "actor_loss";
+  }
+  if (Object.hasOwn(value, "horizon") && (!natural(value.horizon) || value.horizon < 1 || value.horizon > maxHorizon)) {
+    return "actor_loss.horizon";
+  }
+  if (Object.hasOwn(value, "sigma") && (!nonnegative(value.sigma) || value.sigma === 0)) {
+    return "actor_loss.sigma";
+  }
+  for (const stageName of ["pretrain", "refinement"] as const) {
+    if (!Object.hasOwn(value, stageName)) continue;
+    const stage = value[stageName];
+    const field = `actor_loss.${stageName}`;
+    if (!isPlainObject(stage) || Object.keys(stage).some(key => key !== "epochs" && key !== "weights")) return field;
+    if (Object.hasOwn(stage, "epochs") && (!natural(stage.epochs) || stage.epochs > maxEpochs)) return `${field}.epochs`;
+    if (!Object.hasOwn(stage, "weights")) continue;
+    if (!isPlainObject(stage.weights)) return `${field}.weights`;
+    for (const [term, weight] of Object.entries(stage.weights)) {
+      if (!terms.some(allowed => allowed === term) || !nonnegative(weight)) return `${field}.weights.${term}`;
+    }
+  }
+  return undefined;
 }
 
 export const MESHLESS_BATTERY_ACTION_LIMITS = {

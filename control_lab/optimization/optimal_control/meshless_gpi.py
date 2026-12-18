@@ -64,7 +64,11 @@ class Network:
         return float(y[0, 0]), (delta @ self.params[0].T)[0]
 
     def apply_output_gradient(self, y, activations, delta):
-        delta *= (1 - y * y) if self.actor else y * (1 - y)
+        self.apply_gradients(self.parameter_gradients(y, activations, delta))
+
+    def parameter_gradients(self, y, activations, delta, *, raw=False):
+        if not raw:
+            delta = delta * ((1 - y * y) if self.actor else y * (1 - y))
         # Compute all gradients before updating any layer (including its
         # outgoing weights, which are needed to backpropagate the delta).
         deltas = [delta]
@@ -76,6 +80,9 @@ class Network:
             for inputs, layer_delta in zip(activations, reversed(deltas), strict=True)
             for grad in (inputs.T @ layer_delta, layer_delta.sum(0))
         ]
+        return grads
+
+    def apply_gradients(self, grads):
         self.t += 1
         for j, g in enumerate(grads):
             self.m[j] = 0.9 * self.m[j] + 0.1 * g
@@ -445,6 +452,12 @@ def estimate_meshless_gpi_resources(problem, options=None):
 
 def train_meshless_gpi(problem, options=None, *, progress=None, cancelled=None):
     """Frozen-target regression. Test trajectories are never training labels."""
+    if getattr(problem, "training_method", "gpi") == "harmonic_vi":
+        if options is not None:
+            raise ValidationError("A VI usa os parâmetros persistidos no problema.")
+        from .actor_loss_train import train_harmonic_vi
+
+        return train_harmonic_vi(problem, progress=progress, cancelled=cancelled)
     problem = resolve_meshless_terminal(problem, cancelled=cancelled)
     spec = options or problem.training
     cancel = cancelled or (lambda: False)

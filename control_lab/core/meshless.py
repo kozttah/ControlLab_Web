@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from control_lab.core.actor_loss import ActorLoss
 from control_lab.core.optimal_control import (
     TerminalLqrTarget,
     Variable,
@@ -131,6 +132,7 @@ class MeshlessProblem:
     critic_hidden_layers: tuple[int, ...] = DEFAULT_HIDDEN_LAYERS
     terminal_lqr: TerminalLqrTarget | None = None
     training_method: str = "gpi"
+    actor_loss: ActorLoss | None = None
 
     @classmethod
     def from_dict(cls, value: Any) -> MeshlessProblem:
@@ -151,6 +153,7 @@ class MeshlessProblem:
                 "use_gauss_newton",
                 "training",
                 "training_method",
+                "actor_loss",
                 "test_battery",
                 "profile",
                 "model_revision",
@@ -161,13 +164,14 @@ class MeshlessProblem:
         if d.get("version", VERSION) != VERSION or d.get("mode") != "meshless":
             raise _invalid("mode/version", "Exija um problema sem malha de versão 1.0.")
         method = d.get("training_method", "gpi")
-        if method not in ("gpi", "direct_gpi"):
-            raise _invalid("training_method", "Informe gpi ou direct_gpi.")
+        if method not in ("gpi", "direct_gpi", "harmonic_vi"):
+            raise _invalid("training_method", "Informe gpi, direct_gpi ou harmonic_vi.")
         direct = method == "direct_gpi"
+        vi = method == "harmonic_vi"
         raw_x, raw_u = d.get("states"), d.get("actions")
         if not isinstance(raw_x, (list, tuple)) or not 6 <= len(raw_x) <= 20:
             raise _invalid("states", "O modo sem malha exige de 6 a 20 estados.")
-        action_limit = 8 if direct else 4
+        action_limit = 8 if direct or vi else 4
         if not isinstance(raw_u, (list, tuple)) or not 1 <= len(raw_u) <= action_limit:
             raise _invalid("actions", f"Declare de 1 a {action_limit} ações.")
         n, m = len(raw_x), len(raw_u)
@@ -201,8 +205,8 @@ class MeshlessProblem:
         defaults = {
             "points": (3072, 1, 4096 if profile == "mobile" else 16384),
             "validation_points": (512, 1, 2048),
-            "updates": (40 if direct else 64, 1, 256),
-            "warmup": (0 if direct else 8, 0, 64),
+            "updates": (160 if vi else 40 if direct else 64, 1, 256),
+            "warmup": (0 if direct or vi else 8, 0, 64),
             "block_size": (1 if direct else 8, 1, 64),
             "batch_size": (128, 1, 512),
             "seed": (0, 0, 2**32 - 1),
@@ -214,8 +218,8 @@ class MeshlessProblem:
                 for key, (value, lower, upper) in defaults.items()
             }
         )
-        if direct and training.warmup != 0:
-            raise _invalid("training.warmup", "O GPI direto exige aquecimento zero.")
+        if (direct or vi) and training.warmup != 0:
+            raise _invalid("training.warmup", "Este método exige aquecimento do crítico zero.")
         if direct and training.block_size not in (1, 5):
             raise _invalid("training.block_size", "O GPI direto exige blocos de 1 ou 5 épocas.")
         topology = {
@@ -320,6 +324,13 @@ class MeshlessProblem:
             raise _invalid(
                 "target.terminal_value", "O valor terminal quadrático exige custo quadrático."
             )
+        actor_loss = None
+        if vi:
+            actor_loss = ActorLoss.from_dict(
+                d.get("actor_loss", {}), quadratic_cost=isinstance(cost, QuadraticCost)
+            )
+        elif "actor_loss" in d:
+            raise _invalid("actor_loss", "A perda personalizável é exclusiva de harmonic_vi.")
         return cls(
             states,
             actions,
@@ -339,6 +350,7 @@ class MeshlessProblem:
             topology["critic_hidden_layers"],
             terminal_lqr,
             method,
+            actor_loss,
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -375,6 +387,7 @@ class MeshlessProblem:
             "training": asdict(self.training),
             **({"training_method": self.training_method} if self.training_method != "gpi" else {}),
             "test_battery": self.test_battery.to_dict(),
+            **({"actor_loss": asdict(self.actor_loss)} if self.actor_loss is not None else {}),
             "profile": self.profile,
             "model_revision": self.model_revision,
             **topology,
@@ -387,6 +400,17 @@ class MeshlessProblem:
         if self.terminal_lqr is not None:
             del d["target"]["use_local_lqr"]
         return _digest(d)
+
+    @property
+    def critic_config_hash(self) -> str | None:
+        if self.training_method != "harmonic_vi":
+            return None
+        data = self.to_dict()
+        for key in ("test_battery", "actor_loss", "actor_hidden_layers"):
+            data.pop(key, None)
+        if self.terminal_lqr is not None:
+            del data["target"]["use_local_lqr"]
+        return _digest(data)
 
     def battery_hash(self, weights_hash: str) -> str:
         data = self.test_battery.to_dict()

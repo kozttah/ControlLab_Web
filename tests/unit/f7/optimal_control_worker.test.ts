@@ -407,3 +407,49 @@ test("meshless refuses malformed direct training and preserves legacy/enum chann
     f.client.dispose();
   }
 });
+
+test("harmonic VI forwards actor loss and critic refit identity without rewriting snapshots", async () => {
+  const f = fakeWorker();
+  const states = Array.from({ length: 6 }, (_, i) => ({ name: `x${i}` }));
+  const actions = Array.from({ length: 8 }, (_, i) => ({ name: `u${i}` }));
+  const problem = { states, actions, training_method: "harmonic_vi", use_gauss_newton: true, actor_loss: {
+    pretrain: { epochs: 0 }, refinement: { epochs: 256, weights: { r: 1, d: 0.25 } }, horizon: 64, sigma: 0.13,
+  } };
+  const weights = { critic_config_hash: "a".repeat(64), critic_weights_hash: "b".repeat(64),
+    critic: { weights: [[0.5]], biases: [[0]] } };
+  try {
+    for (const operation of Object.values(MESH)) {
+      const payload = { problem, ...(operation !== MESH.prepare ? { weights } : {}) };
+      const input = request(operation, JSON.parse(JSON.stringify(payload)));
+      assert.equal((await f.client.execute(input)).status, "success");
+      assert.deepEqual(f.dispatched.find(row => row.request_id === input.request_id)?.payload, payload);
+    }
+  } finally {
+    f.client.dispose();
+  }
+});
+
+test("harmonic VI refuses malformed actor loss and refit identity before Python", async () => {
+  const f = fakeWorker();
+  const problem = { states: Array.from({ length: 6 }, (_, i) => ({ name: `x${i}` })),
+    training_method: "harmonic_vi" };
+  try {
+    for (const [extra, field] of [
+      [{ problem: { ...problem, actor_loss: { horizon: 65 } } }, "actor_loss.horizon"],
+      [{ problem: { ...problem, actor_loss: { sigma: 0 } } }, "actor_loss.sigma"],
+      [{ problem: { ...problem, actor_loss: { pretrain: { epochs: true } } } }, "actor_loss.pretrain.epochs"],
+      [{ problem: { ...problem, actor_loss: { refinement: { weights: { b: -1 } } } } }, "actor_loss.refinement.weights.b"],
+      [{ problem: { ...problem, training_method: "gpi", actor_loss: {} } }, "actor_loss"],
+      [{ weights: { critic_config_hash: "wrong" } }, "weights.critic_config_hash"],
+      [{ weights: { critic_config_hash: "a".repeat(64), critic_weights_hash: null } }, "weights.critic_weights_hash"],
+    ] as const) {
+      const input = request(MESH.train, Object.assign({ problem }, extra));
+      const result = await f.client.execute(input);
+      assert.equal(result.error?.code, "VALIDATION_ERROR");
+      assert.equal(result.error?.parameters?.field, field);
+      assert.ok(!f.dispatched.some(row => row.request_id === input.request_id));
+    }
+  } finally {
+    f.client.dispose();
+  }
+});

@@ -25,6 +25,7 @@ import {
   MESHLESS_ARCHITECTURE_LIMITS,
   MESHLESS_BATTERY_ACTION_LIMITS,
   MESHLESS_TRAINING_LIMITS,
+  invalidMeshlessActorLossField,
   parseMeshlessProgress,
   type MeshlessProgressEvent,
   isOptimalControlOperation,
@@ -1120,29 +1121,48 @@ export class PyodideWorkerRuntime {
         }
         const method = problem.training_method;
         const direct = method === "direct_gpi";
+        const harmonicVi = method === "harmonic_vi";
         const failTraining = (field: string, message: string): never => {
           throw new ControlLabBridgeError("VALIDATION_ERROR", message, { parameters: { field } });
         };
-        if (Object.hasOwn(problem, "training_method") && method !== "gpi" && !direct) {
-          failTraining("training_method", "Informe gpi ou direct_gpi.");
+        if (Object.hasOwn(problem, "training_method") && method !== "gpi" && !direct && !harmonicVi) {
+          failTraining("training_method", "Informe gpi, direct_gpi ou harmonic_vi.");
         }
         const { legacyMaxActions, directMaxActions, directBlockSizes } = MESHLESS_TRAINING_LIMITS;
-        const maxActions = direct ? directMaxActions : legacyMaxActions;
+        const maxActions = direct || harmonicVi ? directMaxActions : legacyMaxActions;
         if (Array.isArray(problem.actions) && (problem.actions.length < 1 || problem.actions.length > maxActions)) {
           failTraining("actions", `Declare de 1 a ${maxActions} ações.`);
         }
-        if (direct) {
-          if (Object.hasOwn(problem, "use_gauss_newton") && problem.use_gauss_newton !== false) {
+        if (direct || harmonicVi) {
+          if (direct && Object.hasOwn(problem, "use_gauss_newton") && problem.use_gauss_newton !== false) {
             failTraining("use_gauss_newton", "Gauss–Newton não se aplica ao GPI direto.");
           }
           const training = problem.training;
           if (isPlainObject(training)) {
             if (Object.hasOwn(training, "warmup") && training.warmup !== 0) {
-              failTraining("training.warmup", "O GPI direto não usa aquecimento.");
+              failTraining("training.warmup", "Este método não usa aquecimento.");
             }
-            if (Object.hasOwn(training, "block_size") && training.block_size !== directBlockSizes[0] &&
+            if (direct && Object.hasOwn(training, "block_size") && training.block_size !== directBlockSizes[0] &&
                 training.block_size !== directBlockSizes[1]) {
               failTraining("training.block_size", "O GPI direto exige bloco de 1 ou 5 épocas.");
+            }
+          }
+        }
+        if (Object.hasOwn(problem, "actor_loss")) {
+          if (!harmonicVi) failTraining("actor_loss", "A perda configurável é exclusiva da VI harmônica.");
+          const invalid = invalidMeshlessActorLossField(problem.actor_loss);
+          if (invalid) failTraining(invalid, "Configuração inválida da perda do ator.");
+        }
+        if (harmonicVi && request.operation === MESHLESS_OPERATIONS.train && Object.hasOwn(resolvedPayload, "weights")) {
+          const weights = resolvedPayload.weights;
+          if (!isPlainObject(weights)) {
+            failTraining("weights", "Informe o snapshot do crítico a reutilizar.");
+          } else {
+            for (const field of ["critic_config_hash", "critic_weights_hash"] as const) {
+              const hash = weights[field];
+              if (typeof hash !== "string" || !/^[a-f0-9]{64}$/.test(hash)) {
+                failTraining(`weights.${field}`, "A assinatura do crítico deve ser um SHA-256 hexadecimal.");
+              }
             }
           }
         }

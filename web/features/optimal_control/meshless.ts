@@ -5,15 +5,17 @@ export const meshlessOps={prepare:"optimal_control.meshless_prepare",train:"opti
 export type Battery=MeshlessBatteryActionSelectionDto & {initial_states:number[][]; arrival_timeout:number; post_contact_window:number; substeps:number; seed:number};
 export type Training={points?:number; validation_points?:number; updates:number; warmup?:number; block_size?:number; batch_size?:number; seed:number};
 type Problem = OptimalControlProblemDto<OptimalControlTargetDto>;
-export type MeshlessProblem=MeshlessTrainingMethodDto & MeshlessNetworkArchitectureDto & Pick<Problem,"states"|"actions"|"dynamics"|"target"|"dt"|"model_revision">&{
+import type { ActorLoss } from "./actor_loss.ts";
+export type MeshlessProblem=Omit<MeshlessTrainingMethodDto,"actor_loss"> & MeshlessNetworkArchitectureDto & Pick<Problem,"states"|"actions"|"dynamics"|"target"|"dt"|"model_revision">&{
   version:"1.0";mode:"meshless"; use_gauss_newton:boolean; profile:"desktop"|"mobile";substeps:number;
+  actor_loss?:ActorLoss;
   nominal_action?:number[];
   training:Training;test_battery:Battery;
   cost?:string|null|{constant:number;q:number[][];r:number[][];state_reference:number[];action_reference:number[]};
 };
 export type MeshlessRun=Record<string,unknown>&{reason:string};
 export type MeshlessDiagnostic={status:"pending"|"incomplete"|"completed_with_issues"|"completed_without_issues";battery_hash?:string;runs?:MeshlessRun[]};
-export type MeshlessSnapshot={synthesis_hash:string;weights_hash:string;actor:unknown;critic:unknown;history:unknown[]};
+export type MeshlessSnapshot={synthesis_hash:string;weights_hash:string;critic_config_hash?:string;critic_weights_hash?:string;actor:unknown;critic:unknown;history:unknown[]};
 export type MeshlessRecord={version:"1.0";problem:MeshlessProblem;snapshot?:MeshlessSnapshot|null;diagnostic?:MeshlessDiagnostic;target_lqr?:Readonly<Record<string,unknown>>};
 export type MeshlessResult={problem?:MeshlessProblem;config_hash?:string;budget?:Record<string,unknown>;target_lqr?:Readonly<Record<string,unknown>>;weights?:MeshlessSnapshot;weights_hash?:string;
   diagnostic?:MeshlessDiagnostic;workspace_snapshot?:MeshlessRecord;history?:Record<string,unknown>[]};

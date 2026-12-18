@@ -347,9 +347,99 @@
         "training_method": {
           "enum": [
             "gpi",
-            "direct_gpi"
+            "direct_gpi",
+            "harmonic_vi"
           ],
           "default": "gpi"
+        },
+        "actor_loss": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "pretrain": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "epochs": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 256
+                },
+                "weights": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "r": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "b": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "c": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "d": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "e": {
+                      "type": "number",
+                      "minimum": 0
+                    }
+                  }
+                }
+              }
+            },
+            "refinement": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "epochs": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 256
+                },
+                "weights": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "r": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "b": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "c": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "d": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "e": {
+                      "type": "number",
+                      "minimum": 0
+                    }
+                  }
+                }
+              }
+            },
+            "horizon": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 64
+            },
+            "sigma": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          }
         }
       },
       "required": [
@@ -370,7 +460,10 @@
             ],
             "properties": {
               "training_method": {
-                "const": "direct_gpi"
+                "enum": [
+                  "direct_gpi",
+                  "harmonic_vi"
+                ]
               }
             }
           },
@@ -381,6 +474,23 @@
               },
               "nominal_action": {
                 "maxItems": 4
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "actor_loss"
+            ]
+          },
+          "then": {
+            "required": [
+              "training_method"
+            ],
+            "properties": {
+              "training_method": {
+                "const": "harmonic_vi"
               }
             }
           }
@@ -490,6 +600,21 @@
               "items": {},
               "minItems": 0,
               "maxItems": 512
+            },
+            "critic_config_hash": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "critic_weights_hash": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "vi_history": {
+              "type": "array",
+              "maxItems": 256,
+              "items": {
+                "type": "object"
+              }
             }
           },
           "required": [

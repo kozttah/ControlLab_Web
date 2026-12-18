@@ -1,0 +1,284 @@
+"""Harmonic VI followed by optional frozen-critic actor training stages."""
+
+from time import perf_counter
+
+import numpy as np
+
+from control_lab.diagnostics import CancelledError, ValidationError
+
+from .actor_loss_bptt import pathwise_term
+from .actor_loss_terms import ActorTerm, combine, one_step_terms, visited_states
+from .harmonic_score import reinforce_rollout
+from .harmonic_vi import frozen_critic, train_vi_critic, vi_targets
+from .meshless_greedy import greedy_action
+from .meshless_model import MeshlessModel
+from .reverse_objective import adjoint_problem_score
+from .terminal_meshless import resolve_meshless_terminal
+
+
+def train_harmonic_vi(problem, *, critic_weights=None, progress=None, cancelled=None):
+    """Train the two networks in separate stages, with no actor input to VI."""
+    from .meshless_gpi import (
+        Network,
+        _actor,
+        _hidden_layers,
+        _network_from_weights,
+        diagnose_meshless_policy,
+        estimate_meshless_gpi_resources,
+    )
+
+    check = cancelled or (lambda: False)
+    problem = resolve_meshless_terminal(problem, cancelled=check)
+    start = perf_counter()
+    spec = problem.training
+    settings = problem.actor_loss
+    model = MeshlessModel.from_problem(problem)
+    points = model.sample_splits(spec.points, spec.validation_points, 1, spec.seed)
+    x, val = points["train"], points["validation"]
+    critic_rng, actor_rng = [
+        np.random.default_rng(s) for s in np.random.SeedSequence(spec.seed).spawn(2)
+    ]
+    n, m = len(problem.states), len(problem.actions)
+    critic = Network(n, 1, critic_rng, hidden_layers=_hidden_layers(problem, "critic"))
+    actor = Network(n, m, actor_rng, True, hidden_layers=_hidden_layers(problem, "actor"))
+    nominal = np.asarray(problem.nominal_action)
+    if problem.nominal_action is None:
+        nominal = (model.action_lower + model.action_upper) / 2
+
+    def snapshot(parameters):
+        return _network_from_weights(
+            problem, model, "critic", {"weights": parameters[::2], "biases": parameters[1::2]}
+        )
+
+    def objective(parameters):
+        return adjoint_problem_score(problem, model, snapshot(parameters), cancel=check)
+
+    evaluations = 0
+
+    def teach(states, parameters):
+        nonlocal evaluations
+        gn = None
+        if problem.use_gauss_newton:
+            frozen = snapshot(parameters)
+
+            def gn(state, incumbent):
+                def step(u):
+                    tr = model.transition(state, u, cancel_check=check)
+                    return (tr.x_next, tr.cost) if tr.status == "ok" else None
+
+                def value(xi):
+                    if model.contains_target(xi):
+                        return (
+                            problem.terminal_value(xi)
+                            if hasattr(problem, "terminal_controller")
+                            else 0.0
+                        )
+                    return frozen.input_gradient(model.normalize_state(xi))[0]
+
+                result = greedy_action(
+                    model.action_lower,
+                    model.action_upper,
+                    incumbent,
+                    (),
+                    step,
+                    value,
+                    use_gauss_newton=True,
+                )
+                physical = incumbent if result.action is None else result.action
+                return model.normalize_action(physical)
+
+        result = vi_targets(
+            states,
+            model.action_lower,
+            model.action_upper,
+            nominal,
+            parameters,
+            objective,
+            evaluation_budget=len(states) * (5 + 2 * m),
+            gauss_newton=gn,
+            cancel_check=check,
+        )
+        evaluations += result.evaluations
+        return result
+
+    critic_epoch = 0
+
+    def regress(states, targets, parameters):
+        nonlocal critic_epoch
+        if len(states) <= sum(a.size for a in parameters):
+            raise ValidationError("Cobertura efetiva insuficiente para o crítico VI.")
+        critic.params = [a.copy() for a in parameters]
+        if not critic.epoch(
+            model.normalize_state(states), targets[:, None], spec.batch_size, critic_rng, check
+        ):
+            raise CancelledError("Regressão do crítico VI cancelada.")
+        critic_epoch += 1
+        if progress:
+            progress({"phase": "vi", "completed": critic_epoch, "total": spec.updates})
+        return critic.params
+
+    history = []
+    vi_history = []
+    finished = None
+    probes = None
+    try:
+        if critic_weights is None:
+            parameters, vi_history, greedy = train_vi_critic(
+                x,
+                val,
+                critic.params,
+                teach,
+                regress,
+                epochs=spec.updates,
+                tolerance=getattr(spec, "vi_tolerance", 0.0),
+                cancel_check=check,
+            )
+            critic = snapshot(parameters)
+        else:
+            critic = _network_from_weights(problem, model, "critic", critic_weights)
+            parameters, digest = frozen_critic(critic.params)
+            greedy = teach(x, parameters)
+            vi_history = [{"stop_reason": "reused_critic", "critic_hash": digest}]
+        critic_weights = critic.export()
+        if greedy.admissible.sum() <= sum(w.size for w in actor.params):
+            raise ValidationError("Cobertura efetiva insuficiente para supervisionar ator VI.")
+        X = x[greedy.admissible]
+        U = model.normalize_action(greedy.actions[greedy.admissible])
+        Q = greedy.scores[greedy.admissible]
+        frozen_objective = adjoint_problem_score(problem, model, critic, cancel=check)
+
+        def value(xi):
+            return critic.input_gradient(model.normalize_state(xi))[0]
+
+        def terminal_value(xi):
+            return problem.terminal_value(xi) if hasattr(problem, "terminal_controller") else 0.0
+
+        def mean_and_pullback(xi):
+            y, activations, raw = actor.forward(model.normalize_state(xi)[None, :])
+            return raw[0], lambda v: actor.parameter_gradients(y, activations, v[None, :], raw=True)
+
+        def transition(xi, u):
+            t = model.transition(xi, u, cancel_check=check)
+            return t.x_next, t.cost, t.status == "ok", t.terminal
+
+        for stage_index, phase in enumerate(("pretrain", "refinement")):
+            stage = getattr(settings, phase)
+
+            def get_weight(key):
+                value = stage.weights
+                return float(value.get(key, 0) if isinstance(value, dict) else getattr(value, key))
+
+            weights = {
+                key: get_weight(key.lower())
+                for key in ("R", "B", "C", "D", "E")
+                if get_weight(key.lower()) > 0
+            }
+            for epoch in range(stage.epochs):
+                order = actor_rng.permutation(len(X))
+                sums = {}
+                e_returns = []
+                for batch, begin in enumerate(range(0, len(X), spec.batch_size)):
+                    if check():
+                        raise CancelledError("Ajuste do ator VI cancelado.")
+                    idx = order[begin : begin + spec.batch_size]
+                    states = X[idx]
+                    active = set(weights)
+                    terms = one_step_terms(
+                        actor, model, frozen_objective, states, U[idx], Q[idx], active & {"R", "B"}
+                    )
+                    if "C" in active:
+                        visited = visited_states(
+                            problem, model, actor, states, settings.horizon, check
+                        )
+                        terms.update(
+                            one_step_terms(
+                                actor, model, frozen_objective, visited, None, None, {"C"}
+                            )
+                        )
+                    if "D" in active:
+                        terms["D"] = pathwise_term(
+                            problem,
+                            model,
+                            actor,
+                            critic,
+                            frozen_objective,
+                            states,
+                            settings.horizon,
+                            check,
+                        )
+                    if "E" in active:
+                        e = reinforce_rollout(
+                            states,
+                            mean_and_pullback,
+                            transition,
+                            value,
+                            lower=model.action_lower,
+                            upper=model.action_upper,
+                            horizon=settings.horizon,
+                            sigma=settings.sigma,
+                            seed=spec.seed,
+                            stream=(stage_index, epoch, batch),
+                            evaluation_budget=len(states) * settings.horizon,
+                            is_terminal=model.contains_target,
+                            terminal_value=terminal_value,
+                            cancel_check=check,
+                        )
+                        terms["E"] = ActorTerm(e.surrogate, list(e.gradients), e.violations)
+                        e_returns.extend(e.returns.tolist())
+                    grads, stats = combine(terms, weights, actor)
+                    if any(not np.isfinite(g).all() for g in grads):
+                        raise ValidationError("Gradiente não finito no ajuste do ator VI.")
+                    if np.any([np.any(g) for g in grads]):
+                        actor.apply_gradients(grads)
+                    for key, report in stats.items():
+                        dst = sums.setdefault(key, dict.fromkeys(report, 0.0))
+                        for stat, v in report.items():
+                            dst[stat] += v if stat == "invalid" else v * len(idx) / len(X)
+                row = {
+                    "phase": phase,
+                    "iteration": epoch + 1,
+                    "terms": sums,
+                    "critic_hash": greedy.critic_hash,
+                    "e_return_mean": float(np.mean(e_returns)) if e_returns else None,
+                }
+                history.append(row)
+                if progress:
+                    progress(dict(row, completed=epoch + 1, total=stage.epochs))
+        probe_teacher = teach(val, parameters)
+        probes = {
+            "points": len(val),
+            "admissible": int(probe_teacher.admissible.sum()),
+            "critic_hash": greedy.critic_hash,
+            "vi_evaluations": evaluations,
+        }
+        finished = diagnose_meshless_policy(
+            problem,
+            _actor(model, actor),
+            critic_weights,
+            progress=progress,
+            cancelled=check,
+        )
+    except CancelledError:
+        finished = {
+            "status": "incomplete",
+            "rows": [],
+            "runs": [],
+            "requested": len(problem.test_battery.initial_states),
+            "executed": 0,
+        }
+    return dict(
+        status="cancelled" if finished["status"] == "incomplete" else "completed",
+        training_method="harmonic_vi",
+        use_gauss_newton=problem.use_gauss_newton,
+        seed=spec.seed,
+        history=history,
+        vi_history=vi_history,
+        actor=actor.export(),
+        critic=critic.export(),
+        diagnostic=finished,
+        battery=finished,
+        training_seconds=perf_counter() - start,
+        model_revision=problem.model_revision,
+        validation=probes,
+        resources=estimate_meshless_gpi_resources(problem),
+    )

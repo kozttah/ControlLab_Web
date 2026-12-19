@@ -9,7 +9,12 @@ from typing import Any
 
 from control_lab.diagnostics import CancelledError, ResourceLimitError, build_provenance
 
-from .meshless import MeshlessProblem, parameter_count
+from .meshless import (
+    MeshlessProblem,
+    harmonic_batch_size,
+    harmonic_tape_bytes_per_row,
+    parameter_count,
+)
 from .optimal_control import _invalid, _object
 from .rpc_support import _build_rpc_response
 
@@ -17,6 +22,20 @@ _LOCK = Lock()
 PREPARE = "optimal_control.meshless_prepare"
 TRAIN = "optimal_control.meshless_train"
 DIAGNOSE = "optimal_control.meshless_diagnose"
+
+
+def _batch_credit(rows: int, width: int) -> int:
+    """Desktop VI admission heuristic, not a wall-time or memory estimate.
+
+    Each vector block pays at least 16 scalar rows (or all its rows if
+    smaller), and at least ceil(n/4). Charge short tails independently.
+    """
+
+    def credit(n: int) -> int:
+        return max(0, n - max(16, (n + 3) // 4))
+
+    full, tail = divmod(rows, width)
+    return full * credit(width) + credit(tail)
 
 
 def budget(
@@ -48,6 +67,7 @@ def budget(
     vi = problem.training_method == "harmonic_vi" and loss is not None
     vi_transitions = 0
     actor_transitions = 0
+    credit = 0
     if vi and loss is not None:
         teacher_attempts = 5 + 2 * m + (2 * m + 12 if problem.use_gauss_newton else 0)
         critic_epochs = 0 if refit else t.updates
@@ -55,6 +75,19 @@ def budget(
         actor_epochs = 0
         reverse_evaluations = vi_transitions
         horizon = 1
+        width = harmonic_batch_size(problem)
+        tape_rows = min(width, max(t.points, t.validation_points))
+        rollout_bytes = 0
+        actor_credit = 0
+        if problem.profile == "desktop" and width > 1:
+            # The RPC uses the native batched teacher, including native GN.
+            # Forward and reverse each pay for separate training/validation blocks.
+            teacher_credit = _batch_credit(t.points, width) + _batch_credit(
+                t.validation_points, width
+            )
+            credit = 2 * (critic_epochs + 1) * teacher_attempts * teacher_credit
+            batches, tail = divmod(t.points, t.batch_size)
+            actor_credit = batches * _batch_credit(t.batch_size, width) + _batch_credit(tail, width)
         for stage in () if critic_only else (loss.pretrain, loss.refinement):
             if stage.epochs == 0:
                 continue
@@ -62,20 +95,28 @@ def budget(
             h = loss.horizon
             actor_epochs += stage.epochs
             origins = stage.epochs * t.points
-            actor_transitions += origins * (
-                int(w.b > 0) + 2 * h * int(w.c > 0) + 2 * h * int(w.d > 0) + h * int(w.e > 0)
-            )
-            reverse_evaluations += origins * (
-                int(w.b > 0) + h * int(w.c > 0 or w.d > 0) + h * int(w.c > 0 and w.d > 0)
-            )
+            forwards = int(w.b > 0) + 2 * h * int(w.c > 0) + 2 * h * int(w.d > 0) + h * int(w.e > 0)
+            reverses = int(w.b > 0) + h * int(w.c > 0 or w.d > 0) + h * int(w.c > 0 and w.d > 0)
+            actor_transitions += origins * forwards
+            reverse_evaluations += origins * reverses
+            # E still rolls out serially, with no block credit.
+            credit += actor_credit * stage.epochs * (forwards + reverses - h * int(w.e > 0))
             if w.c > 0 or w.d > 0 or w.e > 0:
                 horizon = h
+            if width > 1:
+                # C stacks visited states for a single actor pass. D retains
+                # x, u, cost, factor, mask and du, recomputing the RK4 tape.
+                visited = t.batch_size * h if w.c > 0 else 0
+                tape_rows = max(tape_rows, min(width, visited))
+                c_bytes = visited * (2 * d + 4 * m + 4 * hidden_activations + 4) * 8
+                d_bytes = t.batch_size * h * (d + 2 * m + 3) * 8 if w.d > 0 else 0
+                rollout_bytes = max(rollout_bytes, c_bytes + d_bytes)
         training_transitions = vi_transitions + actor_transitions
-        tape_bound = sum(len(expr.source) for expr in problem.dynamics)
-        tape_bound += len(getattr(problem.cost, "source", ""))
-        auxiliary_bytes = (tape_bound + d + m + 1) * 8 * (32 * problem.substeps + 8) + horizon * (
-            d + m + 4 * hidden_activations + 24
-        ) * 8 * 8
+        auxiliary_bytes = (
+            tape_rows * harmonic_tape_bytes_per_row(problem)
+            + horizon * (d + m + 4 * hidden_activations + 24) * 8 * 8
+            + rollout_bytes
+        )
     verification = problem.test_battery
     steps_ratio = (verification.arrival_timeout + verification.post_contact_window) / problem.dt
     if not critic_only and (not math.isfinite(steps_ratio) or steps_ratio > 4096):
@@ -123,11 +164,9 @@ def budget(
         "desktop": (256 * 1024**2, 32_000_000, 32_000),
     }
     max_bytes, max_calls, max_trace = ceilings[problem.profile]
-    if (
-        estimate > max_bytes
-        or train_calls + verify_calls + reverse_work > max_calls
-        or trace_points > max_trace
-    ):
+    # Keep raw evaluation counts for reproducibility. Verification is always scalar.
+    work_units = train_calls + verify_calls + reverse_work - credit * problem.substeps * 4
+    if estimate > max_bytes or work_units > max_calls or trace_points > max_trace:
         raise ResourceLimitError(
             "O ensaio sem malha excede o orçamento. Reduza a arquitetura, pontos, atualizações ou a bateria.",
             parameters={
@@ -135,6 +174,7 @@ def budget(
                 "max_bytes": max_bytes,
                 "estimated_dynamics_evaluations": train_calls + verify_calls,
                 "max_dynamics_evaluations": max_calls,
+                **({"estimated_work_units": work_units} if vi else {}),
                 "trace_points": trace_points,
                 "estimated_reverse_stage_evaluations": reverse_work,
                 "max_trace_points": max_trace,
@@ -167,6 +207,7 @@ def budget(
         **(
             {
                 "training_method": "harmonic_vi",
+                "estimated_work_units": work_units,
                 "critic_epochs": 0 if refit else t.updates,
                 "actor_epochs": actor_epochs,
                 "estimated_reverse_stage_evaluations": reverse_work,

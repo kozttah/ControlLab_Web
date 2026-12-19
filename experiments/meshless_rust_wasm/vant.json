@@ -1,0 +1,149 @@
+{
+  "version": "1.0",
+  "mode": "meshless",
+  "states": [
+    {
+      "name": "ev",
+      "unit": "",
+      "lower": -1,
+      "upper": 1
+    },
+    {
+      "name": "a",
+      "unit": "",
+      "lower": -1,
+      "upper": 1
+    },
+    {
+      "name": "q",
+      "unit": "",
+      "lower": -1,
+      "upper": 1
+    },
+    {
+      "name": "pitch",
+      "unit": "",
+      "lower": -1,
+      "upper": 1
+    },
+    {
+      "name": "eh",
+      "unit": "",
+      "lower": -1,
+      "upper": 1
+    },
+    {
+      "name": "rv",
+      "unit": "",
+      "lower": -1,
+      "upper": 1
+    }
+  ],
+  "actions": [
+    {
+      "name": "de",
+      "unit": "",
+      "lower": -1,
+      "upper": 1
+    },
+    {
+      "name": "dp",
+      "unit": "",
+      "lower": -1,
+      "upper": 1
+    }
+  ],
+  "dynamics": [
+    "-0.09*ev+0.65*a-0.039*q-0.981*pitch+0.00975*de+0.5656*dp",
+    "-0.64*ev-11*a+5.915*q-1.3325*de+0.2352*dp",
+    "-0.24615385*ev-16.769231*a-4.1*q-9.05*de+1.5593846*dp",
+    "6.5*q",
+    "(18+0.5*rv+ev)*sin(0.1*(pitch-a))/8",
+    "0"
+  ],
+  "target": {
+    "lower": [
+      -0.18,
+      -0.27,
+      -0.36,
+      -0.34,
+      -0.14,
+      -1
+    ],
+    "upper": [
+      0.18,
+      0.27,
+      0.36,
+      0.34,
+      0.14,
+      1
+    ]
+  },
+  "cost": null,
+  "dt": 0.18,
+  "substeps": 1,
+  "use_gauss_newton": false,
+  "profile": "desktop",
+  "model_revision": 0,
+  "actor_hidden_layers": [
+    14,
+    14
+  ],
+  "critic_hidden_layers": [
+    14,
+    14
+  ],
+  "nominal_action": [
+    0,
+    0
+  ],
+  "training": {
+    "points": 1536,
+    "validation_points": 96,
+    "updates": 40,
+    "warmup": 5,
+    "block_size": 5,
+    "batch_size": 64,
+    "seed": 0
+  },
+  "test_battery": {
+    "arrival_timeout": 28,
+    "post_contact_window": 3,
+    "substeps": 3,
+    "seed": 1,
+    "initial_states": [
+      [
+        0.4,
+        0,
+        0,
+        0,
+        0.3,
+        -0.8
+      ],
+      [
+        -0.4,
+        0,
+        0,
+        0,
+        -0.3,
+        0.8
+      ],
+      [
+        0.35,
+        0,
+        0,
+        0,
+        -0.3,
+        -0.6
+      ],
+      [
+        -0.35,
+        0,
+        0,
+        0,
+        0.3,
+        0.6
+      ]
+    ]
+  }
+}

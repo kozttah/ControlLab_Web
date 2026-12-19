@@ -44,13 +44,19 @@ def one_step_terms(actor, model, objective, states, u_g, q_g, names):
             float(np.mean(error**2)), actor.parameter_gradients(y, saved, 2 * error / error.size)
         )
     if "B" in names or "C" in names:
-        outcomes = [
-            objective(x, u) for x, u in zip(states, model.denormalize_action(y), strict=True)
-        ]
-        q = np.asarray([row.value for row in outcomes])
-        invalid = sum(not row.valid for row in outcomes)
+        batch = getattr(objective, "batch", None)
+        commands = model.denormalize_action(y)
+        if batch is None:
+            outcomes = [objective(x, u) for x, u in zip(states, commands, strict=True)]
+            q = np.asarray([row.value for row in outcomes])
+            invalid = sum(not row.valid for row in outcomes)
+            du = np.asarray([row.du for row in outcomes])
+        else:
+            rows = batch.evaluate(objective, states, commands)
+            q, du = rows.value, rows.du
+            invalid = int((~rows.valid).sum())
         scale = (model.action_upper - model.action_lower) / 2
-        dq = np.asarray([row.du for row in outcomes]) * scale / len(states)
+        dq = du * scale / len(states)
         if "B" in names:
             gap = q - q_g
             results["B"] = ActorTerm(
@@ -65,9 +71,28 @@ def one_step_terms(actor, model, objective, states, u_g, q_g, names):
     return results
 
 
-def visited_states(problem, model, actor, initial, horizon, cancel=None):
+def visited_states(problem, model, actor, initial, horizon, cancel=None, *, batch=None):
     """Actor-induced states with the sampling distribution detached."""
-    from control_lab.diagnostics import CancelledError
+    from control_lab.diagnostics import CancelledError, ValidationError
+
+    if batch is not None:
+        blocks = []
+        for start in range(0, len(initial), batch.width):
+            if cancel is not None and cancel():
+                raise CancelledError("Amostragem do ator cancelada.")
+            rows = initial[start : start + batch.width]
+            try:
+                with np.errstate(over="raise", invalid="raise", divide="raise"):
+                    _, _, path = batch.rollout(actor, rows, horizon)
+                if path:
+                    ids = np.concatenate([step[0] for step in path])
+                    ordered = np.concatenate([step[1] for step in path])
+                    blocks.append(ordered[np.argsort(ids, kind="stable")])
+            except CancelledError:
+                raise
+            except (ValidationError, ArithmeticError, ValueError):
+                blocks.append(visited_states(problem, model, actor, rows, horizon, cancel))
+        return np.concatenate(blocks) if blocks else np.empty((0, len(problem.states)))
 
     states = []
     for state in initial:

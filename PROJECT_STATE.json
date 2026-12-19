@@ -45,7 +45,8 @@
       "2026-12-11": 31,
       "2026-12-13": 6,
       "2026-12-16": 9,
-      "2026-12-17": 39
+      "2026-12-17": 39,
+      "2026-12-19": 1
     }
   },
   "audit_reference": {
@@ -4853,5 +4854,20 @@
       "path": "docs/audits/history/work-packages-through-phase17.json",
       "sha256": "3a8899690c055903cfd3341d26400c4ca68278cbde8b2ea547275a60872119b0"
     }
-  ]
+  ],
+  "external_performance_phase": {
+    "id": "EXT-VI-PERF-01",
+    "title": "Fase externa de desempenho acelerado da VI harmônica",
+    "date": "2026-12-19",
+    "branch": "main",
+    "base": "d288412111c1945120caf00a84bdd020505998a7",
+    "notice": "Intervenção externa autorizada pelo coordenador. Preservar na refatoração da fase 11. Não altera o aceite, a ordem ou os bloqueios dos pacotes regulares.",
+    "scope": "VI com alvo em caixa, RK4 e adjuntos em lotes, busca gulosa com Gauss–Newton amortecido opcional e perdas B/C/D do ator. Preservar fallback escalar, temporizador e limites de RAM e de trajetórias.",
+    "budget": "No desktop, cobrar no mínimo 16 linhas por bloco vetorizado ou todas se menor, com desconto máximo de 4 vezes. Contabilizar E, diagnósticos, alvo LQR e perfil móvel integralmente. estimated_work_units é uma heurística de admissão. Manter as contagens brutas de avaliações.",
+    "verification": "118 testes locais F1/F6 e oráculos. Pyodide 0.27.5 em Node, térmico 6D, 3072+512, semente 0, redes 32x32. Dez atualizações GN passaram de 105,89 s para 34,06 s. Quarenta atualizações em 128,14 s. Medição do crítico, sem garantia de convergência ou de tempo no navegador.",
+    "tests": [
+      "tests/unit/f6/test_harmonic_batch.py",
+      "tests/unit/f1/test_actor_loss_rpc.py"
+    ]
+  }
 }

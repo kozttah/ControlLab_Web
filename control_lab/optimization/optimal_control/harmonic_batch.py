@@ -1,0 +1,255 @@
+"""Bounded batches for harmonic VI with box targets. Scalar code remains the oracle."""
+
+from typing import NamedTuple
+
+import numpy as np
+
+from control_lab.diagnostics import CancelledError, ValidationError
+
+
+class Scores(NamedTuple):
+    value: np.ndarray
+    dx: np.ndarray
+    du: np.ndarray
+    valid: np.ndarray
+
+
+class BatchObjective:
+    """Reuse the expression tapes. No RK stages survive a call to score()."""
+
+    def __init__(self, model, network, tape, cost, cost_tape, cancel, width):
+        self.model = model
+        self.network = network
+        self.tape = tape
+        self.cost = cost
+        self.cost_tape = cost_tape
+        self.cancel = cancel
+        self.width = width
+        self.n = len(model.state_lower)
+        self.scale = (model.state_upper - model.state_lower) / 2
+
+    def check(self):
+        if self.cancel is not None and self.cancel():
+            raise CancelledError("Lote harmônico cancelado.")
+
+    def target(self, x):
+        m = self.model
+        return ((x >= m.target_lower) & (x <= m.target_upper)).all(axis=1)
+
+    def tail(self, x):
+        w, saved, _ = self.network.forward(self.model.normalize_state(x))
+        w = np.where(self.target(x)[:, None], 0.0, w)
+        b = w * (1 - w)
+        p = self.network.params
+        for j in range(len(saved) - 1, 0, -1):
+            b = (b @ p[2 * j].T) * (saved[j] > 0)
+        return w[:, 0], (b @ p[0].T) / self.scale
+
+    def running(self, x, u, reverse):
+        c = self.cost
+        if c is None:
+            return np.ones(len(x)), np.zeros_like(x), np.zeros_like(u)
+        if self.cost_tape is not None:
+            v, t = self.cost_tape.forward(np.column_stack((x, u)))
+            if not reverse:
+                return v[:, 0], None, None
+            g = self.cost_tape.backward(t, np.ones_like(v))
+            return v[:, 0], g[:, : self.n], g[:, self.n :]
+        x = x - c.state_reference
+        u = u - c.action_reference
+        q = x @ np.asarray(c.q).T
+        r = u @ np.asarray(c.r).T
+        v = c.constant + (x * q).sum(1) + (u * r).sum(1)
+        return v, 2 * q, 2 * r
+
+    def hold(self, x, u, reverse=False):
+        """Hold one command. Reject a row before evaluating any out-of-box stage."""
+        m = self.model
+        h = m.dt / m.substeps
+        ok = ((m.action_lower <= u) & (u <= m.action_upper)).all(1)
+        saved = []
+
+        def inside(z):
+            return ((m.state_lower <= z) & (z <= m.state_upper)).all(1)
+
+        def f(z):
+            ok[:] &= inside(z)
+            # Substitute an in-domain origin for dead lanes. Its values are discarded.
+            return self.tape.forward(np.column_stack((np.where(ok[:, None], z, x), u)))
+
+        y = x
+        for _ in range(m.substeps):
+            self.check()
+            k1, t1 = f(y)
+            k2, t2 = f(y + h / 2 * k1)
+            k3, t3 = f(y + h / 2 * k2)
+            k4, t4 = f(y + h * k3)
+            y = y + h * (k1 / 6 + k2 / 3 + k3 / 3 + k4 / 6)
+            ok &= inside(y)
+            if reverse:
+                saved.append((t1, t2, t3, t4))
+        y = np.where(ok[:, None], y, x)
+        l0, x0, u0 = self.running(x, u, reverse)
+        l1, x1, u1 = self.running(y, u, reverse)
+        g = m.dt * (l0 / 2 + l1 / 2)
+        ok &= (l0 > 0) & ((l1 > 0) | ((l1 == 0) & self.target(y))) & (g > 0)
+        ok &= np.isfinite(g)
+        return y, g, ok, (saved, x0, u0, x1, u1)
+
+    def rollout(self, actor, origins, horizon):
+        """Keep only the sampled states, controls and stage costs for replay."""
+        x = np.array(origins, dtype=float, copy=True)
+        valid = np.ones(len(x), dtype=bool)
+        path = []
+        for _ in range(horizon):
+            self.check()
+            ids = np.flatnonzero(valid & ~self.target(x))
+            if not len(ids):
+                break
+            state = x[ids]
+            y = actor.forward(self.model.normalize_state(state))[0]
+            cmd = self.model.denormalize_action(y)
+            successor, stage, ok, _ = self.hold(state, cmd)
+            path.append((ids, state, cmd, stage))
+            valid[ids] &= ok
+            x[ids] = successor
+        return x, valid, path
+
+    def score(self, x, u, tail=None):
+        """Physical adjoints for nonterminal origins, including any supplied future VJP."""
+        y, g, ok, (saved, x0, u0, x1, u1) = self.hold(x, u, reverse=True)
+        w, b = self.tail(y) if tail is None else tail
+        inv = 1 / (1 + g * (1 - w))
+        weight = (((1 - w) * inv) ** 2 * (self.model.dt / 2))[:, None]
+        lam = b * inv[:, None] ** 2 + weight * x1
+        du = weight * (u0 + u1)
+        h = self.model.dt / self.model.substeps
+        n = self.n
+        for t1, t2, t3, t4 in reversed(saved):
+            self.check()
+            q4 = self.tape.backward(t4, h / 6 * lam)
+            q3 = self.tape.backward(t3, h / 3 * lam + h * q4[:, :n])
+            q2 = self.tape.backward(t2, h / 3 * lam + h / 2 * q3[:, :n])
+            q1 = self.tape.backward(t1, h / 6 * lam + h / 2 * q2[:, :n])
+            v = q1 + q2 + q3 + q4
+            lam = lam + v[:, :n]
+            du += v[:, n:]
+        dx = lam + weight * x0
+        val = (w + g * (1 - w)) * inv
+        ok &= (w >= 0) & (w <= 1) & np.isfinite(dx).all(1) & np.isfinite(du).all(1)
+        return Scores(
+            np.where(ok, val, 1.0),
+            np.where(ok[:, None], dx, 0.0),
+            np.where(ok[:, None], du, 0.0),
+            ok,
+        )
+
+    def evaluate(self, scalar, x, u):
+        """Isolate expression singularities and preserve scalar terminal semantics."""
+        self.check()
+        if len(x) > self.width:
+            parts = [
+                self.evaluate(scalar, x[i : i + self.width], u[i : i + self.width])
+                for i in range(0, len(x), self.width)
+            ]
+            return Scores(*(np.concatenate(a) for a in zip(*parts, strict=True)))
+        m = self.model
+        inside = ((x >= m.state_lower) & (x <= m.state_upper)).all()
+        legal = ((u >= m.action_lower) & (u <= m.action_upper)).all()
+        if inside and legal and not self.target(x).any():
+            try:
+                with np.errstate(over="raise", invalid="raise", divide="raise"):
+                    return self.score(x, u)
+            except CancelledError:
+                raise
+            except (ValidationError, ArithmeticError, ValueError):
+                pass
+        rows = [scalar(state, cmd) for state, cmd in zip(x, u, strict=True)]
+        return Scores(*(np.asarray([getattr(r, k) for r in rows]) for k in Scores._fields))
+
+
+def greedy_batch(score, batch, x, lo, hi, nominal, steps, gn, cancel, outputs):
+    """Same tie order, per-row deduplication and frozen descent base as scalar VI."""
+    actions, values, gradients, admissible = outputs
+    midpoint, half = hi / 2 + lo / 2, hi / 2 - lo / 2
+    count = 0
+    for start in range(0, len(x), batch.width):
+        states = x[start : start + batch.width]
+        ids = np.arange(start, start + len(states))
+        best_du = np.zeros((len(ids), len(lo)))
+        seen = []
+
+        def consider(u, enabled, seen=seen, states=states, ids=ids, best_du=best_du):
+            nonlocal count
+            if cancel is not None and cancel():
+                raise CancelledError("Busca VI cancelada.")
+            take = enabled.copy()
+            for earlier in seen:
+                take &= (u != earlier).any(1)
+            seen.append(np.where(enabled[:, None], u, np.nan))
+            rows = np.flatnonzero(take)
+            if not rows.size:
+                return
+            r = batch.evaluate(score, states[rows], u[rows])
+            count += len(rows)
+            dest = ids[rows]
+            better = r.valid & (r.value >= 0) & (r.value <= 1)
+            better &= ~admissible[dest] | (r.value < values[dest])
+            idx = dest[better]
+            actions[idx] = u[rows[better]]
+            values[idx] = r.value[better]
+            gradients[idx] = r.dx[better]
+            best_du[rows[better]] = r.du[better]
+            admissible[idx] = True
+
+        all_rows = np.ones(len(ids), dtype=bool)
+        initial = np.broadcast_to(nominal, best_du.shape)
+        consider(initial, all_rows)
+        for j in range(len(lo)):
+            for edge in (lo[j], hi[j]):
+                candidate = initial.copy()
+                candidate[:, j] = edge
+                consider(candidate, all_rows)
+        with np.errstate(over="ignore", invalid="ignore"):
+            base = np.clip((actions[ids] - midpoint) / half, -1.0, 1.0)
+            direction = -best_du * half
+            scale = np.max(np.abs(direction), axis=1)
+            active = admissible[ids] & np.isfinite(scale) & (scale > 0)
+            for step in steps:
+                if step:
+                    z = np.clip(
+                        base + step * direction / np.where(active, scale, 1)[:, None], -1, 1
+                    )
+                    consider(np.clip(midpoint + z * half, lo, hi), active)
+        if gn is not None:
+            candidate = initial.copy()
+            live = np.flatnonzero(admissible[ids])
+            if not len(live):
+                continue
+            z = _proposals(gn, batch, states[live], actions[ids[live]])
+            candidate[live] = np.clip(midpoint + np.clip(z, -1, 1) * half, lo, hi)
+            consider(candidate, admissible[ids])
+    return count
+
+
+def _proposals(gn, batch, states, commands):
+    native = getattr(gn, "propose_batch", None)
+    if native is not None and not batch.target(states).any():
+        try:
+            with np.errstate(over="raise", invalid="raise", divide="raise"):
+                physical = native(batch, states, commands)
+                z = batch.model.normalize_action(physical)
+                if z.shape == commands.shape and np.isfinite(z).all():
+                    return z
+        except CancelledError:
+            raise
+        except (ValidationError, ArithmeticError, ValueError, np.linalg.LinAlgError):
+            pass
+    proposals = []
+    for x, u in zip(states, commands, strict=True):
+        batch.check()
+        z = np.asarray(gn(x, u.copy()), dtype=float)
+        if z.shape != u.shape or not np.isfinite(z).all():
+            raise ValidationError("Proposta Gauss–Newton inválida para VI.")
+        proposals.append(z)
+    return np.asarray(proposals)

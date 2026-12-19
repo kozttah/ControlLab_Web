@@ -101,6 +101,25 @@ def vi_targets(
     values = np.ones(len(x))
     gradients = np.zeros_like(x)
     admissible = np.zeros(len(x), dtype=bool)
+    batch = getattr(score, "batch", None)
+    if batch is not None:
+        from .harmonic_batch import greedy_batch
+
+        evaluations = greedy_batch(
+            score,
+            batch,
+            x,
+            lo,
+            hi,
+            u0,
+            _STEP_LENGTHS,
+            gauss_newton,
+            cancel_check,
+            (actions, values, gradients, admissible),
+        )
+        if not admissible.any():
+            raise ValidationError("VI: nenhum ponto com sucessor admissível para supervisão.")
+        return VITargets(actions, values, gradients, admissible, digest, evaluations, total_bound)
     evaluations = 0
 
     def check_cancel() -> None:
@@ -112,7 +131,7 @@ def vi_targets(
         command = u0
         used: set[tuple[float, ...]] = set()
 
-        def consider(u: np.ndarray) -> None:
+        def consider(u: np.ndarray, used=used, state=state) -> None:
             nonlocal best, command, evaluations
             check_cancel()
             key = tuple(float(v) for v in u)

@@ -57,7 +57,9 @@ def train_harmonic_vi(
         )
 
     def objective(parameters):
-        return adjoint_problem_score(problem, model, snapshot(parameters), cancel=check)
+        return adjoint_problem_score(
+            problem, model, snapshot(parameters), cancel=check, batched=True
+        )
 
     evaluations = 0
 
@@ -92,6 +94,10 @@ def train_harmonic_vi(
                 )
                 physical = incumbent if result.action is None else result.action
                 return model.normalize_action(physical)
+
+            from .harmonic_gn import propose
+
+            gn.propose_batch = propose
 
         result = vi_targets(
             states,
@@ -159,7 +165,7 @@ def train_harmonic_vi(
         X = x[greedy.admissible]
         U = model.normalize_action(greedy.actions[greedy.admissible])
         Q = greedy.scores[greedy.admissible]
-        frozen_objective = adjoint_problem_score(problem, model, critic, cancel=check)
+        frozen_objective = adjoint_problem_score(problem, model, critic, cancel=check, batched=True)
 
         def value(xi):
             return critic.input_gradient(model.normalize_state(xi))[0]
@@ -178,7 +184,7 @@ def train_harmonic_vi(
         for stage_index, phase in enumerate(("pretrain", "refinement")):
             stage = getattr(settings, phase)
 
-            def get_weight(key):
+            def get_weight(key, stage=stage):
                 value = stage.weights
                 return float(value.get(key, 0) if isinstance(value, dict) else getattr(value, key))
 
@@ -202,7 +208,13 @@ def train_harmonic_vi(
                     )
                     if "C" in active:
                         visited = visited_states(
-                            problem, model, actor, states, settings.horizon, check
+                            problem,
+                            model,
+                            actor,
+                            states,
+                            settings.horizon,
+                            check,
+                            batch=getattr(frozen_objective, "batch", None),
                         )
                         terms.update(
                             one_step_terms(
@@ -282,19 +294,19 @@ def train_harmonic_vi(
             "requested": len(problem.test_battery.initial_states),
             "executed": 0,
         }
-    return dict(
-        status="cancelled" if finished["status"] == "incomplete" else "completed",
-        training_method="harmonic_vi",
-        use_gauss_newton=problem.use_gauss_newton,
-        seed=spec.seed,
-        history=history,
-        vi_history=vi_history,
-        actor=actor.export(),
-        critic=critic.export(),
-        diagnostic=finished,
-        battery=finished,
-        training_seconds=perf_counter() - start,
-        model_revision=problem.model_revision,
-        validation=probes,
-        resources=estimate_meshless_gpi_resources(problem),
-    )
+    return {
+        "status": "cancelled" if finished["status"] == "incomplete" else "completed",
+        "training_method": "harmonic_vi",
+        "use_gauss_newton": problem.use_gauss_newton,
+        "seed": spec.seed,
+        "history": history,
+        "vi_history": vi_history,
+        "actor": actor.export(),
+        "critic": critic.export(),
+        "diagnostic": finished,
+        "battery": finished,
+        "training_seconds": perf_counter() - start,
+        "model_revision": problem.model_revision,
+        "validation": probes,
+        "resources": estimate_meshless_gpi_resources(problem),
+    }

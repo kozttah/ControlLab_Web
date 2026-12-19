@@ -1,5 +1,12 @@
 """Real VI dispatcher smoke with independent frozen-critic actor refit."""
 
+from dataclasses import replace
+
+import pytest
+
+from control_lab.core.meshless import MeshlessProblem, harmonic_batch_size
+from control_lab.core.rpc_meshless import budget
+from control_lab.diagnostics import ResourceLimitError
 from tests.unit.f1.test_meshless_rpc import PREFIX, problem, request
 
 
@@ -20,6 +27,32 @@ def sample():
     return p
 
 
+def test_harmonic_tape_blocks_are_independent_of_adam_and_bounded():
+    p = MeshlessProblem.from_dict(sample())
+    assert harmonic_batch_size(p) == 512
+    deep = replace(p, substeps=64)
+    slots = sum(len(expr.source) for expr in deep.dynamics) + 6 + 1 + 1
+    width = harmonic_batch_size(deep)
+    assert width == (8 * 1024**2) // (slots * 8 * (32 * 64 + 8))
+    assert harmonic_batch_size(replace(deep, training=replace(p.training, batch_size=1))) == width
+
+
+def test_harmonic_budget_counts_active_rollout_buffers_only_for_actor():
+    raw = sample()
+    raw["actor_loss"]["horizon"] = 1
+    base = MeshlessProblem.from_dict(raw)
+    scalar = MeshlessProblem.from_dict({**raw, "target": {"kind": "point_lqr", "point": [0] * 6}})
+    assert harmonic_batch_size(scalar) == 1
+    delta = budget(base)["estimated_bytes"] - budget(scalar)["estimated_bytes"]
+    slots = sum(len(expr.source) for expr in base.dynamics) + 6 + 1 + 1
+    assert delta == (128 - 1) * slots * 8 * (32 * base.substeps + 8)
+    for term in ("c", "d"):
+        raw["actor_loss"]["pretrain"]["weights"] = {term: 1}
+        active = MeshlessProblem.from_dict(raw)
+        assert budget(active)["estimated_bytes"] > budget(base)["estimated_bytes"]
+        assert budget(active, critic_only=True) == budget(base, critic_only=True)
+
+
 def test_zero_weight_disables_rollout_work():
     p = sample()
     budget = request(PREFIX + "prepare", {"problem": p})["result"]["budget"]
@@ -27,6 +60,65 @@ def test_zero_weight_disables_rollout_work():
     p["actor_loss"]["pretrain"]["weights"]["d"] = 1
     budget = request(PREFIX + "prepare", {"problem": p})["result"]["budget"]
     assert budget["estimated_actor_transitions"] == 128 * 2 * 2
+
+
+def _desktop_vi():
+    # Match the thermal example's dimensions and tape block width.
+    p = problem()
+    p["actions"].append({"name": "v", "lower": -1, "upper": 1})
+    p["dynamics"] = [f"x{i}" + "+0" * 29 for i in range(6)]
+    p["dynamics"][0] += "+u+v"
+    p.update(
+        training_method="harmonic_vi",
+        use_gauss_newton=True,
+        training={"points": 3072, "validation_points": 512, "updates": 64},
+    )
+    return MeshlessProblem.from_dict(p)
+
+
+@pytest.mark.parametrize("refit", [True, False])
+def test_desktop_vi_charges_separate_blocks_and_keeps_raw_counts(refit):
+    p = _desktop_vi()
+    assert harmonic_batch_size(p) == 70
+    info = budget(p, refit=refit)
+    assert info["actor_epochs"] == 180
+    # GN and base proposals total 25. Width 70 costs 18 units. The respective
+    # tails of 62, 22 and 58 rows each cost 16, even at the Adam boundary.
+    teacher = (1 if refit else 65) * 25 * 2 * (43 * 18 + 16 + 7 * 18 + 16)
+    actor = 24 * (18 + 16) * (180 * 2 + 100 * 16 * 3)
+    verification = 2 * 31 * 4 * 4
+    assert info["estimated_work_units"] == (teacher + actor) * 4 + verification
+    raw = info["estimated_dynamics_evaluations"] + info["estimated_reverse_stage_evaluations"]
+    assert raw == ((1 if refit else 65) * 25 * 2 * 3584 + 3072 * 5160) * 4 + verification
+    assert raw // 4 <= info["estimated_work_units"] <= 32_000_000 < raw
+
+
+def test_desktop_vi_does_not_discount_scalar_rollouts_or_override_caps():
+    p = _desktop_vi()
+    loss = p.actor_loss
+    stage = loss.refinement
+    with_e = replace(stage, weights=replace(stage.weights, e=1))
+    e = replace(p, actor_loss=replace(loss, refinement=with_e))
+    with pytest.raises(ResourceLimitError) as error:
+        budget(e, refit=True)
+    delta = (
+        error.value.parameters["estimated_work_units"]
+        - budget(p, refit=True)["estimated_work_units"]
+    )
+    assert delta == 100 * 3072 * 16 * 4
+    for case in (
+        replace(p, training=replace(p.training, updates=256)),
+        replace(p, training=replace(p.training, batch_size=1)),
+        replace(
+            p,
+            terminal_lqr=MeshlessProblem.from_dict(
+                {**sample(), "target": {"kind": "point_lqr", "point": [0] * 6}}
+            ).terminal_lqr,
+        ),
+        replace(p, profile="mobile"),
+    ):
+        with pytest.raises(ResourceLimitError):
+            budget(case)
 
 
 def test_real_actor_refit_keeps_the_critic_hash_and_can_change_actor_topology():

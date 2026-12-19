@@ -419,6 +419,21 @@ class MeshlessProblem:
         return _digest([self.synthesis_hash, weights_hash, data])
 
 
+def harmonic_tape_bytes_per_row(problem: MeshlessProblem) -> int:
+    """Estimate one reverse RK4 tape using source lengths to bound DSL nodes."""
+    nodes = sum(len(expr.source) for expr in problem.dynamics)
+    nodes += len(getattr(problem.cost, "source", ""))
+    slots = nodes + len(problem.states) + len(problem.actions) + 1
+    return slots * 8 * (32 * problem.substeps + 8)
+
+
+def harmonic_batch_size(problem: MeshlessProblem) -> int:
+    """Bound VI tape blocks independently of Adam. One row means scalar fallback."""
+    if problem.terminal_lqr is not None:
+        return 1
+    return max(1, min(512, (8 * 1024**2) // harmonic_tape_bytes_per_row(problem)))
+
+
 def parameter_count(d: int, p: int, hidden_layers: Sequence[int] = DEFAULT_HIDDEN_LAYERS) -> int:
     """Count trainable affine weights and biases, including the output layer."""
     widths = (d, *hidden_layers, p)

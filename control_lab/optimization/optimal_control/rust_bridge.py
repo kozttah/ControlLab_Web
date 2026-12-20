@@ -902,6 +902,22 @@ def compose_vi_adjoint_native(
     return value, scale_x, scale_g
 
 
+def _ffi_callback_firewall(callback):
+    """Return a fail-closed native callback and its deferred Python exception."""
+    errors: list[BaseException] = []
+
+    def guarded(*args):
+        try:
+            return callback(*args)
+        except BaseException as exc:
+            # Never let ctypes suppress a Python exception and return an
+            # undefined status to Rust. The bridge re-raises after unwinding.
+            errors.append(exc)
+            return 1
+
+    return guarded, errors
+
+
 def greedy_search_native(score, gn, cancel, states, lo, hi, nominal, steps, outputs):
     """Native batch candidate orchestration, with external critic/adjoint callback."""
     f64p = ctypes.POINTER(ctypes.c_double)
@@ -912,35 +928,30 @@ def greedy_search_native(score, gn, cancel, states, lo, hi, nominal, steps, outp
     )
     n, d = states.shape
     m = len(lo)
-    error = None
 
-    @callback_t
     def callback(op, k, indices, commands, v, dx, du, valid):
-        nonlocal error
-        try:
-            if cancel is not None and cancel():
-                from control_lab.diagnostics import CancelledError
+        if cancel is not None and cancel():
+            from control_lab.diagnostics import CancelledError
 
-                raise CancelledError("Busca VI cancelada.")
-            if k == 0:
-                return 0
-            ids = np.ctypeslib.as_array(indices, shape=(k,))
-            u = np.ctypeslib.as_array(commands, shape=(k * m,)).reshape(k, m)
-            if op == 0:
-                result = score(states[ids], u)
-                np.ctypeslib.as_array(v, shape=(k,))[:] = result.value
-                np.ctypeslib.as_array(dx, shape=(k * d,))[:] = result.dx.reshape(-1)
-                np.ctypeslib.as_array(du, shape=(k * m,))[:] = result.du.reshape(-1)
-                np.ctypeslib.as_array(valid, shape=(k,))[:] = result.valid
-            elif op == 1 and gn is not None:
-                np.ctypeslib.as_array(v, shape=(k * m,))[:] = gn(states[ids], u).reshape(-1)
-            else:
-                return 1
+            raise CancelledError("Busca VI cancelada.")
+        if k == 0:
             return 0
-        except (Exception, KeyboardInterrupt) as exc:
-            # ctypes otherwise prints and suppresses callback exceptions.
-            error = exc
+        ids = np.ctypeslib.as_array(indices, shape=(k,))
+        u = np.ctypeslib.as_array(commands, shape=(k * m,)).reshape(k, m)
+        if op == 0:
+            result = score(states[ids], u)
+            np.ctypeslib.as_array(v, shape=(k,))[:] = result.value
+            np.ctypeslib.as_array(dx, shape=(k * d,))[:] = result.dx.reshape(-1)
+            np.ctypeslib.as_array(du, shape=(k * m,))[:] = result.du.reshape(-1)
+            np.ctypeslib.as_array(valid, shape=(k,))[:] = result.valid
+        elif op == 1 and gn is not None:
+            np.ctypeslib.as_array(v, shape=(k * m,))[:] = gn(states[ids], u).reshape(-1)
+        else:
             return 1
+        return 0
+
+    guarded, errors = _ffi_callback_firewall(callback)
+    native_callback = callback_t(guarded)
 
     fn = load_native_lib().cl_vi_greedy_search_batch
     fn.argtypes = [
@@ -972,13 +983,13 @@ def greedy_search_native(score, gn, cancel, states, lo, hi, nominal, steps, outp
         *(a.ctypes.data_as(f64p) for a in args),
         len(steps),
         int(gn is not None),
-        callback,
+        native_callback,
         *(a.ctypes.data_as(f64p) for a in (acts, vals, grads)),
         valid.ctypes.data_as(i32p),
         ctypes.byref(count),
     )
-    if error is not None:
-        raise error
+    if errors:
+        raise errors[0]
     if rc != 0:
         raise ValidationError("Falha na busca gulosa Rust em lote.")
     ok[:] = valid != 0
@@ -992,29 +1003,24 @@ def greedy_gn_native(batch, states, incumbents):
     usize = ctypes.c_size_t
     callback_t = ctypes.CFUNCTYPE(ctypes.c_int32, usize, i32p, f64p, f64p, f64p, i32p)
     n, m = incumbents.shape
-    error = None
 
-    @callback_t
     def callback(k, indices, commands, cost, tail, valid):
-        nonlocal error
-        try:
-            batch.check()
-            ids = np.ctypeslib.as_array(indices, shape=(k,))
-            u = np.ctypeslib.as_array(commands, shape=(k * m,)).reshape(k, m)
-            y, g, ok, _ = batch.hold(states[ids], u)
-            counters = batch.rust_context["counters"]
-            counters["gn_model_batches"] = counters.get("gn_model_batches", 0) + 1
-            counters["gn_model_rows"] = counters.get("gn_model_rows", 0) + k
-            w = batch.network.forward(batch.model.normalize_state(y))[0][:, 0]
-            w = np.where(batch.target(y), 0.0, w)
-            np.ctypeslib.as_array(cost, shape=(k,))[:] = g
-            np.ctypeslib.as_array(tail, shape=(k,))[:] = w
-            np.ctypeslib.as_array(valid, shape=(k,))[:] = ok
-            return 0
-        except (Exception, KeyboardInterrupt) as exc:
-            # ctypes otherwise prints and suppresses callback exceptions.
-            error = exc
-            return 1
+        batch.check()
+        ids = np.ctypeslib.as_array(indices, shape=(k,))
+        u = np.ctypeslib.as_array(commands, shape=(k * m,)).reshape(k, m)
+        y, g, ok, _ = batch.hold(states[ids], u)
+        counters = batch.rust_context["counters"]
+        counters["gn_model_batches"] = counters.get("gn_model_batches", 0) + 1
+        counters["gn_model_rows"] = counters.get("gn_model_rows", 0) + k
+        w = batch.network.forward(batch.model.normalize_state(y))[0][:, 0]
+        w = np.where(batch.target(y), 0.0, w)
+        np.ctypeslib.as_array(cost, shape=(k,))[:] = g
+        np.ctypeslib.as_array(tail, shape=(k,))[:] = w
+        np.ctypeslib.as_array(valid, shape=(k,))[:] = ok
+        return 0
+
+    guarded, errors = _ffi_callback_firewall(callback)
+    native_callback = callback_t(guarded)
 
     fn = load_native_lib().cl_vi_gn_propose_batch
     fn.argtypes = [usize, usize, f64p, f64p, f64p, callback_t, f64p]
@@ -1024,9 +1030,11 @@ def greedy_gn_native(batch, states, incumbents):
         np.ascontiguousarray(a, dtype=np.float64)
         for a in (batch.model.action_lower, batch.model.action_upper, incumbents)
     ]
-    rc = fn(n, m, *(a.ctypes.data_as(f64p) for a in args), callback, output.ctypes.data_as(f64p))
-    if error is not None:
-        raise error
+    rc = fn(
+        n, m, *(a.ctypes.data_as(f64p) for a in args), native_callback, output.ctypes.data_as(f64p)
+    )
+    if errors:
+        raise errors[0]
     if rc != 0:
         raise ValidationError("Falha na proposta Gauss–Newton Rust em lote.")
     return output

@@ -321,6 +321,16 @@
       "classification": "typed_boundary",
       "owner": "F6",
       "reason": "Distingue falha numérica e interna; encadeia a causa ao levantar."
+    },
+    {
+      "path": "control_lab/optimization/optimal_control/rust_bridge.py",
+      "symbol": "_ffi_callback_firewall.guarded",
+      "line": 912,
+      "caught": "BaseException",
+      "fingerprint": "c81c2fa797b682f7e912f1d8928bdb6d41ca18814e197384e5ba8ca97e53f1e0",
+      "classification": "ffi_boundary_rethrow",
+      "owner": "F6",
+      "reason": "Barreira do callback ctypes: converte qualquer exceção Python em código de falha antes que ctypes suprima a exceção ou retorne um status indefinido. Busca gulosa e Gauss–Newton interrompem o cálculo e relançam o mesmo objeto após o retorno nativo, preservando cancelamento e causa; não há fallback nem resultado aceito."
     }
   ]
 }

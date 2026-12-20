@@ -1,3 +1,4 @@
+import { openMeshlessWasmBridge } from "./meshless_wasm.ts";
 /**
  * Production Worker dispatcher for Phase 13 Rust/WASM optimal-control RPCs
  * (WP-AUDIT3-FIX-P13-17-F7-ROUTE).
@@ -203,6 +204,25 @@ export class OptimalRustDispatcher {
       return rep;
     });
     return this.loadPromise;
+  }
+
+  /** Only expose trusted kernels if the exact batch ABI is present. */
+  async openMeshlessBridge(ctx: DispatchTaskContext) {
+    const rep = await this.ensureLoaded();
+    if (!rep.wasm_available || !this.runtime.hasMeshlessBatch() || ctx.signal?.aborted) return undefined;
+    const runtime = this.runtime;
+    runtime.beginTask(ctx.taskId);
+    let bridge: ReturnType<typeof openMeshlessWasmBridge>;
+    try {
+      bridge = openMeshlessWasmBridge(runtime, { taskId: ctx.taskId, signal: ctx.signal });
+    } catch (error) {
+      runtime.endTask(ctx.taskId);
+      throw error;
+    }
+    return { ...bridge, close() {
+      try { bridge.close(); }
+      finally { runtime.endTask(ctx.taskId); }
+    } };
   }
 
   /** Restart the WASM runtime cleanly (e.g. after Worker restart or reload). */

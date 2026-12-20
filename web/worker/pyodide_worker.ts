@@ -1,4 +1,5 @@
 import { isMimoRobustOperation, type MimoRobustProgressEvent } from "../bridge/mimo_robustness.ts";
+import { MESHLESS_WASM_PYTHON_ADAPTER } from "./meshless_wasm.ts";
 import { OptimalRustDispatcher } from "./optimal_rust_dispatch.ts";
 /**
  * Web Worker (type="module") do ControlLab Web:
@@ -236,6 +237,7 @@ export interface WorkerExperimentProgressMessage extends ExperimentProgressEvent
 
 export interface WorkerRuntimeOptions {
   origin?: string;
+  optimalWasmBase?: string;
   allowedOrigins?: readonly string[];
   offlineOnly?: boolean;
   storeOptions?: WorkerModelStoreOptions;
@@ -400,7 +402,7 @@ export class PyodideWorkerRuntime {
     this.pyodideLoader = options.pyodideLoader ?? null;
     this.modelStore = new WorkerModelStore(options.storeOptions);
     this.pyproxyRegistry = new PyProxyRegistry();
-    this.optimalRust = new OptimalRustDispatcher({ baseUrl: this.origin });
+    this.optimalRust = new OptimalRustDispatcher({ baseUrl: options.optimalWasmBase ?? this.origin });
   }
 
   public getCapabilities(): CapabilityDescriptor {
@@ -1301,7 +1303,23 @@ export class PyodideWorkerRuntime {
           let outRaw: unknown;
           let mod: PyRpcEntrypointModuleLike | undefined;
           let dispatch: PyRpcDispatchLike | undefined;
+          let kernelMap: PyProxyLike | undefined;
+          let kernelBridge: Awaited<ReturnType<OptimalRustDispatcher["openMeshlessBridge"]>>;
           try {
+            const meshlessRust = (request.operation === MESHLESS_OPERATIONS.train ||
+              request.operation === MESHLESS_OPERATIONS.prepare) && resolvedPayload.engine === "rust_wasm";
+            if (meshlessRust && py.globals?.delete) {
+              const sharedSignal = { get aborted() {
+                return signal.aborted || (interrupt !== undefined && Atomics.load(interrupt, 1) !== 0);
+              } };
+              kernelBridge = await this.optimalRust.openMeshlessBridge({
+                taskId: request.request_id, signal: sharedSignal,
+              });
+              if (kernelBridge) {
+                py.globals.set("_cl_meshless_bridge", kernelBridge);
+                kernelMap = (await py.runPythonAsync(MESHLESS_WASM_PYTHON_ADAPTER)) as PyProxyLike;
+              }
+            }
             if (installProgressCallback) {
               const emitProgress = (rawJson: string): void => {
                 if (typeof rawJson !== "string") {
@@ -1390,7 +1408,9 @@ export class PyodideWorkerRuntime {
                   }
                 } catch { /* Ignore malformed progress without infecting the calculation. */ }
               };
-              return dispatch.callKwargs(proxy, { progress, cancel_check: cancelled });
+              return dispatch.callKwargs(proxy, { progress, cancel_check: cancelled,
+                ...(kernelMap ? { meshless_rust_kernels: kernelMap } : {}),
+              });
             };
             if (interrupt && this.interruptBuffer && py.setInterruptBuffer) {
               if (Atomics.load(interrupt, 1) !== 0) {
@@ -1407,6 +1427,15 @@ export class PyodideWorkerRuntime {
               outRaw = await invoke();
             }
           } finally {
+            try { kernelMap?.destroy?.(); }
+            finally {
+              if (kernelBridge) {
+                try {
+                  py.globals?.delete?.("_cl_meshless_kernels");
+                  py.globals?.delete?.("_cl_meshless_bridge");
+                } finally { kernelBridge.close(); }
+              }
+            }
             if (installProgressCallback) {
               try {
                 const clearRes = await py.runPythonAsync(
@@ -1661,7 +1690,7 @@ export function createMessageChannelWorkerTransport(
 
 // Auto-anexação segura quando carregado dentro de um DedicatedWorkerGlobalScope real
 interface DedicatedWorkerGlobalLike {
-  location?: { origin?: string };
+  location?: { origin?: string; href?: string };
   document?: unknown;
   importScripts?: unknown;
   postMessage?: (message: unknown, transfer?: ArrayBuffer[]) => void;
@@ -1677,6 +1706,7 @@ if (
 ) {
   const postBound = maybeWorkerGlobal.postMessage.bind(maybeWorkerGlobal);
   const runtime = new PyodideWorkerRuntime({
+    optimalWasmBase: maybeWorkerGlobal.location?.href ? new URL("../", maybeWorkerGlobal.location.href).href : undefined,
     origin: maybeWorkerGlobal.location?.origin ?? "https://controllab.local",
     postMessage: (msg, transfer) => {
       if (transfer && transfer.length > 0) {

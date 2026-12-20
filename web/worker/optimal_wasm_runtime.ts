@@ -218,6 +218,7 @@ interface OptimalWasmExports {
     outAdmPtr: number,
     outTermPtr: number,
   ): number;
+  cl_actor_rk4_vjp_batch?(...args: number[]): number;
   cl_actor_rk4_vjp?(
     d: number,
     m: number,
@@ -478,6 +479,11 @@ export class OptimalWasmRuntime {
     this.activeTaskId = taskId;
   }
 
+  endTask(taskId: string): void {
+    if (this.activeTaskId === taskId) this.activeTaskId = null;
+    this.cancelledTasks.delete(taskId);
+  }
+
   cancelTask(taskId: string): void {
     this.cancelledTasks.add(taskId);
     if (this.activeTaskId === taskId) {
@@ -687,6 +693,77 @@ export class OptimalWasmRuntime {
     } finally {
       arena.freeAll();
     }
+  }
+
+  hasMeshlessBatch(): boolean {
+    return this.hasCapability("vi") && typeof this.exports?.cl_actor_rk4_vjp_batch === "function";
+  }
+
+  /** Hold one graph and bounded scratch arena for the lifetime of a Python training task. */
+  openMeshlessBatchSession(options: WasmExecutionOptions): {
+    configure: (dyn: ExpressionGraphIr, cost: ExpressionGraphIr | null, d: number, m: number) => void;
+    run: (actor: boolean, dt: number, substeps: number, inputs: Float64Array[], outputs: Float64Array[]) => void;
+    close: () => void;
+  } {
+    const ex = this.requireCapability("vi");
+    if (typeof ex.cl_actor_rk4_vjp_batch !== "function") throw new Error("WASM_ACTOR_BATCH_UNAVAILABLE");
+    const arena = new WasmArena(ex);
+    const chunk = 256;
+    let d = 0, m = 0, closed = false;
+    let graphs: number[] = [], ptr: number[] = [];
+    const args = (p: PackedIrPtrs) => [p.nNodes, p.opPtr, p.aPtr, p.bPtr, p.cPtr, p.actPtr, p.outPtr];
+    return {
+      configure(dyn, cost, nx, nu) {
+        if (closed || d || !Number.isInteger(nx) || nx < 6 || nx > 20 ||
+            !Number.isInteger(nu) || nu < 1 || nu > 8 || dyn.outputs.length !== nx ||
+            dyn.symbols.length !== nx + nu || (cost && (cost.outputs.length !== 1 || cost.symbols.length !== nx + nu))) {
+          throw new Error("VALIDATION_ERROR");
+        }
+        d = nx; m = nu;
+        const dynamics = arena.packIr(dyn);
+        graphs = [...args(dynamics), cost ? 1 : 0, ...args(cost ? arena.packIr(cost) : dynamics)];
+        ptr = [chunk*d, chunk*m, chunk*d, chunk, chunk*d, chunk, chunk*d, chunk*m,
+          d, d, d, d].map(n => arena.allocF64(n))
+          .concat(arena.allocI32(chunk), arena.allocI32(chunk));
+      },
+      run: (actor, dt, substeps, inputs, outputs) => {
+        if (closed || !d || !Number.isFinite(dt) || dt <= 0 || !Number.isSafeInteger(substeps) || substeps < 1) {
+          throw new Error("VALIDATION_ERROR");
+        }
+        const n = inputs[0].length / d;
+        const inStride = actor ? [d, m, d, 1] : [d, m, 0, 0, 0, 0];
+        const outStride = actor ? [d, 1, d, m, 1] : [d, 1, 1, 1];
+        if (!Number.isSafeInteger(n) || n < 1 || inputs.length !== inStride.length ||
+            outputs.length !== outStride.length || inputs.some((a,i)=>a.length !== (inStride[i] ? n*inStride[i] : d)) ||
+            outputs.some((a,i)=>a.length !== n*outStride[i])) throw new Error("VALIDATION_ERROR");
+        const [x,u,cx,cg,y,g,dx,du,xlo,xhi,tlo,thi,valid,terminal] = ptr;
+        if (!actor) [xlo,xhi,tlo,thi].forEach((p,i)=>arena.writeF64(p,inputs[i+2]));
+        for (let start=0; start<n; start+=chunk) {
+          this.assertNotCancelled(options);
+          const end=Math.min(start+chunk,n), count=end-start;
+          const block=(i: number)=>inputs[i].subarray(start*inStride[i],end*inStride[i]);
+          arena.writeF64(x,block(0)); arena.writeF64(u,block(1));
+          let rc: number;
+          if (actor) {
+            arena.writeF64(cx,block(2)); arena.writeF64(cg,block(3));
+            rc=ex.cl_actor_rk4_vjp_batch!(d,m,count,dt,substeps,...graphs,x,u,cx,cg,y,g,dx,du,valid);
+          } else {
+            // Existing typed signature also protects standalone callers.
+            const [dn,do_,da,db,dc,dact,dout,hc,cn,co,ca,cb,cc,cact,cout]=graphs;
+            rc=ex.cl_vi_rk4_batch!(d,m,count,dt,substeps,dn,do_,da,db,dc,dact,dout,hc,cn,co,ca,cb,cc,cact,cout,
+              xlo,xhi,tlo,thi,x,u,y,g,valid,terminal);
+          }
+          if (rc !== 0) throw new Error(`WASM_MESHLESS_ERROR_${rc}`);
+          if (actor) this.counts.wasm_actor_vjp_calls++; else this.counts.wasm_vi_batches++;
+          this.assertNotCancelled(options);
+          const result = actor ? [y,g,dx,du,valid] : [y,g,valid,terminal];
+          result.forEach((p,i) => outputs[i].set(
+            i >= (actor ? 4 : 2) ? arena.readI32(p,count) : arena.readF64(p,count*outStride[i]), start*outStride[i],
+          ));
+        }
+      },
+      close() { if (!closed) { closed = true; arena.freeAll(); } },
+    };
   }
 
   evalViRk4Batch(input: ViRk4BatchInput, options?: WasmExecutionOptions): ViRk4BatchResult {

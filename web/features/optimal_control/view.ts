@@ -13,6 +13,15 @@ import { ActorLossPanel } from "./actor_loss.ts";
 import { NetworkArchitecture } from "./network_architecture.ts";
 import { meshlessVantExample, vantExampleDescription, vantExampleTitle } from "./vant_longitudinal.ts";
 import { element, show } from "../../app/optimal_control_ui_util.ts";
+import {
+  buildEngineSelectorOptions,
+  formatExecutionProvenance,
+  resolveConservativeEngine,
+  restoreEngineSelection,
+  serializeEngineSelection,
+} from "./engine_status.ts";
+import type { OptimalEngineChoice } from "../../worker/optimal_wasm_runtime.ts";
+import type { OptimalEngineProvenanceDto } from "../../bridge/protocol/optimal_control.ts";
 
 type Problem = OptimalControlProblemDto<OptimalControlTargetDto>;
 type Preparation = OptimalControlPrepareResult<OptimalControlTargetDto>;
@@ -124,6 +133,9 @@ export class OptimalControlView {
   private readonly solve: HTMLButtonElement;
   private readonly prepare: HTMLButtonElement;
   private readonly cancel: HTMLButtonElement;
+  private readonly engineSelect: HTMLSelectElement;
+  private readonly engineDiagnostic: HTMLElement;
+  private lastProvenance: OptimalEngineProvenanceDto | undefined;
   private readonly rollout: HTMLButtonElement;
   private readonly recordButton: HTMLButtonElement;
   private readonly configOnly: HTMLInputElement;
@@ -283,6 +295,27 @@ export class OptimalControlView {
     this.window=this.field(bfields,"meshless-window","Janela após primeiro contato (s)","1",true,32,"test_battery.post_contact_window");
     this.verifySubsteps=this.field(bfields,"meshless-verify-substeps","Subpassos RK4 do diagnóstico","4",true,8,"test_battery.substeps");
     this.testSeed=this.field(bfields,"meshless-test-seed","Semente da bateria","1",true,16,"test_battery.seed");
+    const engineRow=this.el("div",undefined,"optimal-fields optimal-engine-row");
+    const engineLabel=this.el("label","Motor de cálculo","field-label");
+    engineLabel.htmlFor="optimal-engine-select";
+    this.engineSelect=this.el("select",undefined,"touch-control");
+    this.engineSelect.id="optimal-engine-select";
+    this.engineSelect.setAttribute("aria-label","Motor de cálculo de controle ótimo");
+    for (const opt of buildEngineSelectorOptions({ selected: "python", wasmAvailable: true, profileQualifiedForAuto: false })) {
+      const optionEl=this.el("option",opt.label);
+      optionEl.value=opt.value;
+      optionEl.disabled=opt.disabled;
+      optionEl.selected=opt.selected;
+      this.engineSelect.append(optionEl);
+    }
+    this.engineDiagnostic=this.el("div",undefined,"optimal-engine-diagnostic");
+    this.engineDiagnostic.id="optimal-engine-diagnostic";
+    this.engineDiagnostic.setAttribute("role","status");
+    this.engineDiagnostic.setAttribute("aria-live","polite");
+    engineRow.append(engineLabel,this.engineSelect,this.engineDiagnostic);
+    this.engineSelect.addEventListener("change",()=>this.refreshEngineNote());
+    this.refreshEngineNote();
+    grid.append(engineRow);
     const commands=this.el("div",undefined,"panel-actions"); grid.append(commands);
     this.prepare=this.button(commands,"prepare","Verificar configuração",()=>void this.check(false));
     this.solve=this.button(commands,"solve","Calcular política",()=>void this.check(true),true);
@@ -591,12 +624,54 @@ export class OptimalControlView {
     this.record=record;
     if(this.busy) void this.stop();
     this.trainingMethod.value="gpi";
-    if(!record){ this.load(samples[0].problem,samples[0].observation); return; }
+    if(!record){
+      this.engineSelect.value="python";
+      this.lastProvenance=undefined;
+      this.refreshEngineNote();
+      this.load(samples[0].problem,samples[0].observation);
+      return;
+    }
+    this.engineSelect.value=restoreEngineSelection(record.engine_selection);
+    this.lastProvenance=record.engine_provenance;
+    if(record.engine_provenance) this.renderEngineProvenance(record.engine_provenance);
+    else this.refreshEngineNote();
     this.load(record.problem,record.observation);
     const terminal=terminalEvidence(this.doc,record.target_lqr);
     if(terminal)this.preview.append(terminal);
     this.exampleStatus.textContent="";
     this.say(record.result ? `Ensaio reaberto: ${describe(record.result.stop_reason)}, resíduo ${show(record.result.residual)}. Recalcule para simular.`:"Configuração reaberta. Calcule a política antes de simular.");
+  }
+  private selectedEngine(): OptimalEngineChoice {
+    return serializeEngineSelection(restoreEngineSelection(this.engineSelect.value));
+  }
+  private refreshEngineNote(): void {
+    const resolved=resolveConservativeEngine({
+      selected: this.selectedEngine(),
+      wasmAvailable: true,
+      profileQualifiedForAuto: false,
+    });
+    this.engineDiagnostic.replaceChildren(this.el("small",resolved.note));
+  }
+  private renderEngineProvenance(prov: OptimalEngineProvenanceDto | undefined): void {
+    if (!prov) {
+      this.refreshEngineNote();
+      return;
+    }
+    this.lastProvenance=prov;
+    const formatted=formatExecutionProvenance(prov);
+    const parts: HTMLElement[] = [
+      this.el("strong",formatted.badge),
+      this.el("small",` · ${formatted.detail}`),
+    ];
+    if (formatted.stages.length > 0) {
+      const list=this.el("ul",undefined,"optimal-engine-stages");
+      for (const st of formatted.stages) {
+        const extra=st.fallbackDetail ? ` (${st.fallbackDetail})` : "";
+        list.append(this.el("li",`${st.label}: ${st.effectiveLabel} · ${st.countsSummary}${extra}`));
+      }
+      parts.push(list);
+    }
+    this.engineDiagnostic.replaceChildren(...parts);
   }
   private saveRecord():void {
     if(this.isMeshless()){this.saveMeshless();return;}
@@ -604,9 +679,11 @@ export class OptimalControlView {
     const result=this.session?.result.workspace_snapshot;
     const prepared=this.prepared.problem;
     const problem=this.withLocalChoice(prepared);
+    const engineChoice=this.selectedEngine();
+    const engineField=engineChoice !== "python" ? { engine_selection: engineChoice } : {};
     this.record=this.configOnly.checked||!result
-      ? {version:"1.0",problem,requires_recalculation:true}
-      : {...result,problem,...(this.lastObservation?{observation:this.lastObservation}:{})};
+      ? {version:"1.0",problem,requires_recalculation:true,...engineField}
+      : {...result,problem,...engineField,...(this.lastObservation?{observation:this.lastObservation}:{})};
     this.say("Registro atualizado no Workspace. Para gravá-lo em arquivo, use Salvar .ctrlab no cabeçalho.");
     this.opts.onRecordChange();
   }
@@ -697,10 +774,12 @@ export class OptimalControlView {
       if(!calculate) return;
       this.session=null; this.lastObservation=undefined; this.resultView.replaceChildren(); this.observationView.replaceChildren();
       this.say("Calculando política no Worker…");
-      const solved=await this.execute(ops.solve,{problem:this.prepared.problem},identity);
+      const engineChoice=this.selectedEngine();
+      const solved=await this.execute(ops.solve,{problem:this.prepared.problem,...(engineChoice!=="python"?{engine:engineChoice}:{})},identity);
       if(!solved||this.probe!==identity) return;
       const result=solved.result as Result;
       this.session={result,identity,token:optimalControlToken(solved)};
+      this.renderEngineProvenance(result.engine_provenance);
       this.draw(result);
       this.say(result.status==="converged"?"Síntese concluída no esquema discreto.":"Síntese parcial. Leia os motivos abaixo antes de usar a política.");
       this.clearProgress();
@@ -905,9 +984,10 @@ export class OptimalControlView {
         this.meshlessPrepared=problem;
         this.showMeshlessPreview(problem,validated.budget,validated.target_lqr);
       }
-      const response=await this.execute(meshlessOps[kind],{problem,profile:problem.profile,...(phase?{phase}:{}),...(kind==="diagnose"||(refit&&kind==="train")?{weights}:{})},identity);
+      const engineChoice=this.selectedEngine();
+      const response=await this.execute(meshlessOps[kind],{problem,profile:problem.profile,...(phase?{phase}:{}),...(kind==="diagnose"||(refit&&kind==="train")?{weights}:{}),...(engineChoice!=="python"?{engine:engineChoice}:{})},identity);
       if(!response||this.probe!==identity)return;
-      const result=response.result as MeshlessResult;
+      const result=response.result as MeshlessResult & { engine_provenance?: OptimalEngineProvenanceDto };
       if(kind==="prepare"&&phase){
         this.showMeshlessPreview(result.problem??problem,result.budget,result.target_lqr);
         this.say("Orçamento da etapa verificado. Nenhum treino executado.");
@@ -919,6 +999,7 @@ export class OptimalControlView {
         this.criticHistory=result.vi_history;
         this.meshlessIdentity=identity;
         this.showMeshlessPreview(result.problem??problem,result.budget,result.target_lqr);
+        this.renderEngineProvenance(result.engine_provenance);
         this.drawCritic();
         this.actorLoss.panel.open=true;
         this.say("Crítico pronto. Configure e treine o ator para executar a bateria em malha fechada.");
@@ -927,6 +1008,7 @@ export class OptimalControlView {
       this.meshlessIdentity=identity;
       this.meshlessPrepared=result.problem??result.workspace_snapshot?.problem??problem;
       this.showMeshlessPreview(this.meshlessPrepared,result.budget,result.target_lqr);
+      if(result.engine_provenance)this.renderEngineProvenance(result.engine_provenance);
       if(kind==="prepare"){this.say("Configuração validada; nenhum diagnóstico foi concluído.");return;}
       this.meshlessRecord=result.workspace_snapshot??(this.meshlessRecord?{...this.meshlessRecord,problem:this.meshlessPrepared,diagnostic:result.diagnostic}:undefined);
       this.meshlessResult={...previous,...result,problem:this.meshlessPrepared,weights:result.weights??(kind==="diagnose"?previous?.weights:undefined)};

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import ctypes
 import subprocess
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -441,4 +441,149 @@ def solve_howard_native(
         "residual": float(out_meta[2]),
         "value_span": float(out_meta[3]),
         "cycle_period": int(out_meta[4]) if out_meta[4] > 0 else None,
+    }
+
+
+def build_transport_uniform_native(
+    dyn_ir: Mapping[str, Any],
+    cost_ir: Mapping[str, Any] | None,
+    *,
+    points: Sequence[int],
+    x_lo: np.ndarray,
+    x_hi: np.ndarray,
+    nodes: np.ndarray,
+    actions: np.ndarray,
+    dt: float,
+    max_picard: int = 32,
+    picard_tol: float = 1e-12,
+    lqr: tuple[np.ndarray, np.ndarray, float] | None = None,
+) -> dict[str, Any]:
+    """Build uniform implicit-trapezoidal transport table in native Rust."""
+    lib = load_native_lib()
+    i32p = ctypes.POINTER(ctypes.c_int32)
+    f64p = ctypes.POINTER(ctypes.c_double)
+    lib.cl_transport_uniform.argtypes = [
+        ctypes.c_size_t,
+        ctypes.c_size_t,
+        ctypes.c_size_t,
+        ctypes.c_size_t,
+        ctypes.c_double,
+        ctypes.c_size_t,
+        ctypes.c_double,
+        ctypes.c_size_t,
+        i32p,
+        i32p,
+        i32p,
+        f64p,
+        i32p,
+        i32p,
+        ctypes.c_int32,
+        ctypes.c_size_t,
+        i32p,
+        i32p,
+        i32p,
+        f64p,
+        i32p,
+        i32p,
+        i32p,
+        f64p,
+        f64p,
+        f64p,
+        f64p,
+        ctypes.c_int32,
+        f64p,
+        f64p,
+        ctypes.c_double,
+        i32p,
+        f64p,
+        i32p,
+        f64p,
+        f64p,
+    ]
+    lib.cl_transport_uniform.restype = ctypes.c_int32
+
+    dn, dop, da, db, dc, dact, dout = _pack_ir(dyn_ir)
+    if cost_ir is not None:
+        has_cost = 1
+        cn, cop, ca, cb, cc, cact, cout = _pack_ir(cost_ir)
+    else:
+        has_cost = 0
+        cn = 0
+        cop = ca = cb = cact = cout = np.zeros(1, dtype=np.int32)
+        cc = np.zeros(1, dtype=np.float64)
+
+    nodes_a = np.ascontiguousarray(nodes, dtype=np.float64)
+    actions_a = np.ascontiguousarray(actions, dtype=np.float64)
+    n_nodes, d = nodes_a.shape
+    n_actions, m = actions_a.shape
+    k = d + 1
+
+    pts_a = np.array(points, dtype=np.int32)
+    x_lo_a = np.ascontiguousarray(x_lo, dtype=np.float64)
+    x_hi_a = np.ascontiguousarray(x_hi, dtype=np.float64)
+
+    if lqr is not None:
+        has_lqr = 1
+        lqr_xeq = np.ascontiguousarray(lqr[0], dtype=np.float64)
+        lqr_p = np.ascontiguousarray(lqr[1], dtype=np.float64)
+        lqr_cmax = float(lqr[2])
+    else:
+        has_lqr = 0
+        lqr_xeq = np.zeros(1, dtype=np.float64)
+        lqr_p = np.zeros(1, dtype=np.float64)
+        lqr_cmax = 0.0
+
+    out_adm = np.empty((n_nodes, n_actions), dtype=np.int32)
+    out_costs = np.empty((n_nodes, n_actions), dtype=np.float64)
+    out_indices = np.empty((n_nodes, n_actions, k), dtype=np.int32)
+    out_weights = np.empty((n_nodes, n_actions, k), dtype=np.float64)
+    out_terminal = np.empty((n_nodes, n_actions), dtype=np.float64)
+
+    fails = lib.cl_transport_uniform(
+        d,
+        m,
+        n_nodes,
+        n_actions,
+        float(dt),
+        int(max_picard),
+        float(picard_tol),
+        dn,
+        dop.ctypes.data_as(i32p),
+        da.ctypes.data_as(i32p),
+        db.ctypes.data_as(i32p),
+        dc.ctypes.data_as(f64p),
+        dact.ctypes.data_as(i32p),
+        dout.ctypes.data_as(i32p),
+        has_cost,
+        cn,
+        cop.ctypes.data_as(i32p),
+        ca.ctypes.data_as(i32p),
+        cb.ctypes.data_as(i32p),
+        cc.ctypes.data_as(f64p),
+        cact.ctypes.data_as(i32p),
+        cout.ctypes.data_as(i32p),
+        pts_a.ctypes.data_as(i32p),
+        x_lo_a.ctypes.data_as(f64p),
+        x_hi_a.ctypes.data_as(f64p),
+        nodes_a.ctypes.data_as(f64p),
+        actions_a.ctypes.data_as(f64p),
+        has_lqr,
+        lqr_xeq.ctypes.data_as(f64p),
+        lqr_p.ctypes.data_as(f64p),
+        lqr_cmax,
+        out_adm.ctypes.data_as(i32p),
+        out_costs.ctypes.data_as(f64p),
+        out_indices.ctypes.data_as(i32p),
+        out_weights.ctypes.data_as(f64p),
+        out_terminal.ctypes.data_as(f64p),
+    )
+    if fails < 0:
+        raise ValidationError(f"Erro no transporte uniforme Rust (código {fails}).")
+    return {
+        "admissible": out_adm.astype(bool),
+        "costs": out_costs,
+        "indices": out_indices,
+        "weights": out_weights,
+        "terminal_successors": out_terminal if has_lqr else None,
+        "picard_failures": int(fails),
     }

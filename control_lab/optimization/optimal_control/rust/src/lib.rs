@@ -3,6 +3,7 @@
 pub mod actor;
 pub mod howard;
 pub mod tape;
+pub mod transport;
 pub mod vi;
 
 use std::slice;
@@ -332,4 +333,110 @@ pub unsafe extern "C" fn cl_howard_solve(
         }
         Err(_) => -1,
     }
+}
+
+/// Build uniform implicit-trapezoidal transport table in f64.
+/// Returns `>= 0` (number of Picard failures; `0` = all steps converged) or `< 0` on invalid input.
+#[no_mangle]
+pub unsafe extern "C" fn cl_transport_uniform(
+    d: usize,
+    m: usize,
+    n_nodes: usize,
+    n_actions: usize,
+    dt: f64,
+    max_picard: usize,
+    picard_tol: f64,
+    dyn_n_nodes: usize,
+    dyn_opcodes: *const i32,
+    dyn_a: *const i32,
+    dyn_b: *const i32,
+    dyn_c: *const f64,
+    dyn_active: *const i32,
+    dyn_outputs: *const i32,
+    has_cost: i32,
+    cost_n_nodes: usize,
+    cost_opcodes: *const i32,
+    cost_a: *const i32,
+    cost_b: *const i32,
+    cost_c: *const f64,
+    cost_active: *const i32,
+    cost_outputs: *const i32,
+    points_ptr: *const i32,
+    x_lo_ptr: *const f64,
+    x_hi_ptr: *const f64,
+    nodes_ptr: *const f64,
+    actions_ptr: *const f64,
+    has_lqr: i32,
+    lqr_xeq_ptr: *const f64,
+    lqr_p_ptr: *const f64,
+    lqr_cmax: f64,
+    out_adm_ptr: *mut i32,
+    out_costs_ptr: *mut f64,
+    out_indices_ptr: *mut i32,
+    out_weights_ptr: *mut f64,
+    out_terminal_ptr: *mut f64,
+) -> i32 {
+    let dyn_tape = match tape::Tape::from_parts(
+        d + m,
+        slice::from_raw_parts(dyn_opcodes, dyn_n_nodes),
+        slice::from_raw_parts(dyn_a, dyn_n_nodes),
+        slice::from_raw_parts(dyn_b, dyn_n_nodes),
+        slice::from_raw_parts(dyn_c, dyn_n_nodes),
+        slice::from_raw_parts(dyn_active, dyn_n_nodes),
+        slice::from_raw_parts(dyn_outputs, d),
+    ) {
+        Ok(t) => t,
+        Err(_) => return -1,
+    };
+    let cost_tape_opt = if has_cost != 0 {
+        match tape::Tape::from_parts(
+            d + m,
+            slice::from_raw_parts(cost_opcodes, cost_n_nodes),
+            slice::from_raw_parts(cost_a, cost_n_nodes),
+            slice::from_raw_parts(cost_b, cost_n_nodes),
+            slice::from_raw_parts(cost_c, cost_n_nodes),
+            slice::from_raw_parts(cost_active, cost_n_nodes),
+            slice::from_raw_parts(cost_outputs, 1),
+        ) {
+            Ok(t) => Some(t),
+            Err(_) => return -1,
+        }
+    } else {
+        None
+    };
+
+    let pts_i32 = slice::from_raw_parts(points_ptr, d);
+    let points: Vec<usize> = pts_i32.iter().map(|&v| v as usize).collect();
+    let lqr_opt = if has_lqr != 0 && !lqr_xeq_ptr.is_null() && !lqr_p_ptr.is_null() {
+        Some((
+            slice::from_raw_parts(lqr_xeq_ptr, d),
+            slice::from_raw_parts(lqr_p_ptr, d * d),
+            lqr_cmax,
+        ))
+    } else {
+        None
+    };
+
+    let k = d + 1;
+    let fails = transport::build_uniform_transport(
+        &dyn_tape,
+        cost_tape_opt.as_ref(),
+        d,
+        m,
+        &points,
+        slice::from_raw_parts(x_lo_ptr, d),
+        slice::from_raw_parts(x_hi_ptr, d),
+        slice::from_raw_parts(nodes_ptr, n_nodes * d),
+        slice::from_raw_parts(actions_ptr, n_actions * m),
+        dt,
+        max_picard,
+        picard_tol,
+        lqr_opt,
+        slice::from_raw_parts_mut(out_adm_ptr, n_nodes * n_actions),
+        slice::from_raw_parts_mut(out_costs_ptr, n_nodes * n_actions),
+        slice::from_raw_parts_mut(out_indices_ptr, n_nodes * n_actions * k),
+        slice::from_raw_parts_mut(out_weights_ptr, n_nodes * n_actions * k),
+        slice::from_raw_parts_mut(out_terminal_ptr, n_nodes * n_actions),
+    );
+    fails as i32
 }

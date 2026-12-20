@@ -13,6 +13,8 @@ from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
+import pytest
+from playwright.sync_api import expect
 
 from control_lab.core.meshless import MeshlessProblem
 from control_lab.core.optimal_control import OptimalControlProblem
@@ -21,9 +23,12 @@ from control_lab.optimization.optimal_control.adaptive import solve_adaptive
 from control_lab.optimization.optimal_control.policy import solve_policy
 from control_lab.optimization.optimal_control.rust_bridge import solve_howard_native
 from control_lab.optimization.optimal_control.transport import build_transport
+from tests.e2e.test_actor_loss_close import _direct_vi, _load_mini_project, _open
+from tests.e2e.test_optimal_control_e2e import preview_browser, wait_rpc  # noqa: F401
 
 ROOT = Path(__file__).resolve().parents[2]
 DIST = ROOT / "web" / "dist"
+TRAIN = "optimal_control.meshless_train"
 
 
 def test_p13_1_oscillator_counterexample_zero_discrepancy() -> None:
@@ -156,3 +161,83 @@ def test_p13_3_and_p13_4_real_pipeline_chains_and_python_reversibility() -> None
     wasm_sha = hashlib.sha256(wasm_path.read_bytes()).hexdigest()
     entries = [a for a in manifest["assets"] if a["path"] == "wasm/optimal_control_rust.wasm"]
     assert len(entries) == 1 and entries[0]["sha256"] == wasm_sha
+
+
+def _train(page, engine, absent, gn):
+    if absent:
+        page.route("**/wasm/optimal_control_rust.wasm", lambda route: route.fulfill(status=404))
+    _load_mini_project(page)
+    _direct_vi(page)
+    page.locator("#optimal-engine-select").select_option(engine)
+    page.locator("#optimal-use-gauss-newton").set_checked(gn)
+    page.locator("#optimal-meshless-updates").fill("2")
+    page.locator("#optimal-solve").click()
+    critic = wait_rpc(page, TRAIN, 1)
+    if engine == "rust_wasm" and absent:
+        assert critic["status"] == "failure"
+        assert critic["error"]["parameters"]["reason"] == "wasm_unavailable"
+        expect(page.locator("#optimal-meshless-refit-actor")).to_be_hidden()
+        return None
+
+    assert critic["status"] in {"success", "warning"}
+    c = critic["result"]
+    page.locator("#optimal-loss-preset").select_option("D2")
+    page.locator("#optimal-loss-horizon").fill("2")
+    for name in ("pretrain", "refinement"):
+        page.locator(f"#optimal-loss-{name}-epochs").fill("1")
+    page.locator("#optimal-meshless-refit-actor").click()
+    actor = wait_rpc(page, TRAIN, 2)
+    assert actor["status"] in {"success", "warning"}
+    a = actor["result"]
+    for result in (c, a):
+        p = result["engine_provenance"]
+        assert p["executed_in_rust"] == (engine == "rust_wasm")
+        if engine != "rust_wasm":
+            assert not any(
+                v
+                for k, v in p["operation_counts"].items()
+                if k.startswith(("bridge_", "rust_", "wasm_"))
+            )
+    if engine == "rust_wasm":
+        critic_counts = c["engine_provenance"]["stages"]["critic_vi"]["operation_counts"]
+        actor_counts = a["engine_provenance"]["stages"]["actor_refine"]["operation_counts"]
+        assert critic_counts["bridge_greedy_calls"] == critic_counts["rust_greedy_calls"] > 0
+        assert (critic_counts.get("bridge_gn_calls", 0) > 0) == gn
+        assert (
+            actor_counts["bridge_trajectory_calls"]
+            == actor_counts["rust_actor_trajectory_batches"]
+            > 0
+        )
+        assert actor_counts["bridge_copy_bytes"] > 0
+    return c, a
+
+
+@pytest.mark.parametrize("gn", [False, True])
+def test_actual_preview_compute_and_conservative_default(preview_browser, gn):  # noqa: F811
+    browser, origin = preview_browser
+    results = []
+    settings = (("python", True), ("rust_wasm", False), ("auto", False), ("rust_wasm", True))
+    for engine, missing in settings:
+        page = _open(browser, origin)
+        try:
+            results.append(_train(page, engine, missing, gn))
+        finally:
+            page.context.close()
+    expected = results[0]
+    assert expected is not None
+    for actual in results[1:3]:
+        assert actual is not None
+        c, a = expected
+        cc, aa = actual
+        for x, y in (
+            (c["critic_snapshot"]["critic"], cc["critic_snapshot"]["critic"]),
+            (a["weights"]["actor"], aa["weights"]["actor"]),
+        ):
+            for key in ("weights", "biases"):
+                for xx, yy in zip(x[key], y[key], strict=True):
+                    np.testing.assert_allclose(xx, yy, rtol=1e-7, atol=1e-8)
+        assert a["validation"]["admissible"] == aa["validation"]["admissible"]
+        attrs = ("reason", "reached", "stayed", "arrival_time")
+        rows = [[tuple(run[k] for k in attrs) for run in z["diagnostic"]["runs"]] for z in (a, aa)]
+        assert rows[0] == rows[1]
+    assert results[3] is None

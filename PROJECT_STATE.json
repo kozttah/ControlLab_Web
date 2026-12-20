@@ -47,7 +47,7 @@
       "2026-12-16": 9,
       "2026-12-17": 39,
       "2026-12-19": 1,
-      "2026-12-20": 33
+      "2026-12-20": 34
     }
   },
   "audit_reference": {
@@ -5069,8 +5069,12 @@
         "WP-P13-PERF-01-F6-MASK"
       ],
       "acceptance_cmd": "python -m pytest -q tests/unit/f1/test_rust_execution_contract.py tests/unit/f1/test_rust_meshless_rpc.py",
-      "status": "PENDING",
-      "origin_ref": "docs/audits/FASE_13_PERF_RUST.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/audits/FASE_13_PERF_RUST.md",
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-PERF-02-F9-RPC.md",
+      "acceptance_scope": "cpython_rpc_native_adapter_all_harmonic_training_routes",
+      "assessed_commit": "e768d85fa6078d2057cb4d1931630092d3eef6b6"
     },
     {
       "wp_id": "WP-P13-PERF-03-F7-WASM",

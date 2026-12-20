@@ -5190,6 +5190,278 @@
       "handoff_ref": "docs/audits/handoffs/WP-P13-PERF-07-F9-BENCH.md",
       "acceptance_scope": "chromium_desktop_real_worker_paired_scientific_parity_and_profile_specific_speedups_without_auto_promotion",
       "assessed_commit": "2563b7c27a5fd9e69065b508b05fc96ee6c17de8"
+    },
+    {
+      "wp_id": "WP-P13-COV-01-F9-BASE",
+      "front": "f9-integration-qa",
+      "phase": "V2.0-Phase-13",
+      "title": "Fixar oráculos, casos e linha de base",
+      "allowed_paths": [
+        "tests/oracles/",
+        "tests/performance/",
+        "tests/wasm/",
+        "docs/audits/"
+      ],
+      "dependencies": [
+        "WP-P13-PERF-07-F9-BENCH"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python -m pytest -q tests/oracles/test_rust_cov_base.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_COBERTURA_RUST.md"
+    },
+    {
+      "wp_id": "WP-P13-COV-02-F1-RPC",
+      "front": "f1-core-io",
+      "phase": "V2.0-Phase-13",
+      "title": "Contratar o despacho por operação e etapa",
+      "allowed_paths": [
+        "control_lab/core/",
+        "control_lab/io/",
+        "tests/unit/f1/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-P13-COV-01-F9-BASE"
+      ],
+      "acceptance_cmd": "python -m pytest -q tests/unit/f1/test_rust_execution_contract.py tests/unit/f1/test_rust_meshless_rpc.py tests/unit/f1/test_rust_cov_rpc.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_COBERTURA_RUST.md"
+    },
+    {
+      "wp_id": "WP-P13-COV-03-F6-GRID",
+      "front": "f6-optimization-lmi",
+      "phase": "V2.0-Phase-13",
+      "title": "Preparar transporte uniforme e Howard para o navegador",
+      "allowed_paths": [
+        "control_lab/optimization/",
+        "tests/unit/f6/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-P13-COV-02-F1-RPC"
+      ],
+      "acceptance_cmd": "cargo test --locked --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && cargo build --locked --release --target wasm32-unknown-unknown --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && python -m pytest -q tests/unit/f6/test_rust_grid_pipeline.py tests/unit/f6/test_rust_training_pipeline.py tests/unit/f6/test_rust_cov_grid.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_COBERTURA_RUST.md"
+    },
+    {
+      "wp_id": "WP-P13-COV-04-F7-UNIFORM",
+      "front": "f7-worker-bridge",
+      "phase": "V2.0-Phase-13",
+      "title": "Conectar malha uniforme ao Worker de produção",
+      "allowed_paths": [
+        "web/bridge/",
+        "web/worker/",
+        "web/storage/",
+        "tests/unit/f7/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-P13-COV-03-F6-GRID"
+      ],
+      "acceptance_cmd": "npm --prefix web run typecheck && npm --prefix web run test:unit:f7 && node --test tests/unit/f7/rust_cov_uniform.test.ts",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_COBERTURA_RUST.md"
+    },
+    {
+      "wp_id": "WP-P13-COV-05-F6-ADAPT",
+      "front": "f6-optimization-lmi",
+      "phase": "V2.0-Phase-13",
+      "title": "Acelerar o ciclo adaptativo completo",
+      "allowed_paths": [
+        "control_lab/optimization/",
+        "tests/unit/f6/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-P13-COV-04-F7-UNIFORM"
+      ],
+      "acceptance_cmd": "cargo test --locked --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && cargo build --locked --release --target wasm32-unknown-unknown --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && python -m pytest -q tests/unit/f6/test_rust_grid_pipeline.py tests/unit/f6/test_rust_training_pipeline.py tests/unit/f6/test_rust_cov_adapt.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_COBERTURA_RUST.md"
+    },
+    {
+      "wp_id": "WP-P13-COV-06-F7-LEVELS",
+      "front": "f7-worker-bridge",
+      "phase": "V2.0-Phase-13",
+      "title": "Integrar refinamentos e registrar execução por nível",
+      "allowed_paths": [
+        "web/bridge/",
+        "web/worker/",
+        "web/storage/",
+        "tests/unit/f7/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-P13-COV-05-F6-ADAPT"
+      ],
+      "acceptance_cmd": "npm --prefix web run typecheck && npm --prefix web run test:unit:f7 && node --test tests/unit/f7/rust_cov_levels.test.ts",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_COBERTURA_RUST.md"
+    },
+    {
+      "wp_id": "WP-P13-COV-07-F6-LQR",
+      "front": "f6-optimization-lmi",
+      "phase": "V2.0-Phase-13",
+      "title": "Avaliar a região e o custo terminal em Rust",
+      "allowed_paths": [
+        "control_lab/optimization/",
+        "tests/unit/f6/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-P13-COV-06-F7-LEVELS"
+      ],
+      "acceptance_cmd": "cargo test --locked --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && cargo build --locked --release --target wasm32-unknown-unknown --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && python -m pytest -q tests/unit/f6/test_rust_grid_pipeline.py tests/unit/f6/test_rust_training_pipeline.py tests/unit/f6/test_rust_cov_lqr.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_COBERTURA_RUST.md"
+    },
+    {
+      "wp_id": "WP-P13-COV-08-F6-GPI",
+      "front": "f6-optimization-lmi",
+      "phase": "V2.0-Phase-13",
+      "title": "Acelerar GPI convencional",
+      "allowed_paths": [
+        "control_lab/optimization/",
+        "tests/unit/f6/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-P13-COV-07-F6-LQR"
+      ],
+      "acceptance_cmd": "cargo test --locked --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && cargo build --locked --release --target wasm32-unknown-unknown --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && python -m pytest -q tests/unit/f6/test_rust_grid_pipeline.py tests/unit/f6/test_rust_training_pipeline.py tests/unit/f6/test_rust_cov_gpi.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_COBERTURA_RUST.md"
+    },
+    {
+      "wp_id": "WP-P13-COV-09-F6-DIRECT",
+      "front": "f6-optimization-lmi",
+      "phase": "V2.0-Phase-13",
+      "title": "Acelerar GPI direto e adjuntos",
+      "allowed_paths": [
+        "control_lab/optimization/",
+        "tests/unit/f6/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-P13-COV-08-F6-GPI"
+      ],
+      "acceptance_cmd": "cargo test --locked --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && cargo build --locked --release --target wasm32-unknown-unknown --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && python -m pytest -q tests/unit/f6/test_rust_grid_pipeline.py tests/unit/f6/test_rust_training_pipeline.py tests/unit/f6/test_rust_cov_direct.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_COBERTURA_RUST.md"
+    },
+    {
+      "wp_id": "WP-P13-COV-10-F6-LOSS",
+      "front": "f6-optimization-lmi",
+      "phase": "V2.0-Phase-13",
+      "title": "Completar perdas do ator e REINFORCE",
+      "allowed_paths": [
+        "control_lab/optimization/",
+        "tests/unit/f6/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-P13-COV-09-F6-DIRECT"
+      ],
+      "acceptance_cmd": "cargo test --locked --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && cargo build --locked --release --target wasm32-unknown-unknown --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && python -m pytest -q tests/unit/f6/test_rust_grid_pipeline.py tests/unit/f6/test_rust_training_pipeline.py tests/unit/f6/test_rust_cov_loss.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_COBERTURA_RUST.md"
+    },
+    {
+      "wp_id": "WP-P13-COV-11-F6-SIM",
+      "front": "f6-optimization-lmi",
+      "phase": "V2.0-Phase-13",
+      "title": "Acelerar simulação e diagnóstico em lote",
+      "allowed_paths": [
+        "control_lab/optimization/",
+        "tests/unit/f6/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-P13-COV-10-F6-LOSS"
+      ],
+      "acceptance_cmd": "cargo test --locked --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && cargo build --locked --release --target wasm32-unknown-unknown --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && python -m pytest -q tests/unit/f6/test_rust_grid_pipeline.py tests/unit/f6/test_rust_training_pipeline.py tests/unit/f6/test_rust_cov_sim.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_COBERTURA_RUST.md"
+    },
+    {
+      "wp_id": "WP-P13-COV-12-F7-BRIDGE",
+      "front": "f7-worker-bridge",
+      "phase": "V2.0-Phase-13",
+      "title": "Ligar LQR, GPI, perdas e simulação ao WASM",
+      "allowed_paths": [
+        "web/bridge/",
+        "web/worker/",
+        "web/storage/",
+        "tests/unit/f7/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-P13-COV-11-F6-SIM"
+      ],
+      "acceptance_cmd": "npm --prefix web run typecheck && npm --prefix web run test:unit:f7 && node --test tests/unit/f7/rust_cov_bridge.test.ts",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_COBERTURA_RUST.md"
+    },
+    {
+      "wp_id": "WP-P13-COV-13-F1-ROUTE",
+      "front": "f1-core-io",
+      "phase": "V2.0-Phase-13",
+      "title": "Habilitar as rotas comprovadas e o retorno seguro ao Python",
+      "allowed_paths": [
+        "control_lab/core/",
+        "control_lab/io/",
+        "tests/unit/f1/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-P13-COV-12-F7-BRIDGE"
+      ],
+      "acceptance_cmd": "python -m pytest -q tests/unit/f1/test_rust_execution_contract.py tests/unit/f1/test_rust_meshless_rpc.py tests/unit/f1/test_rust_cov_route.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_COBERTURA_RUST.md"
+    },
+    {
+      "wp_id": "WP-P13-COV-14-F8-UI",
+      "front": "f8-ui-charts",
+      "phase": "V2.0-Phase-13",
+      "title": "Mostrar motor solicitado e efetivo na bancada",
+      "allowed_paths": [
+        "web/features/",
+        "web/charts/",
+        "web/app/",
+        "tests/unit/f8/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-P13-COV-13-F1-ROUTE"
+      ],
+      "acceptance_cmd": "npm --prefix web run typecheck && node --test tests/unit/f8/optimal_rust_selection.test.ts tests/unit/f8/rust_cov_ui.test.ts",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_COBERTURA_RUST.md"
+    },
+    {
+      "wp_id": "WP-P13-COV-15-F9-CLOSE",
+      "front": "f9-integration-qa",
+      "phase": "V2.0-Phase-13",
+      "title": "Auditar cobertura, desempenho e documentação",
+      "allowed_paths": [
+        "contracts/",
+        "tests/oracles/",
+        "tests/e2e/",
+        "tests/wasm/",
+        "tests/performance/",
+        "tests/security/",
+        "docs/",
+        "README.md",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-P13-COV-14-F8-UI"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python -m pytest -q tests/oracles/test_rust_cov_base.py tests/wasm/test_rust_cov_worker.py tests/e2e/test_rust_cov_ui.py tests/performance/test_rust_cov_profiles.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_COBERTURA_RUST.md"
     }
   ],
   "audit_history": [
@@ -5536,9 +5808,24 @@
           "WP-P13-PERF-04-F6-GREEDY",
           "WP-P13-PERF-05-F6-ACTOR",
           "WP-P13-PERF-06-F7-TRACE",
-          "WP-P13-PERF-07-F9-BENCH"
+          "WP-P13-PERF-07-F9-BENCH",
+          "WP-P13-COV-01-F9-BASE",
+          "WP-P13-COV-02-F1-RPC",
+          "WP-P13-COV-03-F6-GRID",
+          "WP-P13-COV-04-F7-UNIFORM",
+          "WP-P13-COV-05-F6-ADAPT",
+          "WP-P13-COV-06-F7-LEVELS",
+          "WP-P13-COV-07-F6-LQR",
+          "WP-P13-COV-08-F6-GPI",
+          "WP-P13-COV-09-F6-DIRECT",
+          "WP-P13-COV-10-F6-LOSS",
+          "WP-P13-COV-11-F6-SIM",
+          "WP-P13-COV-12-F7-BRIDGE",
+          "WP-P13-COV-13-F1-ROUTE",
+          "WP-P13-COV-14-F8-UI",
+          "WP-P13-COV-15-F9-CLOSE"
         ],
-        "exit_work_package": "WP-P13-PERF-07-F9-BENCH"
+        "exit_work_package": "WP-P13-COV-15-F9-CLOSE"
       }
     ]
   },

@@ -223,3 +223,7 @@ A ordem de implementação antecipa o contrato de seleção necessário ao Worke
 | P13-5 | `WP-AUDIT3-FIX-P13-18-F8-UI` | Oferecer seleção do motor e diagnóstico por etapa | `WP-AUDIT3-FIX-P13-17-F7-ROUTE` |
 | P13-6 | `WP-AUDIT3-FIX-P13-19-F9-BENCH` | Medir paridade e desempenho de ponta a ponta | `WP-AUDIT3-FIX-P13-18-F8-UI` |
 | P13-7 | `WP-AUDIT3-FIX-P13-20-F9-CLOSE` | Reauditar independentemente e decidir ativação por perfil | `WP-AUDIT3-FIX-P13-19-F9-BENCH` |
+
+### Extensão vigente da Fase 13 · Cobertura Rust/WASM
+
+A fila [Cobertura numérica](FASE_13_COBERTURA_RUST.md) sucede os sete pacotes PERF aceitos. Início em `WP-P13-COV-01-F9-BASE` e saída em `WP-P13-COV-15-F9-CLOSE`. Os fechamentos anteriores são históricos. A prévia já prioriza Rust na VI compatível.

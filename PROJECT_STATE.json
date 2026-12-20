@@ -5032,6 +5032,136 @@
       "f9_review": "accepted",
       "handoff_ref": "docs/audits/handoffs/WP-AUDIT3-FIX-P13-20-F9-CLOSE.md",
       "acceptance_scope": "independent_phase13_reaudit_conservative_profile_decision_and_closeout"
+    },
+    {
+      "wp_id": "WP-P13-PERF-01-F6-MASK",
+      "front": "f6-optimization-lmi",
+      "phase": "V2.0-Phase-13",
+      "title": "Proteger custos inadmissíveis na VI e no Gauss–Newton",
+      "allowed_paths": [
+        "control_lab/optimization/",
+        "tests/unit/f6/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-AUDIT3-FIX-P13-20-F9-CLOSE"
+      ],
+      "acceptance_cmd": "cargo test --locked --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && cargo build --locked --release --target wasm32-unknown-unknown --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && python -m pytest -q tests/unit/f6/test_rust_training_pipeline.py tests/unit/f6/test_harmonic_batch.py tests/unit/f6/test_rust_perf_mask.py",
+      "status": "PENDING",
+      "origin_ref": "docs/audits/FASE_13_PERF_RUST.md"
+    },
+    {
+      "wp_id": "WP-P13-PERF-02-F1-RPC",
+      "front": "f1-core-io",
+      "phase": "V2.0-Phase-13",
+      "title": "Encaminhar motor e kernels nas duas etapas do RPC sem malha",
+      "allowed_paths": [
+        "control_lab/core/",
+        "control_lab/io/",
+        "tests/unit/f1/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-P13-PERF-01-F6-MASK"
+      ],
+      "acceptance_cmd": "python -m pytest -q tests/unit/f1/test_rust_execution_contract.py tests/unit/f1/test_rust_meshless_rpc.py",
+      "status": "PENDING",
+      "origin_ref": "docs/audits/FASE_13_PERF_RUST.md"
+    },
+    {
+      "wp_id": "WP-P13-PERF-03-F7-WASM",
+      "front": "f7-worker-bridge",
+      "phase": "V2.0-Phase-13",
+      "title": "Conectar o Worker real ao RK4 e VJP em lote com buffers persistentes",
+      "allowed_paths": [
+        "web/bridge/",
+        "web/worker/",
+        "web/storage/",
+        "tests/unit/f7/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-P13-PERF-02-F1-RPC"
+      ],
+      "acceptance_cmd": "npm --prefix web run typecheck && node --test tests/unit/f7/optimal_rust_dispatch.test.ts && npm --prefix web run test:unit:f7 && node --test tests/unit/f7/meshless_wasm.test.ts",
+      "status": "PENDING",
+      "origin_ref": "docs/audits/FASE_13_PERF_RUST.md"
+    },
+    {
+      "wp_id": "WP-P13-PERF-04-F6-GREEDY",
+      "front": "f6-optimization-lmi",
+      "phase": "V2.0-Phase-13",
+      "title": "Implementar busca gulosa e Gauss–Newton em lotes genéricos Rust",
+      "allowed_paths": [
+        "control_lab/optimization/",
+        "tests/unit/f6/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-P13-PERF-03-F7-WASM"
+      ],
+      "acceptance_cmd": "cargo test --locked --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && cargo build --locked --release --target wasm32-unknown-unknown --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && python -m pytest -q tests/unit/f6/test_rust_training_pipeline.py tests/unit/f6/test_harmonic_batch.py tests/unit/f6/test_rust_perf_greedy.py",
+      "status": "PENDING",
+      "origin_ref": "docs/audits/FASE_13_PERF_RUST.md"
+    },
+    {
+      "wp_id": "WP-P13-PERF-05-F6-ACTOR",
+      "front": "f6-optimization-lmi",
+      "phase": "V2.0-Phase-13",
+      "title": "Acelerar redes e gradiente de trajetória do ator em Rust",
+      "allowed_paths": [
+        "control_lab/optimization/",
+        "tests/unit/f6/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-P13-PERF-04-F6-GREEDY"
+      ],
+      "acceptance_cmd": "cargo test --locked --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && cargo build --locked --release --target wasm32-unknown-unknown --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && python -m pytest -q tests/unit/f6/test_rust_training_pipeline.py tests/unit/f6/test_harmonic_batch.py tests/unit/f6/test_rust_perf_actor.py",
+      "status": "PENDING",
+      "origin_ref": "docs/audits/FASE_13_PERF_RUST.md"
+    },
+    {
+      "wp_id": "WP-P13-PERF-06-F7-TRACE",
+      "front": "f7-worker-bridge",
+      "phase": "V2.0-Phase-13",
+      "title": "Integrar os novos kernels e medir execução, cópias e retornos escalares",
+      "allowed_paths": [
+        "web/bridge/",
+        "web/worker/",
+        "web/storage/",
+        "tests/unit/f7/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-P13-PERF-05-F6-ACTOR"
+      ],
+      "acceptance_cmd": "npm --prefix web run typecheck && node --test tests/unit/f7/optimal_rust_dispatch.test.ts && npm --prefix web run test:unit:f7 && node --test tests/unit/f7/meshless_trace.test.ts",
+      "status": "PENDING",
+      "origin_ref": "docs/audits/FASE_13_PERF_RUST.md"
+    },
+    {
+      "wp_id": "WP-P13-PERF-07-F9-BENCH",
+      "front": "f9-integration-qa",
+      "phase": "V2.0-Phase-13",
+      "title": "Auditar paridade e ganho no navegador em 6D, 12D e 20D",
+      "allowed_paths": [
+        "contracts/",
+        "tests/oracles/",
+        "tests/e2e/",
+        "tests/wasm/",
+        "tests/performance/",
+        "tests/security/",
+        "docs/",
+        "README.md",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-P13-PERF-06-F7-TRACE"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python -m pytest -q tests/wasm/test_rust_worker_execution.py tests/performance/test_meshless_worker_perf.py tests/e2e/test_rust_phase13_reopen.py",
+      "status": "PENDING",
+      "origin_ref": "docs/audits/FASE_13_PERF_RUST.md"
     }
   ],
   "audit_history": [
@@ -5371,9 +5501,16 @@
           "WP-AUDIT3-FIX-P13-17-F7-ROUTE",
           "WP-AUDIT3-FIX-P13-18-F8-UI",
           "WP-AUDIT3-FIX-P13-19-F9-BENCH",
-          "WP-AUDIT3-FIX-P13-20-F9-CLOSE"
+          "WP-AUDIT3-FIX-P13-20-F9-CLOSE",
+          "WP-P13-PERF-01-F6-MASK",
+          "WP-P13-PERF-02-F1-RPC",
+          "WP-P13-PERF-03-F7-WASM",
+          "WP-P13-PERF-04-F6-GREEDY",
+          "WP-P13-PERF-05-F6-ACTOR",
+          "WP-P13-PERF-06-F7-TRACE",
+          "WP-P13-PERF-07-F9-BENCH"
         ],
-        "exit_work_package": "WP-AUDIT3-FIX-P13-20-F9-CLOSE"
+        "exit_work_package": "WP-P13-PERF-07-F9-BENCH"
       }
     ]
   },

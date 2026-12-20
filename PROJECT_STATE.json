@@ -47,7 +47,7 @@
       "2026-12-16": 9,
       "2026-12-17": 39,
       "2026-12-19": 1,
-      "2026-12-20": 32
+      "2026-12-20": 33
     }
   },
   "audit_reference": {
@@ -5047,8 +5047,12 @@
         "WP-AUDIT3-FIX-P13-20-F9-CLOSE"
       ],
       "acceptance_cmd": "cargo test --locked --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && cargo build --locked --release --target wasm32-unknown-unknown --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && python -m pytest -q tests/unit/f6/test_rust_training_pipeline.py tests/unit/f6/test_harmonic_batch.py tests/unit/f6/test_rust_perf_mask.py",
-      "status": "PENDING",
-      "origin_ref": "docs/audits/FASE_13_PERF_RUST.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/audits/FASE_13_PERF_RUST.md",
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-PERF-01-F6-MASK.md",
+      "acceptance_scope": "native_rust_and_wasm_build_harmonic_inadmissible_cost_mask",
+      "assessed_commit": "3ca130f13f2c7e43a6a82a0485fca2f38681a35f"
     },
     {
       "wp_id": "WP-P13-PERF-02-F1-RPC",

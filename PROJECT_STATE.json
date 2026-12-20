@@ -47,7 +47,7 @@
       "2026-12-16": 9,
       "2026-12-17": 39,
       "2026-12-19": 1,
-      "2026-12-20": 6
+      "2026-12-20": 7
     }
   },
   "audit_reference": {
@@ -4324,14 +4324,11 @@
         "WP-V2-P10-11-F9-CLOSE"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python -m pytest -q tests/wasm/test_meshless.py tests/e2e/test_meshless.py tests/e2e/test_optimal_control_e2e.py && python -m pytest -q tests/e2e/test_reverse_gpi_close.py && python -m pytest -q tests/e2e/test_actor_loss_close.py",
-      "status": "BLOCKED_BY_GATE",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md",
-      "external_blockers": [
-        {
-          "source": "https://github.com/kozttah/ControlLab_Web/actions/runs/50264295397",
-          "condition": "F9 deve reproduzir e registrar a aprovação integral da linha de base sem alterações de produto, nos gates e ambientes históricos da seção 12.3; não usar o candidato em seu lugar."
-        }
-      ]
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-V2-P11-01-F9-BASELINE.md",
+      "acceptance_scope": "immutable_5938618_chromium_firefox_rss_baseline_and_inventory"
     },
     {
       "wp_id": "WP-V2-P11-02-F1-CONTRACT",

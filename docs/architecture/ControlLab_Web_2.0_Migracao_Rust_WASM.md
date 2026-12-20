@@ -1,10 +1,12 @@
 # ControlLab Web 2.0 · Fase 13 · Migração do controle ótimo para Rust/WASM
 
+**Fase 13 reaberta em 20/12/2026.** [Auditoria de 20/12/2026](../audits/AUDITORIA_FASE_13_RUST_WASM_2026-12-20.md). Os onze aceites originais permanecem no histórico. Nove pacotes corretivos integram esta mesma fase. A saída passa a ser `WP-AUDIT3-FIX-P13-20-F9-CLOSE`. Python permanece padrão até decisão independente por perfil.
+
 Abertura em 19/12/2026 na main. [Documento diretor da bancada](ControlLab_Web_2.0_Controle_Otimo_Harmonico.md) · [Fila de desenvolvimento](ControlLab_Web_2.0_Fases_WorkPackages.md) · [Registro executável](../../PROJECT_STATE.json).
 
 ## Decisão e fronteira da migração
 
-Desenvolver um núcleo numérico comum aos dois métodos da bancada. A entrada depende dos aceites F9 das fases 11 e 12. Os onze pacotes seguem a ordem abaixo, cada um condicionado ao aceite do anterior. O registro executável fixa responsáveis, caminhos e comandos de aceite. As suítes novas ali nomeadas são entregas a implementar nos respectivos pacotes. A abertura mantém a cota, os aceites e o motor em uso inalterados. Outras bancadas, SDP e os limites dimensionais ficam fora do escopo.
+Desenvolver um núcleo numérico comum aos dois métodos da bancada. A entrada depende dos aceites F9 das fases 11 e 12. Os onze pacotes originais seguem a ordem abaixo, cada um condicionado ao aceite do anterior. O registro executável fixa responsáveis, caminhos e comandos de aceite. As suítes novas ali nomeadas são entregas a implementar nos respectivos pacotes. A abertura mantém a cota, os aceites e o motor em uso inalterados. Outras bancadas, SDP e os limites dimensionais ficam fora do escopo.
 
 Python conserva validação e análise de expressões, configuração, preparação do LQR terminal, contratos, persistência lógica, referência científica e verificação independente das trajetórias. TypeScript conserva interface e coordenação do Worker. Rust recebe o grafo validado e blocos numéricos, sem executar texto fornecido pelo usuário. Separar biblioteca nativa testável e interface WebAssembly versionada. Compilar no build da aplicação, sem compilador no dispositivo. Começar pelo alvo wasm32-unknown-unknown usado nos pilotos. SIMD é opcional, com execução escalar equivalente.
 

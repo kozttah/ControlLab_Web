@@ -190,6 +190,8 @@ A [seção 8](ControlLab_Web_2.0_Controle_Otimo_Harmonico.md#8-fase-7--seleção
 
 ## Fase 13 · Migração do motor de controle ótimo para Rust/WASM
 
+**Fase 13 reaberta em 20/12/2026.** [Auditoria de 20/12/2026](../audits/AUDITORIA_FASE_13_RUST_WASM_2026-12-20.md). Os onze aceites originais permanecem no histórico. Nove pacotes corretivos integram esta mesma fase. A saída passa a ser `WP-AUDIT3-FIX-P13-20-F9-CLOSE`. Python permanece padrão até decisão independente por perfil.
+
 [Plano técnico, protótipos e critérios de aceite](ControlLab_Web_2.0_Migracao_Rust_WASM.md). Uma fase com cinco etapas. A abertura preserva as filas de manutenção e de treino separado. Todos os pacotes começam pendentes.
 
 | Etapa | Pacote | Entrega | Dependência |
@@ -205,3 +207,19 @@ A [seção 8](ControlLab_Web_2.0_Controle_Otimo_Harmonico.md#8-fase-7--seleção
 | 4 | `WP-V2-P13-09-F8-UI` | Exibir motor efetivo, andamento e motivo de recuperação | `WP-V2-P13-08-F7-WORKER` |
 | 5 | `WP-V2-P13-10-F9-PARITY` | Auditar paridade, recursos e desempenho em dispositivos reais | `WP-V2-P13-09-F8-UI` |
 | 5 | `WP-V2-P13-11-F9-CLOSE` | Fechar a migração com evidências, documentação e reversão | `WP-V2-P13-10-F9-PARITY` |
+
+### Reabertura · Fase 13 · Correções obrigatórias
+
+A ordem de implementação antecipa o contrato de seleção necessário ao Worker. A numeração P13-1 a P13-7 identifica os objetivos da auditoria.
+
+| Objetivo | Pacote | Entrega | Dependência |
+|---|---|---|---|
+| P13-1 | `WP-AUDIT3-FIX-P13-12-F6-HOWARD` | Corrigir avaliação e parada de Howard | `WP-V2-P13-11-F9-CLOSE` |
+| P13-5 | `WP-AUDIT3-FIX-P13-13-F1-CONTRACT` | Definir seleção e proveniência por etapa no contrato e nos projetos | `WP-AUDIT3-FIX-P13-12-F6-HOWARD` |
+| P13-2 | `WP-AUDIT3-FIX-P13-14-F7-ABI` | Ligar as exportações WASM ao Worker e corrigir recarga | `WP-AUDIT3-FIX-P13-13-F1-CONTRACT` |
+| P13-3 | `WP-AUDIT3-FIX-P13-15-F6-TRAIN` | Executar VI do crítico e refinamento do ator em lotes acelerados | `WP-AUDIT3-FIX-P13-14-F7-ABI` |
+| P13-4 | `WP-AUDIT3-FIX-P13-16-F6-GRID` | Encadear transporte Rust, Howard e refinamento adaptativo | `WP-AUDIT3-FIX-P13-15-F6-TRAIN` |
+| P13-2 | `WP-AUDIT3-FIX-P13-17-F7-ROUTE` | Executar os dois métodos pelo Worker de produção | `WP-AUDIT3-FIX-P13-16-F6-GRID` |
+| P13-5 | `WP-AUDIT3-FIX-P13-18-F8-UI` | Oferecer seleção do motor e diagnóstico por etapa | `WP-AUDIT3-FIX-P13-17-F7-ROUTE` |
+| P13-6 | `WP-AUDIT3-FIX-P13-19-F9-BENCH` | Medir paridade e desempenho de ponta a ponta | `WP-AUDIT3-FIX-P13-18-F8-UI` |
+| P13-7 | `WP-AUDIT3-FIX-P13-20-F9-CLOSE` | Reauditar independentemente e decidir ativação por perfil | `WP-AUDIT3-FIX-P13-19-F9-BENCH` |

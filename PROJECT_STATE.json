@@ -47,7 +47,7 @@
       "2026-12-16": 9,
       "2026-12-17": 39,
       "2026-12-19": 1,
-      "2026-12-20": 30
+      "2026-12-20": 31
     }
   },
   "audit_reference": {
@@ -4995,11 +4995,14 @@
         "WP-AUDIT3-FIX-P13-18-F8-UI"
       ],
       "acceptance_cmd": "python -m pytest -q tests/wasm/test_rust_worker_execution.py tests/performance/test_rust_full_pipeline.py tests/e2e/test_rust_engine_selection.py",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/audits/AUDITORIA_FASE_13_RUST_WASM_2026-12-20.md",
       "findings": [
         "P13-6"
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-AUDIT3-FIX-P13-19-F9-BENCH.md",
+      "acceptance_scope": "end_to_end_wasm_parity_forced_mode_and_paired_benchmarks"
     },
     {
       "wp_id": "WP-AUDIT3-FIX-P13-20-F9-CLOSE",

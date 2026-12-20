@@ -248,3 +248,104 @@ def eval_vi_rk4_batch_native(
     if rc != 0:
         raise ValidationError(f"Erro na execução de lote VI RK4 Rust (código {rc}).")
     return out_x, out_cost, out_adm.astype(bool), out_term.astype(bool)
+
+
+def eval_actor_rk4_vjp_native(
+    dyn_ir: Mapping[str, Any],
+    cost_ir: Mapping[str, Any] | None,
+    x0: np.ndarray,
+    u: np.ndarray,
+    cot_x: np.ndarray,
+    cot_cost: float,
+    *,
+    dt: float,
+    substeps: int,
+) -> tuple[np.ndarray, float, np.ndarray, np.ndarray]:
+    """Evaluate RK4 step and reverse-mode VJP (dx0, du) via native Rust cdylib."""
+    lib = load_native_lib()
+    i32p = ctypes.POINTER(ctypes.c_int32)
+    f64p = ctypes.POINTER(ctypes.c_double)
+    lib.cl_actor_rk4_vjp.argtypes = [
+        ctypes.c_size_t,
+        ctypes.c_size_t,
+        ctypes.c_double,
+        ctypes.c_size_t,
+        ctypes.c_size_t,
+        i32p,
+        i32p,
+        i32p,
+        f64p,
+        i32p,
+        i32p,
+        ctypes.c_int32,
+        ctypes.c_size_t,
+        i32p,
+        i32p,
+        i32p,
+        f64p,
+        i32p,
+        i32p,
+        f64p,
+        f64p,
+        f64p,
+        ctypes.c_double,
+        f64p,
+        f64p,
+        f64p,
+        f64p,
+    ]
+    lib.cl_actor_rk4_vjp.restype = ctypes.c_int32
+
+    dn, dop, da, db, dc, dact, dout = _pack_ir(dyn_ir)
+    if cost_ir is not None:
+        has_cost = 1
+        cn, cop, ca, cb, cc, cact, cout = _pack_ir(cost_ir)
+    else:
+        has_cost = 0
+        cn = 0
+        cop = ca = cb = cact = cout = np.zeros(1, dtype=np.int32)
+        cc = np.zeros(1, dtype=np.float64)
+
+    x0_a = np.ascontiguousarray(x0, dtype=np.float64)
+    u_a = np.ascontiguousarray(u, dtype=np.float64)
+    cot_x_a = np.ascontiguousarray(cot_x, dtype=np.float64)
+    d = len(x0_a)
+    m = len(u_a)
+
+    out_x = np.empty(d, dtype=np.float64)
+    out_cost = ctypes.c_double(0.0)
+    out_dx0 = np.empty(d, dtype=np.float64)
+    out_du = np.empty(m, dtype=np.float64)
+
+    rc = lib.cl_actor_rk4_vjp(
+        d,
+        m,
+        float(dt),
+        int(substeps),
+        dn,
+        dop.ctypes.data_as(i32p),
+        da.ctypes.data_as(i32p),
+        db.ctypes.data_as(i32p),
+        dc.ctypes.data_as(f64p),
+        dact.ctypes.data_as(i32p),
+        dout.ctypes.data_as(i32p),
+        has_cost,
+        cn,
+        cop.ctypes.data_as(i32p),
+        ca.ctypes.data_as(i32p),
+        cb.ctypes.data_as(i32p),
+        cc.ctypes.data_as(f64p),
+        cact.ctypes.data_as(i32p),
+        cout.ctypes.data_as(i32p),
+        x0_a.ctypes.data_as(f64p),
+        u_a.ctypes.data_as(f64p),
+        cot_x_a.ctypes.data_as(f64p),
+        float(cot_cost),
+        out_x.ctypes.data_as(f64p),
+        ctypes.byref(out_cost),
+        out_dx0.ctypes.data_as(f64p),
+        out_du.ctypes.data_as(f64p),
+    )
+    if rc != 0:
+        raise ValidationError(f"Erro na execução de VJP RK4 Rust (código {rc}).")
+    return out_x, float(out_cost.value), out_dx0, out_du

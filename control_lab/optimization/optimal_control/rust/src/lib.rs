@@ -1,5 +1,6 @@
 //! ControlLab Web Phase 13 generic optimal-control numerical kernel.
 
+pub mod actor;
 pub mod tape;
 pub mod vi;
 
@@ -191,5 +192,84 @@ pub unsafe extern "C" fn cl_vi_rk4_batch(
     ) {
         Ok(()) => 0,
         Err(rc) => rc,
+    }
+}
+
+/// Evaluate exact RK4 step + reverse-mode VJP `(dx0, du)` for one transition in f64.
+#[no_mangle]
+pub unsafe extern "C" fn cl_actor_rk4_vjp(
+    d: usize,
+    m: usize,
+    dt: f64,
+    substeps: usize,
+    dyn_n_nodes: usize,
+    dyn_opcodes: *const i32,
+    dyn_a: *const i32,
+    dyn_b: *const i32,
+    dyn_c: *const f64,
+    dyn_active: *const i32,
+    dyn_outputs: *const i32,
+    has_cost: i32,
+    cost_n_nodes: usize,
+    cost_opcodes: *const i32,
+    cost_a: *const i32,
+    cost_b: *const i32,
+    cost_c: *const f64,
+    cost_active: *const i32,
+    cost_outputs: *const i32,
+    x0_ptr: *const f64,
+    u_ptr: *const f64,
+    cot_x_ptr: *const f64,
+    cot_cost: f64,
+    out_x_ptr: *mut f64,
+    out_cost_ptr: *mut f64,
+    out_dx0_ptr: *mut f64,
+    out_du_ptr: *mut f64,
+) -> i32 {
+    let dyn_tape = match tape::Tape::from_parts(
+        d + m,
+        slice::from_raw_parts(dyn_opcodes, dyn_n_nodes),
+        slice::from_raw_parts(dyn_a, dyn_n_nodes),
+        slice::from_raw_parts(dyn_b, dyn_n_nodes),
+        slice::from_raw_parts(dyn_c, dyn_n_nodes),
+        slice::from_raw_parts(dyn_active, dyn_n_nodes),
+        slice::from_raw_parts(dyn_outputs, d),
+    ) {
+        Ok(t) => t,
+        Err(e) => return e as i32,
+    };
+    let cost_tape_opt = if has_cost != 0 {
+        match tape::Tape::from_parts(
+            d + m,
+            slice::from_raw_parts(cost_opcodes, cost_n_nodes),
+            slice::from_raw_parts(cost_a, cost_n_nodes),
+            slice::from_raw_parts(cost_b, cost_n_nodes),
+            slice::from_raw_parts(cost_c, cost_n_nodes),
+            slice::from_raw_parts(cost_active, cost_n_nodes),
+            slice::from_raw_parts(cost_outputs, 1),
+        ) {
+            Ok(t) => Some(t),
+            Err(e) => return e as i32,
+        }
+    } else {
+        None
+    };
+
+    match actor::rk4_step_vjp(
+        &dyn_tape,
+        cost_tape_opt.as_ref(),
+        slice::from_raw_parts(x0_ptr, d),
+        slice::from_raw_parts(u_ptr, m),
+        dt,
+        substeps,
+        slice::from_raw_parts(cot_x_ptr, d),
+        cot_cost,
+        slice::from_raw_parts_mut(out_x_ptr, d),
+        &mut *out_cost_ptr,
+        slice::from_raw_parts_mut(out_dx0_ptr, d),
+        slice::from_raw_parts_mut(out_du_ptr, m),
+    ) {
+        Ok(()) => 0,
+        Err(e) => e as i32,
     }
 }

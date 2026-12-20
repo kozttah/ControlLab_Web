@@ -17,6 +17,15 @@ Fechamento da Fase 13 (Migração do motor de controle ótimo para Rust/WASM em 
 | 9. | Limitações registradas com transparência: a ativação padrão de Rust/WASM por perfil depende de medições pareadas em computador antigo físico e celular físico conforme item 3 da Matriz de Qualificação. |
 | 10. | Revisão documental (Seção 5 do `AGENTS.md`): `README.md`, `docs/README.md`, `docs/manual/Suplemento_Controle_Otimo_2.0.{md,pdf}` (atualizados em `d288412`) e a [Wiki do GitHub](https://github.com/kozttah/ControlLab_Web/wiki/Manual-did%C3%A1tico/452a27f02a484f62cf57d600e2204631dc81d875) (revisão `452a27f02a484f62cf57d600e2204631dc81d875`) não exigem alteração de jornada do usuário nesta entrega porque Python permanece como motor padrão da interface e os manuais já refletem o fluxo em duas etapas da Fase 12; toda a arquitetura e critérios da Fase 13 estão registrados em `docs/architecture/ControlLab_Web_2.0_Migracao_Rust_WASM.md`. |
 
+## Publicação e observação em dispositivos físicos
+
+- **CI A–G (com compilação Rust/WASM integrada em `f518252`):** [50568784430](https://github.com/kozttah/ControlLab_Web/actions/runs/50568784430) — `success` integral (A, B core/sdp + `cargo test --locked`, C + WASM em Node, D + WASM real no Chromium, E, F e G reprodutível com `wasm/optimal_control_rust.wasm`).
+- **Publisher Pages (prévia 2.0):** [50571101182](https://github.com/kozttah/ControlLab_Web/actions/runs/50571101182) — `success` (35s, prévia atualizada em `/preview/`, `stable` intacta).
+- **Teste em dispositivos físicos (relato do mantenedor em 2026-12-20 sobre a prévia publicada):**
+  - **Computador legado (ano 2017):** executou e funcionou corretamente.
+  - **Celular físico:** executou com redução do número de nós das redes, sendo ainda suficiente para as trajetórias de teste convergirem corretamente.
+  - **Nota de governança:** registro qualitativo de uso real na prévia; Python permanece como motor padrão reversível até eventual bateria instrumentada pareada alternada por perfil.
+
 ## 5. Registro da revisão
 
 - Revisor independente: F9.

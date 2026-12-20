@@ -47,7 +47,7 @@
       "2026-12-16": 9,
       "2026-12-17": 39,
       "2026-12-19": 1,
-      "2026-12-20": 37
+      "2026-12-20": 38
     }
   },
   "audit_reference": {
@@ -5157,8 +5157,12 @@
         "WP-P13-PERF-05-F6-ACTOR"
       ],
       "acceptance_cmd": "npm --prefix web run typecheck && node --test tests/unit/f7/optimal_rust_dispatch.test.ts && npm --prefix web run test:unit:f7 && node --test tests/unit/f7/meshless_trace.test.ts",
-      "status": "PENDING",
-      "origin_ref": "docs/audits/FASE_13_PERF_RUST.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/audits/FASE_13_PERF_RUST.md",
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-PERF-06-F9-TRACE.md",
+      "acceptance_scope": "chromium_production_worker_new_wasm_abi_per_stage_trace_and_recovery",
+      "assessed_commit": "017fde4909788eaee56ea7cc46779a58758812cd"
     },
     {
       "wp_id": "WP-P13-PERF-07-F9-BENCH",

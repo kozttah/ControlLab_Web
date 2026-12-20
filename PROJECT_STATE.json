@@ -47,7 +47,7 @@
       "2026-12-16": 9,
       "2026-12-17": 39,
       "2026-12-19": 1,
-      "2026-12-20": 21
+      "2026-12-20": 22
     }
   },
   "audit_reference": {
@@ -4777,8 +4777,11 @@
         "WP-V2-P13-09-F8-UI"
       ],
       "acceptance_cmd": "python -m pytest -q tests/wasm/test_optimal_rust_parity.py tests/performance/test_optimal_rust.py tests/e2e/test_optimal_rust.py",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Migracao_Rust_WASM.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Migracao_Rust_WASM.md",
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-V2-P13-10-F9-PARITY.md",
+      "acceptance_scope": "browser_wasm_parity_paired_perf_and_python_default_profile_decision"
     },
     {
       "wp_id": "WP-V2-P13-11-F9-CLOSE",

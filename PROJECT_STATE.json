@@ -4541,6 +4541,209 @@
       "acceptance_cmd": "python scripts/project_governance.py && python -m pytest -q tests/wasm/test_meshless.py tests/wasm/test_actor_loss_parity.py tests/e2e/test_meshless.py tests/e2e/test_optimal_control_e2e.py && python -m pytest -q tests/e2e/test_reverse_gpi_close.py tests/e2e/test_actor_loss_close.py",
       "status": "PENDING",
       "origin_ref": "docs/architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md"
+    },
+    {
+      "wp_id": "WP-V2-P13-01-F9-ORACLES",
+      "front": "f9-integration-qa",
+      "phase": "V2.0-Phase-13",
+      "title": "Fixar oráculos e protocolo de comparação Python, Rust nativo e WASM",
+      "allowed_paths": [
+        "contracts/",
+        "tests/oracles/",
+        "docs/audits/"
+      ],
+      "dependencies": [
+        "WP-V2-P11-06-F9-CLOSE",
+        "WP-V2-P12-06-F9-CLOSE"
+      ],
+      "acceptance_cmd": "python -m pytest -q tests/oracles/test_optimal_rust_reference.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Migracao_Rust_WASM.md"
+    },
+    {
+      "wp_id": "WP-V2-P13-02-F1-CONTRACT",
+      "front": "f1-core-io",
+      "phase": "V2.0-Phase-13",
+      "title": "Definir contrato versionado do modelo e das capacidades do motor",
+      "allowed_paths": [
+        "control_lab/core/",
+        "control_lab/io/",
+        "tests/unit/f1/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-V2-P13-01-F9-ORACLES"
+      ],
+      "acceptance_cmd": "python -m pytest -q tests/unit/f1/test_optimal_rust_contract.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Migracao_Rust_WASM.md"
+    },
+    {
+      "wp_id": "WP-V2-P13-03-F6-TAPE",
+      "front": "f6-optimization-lmi",
+      "phase": "V2.0-Phase-13",
+      "title": "Implementar interpretador genérico e diferenciação reversa",
+      "allowed_paths": [
+        "control_lab/optimization/",
+        "tests/unit/f6/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-V2-P13-02-F1-CONTRACT"
+      ],
+      "acceptance_cmd": "cargo test --locked --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && cargo build --locked --release --target wasm32-unknown-unknown --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && python -m pytest -q tests/unit/f6/test_optimal_rust_tape.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Migracao_Rust_WASM.md"
+    },
+    {
+      "wp_id": "WP-V2-P13-04-F6-VI",
+      "front": "f6-optimization-lmi",
+      "phase": "V2.0-Phase-13",
+      "title": "Portar VI harmônica em lote e busca gulosa do crítico",
+      "allowed_paths": [
+        "control_lab/optimization/",
+        "tests/unit/f6/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-V2-P13-03-F6-TAPE"
+      ],
+      "acceptance_cmd": "cargo test --locked --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && cargo build --locked --release --target wasm32-unknown-unknown --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && python -m pytest -q tests/unit/f6/test_optimal_rust_vi.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Migracao_Rust_WASM.md"
+    },
+    {
+      "wp_id": "WP-V2-P13-05-F6-ACTOR",
+      "front": "f6-optimization-lmi",
+      "phase": "V2.0-Phase-13",
+      "title": "Portar refinamento do ator e gradientes de trajetória",
+      "allowed_paths": [
+        "control_lab/optimization/",
+        "tests/unit/f6/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-V2-P13-04-F6-VI"
+      ],
+      "acceptance_cmd": "cargo test --locked --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && cargo build --locked --release --target wasm32-unknown-unknown --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && python -m pytest -q tests/unit/f6/test_optimal_rust_actor.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Migracao_Rust_WASM.md"
+    },
+    {
+      "wp_id": "WP-V2-P13-06-F6-HOWARD",
+      "front": "f6-optimization-lmi",
+      "phase": "V2.0-Phase-13",
+      "title": "Resolver a política em Rust a partir do transporte Python",
+      "allowed_paths": [
+        "control_lab/optimization/",
+        "tests/unit/f6/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-V2-P13-05-F6-ACTOR"
+      ],
+      "acceptance_cmd": "cargo test --locked --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && cargo build --locked --release --target wasm32-unknown-unknown --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && python -m pytest -q tests/unit/f6/test_optimal_rust_howard.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Migracao_Rust_WASM.md"
+    },
+    {
+      "wp_id": "WP-V2-P13-07-F6-TRANSPORT",
+      "front": "f6-optimization-lmi",
+      "phase": "V2.0-Phase-13",
+      "title": "Construir transporte uniforme e adaptativo com terminal local",
+      "allowed_paths": [
+        "control_lab/optimization/",
+        "tests/unit/f6/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-V2-P13-06-F6-HOWARD"
+      ],
+      "acceptance_cmd": "cargo test --locked --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && cargo build --locked --release --target wasm32-unknown-unknown --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && python -m pytest -q tests/unit/f6/test_optimal_rust_transport.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Migracao_Rust_WASM.md"
+    },
+    {
+      "wp_id": "WP-V2-P13-08-F7-WORKER",
+      "front": "f7-worker-bridge",
+      "phase": "V2.0-Phase-13",
+      "title": "Integrar WASM ao Worker com cancelamento e recuperação",
+      "allowed_paths": [
+        "web/bridge/",
+        "web/worker/",
+        "web/storage/",
+        "tests/unit/f7/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-V2-P13-07-F6-TRANSPORT"
+      ],
+      "acceptance_cmd": "npm --prefix web run typecheck && npm --prefix web run test:unit:f7",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Migracao_Rust_WASM.md"
+    },
+    {
+      "wp_id": "WP-V2-P13-09-F8-UI",
+      "front": "f8-ui-charts",
+      "phase": "V2.0-Phase-13",
+      "title": "Exibir motor efetivo, andamento e motivo de recuperação",
+      "allowed_paths": [
+        "web/features/",
+        "web/charts/",
+        "web/app/",
+        "tests/unit/f8/",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-V2-P13-08-F7-WORKER"
+      ],
+      "acceptance_cmd": "npm --prefix web run typecheck && npm --prefix web test && python -m pytest -q tests/e2e/test_actor_loss_close.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Migracao_Rust_WASM.md"
+    },
+    {
+      "wp_id": "WP-V2-P13-10-F9-PARITY",
+      "front": "f9-integration-qa",
+      "phase": "V2.0-Phase-13",
+      "title": "Auditar paridade, recursos e desempenho em dispositivos reais",
+      "allowed_paths": [
+        "tests/wasm/",
+        "tests/performance/",
+        "tests/e2e/",
+        "tests/security/",
+        "scripts/",
+        ".github/workflows/",
+        "docs/audits/"
+      ],
+      "dependencies": [
+        "WP-V2-P13-09-F8-UI"
+      ],
+      "acceptance_cmd": "python -m pytest -q tests/wasm/test_optimal_rust_parity.py tests/performance/test_optimal_rust.py tests/e2e/test_optimal_rust.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Migracao_Rust_WASM.md"
+    },
+    {
+      "wp_id": "WP-V2-P13-11-F9-CLOSE",
+      "front": "f9-integration-qa",
+      "phase": "V2.0-Phase-13",
+      "title": "Fechar a migração com evidências, documentação e reversão",
+      "allowed_paths": [
+        "contracts/",
+        "tests/oracles/",
+        "tests/e2e/",
+        "tests/wasm/",
+        "tests/performance/",
+        "tests/security/",
+        "docs/",
+        "README.md",
+        "docs/audits/handoffs/"
+      ],
+      "dependencies": [
+        "WP-V2-P13-10-F9-PARITY"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python -m pytest -q tests/e2e/test_optimal_rust.py tests/e2e/test_optimal_control_e2e.py tests/e2e/test_actor_loss_close.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Migracao_Rust_WASM.md"
     }
   ],
   "audit_history": [
@@ -4846,6 +5049,25 @@
           "WP-V2-P12-06-F9-CLOSE"
         ],
         "exit_work_package": "WP-V2-P12-06-F9-CLOSE"
+      },
+      {
+        "id": "V2.0-Phase-13",
+        "title": "Migração do motor de controle ótimo para Rust/WASM",
+        "spec_ref": "docs/architecture/ControlLab_Web_2.0_Migracao_Rust_WASM.md",
+        "work_package_ids": [
+          "WP-V2-P13-01-F9-ORACLES",
+          "WP-V2-P13-02-F1-CONTRACT",
+          "WP-V2-P13-03-F6-TAPE",
+          "WP-V2-P13-04-F6-VI",
+          "WP-V2-P13-05-F6-ACTOR",
+          "WP-V2-P13-06-F6-HOWARD",
+          "WP-V2-P13-07-F6-TRANSPORT",
+          "WP-V2-P13-08-F7-WORKER",
+          "WP-V2-P13-09-F8-UI",
+          "WP-V2-P13-10-F9-PARITY",
+          "WP-V2-P13-11-F9-CLOSE"
+        ],
+        "exit_work_package": "WP-V2-P13-11-F9-CLOSE"
       }
     ]
   },

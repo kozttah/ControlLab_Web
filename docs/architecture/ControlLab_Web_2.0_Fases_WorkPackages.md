@@ -187,3 +187,21 @@ A [seção 8](ControlLab_Web_2.0_Controle_Otimo_Harmonico.md#8-fase-7--seleção
 | `WP-V2-P12-04-F7-WORKER` | Roteamento, orçamento, persistência e cancelamento por etapa | `WP-V2-P12-03-F6-STAGES` |
 | `WP-V2-P12-05-F8-UI` | Separar comandos de treino e mostrar atalhos A–F com fórmulas e IDs preservados | `WP-V2-P12-04-F7-WORKER` |
 | `WP-V2-P12-06-F9-CLOSE` | Auditar etapas, compatibilidade, navegadores, recursos e prévia publicada | `WP-V2-P12-05-F8-UI` |
+
+## Fase 13 · Migração do motor de controle ótimo para Rust/WASM
+
+[Plano técnico, protótipos e critérios de aceite](ControlLab_Web_2.0_Migracao_Rust_WASM.md). Uma fase com cinco etapas. A abertura preserva as filas de manutenção e de treino separado. Todos os pacotes começam pendentes.
+
+| Etapa | Pacote | Entrega | Dependência |
+|---|---|---|---|
+| 1 | `WP-V2-P13-01-F9-ORACLES` | Fixar oráculos e protocolo de comparação Python, Rust nativo e WASM | `WP-V2-P11-06-F9-CLOSE` e `WP-V2-P12-06-F9-CLOSE` |
+| 1 | `WP-V2-P13-02-F1-CONTRACT` | Definir contrato versionado do modelo e das capacidades do motor | `WP-V2-P13-01-F9-ORACLES` |
+| 1 | `WP-V2-P13-03-F6-TAPE` | Implementar interpretador genérico e diferenciação reversa | `WP-V2-P13-02-F1-CONTRACT` |
+| 2 | `WP-V2-P13-04-F6-VI` | Portar VI harmônica em lote e busca gulosa do crítico | `WP-V2-P13-03-F6-TAPE` |
+| 2 | `WP-V2-P13-05-F6-ACTOR` | Portar refinamento do ator e gradientes de trajetória | `WP-V2-P13-04-F6-VI` |
+| 3 | `WP-V2-P13-06-F6-HOWARD` | Resolver a política em Rust a partir do transporte Python | `WP-V2-P13-05-F6-ACTOR` |
+| 3 | `WP-V2-P13-07-F6-TRANSPORT` | Construir transporte uniforme e adaptativo com terminal local | `WP-V2-P13-06-F6-HOWARD` |
+| 4 | `WP-V2-P13-08-F7-WORKER` | Integrar WASM ao Worker com cancelamento e recuperação | `WP-V2-P13-07-F6-TRANSPORT` |
+| 4 | `WP-V2-P13-09-F8-UI` | Exibir motor efetivo, andamento e motivo de recuperação | `WP-V2-P13-08-F7-WORKER` |
+| 5 | `WP-V2-P13-10-F9-PARITY` | Auditar paridade, recursos e desempenho em dispositivos reais | `WP-V2-P13-09-F8-UI` |
+| 5 | `WP-V2-P13-11-F9-CLOSE` | Fechar a migração com evidências, documentação e reversão | `WP-V2-P13-10-F9-PARITY` |

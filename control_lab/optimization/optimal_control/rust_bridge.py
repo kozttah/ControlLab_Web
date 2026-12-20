@@ -354,6 +354,7 @@ def eval_actor_rk4_vjp_native(
 def solve_howard_native(
     transport: Any,
     *,
+    initial_values: np.ndarray | None = None,
     tol: float = 1e-8,
     max_pi: int = 64,
     max_vi: int = 2000,
@@ -374,11 +375,14 @@ def solve_howard_native(
         f64p,
         ctypes.c_int32,
         f64p,
+        ctypes.c_int32,
+        f64p,
         ctypes.c_double,
         ctypes.c_size_t,
         ctypes.c_size_t,
         f64p,
         i32p,
+        f64p,
         f64p,
     ]
     lib.cl_howard_solve.restype = ctypes.c_int32
@@ -401,9 +405,17 @@ def solve_howard_native(
         else np.zeros(1, dtype=np.float64)
     )
 
+    has_initial = 1 if initial_values is not None else 0
+    initial_arr = (
+        np.ascontiguousarray(initial_values, dtype=np.float64)
+        if has_initial
+        else np.zeros(1, dtype=np.float64)
+    )
+
     out_vals = np.empty(n, dtype=np.float64)
     out_pol = np.empty(n, dtype=np.int32)
-    out_meta = np.empty(5, dtype=np.float64)
+    out_meta = np.empty(7, dtype=np.float64)
+    out_history = np.empty((max(1, int(max_pi)), 8), dtype=np.float64)
 
     status_code = lib.cl_howard_solve(
         n,
@@ -417,12 +429,15 @@ def solve_howard_native(
         weights.ctypes.data_as(f64p),
         has_terminal,
         terminal.ctypes.data_as(f64p),
+        has_initial,
+        initial_arr.ctypes.data_as(f64p),
         float(tol),
         int(max_pi),
         int(max_vi),
         out_vals.ctypes.data_as(f64p),
         out_pol.ctypes.data_as(i32p),
         out_meta.ctypes.data_as(f64p),
+        out_history.ctypes.data_as(f64p),
     )
     if status_code < 0:
         raise ValidationError(f"Erro no solver Howard Rust (código {status_code}).")
@@ -432,15 +447,33 @@ def solve_howard_native(
         2: "policy_iteration_limit",
         3: "policy_cycle",
     }
+    n_iters = int(out_meta[0])
+    history = [
+        {
+            "iteration": int(out_history[idx, 0]),
+            "value_iterations": int(out_history[idx, 1]),
+            "fixed_residual": float(out_history[idx, 2]),
+            "value_span": float(out_history[idx, 3]),
+            "bellman_residual": float(out_history[idx, 4]),
+            "mean_value": float(out_history[idx, 5]),
+            "saturated_fraction": float(out_history[idx, 6]),
+            "changed_actions": int(out_history[idx, 7]),
+        }
+        for idx in range(n_iters)
+    ]
     return {
         "values": out_vals,
         "policy": out_pol,
         "status": names[status_code],
-        "policy_iterations": int(out_meta[0]),
+        "policy_iterations": n_iters,
         "value_iterations": int(out_meta[1]),
-        "residual": float(out_meta[2]),
+        "fixed_residual": float(out_meta[2]),
+        "bellman_residual": float(out_meta[5]),
+        "residual": float(out_meta[5]),
         "value_span": float(out_meta[3]),
         "cycle_period": int(out_meta[4]) if out_meta[4] > 0 else None,
+        "changed_actions": int(out_meta[6]),
+        "history": history,
     }
 
 

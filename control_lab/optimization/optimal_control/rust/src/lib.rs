@@ -278,6 +278,12 @@ pub unsafe extern "C" fn cl_actor_rk4_vjp(
 
 /// Solve stationary harmonic Howard policy iteration on a pre-built transport table.
 /// Returns status code (`0`=converged, `1`=vi_limit, `2`=pi_limit, `3`=cycle, `<0`=error).
+/// `out_meta_ptr` (if non-null) receives 7 f64s:
+///   [0] policy_iterations, [1] total_value_iterations, [2] fixed_residual,
+///   [3] value_span, [4] cycle_period, [5] bellman_residual, [6] last_changed_actions.
+/// `out_history_ptr` (if non-null) receives `policy_iterations * 8` f64s (up to `max_pi * 8`):
+///   per iteration: [iteration, value_iterations, fixed_residual, value_span,
+///                   bellman_residual, mean_value, saturated_fraction, changed_actions].
 #[no_mangle]
 pub unsafe extern "C" fn cl_howard_solve(
     n: usize,
@@ -291,15 +297,23 @@ pub unsafe extern "C" fn cl_howard_solve(
     weights_ptr: *const f64,
     has_terminal: i32,
     terminal_ptr: *const f64,
+    has_initial: i32,
+    initial_ptr: *const f64,
     tol: f64,
     max_pi: usize,
     max_vi: usize,
     out_values_ptr: *mut f64,
     out_policy_ptr: *mut i32,
     out_meta_ptr: *mut f64,
+    out_history_ptr: *mut f64,
 ) -> i32 {
     let terminal_opt = if has_terminal != 0 && !terminal_ptr.is_null() {
         Some(slice::from_raw_parts(terminal_ptr, n * a))
+    } else {
+        None
+    };
+    let initial_opt = if has_initial != 0 && !initial_ptr.is_null() {
+        Some(slice::from_raw_parts(initial_ptr, n))
     } else {
         None
     };
@@ -314,6 +328,7 @@ pub unsafe extern "C" fn cl_howard_solve(
         slice::from_raw_parts(indices_ptr, n * a * k),
         slice::from_raw_parts(weights_ptr, n * a * k),
         terminal_opt,
+        initial_opt,
         tol,
         max_pi,
         max_vi,
@@ -322,16 +337,35 @@ pub unsafe extern "C" fn cl_howard_solve(
             slice::from_raw_parts_mut(out_values_ptr, n).copy_from_slice(&res.values);
             slice::from_raw_parts_mut(out_policy_ptr, n).copy_from_slice(&res.policy);
             if !out_meta_ptr.is_null() {
-                let meta = slice::from_raw_parts_mut(out_meta_ptr, 5);
+                let meta = slice::from_raw_parts_mut(out_meta_ptr, 7);
                 meta[0] = res.policy_iterations as f64;
                 meta[1] = res.value_iterations as f64;
-                meta[2] = res.residual;
+                meta[2] = res.fixed_residual;
                 meta[3] = res.value_span;
                 meta[4] = res.cycle_period as f64;
+                meta[5] = res.bellman_residual;
+                meta[6] = res
+                    .history
+                    .last()
+                    .map_or(0.0, |h| h.changed_actions as f64);
+            }
+            if !out_history_ptr.is_null() {
+                let hist = slice::from_raw_parts_mut(out_history_ptr, res.history.len() * 8);
+                for (idx, h) in res.history.iter().enumerate() {
+                    let base = idx * 8;
+                    hist[base] = h.iteration as f64;
+                    hist[base + 1] = h.value_iterations as f64;
+                    hist[base + 2] = h.fixed_residual;
+                    hist[base + 3] = h.value_span;
+                    hist[base + 4] = h.bellman_residual;
+                    hist[base + 5] = h.mean_value;
+                    hist[base + 6] = h.saturated_fraction;
+                    hist[base + 7] = h.changed_actions as f64;
+                }
             }
             res.status as i32
         }
-        Err(_) => -1,
+        Err(code) => -code,
     }
 }
 

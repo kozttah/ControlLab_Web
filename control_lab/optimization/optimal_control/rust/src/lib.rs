@@ -1,6 +1,7 @@
 //! ControlLab Web Phase 13 generic optimal-control numerical kernel.
 
 pub mod tape;
+pub mod vi;
 
 use std::slice;
 
@@ -102,5 +103,93 @@ pub unsafe extern "C" fn cl_tape_eval_vjp(
     match graph.eval_batch_vjp(xy, cot, out, dx) {
         Ok(()) => 0,
         Err(e) => e as i32,
+    }
+}
+
+/// Evaluate a batch of `(x, u)` transitions with RK4 + trapezoidal cost in f64.
+/// Pass `has_cost == 0` for minimum-time cost (`L = 1`).
+#[no_mangle]
+pub unsafe extern "C" fn cl_vi_rk4_batch(
+    d: usize,
+    m: usize,
+    n_rows: usize,
+    dt: f64,
+    substeps: usize,
+    dyn_n_nodes: usize,
+    dyn_opcodes: *const i32,
+    dyn_a: *const i32,
+    dyn_b: *const i32,
+    dyn_c: *const f64,
+    dyn_active: *const i32,
+    dyn_outputs: *const i32,
+    has_cost: i32,
+    cost_n_nodes: usize,
+    cost_opcodes: *const i32,
+    cost_a: *const i32,
+    cost_b: *const i32,
+    cost_c: *const f64,
+    cost_active: *const i32,
+    cost_outputs: *const i32,
+    x_lo_ptr: *const f64,
+    x_hi_ptr: *const f64,
+    t_lo_ptr: *const f64,
+    t_hi_ptr: *const f64,
+    x_ptr: *const f64,
+    u_ptr: *const f64,
+    out_x_ptr: *mut f64,
+    out_cost_ptr: *mut f64,
+    out_adm_ptr: *mut i32,
+    out_term_ptr: *mut i32,
+) -> i32 {
+    let dyn_tape = match tape::Tape::from_parts(
+        d + m,
+        slice::from_raw_parts(dyn_opcodes, dyn_n_nodes),
+        slice::from_raw_parts(dyn_a, dyn_n_nodes),
+        slice::from_raw_parts(dyn_b, dyn_n_nodes),
+        slice::from_raw_parts(dyn_c, dyn_n_nodes),
+        slice::from_raw_parts(dyn_active, dyn_n_nodes),
+        slice::from_raw_parts(dyn_outputs, d),
+    ) {
+        Ok(t) => t,
+        Err(e) => return e as i32,
+    };
+
+    let cost_tape_opt = if has_cost != 0 {
+        match tape::Tape::from_parts(
+            d + m,
+            slice::from_raw_parts(cost_opcodes, cost_n_nodes),
+            slice::from_raw_parts(cost_a, cost_n_nodes),
+            slice::from_raw_parts(cost_b, cost_n_nodes),
+            slice::from_raw_parts(cost_c, cost_n_nodes),
+            slice::from_raw_parts(cost_active, cost_n_nodes),
+            slice::from_raw_parts(cost_outputs, 1),
+        ) {
+            Ok(t) => Some(t),
+            Err(e) => return e as i32,
+        }
+    } else {
+        None
+    };
+
+    match vi::rk4_batch(
+        &dyn_tape,
+        cost_tape_opt.as_ref(),
+        slice::from_raw_parts(x_ptr, n_rows * d),
+        slice::from_raw_parts(u_ptr, n_rows * m),
+        d,
+        m,
+        dt,
+        substeps,
+        slice::from_raw_parts(x_lo_ptr, d),
+        slice::from_raw_parts(x_hi_ptr, d),
+        slice::from_raw_parts(t_lo_ptr, d),
+        slice::from_raw_parts(t_hi_ptr, d),
+        slice::from_raw_parts_mut(out_x_ptr, n_rows * d),
+        slice::from_raw_parts_mut(out_cost_ptr, n_rows),
+        slice::from_raw_parts_mut(out_adm_ptr, n_rows),
+        slice::from_raw_parts_mut(out_term_ptr, n_rows),
+    ) {
+        Ok(()) => 0,
+        Err(rc) => rc,
     }
 }

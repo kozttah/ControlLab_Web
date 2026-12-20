@@ -120,3 +120,131 @@ def eval_tape_vjp_native(
     if squeeze:
         return out_buf[0], dx_buf[0]
     return out_buf.reshape(*xy_arr.shape[:-1], n_outputs), dx_buf.reshape(*xy_arr.shape)
+
+
+def _pack_ir(
+    ir: Mapping[str, Any],
+) -> tuple[int, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    valid = validate_expression_graph(ir)
+    nodes = valid["nodes"]
+    return (
+        len(nodes),
+        np.array([n["opcode"] for n in nodes], dtype=np.int32),
+        np.array([n["a"] for n in nodes], dtype=np.int32),
+        np.array([n["b"] for n in nodes], dtype=np.int32),
+        np.array([n["c"] for n in nodes], dtype=np.float64),
+        np.array([1 if n["active"] else 0 for n in nodes], dtype=np.int32),
+        np.array(valid["outputs"], dtype=np.int32),
+    )
+
+
+def eval_vi_rk4_batch_native(
+    dyn_ir: Mapping[str, Any],
+    cost_ir: Mapping[str, Any] | None,
+    x_batch: np.ndarray,
+    u_batch: np.ndarray,
+    *,
+    dt: float,
+    substeps: int,
+    x_lo: np.ndarray,
+    x_hi: np.ndarray,
+    t_lo: np.ndarray,
+    t_hi: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Evaluate batch RK4 + trapezoidal cost via native Rust cdylib."""
+    lib = load_native_lib()
+    lib.cl_vi_rk4_batch.argtypes = [
+        ctypes.c_size_t,
+        ctypes.c_size_t,
+        ctypes.c_size_t,
+        ctypes.c_double,
+        ctypes.c_size_t,
+        ctypes.c_size_t,
+        ctypes.POINTER(ctypes.c_int32),
+        ctypes.POINTER(ctypes.c_int32),
+        ctypes.POINTER(ctypes.c_int32),
+        ctypes.POINTER(ctypes.c_double),
+        ctypes.POINTER(ctypes.c_int32),
+        ctypes.POINTER(ctypes.c_int32),
+        ctypes.c_int32,
+        ctypes.c_size_t,
+        ctypes.POINTER(ctypes.c_int32),
+        ctypes.POINTER(ctypes.c_int32),
+        ctypes.POINTER(ctypes.c_int32),
+        ctypes.POINTER(ctypes.c_double),
+        ctypes.POINTER(ctypes.c_int32),
+        ctypes.POINTER(ctypes.c_int32),
+        ctypes.POINTER(ctypes.c_double),
+        ctypes.POINTER(ctypes.c_double),
+        ctypes.POINTER(ctypes.c_double),
+        ctypes.POINTER(ctypes.c_double),
+        ctypes.POINTER(ctypes.c_double),
+        ctypes.POINTER(ctypes.c_double),
+        ctypes.POINTER(ctypes.c_double),
+        ctypes.POINTER(ctypes.c_double),
+        ctypes.POINTER(ctypes.c_int32),
+        ctypes.POINTER(ctypes.c_int32),
+    ]
+    lib.cl_vi_rk4_batch.restype = ctypes.c_int32
+
+    dn, dop, da, db, dc, dact, dout = _pack_ir(dyn_ir)
+    if cost_ir is not None:
+        has_cost = 1
+        cn, cop, ca, cb, cc, cact, cout = _pack_ir(cost_ir)
+    else:
+        has_cost = 0
+        cn = 0
+        cop = ca = cb = cact = cout = np.zeros(1, dtype=np.int32)
+        cc = np.zeros(1, dtype=np.float64)
+
+    x_arr = np.ascontiguousarray(x_batch, dtype=np.float64)
+    u_arr = np.ascontiguousarray(u_batch, dtype=np.float64)
+    n_rows, d = x_arr.shape
+    m = u_arr.shape[1]
+    x_lo_a = np.ascontiguousarray(x_lo, dtype=np.float64)
+    x_hi_a = np.ascontiguousarray(x_hi, dtype=np.float64)
+    t_lo_a = np.ascontiguousarray(t_lo, dtype=np.float64)
+    t_hi_a = np.ascontiguousarray(t_hi, dtype=np.float64)
+
+    out_x = np.empty((n_rows, d), dtype=np.float64)
+    out_cost = np.empty(n_rows, dtype=np.float64)
+    out_adm = np.empty(n_rows, dtype=np.int32)
+    out_term = np.empty(n_rows, dtype=np.int32)
+
+    i32p = ctypes.POINTER(ctypes.c_int32)
+    f64p = ctypes.POINTER(ctypes.c_double)
+    rc = lib.cl_vi_rk4_batch(
+        d,
+        m,
+        n_rows,
+        float(dt),
+        int(substeps),
+        dn,
+        dop.ctypes.data_as(i32p),
+        da.ctypes.data_as(i32p),
+        db.ctypes.data_as(i32p),
+        dc.ctypes.data_as(f64p),
+        dact.ctypes.data_as(i32p),
+        dout.ctypes.data_as(i32p),
+        has_cost,
+        cn,
+        cop.ctypes.data_as(i32p),
+        ca.ctypes.data_as(i32p),
+        cb.ctypes.data_as(i32p),
+        cc.ctypes.data_as(f64p),
+        cact.ctypes.data_as(i32p),
+        cout.ctypes.data_as(i32p),
+        x_lo_a.ctypes.data_as(f64p),
+        x_hi_a.ctypes.data_as(f64p),
+        t_lo_a.ctypes.data_as(f64p),
+        t_hi_a.ctypes.data_as(f64p),
+        x_arr.ctypes.data_as(f64p),
+        u_arr.ctypes.data_as(f64p),
+        out_x.ctypes.data_as(f64p),
+        out_cost.ctypes.data_as(f64p),
+        out_adm.ctypes.data_as(i32p),
+        out_term.ctypes.data_as(i32p),
+    )
+    if rc != 0:
+        raise ValidationError(f"Erro na execução de lote VI RK4 Rust (código {rc}).")
+    return out_x, out_cost, out_adm.astype(bool), out_term.astype(bool)

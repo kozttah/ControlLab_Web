@@ -47,7 +47,7 @@
       "2026-12-16": 9,
       "2026-12-17": 39,
       "2026-12-19": 1,
-      "2026-12-20": 14
+      "2026-12-20": 15
     }
   },
   "audit_reference": {
@@ -4629,8 +4629,11 @@
         "WP-V2-P13-02-F1-CONTRACT"
       ],
       "acceptance_cmd": "cargo test --locked --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && cargo build --locked --release --target wasm32-unknown-unknown --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && python -m pytest -q tests/unit/f6/test_optimal_rust_tape.py",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Migracao_Rust_WASM.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/ControlLab_Web_2.0_Migracao_Rust_WASM.md",
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-V2-P13-03-F6-TAPE.md",
+      "acceptance_scope": "rust_generic_tape_native_and_wasm32_parity_25_opcodes"
     },
     {
       "wp_id": "WP-V2-P13-04-F6-VI",

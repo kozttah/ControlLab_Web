@@ -349,3 +349,96 @@ def eval_actor_rk4_vjp_native(
     if rc != 0:
         raise ValidationError(f"Erro na execução de VJP RK4 Rust (código {rc}).")
     return out_x, float(out_cost.value), out_dx0, out_du
+
+
+def solve_howard_native(
+    transport: Any,
+    *,
+    tol: float = 1e-8,
+    max_pi: int = 64,
+    max_vi: int = 2000,
+) -> dict[str, Any]:
+    """Solve Howard policy iteration in native Rust directly from a Python Transport table."""
+    lib = load_native_lib()
+    i32p = ctypes.POINTER(ctypes.c_int32)
+    f64p = ctypes.POINTER(ctypes.c_double)
+    lib.cl_howard_solve.argtypes = [
+        ctypes.c_size_t,
+        ctypes.c_size_t,
+        ctypes.c_size_t,
+        i32p,
+        f64p,
+        i32p,
+        f64p,
+        i32p,
+        f64p,
+        ctypes.c_int32,
+        f64p,
+        ctypes.c_double,
+        ctypes.c_size_t,
+        ctypes.c_size_t,
+        f64p,
+        i32p,
+        f64p,
+    ]
+    lib.cl_howard_solve.restype = ctypes.c_int32
+
+    n, a = transport.admissible.shape
+    k = transport.indices.shape[-1]
+    target = np.ascontiguousarray(transport.mesh.target_mask, dtype=np.int32)
+    bvals = np.ascontiguousarray(transport.boundary_values(), dtype=np.float64)
+    adm = np.ascontiguousarray(transport.admissible, dtype=np.int32)
+    costs = np.ascontiguousarray(
+        np.where(transport.admissible, transport.costs, 0.0), dtype=np.float64
+    )
+    indices = np.ascontiguousarray(transport.indices, dtype=np.int32)
+    weights = np.ascontiguousarray(transport.weights, dtype=np.float64)
+
+    has_terminal = 1 if transport.terminal_successors is not None else 0
+    terminal = (
+        np.ascontiguousarray(transport.terminal_successors, dtype=np.float64)
+        if has_terminal
+        else np.zeros(1, dtype=np.float64)
+    )
+
+    out_vals = np.empty(n, dtype=np.float64)
+    out_pol = np.empty(n, dtype=np.int32)
+    out_meta = np.empty(5, dtype=np.float64)
+
+    status_code = lib.cl_howard_solve(
+        n,
+        a,
+        k,
+        target.ctypes.data_as(i32p),
+        bvals.ctypes.data_as(f64p),
+        adm.ctypes.data_as(i32p),
+        costs.ctypes.data_as(f64p),
+        indices.ctypes.data_as(i32p),
+        weights.ctypes.data_as(f64p),
+        has_terminal,
+        terminal.ctypes.data_as(f64p),
+        float(tol),
+        int(max_pi),
+        int(max_vi),
+        out_vals.ctypes.data_as(f64p),
+        out_pol.ctypes.data_as(i32p),
+        out_meta.ctypes.data_as(f64p),
+    )
+    if status_code < 0:
+        raise ValidationError(f"Erro no solver Howard Rust (código {status_code}).")
+    names = {
+        0: "converged",
+        1: "value_iteration_limit",
+        2: "policy_iteration_limit",
+        3: "policy_cycle",
+    }
+    return {
+        "values": out_vals,
+        "policy": out_pol,
+        "status": names[status_code],
+        "policy_iterations": int(out_meta[0]),
+        "value_iterations": int(out_meta[1]),
+        "residual": float(out_meta[2]),
+        "value_span": float(out_meta[3]),
+        "cycle_period": int(out_meta[4]) if out_meta[4] > 0 else None,
+    }

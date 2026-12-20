@@ -1,6 +1,7 @@
 //! ControlLab Web Phase 13 generic optimal-control numerical kernel.
 
 pub mod actor;
+pub mod howard;
 pub mod tape;
 pub mod vi;
 
@@ -271,5 +272,64 @@ pub unsafe extern "C" fn cl_actor_rk4_vjp(
     ) {
         Ok(()) => 0,
         Err(e) => e as i32,
+    }
+}
+
+/// Solve stationary harmonic Howard policy iteration on a pre-built transport table.
+/// Returns status code (`0`=converged, `1`=vi_limit, `2`=pi_limit, `3`=cycle, `<0`=error).
+#[no_mangle]
+pub unsafe extern "C" fn cl_howard_solve(
+    n: usize,
+    a: usize,
+    k: usize,
+    target_ptr: *const i32,
+    bvals_ptr: *const f64,
+    adm_ptr: *const i32,
+    costs_ptr: *const f64,
+    indices_ptr: *const i32,
+    weights_ptr: *const f64,
+    has_terminal: i32,
+    terminal_ptr: *const f64,
+    tol: f64,
+    max_pi: usize,
+    max_vi: usize,
+    out_values_ptr: *mut f64,
+    out_policy_ptr: *mut i32,
+    out_meta_ptr: *mut f64,
+) -> i32 {
+    let terminal_opt = if has_terminal != 0 && !terminal_ptr.is_null() {
+        Some(slice::from_raw_parts(terminal_ptr, n * a))
+    } else {
+        None
+    };
+    match howard::solve_howard(
+        n,
+        a,
+        k,
+        slice::from_raw_parts(target_ptr, n),
+        slice::from_raw_parts(bvals_ptr, n),
+        slice::from_raw_parts(adm_ptr, n * a),
+        slice::from_raw_parts(costs_ptr, n * a),
+        slice::from_raw_parts(indices_ptr, n * a * k),
+        slice::from_raw_parts(weights_ptr, n * a * k),
+        terminal_opt,
+        tol,
+        max_pi,
+        max_vi,
+    ) {
+        Ok(res) => {
+            slice::from_raw_parts_mut(out_values_ptr, n).copy_from_slice(&res.values);
+            slice::from_raw_parts_mut(out_policy_ptr, n).copy_from_slice(&res.policy);
+            if !out_meta_ptr.is_null() {
+                let meta = slice::from_raw_parts_mut(out_meta_ptr, 5);
+                meta[0] = res.policy_iterations as f64;
+                meta[1] = res.value_iterations as f64;
+                meta[2] = res.residual;
+                meta[3] = res.value_span;
+                meta[4] = res.cycle_period as f64;
+            }
+            res.status as i32
+        }
+        Err(_) => -1,
     }
 }

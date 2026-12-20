@@ -268,6 +268,74 @@ pub fn build_uniform_transport(
     picard_failures
 }
 
+/// Mesh-agnostic implicit trapezoidal Picard step for arbitrary `(n_nodes, n_actions)`.
+/// Returns the count of Picard convergence failures (`> 0` signals Python fallback).
+#[allow(clippy::too_many_arguments)]
+pub fn advance_nodes_actions(
+    dyn_tape: &Tape,
+    cost_tape: Option<&Tape>,
+    d: usize,
+    m: usize,
+    x_lo: &[f64],
+    x_hi: &[f64],
+    nodes_flat: &[f64],
+    actions_flat: &[f64],
+    dt: f64,
+    max_picard: usize,
+    picard_tol: f64,
+    out_adm: &mut [i32],
+    out_costs: &mut [f64],
+    out_next_flat: &mut [f64],
+) -> usize {
+    let n = nodes_flat.len() / d;
+    let a = actions_flat.len() / m;
+    let mut ws_dyn = TapeWorkspace::default();
+    let mut ws_cost = TapeWorkspace::default();
+    let mut y_buf = vec![0.0; d];
+    let mut picard_failures = 0_usize;
+
+    for i in 0..n {
+        let x = &nodes_flat[i * d..(i + 1) * d];
+        for act in 0..a {
+            let pa = i * a + act;
+            let u = &actions_flat[act * m..(act + 1) * m];
+            let (outcome, cost) = trapezoidal_picard(
+                dyn_tape,
+                cost_tape,
+                x,
+                u,
+                dt,
+                x_lo,
+                x_hi,
+                max_picard,
+                picard_tol,
+                &mut ws_dyn,
+                &mut ws_cost,
+                &mut y_buf,
+            );
+            match outcome {
+                StepOutcome::Ok => {
+                    out_adm[pa] = 1;
+                    out_costs[pa] = cost;
+                    out_next_flat[pa * d..(pa + 1) * d].copy_from_slice(&y_buf);
+                }
+                StepOutcome::PicardFailed => {
+                    picard_failures += 1;
+                    out_adm[pa] = 0;
+                    out_costs[pa] = f64::INFINITY;
+                    out_next_flat[pa * d..(pa + 1) * d].copy_from_slice(x);
+                }
+                StepOutcome::DomainExit | StepOutcome::EvalError => {
+                    out_adm[pa] = 0;
+                    out_costs[pa] = f64::INFINITY;
+                    out_next_flat[pa * d..(pa + 1) * d].copy_from_slice(x);
+                }
+            }
+        }
+    }
+    picard_failures
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

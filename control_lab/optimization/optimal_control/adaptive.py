@@ -329,6 +329,8 @@ def solve_adaptive(
     policy_progress: Callable[[PolicyProgress], None] | None = None,
     cancel_check: Callable[[], bool] | None = None,
     terminal: GridTerminal | None = None,
+    engine: str = "python",
+    rust_report: dict[str, object] | None = None,
 ) -> AdaptiveSolution:
     """Solve successive local grids; the sampled defect is not an error bound."""
     _check_cancel(cancel_check)
@@ -347,13 +349,22 @@ def solve_adaptive(
     history: list[AdaptiveStage] = []
     warm = None
     for level in range(problem.max_refinements + 1):
-        transport = build_transport(problem, mesh, cancel_check=cancel_check, terminal=terminal)
+        transport = build_transport(
+            problem,
+            mesh,
+            cancel_check=cancel_check,
+            terminal=terminal,
+            engine=engine,
+            rust_report=rust_report,
+        )
         solution = solve_policy(
             problem,
             transport,
             initial_values=warm,
             progress=policy_progress,
             cancel_check=cancel_check,
+            engine=engine,
+            rust_report=rust_report,
         )
         defects = preferred = None
         if solution.converged:

@@ -296,6 +296,8 @@ def solve_policy(
     initial_values: np.ndarray | None = None,
     progress: Callable[[PolicyProgress], None] | None = None,
     cancel_check: Callable[[], bool] | None = None,
+    engine: str = "python",
+    rust_report: dict[str, object] | None = None,
 ) -> PolicySolution:
     """Run bounded Howard iteration on the stationary discretized model.
 
@@ -307,6 +309,54 @@ def solve_policy(
     """
     start = perf_counter()
     _cancel(cancel_check)
+    if engine in ("rust_wasm", "auto"):
+        from .rust_bridge import native_lib_available, solve_howard_native
+
+        if native_lib_available():
+            warm_valid = (
+                _initial_values(transport, initial_values) if initial_values is not None else None
+            )
+            rs = solve_howard_native(
+                transport,
+                initial_values=warm_valid,
+                tol=problem.tolerance,
+                max_pi=problem.max_policy_iterations,
+                max_vi=problem.max_value_iterations,
+            )
+            _cancel(cancel_check)
+            elapsed = perf_counter() - start
+            hist = tuple(
+                PolicyProgress(
+                    h["iteration"],
+                    h["value_iterations"],
+                    h["fixed_residual"],
+                    h["value_span"],
+                    h["bellman_residual"],
+                    h["mean_value"],
+                    h["saturated_fraction"],
+                    h["changed_actions"],
+                    elapsed,
+                )
+                for h in rs["history"]
+            )
+            if progress is not None:
+                for entry in hist:
+                    progress(entry)
+            if rust_report is not None:
+                rust_report["rust_howard_solves"] = (
+                    int(rust_report.get("rust_howard_solves", 0)) + 1
+                )
+            return PolicySolution(
+                _readonly(rs["values"].copy()),
+                _readonly(rs["policy"].copy()),
+                rs["status"],
+                hist,
+                rs["cycle_period"],
+            )
+        if rust_report is not None:
+            rust_report.setdefault("fallback_reason", "rust_native_unavailable")
+    if rust_report is not None:
+        rust_report["python_howard_solves"] = int(rust_report.get("python_howard_solves", 0)) + 1
     support, policy = _support(transport, None, cancel_check)
     if initial_values is not None:
         warm = _initial_values(transport, initial_values)

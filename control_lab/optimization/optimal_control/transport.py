@@ -396,12 +396,193 @@ class Transport:
         )
 
 
+def _build_transport_rust(
+    problem: OptimalControlProblem,
+    mesh: TransportMesh,
+    actions: np.ndarray,
+    lower: np.ndarray,
+    upper: np.ndarray,
+    terminal: GridTerminal | None,
+    mode: str,
+    nodes_terminal: np.ndarray | None,
+    rust_report: dict[str, object] | None,
+) -> Transport | None:
+    from control_lab.core.optimal_rust_contract import compile_expression_graph
+
+    from .rust_bridge import (
+        advance_transport_native,
+        build_transport_uniform_native,
+        native_lib_available,
+    )
+
+    def _record_fallback(reason: str) -> None:
+        if rust_report is not None:
+            rust_report["python_transport_tables"] = (
+                int(rust_report.get("python_transport_tables", 0)) + 1
+            )
+            rust_report.setdefault("fallback_reason", reason)
+
+    if not native_lib_available():
+        _record_fallback("rust_native_unavailable")
+        return None
+
+    symbols = [v.name for v in (*problem.states, *problem.actions)]
+    dyn_ir = compile_expression_graph(problem.dynamics, symbols)
+    if problem.cost is None:
+        cost_ir = None
+    elif isinstance(problem.cost, tuple):
+        from control_lab.fuzzy.symbolic_qlpv import parse_expression
+
+        c_val, q_weights, r_mat = problem.cost
+        terms = [repr(float(c_val))]
+        for var, w in zip(problem.states, q_weights, strict=True):
+            if w != 0:
+                terms.append(f"({float(w)!r})*({var.name})^2")
+        for i, vi in enumerate(problem.actions):
+            for j, vj in enumerate(problem.actions):
+                rij = r_mat[i][j]
+                if rij != 0:
+                    terms.append(f"({float(rij)!r})*({vi.name})*({vj.name})")
+        cost_ir = compile_expression_graph([parse_expression(" + ".join(terms))], symbols)
+    else:
+        cost_ir = compile_expression_graph([problem.cost], symbols)
+    n, d = mesh.nodes.shape
+    a = len(actions)
+
+    if isinstance(mesh, CartesianMesh):
+        lqr_arg = None
+        if terminal is not None:
+            trim = getattr(terminal, "trim", None)
+            p_mat = getattr(terminal, "P", None)
+            rho = getattr(terminal, "rho", None)
+            if (
+                mode == "quadratic"
+                and trim is not None
+                and p_mat is not None
+                and rho is not None
+                and len(trim.active) == d
+            ):
+                lqr_arg = (
+                    np.asarray(trim.x, dtype=np.float64),
+                    np.asarray(p_mat, dtype=np.float64),
+                    float(rho),
+                )
+            else:
+                # Non-quadratic or partial-active LQR terminal: use arbitrary-mesh Rust advance + Python terminal eval
+                lqr_arg = None
+
+        if terminal is None or lqr_arg is not None:
+            rs = build_transport_uniform_native(
+                dyn_ir,
+                cost_ir,
+                points=tuple(len(ax) for ax in mesh.axes),
+                x_lo=lower,
+                x_hi=upper,
+                nodes=mesh.nodes,
+                actions=actions,
+                dt=problem.dt,
+                lqr=lqr_arg,
+            )
+            if rs["picard_failures"] > 0:
+                _record_fallback(f"picard_failures_{rs['picard_failures']}_recovered_python")
+                return None
+            adm = rs["admissible"].copy()
+            costs = np.where(adm, rs["costs"], 0.0)
+            indices = rs["indices"].copy()
+            weights = rs["weights"].copy()
+            direct = (
+                rs["terminal_successors"].copy() if rs["terminal_successors"] is not None else None
+            )
+            # Target nodes are absorbing (inadmissible rows with zero placeholders)
+            target = mesh.target_mask
+            adm[target, :] = False
+            costs[target, :] = 0.0
+            indices[target, :, :] = 0
+            weights[target, :, :] = 0.0
+            if direct is not None:
+                direct[target, :] = np.nan
+                hit = np.isfinite(direct) & adm
+                weights[hit, :] = 0.0
+            if rust_report is not None:
+                rust_report["rust_transport_tables"] = (
+                    int(rust_report.get("rust_transport_tables", 0)) + 1
+                )
+            return Transport(
+                mesh,
+                _readonly(actions),
+                _readonly(indices),
+                _readonly(weights),
+                _readonly(costs),
+                _readonly(adm),
+                terminal,
+                mode,
+                None if nodes_terminal is None else _readonly(nodes_terminal),
+                None if direct is None else _readonly(direct),
+            )
+
+    # Adaptive / arbitrary mesh (or non-quadratic terminal LQR): Rust Picard advance + mesh.stencils
+    active = np.flatnonzero(~mesh.target_mask)
+    shape = (n, a)
+    indices = np.zeros((*shape, d + 1), dtype=np.int32)
+    weights = np.zeros((*shape, d + 1))
+    costs = np.zeros(shape)
+    admissible = np.zeros(shape, dtype=bool)
+    direct = np.full(shape, np.nan) if terminal is not None else None
+    if len(active):
+        rs = advance_transport_native(
+            dyn_ir,
+            cost_ir,
+            x_lo=lower,
+            x_hi=upper,
+            nodes=mesh.nodes[active],
+            actions=actions,
+            dt=problem.dt,
+        )
+        if rs["picard_failures"] > 0:
+            _record_fallback(f"picard_failures_{rs['picard_failures']}_recovered_python")
+            return None
+        for j in range(a):
+            inside = rs["admissible"][:, j]
+            if not np.any(inside):
+                continue
+            y_in = rs["next_states"][inside, j, :]
+            ids, w, located = mesh.stencils(y_in)
+            if not np.all(located):
+                _record_fallback("stencil_uncovered_recovered_python")
+                return None
+            good = active[inside]
+            indices[good, j] = ids
+            weights[good, j] = w
+            if terminal is not None and direct is not None:
+                hit = _target(problem, y_in, terminal)
+                direct[good[hit], j] = [terminal.harmonic_value(x, mode) for x in y_in[hit]]
+                weights[good[hit], j] = 0.0
+            costs[good, j] = rs["costs"][inside, j]
+            admissible[good, j] = True
+    if rust_report is not None:
+        rust_report["rust_transport_tables"] = int(rust_report.get("rust_transport_tables", 0)) + 1
+    return Transport(
+        mesh,
+        _readonly(actions),
+        _readonly(indices),
+        _readonly(weights),
+        _readonly(costs),
+        _readonly(admissible),
+        terminal,
+        mode,
+        None if nodes_terminal is None else _readonly(nodes_terminal),
+        None if direct is None else _readonly(direct),
+    )
+
+
 def build_transport(
     problem: OptimalControlProblem,
     mesh: TransportMesh | None = None,
     *,
     cancel_check: Callable[[], bool] | None = None,
     terminal: GridTerminal | None = None,
+    engine: str = "python",
+    rust_report: dict[str, object] | None = None,
 ) -> Transport:
     """Precompute shape (nodes, actions, d+1) and (nodes, actions) tables."""
     _check_cancel(cancel_check)
@@ -430,18 +611,26 @@ def build_transport(
         )
     actions = _cartesian(problem.action_axes())
     shape = (n, budget["actions"])
-    indices = np.zeros((*shape, d + 1), dtype=np.int32)
-    weights = np.zeros((*shape, d + 1))
-    costs = np.zeros(shape)
-    admissible = np.zeros(shape, dtype=bool)
     terminal_config = getattr(problem, "terminal_lqr", None)
     mode = getattr(terminal_config, "terminal_value", "zero")
     nodes_terminal = np.zeros(n) if terminal is not None else None
-    direct = np.full(shape, np.nan) if terminal is not None else None
     if terminal is not None and nodes_terminal is not None:
         nodes_terminal[mesh.target_mask] = [
             terminal.harmonic_value(x, mode) for x in mesh.nodes[mesh.target_mask]
         ]
+
+    if engine in ("rust_wasm", "auto"):
+        accelerated = _build_transport_rust(
+            problem, mesh, actions, lower, upper, terminal, mode, nodes_terminal, rust_report
+        )
+        if accelerated is not None:
+            return accelerated
+
+    indices = np.zeros((*shape, d + 1), dtype=np.int32)
+    weights = np.zeros((*shape, d + 1))
+    costs = np.zeros(shape)
+    admissible = np.zeros(shape, dtype=bool)
+    direct = np.full(shape, np.nan) if terminal is not None else None
     active = np.flatnonzero(~mesh.target_mask)
     for j, u in enumerate(actions):
         for lo in range(0, len(active), _BATCH_SIZE):
@@ -477,6 +666,10 @@ def build_transport(
                 weights[good[hit], j] = 0.0
             costs[good, j] = _costs(problem, x[inside], y[inside], u, r0[inside])
             admissible[good, j] = True
+    if rust_report is not None and engine == "python":
+        rust_report["python_transport_tables"] = (
+            int(rust_report.get("python_transport_tables", 0)) + 1
+        )
     return Transport(
         mesh,
         _readonly(actions),

@@ -558,3 +558,85 @@ pub unsafe extern "C" fn cl_transport_uniform(
     );
     fails as i32
 }
+
+/// Mesh-agnostic implicit-trapezoidal Picard advance for adaptive / arbitrary meshes in f64.
+/// Returns `>= 0` (Picard failure count) or `< 0` on invalid input.
+#[no_mangle]
+pub unsafe extern "C" fn cl_transport_advance(
+    d: usize,
+    m: usize,
+    n_nodes: usize,
+    n_actions: usize,
+    dt: f64,
+    max_picard: usize,
+    picard_tol: f64,
+    dyn_n_nodes: usize,
+    dyn_opcodes: *const i32,
+    dyn_a: *const i32,
+    dyn_b: *const i32,
+    dyn_c: *const f64,
+    dyn_active: *const i32,
+    dyn_outputs: *const i32,
+    has_cost: i32,
+    cost_n_nodes: usize,
+    cost_opcodes: *const i32,
+    cost_a: *const i32,
+    cost_b: *const i32,
+    cost_c: *const f64,
+    cost_active: *const i32,
+    cost_outputs: *const i32,
+    x_lo_ptr: *const f64,
+    x_hi_ptr: *const f64,
+    nodes_ptr: *const f64,
+    actions_ptr: *const f64,
+    out_adm_ptr: *mut i32,
+    out_costs_ptr: *mut f64,
+    out_next_ptr: *mut f64,
+) -> i32 {
+    let dyn_tape = match tape::Tape::from_parts(
+        d + m,
+        slice::from_raw_parts(dyn_opcodes, dyn_n_nodes),
+        slice::from_raw_parts(dyn_a, dyn_n_nodes),
+        slice::from_raw_parts(dyn_b, dyn_n_nodes),
+        slice::from_raw_parts(dyn_c, dyn_n_nodes),
+        slice::from_raw_parts(dyn_active, dyn_n_nodes),
+        slice::from_raw_parts(dyn_outputs, d),
+    ) {
+        Ok(t) => t,
+        Err(_) => return -1,
+    };
+    let cost_tape_opt = if has_cost != 0 {
+        match tape::Tape::from_parts(
+            d + m,
+            slice::from_raw_parts(cost_opcodes, cost_n_nodes),
+            slice::from_raw_parts(cost_a, cost_n_nodes),
+            slice::from_raw_parts(cost_b, cost_n_nodes),
+            slice::from_raw_parts(cost_c, cost_n_nodes),
+            slice::from_raw_parts(cost_active, cost_n_nodes),
+            slice::from_raw_parts(cost_outputs, 1),
+        ) {
+            Ok(t) => Some(t),
+            Err(_) => return -1,
+        }
+    } else {
+        None
+    };
+
+    let fails = transport::advance_nodes_actions(
+        &dyn_tape,
+        cost_tape_opt.as_ref(),
+        d,
+        m,
+        slice::from_raw_parts(x_lo_ptr, d),
+        slice::from_raw_parts(x_hi_ptr, d),
+        slice::from_raw_parts(nodes_ptr, n_nodes * d),
+        slice::from_raw_parts(actions_ptr, n_actions * m),
+        dt,
+        max_picard,
+        picard_tol,
+        slice::from_raw_parts_mut(out_adm_ptr, n_nodes * n_actions),
+        slice::from_raw_parts_mut(out_costs_ptr, n_nodes * n_actions),
+        slice::from_raw_parts_mut(out_next_ptr, n_nodes * n_actions * d),
+    );
+    fails as i32
+}

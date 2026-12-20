@@ -92,7 +92,7 @@ class BatchObjective:
             l1, x1, u1 = self.running(y, u, True)
             g = m.dt * (l0 / 2 + l1 / 2)
             ok &= (l0 > 0) & ((l1 > 0) | ((l1 == 0) & self.target(y))) & (g > 0) & np.isfinite(g)
-            return y, g, ok, (x0, u0, x1, u1)
+            return y, np.where(ok, g, 0.0), ok, (x0, u0, x1, u1)
         if ctx["cost_ir"] is not None:
             l0, _, _ = self.running(x, u, False)
             l1, _, _ = self.running(y, u, False)
@@ -100,7 +100,8 @@ class BatchObjective:
             ok &= np.isfinite(g_rust)
         else:
             ok &= (g_rust > 0) & np.isfinite(g_rust)
-        return y, g_rust, ok, None
+        # Inadmissible Rust rows may carry +inf; keep the mask, not that cost.
+        return y, np.where(ok, g_rust, 0.0), ok, None
 
     def hold(self, x, u, reverse=False):
         """Hold one command. Reject a row before evaluating any out-of-box stage."""

@@ -26,16 +26,16 @@ export function suggestedActorLoss(quadratic:boolean):ActorLoss {
 
 const presets=["A","B","C","C+","D2","D4","D8","D16","E","F"] as const;
 const presetLabels: Record<typeof presets[number], string> = {
-  A:"A · Regressão",
-  B:"B · Regressão e diferença de Bellman",
-  C:"C · Regressão + gradiente determinístico no refinamento",
-  "C+":"C+ · Regressão e Bellman + gradiente determinístico no refinamento",
-  D2:"D2 · Regressão e Bellman + trajetória de 2 passos",
-  D4:"D4 · Regressão e Bellman + trajetória de 4 passos",
-  D8:"D8 · Regressão e Bellman + trajetória de 8 passos",
-  D16:"D16 · Regressão e Bellman + trajetória de 16 passos",
-  E:"E · Regressão e Bellman + REINFORCE",
-  F:"F · Regressão e Bellman + trajetória e REINFORCE",
+  A:"A · Regressão (R)",
+  B:"B · Regressão + Bellman (R+B)",
+  C:"C · Regressão → regressão + gradiente determinístico (R → R+C)",
+  "C+":"C+ · Regressão + Bellman → acrescentar gradiente determinístico (R+B → R+B+C)",
+  D2:"D2 · Regressão + Bellman → acrescentar retropropagação no tempo (R+B → R+B+D; horizonte 2)",
+  D4:"D4 · Regressão + Bellman → acrescentar retropropagação no tempo (R+B → R+B+D; horizonte 4)",
+  D8:"D8 · Regressão + Bellman → acrescentar retropropagação no tempo (R+B → R+B+D; horizonte 8)",
+  D16:"D16 · Regressão + Bellman → acrescentar retropropagação no tempo (R+B → R+B+D; horizonte 16)",
+  E:"E · Regressão + Bellman → acrescentar REINFORCE (R+B → R+B+E)",
+  F:"F · Regressão + Bellman → acrescentar retropropagação no tempo e REINFORCE (R+B → R+B+D+E)",
 };
 
 export function actorLossPreset(name:typeof presets[number],quadratic:boolean):ActorLoss {

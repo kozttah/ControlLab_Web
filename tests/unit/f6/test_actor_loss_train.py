@@ -179,4 +179,3 @@ def test_harmonic_vi_critic_only_and_frozen_actor_stage_match_combined():
     assert cancelled_actor["status"] == "cancelled"
     assert cancelled_actor["diagnostic"]["status"] == "incomplete"
     assert cancelled_actor["diagnostic"]["executed"] == 0
-

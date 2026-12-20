@@ -210,9 +210,9 @@ def test_phase12_stage_prepare_rejections_and_ctrlab_roundtrip():
     )
 
     # Complete two-stage assay roundtrips through .ctrlab without inventing weights or retraining.
-    complete = request(
-        PREFIX + "train", {"problem": p, "phase": "actor", "weights": critic_snap}
-    )["result"]
+    complete = request(PREFIX + "train", {"problem": p, "phase": "actor", "weights": critic_snap})[
+        "result"
+    ]
     archive = export_meshless_ctrlab(complete["workspace_snapshot"])
     reopened = load_meshless_ctrlab(archive)
     assert reopened["snapshot"]["critic_weights_hash"] == critic_snap["critic_weights_hash"]
@@ -224,4 +224,3 @@ def test_phase12_stage_prepare_rejections_and_ctrlab_roundtrip():
     reopened_legacy = load_meshless_ctrlab(legacy_archive)
     assert reopened_legacy["snapshot"] is None
     assert reopened_legacy["diagnostic"]["status"] == "pending"
-

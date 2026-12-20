@@ -263,4 +263,3 @@ def test_phase12_actor_only_changes_reuse_critic_and_reject_invalid_snapshots():
         )["error"]["code"]
         == "VALIDATION_ERROR"
     )
-

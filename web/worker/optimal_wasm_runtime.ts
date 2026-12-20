@@ -1,14 +1,16 @@
 /**
  * On-demand WebAssembly runtime adapter for the Phase 13 Rust optimal-control kernel.
  *
- * Negotiates ABI version, refreshes TypedArray views after every allocation to stay
- * safe across linear-memory growth, frees buffers deterministically in `finally`,
- * and falls back cleanly to Python on load/ABI failure without retrying cancellations.
+ * Exposes all five Rust WASM capabilities (`tape`, `vi`, `actor`, `howard`, `transport`),
+ * validates ABI version and per-capability exports, invalidates prior runtime state on any
+ * failed reload, refreshes TypedArray views across linear-memory growth, frees all scratch
+ * allocations deterministically in `finally`, and suppresses cancelled / late results.
  */
 
 export const OPTIMAL_WASM_ABI_VERSION = 1;
 
 export type OptimalEngineChoice = "python" | "rust_wasm" | "auto";
+export type WasmCapability = "tape" | "vi" | "actor" | "howard" | "transport";
 
 export interface OptimalEngineReport {
   engine_requested: OptimalEngineChoice;
@@ -16,6 +18,8 @@ export interface OptimalEngineReport {
   abi_version: number | null;
   wasm_available: boolean;
   fallback_reason: string | null;
+  supported_stages?: WasmCapability[];
+  capabilities?: Record<WasmCapability, boolean>;
 }
 
 export interface ExpressionGraphIr {
@@ -32,6 +36,133 @@ export interface ExpressionGraphIr {
   outputs: readonly number[];
 }
 
+export interface WasmExecutionOptions {
+  chunkRows?: number;
+  signal?: { aborted: boolean };
+  taskId?: string;
+  onProgress?: (done: number, total: number) => void;
+}
+
+export interface ViRk4BatchInput {
+  dynIr: ExpressionGraphIr;
+  costIr?: ExpressionGraphIr | null;
+  xBatch: Float64Array;
+  uBatch: Float64Array;
+  d: number;
+  m: number;
+  dt: number;
+  substeps: number;
+  xLo: Float64Array;
+  xHi: Float64Array;
+  tLo: Float64Array;
+  tHi: Float64Array;
+}
+
+export interface ViRk4BatchResult {
+  nextStates: Float64Array;
+  costs: Float64Array;
+  admissible: Uint8Array;
+  terminalHit: Uint8Array;
+}
+
+export interface ActorRk4VjpInput {
+  dynIr: ExpressionGraphIr;
+  costIr?: ExpressionGraphIr | null;
+  x0: Float64Array;
+  u: Float64Array;
+  cotX: Float64Array;
+  cotCost: number;
+  dt: number;
+  substeps: number;
+}
+
+export interface ActorRk4VjpResult {
+  nextState: Float64Array;
+  cost: number;
+  dx0: Float64Array;
+  du: Float64Array;
+}
+
+export interface HowardSolveInput {
+  n: number;
+  a: number;
+  k: number;
+  targetMask: Int32Array;
+  boundaryValues: Float64Array;
+  admissible: Int32Array;
+  costs: Float64Array;
+  indices: Int32Array;
+  weights: Float64Array;
+  terminalSuccessors?: Float64Array | null;
+  initialValues?: Float64Array | null;
+  tol: number;
+  maxPi: number;
+  maxVi: number;
+}
+
+export interface HowardHistoryEntry {
+  iteration: number;
+  value_iterations: number;
+  fixed_residual: number;
+  value_span: number;
+  bellman_residual: number;
+  mean_value: number;
+  saturated_fraction: number;
+  changed_actions: number;
+}
+
+export interface HowardSolveResult {
+  values: Float64Array;
+  policy: Int32Array;
+  status: "converged" | "value_iteration_limit" | "policy_iteration_limit" | "policy_cycle";
+  policy_iterations: number;
+  value_iterations: number;
+  fixed_residual: number;
+  bellman_residual: number;
+  residual: number;
+  value_span: number;
+  cycle_period: number | null;
+  changed_actions: number;
+  history: HowardHistoryEntry[];
+}
+
+export interface UniformTransportInput {
+  dynIr: ExpressionGraphIr;
+  costIr?: ExpressionGraphIr | null;
+  points: Int32Array;
+  xLo: Float64Array;
+  xHi: Float64Array;
+  nodes: Float64Array;
+  actions: Float64Array;
+  d: number;
+  m: number;
+  dt: number;
+  maxPicard?: number;
+  picardTol?: number;
+  lqr?: {
+    xeq: Float64Array;
+    p: Float64Array;
+    cmax: number;
+  } | null;
+}
+
+export interface UniformTransportResult {
+  admissible: Uint8Array;
+  costs: Float64Array;
+  indices: Int32Array;
+  weights: Float64Array;
+  terminalSuccessors: Float64Array | null;
+  picardFailures: number;
+}
+
+export interface WasmOperationCounts {
+  wasm_tape_calls: number;
+  wasm_vi_batches: number;
+  wasm_actor_vjp_calls: number;
+  wasm_howard_solves: number;
+  wasm_transport_tables: number;
+}
+
 interface OptimalWasmExports {
   memory: WebAssembly.Memory;
   cl_abi_version(): number;
@@ -39,7 +170,7 @@ interface OptimalWasmExports {
   cl_free_f64(ptr: number, len: number): void;
   cl_alloc_i32(len: number): number;
   cl_free_i32(ptr: number, len: number): void;
-  cl_tape_eval_vjp(
+  cl_tape_eval_vjp?(
     numSymbols: number,
     nNodes: number,
     nOutputs: number,
@@ -55,6 +186,127 @@ interface OptimalWasmExports {
     outPtr: number,
     dxPtr: number,
   ): number;
+  cl_vi_rk4_batch?(
+    d: number,
+    m: number,
+    nRows: number,
+    dt: number,
+    substeps: number,
+    dynNNodes: number,
+    dynOpcodes: number,
+    dynA: number,
+    dynB: number,
+    dynC: number,
+    dynActive: number,
+    dynOutputs: number,
+    hasCost: number,
+    costNNodes: number,
+    costOpcodes: number,
+    costA: number,
+    costB: number,
+    costC: number,
+    costActive: number,
+    costOutputs: number,
+    xLoPtr: number,
+    xHiPtr: number,
+    tLoPtr: number,
+    tHiPtr: number,
+    xPtr: number,
+    uPtr: number,
+    outXPtr: number,
+    outCostPtr: number,
+    outAdmPtr: number,
+    outTermPtr: number,
+  ): number;
+  cl_actor_rk4_vjp?(
+    d: number,
+    m: number,
+    dt: number,
+    substeps: number,
+    dynNNodes: number,
+    dynOpcodes: number,
+    dynA: number,
+    dynB: number,
+    dynC: number,
+    dynActive: number,
+    dynOutputs: number,
+    hasCost: number,
+    costNNodes: number,
+    costOpcodes: number,
+    costA: number,
+    costB: number,
+    costC: number,
+    costActive: number,
+    costOutputs: number,
+    x0Ptr: number,
+    uPtr: number,
+    cotXPtr: number,
+    cotCost: number,
+    outXPtr: number,
+    outCostPtr: number,
+    outDx0Ptr: number,
+    outDuPtr: number,
+  ): number;
+  cl_howard_solve?(
+    n: number,
+    a: number,
+    k: number,
+    targetPtr: number,
+    bvalsPtr: number,
+    admPtr: number,
+    costsPtr: number,
+    indicesPtr: number,
+    weightsPtr: number,
+    hasTerminal: number,
+    terminalPtr: number,
+    hasInitial: number,
+    initialPtr: number,
+    tol: number,
+    maxPi: number,
+    maxVi: number,
+    outValuesPtr: number,
+    outPolicyPtr: number,
+    outMetaPtr: number,
+    outHistoryPtr: number,
+  ): number;
+  cl_transport_uniform?(
+    d: number,
+    m: number,
+    nNodes: number,
+    nActions: number,
+    dt: number,
+    maxPicard: number,
+    picardTol: number,
+    dynNNodes: number,
+    dynOpcodes: number,
+    dynA: number,
+    dynB: number,
+    dynC: number,
+    dynActive: number,
+    dynOutputs: number,
+    hasCost: number,
+    costNNodes: number,
+    costOpcodes: number,
+    costA: number,
+    costB: number,
+    costC: number,
+    costActive: number,
+    costOutputs: number,
+    pointsPtr: number,
+    xLoPtr: number,
+    xHiPtr: number,
+    nodesPtr: number,
+    actionsPtr: number,
+    hasLqr: number,
+    lqrXeqPtr: number,
+    lqrPPtr: number,
+    lqrCmax: number,
+    outAdmPtr: number,
+    outCostsPtr: number,
+    outIndicesPtr: number,
+    outWeightsPtr: number,
+    outTerminalPtr: number,
+  ): number;
 }
 
 export interface OptimalWasmLoaderOptions {
@@ -64,17 +316,207 @@ export interface OptimalWasmLoaderOptions {
   instantiateImpl?: (bytes: BufferSource) => Promise<WebAssembly.WebAssemblyInstantiatedSource>;
 }
 
+interface PackedIrPtrs {
+  nNodes: number;
+  opPtr: number;
+  aPtr: number;
+  bPtr: number;
+  cPtr: number;
+  actPtr: number;
+  outPtr: number;
+}
+
+class WasmArena {
+  private readonly ex: OptimalWasmExports;
+  private readonly f64Allocs: Array<{ ptr: number; len: number }> = [];
+  private readonly i32Allocs: Array<{ ptr: number; len: number }> = [];
+
+  constructor(ex: OptimalWasmExports) {
+    this.ex = ex;
+  }
+
+  allocF64(len: number): number {
+    const safeLen = Math.max(1, len);
+    const ptr = this.ex.cl_alloc_f64(safeLen);
+    this.f64Allocs.push({ ptr, len: safeLen });
+    return ptr;
+  }
+
+  allocI32(len: number): number {
+    const safeLen = Math.max(1, len);
+    const ptr = this.ex.cl_alloc_i32(safeLen);
+    this.i32Allocs.push({ ptr, len: safeLen });
+    return ptr;
+  }
+
+  writeF64(ptr: number, data: ArrayLike<number>): void {
+    // Re-acquire view from current memory.buffer in case prior allocs grew memory.
+    new Float64Array(this.ex.memory.buffer).set(data, ptr >> 3);
+  }
+
+  writeI32(ptr: number, data: ArrayLike<number>): void {
+    new Int32Array(this.ex.memory.buffer).set(data, ptr >> 2);
+  }
+
+  readF64(ptr: number, len: number): Float64Array {
+    const view = new Float64Array(this.ex.memory.buffer);
+    return view.slice(ptr >> 3, (ptr >> 3) + len);
+  }
+
+  readI32(ptr: number, len: number): Int32Array {
+    const view = new Int32Array(this.ex.memory.buffer);
+    return view.slice(ptr >> 2, (ptr >> 2) + len);
+  }
+
+  packIr(ir: ExpressionGraphIr): PackedIrPtrs {
+    const nNodes = ir.nodes.length;
+    const nOutputs = ir.outputs.length;
+    if (ir.symbols.length <= 0 || nNodes <= 0 || nOutputs <= 0) {
+      throw new Error("VALIDATION_ERROR");
+    }
+    const opPtr = this.allocI32(nNodes);
+    const aPtr = this.allocI32(nNodes);
+    const bPtr = this.allocI32(nNodes);
+    const cPtr = this.allocF64(nNodes);
+    const actPtr = this.allocI32(nNodes);
+    const outPtr = this.allocI32(nOutputs);
+
+    const ops = new Int32Array(nNodes);
+    const a = new Int32Array(nNodes);
+    const b = new Int32Array(nNodes);
+    const c = new Float64Array(nNodes);
+    const act = new Int32Array(nNodes);
+    const outs = new Int32Array(nOutputs);
+
+    for (let i = 0; i < nNodes; i++) {
+      ops[i] = ir.nodes[i].opcode;
+      a[i] = ir.nodes[i].a;
+      b[i] = ir.nodes[i].b;
+      c[i] = ir.nodes[i].c;
+      act[i] = ir.nodes[i].active ? 1 : 0;
+    }
+    for (let j = 0; j < nOutputs; j++) {
+      outs[j] = ir.outputs[j];
+    }
+
+    this.writeI32(opPtr, ops);
+    this.writeI32(aPtr, a);
+    this.writeI32(bPtr, b);
+    this.writeF64(cPtr, c);
+    this.writeI32(actPtr, act);
+    this.writeI32(outPtr, outs);
+
+    return { nNodes, opPtr, aPtr, bPtr, cPtr, actPtr, outPtr };
+  }
+
+  freeAll(): void {
+    for (let i = this.f64Allocs.length - 1; i >= 0; i--) {
+      const a = this.f64Allocs[i];
+      this.ex.cl_free_f64(a.ptr, a.len);
+    }
+    for (let i = this.i32Allocs.length - 1; i >= 0; i--) {
+      const a = this.i32Allocs[i];
+      this.ex.cl_free_i32(a.ptr, a.len);
+    }
+    this.f64Allocs.length = 0;
+    this.i32Allocs.length = 0;
+  }
+}
+
+function emptyCapabilities(): Record<WasmCapability, boolean> {
+  return {
+    tape: false,
+    vi: false,
+    actor: false,
+    howard: false,
+    transport: false,
+  };
+}
+
+function emptyCounts(): WasmOperationCounts {
+  return {
+    wasm_tape_calls: 0,
+    wasm_vi_batches: 0,
+    wasm_actor_vjp_calls: 0,
+    wasm_howard_solves: 0,
+    wasm_transport_tables: 0,
+  };
+}
+
 export class OptimalWasmRuntime {
   private exports: OptimalWasmExports | null = null;
   private abiVersion: number | null = null;
   private fallbackReason: string | null = null;
+  private capabilities: Record<WasmCapability, boolean> = emptyCapabilities();
+  private counts: WasmOperationCounts = emptyCounts();
   private disposed = false;
+  private loadGeneration = 0;
+  private activeTaskId: string | null = null;
+  private cancelledTasks = new Set<string>();
 
   get available(): boolean {
     return this.exports !== null && !this.disposed;
   }
 
+  hasCapability(cap: WasmCapability): boolean {
+    return this.available && this.capabilities[cap];
+  }
+
+  getOperationCounts(): WasmOperationCounts {
+    return { ...this.counts };
+  }
+
+  resetOperationCounts(): void {
+    this.counts = emptyCounts();
+  }
+
+  beginTask(taskId: string): void {
+    if (this.activeTaskId !== null && this.activeTaskId !== taskId) {
+      this.cancelledTasks.add(this.activeTaskId);
+    }
+    this.cancelledTasks.delete(taskId);
+    this.activeTaskId = taskId;
+  }
+
+  cancelTask(taskId: string): void {
+    this.cancelledTasks.add(taskId);
+    if (this.activeTaskId === taskId) {
+      this.activeTaskId = null;
+    }
+  }
+
+  isTaskCancelled(taskId?: string, signal?: { aborted: boolean }): boolean {
+    if (signal?.aborted) {
+      return true;
+    }
+    if (taskId !== undefined) {
+      if (this.cancelledTasks.has(taskId)) {
+        return true;
+      }
+      if (this.activeTaskId !== null && this.activeTaskId !== taskId) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private assertNotCancelled(options?: WasmExecutionOptions): void {
+    if (this.isTaskCancelled(options?.taskId, options?.signal)) {
+      throw new Error("CANCELLED");
+    }
+  }
+
+  private invalidateLoadedState(reason: string, abi: number | null = null): void {
+    this.exports = null;
+    this.abiVersion = abi;
+    this.capabilities = emptyCapabilities();
+    this.fallbackReason = reason;
+  }
+
   report(requested: OptimalEngineChoice = "python"): OptimalEngineReport {
+    const supported = (Object.keys(this.capabilities) as WasmCapability[]).filter(
+      (k) => this.available && this.capabilities[k],
+    );
     const useWasm = (requested === "rust_wasm" || requested === "auto") && this.available;
     return {
       engine_requested: requested,
@@ -85,12 +527,15 @@ export class OptimalWasmRuntime {
         requested === "rust_wasm" && !this.available
           ? (this.fallbackReason ?? "wasm_unavailable")
           : null,
+      supported_stages: supported,
+      capabilities: { ...this.capabilities },
     };
   }
 
   async load(options: OptimalWasmLoaderOptions): Promise<OptimalEngineReport> {
+    const gen = ++this.loadGeneration;
     if (this.disposed) {
-      this.fallbackReason = "runtime_disposed";
+      this.invalidateLoadedState("runtime_disposed");
       return this.report("rust_wasm");
     }
     try {
@@ -100,19 +545,29 @@ export class OptimalWasmRuntime {
       } else if (options.wasmUrl) {
         const fetcher = options.fetchImpl ?? fetch;
         const resp = await fetcher(options.wasmUrl);
+        if (gen !== this.loadGeneration || this.disposed) {
+          this.invalidateLoadedState("load_superseded");
+          return this.report("rust_wasm");
+        }
         if (!resp.ok) {
-          this.fallbackReason = `load_failed_http_${resp.status}`;
+          this.invalidateLoadedState(`load_failed_http_${resp.status}`);
           return this.report("rust_wasm");
         }
         bytes = await resp.arrayBuffer();
       } else {
-        this.fallbackReason = "missing_wasm_source";
+        this.invalidateLoadedState("missing_wasm_source");
         return this.report("rust_wasm");
       }
 
       const inst = options.instantiateImpl
         ? await options.instantiateImpl(bytes)
         : await WebAssembly.instantiate(bytes, {});
+
+      if (gen !== this.loadGeneration || this.disposed) {
+        this.invalidateLoadedState("load_superseded");
+        return this.report("rust_wasm");
+      }
+
       const raw = inst.instance.exports as unknown as Partial<OptimalWasmExports>;
       if (
         !raw.memory ||
@@ -120,49 +575,62 @@ export class OptimalWasmRuntime {
         typeof raw.cl_alloc_f64 !== "function" ||
         typeof raw.cl_free_f64 !== "function" ||
         typeof raw.cl_alloc_i32 !== "function" ||
-        typeof raw.cl_free_i32 !== "function" ||
-        typeof raw.cl_tape_eval_vjp !== "function"
+        typeof raw.cl_free_i32 !== "function"
       ) {
-        this.fallbackReason = "missing_exports";
+        this.invalidateLoadedState("missing_exports");
         return this.report("rust_wasm");
       }
+
+      const caps: Record<WasmCapability, boolean> = {
+        tape: typeof raw.cl_tape_eval_vjp === "function",
+        vi: typeof raw.cl_vi_rk4_batch === "function",
+        actor: typeof raw.cl_actor_rk4_vjp === "function",
+        howard: typeof raw.cl_howard_solve === "function",
+        transport: typeof raw.cl_transport_uniform === "function",
+      };
+      if (!caps.tape && !caps.vi && !caps.actor && !caps.howard && !caps.transport) {
+        this.invalidateLoadedState("missing_exports");
+        return this.report("rust_wasm");
+      }
+
       const abi = raw.cl_abi_version();
       if (abi !== OPTIMAL_WASM_ABI_VERSION) {
-        this.abiVersion = abi;
-        this.fallbackReason = "incompatible_abi";
+        this.invalidateLoadedState("incompatible_abi", abi);
         return this.report("rust_wasm");
       }
+
       this.exports = raw as OptimalWasmExports;
       this.abiVersion = abi;
+      this.capabilities = caps;
       this.fallbackReason = null;
       return this.report("rust_wasm");
     } catch {
-      this.exports = null;
-      this.fallbackReason = "load_failed";
+      this.invalidateLoadedState("load_failed");
       return this.report("rust_wasm");
     }
+  }
+
+  private requireCapability(cap: WasmCapability): OptimalWasmExports {
+    if (!this.exports || this.disposed) {
+      throw new Error("WASM runtime unavailable");
+    }
+    if (!this.capabilities[cap]) {
+      throw new Error(`WASM_CAPABILITY_MISSING_${cap.toUpperCase()}`);
+    }
+    return this.exports;
   }
 
   evalTapeVjp(
     ir: ExpressionGraphIr,
     xy: Float64Array,
     cotangent: Float64Array,
-    options?: {
-      chunkRows?: number;
-      signal?: { aborted: boolean };
-      onProgress?: (doneRows: number, totalRows: number) => void;
-    },
+    options?: WasmExecutionOptions,
   ): { values: Float64Array; vjp: Float64Array } {
-    if (!this.exports || this.disposed) {
-      throw new Error("WASM runtime unavailable");
-    }
-    if (options?.signal?.aborted) {
-      throw new Error("CANCELLED");
-    }
+    this.assertNotCancelled(options);
+    const ex = this.requireCapability("tape");
     const numSymbols = ir.symbols.length;
-    const nNodes = ir.nodes.length;
     const nOutputs = ir.outputs.length;
-    if (numSymbols <= 0 || nNodes <= 0 || nOutputs <= 0 || xy.length % numSymbols !== 0) {
+    if (numSymbols <= 0 || ir.nodes.length <= 0 || nOutputs <= 0 || xy.length % numSymbols !== 0) {
       throw new Error("VALIDATION_ERROR");
     }
     const totalRows = xy.length / numSymbols;
@@ -170,65 +638,35 @@ export class OptimalWasmRuntime {
       throw new Error("VALIDATION_ERROR");
     }
 
-    const ex = this.exports;
-    const opPtr = ex.cl_alloc_i32(nNodes);
-    const aPtr = ex.cl_alloc_i32(nNodes);
-    const bPtr = ex.cl_alloc_i32(nNodes);
-    const cPtr = ex.cl_alloc_f64(nNodes);
-    const actPtr = ex.cl_alloc_i32(nNodes);
-    const outIdxPtr = ex.cl_alloc_i32(nOutputs);
-
-    const chunkSize = Math.max(1, Math.min(totalRows, options?.chunkRows ?? totalRows));
-    const xyPtr = ex.cl_alloc_f64(chunkSize * numSymbols);
-    const cotPtr = ex.cl_alloc_f64(chunkSize * nOutputs);
-    const resPtr = ex.cl_alloc_f64(chunkSize * nOutputs);
-    const dxPtr = ex.cl_alloc_f64(chunkSize * numSymbols);
-
+    const arena = new WasmArena(ex);
     try {
-      // Acquire views AFTER all allocations so memory.grow cannot detach them.
-      const i32 = () => new Int32Array(ex.memory.buffer);
-      const f64 = () => new Float64Array(ex.memory.buffer);
-
-      const opView = i32().subarray(opPtr >> 2, (opPtr >> 2) + nNodes);
-      const aView = i32().subarray(aPtr >> 2, (aPtr >> 2) + nNodes);
-      const bView = i32().subarray(bPtr >> 2, (bPtr >> 2) + nNodes);
-      const cView = f64().subarray(cPtr >> 3, (cPtr >> 3) + nNodes);
-      const actView = i32().subarray(actPtr >> 2, (actPtr >> 2) + nNodes);
-      const outIdxView = i32().subarray(outIdxPtr >> 2, (outIdxPtr >> 2) + nOutputs);
-
-      for (let i = 0; i < nNodes; i++) {
-        opView[i] = ir.nodes[i].opcode;
-        aView[i] = ir.nodes[i].a;
-        bView[i] = ir.nodes[i].b;
-        cView[i] = ir.nodes[i].c;
-        actView[i] = ir.nodes[i].active ? 1 : 0;
-      }
-      for (let j = 0; j < nOutputs; j++) {
-        outIdxView[j] = ir.outputs[j];
-      }
+      const packed = arena.packIr(ir);
+      const chunkSize = Math.max(1, Math.min(totalRows, options?.chunkRows ?? totalRows));
+      const xyPtr = arena.allocF64(chunkSize * numSymbols);
+      const cotPtr = arena.allocF64(chunkSize * nOutputs);
+      const resPtr = arena.allocF64(chunkSize * nOutputs);
+      const dxPtr = arena.allocF64(chunkSize * numSymbols);
 
       const values = new Float64Array(totalRows * nOutputs);
       const vjp = new Float64Array(totalRows * numSymbols);
 
       for (let start = 0; start < totalRows; start += chunkSize) {
-        if (options?.signal?.aborted) {
-          throw new Error("CANCELLED");
-        }
+        this.assertNotCancelled(options);
         const count = Math.min(chunkSize, totalRows - start);
-        f64().set(xy.subarray(start * numSymbols, (start + count) * numSymbols), xyPtr >> 3);
-        f64().set(cotangent.subarray(start * nOutputs, (start + count) * nOutputs), cotPtr >> 3);
+        arena.writeF64(xyPtr, xy.subarray(start * numSymbols, (start + count) * numSymbols));
+        arena.writeF64(cotPtr, cotangent.subarray(start * nOutputs, (start + count) * nOutputs));
 
-        const rc = ex.cl_tape_eval_vjp(
+        const rc = ex.cl_tape_eval_vjp!(
           numSymbols,
-          nNodes,
+          packed.nNodes,
           nOutputs,
           count,
-          opPtr,
-          aPtr,
-          bPtr,
-          cPtr,
-          actPtr,
-          outIdxPtr,
+          packed.opPtr,
+          packed.aPtr,
+          packed.bPtr,
+          packed.cPtr,
+          packed.actPtr,
+          packed.outPtr,
           xyPtr,
           cotPtr,
           resPtr,
@@ -237,35 +675,501 @@ export class OptimalWasmRuntime {
         if (rc !== 0) {
           throw new Error(`WASM_TAPE_ERROR_${rc}`);
         }
-        // Re-read memory.buffer in case internal scratch Vec grew linear memory.
-        const memF64 = f64();
-        values.set(
-          memF64.subarray(resPtr >> 3, (resPtr >> 3) + count * nOutputs),
-          start * nOutputs,
-        );
-        vjp.set(
-          memF64.subarray(dxPtr >> 3, (dxPtr >> 3) + count * numSymbols),
-          start * numSymbols,
-        );
+        this.counts.wasm_tape_calls += 1;
+        this.assertNotCancelled(options);
+
+        values.set(arena.readF64(resPtr, count * nOutputs), start * nOutputs);
+        vjp.set(arena.readF64(dxPtr, count * numSymbols), start * numSymbols);
         options?.onProgress?.(start + count, totalRows);
       }
+      this.assertNotCancelled(options);
       return { values, vjp };
     } finally {
-      ex.cl_free_f64(dxPtr, chunkSize * numSymbols);
-      ex.cl_free_f64(resPtr, chunkSize * nOutputs);
-      ex.cl_free_f64(cotPtr, chunkSize * nOutputs);
-      ex.cl_free_f64(xyPtr, chunkSize * numSymbols);
-      ex.cl_free_i32(outIdxPtr, nOutputs);
-      ex.cl_free_i32(actPtr, nNodes);
-      ex.cl_free_f64(cPtr, nNodes);
-      ex.cl_free_i32(bPtr, nNodes);
-      ex.cl_free_i32(aPtr, nNodes);
-      ex.cl_free_i32(opPtr, nNodes);
+      arena.freeAll();
+    }
+  }
+
+  evalViRk4Batch(input: ViRk4BatchInput, options?: WasmExecutionOptions): ViRk4BatchResult {
+    this.assertNotCancelled(options);
+    const ex = this.requireCapability("vi");
+    const { d, m, dt, substeps, xBatch, uBatch, xLo, xHi, tLo, tHi } = input;
+    if (
+      d <= 0 ||
+      m <= 0 ||
+      substeps <= 0 ||
+      !Number.isFinite(dt) ||
+      dt <= 0 ||
+      xBatch.length % d !== 0
+    ) {
+      throw new Error("VALIDATION_ERROR");
+    }
+    const nRows = xBatch.length / d;
+    if (
+      uBatch.length !== nRows * m ||
+      xLo.length !== d ||
+      xHi.length !== d ||
+      tLo.length !== d ||
+      tHi.length !== d
+    ) {
+      throw new Error("VALIDATION_ERROR");
+    }
+
+    const arena = new WasmArena(ex);
+    try {
+      const dyn = arena.packIr(input.dynIr);
+      const hasCost = input.costIr ? 1 : 0;
+      const cost = input.costIr
+        ? arena.packIr(input.costIr)
+        : {
+            nNodes: 0,
+            opPtr: arena.allocI32(1),
+            aPtr: arena.allocI32(1),
+            bPtr: arena.allocI32(1),
+            cPtr: arena.allocF64(1),
+            actPtr: arena.allocI32(1),
+            outPtr: arena.allocI32(1),
+          };
+
+      const xLoPtr = arena.allocF64(d);
+      const xHiPtr = arena.allocF64(d);
+      const tLoPtr = arena.allocF64(d);
+      const tHiPtr = arena.allocF64(d);
+      arena.writeF64(xLoPtr, xLo);
+      arena.writeF64(xHiPtr, xHi);
+      arena.writeF64(tLoPtr, tLo);
+      arena.writeF64(tHiPtr, tHi);
+
+      const chunkSize = Math.max(1, Math.min(nRows, options?.chunkRows ?? nRows));
+      const xPtr = arena.allocF64(chunkSize * d);
+      const uPtr = arena.allocF64(chunkSize * m);
+      const outXPtr = arena.allocF64(chunkSize * d);
+      const outCostPtr = arena.allocF64(chunkSize);
+      const outAdmPtr = arena.allocI32(chunkSize);
+      const outTermPtr = arena.allocI32(chunkSize);
+
+      const nextStates = new Float64Array(nRows * d);
+      const costs = new Float64Array(nRows);
+      const admissible = new Uint8Array(nRows);
+      const terminalHit = new Uint8Array(nRows);
+
+      for (let start = 0; start < nRows; start += chunkSize) {
+        this.assertNotCancelled(options);
+        const count = Math.min(chunkSize, nRows - start);
+        arena.writeF64(xPtr, xBatch.subarray(start * d, (start + count) * d));
+        arena.writeF64(uPtr, uBatch.subarray(start * m, (start + count) * m));
+
+        const rc = ex.cl_vi_rk4_batch!(
+          d,
+          m,
+          count,
+          dt,
+          substeps,
+          dyn.nNodes,
+          dyn.opPtr,
+          dyn.aPtr,
+          dyn.bPtr,
+          dyn.cPtr,
+          dyn.actPtr,
+          dyn.outPtr,
+          hasCost,
+          cost.nNodes,
+          cost.opPtr,
+          cost.aPtr,
+          cost.bPtr,
+          cost.cPtr,
+          cost.actPtr,
+          cost.outPtr,
+          xLoPtr,
+          xHiPtr,
+          tLoPtr,
+          tHiPtr,
+          xPtr,
+          uPtr,
+          outXPtr,
+          outCostPtr,
+          outAdmPtr,
+          outTermPtr,
+        );
+        if (rc !== 0) {
+          throw new Error(`WASM_VI_ERROR_${rc}`);
+        }
+        this.counts.wasm_vi_batches += 1;
+        this.assertNotCancelled(options);
+
+        nextStates.set(arena.readF64(outXPtr, count * d), start * d);
+        costs.set(arena.readF64(outCostPtr, count), start);
+        const admI32 = arena.readI32(outAdmPtr, count);
+        const termI32 = arena.readI32(outTermPtr, count);
+        for (let i = 0; i < count; i++) {
+          admissible[start + i] = admI32[i] !== 0 ? 1 : 0;
+          terminalHit[start + i] = termI32[i] !== 0 ? 1 : 0;
+        }
+        options?.onProgress?.(start + count, nRows);
+      }
+      this.assertNotCancelled(options);
+      return { nextStates, costs, admissible, terminalHit };
+    } finally {
+      arena.freeAll();
+    }
+  }
+
+  evalActorRk4Vjp(input: ActorRk4VjpInput, options?: WasmExecutionOptions): ActorRk4VjpResult {
+    this.assertNotCancelled(options);
+    const ex = this.requireCapability("actor");
+    const d = input.x0.length;
+    const m = input.u.length;
+    if (
+      d <= 0 ||
+      m <= 0 ||
+      input.cotX.length !== d ||
+      input.substeps <= 0 ||
+      !Number.isFinite(input.dt) ||
+      input.dt <= 0
+    ) {
+      throw new Error("VALIDATION_ERROR");
+    }
+
+    const arena = new WasmArena(ex);
+    try {
+      const dyn = arena.packIr(input.dynIr);
+      const hasCost = input.costIr ? 1 : 0;
+      const cost = input.costIr
+        ? arena.packIr(input.costIr)
+        : {
+            nNodes: 0,
+            opPtr: arena.allocI32(1),
+            aPtr: arena.allocI32(1),
+            bPtr: arena.allocI32(1),
+            cPtr: arena.allocF64(1),
+            actPtr: arena.allocI32(1),
+            outPtr: arena.allocI32(1),
+          };
+
+      const x0Ptr = arena.allocF64(d);
+      const uPtr = arena.allocF64(m);
+      const cotXPtr = arena.allocF64(d);
+      const outXPtr = arena.allocF64(d);
+      const outCostPtr = arena.allocF64(1);
+      const outDx0Ptr = arena.allocF64(d);
+      const outDuPtr = arena.allocF64(m);
+
+      arena.writeF64(x0Ptr, input.x0);
+      arena.writeF64(uPtr, input.u);
+      arena.writeF64(cotXPtr, input.cotX);
+
+      const rc = ex.cl_actor_rk4_vjp!(
+        d,
+        m,
+        input.dt,
+        input.substeps,
+        dyn.nNodes,
+        dyn.opPtr,
+        dyn.aPtr,
+        dyn.bPtr,
+        dyn.cPtr,
+        dyn.actPtr,
+        dyn.outPtr,
+        hasCost,
+        cost.nNodes,
+        cost.opPtr,
+        cost.aPtr,
+        cost.bPtr,
+        cost.cPtr,
+        cost.actPtr,
+        cost.outPtr,
+        x0Ptr,
+        uPtr,
+        cotXPtr,
+        input.cotCost,
+        outXPtr,
+        outCostPtr,
+        outDx0Ptr,
+        outDuPtr,
+      );
+      if (rc !== 0) {
+        throw new Error(`WASM_ACTOR_ERROR_${rc}`);
+      }
+      this.counts.wasm_actor_vjp_calls += 1;
+      this.assertNotCancelled(options);
+
+      return {
+        nextState: arena.readF64(outXPtr, d),
+        cost: arena.readF64(outCostPtr, 1)[0],
+        dx0: arena.readF64(outDx0Ptr, d),
+        du: arena.readF64(outDuPtr, m),
+      };
+    } finally {
+      arena.freeAll();
+    }
+  }
+
+  solveHoward(input: HowardSolveInput, options?: WasmExecutionOptions): HowardSolveResult {
+    this.assertNotCancelled(options);
+    const ex = this.requireCapability("howard");
+    const { n, a, k, tol, maxPi, maxVi } = input;
+    if (
+      n <= 0 ||
+      a <= 0 ||
+      k <= 0 ||
+      maxPi <= 0 ||
+      maxVi <= 0 ||
+      !Number.isFinite(tol) ||
+      tol <= 0 ||
+      input.targetMask.length !== n ||
+      input.boundaryValues.length !== n ||
+      input.admissible.length !== n * a ||
+      input.costs.length !== n * a ||
+      input.indices.length !== n * a * k ||
+      input.weights.length !== n * a * k
+    ) {
+      throw new Error("VALIDATION_ERROR");
+    }
+    if (input.terminalSuccessors && input.terminalSuccessors.length !== n * a) {
+      throw new Error("VALIDATION_ERROR");
+    }
+    if (input.initialValues && input.initialValues.length !== n) {
+      throw new Error("VALIDATION_ERROR");
+    }
+
+    const arena = new WasmArena(ex);
+    try {
+      const targetPtr = arena.allocI32(n);
+      const bvalsPtr = arena.allocF64(n);
+      const admPtr = arena.allocI32(n * a);
+      const costsPtr = arena.allocF64(n * a);
+      const indicesPtr = arena.allocI32(n * a * k);
+      const weightsPtr = arena.allocF64(n * a * k);
+
+      const hasTerminal = input.terminalSuccessors ? 1 : 0;
+      const terminalPtr = arena.allocF64(hasTerminal ? n * a : 1);
+      const hasInitial = input.initialValues ? 1 : 0;
+      const initialPtr = arena.allocF64(hasInitial ? n : 1);
+
+      const outValuesPtr = arena.allocF64(n);
+      const outPolicyPtr = arena.allocI32(n);
+      const outMetaPtr = arena.allocF64(7);
+      const outHistoryPtr = arena.allocF64(maxPi * 8);
+
+      arena.writeI32(targetPtr, input.targetMask);
+      arena.writeF64(bvalsPtr, input.boundaryValues);
+      arena.writeI32(admPtr, input.admissible);
+      arena.writeF64(costsPtr, input.costs);
+      arena.writeI32(indicesPtr, input.indices);
+      arena.writeF64(weightsPtr, input.weights);
+      if (input.terminalSuccessors) {
+        arena.writeF64(terminalPtr, input.terminalSuccessors);
+      }
+      if (input.initialValues) {
+        arena.writeF64(initialPtr, input.initialValues);
+      }
+
+      const statusCode = ex.cl_howard_solve!(
+        n,
+        a,
+        k,
+        targetPtr,
+        bvalsPtr,
+        admPtr,
+        costsPtr,
+        indicesPtr,
+        weightsPtr,
+        hasTerminal,
+        terminalPtr,
+        hasInitial,
+        initialPtr,
+        tol,
+        maxPi,
+        maxVi,
+        outValuesPtr,
+        outPolicyPtr,
+        outMetaPtr,
+        outHistoryPtr,
+      );
+      if (statusCode < 0) {
+        throw new Error(`WASM_HOWARD_ERROR_${statusCode}`);
+      }
+      this.counts.wasm_howard_solves += 1;
+      this.assertNotCancelled(options);
+
+      const statusNames: HowardSolveResult["status"][] = [
+        "converged",
+        "value_iteration_limit",
+        "policy_iteration_limit",
+        "policy_cycle",
+      ];
+      const meta = arena.readF64(outMetaPtr, 7);
+      const nIters = Math.trunc(meta[0]);
+      const histRaw = arena.readF64(outHistoryPtr, nIters * 8);
+      const history: HowardHistoryEntry[] = [];
+      for (let i = 0; i < nIters; i++) {
+        const base = i * 8;
+        history.push({
+          iteration: Math.trunc(histRaw[base]),
+          value_iterations: Math.trunc(histRaw[base + 1]),
+          fixed_residual: histRaw[base + 2],
+          value_span: histRaw[base + 3],
+          bellman_residual: histRaw[base + 4],
+          mean_value: histRaw[base + 5],
+          saturated_fraction: histRaw[base + 6],
+          changed_actions: Math.trunc(histRaw[base + 7]),
+        });
+      }
+      return {
+        values: arena.readF64(outValuesPtr, n),
+        policy: arena.readI32(outPolicyPtr, n),
+        status: statusNames[statusCode] ?? "policy_iteration_limit",
+        policy_iterations: nIters,
+        value_iterations: Math.trunc(meta[1]),
+        fixed_residual: meta[2],
+        bellman_residual: meta[5],
+        residual: meta[5],
+        value_span: meta[3],
+        cycle_period: meta[4] > 0 ? Math.trunc(meta[4]) : null,
+        changed_actions: Math.trunc(meta[6]),
+        history,
+      };
+    } finally {
+      arena.freeAll();
+    }
+  }
+
+  buildUniformTransport(
+    input: UniformTransportInput,
+    options?: WasmExecutionOptions,
+  ): UniformTransportResult {
+    this.assertNotCancelled(options);
+    const ex = this.requireCapability("transport");
+    const { d, m, dt, points, xLo, xHi, nodes, actions } = input;
+    if (
+      d <= 0 ||
+      m <= 0 ||
+      !Number.isFinite(dt) ||
+      dt <= 0 ||
+      points.length !== d ||
+      xLo.length !== d ||
+      xHi.length !== d ||
+      nodes.length % d !== 0 ||
+      actions.length % m !== 0
+    ) {
+      throw new Error("VALIDATION_ERROR");
+    }
+    const nNodes = nodes.length / d;
+    const nActions = actions.length / m;
+    const k = d + 1;
+    const maxPicard = input.maxPicard ?? 32;
+    const picardTol = input.picardTol ?? 1e-12;
+
+    const arena = new WasmArena(ex);
+    try {
+      const dyn = arena.packIr(input.dynIr);
+      const hasCost = input.costIr ? 1 : 0;
+      const cost = input.costIr
+        ? arena.packIr(input.costIr)
+        : {
+            nNodes: 0,
+            opPtr: arena.allocI32(1),
+            aPtr: arena.allocI32(1),
+            bPtr: arena.allocI32(1),
+            cPtr: arena.allocF64(1),
+            actPtr: arena.allocI32(1),
+            outPtr: arena.allocI32(1),
+          };
+
+      const pointsPtr = arena.allocI32(d);
+      const xLoPtr = arena.allocF64(d);
+      const xHiPtr = arena.allocF64(d);
+      const nodesPtr = arena.allocF64(nNodes * d);
+      const actionsPtr = arena.allocF64(nActions * m);
+
+      const hasLqr = input.lqr ? 1 : 0;
+      const lqrXeqPtr = arena.allocF64(hasLqr ? d : 1);
+      const lqrPPtr = arena.allocF64(hasLqr ? d * d : 1);
+      const lqrCmax = input.lqr ? input.lqr.cmax : 0.0;
+
+      const outAdmPtr = arena.allocI32(nNodes * nActions);
+      const outCostsPtr = arena.allocF64(nNodes * nActions);
+      const outIndicesPtr = arena.allocI32(nNodes * nActions * k);
+      const outWeightsPtr = arena.allocF64(nNodes * nActions * k);
+      const outTerminalPtr = arena.allocF64(nNodes * nActions);
+
+      arena.writeI32(pointsPtr, points);
+      arena.writeF64(xLoPtr, xLo);
+      arena.writeF64(xHiPtr, xHi);
+      arena.writeF64(nodesPtr, nodes);
+      arena.writeF64(actionsPtr, actions);
+      if (input.lqr) {
+        arena.writeF64(lqrXeqPtr, input.lqr.xeq);
+        arena.writeF64(lqrPPtr, input.lqr.p);
+      }
+
+      const fails = ex.cl_transport_uniform!(
+        d,
+        m,
+        nNodes,
+        nActions,
+        dt,
+        maxPicard,
+        picardTol,
+        dyn.nNodes,
+        dyn.opPtr,
+        dyn.aPtr,
+        dyn.bPtr,
+        dyn.cPtr,
+        dyn.actPtr,
+        dyn.outPtr,
+        hasCost,
+        cost.nNodes,
+        cost.opPtr,
+        cost.aPtr,
+        cost.bPtr,
+        cost.cPtr,
+        cost.actPtr,
+        cost.outPtr,
+        pointsPtr,
+        xLoPtr,
+        xHiPtr,
+        nodesPtr,
+        actionsPtr,
+        hasLqr,
+        lqrXeqPtr,
+        lqrPPtr,
+        lqrCmax,
+        outAdmPtr,
+        outCostsPtr,
+        outIndicesPtr,
+        outWeightsPtr,
+        outTerminalPtr,
+      );
+      if (fails < 0) {
+        throw new Error(`WASM_TRANSPORT_ERROR_${fails}`);
+      }
+      this.counts.wasm_transport_tables += 1;
+      this.assertNotCancelled(options);
+
+      const admI32 = arena.readI32(outAdmPtr, nNodes * nActions);
+      const admissible = new Uint8Array(nNodes * nActions);
+      for (let i = 0; i < admI32.length; i++) {
+        admissible[i] = admI32[i] !== 0 ? 1 : 0;
+      }
+
+      return {
+        admissible,
+        costs: arena.readF64(outCostsPtr, nNodes * nActions),
+        indices: arena.readI32(outIndicesPtr, nNodes * nActions * k),
+        weights: arena.readF64(outWeightsPtr, nNodes * nActions * k),
+        terminalSuccessors: hasLqr ? arena.readF64(outTerminalPtr, nNodes * nActions) : null,
+        picardFailures: fails,
+      };
+    } finally {
+      arena.freeAll();
     }
   }
 
   dispose(): void {
-    this.exports = null;
     this.disposed = true;
+    this.loadGeneration += 1;
+    this.invalidateLoadedState("runtime_disposed");
+    this.activeTaskId = null;
+    this.cancelledTasks.clear();
   }
 }

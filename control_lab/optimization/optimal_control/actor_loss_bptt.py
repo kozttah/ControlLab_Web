@@ -13,6 +13,11 @@ def actor_input_vjp(actor, y, layers, du, scale_state):
 
 
 def _input_batch(actor, y, layers, du, scale_state):
+    pullback = getattr(actor, "input_pullback", None)
+    if pullback is not None:
+        accelerated = pullback(y, layers, du)
+        if accelerated is not None:
+            return accelerated / scale_state
     delta = du * (1 - y * y)
     for level in range(len(layers) - 1, 0, -1):
         delta = (delta @ actor.params[2 * level].T) * (layers[level] > 0)
@@ -127,10 +132,19 @@ def _block(batch, actor, origins, horizon):
         ids, state, cmd, stage = path.pop()
         adj = batch.score(state, cmd, tail=(value[ids], lam[ids]))
         valid[ids] &= adj.valid
-        factor = (1 / (1 + stage * (1 - value[ids]))) ** 2
         y, layers, _ = actor.forward(model.normalize_state(state))
         delta = adj.du * su
-        lam[ids] = adj.dx + _input_batch(actor, y, layers, delta, batch.scale)
+        pullback = getattr(actor, "trajectory_pullback", None)
+        fused = (
+            pullback(y, layers, delta, stage, value[ids], adj.dx, batch.scale)
+            if pullback is not None
+            else None
+        )
+        if fused is None:
+            factor = (1 / (1 + stage * (1 - value[ids]))) ** 2
+            lam[ids] = adj.dx + _input_batch(actor, y, layers, delta, batch.scale)
+        else:
+            lam[ids], factor = fused
         value[ids] = adj.value
         contributions.append((ids, state, delta, factor))
 

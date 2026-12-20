@@ -42,11 +42,17 @@ def _build_training_rust_contexts(problem, engine: str, rust_kernels=None):
     compose_fn = None
     greedy_fn = None
     gn_fn = None
+    network_forward = None
+    network_vjp = None
+    trajectory_adjoint = None
     if rust_kernels is not None:
         retains = bool(rust_kernels.get("retained_rk4"))
         compose_fn = rust_kernels.get("compose_fn")
         greedy_fn = rust_kernels.get("greedy_fn")
         gn_fn = rust_kernels.get("gn_fn")
+        network_forward = rust_kernels.get("network_forward")
+        network_vjp = rust_kernels.get("network_vjp")
+        trajectory_adjoint = rust_kernels.get("trajectory_adjoint")
         vi_fn = rust_kernels["vi_fn"]
         vjp_fn = rust_kernels["vjp_fn"]
     else:
@@ -65,6 +71,16 @@ def _build_training_rust_contexts(problem, engine: str, rust_kernels=None):
         vi_fn = eval_vi_rk4_batch_native
         vjp_fn = eval_actor_rk4_vjp_batch_native
         lib = load_native_lib()
+        if hasattr(lib, "cl_actor_mlp_forward_batch") and hasattr(lib, "cl_actor_mlp_vjp_batch"):
+            from .actor_network import (
+                actor_forward_native,
+                actor_vjp_native,
+                trajectory_adjoint_native,
+            )
+
+            network_forward, network_vjp = actor_forward_native, actor_vjp_native
+            if hasattr(lib, "cl_actor_trajectory_adjoint_batch"):
+                trajectory_adjoint = trajectory_adjoint_native
         if hasattr(lib, "cl_vi_gn_propose_batch"):
             gn_fn = greedy_gn_native
         if hasattr(lib, "cl_vi_greedy_search_batch"):
@@ -96,7 +112,13 @@ def _build_training_rust_contexts(problem, engine: str, rust_kernels=None):
     return (
         requested,
         {**base, "counters": vi_counters},
-        {**base, "counters": actor_counters},
+        {
+            **base,
+            "counters": actor_counters,
+            "network_forward": network_forward,
+            "network_vjp": network_vjp,
+            "trajectory_adjoint": trajectory_adjoint,
+        },
         vi_counters,
         actor_counters,
         None,
@@ -179,11 +201,19 @@ def train_harmonic_vi(
     ]
     n, m = len(problem.states), len(problem.actions)
     critic = Network(n, 1, critic_rng, hidden_layers=_hidden_layers(problem, "critic"))
-    actor = (
-        None
-        if critic_only
-        else Network(n, m, actor_rng, True, hidden_layers=_hidden_layers(problem, "actor"))
-    )
+    actor = None
+    if not critic_only:
+        actor_hidden = _hidden_layers(problem, "actor")
+        if (
+            actor_rust_ctx is not None
+            and actor_rust_ctx["network_forward"] is not None
+            and actor_rust_ctx["network_vjp"] is not None
+        ):
+            from .actor_network import AcceleratedActor
+
+            actor = AcceleratedActor(n, m, actor_rng, actor_hidden, actor_rust_ctx, check)
+        else:
+            actor = Network(n, m, actor_rng, True, hidden_layers=actor_hidden)
     nominal = np.asarray(problem.nominal_action)
     if problem.nominal_action is None:
         nominal = (model.action_lower + model.action_upper) / 2
@@ -428,6 +458,8 @@ def train_harmonic_vi(
             "critic_hash": greedy.critic_hash,
             "vi_evaluations": evaluations,
         }
+        if hasattr(actor, "kernels"):
+            actor.kernels = None  # diagnostics remain the unchanged Python reference
         finished = diagnose_meshless_policy(
             problem,
             _actor(model, actor),

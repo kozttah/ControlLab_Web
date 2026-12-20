@@ -47,7 +47,7 @@
       "2026-12-16": 9,
       "2026-12-17": 39,
       "2026-12-19": 1,
-      "2026-12-20": 38
+      "2026-12-20": 39
     }
   },
   "audit_reference": {
@@ -5184,8 +5184,12 @@
         "WP-P13-PERF-06-F7-TRACE"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python -m pytest -q tests/wasm/test_rust_worker_execution.py tests/performance/test_meshless_worker_perf.py tests/e2e/test_rust_phase13_reopen.py",
-      "status": "PENDING",
-      "origin_ref": "docs/audits/FASE_13_PERF_RUST.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/audits/FASE_13_PERF_RUST.md",
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-PERF-07-F9-BENCH.md",
+      "acceptance_scope": "chromium_desktop_real_worker_paired_scientific_parity_and_profile_specific_speedups_without_auto_promotion",
+      "assessed_commit": "2563b7c27a5fd9e69065b508b05fc96ee6c17de8"
     }
   ],
   "audit_history": [

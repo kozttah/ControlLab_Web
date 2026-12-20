@@ -177,3 +177,13 @@ Aplicar ao JSON abaixo training_method=harmonic_vi, use_gauss_newton=true, train
 
 
 ```
+
+## Fechamento dos sete pacotes de desempenho
+
+Consulte o [benchmark final no Worker real](FASE_13_PERF_RUST_BENCH.md) e o
+[parecer independente da F9](handoffs/WP-P13-PERF-07-F9-BENCH.md). Os 40 pares
+tiveram paridade nos critérios do ensaio. No Chromium desktop medido, o ganho
+mediano no treino completo do VANT foi 3,28× sem Gauss–Newton e 3,37× com ele;
+no ensaio curto acoplado de 20 estados, 13,36–14,09×. O ensaio curto de 6 estados
+sem Gauss–Newton ficou abaixo da meta (2,83×). Rust/WASM permanece selecionável
+na prévia; o modo Automático continua em Python. A versão estável não mudou.

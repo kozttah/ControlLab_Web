@@ -47,7 +47,7 @@
       "2026-12-16": 9,
       "2026-12-17": 39,
       "2026-12-19": 1,
-      "2026-12-20": 36
+      "2026-12-20": 37
     }
   },
   "audit_reference": {
@@ -5134,8 +5134,12 @@
         "WP-P13-PERF-04-F6-GREEDY"
       ],
       "acceptance_cmd": "cargo test --locked --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && cargo build --locked --release --target wasm32-unknown-unknown --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && python -m pytest -q tests/unit/f6/test_rust_training_pipeline.py tests/unit/f6/test_harmonic_batch.py tests/unit/f6/test_rust_perf_actor.py",
-      "status": "PENDING",
-      "origin_ref": "docs/audits/FASE_13_PERF_RUST.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/audits/FASE_13_PERF_RUST.md",
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-PERF-05-F9-ACTOR.md",
+      "acceptance_scope": "native_and_wasm_actor_network_generic_forward_vjp_trajectory_abi_no_worker",
+      "assessed_commit": "c8546a012910c80b38cba9a9c15a1034b7275351"
     },
     {
       "wp_id": "WP-P13-PERF-06-F7-TRACE",

@@ -182,7 +182,42 @@ export interface OptimalControlProblemDto<Target extends OptimalControlTargetDto
   options?: { tolerance?: number; adaptive_tolerance?: number; max_policy_iterations?: number; max_value_iterations?: number; max_refinements?: number };
   model_revision?: number;
 }
-export interface OptimalControlProblemPayload<Target extends OptimalControlTargetDto = OptimalControlBoxTargetDto> { problem: OptimalControlProblemDto<Target>; }
+export type OptimalEngineSelectionDto = "python" | "rust_wasm" | "auto";
+
+export interface OptimalStageProvenanceDto {
+  stage: string;
+  capability: string;
+  contract_version: string;
+  engine_abi_version: string;
+  task_id: string;
+  engine_requested: OptimalEngineSelectionDto;
+  engine_effective: "python" | "rust_wasm" | "hybrid";
+  wasm_available: boolean;
+  executed_in_rust: boolean;
+  mixed_path: boolean;
+  operation_counts: Record<string, number>;
+  fallback_reason: string | null;
+}
+
+export interface OptimalEngineProvenanceDto {
+  contract_version: string;
+  engine_abi_version: string;
+  task_id: string;
+  engine_requested: OptimalEngineSelectionDto;
+  engine_effective: "python" | "rust_wasm" | "hybrid";
+  wasm_available: boolean;
+  execution_verified: boolean;
+  executed_in_rust: boolean;
+  mixed_path: boolean;
+  fallback_reason: string | null;
+  operation_counts: Record<string, number>;
+  stages: Record<string, OptimalStageProvenanceDto>;
+}
+
+export interface OptimalControlProblemPayload<Target extends OptimalControlTargetDto = OptimalControlBoxTargetDto> {
+  problem: OptimalControlProblemDto<Target>;
+  engine?: OptimalEngineSelectionDto;
+}
 export interface OptimalControlObservationDto { initial_state: number[]; horizon: number; step?: number; }
 export interface OptimalControlRolloutPayload<Target extends OptimalControlTargetDto = OptimalControlBoxTargetDto> extends OptimalControlProblemPayload<Target>, OptimalControlObservationDto { solution_token: string; }
 
@@ -198,6 +233,8 @@ export interface OptimalControlRecordDto<Target extends OptimalControlTargetDto 
   target_lqr?: OptimalControlPointLqrEvidenceDto | null;
   result?: OptimalControlSnapshotResult;
   observation?: OptimalControlObservationDto;
+  engine_selection?: OptimalEngineSelectionDto;
+  engine_provenance?: OptimalEngineProvenanceDto;
 }
 export interface OptimalControlFileFields {
   optimal_control?: OptimalControlRecordDto;
@@ -238,6 +275,7 @@ export interface OptimalControlSolveResult<Target extends OptimalControlTargetDt
   } | null;
   workspace_snapshot: OptimalControlRecordDto<Target>;
   target_lqr?: OptimalControlPointLqrEvidenceDto | null;
+  engine_provenance?: OptimalEngineProvenanceDto;
 }
 export interface OptimalControlRolloutResult extends Record<string, unknown> {
   times: number[]; states: number[][]; actions: number[][]; action_indices: number[];

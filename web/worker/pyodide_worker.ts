@@ -1,4 +1,5 @@
 import { isMimoRobustOperation, type MimoRobustProgressEvent } from "../bridge/mimo_robustness.ts";
+import { OptimalRustDispatcher } from "./optimal_rust_dispatch.ts";
 /**
  * Web Worker (type="module") do ControlLab Web:
  * integra WorkerModelStore, PyProxyRegistry, protocolo RPC v1.0, política estrita
@@ -362,6 +363,7 @@ export class PyodideWorkerRuntime {
   public readonly workerId: string;
   public readonly modelStore: WorkerModelStore;
   public readonly pyproxyRegistry: PyProxyRegistry;
+  public readonly optimalRust: OptimalRustDispatcher;
 
   private readonly origin: string;
   private readonly allowedOrigins: Set<string>;
@@ -398,6 +400,7 @@ export class PyodideWorkerRuntime {
     this.pyodideLoader = options.pyodideLoader ?? null;
     this.modelStore = new WorkerModelStore(options.storeOptions);
     this.pyproxyRegistry = new PyProxyRegistry();
+    this.optimalRust = new OptimalRustDispatcher({ baseUrl: this.origin });
   }
 
   public getCapabilities(): CapabilityDescriptor {

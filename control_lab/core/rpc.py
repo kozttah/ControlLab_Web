@@ -340,11 +340,14 @@ def _handle_meshless(
     *,
     progress: Callable[[dict[str, Any]], None] | None = None,
     cancel_check: Callable[[], bool] | None = None,
+    meshless_rust_kernels: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     del store
     from .rpc_meshless import handle
 
-    return handle(req, progress=progress, cancel_check=cancel_check)
+    return handle(
+        req, progress=progress, cancel_check=cancel_check, rust_kernels=meshless_rust_kernels
+    )
 
 
 _DISPATCH_TABLE: dict[str, Callable[[dict[str, Any], Any], dict[str, Any]]] = {
@@ -551,6 +554,7 @@ def dispatch(
     buffers: Mapping[str, Any] | None = None,
     progress: Callable[[dict[str, Any]], None] | None = None,
     cancel_check: Callable[[], bool] | None = None,
+    meshless_rust_kernels: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Despacha RpcRequest canônico (ou envelope Worker) para o motor científico ControlLab.
 
@@ -558,6 +562,7 @@ def dispatch(
     hipótese matemática retorna um `RpcResponse` estritamente válido com `status='failure'`
     e `error` tipado segundo `rpc_response.schema.json`.
     """
+    # Runtime-only bridge callbacks must never pass through the serialized request.
     raw_py = _to_python_native(request)
     if (
         isinstance(raw_py, Mapping)
@@ -635,7 +640,11 @@ def dispatch(
             )
         if handler is _handle_meshless:
             return _handle_meshless(
-                validated_req, resolved_store, progress=progress, cancel_check=cancel_check
+                validated_req,
+                resolved_store,
+                progress=progress,
+                cancel_check=cancel_check,
+                meshless_rust_kernels=meshless_rust_kernels,
             )
         return handler(validated_req, resolved_store)
     except Exception as exc:

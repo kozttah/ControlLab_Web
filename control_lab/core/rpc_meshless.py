@@ -3,11 +3,16 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from threading import Lock
 from typing import Any
 
-from control_lab.diagnostics import CancelledError, ResourceLimitError, build_provenance
+from control_lab.diagnostics import (
+    CancelledError,
+    ResourceLimitError,
+    UnsupportedModelError,
+    build_provenance,
+)
 
 from .meshless import (
     MeshlessProblem,
@@ -270,6 +275,7 @@ def handle(
     *,
     progress: Callable[[dict[str, Any]], None] | None = None,
     cancel_check: Callable[[], bool] | None = None,
+    rust_kernels: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     from .optimal_rust_contract import engine_capabilities, validate_engine_selection
 
@@ -288,6 +294,11 @@ def handle(
             raise _invalid("problem", "Informe a configuração do problema.")
         raw = {**raw, "profile": payload["profile"]}
     problem = MeshlessProblem.from_dict(raw)
+    wasm_available = rust_kernels is not None and all(
+        callable(rust_kernels.get(name)) for name in ("vi_fn", "vjp_fn")
+    )
+    rust_eligible = problem.training_method == "harmonic_vi" and problem.terminal_lqr is None
+    supported = ("vi", "actor") if rust_eligible and wasm_available else ()
     phase = payload.get("phase")
     if "phase" in payload and (
         phase not in ("critic", "actor") or problem.training_method != "harmonic_vi"
@@ -311,9 +322,16 @@ def handle(
         "budget": budget(problem, refit=refit, critic_only=critic_only),
     }
     if operation == PREPARE:
-        result["engine_capabilities"] = engine_capabilities(
-            requested=engine_requested, wasm_available=False
+        capabilities = engine_capabilities(
+            requested=engine_requested,
+            wasm_available=wasm_available,
+            supported_stages=supported,
         )
+        if engine_requested == "auto" or not rust_eligible:
+            capabilities["engine_effective"] = "python"
+        if engine_requested == "rust_wasm" and not rust_eligible:
+            capabilities["fallback_reason"] = "unsupported_meshless_profile"
+        result["engine_capabilities"] = capabilities
         result.update(_prepare_terminal_evidence(problem, cancel_check))
         return _response(req, problem, result, [])
     if not _LOCK.acquire(blocking=False):
@@ -329,6 +347,7 @@ def handle(
             task_id=req["request_id"],
             engine_requested=engine_requested,
             explicit_engine=explicit_engine,
+            rust_kernels=rust_kernels if wasm_available else None,
         )
         result.update(solved)
     except KeyboardInterrupt as exc:
@@ -359,6 +378,7 @@ def _run(
     task_id: str = "meshless",
     engine_requested: str = "python",
     explicit_engine: bool = False,
+    rust_kernels: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     from control_lab.io.meshless import validate_meshless_record, validate_refit_critic
     from control_lab.optimization.optimal_control.meshless_gpi import (
@@ -385,6 +405,86 @@ def _run(
     train_metadata: dict[str, Any] = {}
     if cancel_check is not None and cancel_check():
         raise CancelledError("Ensaio sem malha cancelado antes de começar.")
+    wasm_available = rust_kernels is not None
+    use_rust = operation == TRAIN and engine_requested == "rust_wasm"
+    if use_rust and (
+        not wasm_available
+        or problem.training_method != "harmonic_vi"
+        or problem.terminal_lqr is not None
+    ):
+        reason = "wasm_unavailable" if not wasm_available else "unsupported_meshless_profile"
+        raise UnsupportedModelError(
+            "Rust/WASM forçado indisponível para este treino sem malha.",
+            parameters={"engine": engine_requested, "reason": reason},
+        )
+    training_engine = "rust_wasm" if use_rust else "python"
+
+    def train_vi(*, frozen: Any = None) -> dict[str, Any]:
+        # GPI's dispatch path does not pass backend callbacks to the harmonic trainer.
+        from control_lab.optimization.optimal_control.actor_loss_train import train_harmonic_vi
+
+        trained = train_harmonic_vi(
+            resolved,
+            critic_weights=frozen,
+            critic_only=critic_only,
+            progress=publish,
+            cancelled=cancel_check,
+            engine=training_engine,
+            rust_kernels=rust_kernels if use_rust else None,
+        )
+        if use_rust and (
+            (cancel_check is not None and cancel_check()) or trained.get("status") == "cancelled"
+        ):
+            raise CancelledError("Ensaio sem malha cancelado.")
+        return trained
+
+    def training_stages(trained: dict[str, Any], *, refit: bool) -> list[dict[str, Any]]:
+        r = trained.get("engine_report", {})
+        observed = r.get("stages", {})
+        definitions = []
+        if "vi_history" in trained:
+            vi_history = trained["vi_history"]
+            converged_before_update = (
+                bool(vi_history)
+                and vi_history[-1].get("stop_reason") == "validation_target_tolerance"
+            )
+            iterations = 0 if refit else len(vi_history) - int(converged_before_update)
+            definitions.append(
+                (
+                    "critic_teacher" if refit else "critic_vi",
+                    "critic_vi",
+                    "vi",
+                    {"python_vi_iterations": iterations},
+                )
+            )
+        if not critic_only:
+            definitions.append(
+                (
+                    "actor_refine",
+                    "actor_refine",
+                    "actor",
+                    {"python_actor_reported_epochs": len(trained.get("history", []))},
+                )
+            )
+        stages = [
+            build_stage_execution_provenance(
+                stage=name,
+                capability=capability,
+                task_id=task_id,
+                engine_requested=engine_requested,
+                wasm_available=wasm_available,
+                operation_counts={**observed.get(source, {}), **python_counts},
+                fallback_reason=r.get("fallback_reason"),
+            )
+            for name, source, capability, python_counts in definitions
+        ]
+        if use_rust and not any(row["executed_in_rust"] for row in stages):
+            raise UnsupportedModelError(
+                "Rust/WASM forçado não executou nenhuma operação do treino.",
+                parameters={"engine": engine_requested, "reason": "no_wasm_execution"},
+            )
+        return stages
+
     resolved: Any = problem
     evidence: dict[str, Any] = {}
     if problem.terminal_lqr is not None:
@@ -397,26 +497,13 @@ def _run(
         evidence["target_lqr"] = terminal_lqr_evidence(resolved.terminal_controller)
     if critic_only:
         from control_lab.io.meshless import build_critic_snapshot
-        from control_lab.optimization.optimal_control.actor_loss_train import train_harmonic_vi
 
-        trained = train_harmonic_vi(
-            resolved, critic_only=True, progress=publish, cancelled=cancel_check
-        )
-        vi_iters = max(1, len(trained.get("vi_history", [])))
+        trained = train_vi()
         provenance = build_execution_provenance(
             task_id=task_id,
             engine_requested=engine_requested,
-            wasm_available=False,
-            stages=[
-                build_stage_execution_provenance(
-                    stage="critic_vi",
-                    capability="vi",
-                    task_id=task_id,
-                    engine_requested=engine_requested,
-                    wasm_available=False,
-                    operation_counts={"python_vi_iterations": vi_iters},
-                )
-            ],
+            wasm_available=wasm_available,
+            stages=training_stages(trained, refit=False),
         )
         return {
             **evidence,
@@ -429,55 +516,16 @@ def _run(
     stages: list[dict[str, Any]] = []
     if operation == TRAIN:
         if weights is not None:
-            from control_lab.optimization.optimal_control.actor_loss_train import train_harmonic_vi
-
-            frozen = validate_refit_critic(problem, weights)
-            trained = train_harmonic_vi(
-                resolved, critic_weights=frozen, progress=publish, cancelled=cancel_check
-            )
-            stages.append(
-                build_stage_execution_provenance(
-                    stage="actor_refine",
-                    capability="actor",
-                    task_id=task_id,
-                    engine_requested=engine_requested,
-                    wasm_available=False,
-                    operation_counts={
-                        "python_actor_steps": max(1, len(trained.get("history", [])))
-                    },
-                )
-            )
+            trained = train_vi(frozen=validate_refit_critic(problem, weights))
+        elif problem.training_method == "harmonic_vi":
+            trained = train_vi()
         else:
             trained = train_meshless_gpi(resolved, progress=publish, cancelled=cancel_check)
-            if "vi_history" in trained:
-                stages.append(
-                    build_stage_execution_provenance(
-                        stage="critic_vi",
-                        capability="vi",
-                        task_id=task_id,
-                        engine_requested=engine_requested,
-                        wasm_available=False,
-                        operation_counts={
-                            "python_vi_iterations": max(1, len(trained.get("vi_history", [])))
-                        },
-                    )
-                )
-            stages.append(
-                build_stage_execution_provenance(
-                    stage="actor_refine",
-                    capability="actor",
-                    task_id=task_id,
-                    engine_requested=engine_requested,
-                    wasm_available=False,
-                    operation_counts={
-                        "python_actor_steps": max(1, len(trained.get("history", [])))
-                    },
-                )
-            )
+        stages = training_stages(trained, refit=weights is not None)
         provenance = build_execution_provenance(
             task_id=task_id,
             engine_requested=engine_requested,
-            wasm_available=False,
+            wasm_available=wasm_available,
             stages=stages,
         )
         if trained.get("actor") is None or trained.get("critic") is None:
@@ -533,14 +581,17 @@ def _run(
                 capability="tape",
                 task_id=task_id,
                 engine_requested=engine_requested,
-                wasm_available=False,
+                wasm_available=wasm_available,
+                fallback_reason="diagnostic_uses_python_reference"
+                if engine_requested == "rust_wasm"
+                else None,
                 operation_counts={"python_diagnose_runs": len(diagnostic.get("runs", []))},
             )
         )
         provenance = build_execution_provenance(
             task_id=task_id,
             engine_requested=engine_requested,
-            wasm_available=False,
+            wasm_available=wasm_available,
             stages=stages,
         )
     stored = validate_meshless_record({"problem": normalized, "snapshot": weights})

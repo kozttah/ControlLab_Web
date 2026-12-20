@@ -125,3 +125,58 @@ def test_vi_gn_physical_action_roundtrip_on_asymmetric_box(monkeypatch, use_gn):
     result = train.train_harmonic_vi(Composite())
     assert result["status"] == "completed"
     assert bool(calls) == use_gn
+
+
+def test_harmonic_vi_critic_only_and_frozen_actor_stage_match_combined():
+    from control_lab.diagnostics import CancelledError
+    from control_lab.optimization.optimal_control.actor_loss_train import train_harmonic_vi
+
+    n = 6
+    p = MeshlessProblem.from_dict(
+        {
+            "mode": "meshless",
+            "training_method": "harmonic_vi",
+            "states": [dict(name=f"x{i}", lower=-1, upper=1) for i in range(n)],
+            "actions": [dict(name="u", lower=-1, upper=1)],
+            "dynamics": ["-x0+u", *[f"-x{i}" for i in range(1, n)]],
+            "target": {"lower": [-0.2] * n, "upper": [0.2] * n},
+            "dt": 0.1,
+            "actor_hidden_layers": [3],
+            "critic_hidden_layers": [3],
+            "training": dict(
+                points=80, validation_points=8, updates=2, warmup=0, batch_size=32, seed=11
+            ),
+            "actor_loss": {
+                "pretrain": {"epochs": 1, "weights": {"r": 1.0, "b": 0.5}},
+                "refinement": {"epochs": 0},
+                "horizon": 2,
+            },
+            "test_battery": dict(
+                initial_states=[[0.3] * n, [-0.3] * n], arrival_timeout=0.3, post_contact_window=0.1
+            ),
+        }
+    )
+
+    combined = train_harmonic_vi(p)
+    critic_only = train_harmonic_vi(p, critic_only=True)
+    assert "actor" not in critic_only and "diagnostic" not in critic_only
+    assert critic_only["critic"] == combined["critic"]
+    assert critic_only["vi_history"] == combined["vi_history"]
+    assert critic_only["validation"]["vi_evaluations"] > 0
+
+    staged = train_harmonic_vi(p, critic_weights=critic_only["critic"])
+    assert staged["status"] == "completed"
+    assert staged["vi_history"][0]["stop_reason"] == "reused_critic"
+    assert staged["critic"] == critic_only["critic"]
+    assert staged["actor"] == combined["actor"]
+    assert staged["diagnostic"]["runs"] == combined["diagnostic"]["runs"]
+
+    with pytest.raises(CancelledError):
+        train_harmonic_vi(p, critic_only=True, cancelled=lambda: True)
+    cancelled_actor = train_harmonic_vi(
+        p, critic_weights=critic_only["critic"], cancelled=lambda: True
+    )
+    assert cancelled_actor["status"] == "cancelled"
+    assert cancelled_actor["diagnostic"]["status"] == "incomplete"
+    assert cancelled_actor["diagnostic"]["executed"] == 0
+

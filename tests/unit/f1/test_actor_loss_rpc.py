@@ -171,3 +171,57 @@ def test_explicit_critic_then_actor_without_dummy_fit(monkeypatch):
     assert result["error"] is None, result
     assert result["result"]["weights"]["critic_weights_hash"] == snapshot["critic_weights_hash"]
     assert result["result"]["budget"]["critic_epochs"] == 0
+
+
+def test_phase12_stage_prepare_rejections_and_ctrlab_roundtrip():
+    from control_lab.io.meshless import export_meshless_ctrlab, load_meshless_ctrlab
+
+    p = sample()
+    prep_critic = request(PREFIX + "prepare", {"problem": p, "phase": "critic"})
+    assert prep_critic["error"] is None, prep_critic
+    assert prep_critic["result"]["budget"]["actor_epochs"] == 0
+    assert prep_critic["result"]["budget"]["trace_points"] == 0
+    assert prep_critic["result"]["budget"]["critic_epochs"] == p["training"]["updates"]
+
+    prep_actor = request(PREFIX + "prepare", {"problem": p, "phase": "actor"})
+    assert prep_actor["error"] is None, prep_actor
+    assert prep_actor["result"]["budget"]["critic_epochs"] == 0
+    assert prep_actor["result"]["budget"]["refit"] is True
+    assert prep_actor["result"]["budget"]["actor_epochs"] == 1
+
+    # Invalid phase combinations fail closed.
+    assert (
+        request(PREFIX + "train", {"problem": p, "phase": "actor"})["error"]["code"]
+        == "VALIDATION_ERROR"
+    )
+    critic_snap = request(PREFIX + "train", {"problem": p, "phase": "critic"})["result"][
+        "critic_snapshot"
+    ]
+    assert (
+        request(PREFIX + "train", {"problem": p, "phase": "critic", "weights": critic_snap})[
+            "error"
+        ]["code"]
+        == "VALIDATION_ERROR"
+    )
+    legacy_prob = problem()
+    assert (
+        request(PREFIX + "prepare", {"problem": legacy_prob, "phase": "critic"})["error"]["code"]
+        == "VALIDATION_ERROR"
+    )
+
+    # Complete two-stage assay roundtrips through .ctrlab without inventing weights or retraining.
+    complete = request(
+        PREFIX + "train", {"problem": p, "phase": "actor", "weights": critic_snap}
+    )["result"]
+    archive = export_meshless_ctrlab(complete["workspace_snapshot"])
+    reopened = load_meshless_ctrlab(archive)
+    assert reopened["snapshot"]["critic_weights_hash"] == critic_snap["critic_weights_hash"]
+    assert reopened["snapshot"]["weights_hash"] == complete["weights_hash"]
+    assert reopened["diagnostic"]["status"] == complete["diagnostic"]["status"]
+
+    # Legacy config-only archive does not invent actor weights.
+    legacy_archive = export_meshless_ctrlab({"problem": legacy_prob})
+    reopened_legacy = load_meshless_ctrlab(legacy_archive)
+    assert reopened_legacy["snapshot"] is None
+    assert reopened_legacy["diagnostic"]["status"] == "pending"
+

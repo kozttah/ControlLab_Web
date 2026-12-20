@@ -67,7 +67,7 @@ def assemble():
         shutil.copytree(
             ROOT / "control_lab",
             source / "control_lab",
-            ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+            ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "target"),
         )
         for name in ("pyproject.toml", "README.md", "LICENSE"):
             shutil.copyfile(ROOT / name, source / name)
@@ -98,6 +98,31 @@ def assemble():
                 info.compress_type = zipfile.ZIP_DEFLATED
                 info.external_attr = 0o644 << 16
                 normalized.writestr(info, original.read(name))
+    rust_manifest = ROOT / "control_lab/optimization/optimal_control/rust/Cargo.toml"
+    if rust_manifest.is_file():
+        rust_dir = rust_manifest.parent
+        wasm_out = rust_dir / "target/wasm32-unknown-unknown/release/optimal_control_rust.wasm"
+        rust_env = {
+            **os.environ,
+            "RUSTFLAGS": f"--remap-path-prefix={ROOT}=/controllab",
+        }
+        subprocess.run(
+            [
+                "cargo",
+                "build",
+                "--locked",
+                "--release",
+                "--target",
+                "wasm32-unknown-unknown",
+                "--manifest-path",
+                str(rust_manifest),
+            ],
+            check=True,
+            env=rust_env,
+        )
+        wasm_dst = DIST / "wasm/optimal_control_rust.wasm"
+        wasm_dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(wasm_out, wasm_dst)
     page = (ROOT / "web/app/index.html").read_text(encoding="utf-8")
     if page.count(STATUS_PLACEHOLDER) != 1:
         raise ValueError("Expected one Web release status marker")

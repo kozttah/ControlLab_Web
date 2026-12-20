@@ -34,9 +34,14 @@ WASM_PATH = (
 )
 
 
-def _ensure_wasm_bytes() -> bytes | None:
+DIST_WASM_PATH = ROOT / "web" / "dist" / "wasm" / "optimal_control_rust.wasm"
+
+
+def _ensure_wasm_bytes() -> bytes:
+    if DIST_WASM_PATH.is_file():
+        return DIST_WASM_PATH.read_bytes()
     if not WASM_PATH.exists() and shutil.which("cargo"):
-        proc = subprocess.run(
+        subprocess.run(
             [
                 "cargo",
                 "build",
@@ -47,11 +52,10 @@ def _ensure_wasm_bytes() -> bytes | None:
                 "--manifest-path",
                 str(RUST_MANIFEST),
             ],
-            check=False,
+            check=True,
         )
-        if proc.returncode != 0:
-            return None
-    return WASM_PATH.read_bytes() if WASM_PATH.exists() else None
+    assert WASM_PATH.is_file(), f"Missing compiled WASM artifact at {DIST_WASM_PATH} or {WASM_PATH}"
+    return WASM_PATH.read_bytes()
 
 
 def test_browser_wasm_matches_python_on_unseen_runtime_plant_and_rejects_corrupt_ir():
@@ -71,8 +75,6 @@ def test_browser_wasm_matches_python_on_unseen_runtime_plant_and_rejects_corrupt
         validate_expression_graph(corrupt)
 
     wasm_bytes = _ensure_wasm_bytes()
-    if wasm_bytes is None:
-        pytest.skip("wasm32-unknown-unknown target unavailable in this runner")
 
     rng = np.random.default_rng(13)
     pts = rng.uniform(-0.8, 0.8, size=(6, 5))

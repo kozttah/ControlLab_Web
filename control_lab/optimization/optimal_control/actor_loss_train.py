@@ -16,8 +16,110 @@ from .reverse_objective import adjoint_problem_score
 from .terminal_meshless import resolve_meshless_terminal
 
 
+def _build_training_rust_contexts(problem, engine: str, rust_kernels=None):
+    """Build per-stage Rust contexts (critic_vi and actor_refine) when accelerated mode is active."""
+    from control_lab.core.optimal_rust_contract import (
+        compile_expression_graph,
+        validate_engine_selection,
+    )
+
+    requested = validate_engine_selection(engine, default="python")
+    vi_counters: dict[str, int] = {}
+    actor_counters: dict[str, int] = {}
+    if requested == "python":
+        return requested, None, None, vi_counters, actor_counters, None
+    if getattr(problem, "terminal_controller", None) is not None:
+        return (
+            requested,
+            None,
+            None,
+            vi_counters,
+            actor_counters,
+            "terminal_lqr_uses_python_reference",
+        )
+
+    if rust_kernels is not None:
+        vi_fn = rust_kernels["vi_fn"]
+        vjp_fn = rust_kernels["vjp_fn"]
+    else:
+        from .rust_bridge import (
+            eval_actor_rk4_vjp_batch_native,
+            eval_vi_rk4_batch_native,
+            native_lib_available,
+        )
+
+        if not native_lib_available():
+            return requested, None, None, vi_counters, actor_counters, "rust_native_unavailable"
+        vi_fn = eval_vi_rk4_batch_native
+        vjp_fn = eval_actor_rk4_vjp_batch_native
+
+    symbols = [v.name for v in (*problem.states, *problem.actions)]
+    dyn_ir = compile_expression_graph(problem.dynamics, symbols)
+    cost = problem.cost
+    is_quad = hasattr(cost, "state_reference")
+    cost_ir = (
+        compile_expression_graph([cost], symbols) if (cost is not None and not is_quad) else None
+    )
+    base = {
+        "dyn_ir": dyn_ir,
+        "cost_ir": cost_ir,
+        "is_quadratic_cost": is_quad,
+        "vi_fn": vi_fn,
+        "vjp_fn": vjp_fn,
+    }
+    return (
+        requested,
+        {**base, "counters": vi_counters},
+        {**base, "counters": actor_counters},
+        vi_counters,
+        actor_counters,
+        None,
+    )
+
+
+def _summarize_training_engine(
+    requested: str,
+    vi_counters: dict[str, int],
+    actor_counters: dict[str, int],
+    fallback_reason: str | None,
+    *,
+    critic_only: bool,
+) -> dict[str, object]:
+    rust_vi = vi_counters.get("rust_vi_batches", 0) + vi_counters.get("rust_actor_vjp_batches", 0)
+    rust_actor = actor_counters.get("rust_vi_batches", 0) + actor_counters.get(
+        "rust_actor_vjp_batches", 0
+    )
+    total_rust = rust_vi + rust_actor
+    effective = "hybrid" if total_rust > 0 else "python"
+    stages: dict[str, dict[str, int]] = {"critic_vi": dict(vi_counters)}
+    if not critic_only:
+        stages["actor_refine"] = dict(actor_counters)
+    return {
+        "engine_requested": requested,
+        "engine_effective": effective,
+        "executed_in_rust": total_rust > 0,
+        "fallback_reason": fallback_reason,
+        "stages": stages,
+        "python_retained_operations": [
+            "mlp_forward_backward",
+            "adam_update",
+            "sampling",
+            "gauss_newton_proposal",
+            "reinforce_rollout",
+            "diagnostic_battery",
+        ],
+    }
+
+
 def train_harmonic_vi(
-    problem, *, critic_weights=None, critic_only=False, progress=None, cancelled=None
+    problem,
+    *,
+    critic_weights=None,
+    critic_only=False,
+    progress=None,
+    cancelled=None,
+    engine="python",
+    rust_kernels=None,
 ):
     """Train the two networks in separate stages, with no actor input to VI."""
     from .meshless_gpi import (
@@ -31,6 +133,9 @@ def train_harmonic_vi(
 
     check = cancelled or (lambda: False)
     problem = resolve_meshless_terminal(problem, cancelled=check)
+    requested_engine, vi_rust_ctx, actor_rust_ctx, vi_counters, actor_counters, engine_fallback = (
+        _build_training_rust_contexts(problem, engine, rust_kernels=rust_kernels)
+    )
     start = perf_counter()
     spec = problem.training
     settings = problem.actor_loss
@@ -58,7 +163,12 @@ def train_harmonic_vi(
 
     def objective(parameters):
         return adjoint_problem_score(
-            problem, model, snapshot(parameters), cancel=check, batched=True
+            problem,
+            model,
+            snapshot(parameters),
+            cancel=check,
+            batched=True,
+            rust_context=vi_rust_ctx,
         )
 
     evaluations = 0
@@ -158,6 +268,13 @@ def train_harmonic_vi(
                 "vi_history": vi_history,
                 "training_seconds": perf_counter() - start,
                 "validation": {"vi_evaluations": evaluations},
+                "engine_report": _summarize_training_engine(
+                    requested_engine,
+                    vi_counters,
+                    actor_counters,
+                    engine_fallback,
+                    critic_only=True,
+                ),
             }
         assert actor is not None
         if greedy.admissible.sum() <= sum(w.size for w in actor.params):
@@ -165,7 +282,9 @@ def train_harmonic_vi(
         X = x[greedy.admissible]
         U = model.normalize_action(greedy.actions[greedy.admissible])
         Q = greedy.scores[greedy.admissible]
-        frozen_objective = adjoint_problem_score(problem, model, critic, cancel=check, batched=True)
+        frozen_objective = adjoint_problem_score(
+            problem, model, critic, cancel=check, batched=True, rust_context=actor_rust_ctx
+        )
 
         def value(xi):
             return critic.input_gradient(model.normalize_state(xi))[0]
@@ -309,4 +428,11 @@ def train_harmonic_vi(
         "model_revision": problem.model_revision,
         "validation": probes,
         "resources": estimate_meshless_gpi_resources(problem),
+        "engine_report": _summarize_training_engine(
+            requested_engine,
+            vi_counters,
+            actor_counters,
+            engine_fallback,
+            critic_only=False,
+        ),
     }

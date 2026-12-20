@@ -199,6 +199,75 @@ pub fn rk4_step_vjp(
     Ok(())
 }
 
+/// Batched RK4 forward + reverse-mode VJP over `n_rows` transitions.
+/// Invalid rows (tape domain/numeric error) receive `out_valid[r] = 0` and zeroed gradients.
+#[allow(clippy::too_many_arguments)]
+pub fn rk4_batch_vjp(
+    dyn_tape: &Tape,
+    cost_tape: Option<&Tape>,
+    x0_batch: &[f64],
+    u_batch: &[f64],
+    d: usize,
+    m: usize,
+    dt: f64,
+    substeps: usize,
+    cot_x_batch: &[f64],
+    cot_cost_batch: &[f64],
+    out_x_batch: &mut [f64],
+    out_cost_batch: &mut [f64],
+    out_dx0_batch: &mut [f64],
+    out_du_batch: &mut [f64],
+    out_valid: &mut [i32],
+) -> Result<(), TapeError> {
+    if d == 0 || m == 0 || substeps == 0 || !dt.is_finite() || dt <= 0.0 {
+        return Err(TapeError::InvalidGraph);
+    }
+    let n_rows = out_valid.len();
+    if x0_batch.len() != n_rows * d
+        || u_batch.len() != n_rows * m
+        || cot_x_batch.len() != n_rows * d
+        || cot_cost_batch.len() != n_rows
+        || out_x_batch.len() != n_rows * d
+        || out_cost_batch.len() != n_rows
+        || out_dx0_batch.len() != n_rows * d
+        || out_du_batch.len() != n_rows * m
+    {
+        return Err(TapeError::InvalidGraph);
+    }
+    for r in 0..n_rows {
+        let xd = r * d..(r + 1) * d;
+        let um = r * m..(r + 1) * m;
+        let mut cost_val = 0.0;
+        match rk4_step_vjp(
+            dyn_tape,
+            cost_tape,
+            &x0_batch[xd.clone()],
+            &u_batch[um.clone()],
+            dt,
+            substeps,
+            &cot_x_batch[xd.clone()],
+            cot_cost_batch[r],
+            &mut out_x_batch[xd.clone()],
+            &mut cost_val,
+            &mut out_dx0_batch[xd.clone()],
+            &mut out_du_batch[um.clone()],
+        ) {
+            Ok(()) => {
+                out_cost_batch[r] = cost_val;
+                out_valid[r] = 1;
+            }
+            Err(_) => {
+                out_x_batch[xd.clone()].copy_from_slice(&x0_batch[xd.clone()]);
+                out_cost_batch[r] = 0.0;
+                out_dx0_batch[xd].fill(0.0);
+                out_du_batch[um].fill(0.0);
+                out_valid[r] = 0;
+            }
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -17,7 +17,7 @@ class Scores(NamedTuple):
 class BatchObjective:
     """Reuse the expression tapes. No RK stages survive a call to score()."""
 
-    def __init__(self, model, network, tape, cost, cost_tape, cancel, width):
+    def __init__(self, model, network, tape, cost, cost_tape, cancel, width, *, rust_context=None):
         self.model = model
         self.network = network
         self.tape = tape
@@ -27,6 +27,7 @@ class BatchObjective:
         self.width = width
         self.n = len(model.state_lower)
         self.scale = (model.state_upper - model.state_lower) / 2
+        self.rust_context = rust_context
 
     def check(self):
         if self.cancel is not None and self.cancel():
@@ -37,6 +38,9 @@ class BatchObjective:
         return ((x >= m.target_lower) & (x <= m.target_upper)).all(axis=1)
 
     def tail(self, x):
+        if self.rust_context is not None:
+            counters = self.rust_context["counters"]
+            counters["python_mlp_evals"] = counters.get("python_mlp_evals", 0) + 1
         w, saved, _ = self.network.forward(self.model.normalize_state(x))
         w = np.where(self.target(x)[:, None], 0.0, w)
         b = w * (1 - w)
@@ -62,8 +66,48 @@ class BatchObjective:
         v = c.constant + (x * q).sum(1) + (u * r).sum(1)
         return v, 2 * q, 2 * r
 
+    def _rust_forward_batch(self, x, u):
+        ctx = self.rust_context
+        m = self.model
+        ok = ((m.action_lower <= u) & (u <= m.action_upper)).all(1)
+        y, g_rust, adm_rust, _term = ctx["vi_fn"](
+            ctx["dyn_ir"],
+            ctx["cost_ir"],
+            x,
+            u,
+            dt=m.dt,
+            substeps=m.substeps,
+            x_lo=m.state_lower,
+            x_hi=m.state_upper,
+            t_lo=m.target_lower,
+            t_hi=m.target_upper,
+        )
+        counters = ctx["counters"]
+        counters["rust_vi_batches"] = counters.get("rust_vi_batches", 0) + 1
+        counters["rust_vi_rows"] = counters.get("rust_vi_rows", 0) + len(x)
+        ok &= adm_rust
+        y = np.where(ok[:, None], y, x)
+        if ctx["is_quadratic_cost"]:
+            l0, x0, u0 = self.running(x, u, True)
+            l1, x1, u1 = self.running(y, u, True)
+            g = m.dt * (l0 / 2 + l1 / 2)
+            ok &= (l0 > 0) & ((l1 > 0) | ((l1 == 0) & self.target(y))) & (g > 0) & np.isfinite(g)
+            return y, g, ok, (x0, u0, x1, u1)
+        if ctx["cost_ir"] is not None:
+            l0, _, _ = self.running(x, u, False)
+            l1, _, _ = self.running(y, u, False)
+            ok &= (l0 > 0) & ((l1 > 0) | ((l1 == 0) & self.target(y))) & (g_rust > 0)
+            ok &= np.isfinite(g_rust)
+        else:
+            ok &= (g_rust > 0) & np.isfinite(g_rust)
+        return y, g_rust, ok, None
+
     def hold(self, x, u, reverse=False):
         """Hold one command. Reject a row before evaluating any out-of-box stage."""
+        if self.rust_context is not None and not reverse:
+            self.check()
+            y, g, ok, _ = self._rust_forward_batch(x, u)
+            return y, g, ok, (None, None, None, None, None)
         m = self.model
         h = m.dt / m.substeps
         ok = ((m.action_lower <= u) & (u <= m.action_upper)).all(1)
@@ -117,6 +161,8 @@ class BatchObjective:
 
     def score(self, x, u, tail=None):
         """Physical adjoints for nonterminal origins, including any supplied future VJP."""
+        if self.rust_context is not None:
+            return self._score_rust(x, u, tail=tail)
         y, g, ok, (saved, x0, u0, x1, u1) = self.hold(x, u, reverse=True)
         w, b = self.tail(y) if tail is None else tail
         inv = 1 / (1 + g * (1 - w))
@@ -144,6 +190,49 @@ class BatchObjective:
             ok,
         )
 
+    def _score_rust(self, x, u, tail=None):
+        ctx = self.rust_context
+        self.check()
+        y, g, ok, quad_grads = self._rust_forward_batch(x, u)
+        w, b = self.tail(y) if tail is None else tail
+        inv = 1.0 / (1.0 + g * (1.0 - w))
+        cot_x = b * (inv[:, None] ** 2)
+        cot_g = ((1.0 - w) * inv) ** 2
+        if quad_grads is not None:
+            x0_g, u0_g, x1_g, u1_g = quad_grads
+            weight = (cot_g * (self.model.dt / 2.0))[:, None]
+            cot_x_eff = cot_x + weight * x1_g
+            cot_g_eff = np.zeros(len(x), dtype=np.float64)
+        else:
+            x0_g = u0_g = u1_g = weight = None
+            cot_x_eff = cot_x
+            cot_g_eff = cot_g
+
+        _y2, _g2, dx, du, vjp_ok = ctx["vjp_fn"](
+            ctx["dyn_ir"],
+            ctx["cost_ir"],
+            x,
+            u,
+            cot_x_eff,
+            cot_g_eff,
+            dt=self.model.dt,
+            substeps=self.model.substeps,
+        )
+        counters = ctx["counters"]
+        counters["rust_actor_vjp_batches"] = counters.get("rust_actor_vjp_batches", 0) + 1
+        counters["rust_actor_vjp_rows"] = counters.get("rust_actor_vjp_rows", 0) + len(x)
+        if quad_grads is not None:
+            dx = dx + weight * x0_g
+            du = du + weight * (u0_g + u1_g)
+        val = (w + g * (1.0 - w)) * inv
+        ok &= vjp_ok & (w >= 0) & (w <= 1) & np.isfinite(dx).all(1) & np.isfinite(du).all(1)
+        return Scores(
+            np.where(ok, val, 1.0),
+            np.where(ok[:, None], dx, 0.0),
+            np.where(ok[:, None], du, 0.0),
+            ok,
+        )
+
     def evaluate(self, scalar, x, u):
         """Isolate expression singularities and preserve scalar terminal semantics."""
         self.check()
@@ -163,7 +252,11 @@ class BatchObjective:
             except CancelledError:
                 raise
             except (ValidationError, ArithmeticError, ValueError):
-                pass
+                if self.rust_context is not None:
+                    counters = self.rust_context["counters"]
+                    counters["python_scalar_fallbacks"] = counters.get(
+                        "python_scalar_fallbacks", 0
+                    ) + len(x)
         rows = [scalar(state, cmd) for state, cmd in zip(x, u, strict=True)]
         return Scores(*(np.asarray([getattr(r, k) for r in rows]) for k in Scores._fields))
 

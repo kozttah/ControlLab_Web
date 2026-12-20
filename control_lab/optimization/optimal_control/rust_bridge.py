@@ -62,6 +62,15 @@ def load_native_lib() -> ctypes.CDLL:
     return lib
 
 
+def native_lib_available() -> bool:
+    """Return True iff the native Rust cdylib is available and ABI v1 compatible."""
+    try:
+        lib = load_native_lib()
+        return int(lib.cl_abi_version()) == 1
+    except Exception:
+        return False
+
+
 def eval_tape_vjp_native(
     ir: Mapping[str, Any],
     xy: np.ndarray,
@@ -349,6 +358,113 @@ def eval_actor_rk4_vjp_native(
     if rc != 0:
         raise ValidationError(f"Erro na execução de VJP RK4 Rust (código {rc}).")
     return out_x, float(out_cost.value), out_dx0, out_du
+
+
+def eval_actor_rk4_vjp_batch_native(
+    dyn_ir: Mapping[str, Any],
+    cost_ir: Mapping[str, Any] | None,
+    x0_batch: np.ndarray,
+    u_batch: np.ndarray,
+    cot_x_batch: np.ndarray,
+    cot_cost_batch: np.ndarray,
+    *,
+    dt: float,
+    substeps: int,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Evaluate RK4 step and reverse-mode VJP (dx0, du) for a batch of rows in native Rust."""
+    lib = load_native_lib()
+    i32p = ctypes.POINTER(ctypes.c_int32)
+    f64p = ctypes.POINTER(ctypes.c_double)
+    lib.cl_actor_rk4_vjp_batch.argtypes = [
+        ctypes.c_size_t,
+        ctypes.c_size_t,
+        ctypes.c_size_t,
+        ctypes.c_double,
+        ctypes.c_size_t,
+        ctypes.c_size_t,
+        i32p,
+        i32p,
+        i32p,
+        f64p,
+        i32p,
+        i32p,
+        ctypes.c_int32,
+        ctypes.c_size_t,
+        i32p,
+        i32p,
+        i32p,
+        f64p,
+        i32p,
+        i32p,
+        f64p,
+        f64p,
+        f64p,
+        f64p,
+        f64p,
+        f64p,
+        f64p,
+        f64p,
+        i32p,
+    ]
+    lib.cl_actor_rk4_vjp_batch.restype = ctypes.c_int32
+
+    dn, dop, da, db, dc, dact, dout = _pack_ir(dyn_ir)
+    if cost_ir is not None:
+        has_cost = 1
+        cn, cop, ca, cb, cc, cact, cout = _pack_ir(cost_ir)
+    else:
+        has_cost = 0
+        cn = 0
+        cop = ca = cb = cact = cout = np.zeros(1, dtype=np.int32)
+        cc = np.zeros(1, dtype=np.float64)
+
+    x0_a = np.ascontiguousarray(x0_batch, dtype=np.float64)
+    u_a = np.ascontiguousarray(u_batch, dtype=np.float64)
+    cot_x_a = np.ascontiguousarray(cot_x_batch, dtype=np.float64)
+    cot_c_a = np.ascontiguousarray(cot_cost_batch, dtype=np.float64)
+    n_rows, d = x0_a.shape
+    m = u_a.shape[1]
+
+    out_x = np.empty((n_rows, d), dtype=np.float64)
+    out_cost = np.empty(n_rows, dtype=np.float64)
+    out_dx0 = np.empty((n_rows, d), dtype=np.float64)
+    out_du = np.empty((n_rows, m), dtype=np.float64)
+    out_valid = np.empty(n_rows, dtype=np.int32)
+
+    rc = lib.cl_actor_rk4_vjp_batch(
+        d,
+        m,
+        n_rows,
+        float(dt),
+        int(substeps),
+        dn,
+        dop.ctypes.data_as(i32p),
+        da.ctypes.data_as(i32p),
+        db.ctypes.data_as(i32p),
+        dc.ctypes.data_as(f64p),
+        dact.ctypes.data_as(i32p),
+        dout.ctypes.data_as(i32p),
+        has_cost,
+        cn,
+        cop.ctypes.data_as(i32p),
+        ca.ctypes.data_as(i32p),
+        cb.ctypes.data_as(i32p),
+        cc.ctypes.data_as(f64p),
+        cact.ctypes.data_as(i32p),
+        cout.ctypes.data_as(i32p),
+        x0_a.ctypes.data_as(f64p),
+        u_a.ctypes.data_as(f64p),
+        cot_x_a.ctypes.data_as(f64p),
+        cot_c_a.ctypes.data_as(f64p),
+        out_x.ctypes.data_as(f64p),
+        out_cost.ctypes.data_as(f64p),
+        out_dx0.ctypes.data_as(f64p),
+        out_du.ctypes.data_as(f64p),
+        out_valid.ctypes.data_as(i32p),
+    )
+    if rc != 0:
+        raise ValidationError(f"Erro na execução em lote de VJP RK4 Rust (código {rc}).")
+    return out_x, out_cost, out_dx0, out_du, out_valid.astype(bool)
 
 
 def solve_howard_native(

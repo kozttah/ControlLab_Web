@@ -276,6 +276,90 @@ pub unsafe extern "C" fn cl_actor_rk4_vjp(
     }
 }
 
+/// Evaluate exact RK4 step + reverse-mode VJP `(dx0, du)` for a batch of `n_rows` transitions in f64.
+#[no_mangle]
+pub unsafe extern "C" fn cl_actor_rk4_vjp_batch(
+    d: usize,
+    m: usize,
+    n_rows: usize,
+    dt: f64,
+    substeps: usize,
+    dyn_n_nodes: usize,
+    dyn_opcodes: *const i32,
+    dyn_a: *const i32,
+    dyn_b: *const i32,
+    dyn_c: *const f64,
+    dyn_active: *const i32,
+    dyn_outputs: *const i32,
+    has_cost: i32,
+    cost_n_nodes: usize,
+    cost_opcodes: *const i32,
+    cost_a: *const i32,
+    cost_b: *const i32,
+    cost_c: *const f64,
+    cost_active: *const i32,
+    cost_outputs: *const i32,
+    x0_ptr: *const f64,
+    u_ptr: *const f64,
+    cot_x_ptr: *const f64,
+    cot_cost_ptr: *const f64,
+    out_x_ptr: *mut f64,
+    out_cost_ptr: *mut f64,
+    out_dx0_ptr: *mut f64,
+    out_du_ptr: *mut f64,
+    out_valid_ptr: *mut i32,
+) -> i32 {
+    let dyn_tape = match tape::Tape::from_parts(
+        d + m,
+        slice::from_raw_parts(dyn_opcodes, dyn_n_nodes),
+        slice::from_raw_parts(dyn_a, dyn_n_nodes),
+        slice::from_raw_parts(dyn_b, dyn_n_nodes),
+        slice::from_raw_parts(dyn_c, dyn_n_nodes),
+        slice::from_raw_parts(dyn_active, dyn_n_nodes),
+        slice::from_raw_parts(dyn_outputs, d),
+    ) {
+        Ok(t) => t,
+        Err(e) => return e as i32,
+    };
+    let cost_tape_opt = if has_cost != 0 {
+        match tape::Tape::from_parts(
+            d + m,
+            slice::from_raw_parts(cost_opcodes, cost_n_nodes),
+            slice::from_raw_parts(cost_a, cost_n_nodes),
+            slice::from_raw_parts(cost_b, cost_n_nodes),
+            slice::from_raw_parts(cost_c, cost_n_nodes),
+            slice::from_raw_parts(cost_active, cost_n_nodes),
+            slice::from_raw_parts(cost_outputs, 1),
+        ) {
+            Ok(t) => Some(t),
+            Err(e) => return e as i32,
+        }
+    } else {
+        None
+    };
+
+    match actor::rk4_batch_vjp(
+        &dyn_tape,
+        cost_tape_opt.as_ref(),
+        slice::from_raw_parts(x0_ptr, n_rows * d),
+        slice::from_raw_parts(u_ptr, n_rows * m),
+        d,
+        m,
+        dt,
+        substeps,
+        slice::from_raw_parts(cot_x_ptr, n_rows * d),
+        slice::from_raw_parts(cot_cost_ptr, n_rows),
+        slice::from_raw_parts_mut(out_x_ptr, n_rows * d),
+        slice::from_raw_parts_mut(out_cost_ptr, n_rows),
+        slice::from_raw_parts_mut(out_dx0_ptr, n_rows * d),
+        slice::from_raw_parts_mut(out_du_ptr, n_rows * m),
+        slice::from_raw_parts_mut(out_valid_ptr, n_rows),
+    ) {
+        Ok(()) => 0,
+        Err(e) => e as i32,
+    }
+}
+
 /// Solve stationary harmonic Howard policy iteration on a pre-built transport table.
 /// Returns status code (`0`=converged, `1`=vi_limit, `2`=pi_limit, `3`=cycle, `<0`=error).
 /// `out_meta_ptr` (if non-null) receives 7 f64s:

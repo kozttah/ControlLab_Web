@@ -47,7 +47,7 @@
       "2026-12-16": 9,
       "2026-12-17": 39,
       "2026-12-19": 1,
-      "2026-12-20": 26
+      "2026-12-20": 27
     }
   },
   "audit_reference": {
@@ -4895,11 +4895,14 @@
         "WP-AUDIT3-FIX-P13-14-F7-ABI"
       ],
       "acceptance_cmd": "cargo test --locked --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && cargo build --locked --release --target wasm32-unknown-unknown --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && python -m pytest -q tests/unit/f6/test_rust_training_pipeline.py",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/audits/AUDITORIA_FASE_13_RUST_WASM_2026-12-20.md",
       "findings": [
         "P13-3"
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-AUDIT3-FIX-P13-15-F6-TRAIN.md",
+      "acceptance_scope": "rust_accelerated_meshless_vi_and_actor_training_pipeline"
     },
     {
       "wp_id": "WP-AUDIT3-FIX-P13-16-F6-GRID",

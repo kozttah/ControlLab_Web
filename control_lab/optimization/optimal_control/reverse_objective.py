@@ -6,7 +6,9 @@ from .reverse_gpi_rk4 import harmonic_hold_vjp
 from .reverse_gpi_tape import ReverseTape
 
 
-def adjoint_problem_score(problem, model, network, *, cancel=None, batched=False):
+def adjoint_problem_score(
+    problem, model, network, *, cancel=None, batched=False, rust_context=None
+):
     symbols = [v.name for v in (*problem.states, *problem.actions)]
     tape = ReverseTape(problem.dynamics, symbols)
     n = len(problem.states)
@@ -67,6 +69,8 @@ def adjoint_problem_score(problem, model, network, *, cancel=None, batched=False
 
         width = harmonic_batch_size(problem)
         if width > 1:
-            score.batch = BatchObjective(model, network, tape, cost, cost_tape, cancel, width)
+            score.batch = BatchObjective(
+                model, network, tape, cost, cost_tape, cancel, width, rust_context=rust_context
+            )
 
     return score

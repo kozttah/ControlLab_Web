@@ -47,7 +47,7 @@
       "2026-12-16": 9,
       "2026-12-17": 39,
       "2026-12-19": 1,
-      "2026-12-20": 23
+      "2026-12-20": 24
     }
   },
   "audit_reference": {
@@ -4827,7 +4827,10 @@
       "origin_ref": "docs/audits/AUDITORIA_FASE_13_RUST_WASM_2026-12-20.md",
       "findings": [
         "P13-1"
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-AUDIT3-FIX-P13-12-F6-HOWARD.md",
+      "acceptance_scope": "rust_howard_evaluation_stopping_limits_and_history_parity"
     },
     {
       "wp_id": "WP-AUDIT3-FIX-P13-13-F1-CONTRACT",

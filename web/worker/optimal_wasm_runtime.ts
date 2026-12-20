@@ -1,3 +1,5 @@
+import { openMeshlessExtras } from "./meshless_extra_wasm.ts";
+import { MeshlessTrace } from "./meshless_trace.ts";
 /**
  * On-demand WebAssembly runtime adapter for the Phase 13 Rust optimal-control kernel.
  *
@@ -218,6 +220,8 @@ interface OptimalWasmExports {
     outAdmPtr: number,
     outTermPtr: number,
   ): number;
+  cl_vi_rk4_retain_batch?(...args: number[]): number;
+  cl_vi_rk4_retained_vjp_batch?(...args: number[]): number;
   cl_actor_rk4_vjp_batch?(...args: number[]): number;
   cl_actor_rk4_vjp?(
     d: number,
@@ -357,6 +361,15 @@ class WasmArena {
 
   writeI32(ptr: number, data: ArrayLike<number>): void {
     new Int32Array(this.ex.memory.buffer).set(data, ptr >> 2);
+  }
+
+  // Borrow immediately for an explicit copy; never retain across a kernel/allocator call.
+  viewF64(ptr: number, len: number): Float64Array {
+    return new Float64Array(this.ex.memory.buffer, ptr, len);
+  }
+
+  viewI32(ptr: number, len: number): Int32Array {
+    return new Int32Array(this.ex.memory.buffer, ptr, len);
   }
 
   readF64(ptr: number, len: number): Float64Array {
@@ -702,13 +715,22 @@ export class OptimalWasmRuntime {
   /** Hold one graph and bounded scratch arena for the lifetime of a Python training task. */
   openMeshlessBatchSession(options: WasmExecutionOptions): {
     configure: (dyn: ExpressionGraphIr, cost: ExpressionGraphIr | null, d: number, m: number) => void;
-    run: (actor: boolean, dt: number, substeps: number, inputs: Float64Array[], outputs: Float64Array[]) => void;
+    run: (actor: boolean, dt: number, substeps: number, inputs: Float64Array[], outputs: Float64Array[], retained?: Float64Array, endpoint?: Float64Array) => void;
+    extras: ReturnType<typeof openMeshlessExtras>;
+    trace: MeshlessTrace;
+    retainedSupported: boolean;
     close: () => void;
   } {
     const ex = this.requireCapability("vi");
     if (typeof ex.cl_actor_rk4_vjp_batch !== "function") throw new Error("WASM_ACTOR_BATCH_UNAVAILABLE");
     const arena = new WasmArena(ex);
     const chunk = 256;
+    const trace = new MeshlessTrace();
+    const extras = openMeshlessExtras(ex as unknown as Parameters<typeof openMeshlessExtras>[0],
+      () => this.assertNotCancelled(options), trace);
+    const retainedSupported = typeof ex.cl_vi_rk4_retain_batch === "function" &&
+      typeof ex.cl_vi_rk4_retained_vjp_batch === "function";
+    let retainedArena = new WasmArena(ex), retainedPtr = 0, retainedCapacity = 0;
     let d = 0, m = 0, closed = false;
     let graphs: number[] = [], ptr: number[] = [];
     const args = (p: PackedIrPtrs) => [p.nNodes, p.opPtr, p.aPtr, p.bPtr, p.cPtr, p.actPtr, p.outPtr];
@@ -726,7 +748,8 @@ export class OptimalWasmRuntime {
           d, d, d, d].map(n => arena.allocF64(n))
           .concat(arena.allocI32(chunk), arena.allocI32(chunk));
       },
-      run: (actor, dt, substeps, inputs, outputs) => {
+      extras, trace, retainedSupported,
+      run: (actor, dt, substeps, inputs, outputs, retained, endpoint) => {
         if (closed || !d || !Number.isFinite(dt) || dt <= 0 || !Number.isSafeInteger(substeps) || substeps < 1) {
           throw new Error("VALIDATION_ERROR");
         }
@@ -736,33 +759,64 @@ export class OptimalWasmRuntime {
         if (!Number.isSafeInteger(n) || n < 1 || inputs.length !== inStride.length ||
             outputs.length !== outStride.length || inputs.some((a,i)=>a.length !== (inStride[i] ? n*inStride[i] : d)) ||
             outputs.some((a,i)=>a.length !== n*outStride[i])) throw new Error("VALIDATION_ERROR");
+        const retainedStride = 4*substeps*d;
+        if (retained && (!retainedSupported || retained.length !== n*retainedStride ||
+            retained.length > 1_048_576 || (actor && endpoint?.length !== n*d))) {
+          throw new Error("VALIDATION_ERROR_RETAINED_RK4");
+        }
+        if (retained && retainedCapacity < Math.min(n,chunk)*retainedStride) {
+          retainedArena.freeAll();
+          retainedArena = new WasmArena(ex);
+          retainedCapacity = Math.min(n,chunk)*retainedStride;
+          retainedPtr = retainedArena.allocF64(retainedCapacity);
+        }
         const [x,u,cx,cg,y,g,dx,du,xlo,xhi,tlo,thi,valid,terminal] = ptr;
-        if (!actor) [xlo,xhi,tlo,thi].forEach((p,i)=>arena.writeF64(p,inputs[i+2]));
         for (let start=0; start<n; start+=chunk) {
           this.assertNotCancelled(options);
           const end=Math.min(start+chunk,n), count=end-start;
           const block=(i: number)=>inputs[i].subarray(start*inStride[i],end*inStride[i]);
+          const scalarInputs = count*(d+m+(actor ? d+1 : 0)) + (!actor && !start ? 4*d : 0);
+          const scalarOutputs = count*(actor ? 2*d+m+(retained ? 0 : 1) : d+1);
+          const retainedScalars = retained ? count*(retainedStride+(actor ? d : 0)) : 0;
+          const bytes = 8*(scalarInputs+scalarOutputs+retainedScalars) + 4*count*(actor ? 1 : 2);
+          trace.track(actor ? (retained ? "retained_vjp" : "vjp") : (retained ? "retained_rk4" : "rk4"),
+            count, bytes, () => {
+          if (!actor && !start) [xlo,xhi,tlo,thi].forEach((p,i)=>arena.writeF64(p,inputs[i+2]));
           arena.writeF64(x,block(0)); arena.writeF64(u,block(1));
           let rc: number;
           if (actor) {
             arena.writeF64(cx,block(2)); arena.writeF64(cg,block(3));
-            rc=ex.cl_actor_rk4_vjp_batch!(d,m,count,dt,substeps,...graphs,x,u,cx,cg,y,g,dx,du,valid);
+            if (retained && endpoint) {
+              arena.writeF64(y,endpoint.subarray(start*d,end*d));
+              arena.writeF64(retainedPtr,retained.subarray(start*retainedStride,end*retainedStride));
+              rc=ex.cl_vi_rk4_retained_vjp_batch!(d,m,count,dt,substeps,...graphs,x,u,cx,cg,
+                y,retainedPtr,count*retainedStride,dx,du,valid);
+            } else {
+              rc=ex.cl_actor_rk4_vjp_batch!(d,m,count,dt,substeps,...graphs,x,u,cx,cg,y,g,dx,du,valid);
+            }
           } else {
             // Existing typed signature also protects standalone callers.
             const [dn,do_,da,db,dc,dact,dout,hc,cn,co,ca,cb,cc,cact,cout]=graphs;
-            rc=ex.cl_vi_rk4_batch!(d,m,count,dt,substeps,dn,do_,da,db,dc,dact,dout,hc,cn,co,ca,cb,cc,cact,cout,
-              xlo,xhi,tlo,thi,x,u,y,g,valid,terminal);
+            rc=retained
+              ? ex.cl_vi_rk4_retain_batch!(d,m,count,dt,substeps,...graphs,xlo,xhi,tlo,thi,x,u,y,g,valid,terminal,
+                  retainedPtr,count*retainedStride)
+              : ex.cl_vi_rk4_batch!(d,m,count,dt,substeps,dn,do_,da,db,dc,dact,dout,hc,cn,co,ca,cb,cc,cact,cout,
+                  xlo,xhi,tlo,thi,x,u,y,g,valid,terminal);
           }
           if (rc !== 0) throw new Error(`WASM_MESHLESS_ERROR_${rc}`);
           if (actor) this.counts.wasm_actor_vjp_calls++; else this.counts.wasm_vi_batches++;
           this.assertNotCancelled(options);
           const result = actor ? [y,g,dx,du,valid] : [y,g,valid,terminal];
-          result.forEach((p,i) => outputs[i].set(
-            i >= (actor ? 4 : 2) ? arena.readI32(p,count) : arena.readF64(p,count*outStride[i]), start*outStride[i],
-          ));
+          result.forEach((p,i) => {
+            if (actor && retained && i === 1) outputs[i].fill(NaN,start,end);
+            else outputs[i].set(
+              i >= (actor ? 4 : 2) ? arena.viewI32(p,count) : arena.viewF64(p,count*outStride[i]), start*outStride[i]);
+          });
+          if (retained && !actor) retained.set(arena.viewF64(retainedPtr,count*retainedStride),start*retainedStride);
+          });
         }
       },
-      close() { if (!closed) { closed = true; arena.freeAll(); } },
+      close() { if (!closed) { closed = true; extras.close(); retainedArena.freeAll(); arena.freeAll(); } },
     };
   }
 

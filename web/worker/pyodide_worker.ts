@@ -1465,6 +1465,23 @@ export class PyodideWorkerRuntime {
               // ignore
             }
           }
+          const traceResponse = (response: RpcResponse): RpcResponse => {
+            if (!kernelBridge || request.operation !== MESHLESS_OPERATIONS.train) return response;
+            const evidence = response.result?.engine_provenance;
+            if (!isPlainObject(evidence) || !isPlainObject(evidence.stages)) return response;
+            const totals = evidence.operation_counts;
+            if (!isPlainObject(totals)) return response;
+            for (const [name, stage] of Object.entries(evidence.stages)) {
+              if (name !== "critic_vi" && name !== "critic_teacher" && name !== "actor_refine") continue;
+              if (!isPlainObject(stage) || !isPlainObject(stage.operation_counts)) continue;
+              const counts = kernelBridge.counts(name === "actor_refine" ? "actor" : "critic");
+              for (const [key, value] of Object.entries(counts)) {
+                stage.operation_counts[key] = value;
+                totals[key] = (typeof totals[key] === "number" ? totals[key] : 0) + value;
+              }
+            }
+            return response;
+          };
           let jsVal: unknown;
           if (outRaw && typeof (outRaw as PyProxyLike).destroy === "function") {
             return await withPyProxy(
@@ -1476,17 +1493,17 @@ export class PyodideWorkerRuntime {
                 if (abortSig?.aborted || (interrupt && Atomics.load(interrupt, 1) !== 0)) {
                   throw new ControlLabBridgeError("CANCELLED", "Cancelado antes de converter o resultado PyProxy.");
                 }
-                return ensureFiniteJson(
+                return traceResponse(ensureFiniteJson(
                   outP.toJs?.({ dict_converter: Object.fromEntries, create_pyproxies: false }),
                   "$.pyodide_result", new WeakSet(), true,
-                ) as RpcResponse;
+                ) as RpcResponse);
               },
               { label: "rpc_output_proxy" },
             );
           } else {
             jsVal = outRaw;
           }
-          return ensureFiniteJson(jsVal, "$.pyodide_result") as RpcResponse;
+          return traceResponse(ensureFiniteJson(jsVal, "$.pyodide_result") as RpcResponse);
         },
         { label: `rpc:${request.operation}`, signal },
       );

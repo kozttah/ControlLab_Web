@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from time import perf_counter
-from typing import Literal
+from typing import Any, Literal
 
 import numpy as np
 from scipy.spatial import Delaunay, QhullError
@@ -330,7 +330,7 @@ def solve_adaptive(
     cancel_check: Callable[[], bool] | None = None,
     terminal: GridTerminal | None = None,
     engine: str = "python",
-    rust_report: dict[str, object] | None = None,
+    rust_report: dict[str, Any] | None = None,
 ) -> AdaptiveSolution:
     """Solve successive local grids; the sampled defect is not an error bound."""
     _check_cancel(cancel_check)

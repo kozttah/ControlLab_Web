@@ -10,7 +10,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Protocol, Self
+from typing import Any, Protocol, Self
 
 import numpy as np
 from scipy.optimize import root
@@ -405,7 +405,7 @@ def _build_transport_rust(
     terminal: GridTerminal | None,
     mode: str,
     nodes_terminal: np.ndarray | None,
-    rust_report: dict[str, object] | None,
+    rust_report: dict[str, Any] | None,
 ) -> Transport | None:
     from control_lab.core.optimal_rust_contract import compile_expression_graph
 
@@ -546,13 +546,13 @@ def _build_transport_rust(
             if not np.any(inside):
                 continue
             y_in = rs["next_states"][inside, j, :]
-            ids, w, located = mesh.stencils(y_in)
+            ids, wts, located = mesh.stencils(y_in)
             if not np.all(located):
                 _record_fallback("stencil_uncovered_recovered_python")
                 return None
             good = active[inside]
             indices[good, j] = ids
-            weights[good, j] = w
+            weights[good, j] = wts
             if terminal is not None and direct is not None:
                 hit = _target(problem, y_in, terminal)
                 direct[good[hit], j] = [terminal.harmonic_value(x, mode) for x in y_in[hit]]
@@ -582,7 +582,7 @@ def build_transport(
     cancel_check: Callable[[], bool] | None = None,
     terminal: GridTerminal | None = None,
     engine: str = "python",
-    rust_report: dict[str, object] | None = None,
+    rust_report: dict[str, Any] | None = None,
 ) -> Transport:
     """Precompute shape (nodes, actions, d+1) and (nodes, actions) tables."""
     _check_cancel(cancel_check)

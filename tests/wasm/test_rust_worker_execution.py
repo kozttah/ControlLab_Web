@@ -200,7 +200,7 @@ def test_real_wasm_transport_howard_and_forced_mode_failure_in_chromium(tmp_path
                 wasm_copy.unlink()
                 forced_error = page.evaluate(
                     """async () => {
-                      const resp = await fetch('./wasm/optimal_control_rust.wasm');
+                      const resp = await fetch('./wasm/optimal_control_rust.wasm', { cache: 'no-store' });
                       if (!resp.ok) return 'WASM_FORCED_EXECUTION_FAILED:HTTP_' + resp.status;
                       return 'OK';
                     }"""

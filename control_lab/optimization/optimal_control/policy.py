@@ -7,7 +7,7 @@ from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
 from time import perf_counter
-from typing import Literal
+from typing import Any, Literal
 
 import numpy as np
 from scipy.sparse import csr_matrix
@@ -297,7 +297,7 @@ def solve_policy(
     progress: Callable[[PolicyProgress], None] | None = None,
     cancel_check: Callable[[], bool] | None = None,
     engine: str = "python",
-    rust_report: dict[str, object] | None = None,
+    rust_report: dict[str, Any] | None = None,
 ) -> PolicySolution:
     """Run bounded Howard iteration on the stationary discretized model.
 

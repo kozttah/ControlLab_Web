@@ -67,7 +67,7 @@ def native_lib_available() -> bool:
     try:
         lib = load_native_lib()
         return int(lib.cl_abi_version()) == 1
-    except Exception:
+    except (RuntimeError, OSError):
         return False
 
 

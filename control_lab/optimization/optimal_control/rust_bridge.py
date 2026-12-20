@@ -164,7 +164,7 @@ def eval_vi_rk4_batch_native(
     """Evaluate batch RK4 + trapezoidal cost via native Rust cdylib."""
     lib = load_native_lib()
     fn = lib.cl_vi_rk4_batch if retained is None else lib.cl_vi_rk4_retain_batch
-    types = [
+    types: list[type[ctypes._SimpleCData[Any]] | type[ctypes._Pointer[Any]]] = [
         ctypes.c_size_t,
         ctypes.c_size_t,
         ctypes.c_size_t,
@@ -224,7 +224,7 @@ def eval_vi_rk4_batch_native(
 
     i32p = ctypes.POINTER(ctypes.c_int32)
     f64p = ctypes.POINTER(ctypes.c_double)
-    extra = ()
+    extra: tuple[()] | tuple[ctypes._Pointer[ctypes.c_double], int] = ()
     if retained is not None:
         if (
             retained.shape != (n_rows, substeps, 4, d)
@@ -393,7 +393,7 @@ def eval_actor_rk4_vjp_batch_native(
     i32p = ctypes.POINTER(ctypes.c_int32)
     f64p = ctypes.POINTER(ctypes.c_double)
     fn = lib.cl_actor_rk4_vjp_batch if retained is None else lib.cl_vi_rk4_retained_vjp_batch
-    types = [
+    types: list[type[ctypes._SimpleCData[Any]] | type[ctypes._Pointer[Any]]] = [
         ctypes.c_size_t,
         ctypes.c_size_t,
         ctypes.c_size_t,
@@ -449,7 +449,13 @@ def eval_actor_rk4_vjp_batch_native(
     out_du = np.empty((n_rows, m), dtype=np.float64)
     out_valid = np.empty(n_rows, dtype=np.int32)
 
-    transition = (out_x.ctypes.data_as(f64p), out_cost.ctypes.data_as(f64p))
+    transition: (
+        tuple[ctypes._Pointer[ctypes.c_double], ctypes._Pointer[ctypes.c_double]]
+        | tuple[ctypes._Pointer[ctypes.c_double], ctypes._Pointer[ctypes.c_double], int]
+    ) = (
+        out_x.ctypes.data_as(f64p),
+        out_cost.ctypes.data_as(f64p),
+    )
     if retained is not None:
         if endpoint is None:
             raise ValidationError("Endpoint ausente para VJP RK4 retido.")

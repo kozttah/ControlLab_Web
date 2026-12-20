@@ -47,6 +47,25 @@ pub fn rk4_step_and_cost(
     ws_dyn: &mut TapeWorkspace,
     ws_cost: &mut TapeWorkspace,
 ) -> Rk4StepResult {
+    rk4_step_retained(dyn_tape, cost_tape, x0, u, dt, substeps, x_lo, x_hi,
+        t_lo, t_hi, ws_dyn, ws_cost, None)
+}
+
+pub(crate) fn rk4_step_retained(
+    dyn_tape: &Tape,
+    cost_tape: Option<&Tape>,
+    x0: &[f64],
+    u: &[f64],
+    dt: f64,
+    substeps: usize,
+    x_lo: &[f64],
+    x_hi: &[f64],
+    t_lo: &[f64],
+    t_hi: &[f64],
+    ws_dyn: &mut TapeWorkspace,
+    ws_cost: &mut TapeWorkspace,
+    mut retained: Option<&mut [f64]>,
+) -> Rk4StepResult {
     let d = x0.len();
     let m = u.len();
     let h = dt / (substeps as f64);
@@ -78,7 +97,10 @@ pub fn rk4_step_and_cost(
     let mut x_tmp = vec![0.0; d];
     let mut c_buf = [0.0_f64; 1];
 
-    for _ in 0..substeps {
+    for step in 0..substeps {
+        if let Some(buf) = retained.as_deref_mut() {
+            buf[4 * step * d..(4 * step + 1) * d].copy_from_slice(&x);
+        }
         xu[..d].copy_from_slice(&x);
         if dyn_tape.forward_row(&xu, ws_dyn, &mut k1).is_err() {
             return Rk4StepResult {
@@ -100,6 +122,9 @@ pub fn rk4_step_and_cost(
             };
         }
         xu[..d].copy_from_slice(&x_tmp);
+        if let Some(buf) = retained.as_deref_mut() {
+            buf[(4 * step + 1) * d..(4 * step + 2) * d].copy_from_slice(&x_tmp);
+        }
         if dyn_tape.forward_row(&xu, ws_dyn, &mut k2).is_err() {
             return Rk4StepResult {
                 x_next: x,
@@ -120,6 +145,9 @@ pub fn rk4_step_and_cost(
             };
         }
         xu[..d].copy_from_slice(&x_tmp);
+        if let Some(buf) = retained.as_deref_mut() {
+            buf[(4 * step + 2) * d..(4 * step + 3) * d].copy_from_slice(&x_tmp);
+        }
         if dyn_tape.forward_row(&xu, ws_dyn, &mut k3).is_err() {
             return Rk4StepResult {
                 x_next: x,
@@ -140,6 +168,9 @@ pub fn rk4_step_and_cost(
             };
         }
         xu[..d].copy_from_slice(&x_tmp);
+        if let Some(buf) = retained.as_deref_mut() {
+            buf[(4 * step + 3) * d..(4 * step + 4) * d].copy_from_slice(&x_tmp);
+        }
         if dyn_tape.forward_row(&xu, ws_dyn, &mut k4).is_err() {
             return Rk4StepResult {
                 x_next: x,
@@ -216,6 +247,29 @@ pub fn rk4_batch(
     out_admissible: &mut [i32],
     out_terminal: &mut [i32],
 ) -> Result<(), i32> {
+    rk4_batch_retained(dyn_tape, cost_tape, x_batch, u_batch, d, m, dt, substeps,
+        x_lo, x_hi, t_lo, t_hi, out_x_next, out_cost, out_admissible, out_terminal, None)
+}
+
+pub(crate) fn rk4_batch_retained(
+    dyn_tape: &Tape,
+    cost_tape: Option<&Tape>,
+    x_batch: &[f64],
+    u_batch: &[f64],
+    d: usize,
+    m: usize,
+    dt: f64,
+    substeps: usize,
+    x_lo: &[f64],
+    x_hi: &[f64],
+    t_lo: &[f64],
+    t_hi: &[f64],
+    out_x_next: &mut [f64],
+    out_cost: &mut [f64],
+    out_admissible: &mut [i32],
+    out_terminal: &mut [i32],
+    mut retained: Option<&mut [f64]>,
+) -> Result<(), i32> {
     if d == 0 || m == 0 || substeps == 0 || dt <= 0.0 || !dt.is_finite() {
         return Err(1);
     }
@@ -231,10 +285,14 @@ pub fn rk4_batch(
     {
         return Err(1);
     }
+    let stride = 4 * d * substeps;
+    if retained.as_ref().is_some_and(|buf| buf.len() != rows * stride) {
+        return Err(1);
+    }
     let mut ws_dyn = TapeWorkspace::default();
     let mut ws_cost = TapeWorkspace::default();
     for r in 0..rows {
-        let res = rk4_step_and_cost(
+        let res = rk4_step_retained(
             dyn_tape,
             cost_tape,
             &x_batch[r * d..(r + 1) * d],
@@ -247,6 +305,7 @@ pub fn rk4_batch(
             t_hi,
             &mut ws_dyn,
             &mut ws_cost,
+            retained.as_deref_mut().map(|buf| &mut buf[r * stride..(r + 1) * stride]),
         );
         out_x_next[r * d..(r + 1) * d].copy_from_slice(&res.x_next);
         out_cost[r] = res.cost;

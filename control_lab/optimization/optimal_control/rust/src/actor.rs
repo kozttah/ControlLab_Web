@@ -37,7 +37,6 @@ pub fn rk4_step_vjp(
     let h = dt / (substeps as f64);
 
     // Save per-substep states and RK4 stages for exact reverse-mode adjoint.
-    let mut xs: Vec<Vec<f64>> = Vec::with_capacity(substeps + 1);
     let mut s1s: Vec<Vec<f64>> = Vec::with_capacity(substeps);
     let mut s2s: Vec<Vec<f64>> = Vec::with_capacity(substeps);
     let mut s3s: Vec<Vec<f64>> = Vec::with_capacity(substeps);
@@ -48,7 +47,6 @@ pub fn rk4_step_vjp(
     xu[d..].copy_from_slice(u);
 
     let mut cur = x0.to_vec();
-    xs.push(cur.clone());
 
     let mut k1 = vec![0.0; d];
     let mut k2 = vec![0.0; d];
@@ -85,10 +83,40 @@ pub fn rk4_step_vjp(
         for i in 0..d {
             cur[i] += h * (k1[i] / 6.0 + k2[i] / 3.0 + k3[i] / 3.0 + k4[i] / 6.0);
         }
-        xs.push(cur.clone());
     }
 
     out_x_next.copy_from_slice(&cur);
+
+    rk4_saved_vjp(dyn_tape, cost_tape, x0, u, dt, substeps, cot_x_next,
+        cot_cost, &cur, out_cost, out_dx0, out_du, |step, stage| match stage {
+            0 => &s1s[step],
+            1 => &s2s[step],
+            2 => &s3s[step],
+            _ => &s4s[step],
+        })
+}
+
+pub(crate) fn rk4_saved_vjp<'a>(
+    dyn_tape: &Tape,
+    cost_tape: Option<&Tape>,
+    x0: &[f64],
+    u: &[f64],
+    dt: f64,
+    substeps: usize,
+    cot_x_next: &[f64],
+    cot_cost: f64,
+    endpoint: &[f64],
+    out_cost: &mut f64,
+    out_dx0: &mut [f64],
+    out_du: &mut [f64],
+    stage: impl Fn(usize, usize) -> &'a [f64],
+) -> Result<(), TapeError> {
+    let d = x0.len();
+    let m = u.len();
+    let h = dt / substeps as f64;
+    let mut ws = TapeWorkspace::default();
+    let mut xu = vec![0.0; d + m];
+    xu[d..].copy_from_slice(u);
 
     // Initialize adjoints from terminal state + macro-step trapezoidal cost.
     let mut adj_x = cot_x_next.to_vec();
@@ -113,7 +141,7 @@ pub fn rk4_step_vjp(
             }
         }
 
-        xu[..d].copy_from_slice(&cur);
+        xu[..d].copy_from_slice(endpoint);
         ct.forward_row(&xu, &mut ws_c, &mut c1)?;
         if cot_cost != 0.0 {
             ct.backward_row(&[0.5 * dt * cot_cost], &mut ws_c, &mut grad_xu)?;
@@ -145,7 +173,7 @@ pub fn rk4_step_vjp(
         }
 
         // Stage 4: s4 = x + h * k3
-        xu[..d].copy_from_slice(&s4s[s]);
+        xu[..d].copy_from_slice(stage(s, 3));
         dyn_tape.forward_row(&xu, &mut ws, &mut dummy_out)?;
         dyn_tape.backward_row(&dk4, &mut ws, &mut grad_xu)?;
         for i in 0..d {
@@ -157,7 +185,7 @@ pub fn rk4_step_vjp(
         }
 
         // Stage 3: s3 = x + 0.5 * h * k2
-        xu[..d].copy_from_slice(&s3s[s]);
+        xu[..d].copy_from_slice(stage(s, 2));
         dyn_tape.forward_row(&xu, &mut ws, &mut dummy_out)?;
         dyn_tape.backward_row(&dk3, &mut ws, &mut grad_xu)?;
         for i in 0..d {
@@ -169,7 +197,7 @@ pub fn rk4_step_vjp(
         }
 
         // Stage 2: s2 = x + 0.5 * h * k1
-        xu[..d].copy_from_slice(&s2s[s]);
+        xu[..d].copy_from_slice(stage(s, 1));
         dyn_tape.forward_row(&xu, &mut ws, &mut dummy_out)?;
         dyn_tape.backward_row(&dk2, &mut ws, &mut grad_xu)?;
         for i in 0..d {
@@ -181,7 +209,7 @@ pub fn rk4_step_vjp(
         }
 
         // Stage 1: s1 = x
-        xu[..d].copy_from_slice(&s1s[s]);
+        xu[..d].copy_from_slice(stage(s, 0));
         dyn_tape.forward_row(&xu, &mut ws, &mut dummy_out)?;
         dyn_tape.backward_row(&dk1, &mut ws, &mut grad_xu)?;
         for i in 0..d {

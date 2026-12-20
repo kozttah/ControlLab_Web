@@ -38,20 +38,42 @@ def _build_training_rust_contexts(problem, engine: str, rust_kernels=None):
             "terminal_lqr_uses_python_reference",
         )
 
+    retains = False
+    compose_fn = None
+    greedy_fn = None
+    gn_fn = None
     if rust_kernels is not None:
+        retains = bool(rust_kernels.get("retained_rk4"))
+        compose_fn = rust_kernels.get("compose_fn")
+        greedy_fn = rust_kernels.get("greedy_fn")
+        gn_fn = rust_kernels.get("gn_fn")
         vi_fn = rust_kernels["vi_fn"]
         vjp_fn = rust_kernels["vjp_fn"]
     else:
         from .rust_bridge import (
+            compose_vi_adjoint_native,
             eval_actor_rk4_vjp_batch_native,
             eval_vi_rk4_batch_native,
             native_lib_available,
+            greedy_gn_native,
+            greedy_search_native,
+            load_native_lib,
         )
 
         if not native_lib_available():
             return requested, None, None, vi_counters, actor_counters, "rust_native_unavailable"
         vi_fn = eval_vi_rk4_batch_native
         vjp_fn = eval_actor_rk4_vjp_batch_native
+        lib = load_native_lib()
+        if hasattr(lib, "cl_vi_gn_propose_batch"):
+            gn_fn = greedy_gn_native
+        if hasattr(lib, "cl_vi_greedy_search_batch"):
+            greedy_fn = greedy_search_native
+        if hasattr(lib, "cl_vi_compose_adjoint_batch"):
+            compose_fn = compose_vi_adjoint_native
+        retains = hasattr(lib, "cl_vi_rk4_retain_batch") and hasattr(
+            lib, "cl_vi_rk4_retained_vjp_batch"
+        )
 
     symbols = [v.name for v in (*problem.states, *problem.actions)]
     dyn_ir = compile_expression_graph(problem.dynamics, symbols)
@@ -66,6 +88,10 @@ def _build_training_rust_contexts(problem, engine: str, rust_kernels=None):
         "is_quadratic_cost": is_quad,
         "vi_fn": vi_fn,
         "vjp_fn": vjp_fn,
+        "retained_rk4": retains,
+        "compose_fn": compose_fn,
+        "greedy_fn": greedy_fn,
+        "gn_fn": gn_fn,
     }
     return (
         requested,
@@ -85,11 +111,12 @@ def _summarize_training_engine(
     *,
     critic_only: bool,
 ) -> dict[str, object]:
-    rust_vi = vi_counters.get("rust_vi_batches", 0) + vi_counters.get("rust_actor_vjp_batches", 0)
-    rust_actor = actor_counters.get("rust_vi_batches", 0) + actor_counters.get(
-        "rust_actor_vjp_batches", 0
+    total_rust = sum(
+        value
+        for counters in (vi_counters, actor_counters)
+        for key, value in counters.items()
+        if key.startswith(("rust_", "wasm_"))
     )
-    total_rust = rust_vi + rust_actor
     effective = "hybrid" if total_rust > 0 else "python"
     stages: dict[str, dict[str, int]] = {"critic_vi": dict(vi_counters)}
     if not critic_only:
@@ -104,7 +131,12 @@ def _summarize_training_engine(
             "mlp_forward_backward",
             "adam_update",
             "sampling",
-            "gauss_newton_proposal",
+            *(
+                []
+                if vi_counters.get("rust_gn_proposal_calls")
+                and not vi_counters.get("python_scalar_gn_rows")
+                else ["gauss_newton_proposal"]
+            ),
             "reinforce_rollout",
             "diagnostic_battery",
         ],

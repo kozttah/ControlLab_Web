@@ -1,6 +1,7 @@
 //! ControlLab Web Phase 13 generic optimal-control numerical kernel.
 
 pub mod actor;
+mod greedy_abi;
 pub mod howard;
 pub mod tape;
 pub mod transport;
@@ -197,6 +198,102 @@ pub unsafe extern "C" fn cl_vi_rk4_batch(
     }
 }
 
+/// Evaluate a batch of `(x, u)` transitions with RK4 + trapezoidal cost in f64.
+/// Pass `has_cost == 0` for minimum-time cost (`L = 1`).
+#[no_mangle]
+pub unsafe extern "C" fn cl_vi_rk4_retain_batch(
+    d: usize,
+    m: usize,
+    n_rows: usize,
+    dt: f64,
+    substeps: usize,
+    dyn_n_nodes: usize,
+    dyn_opcodes: *const i32,
+    dyn_a: *const i32,
+    dyn_b: *const i32,
+    dyn_c: *const f64,
+    dyn_active: *const i32,
+    dyn_outputs: *const i32,
+    has_cost: i32,
+    cost_n_nodes: usize,
+    cost_opcodes: *const i32,
+    cost_a: *const i32,
+    cost_b: *const i32,
+    cost_c: *const f64,
+    cost_active: *const i32,
+    cost_outputs: *const i32,
+    x_lo_ptr: *const f64,
+    x_hi_ptr: *const f64,
+    t_lo_ptr: *const f64,
+    t_hi_ptr: *const f64,
+    x_ptr: *const f64,
+    u_ptr: *const f64,
+    out_x_ptr: *mut f64,
+    out_cost_ptr: *mut f64,
+    out_adm_ptr: *mut i32,
+    out_term_ptr: *mut i32,
+    retained_ptr: *mut f64,
+    retained_len: usize,
+) -> i32 {
+    if d.checked_mul(substeps).and_then(|v| v.checked_mul(4))
+        .and_then(|v| v.checked_mul(n_rows)) != Some(retained_len)
+        || retained_len > 1_048_576 || retained_ptr.is_null() {
+        return 1;
+    }
+    let dyn_tape = match tape::Tape::from_parts(
+        d + m,
+        slice::from_raw_parts(dyn_opcodes, dyn_n_nodes),
+        slice::from_raw_parts(dyn_a, dyn_n_nodes),
+        slice::from_raw_parts(dyn_b, dyn_n_nodes),
+        slice::from_raw_parts(dyn_c, dyn_n_nodes),
+        slice::from_raw_parts(dyn_active, dyn_n_nodes),
+        slice::from_raw_parts(dyn_outputs, d),
+    ) {
+        Ok(t) => t,
+        Err(e) => return e as i32,
+    };
+
+    let cost_tape_opt = if has_cost != 0 {
+        match tape::Tape::from_parts(
+            d + m,
+            slice::from_raw_parts(cost_opcodes, cost_n_nodes),
+            slice::from_raw_parts(cost_a, cost_n_nodes),
+            slice::from_raw_parts(cost_b, cost_n_nodes),
+            slice::from_raw_parts(cost_c, cost_n_nodes),
+            slice::from_raw_parts(cost_active, cost_n_nodes),
+            slice::from_raw_parts(cost_outputs, 1),
+        ) {
+            Ok(t) => Some(t),
+            Err(e) => return e as i32,
+        }
+    } else {
+        None
+    };
+
+    match vi::rk4_batch_retained(
+        &dyn_tape,
+        cost_tape_opt.as_ref(),
+        slice::from_raw_parts(x_ptr, n_rows * d),
+        slice::from_raw_parts(u_ptr, n_rows * m),
+        d,
+        m,
+        dt,
+        substeps,
+        slice::from_raw_parts(x_lo_ptr, d),
+        slice::from_raw_parts(x_hi_ptr, d),
+        slice::from_raw_parts(t_lo_ptr, d),
+        slice::from_raw_parts(t_hi_ptr, d),
+        slice::from_raw_parts_mut(out_x_ptr, n_rows * d),
+        slice::from_raw_parts_mut(out_cost_ptr, n_rows),
+        slice::from_raw_parts_mut(out_adm_ptr, n_rows),
+        slice::from_raw_parts_mut(out_term_ptr, n_rows),
+        Some(slice::from_raw_parts_mut(retained_ptr, retained_len)),
+    ) {
+        Ok(()) => 0,
+        Err(rc) => rc,
+    }
+}
+
 /// Evaluate exact RK4 step + reverse-mode VJP `(dx0, du)` for one transition in f64.
 #[no_mangle]
 pub unsafe extern "C" fn cl_actor_rk4_vjp(
@@ -358,6 +455,106 @@ pub unsafe extern "C" fn cl_actor_rk4_vjp_batch(
         Ok(()) => 0,
         Err(e) => e as i32,
     }
+}
+
+/// Evaluate exact RK4 step + reverse-mode VJP `(dx0, du)` for a batch of `n_rows` transitions in f64.
+#[no_mangle]
+pub unsafe extern "C" fn cl_vi_rk4_retained_vjp_batch(
+    d: usize,
+    m: usize,
+    n_rows: usize,
+    dt: f64,
+    substeps: usize,
+    dyn_n_nodes: usize,
+    dyn_opcodes: *const i32,
+    dyn_a: *const i32,
+    dyn_b: *const i32,
+    dyn_c: *const f64,
+    dyn_active: *const i32,
+    dyn_outputs: *const i32,
+    has_cost: i32,
+    cost_n_nodes: usize,
+    cost_opcodes: *const i32,
+    cost_a: *const i32,
+    cost_b: *const i32,
+    cost_c: *const f64,
+    cost_active: *const i32,
+    cost_outputs: *const i32,
+    x0_ptr: *const f64,
+    u_ptr: *const f64,
+    cot_x_ptr: *const f64,
+    cot_cost_ptr: *const f64,
+    endpoint_ptr: *const f64,
+    retained_ptr: *const f64,
+    retained_len: usize,
+    out_dx0_ptr: *mut f64,
+    out_du_ptr: *mut f64,
+    out_valid_ptr: *mut i32,
+) -> i32 {
+    if d == 0 || m == 0 || substeps == 0 || dt <= 0.0 || !dt.is_finite()
+        || d.checked_mul(substeps).and_then(|v| v.checked_mul(4))
+            .and_then(|v| v.checked_mul(n_rows)) != Some(retained_len)
+        || retained_len > 1_048_576 || retained_ptr.is_null() {
+        return 1;
+    }
+    let dyn_tape = match tape::Tape::from_parts(
+        d + m,
+        slice::from_raw_parts(dyn_opcodes, dyn_n_nodes),
+        slice::from_raw_parts(dyn_a, dyn_n_nodes),
+        slice::from_raw_parts(dyn_b, dyn_n_nodes),
+        slice::from_raw_parts(dyn_c, dyn_n_nodes),
+        slice::from_raw_parts(dyn_active, dyn_n_nodes),
+        slice::from_raw_parts(dyn_outputs, d),
+    ) {
+        Ok(t) => t,
+        Err(e) => return e as i32,
+    };
+    let cost_tape_opt = if has_cost != 0 {
+        match tape::Tape::from_parts(
+            d + m,
+            slice::from_raw_parts(cost_opcodes, cost_n_nodes),
+            slice::from_raw_parts(cost_a, cost_n_nodes),
+            slice::from_raw_parts(cost_b, cost_n_nodes),
+            slice::from_raw_parts(cost_c, cost_n_nodes),
+            slice::from_raw_parts(cost_active, cost_n_nodes),
+            slice::from_raw_parts(cost_outputs, 1),
+        ) {
+            Ok(t) => Some(t),
+            Err(e) => return e as i32,
+        }
+    } else {
+        None
+    };
+
+    let stride = 4 * d * substeps;
+    let x = slice::from_raw_parts(x0_ptr, n_rows * d);
+    let u = slice::from_raw_parts(u_ptr, n_rows * m);
+    let endpoint = slice::from_raw_parts(endpoint_ptr, n_rows * d);
+    let saved = slice::from_raw_parts(retained_ptr, retained_len);
+    let cot_x = slice::from_raw_parts(cot_x_ptr, n_rows * d);
+    let cot_cost = slice::from_raw_parts(cot_cost_ptr, n_rows);
+    let dx = slice::from_raw_parts_mut(out_dx0_ptr, n_rows * d);
+    let du = slice::from_raw_parts_mut(out_du_ptr, n_rows * m);
+    let ok = slice::from_raw_parts_mut(out_valid_ptr, n_rows);
+    for r in 0..n_rows {
+        let mut cost = 0.0;
+        let rs = r * d..(r + 1) * d;
+        let us = r * m..(r + 1) * m;
+        let result = actor::rk4_saved_vjp(
+            &dyn_tape, cost_tape_opt.as_ref(), &x[rs.clone()], &u[us.clone()], dt,
+            substeps, &cot_x[rs.clone()], cot_cost[r], &endpoint[rs.clone()], &mut cost,
+            &mut dx[rs.clone()], &mut du[us.clone()], |i, j| {
+                let offset = r * stride + (4 * i + j) * d;
+                &saved[offset..offset + d]
+            },
+        );
+        ok[r] = i32::from(result.is_ok());
+        if result.is_err() {
+            dx[rs].fill(0.0);
+            du[us].fill(0.0);
+        }
+    }
+    0
 }
 
 /// Solve stationary harmonic Howard policy iteration on a pre-built transport table.
@@ -639,4 +836,36 @@ pub unsafe extern "C" fn cl_transport_advance(
         slice::from_raw_parts_mut(out_next_ptr, n_nodes * n_actions * d),
     );
     fails as i32
+}
+
+/// Compose one candidate per lane with the frozen critic's external tail.
+/// Uses multiplication by the reciprocal, as in the Python score path.
+/// The caller retains admissibility and candidate ordering.
+#[no_mangle]
+pub unsafe extern "C" fn cl_vi_compose_adjoint_batch(
+    rows: usize,
+    stage_ptr: *const f64,
+    tail_ptr: *const f64,
+    value_ptr: *mut f64,
+    scale_x_ptr: *mut f64,
+    scale_g_ptr: *mut f64,
+) -> i32 {
+    let stages = slice::from_raw_parts(stage_ptr, rows);
+    let tails = slice::from_raw_parts(tail_ptr, rows);
+    let values = slice::from_raw_parts_mut(value_ptr, rows);
+    let scale_x = slice::from_raw_parts_mut(scale_x_ptr, rows);
+    let scale_g = slice::from_raw_parts_mut(scale_g_ptr, rows);
+    for r in 0..rows {
+        let rem = 1.0 - tails[r];
+        let inc = stages[r] * rem;
+        let inv = 1.0 / (1.0 + inc);
+        values[r] = (tails[r] + inc) * inv;
+        scale_x[r] = inv * inv;
+        let scaled_rem = rem * inv;
+        scale_g[r] = scaled_rem * scaled_rem;
+        if !values[r].is_finite() || !scale_x[r].is_finite() || !scale_g[r].is_finite() {
+            return 1;
+        }
+    }
+    0
 }

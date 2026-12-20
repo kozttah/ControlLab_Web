@@ -66,7 +66,7 @@ class BatchObjective:
         v = c.constant + (x * q).sum(1) + (u * r).sum(1)
         return v, 2 * q, 2 * r
 
-    def _rust_forward_batch(self, x, u):
+    def _rust_forward_batch(self, x, u, retained=None):
         ctx = self.rust_context
         m = self.model
         ok = ((m.action_lower <= u) & (u <= m.action_upper)).all(1)
@@ -81,6 +81,7 @@ class BatchObjective:
             x_hi=m.state_upper,
             t_lo=m.target_lower,
             t_hi=m.target_upper,
+            **({"retained": retained} if retained is not None else {}),
         )
         counters = ctx["counters"]
         counters["rust_vi_batches"] = counters.get("rust_vi_batches", 0) + 1
@@ -194,11 +195,24 @@ class BatchObjective:
     def _score_rust(self, x, u, tail=None):
         ctx = self.rust_context
         self.check()
-        y, g, ok, quad_grads = self._rust_forward_batch(x, u)
+        retained = None
+        if ctx.get("retained_rk4"):
+            shape = (len(x), self.model.substeps, 4, self.n)
+            if len(x) * self.model.substeps * 4 * self.n <= 1_048_576:
+                retained = np.empty(shape, dtype=np.float64)
+        y, g, ok, quad_grads = self._rust_forward_batch(x, u, retained)
         w, b = self.tail(y) if tail is None else tail
-        inv = 1.0 / (1.0 + g * (1.0 - w))
-        cot_x = b * (inv[:, None] ** 2)
-        cot_g = ((1.0 - w) * inv) ** 2
+        counters = ctx["counters"]
+        compose = ctx.get("compose_fn")
+        if compose is not None:
+            val, scale_x, cot_g = compose(g, w)
+            counters["rust_vi_compose_rows"] = counters.get("rust_vi_compose_rows", 0) + len(x)
+        else:
+            inv = 1.0 / (1.0 + g * (1.0 - w))
+            val = (w + g * (1.0 - w)) * inv
+            scale_x = inv**2
+            cot_g = ((1.0 - w) * inv) ** 2
+        cot_x = b * scale_x[:, None]
         if quad_grads is not None:
             x0_g, u0_g, x1_g, u1_g = quad_grads
             weight = (cot_g * (self.model.dt / 2.0))[:, None]
@@ -209,23 +223,36 @@ class BatchObjective:
             cot_x_eff = cot_x
             cot_g_eff = cot_g
 
-        _y2, _g2, dx, du, vjp_ok = ctx["vjp_fn"](
-            ctx["dyn_ir"],
-            ctx["cost_ir"],
-            x,
-            u,
-            cot_x_eff,
-            cot_g_eff,
-            dt=self.model.dt,
-            substeps=self.model.substeps,
-        )
-        counters = ctx["counters"]
-        counters["rust_actor_vjp_batches"] = counters.get("rust_actor_vjp_batches", 0) + 1
-        counters["rust_actor_vjp_rows"] = counters.get("rust_actor_vjp_rows", 0) + len(x)
+        # The forward sweep already rejected dead rows; their physical
+        # adjoints are ignored. Do not integrate those rows a second time.
+        live = np.flatnonzero(ok & (w >= 0) & (w <= 1))
+        dx = np.zeros_like(x)
+        du = np.zeros_like(u)
+        vjp_ok = np.zeros(len(x), dtype=bool)
+        counters["vjp_rejected_rows"] = counters.get("vjp_rejected_rows", 0) + (len(x) - len(live))
+        if len(live):
+            extra = {}
+            if retained is not None:
+                extra = {"endpoint": y[live], "retained": retained[live]}
+            _y2, _g2, dx_live, du_live, valid = ctx["vjp_fn"](
+                ctx["dyn_ir"],
+                ctx["cost_ir"],
+                x[live],
+                u[live],
+                cot_x_eff[live],
+                cot_g_eff[live],
+                dt=self.model.dt,
+                substeps=self.model.substeps,
+                **extra,
+            )
+            if retained is not None:
+                counters["rust_saved_rk4_rows"] = counters.get("rust_saved_rk4_rows", 0) + len(live)
+            dx[live], du[live], vjp_ok[live] = dx_live, du_live, valid
+            counters["rust_actor_vjp_batches"] = counters.get("rust_actor_vjp_batches", 0) + 1
+            counters["rust_actor_vjp_rows"] = counters.get("rust_actor_vjp_rows", 0) + len(live)
         if quad_grads is not None:
             dx = dx + weight * x0_g
             du = du + weight * (u0_g + u1_g)
-        val = (w + g * (1.0 - w)) * inv
         ok &= vjp_ok & (w >= 0) & (w <= 1) & np.isfinite(dx).all(1) & np.isfinite(du).all(1)
         return Scores(
             np.where(ok, val, 1.0),
@@ -246,7 +273,8 @@ class BatchObjective:
         m = self.model
         inside = ((x >= m.state_lower) & (x <= m.state_upper)).all()
         legal = ((u >= m.action_lower) & (u <= m.action_upper)).all()
-        if inside and legal and not self.target(x).any():
+        eligible = inside and legal and not self.target(x).any()
+        if eligible:
             try:
                 with np.errstate(over="raise", invalid="raise", divide="raise"):
                     return self.score(x, u)
@@ -258,6 +286,11 @@ class BatchObjective:
                     counters["python_scalar_fallbacks"] = counters.get(
                         "python_scalar_fallbacks", 0
                     ) + len(x)
+        if self.rust_context is not None and not eligible:
+            counters = self.rust_context["counters"]
+            counters["python_scalar_boundary_rows"] = counters.get(
+                "python_scalar_boundary_rows", 0
+            ) + len(x)
         rows = [scalar(state, cmd) for state, cmd in zip(x, u, strict=True)]
         return Scores(*(np.asarray([getattr(r, k) for r in rows]) for k in Scores._fields))
 
@@ -265,6 +298,29 @@ class BatchObjective:
 def greedy_batch(score, batch, x, lo, hi, nominal, steps, gn, cancel, outputs):
     """Same tie order, per-row deduplication and frozen descent base as scalar VI."""
     actions, values, gradients, admissible = outputs
+    rust_greedy = batch.rust_context.get("greedy_fn") if batch.rust_context is not None else None
+    if rust_greedy is not None:
+        counters = batch.rust_context["counters"]
+        count = 0
+        for first in range(0, len(x), batch.width):
+            block = slice(first, first + batch.width)
+            n = rust_greedy(
+                lambda states, commands: batch.evaluate(score, states, commands),
+                None
+                if gn is None
+                else lambda states, commands: _proposals(gn, batch, states, commands),
+                cancel,
+                x[block],
+                lo,
+                hi,
+                nominal,
+                steps,
+                tuple(out[block] for out in outputs),
+            )
+            counters["rust_greedy_calls"] = counters.get("rust_greedy_calls", 0) + 1
+            counters["rust_greedy_candidates"] = counters.get("rust_greedy_candidates", 0) + n
+            count += n
+        return count
     midpoint, half = hi / 2 + lo / 2, hi / 2 - lo / 2
     count = 0
     for start in range(0, len(x), batch.width):
@@ -327,18 +383,26 @@ def greedy_batch(score, batch, x, lo, hi, nominal, steps, gn, cancel, outputs):
 
 
 def _proposals(gn, batch, states, commands):
-    native = getattr(gn, "propose_batch", None)
+    counters = batch.rust_context["counters"] if batch.rust_context is not None else None
+    rust_gn = batch.rust_context.get("gn_fn") if batch.rust_context is not None else None
+    native = rust_gn or getattr(gn, "propose_batch", None)
     if native is not None and not batch.target(states).any():
         try:
             with np.errstate(over="raise", invalid="raise", divide="raise"):
                 physical = native(batch, states, commands)
                 z = batch.model.normalize_action(physical)
                 if z.shape == commands.shape and np.isfinite(z).all():
+                    if rust_gn is not None:
+                        counters["rust_gn_proposal_calls"] = (
+                            counters.get("rust_gn_proposal_calls", 0) + 1
+                        )
                     return z
         except CancelledError:
             raise
         except (ValidationError, ArithmeticError, ValueError, np.linalg.LinAlgError):
             pass
+    if counters is not None:
+        counters["python_scalar_gn_rows"] = counters.get("python_scalar_gn_rows", 0) + len(states)
     proposals = []
     for x, u in zip(states, commands, strict=True):
         batch.check()

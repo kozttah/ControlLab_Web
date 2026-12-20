@@ -159,10 +159,12 @@ def eval_vi_rk4_batch_native(
     x_hi: np.ndarray,
     t_lo: np.ndarray,
     t_hi: np.ndarray,
+    retained: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Evaluate batch RK4 + trapezoidal cost via native Rust cdylib."""
     lib = load_native_lib()
-    lib.cl_vi_rk4_batch.argtypes = [
+    fn = lib.cl_vi_rk4_batch if retained is None else lib.cl_vi_rk4_retain_batch
+    types = [
         ctypes.c_size_t,
         ctypes.c_size_t,
         ctypes.c_size_t,
@@ -194,7 +196,7 @@ def eval_vi_rk4_batch_native(
         ctypes.POINTER(ctypes.c_int32),
         ctypes.POINTER(ctypes.c_int32),
     ]
-    lib.cl_vi_rk4_batch.restype = ctypes.c_int32
+    fn.restype = ctypes.c_int32
 
     dn, dop, da, db, dc, dact, dout = _pack_ir(dyn_ir)
     if cost_ir is not None:
@@ -222,7 +224,19 @@ def eval_vi_rk4_batch_native(
 
     i32p = ctypes.POINTER(ctypes.c_int32)
     f64p = ctypes.POINTER(ctypes.c_double)
-    rc = lib.cl_vi_rk4_batch(
+    extra = ()
+    if retained is not None:
+        if (
+            retained.shape != (n_rows, substeps, 4, d)
+            or retained.dtype != np.float64
+            or not retained.flags.c_contiguous
+            or not retained.flags.writeable
+        ):
+            raise ValidationError("Buffer inválido para RK4 retido.")
+        types.extend((f64p, ctypes.c_size_t))
+        extra = (retained.ctypes.data_as(f64p), retained.size)
+    fn.argtypes = types
+    rc = fn(
         d,
         m,
         n_rows,
@@ -253,6 +267,7 @@ def eval_vi_rk4_batch_native(
         out_cost.ctypes.data_as(f64p),
         out_adm.ctypes.data_as(i32p),
         out_term.ctypes.data_as(i32p),
+        *extra,
     )
     if rc != 0:
         raise ValidationError(f"Erro na execução de lote VI RK4 Rust (código {rc}).")
@@ -370,12 +385,15 @@ def eval_actor_rk4_vjp_batch_native(
     *,
     dt: float,
     substeps: int,
+    endpoint: np.ndarray | None = None,
+    retained: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Evaluate RK4 step and reverse-mode VJP (dx0, du) for a batch of rows in native Rust."""
     lib = load_native_lib()
     i32p = ctypes.POINTER(ctypes.c_int32)
     f64p = ctypes.POINTER(ctypes.c_double)
-    lib.cl_actor_rk4_vjp_batch.argtypes = [
+    fn = lib.cl_actor_rk4_vjp_batch if retained is None else lib.cl_vi_rk4_retained_vjp_batch
+    types = [
         ctypes.c_size_t,
         ctypes.c_size_t,
         ctypes.c_size_t,
@@ -406,7 +424,7 @@ def eval_actor_rk4_vjp_batch_native(
         f64p,
         i32p,
     ]
-    lib.cl_actor_rk4_vjp_batch.restype = ctypes.c_int32
+    fn.restype = ctypes.c_int32
 
     dn, dop, da, db, dc, dact, dout = _pack_ir(dyn_ir)
     if cost_ir is not None:
@@ -431,7 +449,19 @@ def eval_actor_rk4_vjp_batch_native(
     out_du = np.empty((n_rows, m), dtype=np.float64)
     out_valid = np.empty(n_rows, dtype=np.int32)
 
-    rc = lib.cl_actor_rk4_vjp_batch(
+    transition = (out_x.ctypes.data_as(f64p), out_cost.ctypes.data_as(f64p))
+    if retained is not None:
+        if endpoint is None:
+            raise ValidationError("Endpoint ausente para VJP RK4 retido.")
+        out_x = np.ascontiguousarray(endpoint, dtype=np.float64)
+        retained = np.ascontiguousarray(retained, dtype=np.float64)
+        if out_x.shape != (n_rows, d) or retained.shape != (n_rows, substeps, 4, d):
+            raise ValidationError("Dimensões inválidas para VJP RK4 retido.")
+        types.insert(-3, ctypes.c_size_t)
+        transition = (out_x.ctypes.data_as(f64p), retained.ctypes.data_as(f64p), retained.size)
+        out_cost.fill(np.nan)
+    fn.argtypes = types
+    rc = fn(
         d,
         m,
         n_rows,
@@ -456,8 +486,7 @@ def eval_actor_rk4_vjp_batch_native(
         u_a.ctypes.data_as(f64p),
         cot_x_a.ctypes.data_as(f64p),
         cot_c_a.ctypes.data_as(f64p),
-        out_x.ctypes.data_as(f64p),
-        out_cost.ctypes.data_as(f64p),
+        *transition,
         out_dx0.ctypes.data_as(f64p),
         out_du.ctypes.data_as(f64p),
         out_valid.ctypes.data_as(i32p),
@@ -847,3 +876,151 @@ def advance_transport_native(
         "next_states": out_next,
         "picard_failures": int(fails),
     }
+
+
+def compose_vi_adjoint_native(
+    stage: np.ndarray, tail: np.ndarray
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Return harmonic value and its tail/cost scales for a batch."""
+    g = np.ascontiguousarray(stage, dtype=np.float64)
+    w = np.ascontiguousarray(tail, dtype=np.float64)
+    if g.ndim != 1 or g.shape != w.shape:
+        raise ValidationError("Dimensões inválidas para composição VI Rust.")
+    value, scale_x, scale_g = (np.empty_like(g) for _ in range(3))
+    f64p = ctypes.POINTER(ctypes.c_double)
+    fn = load_native_lib().cl_vi_compose_adjoint_batch
+    fn.argtypes = [ctypes.c_size_t, *([f64p] * 5)]
+    fn.restype = ctypes.c_int32
+    if fn(g.size, *(arr.ctypes.data_as(f64p) for arr in (g, w, value, scale_x, scale_g))):
+        raise ValidationError("Composição VI Rust não finita.")
+    return value, scale_x, scale_g
+
+
+def greedy_search_native(score, gn, cancel, states, lo, hi, nominal, steps, outputs):
+    """Native batch candidate orchestration, with external critic/adjoint callback."""
+    f64p = ctypes.POINTER(ctypes.c_double)
+    i32p = ctypes.POINTER(ctypes.c_int32)
+    usize = ctypes.c_size_t
+    callback_t = ctypes.CFUNCTYPE(
+        ctypes.c_int32, ctypes.c_int32, usize, i32p, f64p, f64p, f64p, f64p, i32p
+    )
+    n, d = states.shape
+    m = len(lo)
+    error = None
+
+    @callback_t
+    def callback(op, k, indices, commands, v, dx, du, valid):
+        nonlocal error
+        try:
+            if cancel is not None and cancel():
+                from control_lab.diagnostics import CancelledError
+
+                raise CancelledError("Busca VI cancelada.")
+            if k == 0:
+                return 0
+            ids = np.ctypeslib.as_array(indices, shape=(k,))
+            u = np.ctypeslib.as_array(commands, shape=(k * m,)).reshape(k, m)
+            if op == 0:
+                result = score(states[ids], u)
+                np.ctypeslib.as_array(v, shape=(k,))[:] = result.value
+                np.ctypeslib.as_array(dx, shape=(k * d,))[:] = result.dx.reshape(-1)
+                np.ctypeslib.as_array(du, shape=(k * m,))[:] = result.du.reshape(-1)
+                np.ctypeslib.as_array(valid, shape=(k,))[:] = result.valid
+            elif op == 1 and gn is not None:
+                np.ctypeslib.as_array(v, shape=(k * m,))[:] = gn(states[ids], u).reshape(-1)
+            else:
+                return 1
+            return 0
+        except (Exception, KeyboardInterrupt) as exc:
+            # ctypes otherwise prints and suppresses callback exceptions.
+            error = exc
+            return 1
+
+    fn = load_native_lib().cl_vi_greedy_search_batch
+    fn.argtypes = [
+        usize,
+        usize,
+        usize,
+        f64p,
+        f64p,
+        f64p,
+        f64p,
+        usize,
+        ctypes.c_int32,
+        callback_t,
+        f64p,
+        f64p,
+        f64p,
+        i32p,
+        ctypes.POINTER(usize),
+    ]
+    fn.restype = ctypes.c_int32
+    args = [np.ascontiguousarray(a, dtype=np.float64) for a in (lo, hi, nominal, steps)]
+    acts, vals, grads, ok = outputs
+    valid = np.empty(n, dtype=np.int32)
+    count = usize()
+    rc = fn(
+        n,
+        d,
+        m,
+        *(a.ctypes.data_as(f64p) for a in args),
+        len(steps),
+        int(gn is not None),
+        callback,
+        *(a.ctypes.data_as(f64p) for a in (acts, vals, grads)),
+        valid.ctypes.data_as(i32p),
+        ctypes.byref(count),
+    )
+    if error is not None:
+        raise error
+    if rc != 0:
+        raise ValidationError("Falha na busca gulosa Rust em lote.")
+    ok[:] = valid != 0
+    return count.value
+
+
+def greedy_gn_native(batch, states, incumbents):
+    """Rust GN search, using host only to evaluate model and frozen critic."""
+    f64p = ctypes.POINTER(ctypes.c_double)
+    i32p = ctypes.POINTER(ctypes.c_int32)
+    usize = ctypes.c_size_t
+    callback_t = ctypes.CFUNCTYPE(ctypes.c_int32, usize, i32p, f64p, f64p, f64p, i32p)
+    n, m = incumbents.shape
+    error = None
+
+    @callback_t
+    def callback(k, indices, commands, cost, tail, valid):
+        nonlocal error
+        try:
+            batch.check()
+            ids = np.ctypeslib.as_array(indices, shape=(k,))
+            u = np.ctypeslib.as_array(commands, shape=(k * m,)).reshape(k, m)
+            y, g, ok, _ = batch.hold(states[ids], u)
+            counters = batch.rust_context["counters"]
+            counters["gn_model_batches"] = counters.get("gn_model_batches", 0) + 1
+            counters["gn_model_rows"] = counters.get("gn_model_rows", 0) + k
+            w = batch.network.forward(batch.model.normalize_state(y))[0][:, 0]
+            w = np.where(batch.target(y), 0.0, w)
+            np.ctypeslib.as_array(cost, shape=(k,))[:] = g
+            np.ctypeslib.as_array(tail, shape=(k,))[:] = w
+            np.ctypeslib.as_array(valid, shape=(k,))[:] = ok
+            return 0
+        except (Exception, KeyboardInterrupt) as exc:
+            # ctypes otherwise prints and suppresses callback exceptions.
+            error = exc
+            return 1
+
+    fn = load_native_lib().cl_vi_gn_propose_batch
+    fn.argtypes = [usize, usize, f64p, f64p, f64p, callback_t, f64p]
+    fn.restype = ctypes.c_int32
+    output = np.empty((n, m), dtype=np.float64)
+    args = [
+        np.ascontiguousarray(a, dtype=np.float64)
+        for a in (batch.model.action_lower, batch.model.action_upper, incumbents)
+    ]
+    rc = fn(n, m, *(a.ctypes.data_as(f64p) for a in args), callback, output.ctypes.data_as(f64p))
+    if error is not None:
+        raise error
+    if rc != 0:
+        raise ValidationError("Falha na proposta Gauss–Newton Rust em lote.")
+    return output

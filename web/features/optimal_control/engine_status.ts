@@ -28,7 +28,7 @@ export interface EngineSelectorState {
   selected: OptimalEngineChoice;
   wasmAvailable: boolean;
   /** Must remain false until independent qualification approves automatic activation on this profile. */
-  profileQualifiedForAuto: boolean;
+  rustEligible: boolean;
   unavailableReason?: string | null;
 }
 
@@ -70,6 +70,8 @@ export interface FormattedExecutionProvenance {
 }
 
 const FALLBACK_COPY: Record<string, string> = {
+  unsupported_meshless_profile: "Treino incompatível com Rust/WASM; executado em Python.",
+  diagnostic_uses_python_reference: "Diagnóstico executado no motor Python de referência.",
   wasm_unavailable: "Executado em Python (módulo acelerado indisponível neste dispositivo).",
   incompatible_abi: "Executado em Python (versão do módulo acelerado incompatível).",
   missing_exports: "Executado em Python (módulo acelerado incompleto).",
@@ -161,10 +163,9 @@ export function serializeEngineSelection(choice: OptimalEngineChoice): OptimalEn
 }
 
 /**
- * Conservative resolution for the UI selector: `auto` stays on `python` unless
- * the active device profile has explicit independent qualification approval.
+ * Describe the expected engine. Only observed backend counters prove Rust execution.
  */
-export function resolveConservativeEngine(state: EngineSelectorState): {
+export function resolveOptimalEngine(state: EngineSelectorState): {
   effectiveExpected: "python" | "rust_wasm";
   note: string;
 } {
@@ -186,18 +187,17 @@ export function resolveConservativeEngine(state: EngineSelectorState): {
       note: "Motor acelerado Rust/WASM solicitado; recuperação explícita em Python se necessário.",
     };
   }
-  // `auto` remains conservative until profile qualification is granted
-  if (state.wasmAvailable && state.profileQualifiedForAuto) {
+  if (state.wasmAvailable && state.rustEligible) {
     return {
       effectiveExpected: "rust_wasm",
-      note: "Automático: perfil qualificado, acelerado Rust/WASM habilitado.",
+      note: "Automático: prioriza Rust/WASM no treino compatível; usa Python se não houver suporte.",
     };
   }
   return {
     effectiveExpected: "python",
     note: state.wasmAvailable
-      ? "Automático (conservador): mantém Python até qualificação independente deste perfil."
-      : "Automático (conservador): módulo acelerado indisponível; executando em Python.",
+      ? "Automático: esta operação usa Python; Rust/WASM é priorizado no treino compatível sem malha."
+      : "Automático: módulo acelerado indisponível; usando Python.",
   };
 }
 
@@ -223,10 +223,7 @@ export function buildEngineSelectorOptions(state: EngineSelectorState): EngineOp
     {
       value: "auto",
       label: "Automático",
-      description:
-        state.wasmAvailable && state.profileQualifiedForAuto
-          ? "Seleciona Rust/WASM neste perfil qualificado."
-          : "Conservador: mantém Python até qualificação independente do perfil.",
+      description: "Prioriza Rust/WASM no treino compatível sem malha e usa Python quando necessário.",
       disabled: false,
       selected: selected === "auto",
     },

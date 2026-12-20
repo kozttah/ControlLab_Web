@@ -189,16 +189,20 @@ def _train(page, engine, absent, gn):
     actor = wait_rpc(page, TRAIN, 2)
     assert actor["status"] in {"success", "warning"}
     a = actor["result"]
+    expect_rust = engine == "rust_wasm" or (engine == "auto" and not absent)
     for result in (c, a):
         p = result["engine_provenance"]
-        assert p["executed_in_rust"] == (engine == "rust_wasm")
-        if engine != "rust_wasm":
+        assert p["engine_requested"] == engine
+        assert p["executed_in_rust"] == expect_rust
+        if engine == "auto" and absent:
+            assert p["fallback_reason"] == "wasm_unavailable"
+        if not expect_rust:
             assert not any(
                 v
                 for k, v in p["operation_counts"].items()
                 if k.startswith(("bridge_", "rust_", "wasm_"))
             )
-    if engine == "rust_wasm":
+    if expect_rust:
         critic_counts = c["engine_provenance"]["stages"]["critic_vi"]["operation_counts"]
         actor_counts = a["engine_provenance"]["stages"]["actor_refine"]["operation_counts"]
         assert critic_counts["bridge_greedy_calls"] == critic_counts["rust_greedy_calls"] > 0
@@ -213,10 +217,16 @@ def _train(page, engine, absent, gn):
 
 
 @pytest.mark.parametrize("gn", [False, True])
-def test_actual_preview_compute_and_conservative_default(preview_browser, gn):  # noqa: F811
+def test_actual_preview_auto_prefers_rust_with_python_fallback(preview_browser, gn):  # noqa: F811
     browser, origin = preview_browser
     results = []
-    settings = (("python", True), ("rust_wasm", False), ("auto", False), ("rust_wasm", True))
+    settings = (
+        ("python", True),
+        ("rust_wasm", False),
+        ("auto", False),
+        ("auto", True),
+        ("rust_wasm", True),
+    )
     for engine, missing in settings:
         page = _open(browser, origin)
         try:
@@ -225,7 +235,7 @@ def test_actual_preview_compute_and_conservative_default(preview_browser, gn):  
             page.context.close()
     expected = results[0]
     assert expected is not None
-    for actual in results[1:3]:
+    for actual in results[1:4]:
         assert actual is not None
         c, a = expected
         cc, aa = actual
@@ -240,4 +250,4 @@ def test_actual_preview_compute_and_conservative_default(preview_browser, gn):  
         attrs = ("reason", "reached", "stayed", "arrival_time")
         rows = [[tuple(run[k] for k in attrs) for run in z["diagnostic"]["runs"]] for z in (a, aa)]
         assert rows[0] == rows[1]
-    assert results[3] is None
+    assert results[4] is None

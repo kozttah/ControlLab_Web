@@ -1306,8 +1306,15 @@ export class PyodideWorkerRuntime {
           let kernelMap: PyProxyLike | undefined;
           let kernelBridge: Awaited<ReturnType<OptimalRustDispatcher["openMeshlessBridge"]>>;
           try {
+            const problem = resolvedPayload.problem;
+            // This raw check only avoids loading Wasm on known Python-only paths.
+            // Python validates the problem and makes the final dispatch decision.
+            const autoCandidate = resolvedPayload.engine === "auto" &&
+              isPlainObject(problem) && problem.training_method === "harmonic_vi" &&
+              !(isPlainObject(problem.target) && problem.target.kind === "point_lqr");
             const meshlessRust = (request.operation === MESHLESS_OPERATIONS.train ||
-              request.operation === MESHLESS_OPERATIONS.prepare) && resolvedPayload.engine === "rust_wasm";
+              request.operation === MESHLESS_OPERATIONS.prepare) &&
+              (resolvedPayload.engine === "rust_wasm" || autoCandidate);
             if (meshlessRust && py.globals?.delete) {
               const sharedSignal = { get aborted() {
                 return signal.aborted || (interrupt !== undefined && Atomics.load(interrupt, 1) !== 0);

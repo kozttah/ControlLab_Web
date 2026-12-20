@@ -76,7 +76,8 @@ def instrument(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "mode,available", [("python", True), ("auto", True), ("rust_wasm", False), ("rust_wasm", True)]
+    "mode,available",
+    [("python", True), ("auto", True), ("auto", False), ("rust_wasm", False), ("rust_wasm", True)],
 )
 def test_prepare_capabilities(mode, available, instrument):
     adapter, calls, _ = instrument
@@ -86,7 +87,7 @@ def test_prepare_capabilities(mode, available, instrument):
     )["result"]["engine_capabilities"]
     assert result["wasm_available"] is available
     assert result["engine_effective"] == (
-        "rust_wasm" if available and mode == "rust_wasm" else "python"
+        "rust_wasm" if available and mode in ("auto", "rust_wasm") else "python"
     )
     assert result["supported_stages"] == (["vi", "actor"] if available else [])
     assert not calls
@@ -115,15 +116,22 @@ def test_staged_roundtrip_uses_signed_critic_and_reporting_tracks_calls(instrume
     assert operations == ["vi", "vi", "vjp"]
 
 
-def test_joint_train_and_auto_preserve_engine_policy(instrument):
+def test_joint_auto_executes_rust_and_reports_python_when_bridge_unavailable(instrument):
     adapter, calls, operations = instrument
-    forced = dispatch(_request(engine="rust_wasm"), meshless_rust_kernels=adapter)["result"]
-    auto = dispatch(_request(engine="auto"), meshless_rust_kernels=adapter)["result"]
-    assert calls == [("rust_wasm", adapter, False, None), ("python", None, False, None)]
-    assert forced["engine_provenance"]["engine_effective"] == "hybrid"
-    assert auto["engine_provenance"]["engine_effective"] == "python"
-    assert not auto["engine_provenance"]["executed_in_rust"]
-    assert operations == ["vi", "vjp"]
+    for mode in ("rust_wasm", "auto"):
+        p = dispatch(_request(engine=mode), meshless_rust_kernels=adapter)["result"][
+            "engine_provenance"
+        ]
+        assert p["engine_requested"] == mode
+        assert p["engine_effective"] == "hybrid"
+        assert p["executed_in_rust"]
+    p = dispatch(_request(engine="auto"))["result"]["engine_provenance"]
+    assert p["engine_requested"] == "auto"
+    assert p["engine_effective"] == "python"
+    assert not p["executed_in_rust"]
+    assert p["fallback_reason"] == "wasm_unavailable"
+    assert calls == [("rust_wasm", adapter, False, None)] * 2 + [("python", None, False, None)]
+    assert operations == ["vi", "vjp"] * 2
 
 
 @pytest.mark.parametrize(

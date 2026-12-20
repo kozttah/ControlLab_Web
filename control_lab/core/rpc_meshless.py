@@ -327,10 +327,12 @@ def handle(
             wasm_available=wasm_available,
             supported_stages=supported,
         )
-        if engine_requested == "auto" or not rust_eligible:
-            capabilities["engine_effective"] = "python"
-        if engine_requested == "rust_wasm" and not rust_eligible:
-            capabilities["fallback_reason"] = "unsupported_meshless_profile"
+        if engine_requested in ("auto", "rust_wasm"):
+            if not rust_eligible:
+                capabilities["engine_effective"] = "python"
+                capabilities["fallback_reason"] = "unsupported_meshless_profile"
+            elif not wasm_available:
+                capabilities["fallback_reason"] = "wasm_unavailable"
         result["engine_capabilities"] = capabilities
         result.update(_prepare_terminal_evidence(problem, cancel_check))
         return _response(req, problem, result, [])
@@ -406,17 +408,23 @@ def _run(
     if cancel_check is not None and cancel_check():
         raise CancelledError("Ensaio sem malha cancelado antes de começar.")
     wasm_available = rust_kernels is not None
-    use_rust = operation == TRAIN and engine_requested == "rust_wasm"
-    if use_rust and (
-        not wasm_available
-        or problem.training_method != "harmonic_vi"
-        or problem.terminal_lqr is not None
-    ):
+    forced_rust = operation == TRAIN and engine_requested == "rust_wasm"
+    rust_eligible = problem.training_method == "harmonic_vi" and problem.terminal_lqr is None
+    use_rust = (
+        operation == TRAIN
+        and engine_requested in ("auto", "rust_wasm")
+        and wasm_available
+        and rust_eligible
+    )
+    fallback_reason = None
+    if forced_rust and not use_rust:
         reason = "wasm_unavailable" if not wasm_available else "unsupported_meshless_profile"
         raise UnsupportedModelError(
             "Rust/WASM forçado indisponível para este treino sem malha.",
             parameters={"engine": engine_requested, "reason": reason},
         )
+    if operation == TRAIN and engine_requested == "auto" and not use_rust:
+        fallback_reason = "wasm_unavailable" if rust_eligible else "unsupported_meshless_profile"
     training_engine = "rust_wasm" if use_rust else "python"
 
     def train_vi(*, frozen: Any = None) -> dict[str, Any]:
@@ -474,11 +482,11 @@ def _run(
                 engine_requested=engine_requested,
                 wasm_available=wasm_available,
                 operation_counts={**observed.get(source, {}), **python_counts},
-                fallback_reason=r.get("fallback_reason"),
+                fallback_reason=r.get("fallback_reason") or fallback_reason,
             )
             for name, source, capability, python_counts in definitions
         ]
-        if use_rust and not any(row["executed_in_rust"] for row in stages):
+        if forced_rust and not any(row["executed_in_rust"] for row in stages):
             raise UnsupportedModelError(
                 "Rust/WASM forçado não executou nenhuma operação do treino.",
                 parameters={"engine": engine_requested, "reason": "no_wasm_execution"},
@@ -504,6 +512,7 @@ def _run(
             engine_requested=engine_requested,
             wasm_available=wasm_available,
             stages=training_stages(trained, refit=False),
+            fallback_reason=fallback_reason,
         )
         return {
             **evidence,
@@ -527,6 +536,7 @@ def _run(
             engine_requested=engine_requested,
             wasm_available=wasm_available,
             stages=stages,
+            fallback_reason=fallback_reason,
         )
         if trained.get("actor") is None or trained.get("critic") is None:
             ws_payload: dict[str, Any] = {"problem": normalized}
@@ -583,7 +593,7 @@ def _run(
                 engine_requested=engine_requested,
                 wasm_available=wasm_available,
                 fallback_reason="diagnostic_uses_python_reference"
-                if engine_requested == "rust_wasm"
+                if engine_requested in ("auto", "rust_wasm")
                 else None,
                 operation_counts={"python_diagnose_runs": len(diagnostic.get("runs", []))},
             )

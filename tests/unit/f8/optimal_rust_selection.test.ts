@@ -3,18 +3,18 @@ import assert from "node:assert/strict";
 import {
   buildEngineSelectorOptions,
   formatExecutionProvenance,
-  resolveConservativeEngine,
+  resolveOptimalEngine,
   restoreEngineSelection,
   serializeEngineSelection,
 } from "../../../web/features/optimal_control/engine_status.ts";
 import type { OptimalEngineProvenanceDto } from "../../../web/bridge/protocol/optimal_control.ts";
 
-test("WP-18 selector exposes Python, Rust/WASM, and conservative Auto according to capabilities", () => {
-  // When WASM is available but profile is NOT yet qualified: Auto stays conservative (Python)
+test("WP-18 selector exposes Python, Rust/WASM, and Rust-first Auto according to capabilities", () => {
+  // Unsupported operations stay on Python
   const optsUnqualified = buildEngineSelectorOptions({
     selected: "auto",
     wasmAvailable: true,
-    profileQualifiedForAuto: false,
+    rustEligible: false,
   });
   assert.deepEqual(
     optsUnqualified.map((o) => o.value),
@@ -23,27 +23,31 @@ test("WP-18 selector exposes Python, Rust/WASM, and conservative Auto according 
   assert.equal(optsUnqualified[1].disabled, false);
   assert.equal(optsUnqualified[2].selected, true);
 
-  const conservative = resolveConservativeEngine({
+  const conservative = resolveOptimalEngine({
     selected: "auto",
     wasmAvailable: true,
-    profileQualifiedForAuto: false,
+    rustEligible: false,
   });
   assert.equal(conservative.effectiveExpected, "python");
-  assert.match(conservative.note, /conservador/i);
+  assert.match(conservative.note, /esta operação usa Python/i);
+  const automatic = resolveOptimalEngine({ selected: "auto", wasmAvailable: true, rustEligible: true });
+  assert.equal(automatic.effectiveExpected, "rust_wasm");
+  assert.match(automatic.note, /prioriza Rust/i);
+  assert.equal(resolveOptimalEngine({ selected: "auto", wasmAvailable: false, rustEligible: true }).effectiveExpected, "python");
 
   // When WASM is unavailable: Rust/WASM is disabled and explains why
   const optsNoWasm = buildEngineSelectorOptions({
     selected: "rust_wasm",
     wasmAvailable: false,
-    profileQualifiedForAuto: false,
+    rustEligible: false,
     unavailableReason: "load_failed_http_404",
   });
   assert.equal(optsNoWasm[1].disabled, true);
   assert.match(optsNoWasm[1].label, /indisponível/i);
-  const resolvedNoWasm = resolveConservativeEngine({
+  const resolvedNoWasm = resolveOptimalEngine({
     selected: "rust_wasm",
     wasmAvailable: false,
-    profileQualifiedForAuto: false,
+    rustEligible: false,
     unavailableReason: "load_failed_http_404",
   });
   assert.equal(resolvedNoWasm.effectiveExpected, "python");

@@ -16,7 +16,7 @@ import { element, show } from "../../app/optimal_control_ui_util.ts";
 import {
   buildEngineSelectorOptions,
   formatExecutionProvenance,
-  resolveConservativeEngine,
+  resolveOptimalEngine,
   restoreEngineSelection,
   serializeEngineSelection,
 } from "./engine_status.ts";
@@ -201,7 +201,7 @@ export class OptimalControlView {
       if (meshless) {
         const original = this.meshlessArchive;
         const profile = (this.doc.defaultView?.innerWidth ?? 900) < 700 ? "mobile" : "desktop";
-        this.setMeshlessRecord(meshless.create(profile));
+        this.setMeshlessRecord(meshless.create(profile),false);
         this.meshlessArchive = original;
         this.exampleStatus.textContent = meshless.description;
         this.say("Exemplo sem malha carregado. Verifique o orçamento ou treine e teste.");
@@ -301,7 +301,7 @@ export class OptimalControlView {
     this.engineSelect=this.el("select",undefined,"touch-control");
     this.engineSelect.id="optimal-engine-select";
     this.engineSelect.setAttribute("aria-label","Motor de cálculo de controle ótimo");
-    for (const opt of buildEngineSelectorOptions({ selected: "python", wasmAvailable: true, profileQualifiedForAuto: false })) {
+    for (const opt of buildEngineSelectorOptions({ selected: "auto", wasmAvailable: true, rustEligible: false })) {
       const optionEl=this.el("option",opt.label);
       optionEl.value=opt.value;
       optionEl.disabled=opt.disabled;
@@ -514,6 +514,7 @@ export class OptimalControlView {
     this.revision=problem.model_revision??0;
     for(const item of settings) this.settingFields.get(item.key)!.value=numberText(problem.options?.[item.key]??item.initial);
     this.refreshHints();
+    if(this.selectedEngine()==="auto")this.refreshEngineNote();
     this.updateControls();
   }
 
@@ -587,6 +588,7 @@ export class OptimalControlView {
     this.prepared=null; this.session=null; this.lastObservation=undefined; this.probe=undefined;
     this.preview.textContent=""; this.clearProgress(); this.resultView.replaceChildren(); this.observationView.replaceChildren();
     if(!this.busy) this.say("Configuração alterada. Verifique ou calcule novamente.");
+    if(this.selectedEngine()==="auto")this.refreshEngineNote();
     this.updateControls();
   }
   private updateControls(): void {
@@ -625,7 +627,7 @@ export class OptimalControlView {
     if(this.busy) void this.stop();
     this.trainingMethod.value="gpi";
     if(!record){
-      this.engineSelect.value="python";
+      this.engineSelect.value="auto";
       this.lastProvenance=undefined;
       this.refreshEngineNote();
       this.load(samples[0].problem,samples[0].observation);
@@ -633,9 +635,9 @@ export class OptimalControlView {
     }
     this.engineSelect.value=restoreEngineSelection(record.engine_selection);
     this.lastProvenance=record.engine_provenance;
+    this.load(record.problem,record.observation);
     if(record.engine_provenance) this.renderEngineProvenance(record.engine_provenance);
     else this.refreshEngineNote();
-    this.load(record.problem,record.observation);
     const terminal=terminalEvidence(this.doc,record.target_lqr);
     if(terminal)this.preview.append(terminal);
     this.exampleStatus.textContent="";
@@ -645,10 +647,10 @@ export class OptimalControlView {
     return serializeEngineSelection(restoreEngineSelection(this.engineSelect.value));
   }
   private refreshEngineNote(): void {
-    const resolved=resolveConservativeEngine({
+    const resolved=resolveOptimalEngine({
       selected: this.selectedEngine(),
       wasmAvailable: true,
-      profileQualifiedForAuto: false,
+      rustEligible: this.isVi() && this.targetKind.value !== "point_lqr",
     });
     this.engineDiagnostic.replaceChildren(this.el("small",resolved.note));
   }
@@ -851,10 +853,11 @@ export class OptimalControlView {
   public getMeshlessRecord():MeshlessRecord|undefined {
     return this.meshlessArchive?structuredClone(this.meshlessArchive):undefined;
   }
-  public setMeshlessRecord(record:MeshlessRecord|undefined):void {
+  public setMeshlessRecord(record:MeshlessRecord|undefined, restoreEngine=true):void {
     this.meshlessArchive=record;
     if(!record)return;
     if(this.busy)void this.stop();
+    if(restoreEngine)this.engineSelect.value=restoreEngineSelection(record.engine_selection);
     const p=record.problem; this.meshlessTemplate=p;
     this.trainingMethod.value=p.training_method??"gpi";
     this.directBlock.value=String(p.training.block_size===5?5:1);
@@ -889,6 +892,7 @@ export class OptimalControlView {
     this.meshlessResult={problem:p,weights:record.snapshot??undefined,target_lqr:record.target_lqr,
       history:record.snapshot?.history as MeshlessResult["history"],diagnostic:record.diagnostic};
     this.drawMeshless(this.meshlessResult);
+    if(restoreEngine)this.refreshEngineNote();
     this.say(record.snapshot?"Política sem malha reaberta. É possível repetir os testes sem retreinar.":"Configuração sem malha reaberta. Treine para obter a política.");
     this.updateControls();
   }
@@ -925,7 +929,9 @@ export class OptimalControlView {
   }
   private saveMeshless():void {
     if(!this.meshlessPrepared)return;
-    this.meshlessArchive=(!this.configOnly.checked&&this.meshlessRecord)||{version:"1.0",problem:this.meshlessPrepared,diagnostic:{status:"pending"}};
+    const record=(!this.configOnly.checked&&this.meshlessRecord)||
+      {version:"1.0",problem:this.meshlessPrepared,diagnostic:{status:"pending"}};
+    this.meshlessArchive={...record,engine_selection:this.selectedEngine()};
     this.record=undefined;this.opts.onMeshlessRecordChange?.();
     this.say("Registro sem malha atualizado. Use Salvar .ctrlab no cabeçalho para gravar.");
   }

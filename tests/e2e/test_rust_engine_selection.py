@@ -62,14 +62,14 @@ def test_engine_selector_manifest_keyboard_and_mobile_viewport() -> None:
                 page.wait_for_selector("#optimal-engine-select", state="visible", timeout=10000)
 
                 sel = page.locator("#optimal-engine-select")
-                assert sel.input_value() == "python"
+                assert sel.input_value() == "auto"
 
                 options = sel.locator("option").evaluate_all("els => els.map(e => e.value)")
                 assert options == ["python", "rust_wasm", "auto"]
 
                 sel.select_option("auto")
                 diag_text = page.locator("#optimal-engine-diagnostic").inner_text()
-                assert "conservador" in diag_text.lower()
+                assert "esta operação usa python" in diag_text.lower()
 
                 sel.select_option("rust_wasm")
                 diag_rust = page.locator("#optimal-engine-diagnostic").inner_text()

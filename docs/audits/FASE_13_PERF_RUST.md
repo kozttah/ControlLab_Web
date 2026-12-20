@@ -187,3 +187,18 @@ mediano no treino completo do VANT foi 3,28× sem Gauss–Newton e 3,37× com el
 no ensaio curto acoplado de 20 estados, 13,36–14,09×. O ensaio curto de 6 estados
 sem Gauss–Newton ficou abaixo da meta (2,83×). Rust/WASM permanece selecionável
 na prévia; o modo Automático continua em Python. A versão estável não mudou.
+
+## Seleção automática na prévia
+
+A decisão de fechamento acima é o registro histórico do benchmark. Depois do
+aceite, a pedido de Víctor Campos, **Automático** é a seleção inicial de
+ensaios novos e passa a priorizar
+o treino híbrido Rust/WASM na VI harmônica sem malha quando as capacidades da
+ponte estão presentes e a configuração é compatível, inclusive nas fases
+separadas de crítico e ator. Quando o Wasm não carrega ou não suporta a
+configuração, o treino começa em Python e informa o motivo. Falhas durante
+um treino já iniciado, cancelamento e limites de recursos não disparam um
+segundo treino silencioso. GPI, alvo LQR terminal, malha e execução separada
+do diagnóstico usam Python em Automático. O seletor manual e a seleção de
+arquivos legados não mudam; esta decisão não amplia a validade dos tempos
+medidos para outros navegadores ou dispositivos.

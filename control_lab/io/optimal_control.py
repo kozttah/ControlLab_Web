@@ -147,10 +147,24 @@ def passive_terminal_evidence(
 
 def validate_optimal_control_record(value: Any, *, config_only: bool = False) -> dict[str, Any]:
     """Normalize record shapes, not a claim of numerical convergence or validity."""
+    from control_lab.core.optimal_rust_contract import (
+        validate_engine_selection,
+        validate_execution_provenance,
+    )
+
     d = _object(
         value,
         "record",
-        {"version", "problem", "result", "observation", "requires_recalculation", "target_lqr"},
+        {
+            "version",
+            "problem",
+            "result",
+            "observation",
+            "requires_recalculation",
+            "target_lqr",
+            "engine_selection",
+            "engine_provenance",
+        },
     )
     if d.get("version", CONTRACT_VERSION) != CONTRACT_VERSION:
         raise _invalid("record.version", "Versão de registro não suportada.")
@@ -160,6 +174,8 @@ def validate_optimal_control_record(value: Any, *, config_only: bool = False) ->
         "problem": problem.to_dict(),
         "requires_recalculation": True,
     }
+    if d.get("engine_selection") is not None:
+        record["engine_selection"] = validate_engine_selection(d["engine_selection"])
     if d.get("observation") is not None:
         record["observation"] = _observation(problem, d["observation"])
     if not config_only and d.get("result") is not None:
@@ -168,6 +184,8 @@ def validate_optimal_control_record(value: Any, *, config_only: bool = False) ->
         record["result"] = _result(problem, d["result"])
     if not config_only and d.get("target_lqr") is not None:
         record["target_lqr"] = passive_terminal_evidence(problem, d["target_lqr"])
+    if not config_only and d.get("engine_provenance") is not None:
+        record["engine_provenance"] = validate_execution_provenance(d["engine_provenance"])
     if len(strict_json_dumps(record).encode("utf-8")) > MAX_RECORD_BYTES:
         raise ResourceLimitError(
             "Registro de controle ótimo excede o limite. Exporte apenas a configuração.",

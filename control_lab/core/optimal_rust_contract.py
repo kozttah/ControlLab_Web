@@ -280,6 +280,244 @@ def validate_expression_graph(ir: Any) -> dict[str, Any]:
     return {**body, "ir_sha256": digest}
 
 
+VALID_ENGINE_REQUESTS: tuple[str, ...] = ("python", "rust_wasm", "auto")
+VALID_EFFECTIVE_ENGINES: tuple[str, ...] = ("python", "rust_wasm", "hybrid")
+
+
+def validate_engine_selection(value: Any, *, default: str = "python") -> str:
+    """Validate requested engine (`python`, `rust_wasm`, `auto`), defaulting legacy payloads to `python`."""
+    if value is None:
+        return default
+    if not isinstance(value, str) or value not in VALID_ENGINE_REQUESTS:
+        raise ValidationError(f"Motor solicitado inválido: {value!r}.")
+    return value
+
+
+def _validate_counts(counts: Any, field: str) -> dict[str, int]:
+    if not isinstance(counts, Mapping):
+        raise ValidationError(f"{field}: contadores de operação devem ser um objeto.")
+    normalized: dict[str, int] = {}
+    for key, val in counts.items():
+        if not isinstance(key, str) or not key or len(key) > 64:
+            raise ValidationError(f"{field}: chave de contador inválida: {key!r}.")
+        if isinstance(val, bool) or not isinstance(val, int) or val < 0:
+            raise ValidationError(f"{field}.{key}: contador deve ser inteiro não negativo.")
+        normalized[key] = int(val)
+    return normalized
+
+
+def _split_engine_counts(counts: Mapping[str, int]) -> tuple[int, int]:
+    rust_total = 0
+    python_total = 0
+    for key, val in counts.items():
+        if key.startswith("rust_") or key.startswith("wasm_"):
+            rust_total += val
+        elif key.startswith("python_"):
+            python_total += val
+    return rust_total, python_total
+
+
+def build_stage_execution_provenance(
+    *,
+    stage: str,
+    capability: str,
+    task_id: str,
+    engine_requested: str = "python",
+    wasm_available: bool = False,
+    operation_counts: Mapping[str, int] | None = None,
+    fallback_reason: str | None = None,
+    contract_version: str = CONTRACT_VERSION,
+    engine_abi_version: str = ENGINE_ABI_VERSION,
+) -> dict[str, Any]:
+    """Build observed execution provenance for a single solver stage.
+
+    Separates `wasm_available` (module loaded) from `executed_in_rust` (observed count > 0)
+    and automatically identifies mixed Python+Rust paths (`engine_effective == 'hybrid'`).
+    """
+    requested = validate_engine_selection(engine_requested)
+    if not isinstance(stage, str) or not stage or len(stage) > 64:
+        raise ValidationError(f"Etapa de proveniência inválida: {stage!r}.")
+    if not isinstance(capability, str) or not capability or len(capability) > 64:
+        raise ValidationError(f"Capacidade de proveniência inválida: {capability!r}.")
+    if not isinstance(task_id, str) or not task_id or len(task_id) > 128:
+        raise ValidationError(f"Identificador de tarefa inválido: {task_id!r}.")
+    counts = _validate_counts(operation_counts or {}, f"stages.{stage}.operation_counts")
+    rust_calls, python_calls = _split_engine_counts(counts)
+    executed_in_rust = rust_calls > 0
+    mixed_path = rust_calls > 0 and python_calls > 0
+    if mixed_path:
+        effective = "hybrid"
+    elif executed_in_rust:
+        effective = "rust_wasm"
+    else:
+        effective = "python"
+    reason = fallback_reason
+    if requested == "rust_wasm" and effective == "python" and reason is None:
+        reason = "wasm_unavailable" if not wasm_available else "not_dispatched_to_wasm"
+    return {
+        "stage": stage,
+        "capability": capability,
+        "contract_version": contract_version,
+        "engine_abi_version": engine_abi_version,
+        "task_id": task_id,
+        "engine_requested": requested,
+        "engine_effective": effective,
+        "wasm_available": bool(wasm_available),
+        "executed_in_rust": executed_in_rust,
+        "mixed_path": mixed_path,
+        "operation_counts": counts,
+        "fallback_reason": reason,
+    }
+
+
+def build_execution_provenance(
+    *,
+    task_id: str,
+    engine_requested: str = "python",
+    wasm_available: bool = False,
+    stages: Sequence[Mapping[str, Any]] = (),
+    fallback_reason: str | None = None,
+    contract_version: str = CONTRACT_VERSION,
+    engine_abi_version: str = ENGINE_ABI_VERSION,
+) -> dict[str, Any]:
+    """Aggregate per-stage observed provenance into a single RPC/project provenance object."""
+    requested = validate_engine_selection(engine_requested)
+    if not isinstance(task_id, str) or not task_id or len(task_id) > 128:
+        raise ValidationError(f"Identificador de tarefa inválido: {task_id!r}.")
+
+    stage_map: dict[str, dict[str, Any]] = {}
+    totals: dict[str, int] = {}
+    any_rust = False
+    any_python = False
+    any_mixed = False
+    stage_fallback: str | None = None
+
+    for raw_stage in stages:
+        st = dict(raw_stage)
+        name = st.get("stage")
+        if not isinstance(name, str) or not name:
+            raise ValidationError("Cada etapa de proveniência exige nome não vazio.")
+        counts = _validate_counts(st.get("operation_counts", {}), f"stages.{name}.operation_counts")
+        r_calls, p_calls = _split_engine_counts(counts)
+        for k, v in counts.items():
+            totals[k] = totals.get(k, 0) + v
+        if r_calls > 0:
+            any_rust = True
+        if p_calls > 0:
+            any_python = True
+        if st.get("mixed_path") or (r_calls > 0 and p_calls > 0):
+            any_mixed = True
+        if stage_fallback is None and isinstance(st.get("fallback_reason"), str):
+            stage_fallback = st["fallback_reason"]
+        stage_map[name] = st
+
+    mixed_path = any_mixed or (any_rust and any_python)
+    if mixed_path:
+        effective = "hybrid"
+    elif any_rust:
+        effective = "rust_wasm"
+    else:
+        effective = "python"
+
+    reason = fallback_reason if fallback_reason is not None else stage_fallback
+    if requested == "rust_wasm" and effective == "python" and reason is None:
+        reason = "wasm_unavailable" if not wasm_available else "not_dispatched_to_wasm"
+
+    return {
+        "contract_version": contract_version,
+        "engine_abi_version": engine_abi_version,
+        "task_id": task_id,
+        "engine_requested": requested,
+        "engine_effective": effective,
+        "wasm_available": bool(wasm_available),
+        "execution_verified": any_rust if effective in ("rust_wasm", "hybrid") else True,
+        "executed_in_rust": any_rust,
+        "mixed_path": mixed_path,
+        "fallback_reason": reason,
+        "operation_counts": totals,
+        "stages": stage_map,
+    }
+
+
+def validate_execution_provenance(value: Any) -> dict[str, Any]:
+    """Strictly validate a persisted or RPC execution provenance record."""
+    if not isinstance(value, Mapping):
+        raise ValidationError("engine_provenance deve ser um objeto JSON.")
+    if value.get("contract_version") != CONTRACT_VERSION:
+        raise ValidationError("engine_provenance.contract_version incompatível.")
+    if value.get("engine_abi_version") != ENGINE_ABI_VERSION:
+        raise ValidationError("engine_provenance.engine_abi_version incompatível.")
+    task_id = value.get("task_id")
+    if not isinstance(task_id, str) or not task_id or len(task_id) > 128:
+        raise ValidationError("engine_provenance.task_id inválido.")
+    requested = validate_engine_selection(value.get("engine_requested"))
+    effective = value.get("engine_effective")
+    if effective not in VALID_EFFECTIVE_ENGINES:
+        raise ValidationError(f"engine_provenance.engine_effective inválido: {effective!r}.")
+    wasm_available = value.get("wasm_available")
+    executed_in_rust = value.get("executed_in_rust")
+    mixed_path = value.get("mixed_path")
+    execution_verified = value.get("execution_verified")
+    for flag_name, flag in (
+        ("wasm_available", wasm_available),
+        ("executed_in_rust", executed_in_rust),
+        ("mixed_path", mixed_path),
+        ("execution_verified", execution_verified),
+    ):
+        if not isinstance(flag, bool):
+            raise ValidationError(f"engine_provenance.{flag_name} deve ser booleano.")
+    fallback_reason = value.get("fallback_reason")
+    if fallback_reason is not None and (
+        not isinstance(fallback_reason, str) or len(fallback_reason) > 160
+    ):
+        raise ValidationError("engine_provenance.fallback_reason inválido.")
+    counts = _validate_counts(
+        value.get("operation_counts", {}), "engine_provenance.operation_counts"
+    )
+    rust_calls, python_calls = _split_engine_counts(counts)
+    if effective == "rust_wasm" and rust_calls == 0:
+        raise ValidationError(
+            "engine_provenance não pode declarar rust_wasm sem operações Rust comprovadas."
+        )
+    if effective == "hybrid" and not (rust_calls > 0 and python_calls > 0):
+        raise ValidationError(
+            "engine_provenance híbrido exige contagens observadas em Rust e Python."
+        )
+    if executed_in_rust != (rust_calls > 0):
+        raise ValidationError("engine_provenance.executed_in_rust diverge dos contadores.")
+    raw_stages = value.get("stages", {})
+    if not isinstance(raw_stages, Mapping):
+        raise ValidationError("engine_provenance.stages deve ser um objeto.")
+    validated_stages: dict[str, dict[str, Any]] = {}
+    for name, st in raw_stages.items():
+        if not isinstance(name, str) or not isinstance(st, Mapping):
+            raise ValidationError("engine_provenance.stages contém entrada inválida.")
+        rebuilt = build_stage_execution_provenance(
+            stage=str(st.get("stage", name)),
+            capability=str(st.get("capability", "")),
+            task_id=str(st.get("task_id", task_id)),
+            engine_requested=st.get("engine_requested", requested),
+            wasm_available=bool(st.get("wasm_available", wasm_available)),
+            operation_counts=st.get("operation_counts", {}),
+            fallback_reason=st.get("fallback_reason"),
+        )
+        validated_stages[name] = rebuilt
+    return {
+        "contract_version": CONTRACT_VERSION,
+        "engine_abi_version": ENGINE_ABI_VERSION,
+        "task_id": task_id,
+        "engine_requested": requested,
+        "engine_effective": effective,
+        "wasm_available": wasm_available,
+        "execution_verified": execution_verified,
+        "executed_in_rust": executed_in_rust,
+        "mixed_path": mixed_path,
+        "fallback_reason": fallback_reason,
+        "operation_counts": counts,
+        "stages": validated_stages,
+    }
+
+
 def engine_capabilities(
     *,
     requested: str = "python",
@@ -288,8 +526,7 @@ def engine_capabilities(
     supported_stages: Sequence[str] = ("tape", "vi", "actor", "howard", "transport"),
 ) -> dict[str, Any]:
     """Build structured capability and engine-selection report separating problem from binary."""
-    if requested not in ("python", "rust_wasm", "auto"):
-        raise ValidationError(f"Motor solicitado inválido: {requested!r}.")
+    requested = validate_engine_selection(requested)
     effective = "rust_wasm" if (requested in ("rust_wasm", "auto") and wasm_available) else "python"
     reason = None
     if requested == "rust_wasm" and not wasm_available:

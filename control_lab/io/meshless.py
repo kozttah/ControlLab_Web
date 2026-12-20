@@ -70,7 +70,24 @@ def validate_refit_critic(problem: MeshlessProblem, raw: Any) -> dict[str, Any]:
 
 
 def validate_meshless_record(value: Any, *, config_only: bool = False) -> dict[str, Any]:
-    raw = _object(value, "record", {"version", "problem", "snapshot", "diagnostic", "target_lqr"})
+    from control_lab.core.optimal_rust_contract import (
+        validate_engine_selection,
+        validate_execution_provenance,
+    )
+
+    raw = _object(
+        value,
+        "record",
+        {
+            "version",
+            "problem",
+            "snapshot",
+            "diagnostic",
+            "target_lqr",
+            "engine_selection",
+            "engine_provenance",
+        },
+    )
     if raw.get("version", VERSION) != VERSION:
         raise _invalid("record.version", "Versão de registro sem malha não suportada.")
     problem = MeshlessProblem.from_dict(raw.get("problem"))
@@ -184,9 +201,13 @@ def validate_meshless_record(value: Any, *, config_only: bool = False) -> dict[s
                                 "diagnostic.status", "Resumo não corresponde às partidas."
                             )
                     diagnostic = {"battery_hash": battery_hash, "status": status, "runs": runs}
-    evidence = {}
+    evidence: dict[str, Any] = {}
     if not config_only and snapshot is not None and raw.get("target_lqr") is not None:
         evidence["target_lqr"] = passive_terminal_evidence(problem, raw["target_lqr"])
+    if raw.get("engine_selection") is not None:
+        evidence["engine_selection"] = validate_engine_selection(raw["engine_selection"])
+    if not config_only and raw.get("engine_provenance") is not None:
+        evidence["engine_provenance"] = validate_execution_provenance(raw["engine_provenance"])
     try:
         text = strict_json_dumps(
             {

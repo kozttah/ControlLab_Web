@@ -47,7 +47,7 @@
       "2026-12-16": 9,
       "2026-12-17": 39,
       "2026-12-19": 1,
-      "2026-12-20": 24
+      "2026-12-20": 25
     }
   },
   "audit_reference": {
@@ -4847,11 +4847,14 @@
         "WP-AUDIT3-FIX-P13-12-F6-HOWARD"
       ],
       "acceptance_cmd": "python -m pytest -q tests/unit/f1/test_rust_execution_contract.py",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/audits/AUDITORIA_FASE_13_RUST_WASM_2026-12-20.md",
       "findings": [
         "P13-5"
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-AUDIT3-FIX-P13-13-F1-CONTRACT.md",
+      "acceptance_scope": "per_stage_engine_selection_provenance_and_ctrlab_roundtrip"
     },
     {
       "wp_id": "WP-AUDIT3-FIX-P13-14-F7-ABI",

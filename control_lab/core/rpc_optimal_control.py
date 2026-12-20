@@ -176,6 +176,9 @@ def _solve(
     config_hash: str,
     progress: Callable[[dict[str, Any]], None] | None,
     cancel_check: Callable[[], bool] | None,
+    *,
+    engine_requested: str = "python",
+    explicit_engine: bool = False,
 ) -> dict[str, Any]:
     global _SESSION
     _SESSION = None
@@ -198,6 +201,12 @@ def _solve(
     terminal = _build_terminal(problem, cancel_check)
     terminal_args: dict[str, Any] = {"terminal": terminal} if terminal is not None else {}
     evidence = _terminal_evidence(terminal)
+    from .optimal_rust_contract import (
+        build_execution_provenance,
+        build_stage_execution_provenance,
+    )
+
+    stage_provenance: list[dict[str, Any]] = []
     if problem.grid_kind == "adaptive":
         refined = solve_adaptive(
             problem,
@@ -207,9 +216,49 @@ def _solve(
             **terminal_args,
         )
         tr, solution, adaptive_status = refined.transport, refined.solution, refined.status
+        stage_provenance.append(
+            build_stage_execution_provenance(
+                stage="adaptive_refinement",
+                capability="transport",
+                task_id=req["request_id"],
+                engine_requested=engine_requested,
+                wasm_available=False,
+                operation_counts={
+                    "python_transport_tables": max(1, len(adaptive_history)),
+                    "python_howard_solves": max(1, len(adaptive_history)),
+                },
+            )
+        )
     else:
         tr = build_transport(problem, cancel_check=cancel_check, **terminal_args)
+        stage_provenance.append(
+            build_stage_execution_provenance(
+                stage="transport",
+                capability="transport",
+                task_id=req["request_id"],
+                engine_requested=engine_requested,
+                wasm_available=False,
+                operation_counts={"python_transport_tables": 1},
+            )
+        )
         solution = solve_policy(problem, tr, progress=publish_policy, cancel_check=cancel_check)
+        stage_provenance.append(
+            build_stage_execution_provenance(
+                stage="howard",
+                capability="howard",
+                task_id=req["request_id"],
+                engine_requested=engine_requested,
+                wasm_available=False,
+                operation_counts={"python_howard_solves": 1},
+            )
+        )
+
+    engine_provenance = build_execution_provenance(
+        task_id=req["request_id"],
+        engine_requested=engine_requested,
+        wasm_available=False,
+        stages=stage_provenance,
+    )
 
     converged = solution.converged and adaptive_status in (None, "indicator_tolerance")
     status = "converged" if converged else "partial"
@@ -230,6 +279,15 @@ def _solve(
     if history[-1]["saturated_fraction"] > 0:
         warnings.append("saturated_nodes")
     history_view = _bounded_history(history)
+    workspace_payload: dict[str, Any] = {
+        "version": CONTRACT_VERSION,
+        "problem": normalized,
+        "result": snapshot,
+        **evidence,
+    }
+    if explicit_engine:
+        workspace_payload["engine_selection"] = engine_requested
+        workspace_payload["engine_provenance"] = engine_provenance
     result = {
         **snapshot,
         "problem": normalized,
@@ -242,10 +300,9 @@ def _solve(
         "history_decimated": len(history_view) < len(history),
         "adaptive_history": adaptive_history,
         "plot": _plot(problem, tr, solution),
+        "engine_provenance": engine_provenance,
         **evidence,
-        "workspace_snapshot": validate_optimal_control_record(
-            {"version": CONTRACT_VERSION, "problem": normalized, "result": snapshot, **evidence}
-        ),
+        "workspace_snapshot": validate_optimal_control_record(workspace_payload),
     }
     response = _response(
         req,
@@ -420,14 +477,18 @@ def handle(
     progress: Callable[[dict[str, Any]], None] | None = None,
     cancel_check: Callable[[], bool] | None = None,
 ) -> dict[str, Any]:
+    from .optimal_rust_contract import engine_capabilities, validate_engine_selection
+
     operation = req["operation"]
     is_rollout = operation == "optimal_control.rollout"
     fields = (
-        {"problem", "solution_token", "initial_state", "horizon", "step"}
+        {"problem", "solution_token", "initial_state", "horizon", "step", "engine"}
         if is_rollout
-        else {"problem"}
+        else {"problem", "engine"}
     )
     payload = _object(req["payload"], "payload", fields)
+    explicit_engine = "engine" in payload and payload["engine"] is not None
+    engine_requested = validate_engine_selection(payload.get("engine"), default="python")
     problem = OptimalControlProblem.from_dict(payload.get("problem"))
     normalized, config_hash = _identity(problem)
     if operation == "optimal_control.prepare":
@@ -440,6 +501,9 @@ def handle(
                 "budget": problem.grid_budget(),
                 "cost_assurance": problem.cost_assurance,
                 "dynamics_is_affine_in_actions": problem.dynamics_is_affine_in_actions,
+                "engine_capabilities": engine_capabilities(
+                    requested=engine_requested, wasm_available=False
+                ),
                 **_terminal_evidence(_build_terminal(problem, cancel_check)),
             },
         )
@@ -448,7 +512,16 @@ def handle(
     try:
         if is_rollout:
             return _rollout(req, problem, payload, config_hash, cancel_check)
-        return _solve(req, problem, normalized, config_hash, progress, cancel_check)
+        return _solve(
+            req,
+            problem,
+            normalized,
+            config_hash,
+            progress,
+            cancel_check,
+            engine_requested=engine_requested,
+            explicit_engine=explicit_engine,
+        )
     except KeyboardInterrupt as exc:
         raise CancelledError("Ensaio de controle ótimo interrompido.") from exc
     finally:

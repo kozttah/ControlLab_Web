@@ -271,11 +271,17 @@ def handle(
     progress: Callable[[dict[str, Any]], None] | None = None,
     cancel_check: Callable[[], bool] | None = None,
 ) -> dict[str, Any]:
+    from .optimal_rust_contract import engine_capabilities, validate_engine_selection
+
     operation = req["operation"]
-    fields = {"problem", "profile"} | ({"weights"} if operation in (TRAIN, DIAGNOSE) else set())
+    fields = {"problem", "profile", "engine"} | (
+        {"weights"} if operation in (TRAIN, DIAGNOSE) else set()
+    )
     if operation in (PREPARE, TRAIN):
         fields.add("phase")
     payload = _object(req["payload"], "payload", fields)
+    explicit_engine = "engine" in payload and payload["engine"] is not None
+    engine_requested = validate_engine_selection(payload.get("engine"), default="python")
     raw = payload.get("problem")
     if "profile" in payload:
         if not isinstance(raw, dict):
@@ -305,6 +311,9 @@ def handle(
         "budget": budget(problem, refit=refit, critic_only=critic_only),
     }
     if operation == PREPARE:
+        result["engine_capabilities"] = engine_capabilities(
+            requested=engine_requested, wasm_available=False
+        )
         result.update(_prepare_terminal_evidence(problem, cancel_check))
         return _response(req, problem, result, [])
     if not _LOCK.acquire(blocking=False):
@@ -317,6 +326,9 @@ def handle(
             progress,
             cancel_check,
             critic_only=critic_only,
+            task_id=req["request_id"],
+            engine_requested=engine_requested,
+            explicit_engine=explicit_engine,
         )
         result.update(solved)
     except KeyboardInterrupt as exc:
@@ -344,12 +356,20 @@ def _run(
     cancel_check: Callable[[], bool] | None,
     *,
     critic_only: bool = False,
+    task_id: str = "meshless",
+    engine_requested: str = "python",
+    explicit_engine: bool = False,
 ) -> dict[str, Any]:
     from control_lab.io.meshless import validate_meshless_record, validate_refit_critic
     from control_lab.optimization.optimal_control.meshless_gpi import (
         diagnose_meshless_actor,
         meshless_actor,
         train_meshless_gpi,
+    )
+
+    from .optimal_rust_contract import (
+        build_execution_provenance,
+        build_stage_execution_provenance,
     )
 
     def publish(row: dict[str, Any]) -> None:
@@ -382,13 +402,31 @@ def _run(
         trained = train_harmonic_vi(
             resolved, critic_only=True, progress=publish, cancelled=cancel_check
         )
+        vi_iters = max(1, len(trained.get("vi_history", [])))
+        provenance = build_execution_provenance(
+            task_id=task_id,
+            engine_requested=engine_requested,
+            wasm_available=False,
+            stages=[
+                build_stage_execution_provenance(
+                    stage="critic_vi",
+                    capability="vi",
+                    task_id=task_id,
+                    engine_requested=engine_requested,
+                    wasm_available=False,
+                    operation_counts={"python_vi_iterations": vi_iters},
+                )
+            ],
+        )
         return {
             **evidence,
             "critic_snapshot": build_critic_snapshot(problem, trained["critic"]),
             "vi_history": trained["vi_history"],
             "training_seconds": trained["training_seconds"],
             "validation": trained["validation"],
+            "engine_provenance": provenance,
         }
+    stages: list[dict[str, Any]] = []
     if operation == TRAIN:
         if weights is not None:
             from control_lab.optimization.optimal_control.actor_loss_train import train_harmonic_vi
@@ -397,16 +435,64 @@ def _run(
             trained = train_harmonic_vi(
                 resolved, critic_weights=frozen, progress=publish, cancelled=cancel_check
             )
+            stages.append(
+                build_stage_execution_provenance(
+                    stage="actor_refine",
+                    capability="actor",
+                    task_id=task_id,
+                    engine_requested=engine_requested,
+                    wasm_available=False,
+                    operation_counts={
+                        "python_actor_steps": max(1, len(trained.get("history", [])))
+                    },
+                )
+            )
         else:
             trained = train_meshless_gpi(resolved, progress=publish, cancelled=cancel_check)
+            if "vi_history" in trained:
+                stages.append(
+                    build_stage_execution_provenance(
+                        stage="critic_vi",
+                        capability="vi",
+                        task_id=task_id,
+                        engine_requested=engine_requested,
+                        wasm_available=False,
+                        operation_counts={
+                            "python_vi_iterations": max(1, len(trained.get("vi_history", [])))
+                        },
+                    )
+                )
+            stages.append(
+                build_stage_execution_provenance(
+                    stage="actor_refine",
+                    capability="actor",
+                    task_id=task_id,
+                    engine_requested=engine_requested,
+                    wasm_available=False,
+                    operation_counts={
+                        "python_actor_steps": max(1, len(trained.get("history", [])))
+                    },
+                )
+            )
+        provenance = build_execution_provenance(
+            task_id=task_id,
+            engine_requested=engine_requested,
+            wasm_available=False,
+            stages=stages,
+        )
         if trained.get("actor") is None or trained.get("critic") is None:
+            ws_payload: dict[str, Any] = {"problem": normalized}
+            if explicit_engine:
+                ws_payload["engine_selection"] = engine_requested
+                ws_payload["engine_provenance"] = provenance
             return {
                 "weights": None,
                 "weights_hash": None,
                 "diagnostic_hash": None,
                 "history": trained.get("history", []),
                 "diagnostic": {"status": "incomplete", "runs": []},
-                "workspace_snapshot": validate_meshless_record({"problem": normalized}),
+                "engine_provenance": provenance,
+                "workspace_snapshot": validate_meshless_record(ws_payload),
             }
         weights = {
             "synthesis_hash": problem.synthesis_hash,
@@ -441,6 +527,22 @@ def _run(
                 progress=publish,
                 cancelled=cancel_check,
             )
+        stages.append(
+            build_stage_execution_provenance(
+                stage="diagnose",
+                capability="tape",
+                task_id=task_id,
+                engine_requested=engine_requested,
+                wasm_available=False,
+                operation_counts={"python_diagnose_runs": len(diagnostic.get("runs", []))},
+            )
+        )
+        provenance = build_execution_provenance(
+            task_id=task_id,
+            engine_requested=engine_requested,
+            wasm_available=False,
+            stages=stages,
+        )
     stored = validate_meshless_record({"problem": normalized, "snapshot": weights})
     snapshot = stored["snapshot"]
     weights_hash = snapshot["weights_hash"]
@@ -459,6 +561,15 @@ def _run(
         "status": diagnostic["status"],
         "runs": [_without_traces(run) for run in diagnostic["runs"]],
     }
+    ws_record: dict[str, Any] = {
+        "problem": normalized,
+        "snapshot": snapshot,
+        "diagnostic": compact,
+        **evidence,
+    }
+    if explicit_engine:
+        ws_record["engine_selection"] = engine_requested
+        ws_record["engine_provenance"] = provenance
     return {
         **train_metadata,
         **evidence,
@@ -468,7 +579,6 @@ def _run(
         "history": snapshot["history"],
         **({"vi_history": snapshot["vi_history"]} if "vi_history" in snapshot else {}),
         "diagnostic": diagnostic,
-        "workspace_snapshot": validate_meshless_record(
-            {"problem": normalized, "snapshot": snapshot, "diagnostic": compact, **evidence}
-        ),
+        "engine_provenance": provenance,
+        "workspace_snapshot": validate_meshless_record(ws_record),
     }

@@ -19,3 +19,25 @@ PYTHONPATH=. python -m pytest -q tests/unit/f7/rust_cov_bridge_browser.py
 ```
 
 O fixture lança Chromium (pode escolher o executável com `CONTROLLAB_CHROMIUM`); carrega o mesmo arquivo Wasm e wheel do release. O pacote não modifica o manifesto, Workflow ou as páginas públicas. A F9 deve reproduzir e emitir parecer independente.
+
+## Checklist do Apêndice E
+
+| Item | Evidência |
+|---|---|
+| 1 | Adaptadores confiáveis e versionados para LQR, GPI convencional/direta, perdas e simulação; sem rota pública nova. |
+| 2 | Contadores só de chamadas concluídas, bytes reais de arrays separados de etapas Python. |
+| 3 | Worker privado com Wasm e wheel de produção reproduziu contato a um ULP, janela 1e−13 e valores/ações. |
+| 4 | Independência F9: três classes inválidas rejeitadas preservam cache e chamada válida subsequente. |
+| 5 | Fontes e testes F7, mais handoff; nenhum roteamento F1 ou UI alterado. |
+| 6 | Typecheck, 143 testes F7, 2 ABI Node e teste privado Chromium independente. |
+| 7 | ABI preserva operações existentes, sem símbolos novos exigidos por quem não depende deles. |
+| 8 | Memória crescida, troca de modelo, rejeições, reinício e contadores cobertos. |
+| 9 | Sem argumento de ganho, RSS, ou preempção dentro de chamada síncrona. |
+| 10 | Promoção de perfis e Auto só após a validação do roteamento no próximo pacote. |
+
+## 5. Revisão independente
+
+- Revisor independente: F9, separado da autoria F7.
+- Commit SHA auditado: 481c710cb7a9f36eb76716769b557f14ef1b246b, árvore 529cfae59a7b0345831a298352f2e038775a5f5e idêntica ao candidato 530a23e4af99b990c4b698a0748ef322f1f29e58.
+- Data (UTC): 2026-12-21.
+- Veredito F9: accepted para a ponte privada com cache transacional e binário real, sem promoção em produção.

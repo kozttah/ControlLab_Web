@@ -48,7 +48,7 @@
       "2026-12-17": 39,
       "2026-12-19": 1,
       "2026-12-20": 39,
-      "2026-12-21": 13
+      "2026-12-21": 14
     }
   },
   "audit_reference": {
@@ -5467,8 +5467,12 @@
         "WP-P13-COV-11-F6-SIM"
       ],
       "acceptance_cmd": "npm --prefix web run typecheck && npm --prefix web run test:unit:f7 && node --test tests/unit/f7/rust_cov_bridge.test.ts",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/FASE_13_COBERTURA_RUST.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/FASE_13_COBERTURA_RUST.md",
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-COV-12-F7-BRIDGE.md",
+      "assessed_commit": "481c710cb7a9f36eb76716769b557f14ef1b246b",
+      "acceptance_scope": "private_real_wasm_worker_trusted_adapters_and_transactional_cache_no_public_routing"
     },
     {
       "wp_id": "WP-P13-COV-13-F1-ROUTE",

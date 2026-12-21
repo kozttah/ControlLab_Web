@@ -10,3 +10,25 @@
 8. **Paridade fechada.** Ensaios B1/B5, 6 e 12 estados, ator e enumeração diagnóstica, mesmos pesos, histórico, métricas, trajetórias e contadores lógicos (exceção: relógios). Testes de orçamento, ausência de capacidade, modalidade errada, retorno malformado, OOM e cancelamento após a chamada VJP. Sem alegação de estabilidade/melhoria de política.
 9. **Comando.** Rodar Cargo test/build nativo e release WASM com `--locked`, `pytest -q tests/unit/f6/{test_rust_cov_direct,test_rust_grid_pipeline,test_rust_training_pipeline,test_rust_cov_gpi,test_reverse_gpi_gpi,test_reverse_gpi_rk4,test_reverse_gpi_tape}.py`, Ruff e mypy. O gate oficial é a cadeia Cargo + release WASM + test_rust_grid_pipeline/test_rust_training_pipeline/test_rust_cov_direct.
 10. **F9.** Revisar independentemente em árvore limpa: retenção/adjunto/contato/máscaras, ação em unidades físicas, agenda e paridade, orçamento e contagem sem atribuir crítico/diagnóstico ao Rust. Perdas multi-hold, REINFORCE, verificação acelerada e ligação WASM permanecem nas etapas seguintes.
+
+## Checklist do Apêndice E
+
+| Item | Evidência |
+|---|---|
+| 1 | GPI direta usa interface interna própria com RK4 retido e adjunto. |
+| 2 | Trabalho Rust em lotes distinguido de critic, Adam e diagnóstico em Python. |
+| 3 | Gradiente físico e composto verificado por diferenças finitas em 1, 2 e 8 subpassos. |
+| 4 | F9 migrou parecer à árvore rebaseada com seis blobs idênticos e mais 864 adjuntos comparados à referência escalar. |
+| 5 | Fontes e testes isolados em F6, mais handoff; sem Worker ou configuração padrão. |
+| 6 | Gate Python 42/42, Cargo 10/10, native e Wasm, Ruff e governança. |
+| 7 | Sementes, agenda B1/B5, escala física, resultados em contato e paradas inválidas preservados. |
+| 8 | Ações assimétricas e custos unitário, quadrático e simbólico nas verificações. |
+| 9 | Medição exploratória separada de treino nativo B1/6D; não promove nenhum perfil. |
+| 10 | Não cobre elipse terminal, desempenho no navegador ou integração de despacho público. |
+
+## 5. Revisão independente
+
+- Revisor independente: F9, separado da autoria F6.
+- Commit SHA auditado: 8c902c5887ba2df58326a7425cc796b35d19d500; árvore 4815cded4f51496e545201931fca501f293107ff idêntica à de addc1e8dd74c7160c94a53f4599a0309f30fb192.
+- Data (UTC): 2026-12-21.
+- Veredito F9: accepted para GPI direta híbrida, alvo em caixa e adjuntos internos.

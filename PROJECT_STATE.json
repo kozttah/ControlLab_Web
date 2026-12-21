@@ -48,7 +48,7 @@
       "2026-12-17": 39,
       "2026-12-19": 1,
       "2026-12-20": 39,
-      "2026-12-21": 1
+      "2026-12-21": 2
     }
   },
   "audit_reference": {
@@ -5229,8 +5229,12 @@
         "WP-P13-COV-01-F9-BASE"
       ],
       "acceptance_cmd": "python -m pytest -q tests/unit/f1/test_rust_execution_contract.py tests/unit/f1/test_rust_meshless_rpc.py tests/unit/f1/test_rust_cov_rpc.py",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/FASE_13_COBERTURA_RUST.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/FASE_13_COBERTURA_RUST.md",
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-COV-02-F1-RPC.md",
+      "acceptance_scope": "rpc_internal_stage_dispatch_no_new_route_chromium_legacy_vi_parity_and_fallback",
+      "assessed_commit": "63e4190909bee0b75c75f34579663037e15c8e39"
     },
     {
       "wp_id": "WP-P13-COV-03-F6-GRID",

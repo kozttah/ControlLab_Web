@@ -26,6 +26,23 @@ class KernelRoute:
     fallback_reason: str | None
     adapter: Mapping[str, Any] | None = None
     force_unavailable: bool = False
+    stage_adapters: Mapping[str, Any] | None = None
+
+    def stage_adapter(self, name: str) -> Any:
+        return None if self.stage_adapters is None else self.stage_adapters.get(name)
+
+    def new_simulation(self) -> dict[str, Any] | None:
+        sim = self.stage_adapter("sim_kernels")
+        return None if sim is None else {"sim_fn": sim["sim_fn"], "counters": {}}
+
+    def require_execution(self, stages: list[dict[str, Any]]) -> None:
+        if self.stage_adapters is not None and not any(row["executed_in_rust"] for row in stages):
+            from control_lab.diagnostics import UnsupportedModelError
+
+            raise UnsupportedModelError(
+                "Rust/WASM forçado não executou nenhuma operação neste perfil.",
+                parameters={"engine": self.requested, "reason": "no_wasm_execution"},
+            )
 
     def capabilities(self) -> dict[str, Any]:
         report = engine_capabilities(
@@ -33,9 +50,71 @@ class KernelRoute:
             wasm_available=self.available,
             supported_stages=self.supported_stages,
         )
-        report["engine_effective"] = "rust_wasm" if self.adapter is not None else "python"
+        report["engine_effective"] = (
+            "rust_wasm" if self.adapter is not None or self.stage_adapters is not None else "python"
+        )
         report["fallback_reason"] = self.fallback_reason
         return report
+
+
+def _new_route(
+    operation: str,
+    requested: str,
+    adapters: Mapping[str, Any] | None,
+    *,
+    terminal: bool = False,
+    simulation: bool = False,
+    gpi: str | None = None,
+    simulation_required: bool = False,
+    strict: bool = True,
+) -> KernelRoute:
+    supplied = adapters or {}
+    selected: dict[str, Any] = {}
+    if terminal and callable(supplied.get("terminal_kernel")):
+        selected["terminal_kernel"] = supplied["terminal_kernel"]
+    sim = supplied.get("sim_kernels")
+    if simulation and isinstance(sim, Mapping) and callable(sim.get("sim_fn")):
+        selected["sim_kernels"] = sim
+    if gpi is not None:
+        group = supplied.get(gpi)
+        required: tuple[str, ...] = ("vi_fn", "network_forward", "network_vjp")
+        direct = gpi == "rust_direct_gpi_kernels"
+        if direct:
+            required += ("vjp_fn",)
+        if (
+            isinstance(group, Mapping)
+            and all(callable(group.get(key)) for key in required)
+            and (not direct or group.get("retained_rk4") is True)
+        ):
+            selected[gpi] = group
+    names = {
+        "terminal_kernel": "terminal_evaluation",
+        "sim_kernels": "simulate",
+        "rust_gpi_kernels": "gpi",
+        "rust_direct_gpi_kernels": "direct_gpi",
+    }
+    available = bool(selected)
+    complete = (
+        ("sim_kernels" in selected if simulation_required else True)
+        and ("terminal_kernel" in selected if terminal and not simulation_required else True)
+        and (gpi in selected if gpi is not None else True)
+        and available
+    )
+    forced = requested == "rust_wasm"
+    reason = None
+    if forced and not complete:
+        reason = "wasm_unavailable"
+    elif requested == "auto":
+        reason = "auto_profile_not_promoted"
+    return KernelRoute(
+        operation,
+        requested,
+        available,
+        tuple(names[key] for key in selected) if complete else (),
+        reason,
+        force_unavailable=forced and not complete and strict,
+        stage_adapters=selected if forced and complete else None,
+    )
 
 
 def resolve_kernel_route(
@@ -46,11 +125,39 @@ def resolve_kernel_route(
     grid_kind: str | None = None,
     point_terminal: bool = False,
     critic_only: bool = False,
+    refit: bool = False,
     adapters: Mapping[str, Any] | None = None,
 ) -> KernelRoute:
     """Admit only already verified production routes, independently of adapter presence."""
     wants_rust = requested in ("auto", "rust_wasm")
+    if operation == "optimal_control.rollout":
+        return _new_route(
+            operation,
+            requested,
+            adapters,
+            terminal=point_terminal,
+            simulation=True,
+            simulation_required=True,
+            # Standalone CPython and previous bridges retain their historical rollout.
+            strict=adapters is not None and adapters.get("stages_attempted") is True,
+        )
     if operation in _GRID:
+        if point_terminal:
+            if operation == "optimal_control.prepare":
+                return KernelRoute(
+                    operation,
+                    requested,
+                    False,
+                    (),
+                    "terminal_setup_uses_python_reference" if wants_rust else None,
+                )
+            return _new_route(
+                operation,
+                requested,
+                adapters,
+                terminal=True,
+                strict=adapters is not None and adapters.get("stages_attempted") is True,
+            )
         eligible = (
             operation != "optimal_control.rollout"
             and grid_kind in ("uniform", "adaptive")
@@ -77,16 +184,40 @@ def resolve_kernel_route(
             adapters if ready and wants_rust else None,
             force_unavailable=attempted and requested == "rust_wasm" and not ready,
         )
-    available = adapters is not None and all(
-        callable(adapters.get(name)) for name in ("vi_fn", "vjp_fn")
-    )
     if operation == _DIAGNOSE:
-        reason = "diagnostic_uses_python_reference" if wants_rust else None
-        return KernelRoute(operation, requested, available, (), reason)
+        return _new_route(
+            operation,
+            requested,
+            adapters,
+            terminal=point_terminal,
+            simulation=True,
+            simulation_required=True,
+            strict=adapters is not None and adapters.get("stages_attempted") is True,
+        )
     if operation not in _TRAIN:
         raise ValueError(f"Operação sem contrato de roteamento: {operation}.")
-    eligible = training_method == "harmonic_vi" and not point_terminal
-    stages = (("vi",) if critic_only else ("vi", "actor")) if eligible and available else ()
+    if point_terminal:
+        return _new_route(operation, requested, adapters, terminal=True, simulation=not critic_only)
+    if not point_terminal and training_method in ("gpi", "direct_gpi"):
+        group = "rust_gpi_kernels" if training_method == "gpi" else "rust_direct_gpi_kernels"
+        if adapters is not None and (group in adapters or adapters.get("stages_attempted") is True):
+            return _new_route(operation, requested, adapters, gpi=group, simulation=not critic_only)
+    vi_adapters = adapters
+    if requested == "rust_wasm" and adapters is not None:
+        enhanced = adapters.get("rust_kernels")
+        if isinstance(enhanced, Mapping) and all(
+            callable(enhanced.get(key)) for key in ("vi_fn", "vjp_fn")
+        ):
+            vi_adapters = enhanced
+    available = vi_adapters is not None and all(
+        callable(vi_adapters.get(name)) for name in ("vi_fn", "vjp_fn")
+    )
+    eligible = training_method == "harmonic_vi"
+    stages = (
+        (("vi",) if critic_only else (("critic_teacher", "actor") if refit else ("vi", "actor")))
+        if eligible and available
+        else ()
+    )
     reason = None
     if wants_rust and not stages:
         reason = (
@@ -94,6 +225,14 @@ def resolve_kernel_route(
             if not eligible and (available or requested == "auto" or operation.endswith("_prepare"))
             else "wasm_unavailable"
         )
+    selected = vi_adapters if wants_rust and stages else None
+    sim = _new_route(operation, requested, adapters, simulation=not critic_only)
     return KernelRoute(
-        operation, requested, available, stages, reason, adapters if wants_rust and stages else None
+        operation,
+        requested,
+        available,
+        stages,
+        reason,
+        selected,
+        stage_adapters=sim.stage_adapters if selected is not None else None,
     )

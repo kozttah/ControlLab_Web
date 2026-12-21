@@ -318,6 +318,7 @@ def handle(
         training_method=problem.training_method,
         point_terminal=problem.terminal_lqr is not None,
         critic_only=critic_only,
+        refit=refit,
         adapters=rust_kernels,
     )
     result = {
@@ -361,6 +362,22 @@ def _without_traces(run: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in run.items() if k not in {"times", "states", "actions"}}
 
 
+def _completed_gpi_counts(trained: dict[str, Any]) -> dict[str, int]:
+    """Each published row follows a successful critic fit and validation pass.
+
+    Do not infer actor epochs from these rows: conventional and direct GPI
+    use different actor schedules, and updates may stop before publication.
+    """
+    completed = sum(
+        row.get("phase") in ("warmup", "training") for row in trained.get("history", [])
+    )
+    return {
+        **trained.get("gpi_kernel_counts", {}),
+        "python_critic_completed_fits": completed,
+        "python_validation_completed_passes": completed,
+    }
+
+
 def _run(
     operation: str,
     problem: MeshlessProblem,
@@ -401,14 +418,39 @@ def _run(
     engine_requested = route.requested
     wasm_available = route.available
     forced_rust = operation == TRAIN and route.requested == "rust_wasm"
-    use_rust = route.adapter is not None
+    use_rust = route.adapter is not None or route.stage_adapters is not None
     fallback_reason = route.fallback_reason
-    if forced_rust and not use_rust:
+    if route.force_unavailable or (forced_rust and not use_rust):
         raise UnsupportedModelError(
             "Rust/WASM forçado indisponível para este treino sem malha.",
             parameters={"engine": route.requested, "reason": fallback_reason},
         )
-    training_engine = "rust_wasm" if use_rust else "python"
+    training_engine = "rust_wasm" if route.adapter is not None else "python"
+    sim = route.new_simulation()
+    terminal_counts: dict[str, int] = {}
+
+    def checked_stages(stages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        if route.stage_adapter("terminal_kernel") is not None:
+            stages.append(
+                build_stage_execution_provenance(
+                    stage="terminal_evaluation",
+                    capability="terminal_evaluation",
+                    task_id=task_id,
+                    engine_requested=engine_requested,
+                    wasm_available=wasm_available,
+                    operation_counts={
+                        **{k: v for k, v in terminal_counts.items() if k.startswith("rust_")},
+                        "python_terminal_setup": 1,
+                        "python_terminal_reference_rechecks": terminal_counts.get(
+                            "terminal_reference_rechecks", 0
+                        ),
+                    },
+                )
+            )
+        if use_rust and cancel_check is not None and cancel_check():
+            raise CancelledError("Ensaio sem malha cancelado.")
+        route.require_execution(stages)
+        return stages
 
     def train_vi(*, frozen: Any = None) -> dict[str, Any]:
         # GPI's dispatch path does not pass backend callbacks to the harmonic trainer.
@@ -422,6 +464,7 @@ def _run(
             cancelled=cancel_check,
             engine=training_engine,
             rust_kernels=route.adapter,
+            **({"sim_kernels": sim} if sim is not None else {}),
         )
         if use_rust and (
             (cancel_check is not None and cancel_check()) or trained.get("status") == "cancelled"
@@ -435,6 +478,7 @@ def _run(
         definitions = []
         if "vi_history" in trained:
             vi_history = trained["vi_history"]
+            teacher_points = (trained.get("validation") or {}).get("points", 0)
             converged_before_update = (
                 bool(vi_history)
                 and vi_history[-1].get("stop_reason") == "validation_target_tolerance"
@@ -445,7 +489,14 @@ def _run(
                     "critic_teacher" if refit else "critic_vi",
                     "critic_vi",
                     "vi",
-                    {"python_vi_iterations": iterations},
+                    {
+                        "python_vi_iterations": iterations,
+                        **(
+                            {"python_frozen_teacher_validation_points": teacher_points}
+                            if refit and teacher_points
+                            else {}
+                        ),
+                    },
                 )
             )
         if not critic_only:
@@ -469,6 +520,33 @@ def _run(
             )
             for name, source, capability, python_counts in definitions
         ]
+        gpi_counts = trained.get("gpi_kernel_counts")
+        if gpi_counts is not None:
+            stages.append(
+                build_stage_execution_provenance(
+                    stage=problem.training_method,
+                    capability=problem.training_method,
+                    task_id=task_id,
+                    engine_requested=engine_requested,
+                    wasm_available=wasm_available,
+                    operation_counts=_completed_gpi_counts(trained),
+                )
+            )
+        if sim is not None:
+            stages.append(
+                build_stage_execution_provenance(
+                    stage="diagnose",
+                    capability="simulate",
+                    task_id=task_id,
+                    engine_requested=engine_requested,
+                    wasm_available=wasm_available,
+                    operation_counts={
+                        "python_diagnose_runs": len(trained["diagnostic"].get("runs", [])),
+                        **sim["counters"],
+                    },
+                )
+            )
+        stages = checked_stages(stages)
         if forced_rust and not any(row["executed_in_rust"] for row in stages):
             raise UnsupportedModelError(
                 "Rust/WASM forçado não executou nenhuma operação do treino.",
@@ -484,7 +562,12 @@ def _run(
             resolve_meshless_terminal,
         )
 
-        resolved = resolve_meshless_terminal(problem, cancelled=cancel_check)
+        resolved = resolve_meshless_terminal(
+            problem,
+            cancelled=cancel_check,
+            terminal_kernel=route.stage_adapter("terminal_kernel"),
+            rust_report=terminal_counts,
+        )
         evidence["target_lqr"] = terminal_lqr_evidence(resolved.terminal_controller)
     if critic_only:
         from control_lab.io.meshless import build_critic_snapshot
@@ -512,7 +595,18 @@ def _run(
         elif problem.training_method == "harmonic_vi":
             trained = train_vi()
         else:
-            trained = train_meshless_gpi(resolved, progress=publish, cancelled=cancel_check)
+            gpi_options = {
+                key: group
+                for key in ("rust_gpi_kernels", "rust_direct_gpi_kernels")
+                if (group := route.stage_adapter(key)) is not None
+            }
+            if sim is not None:
+                gpi_options["sim_kernels"] = sim
+            trained = train_meshless_gpi(
+                resolved, progress=publish, cancelled=cancel_check, **gpi_options
+            )
+            if use_rust and trained.get("status") == "cancelled":
+                raise CancelledError("Ensaio sem malha cancelado.")
         stages = training_stages(trained, refit=weights is not None)
         provenance = build_execution_provenance(
             task_id=task_id,
@@ -559,7 +653,12 @@ def _run(
             )
 
             diagnostic = diagnose_meshless_policy(
-                resolved, None, weights["critic"], progress=publish, cancelled=cancel_check
+                resolved,
+                None,
+                weights["critic"],
+                progress=publish,
+                cancelled=cancel_check,
+                **({"sim_kernels": sim} if sim is not None else {}),
             )
         else:
             diagnostic = diagnose_meshless_actor(
@@ -567,23 +666,27 @@ def _run(
                 meshless_actor(resolved, weights["actor"]),
                 progress=publish,
                 cancelled=cancel_check,
+                **({"sim_kernels": sim} if sim is not None else {}),
             )
         stages.append(
             build_stage_execution_provenance(
                 stage="diagnose",
-                capability="tape",
+                capability="simulate",
                 task_id=task_id,
                 engine_requested=engine_requested,
                 wasm_available=wasm_available,
                 fallback_reason=route.fallback_reason,
-                operation_counts={"python_diagnose_runs": len(diagnostic.get("runs", []))},
+                operation_counts={
+                    "python_diagnose_runs": len(diagnostic.get("runs", [])),
+                    **(sim["counters"] if sim is not None else {}),
+                },
             )
         )
         provenance = build_execution_provenance(
             task_id=task_id,
             engine_requested=engine_requested,
             wasm_available=wasm_available,
-            stages=stages,
+            stages=checked_stages(stages),
         )
     stored = validate_meshless_record({"problem": normalized, "snapshot": weights})
     snapshot = stored["snapshot"]

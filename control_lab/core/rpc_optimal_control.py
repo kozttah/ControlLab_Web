@@ -7,7 +7,7 @@ import math
 import secrets
 from collections import deque
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from threading import Lock
 from typing import Any
 
@@ -291,7 +291,12 @@ def _solve(
             progress({"kind": "adaptive", **report})
 
     terminal = _build_terminal(problem, cancel_check)
-    terminal_args: dict[str, Any] = {"terminal": terminal} if terminal is not None else {}
+    terminal_counts: dict[str, int] = {}
+    terminal_args: dict[str, Any] = (
+        {"terminal": _terminal_adapter(problem, terminal, route, terminal_counts)}
+        if terminal is not None
+        else {}
+    )
     evidence = _terminal_evidence(terminal)
     from .optimal_rust_contract import (
         build_execution_provenance,
@@ -410,6 +415,11 @@ def _solve(
             )
         )
 
+    if route.stage_adapter("terminal_kernel") is not None:
+        stage_provenance.append(_terminal_stage(route, req["request_id"], terminal_counts))
+    if cancel_check is not None and cancel_check():
+        raise CancelledError("Síntese cancelada.")
+    route.require_execution(stage_provenance)
     engine_provenance = build_execution_provenance(
         task_id=req["request_id"],
         engine_requested=engine_requested,
@@ -495,7 +505,7 @@ def _solve(
             empty,
             empty,
             empty,
-            terminal=tr.terminal,
+            terminal=terminal,
             terminal_mode=tr.terminal_mode,
         )
         _SESSION = _Session(
@@ -508,6 +518,14 @@ def _solve(
             adaptive_status,
         )
     return response
+
+
+class _RolloutBridgeError(RuntimeError):
+    """Keep hard bridge errors distinct from legacy rollout stop reasons."""
+
+    def __init__(self, cause: ValidationError | CancelledError) -> None:
+        super().__init__(str(cause))
+        self.cause = cause
 
 
 def _rollout(
@@ -573,16 +591,52 @@ def _rollout(
     if problem.terminal_lqr is not None:
         opts["continue_after_contact"] = True
         opts["use_local_lqr"] = problem.terminal_lqr.use_local_lqr
-    r = rollout_policy(
-        problem,
-        session.transport,
-        session.solution,
-        x0,
-        horizon,
-        step=step,
-        cancel_check=cancel_check,
-        **opts,
-    )
+    if route.force_unavailable and cancel_check is not None and cancel_check():
+        raise CancelledError("Simulação cancelada.")
+    if route.force_unavailable:
+        raise UnsupportedModelError(
+            "Rust/WASM forçado indisponível para esta simulação.",
+            parameters={"engine": route.requested, "reason": route.fallback_reason},
+        )
+    sim = route.new_simulation()
+    # The legacy F6 rollout reports numeric and cancellation stops as traces.
+    # Preserve errors raised by the explicitly requested bridge, without re-running.
+    if sim is not None:
+        callback = sim["sim_fn"]
+
+        def checked_sim(*args: Any, **kwargs: Any) -> Any:
+            try:
+                return callback(*args, **kwargs)
+            except (ValidationError, CancelledError) as exc:
+                raise _RolloutBridgeError(exc) from exc
+
+        sim["sim_fn"] = checked_sim
+    terminal_counts: dict[str, int] = {}
+    transport = session.transport
+    if point_target is not None and route.stage_adapter("terminal_kernel") is not None:
+        transport = replace(
+            transport,
+            terminal=_terminal_adapter(
+                problem, transport.terminal, route, terminal_counts, rollout=True
+            ),
+        )
+    if sim is not None:
+        opts["sim_kernels"] = sim
+    try:
+        r = rollout_policy(
+            problem,
+            transport,
+            session.solution,
+            x0,
+            horizon,
+            step=step,
+            cancel_check=cancel_check,
+            **opts,
+        )
+    except _RolloutBridgeError as exc:
+        raise exc.cause from exc
+    if route.stage_adapters is not None and r.stop_reason == "cancelled":
+        raise CancelledError("Simulação cancelada.")
     if len(r.actions) > _MAX_TRACE_STEPS:
         raise ResourceLimitError(
             "O traçado excede o limite de amostras.",
@@ -618,13 +672,24 @@ def _rollout(
             engine_requested=route.requested,
             wasm_available=route.available,
             fallback_reason=route.fallback_reason,
-            operation_counts={"python_rollout_actions": len(r.actions)},
+            operation_counts={
+                "python_rollout_actions": len(r.actions),
+                **(
+                    {"python_rollout_trajectories": 1, **sim["counters"]} if sim is not None else {}
+                ),
+            },
         )
+        stages = [stage]
+        if route.stage_adapter("terminal_kernel") is not None:
+            stages.append(_terminal_stage(route, req["request_id"], terminal_counts, setup=False))
+        if route.stage_adapters is not None and cancel_check is not None and cancel_check():
+            raise CancelledError("Simulação cancelada.")
+        route.require_execution(stages)
         result["engine_provenance"] = build_execution_provenance(
             task_id=req["request_id"],
             engine_requested=route.requested,
             wasm_available=route.available,
-            stages=[stage],
+            stages=stages,
         )
     if point_target is not None:
         result.update(
@@ -644,6 +709,55 @@ def _rollout(
         else "inconclusive",
         diagnostics={"config_hash": config_hash, "adaptive_status": session.adaptive_status},
         warnings=warnings,
+    )
+
+
+def _terminal_adapter(
+    problem: OptimalControlProblem,
+    terminal: Any,
+    route: KernelRoute,
+    counts: dict[str, int],
+    *,
+    rollout: bool = False,
+) -> Any:
+    kernel = route.stage_adapter("terminal_kernel")
+    if terminal is None or kernel is None:
+        return terminal
+    from control_lab.optimization.optimal_control.terminal_runtime import RuntimeTerminalLQR
+
+    class _RolloutTerminal(RuntimeTerminalLQR):
+        def _batch(self, x: np.ndarray) -> Any:
+            try:
+                return super()._batch(x)
+            except (ValidationError, CancelledError) as exc:
+                raise _RolloutBridgeError(exc) from exc
+
+    wrapper = _RolloutTerminal if rollout else RuntimeTerminalLQR
+    return wrapper(
+        terminal,
+        kernel,
+        [a.lower for a in problem.actions],
+        [a.upper for a in problem.actions],
+        counts,
+    )
+
+
+def _terminal_stage(
+    route: KernelRoute, task_id: str, counts: dict[str, int], *, setup: bool = True
+) -> dict[str, Any]:
+    from .optimal_rust_contract import build_stage_execution_provenance
+
+    return build_stage_execution_provenance(
+        stage="terminal_evaluation",
+        capability="terminal_evaluation",
+        task_id=task_id,
+        engine_requested=route.requested,
+        wasm_available=route.available,
+        operation_counts={
+            **{k: v for k, v in counts.items() if k.startswith("rust_")},
+            "python_terminal_setup": int(setup),
+            "python_terminal_reference_rechecks": counts.get("terminal_reference_rechecks", 0),
+        },
     )
 
 

@@ -208,14 +208,14 @@ export class OptimalRustDispatcher {
   }
 
   /** Only expose trusted kernels if the exact batch ABI is present. */
-  async openMeshlessBridge(ctx: DispatchTaskContext) {
+  async openMeshlessBridge(ctx: DispatchTaskContext, requireActor = true) {
     const rep = await this.ensureLoaded();
-    if (!rep.wasm_available || !this.runtime.hasMeshlessBatch() || ctx.signal?.aborted) return undefined;
+    if (!rep.wasm_available || !(requireActor ? this.runtime.hasMeshlessBatch() : this.runtime.hasCapability("vi")) || ctx.signal?.aborted) return undefined;
     const runtime = this.runtime;
     runtime.beginTask(ctx.taskId);
     let bridge: ReturnType<typeof openMeshlessWasmBridge>;
     try {
-      bridge = openMeshlessWasmBridge(runtime, { taskId: ctx.taskId, signal: ctx.signal });
+      bridge = openMeshlessWasmBridge(runtime, { taskId: ctx.taskId, signal: ctx.signal }, requireActor);
     } catch (error) {
       runtime.endTask(ctx.taskId);
       throw error;
@@ -236,6 +236,27 @@ export class OptimalRustDispatcher {
       ...openGridWasmBridge(runtime, { taskId: ctx.taskId, signal: ctx.signal }),
       close: () => runtime.endTask(ctx.taskId),
     };
+  }
+
+  async openScientificBridge(ctx: DispatchTaskContext) {
+    const rep = await this.ensureLoaded();
+    if (!rep.wasm_available || ctx.signal?.aborted) return undefined;
+    const runtime = this.runtime;
+    runtime.beginTask(ctx.taskId);
+    try {
+      const bridge = runtime.openScientificBridge({ taskId: ctx.taskId, signal: ctx.signal });
+      if (!bridge) {
+        runtime.endTask(ctx.taskId);
+        return undefined;
+      }
+      return { ...bridge, close() {
+        try { bridge.close(); }
+        finally { runtime.endTask(ctx.taskId); }
+      } };
+    } catch (error) {
+      runtime.endTask(ctx.taskId);
+      throw error;
+    }
   }
 
   /** Restart the WASM runtime cleanly (e.g. after Worker restart or reload). */

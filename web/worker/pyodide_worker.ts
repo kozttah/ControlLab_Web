@@ -1,3 +1,4 @@
+import { SCIENTIFIC_WASM_PYTHON_ADAPTER, STAGE_KERNELS_PYTHON_ADAPTER } from "./scientific_wasm.ts";
 import { GRID_WASM_PYTHON_ADAPTER } from "./grid_wasm.ts";
 import { isMimoRobustOperation, type MimoRobustProgressEvent } from "../bridge/mimo_robustness.ts";
 import { MESHLESS_WASM_PYTHON_ADAPTER } from "./meshless_wasm.ts";
@@ -1306,12 +1307,17 @@ export class PyodideWorkerRuntime {
           let dispatch: PyRpcDispatchLike | undefined;
           let kernelMap: PyProxyLike | undefined;
           let gridMap: PyProxyLike | undefined;
+          let scientificBridge: Awaited<ReturnType<OptimalRustDispatcher["openScientificBridge"]>>;
           let gridBridge: Awaited<ReturnType<OptimalRustDispatcher["openGridBridge"]>>;
           let kernelBridge: Awaited<ReturnType<OptimalRustDispatcher["openMeshlessBridge"]>>;
           try {
             const problem = resolvedPayload.problem;
             // This raw check only avoids loading Wasm on known Python-only paths.
             // Python validates the problem and makes the final dispatch decision.
+            const explicitStages = resolvedPayload.engine === "rust_wasm" && isOptimalControlOperation(request.operation);
+            const task = { taskId: request.request_id, signal: { get aborted() {
+              return signal.aborted || (interrupt !== undefined && Atomics.load(interrupt, 1) !== 0);
+            } } };
             const autoCandidate = resolvedPayload.engine === "auto" &&
               isPlainObject(problem) && problem.training_method === "harmonic_vi" &&
               !(isPlainObject(problem.target) && problem.target.kind === "point_lqr");
@@ -1319,12 +1325,7 @@ export class PyodideWorkerRuntime {
               request.operation === MESHLESS_OPERATIONS.prepare) &&
               (resolvedPayload.engine === "rust_wasm" || autoCandidate);
             if (meshlessRust && py.globals?.delete) {
-              const sharedSignal = { get aborted() {
-                return signal.aborted || (interrupt !== undefined && Atomics.load(interrupt, 1) !== 0);
-              } };
-              kernelBridge = await this.optimalRust.openMeshlessBridge({
-                taskId: request.request_id, signal: sharedSignal,
-              });
+              kernelBridge = await this.optimalRust.openMeshlessBridge(task, !explicitStages);
               if (kernelBridge) {
                 py.globals.set("_cl_meshless_bridge", kernelBridge);
                 kernelMap = (await py.runPythonAsync(MESHLESS_WASM_PYTHON_ADAPTER)) as PyProxyLike;
@@ -1337,15 +1338,48 @@ export class PyodideWorkerRuntime {
               (problem.grid.kind === undefined || problem.grid.kind === "uniform" || adaptiveGrid) &&
               !(isPlainObject(problem.target) && problem.target.kind === "point_lqr");
             if (gridRust) {
-              const sharedSignal = { get aborted() {
-                return signal.aborted || (interrupt !== undefined && Atomics.load(interrupt, 1) !== 0);
-              } };
-              gridBridge = py.globals?.delete ? await this.optimalRust.openGridBridge({ taskId: request.request_id, signal: sharedSignal }, adaptiveGrid) : undefined;
+              gridBridge = py.globals?.delete ? await this.optimalRust.openGridBridge(task, adaptiveGrid) : undefined;
               if (gridBridge && py.globals) {
                 py.globals.set("_cl_grid_bridge", gridBridge);
                 gridMap = (await py.runPythonAsync(GRID_WASM_PYTHON_ADAPTER)) as PyProxyLike;
               } else {
                 gridMap = py.toPy?.(adaptiveGrid ? { adaptive_attempted: true } : { uniform_attempted: true }) as PyProxyLike;
+              }
+            }
+            if (explicitStages) {
+              scientificBridge = py.globals?.delete ? await this.optimalRust.openScientificBridge(task) : undefined;
+              const marker = { stages_attempted: true,
+                ...(gridRust && !gridBridge ? adaptiveGrid ? { adaptive_attempted: true } : { uniform_attempted: true } : {}) };
+              if (scientificBridge && py.globals) {
+                const discard = async (source: string) => {
+                  const proxy = await py.runPythonAsync(source) as PyProxyLike | undefined;
+                  proxy?.destroy?.();
+                };
+                py.globals.set("_cl_scientific_bridge", scientificBridge);
+                await discard(SCIENTIFIC_WASM_PYTHON_ADAPTER);
+                if (!kernelBridge) await discard("_cl_meshless_kernels = {}");
+                await discard(STAGE_KERNELS_PYTHON_ADAPTER);
+                const flags = gridRust && !gridBridge
+                  ? adaptiveGrid ? ", adaptive_attempted=True" : ", uniform_attempted=True" : "";
+                if (isMeshlessOperation(request.operation)) {
+                  kernelMap?.destroy?.();
+                  kernelMap = undefined;
+                  kernelMap = (await py.runPythonAsync(
+                    "dict(_cl_meshless_kernels, **_cl_stage_kernels, stages_attempted=True)",
+                  )) as PyProxyLike;
+                } else {
+                  gridMap?.destroy?.();
+                  gridMap = undefined;
+                  const base = gridBridge ? "_cl_grid_kernels" : "{}";
+                  gridMap = (await py.runPythonAsync(
+                    `dict(${base}, **_cl_stage_kernels, stages_attempted=True${flags})`,
+                  )) as PyProxyLike;
+                }
+              } else if (isMeshlessOperation(request.operation)) {
+                if (!kernelMap) kernelMap = py.toPy?.(marker) as PyProxyLike;
+              } else if (!gridMap || !gridBridge) {
+                gridMap?.destroy?.();
+                gridMap = py.toPy?.(marker) as PyProxyLike;
               }
             }
             if (installProgressCallback) {
@@ -1456,22 +1490,33 @@ export class PyodideWorkerRuntime {
               outRaw = await invoke();
             }
           } finally {
-            try { gridMap?.destroy?.(); }
-            finally {
-              if (gridBridge && py.globals) {
-                try {
-                  py.globals?.delete?.("_cl_grid_kernels");
-                  py.globals?.delete?.("_cl_grid_bridge");
-                } finally { gridBridge.close(); }
+            try {
+              try { gridMap?.destroy?.(); }
+              finally {
+                if (gridBridge && py.globals) {
+                  try {
+                    py.globals?.delete?.("_cl_grid_kernels");
+                    py.globals?.delete?.("_cl_grid_bridge");
+                  } finally { gridBridge.close(); }
+                }
               }
-            }
-            try { kernelMap?.destroy?.(); }
-            finally {
-              if (kernelBridge) {
+              try { kernelMap?.destroy?.(); }
+              finally {
+                if (kernelBridge) {
+                  try {
+                    py.globals?.delete?.("_cl_meshless_kernels");
+                    py.globals?.delete?.("_cl_meshless_bridge");
+                  } finally { kernelBridge.close(); }
+                }
+              }
+            } finally {
+              if (scientificBridge) {
                 try {
-                  py.globals?.delete?.("_cl_meshless_kernels");
-                  py.globals?.delete?.("_cl_meshless_bridge");
-                } finally { kernelBridge.close(); }
+                  for (const name of ["_cl_stage_kernels", "_cl_scientific_kernels", "_cl_scientific_bridge",
+                    ...(kernelBridge ? [] : ["_cl_meshless_kernels"])]) py.globals?.delete?.(name);
+                } finally {
+                  scientificBridge.close();
+                }
               }
             }
             if (installProgressCallback) {

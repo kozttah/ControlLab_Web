@@ -67,16 +67,21 @@ def test_engine_selector_manifest_keyboard_and_mobile_viewport() -> None:
                 options = sel.locator("option").evaluate_all("els => els.map(e => e.value)")
                 assert options == ["python", "rust_wasm", "auto"]
 
-                sel.select_option("auto")
-                diag_text = page.locator("#optimal-engine-diagnostic").inner_text()
-                assert "esta operação usa python" in diag_text.lower()
-
-                sel.select_option("rust_wasm")
-                diag_rust = page.locator("#optimal-engine-diagnostic").inner_text()
-                assert "rust/wasm" in diag_rust.lower()
-
-                sel.select_option("python")
-                assert sel.input_value() == "python"
+                assert sel.get_attribute("aria-describedby") == "optimal-engine-diagnostic"
+                diagnostic = page.locator("#optimal-engine-diagnostic")
+                assert diagnostic.get_attribute("role") == "status"
+                for value, label in (
+                    ("auto", "automático"),
+                    ("rust_wasm", "rust/wasm"),
+                    ("python", "python"),
+                ):
+                    sel.select_option(value)
+                    assert sel.input_value() == value
+                    text = diagnostic.inner_text().lower()
+                    assert f"motor solicitado: {label}." in text
+                    assert "o motor efetivo depende da operação" in text
+                    assert "será informado após a execução" in text
+                    assert "motor efetivo:" not in text
 
                 wasm_status = page.evaluate(
                     "async () => (await fetch('./wasm/optimal_control_rust.wasm')).status"

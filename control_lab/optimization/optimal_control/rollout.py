@@ -13,7 +13,7 @@ import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from numbers import Real
-from typing import Literal
+from typing import Any, Literal
 
 import numpy as np
 
@@ -21,6 +21,7 @@ from control_lab.core.optimal_control import OptimalControlProblem, Vector
 from control_lab.diagnostics import CancelledError, NumericalInconclusiveError, ValidationError
 
 from .policy import PolicySolution, harmonic_update
+from .sim_batch import SimulationBatch
 from .transport import Transport, held_transition
 
 StopReason = Literal[
@@ -203,6 +204,7 @@ def rollout_policy(
     cancel_check: Callable[[], bool] | None = None,
     continue_after_contact: bool = False,
     use_local_lqr: bool | None = None,
+    sim_kernels: dict[str, Any] | None = None,
 ) -> RolloutResult:
     """Run bounded RK4 using only the supplied, in-memory solution and catalogue.
 
@@ -225,6 +227,34 @@ def rollout_policy(
         np.isfinite(values) & (values >= 0) & (values <= 1)
     ):
         raise ValidationError("Valores harmônicos inválidos.", parameters={"field": "solution"})
+    sim = None if sim_kernels is None else SimulationBatch.bind(problem, sim_kernels, cancel_check)
+
+    def advance(x: np.ndarray, u: np.ndarray, h: float, accumulate: bool):
+        if sim is not None:
+            result, stages, status = sim.advance(
+                x[None, :], u[None, :], np.asarray([h]), mode=0, substeps=1
+            )
+            if status[0] == 0:
+                # Keep the original scalar cost, exact fsum, and grid target
+                # positivity rules. No post-contact cost is evaluated.
+                if not accumulate:
+                    return result[0], 0.0
+                try:
+                    g = h * math.fsum(
+                        problem.cost_at(z, u) / w
+                        for z, w in zip(stages[0], (6, 3, 3, 6), strict=True)
+                    )
+                except (ValidationError, ArithmeticError):
+                    # Restore the scalar failure detail and precedence.
+                    pass
+                else:
+                    if math.isfinite(g) and g >= 0:
+                        return result[0], g
+            # Failed physical lanes replay solely to obtain the original reason and
+            # detail (cost may have failed before the first rejected RK stage).
+            sim.counters["python_sim_replays"] = sim.counters.get("python_sim_replays", 0) + 1
+        return _rk4(problem, transport, x, u, h, accumulate_cost=accumulate)
+
     times = [0.0]
     states = [x]
     indices: list[int] = []
@@ -344,9 +374,7 @@ def rollout_policy(
                 if next_t <= t:
                     return finish("numerical_failure", "O relógio não avança no passo solicitado.")
                 was_inside = in_target(x)
-                candidate, step_cost = _rk4(
-                    problem, transport, x, u, next_t - t, accumulate_cost=arrival is None
-                )
+                candidate, step_cost = advance(x, u, next_t - t, arrival is None)
                 if not math.isfinite(cost + step_cost):
                     return finish("numerical_failure", "Custo acumulado não finito.")
                 x, t, cost = candidate, next_t, cost + step_cost

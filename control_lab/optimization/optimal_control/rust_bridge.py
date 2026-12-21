@@ -12,7 +12,7 @@ from typing import Any
 import numpy as np
 
 from control_lab.core.optimal_rust_contract import validate_expression_graph
-from control_lab.diagnostics import ValidationError
+from control_lab.diagnostics import InternalError, ValidationError
 
 RUST_CRATE_DIR = Path(__file__).resolve().parent / "rust"
 RUST_MANIFEST = RUST_CRATE_DIR / "Cargo.toml"
@@ -1095,3 +1095,57 @@ def terminal_lqr_native(states, center, trim, active, p, k, lower, upper, rho, q
     if status != 0:
         raise ValidationError(f"Falha na avaliação terminal Rust ({status}).")
     return meta, action, gradient
+
+
+def eval_sim_rk4_batch_native(graph, x, u, duration, *, mode, substeps, bounds):
+    """Call the same versioned simulation export that will be wired in the Worker."""
+    fn = load_native_lib().cl_sim_rk4_batch_v1
+    i32 = ctypes.POINTER(ctypes.c_int32)
+    f64 = ctypes.POINTER(ctypes.c_double)
+    fn.argtypes = [
+        ctypes.c_int32,
+        *([ctypes.c_size_t] * 5),
+        i32,
+        i32,
+        i32,
+        f64,
+        i32,
+        i32,
+        *([f64] * 6),
+        i32,
+    ]
+    fn.restype = ctypes.c_int32
+    n_nodes, op, a, b, c, active, output = _pack_ir(graph)
+    xx, uu, tt, box = (np.ascontiguousarray(v, dtype=np.float64) for v in (x, u, duration, bounds))
+    n, d = xx.shape
+    m = uu.shape[1]
+    if (
+        uu.shape[0] != n
+        or tt.shape != (n,)
+        or box.shape != (2 * (d + m),)
+        or output.shape != (d,)
+        or len(graph["symbols"]) != d + m
+    ):
+        raise ValidationError("Buffers incompatíveis com a ABI Rust de simulação.")
+    y = np.zeros_like(xx)
+    stages = np.zeros((n, 4 if mode == 0 else 0, d))
+    status = np.empty(n, dtype=np.int32)
+    rc = fn(
+        mode,
+        d,
+        m,
+        n,
+        substeps,
+        n_nodes,
+        op.ctypes.data_as(i32),
+        a.ctypes.data_as(i32),
+        b.ctypes.data_as(i32),
+        c.ctypes.data_as(f64),
+        active.ctypes.data_as(i32),
+        output.ctypes.data_as(i32),
+        *(v.ctypes.data_as(f64) for v in (box, xx, uu, tt, y, stages)),
+        status.ctypes.data_as(i32),
+    )
+    if rc != 0:
+        raise InternalError(f"Erro na ABI Rust de simulação (código {rc}).")
+    return y, stages, status

@@ -13,6 +13,7 @@ from control_lab.core.meshless import DEFAULT_HIDDEN_LAYERS, parameter_count
 from control_lab.diagnostics import CancelledError, ResourceLimitError, ValidationError
 
 from .meshless_greedy import greedy_action
+from .sim_batch import SimulationBatch
 from .meshless_model import MeshlessModel, harmonic_transport
 from .terminal_meshless import resolve_meshless_terminal
 
@@ -160,23 +161,41 @@ def _dist(problem, x):
     )
 
 
-def diagnose_meshless_actor(problem, actor, options=None, *, progress=None, cancelled=None):
+def diagnose_meshless_actor(
+    problem, actor, options=None, *, progress=None, cancelled=None, sim_kernels=None
+):
     """Run the same actor both before and after contact. No teacher is accepted."""
     return _diagnose_meshless(
-        problem, actor, options or problem.test_battery, progress=progress, cancelled=cancelled
+        problem,
+        actor,
+        options or problem.test_battery,
+        progress=progress,
+        cancelled=cancelled,
+        sim_kernels=sim_kernels,
     )
 
 
-def diagnose_meshless_policy(problem, actor, critic_weights, *, progress=None, cancelled=None):
+def diagnose_meshless_policy(
+    problem, actor, critic_weights, *, progress=None, cancelled=None, sim_kernels=None
+):
     """Evaluate the selected rollout rule with unchanged trained weights."""
     problem = resolve_meshless_terminal(problem, cancelled=cancelled)
     spec = problem.test_battery
     if getattr(spec, "action_selection", "actor") == "actor":
-        return diagnose_meshless_actor(problem, actor, progress=progress, cancelled=cancelled)
+        return diagnose_meshless_actor(
+            problem, actor, progress=progress, cancelled=cancelled, sim_kernels=sim_kernels
+        )
     model = MeshlessModel.from_problem(problem)
     critic = _network_from_weights(problem, model, "critic", critic_weights)
     return _diagnose_meshless(
-        problem, None, spec, critic=critic, model=model, progress=progress, cancelled=cancelled
+        problem,
+        None,
+        spec,
+        critic=critic,
+        model=model,
+        progress=progress,
+        cancelled=cancelled,
+        sim_kernels=sim_kernels,
     )
 
 
@@ -194,13 +213,22 @@ def _enumeration_catalog(problem, model, points):
 
 
 def _diagnose_meshless(
-    problem, actor, spec, *, critic=None, model=None, progress=None, cancelled=None
+    problem,
+    actor,
+    spec,
+    *,
+    critic=None,
+    model=None,
+    progress=None,
+    cancelled=None,
+    sim_kernels=None,
 ):
     cancel = cancelled or (lambda: False)
     problem = resolve_meshless_terminal(problem, cancelled=cancelled)
     local = getattr(problem, "terminal_controller", None)
     if model is None:
         model = MeshlessModel.from_problem(problem)
+    sim = None if sim_kernels is None else SimulationBatch.bind(problem, sim_kernels, cancel)
     catalog = _enumeration_catalog(problem, model, spec.action_points) if critic is not None else []
     candidate_evaluations = 0
     rows = []
@@ -254,18 +282,27 @@ def _diagnose_meshless(
                 best = None
                 best_score = float("inf")
                 try:
-                    for command in catalog:
+                    batch = (
+                        None
+                        if sim is None
+                        else sim.meshless(model, x, catalog, step, spec.substeps, True)
+                    )
+                    for i, command in enumerate(catalog):
                         if cancel():
                             raise CancelledError("Enumeração sem malha cancelada.")
                         candidate_evaluations += 1
-                        candidate = model.transition(
-                            x,
-                            command,
-                            substeps=spec.substeps,
-                            stop_at_target=False,
-                            duration=step,
-                            accumulate_cost=True,
-                            cancel_check=cancel,
+                        candidate = (
+                            batch[i]
+                            if batch is not None
+                            else model.transition(
+                                x,
+                                command,
+                                substeps=spec.substeps,
+                                stop_at_target=False,
+                                duration=step,
+                                accumulate_cost=True,
+                                cancel_check=cancel,
+                            )
                         )
                         if candidate.status != "ok":
                             continue
@@ -308,14 +345,21 @@ def _diagnose_meshless(
                 ):
                     reason = "invalid_action"
                     break
-                tr = model.transition(
-                    x,
-                    u,
-                    substeps=spec.substeps,
-                    stop_at_target=False,
-                    duration=step,
-                    accumulate_cost=first is None,
-                )
+                if sim is not None:
+                    try:
+                        tr = sim.meshless(model, x, [u], step, spec.substeps, first is None)[0]
+                    except CancelledError:
+                        partial, reason = True, "cancelled"
+                        break
+                else:
+                    tr = model.transition(
+                        x,
+                        u,
+                        substeps=spec.substeps,
+                        stop_at_target=False,
+                        duration=step,
+                        accumulate_cost=first is None,
+                    )
             if tr.status != "ok":
                 transition_status = tr.status
                 reason = "numerical_failure" if tr.status == "invalid_cost" else tr.status
@@ -458,6 +502,7 @@ def train_meshless_gpi(
     cancelled=None,
     rust_gpi_kernels=None,
     rust_direct_gpi_kernels=None,
+    sim_kernels=None,
 ):
     """Optionally inject distinct conventional/direct GPI kernels without ctypes."""
     from .gpi_batch import GPI_BATCH_ROWS, GPIBatch
@@ -473,7 +518,9 @@ def train_meshless_gpi(
             raise ValidationError("A VI usa os parâmetros persistidos no problema.")
         from .actor_loss_train import train_harmonic_vi
 
-        return train_harmonic_vi(problem, progress=progress, cancelled=cancelled)
+        return train_harmonic_vi(
+            problem, progress=progress, cancelled=cancelled, sim_kernels=sim_kernels
+        )
     problem = resolve_meshless_terminal(problem, cancelled=cancelled)
     spec = options or problem.training
     cancel = cancelled or (lambda: False)
@@ -899,7 +946,7 @@ def train_meshless_gpi(
                 saturation_fraction=float(np.mean(abs(predictions) >= 0.99)),
             )
     if batch is not None:
-        actor.kernels = None  # The independent diagnostic always uses the reference.
+        actor.kernels = None  # Actor inference in diagnostics remains the Python reference.
     critic_weights = critic.export()
     battery = (
         dict(
@@ -911,7 +958,12 @@ def train_meshless_gpi(
         )
         if stopped
         else diagnose_meshless_policy(
-            problem, policy, critic_weights, progress=progress, cancelled=cancel
+            problem,
+            policy,
+            critic_weights,
+            progress=progress,
+            cancelled=cancel,
+            sim_kernels=sim_kernels,
         )
     )
     return dict(

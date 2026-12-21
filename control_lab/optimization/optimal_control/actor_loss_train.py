@@ -178,6 +178,7 @@ def train_harmonic_vi(
     cancelled=None,
     engine="python",
     rust_kernels=None,
+    sim_kernels=None,
 ):
     """Train the two networks in separate stages, with no actor input to VI."""
     from .meshless_gpi import (
@@ -500,13 +501,14 @@ def train_harmonic_vi(
             "vi_evaluations": evaluations,
         }
         if hasattr(actor, "kernels"):
-            actor.kernels = None  # diagnostics remain the unchanged Python reference
+            actor.kernels = None  # actor inference in diagnostics remains the Python reference
         finished = diagnose_meshless_policy(
             problem,
             _actor(model, actor),
             critic_weights,
             progress=progress,
             cancelled=check,
+            sim_kernels=sim_kernels,
         )
     except CancelledError:
         if critic_only:

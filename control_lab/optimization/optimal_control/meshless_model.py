@@ -251,6 +251,12 @@ class MeshlessModel:
         terminal = self.contains_target(y)
         if not accumulate_cost:
             return Transition(y, 0.0, "ok", terminal)
+        return self._finish_transition(x, u, y, hold, terminal)
+
+    def _finish_transition(
+        self, x: np.ndarray, u: np.ndarray, y: np.ndarray, hold: float, terminal: bool
+    ) -> Transition:
+        """Check the original endpoint trapezoid independently of the dynamics engine."""
         try:
             l0, l1 = self.problem.cost_at(x, u), self.problem.cost_at(y, u)
             cost = hold * (0.5 * l0 + 0.5 * l1)

@@ -5,6 +5,7 @@ mod greedy_abi;
 pub mod howard;
 mod network;
 pub mod tape;
+mod sim;
 mod terminal;
 pub mod transport;
 pub mod vi;

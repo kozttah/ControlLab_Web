@@ -48,7 +48,7 @@
       "2026-12-17": 39,
       "2026-12-19": 1,
       "2026-12-20": 39,
-      "2026-12-21": 7
+      "2026-12-21": 8
     }
   },
   "audit_reference": {
@@ -5513,6 +5513,75 @@
       "acceptance_cmd": "python scripts/project_governance.py && python -m pytest -q tests/oracles/test_rust_cov_base.py tests/wasm/test_rust_cov_worker.py tests/e2e/test_rust_cov_ui.py tests/performance/test_rust_cov_profiles.py",
       "status": "PENDING",
       "origin_ref": "docs/architecture/FASE_13_COBERTURA_RUST.md"
+    },
+    {
+      "wp_id": "WP-P13-ADAPT-RAM",
+      "phase": "V2.0-Phase-13",
+      "front": "f9-integration-qa",
+      "title": "Refinar a malha adaptativa até o orçamento de memória",
+      "allowed_paths": [
+        "contracts/schemas/optimal_control_record.schema.json",
+        "control_lab/core/optimal_control.py",
+        "control_lab/core/rpc_optimal_control.py",
+        "control_lab/io/optimal_control.py",
+        "control_lab/optimization/optimal_control/adaptive.py",
+        "control_lab/optimization/optimal_control/adaptive_tensor.py",
+        "control_lab/optimization/optimal_control/policy.py",
+        "control_lab/optimization/optimal_control/transport.py",
+        "tests/e2e/test_adaptive_ram.py",
+        "tests/oracles/test_adaptive_ram_contract.py",
+        "tests/unit/f1/test_adaptive_ram_contract.py",
+        "tests/unit/f6/test_optimal_control_adaptive_tensor.py",
+        "tests/unit/f6/test_rust_cov_grid.py",
+        "tests/unit/f7/optimal_control_worker.test.ts",
+        "tests/unit/f8/optimal_control_form.test.ts",
+        "web/bridge/protocol/optimal_control.ts",
+        "web/features/optimal_control/form.ts",
+        "web/features/optimal_control/view.ts",
+        "docs/audits/handoffs/WP-P13-ADAPT-RAM.md"
+      ],
+      "supporting_ownership": {
+        "f9-integration-qa": [
+          "contracts/schemas/optimal_control_record.schema.json",
+          "tests/e2e/test_adaptive_ram.py",
+          "tests/oracles/test_adaptive_ram_contract.py",
+          "docs/audits/handoffs/WP-P13-ADAPT-RAM.md"
+        ],
+        "f1-core-io": [
+          "control_lab/core/optimal_control.py",
+          "control_lab/core/rpc_optimal_control.py",
+          "control_lab/io/optimal_control.py",
+          "tests/unit/f1/test_adaptive_ram_contract.py"
+        ],
+        "f6-optimization-lmi": [
+          "control_lab/optimization/optimal_control/adaptive.py",
+          "control_lab/optimization/optimal_control/adaptive_tensor.py",
+          "control_lab/optimization/optimal_control/policy.py",
+          "control_lab/optimization/optimal_control/transport.py",
+          "tests/unit/f6/test_optimal_control_adaptive_tensor.py",
+          "tests/unit/f6/test_rust_cov_grid.py"
+        ],
+        "f7-worker-bridge": [
+          "tests/unit/f7/optimal_control_worker.test.ts",
+          "web/bridge/protocol/optimal_control.ts"
+        ],
+        "f8-ui-charts": [
+          "tests/unit/f8/optimal_control_form.test.ts",
+          "web/features/optimal_control/form.ts",
+          "web/features/optimal_control/view.ts"
+        ]
+      },
+      "dependencies": [
+        "WP-P13-COV-06-F7-LEVELS",
+        "WP-P13-COV-07-F6-LQR"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python -m pytest -q tests/oracles/test_adaptive_ram_contract.py tests/unit/f1/test_adaptive_ram_contract.py tests/unit/f6/test_optimal_control_adaptive_tensor.py tests/unit/f6/test_rust_cov_grid.py && npm --prefix web run typecheck && node --test tests/unit/f7/optimal_control_worker.test.ts tests/unit/f8/optimal_control_form.test.ts && python -m pytest -q tests/e2e/test_adaptive_ram.py && python -m pytest -q tests/e2e/test_optimal_control_e2e.py -k preview_prefix_analytic_roundtrip_and_adaptive",
+      "origin_ref": "docs/audits/handoffs/WP-P13-ADAPT-RAM.md",
+      "status": "ACCEPTED_BY_F9",
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-ADAPT-RAM.md",
+      "assessed_commit": "9e1c374e01bd4ecd67add5996cc0696007f8df25",
+      "acceptance_scope": "adaptive_resource_driven_preflight_previous_policy_legacy_archive_real_chromium_and_zero_sweep_howard_regression"
     }
   ],
   "audit_history": [

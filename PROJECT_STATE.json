@@ -48,7 +48,7 @@
       "2026-12-17": 39,
       "2026-12-19": 1,
       "2026-12-20": 39,
-      "2026-12-21": 15
+      "2026-12-21": 16
     }
   },
   "audit_reference": {
@@ -5524,8 +5524,12 @@
         "WP-P13-COV-13-F1-ROUTE"
       ],
       "acceptance_cmd": "npm --prefix web run typecheck && node --test tests/unit/f8/optimal_rust_selection.test.ts tests/unit/f8/rust_cov_ui.test.ts",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/FASE_13_COBERTURA_RUST.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/FASE_13_COBERTURA_RUST.md",
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-COV-14-F8-UI.md",
+      "assessed_commit": "b9d3f73fc89bdd3ab08df64e256f9d42b3aca729",
+      "acceptance_scope": "chromium_real_desktop_and_responsive_same_policy_engine_switch_archive_and_observed_stage_provenance"
     },
     {
       "wp_id": "WP-P13-COV-15-F9-CLOSE",

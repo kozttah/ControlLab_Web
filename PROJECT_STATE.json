@@ -48,7 +48,7 @@
       "2026-12-17": 39,
       "2026-12-19": 1,
       "2026-12-20": 39,
-      "2026-12-21": 17
+      "2026-12-21": 18
     }
   },
   "audit_reference": {
@@ -5698,6 +5698,71 @@
       "handoff_ref": "docs/audits/handoffs/WP-P13-POINT-GRID.md",
       "assessed_commit": "58829aaf8f5a31697b0fa5c3ed119b7972a3f0b9",
       "acceptance_scope": "forced_worker_grid_point_same_solve_rust_advance_howard_lqr_with_host_stencils_no_new_auto"
+    },
+    {
+      "wp_id": "WP-P13-POINT-VI-CRITIC",
+      "phase": "V2.0-Phase-13",
+      "front": "f1-core-io",
+      "title": "Compor crítico da VI e LQR terminal em Rust no Worker",
+      "allowed_paths": [
+        "control_lab/core/optimal_kernel_dispatch.py",
+        "control_lab/core/rpc_meshless.py",
+        "control_lab/optimization/optimal_control/actor_loss_train.py",
+        "control_lab/optimization/optimal_control/ellipsoid_vi.py",
+        "control_lab/optimization/optimal_control/reverse_objective.py",
+        "control_lab/optimization/optimal_control/rust/src/lib.rs",
+        "control_lab/optimization/optimal_control/rust/src/vi.rs",
+        "control_lab/optimization/optimal_control/rust_bridge.py",
+        "control_lab/optimization/optimal_control/terminal_runtime.py",
+        "docs/audits/handoffs/COV15-LQR-VI-CRITIC-F6.md",
+        "tests/unit/f1/test_rust_cov_point_vi.py",
+        "tests/unit/f6/test_ellipsoid_vi_native.py",
+        "tests/unit/f7/rust_point_vi_absent_browser.py",
+        "tests/unit/f7/rust_point_vi_browser.py",
+        "web/worker/meshless_wasm.ts",
+        "web/worker/optimal_rust_dispatch.ts",
+        "web/worker/optimal_wasm_runtime.ts",
+        "web/worker/pyodide_worker.ts",
+        "docs/audits/handoffs/WP-P13-POINT-VI-CRITIC.md"
+      ],
+      "supporting_ownership": {
+        "f1-core-io": [
+          "control_lab/core/optimal_kernel_dispatch.py",
+          "control_lab/core/rpc_meshless.py",
+          "tests/unit/f1/test_rust_cov_point_vi.py"
+        ],
+        "f6-optimization-lmi": [
+          "control_lab/optimization/optimal_control/actor_loss_train.py",
+          "control_lab/optimization/optimal_control/ellipsoid_vi.py",
+          "control_lab/optimization/optimal_control/reverse_objective.py",
+          "control_lab/optimization/optimal_control/rust/src/lib.rs",
+          "control_lab/optimization/optimal_control/rust/src/vi.rs",
+          "control_lab/optimization/optimal_control/rust_bridge.py",
+          "control_lab/optimization/optimal_control/terminal_runtime.py",
+          "docs/audits/handoffs/COV15-LQR-VI-CRITIC-F6.md",
+          "tests/unit/f6/test_ellipsoid_vi_native.py"
+        ],
+        "f7-worker-bridge": [
+          "tests/unit/f7/rust_point_vi_absent_browser.py",
+          "tests/unit/f7/rust_point_vi_browser.py",
+          "web/worker/meshless_wasm.ts",
+          "web/worker/optimal_rust_dispatch.ts",
+          "web/worker/optimal_wasm_runtime.ts",
+          "web/worker/pyodide_worker.ts"
+        ]
+      },
+      "dependencies": [
+        "WP-P13-POINT-GRID",
+        "WP-P13-COV-07-F6-LQR",
+        "WP-P13-COV-13-F1-ROUTE"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f1/test_rust_cov_point_vi.py tests/unit/f6/test_ellipsoid_vi_native.py && npm --prefix web run typecheck && python -m pytest -q tests/unit/f7/rust_point_vi_browser.py && python -m pytest -q tests/unit/f7/rust_point_vi_absent_browser.py",
+      "origin_ref": "docs/audits/handoffs/WP-P13-POINT-VI-CRITIC.md",
+      "status": "ACCEPTED_BY_F9",
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-POINT-VI-CRITIC.md",
+      "assessed_commit": "0945c407850943701f85db6b408ee34313510ebd",
+      "acceptance_scope": "explicit_point_vi_critic_worker_same_stage_domain_rk4_retained_adjoint_and_ellipsoid_terminal_no_new_auto"
     }
   ],
   "audit_history": [

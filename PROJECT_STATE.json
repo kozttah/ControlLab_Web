@@ -48,7 +48,7 @@
       "2026-12-17": 39,
       "2026-12-19": 1,
       "2026-12-20": 39,
-      "2026-12-21": 22
+      "2026-12-21": 23
     }
   },
   "audit_reference": {
@@ -5955,8 +5955,12 @@
         "WP-P13-MAX-01-F9-BASE"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && cargo test --locked --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && cargo build --locked --release --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && python -m pytest -q tests/unit/f6/test_rust_cov_gpi.py tests/unit/f6/test_ellipsoid_gpi_native.py && python -m pytest -q tests/unit/f6/test_rust_cov_gpi.py -k rust_max_gpi_gn",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/FASE_13_RUST_MAX.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/FASE_13_RUST_MAX.md",
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-MAX-02-F6-GPI-GN.md",
+      "assessed_commit": "10a3fb9fb3d2899b82a5ab64a4f8c223d0d4653a",
+      "acceptance_scope": "native_rk4_batch_for_conventional_gn_gpi_same_scalar_decisions_guarded_no_worker_no_new_auto"
     },
     {
       "wp_id": "WP-P13-MAX-03-F7-GPI-GN-WASM",

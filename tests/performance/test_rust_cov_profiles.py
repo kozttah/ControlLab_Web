@@ -467,3 +467,81 @@ def test_collect_paired_profile(browser_harness, key, payload, operation, phases
     )
     data["summary"] = summary(data["warm_pairs"])
     save()
+
+
+def test_rust_max_gpi_gn_baseline_artifacts():
+    from copy import deepcopy
+    import zipfile
+
+    from tests.performance.rust_max_gpi_baseline import SOURCE, difference, digest_json, matrix
+
+    bundle = Path("docs/audits/evidence/FASE_13_MAX01.zip")
+    expected_profiles = dict(matrix())
+    assert len(expected_profiles) == 10
+    names = {"SHA256SUMS", *(f"{name}.json" for name in expected_profiles)}
+    with zipfile.ZipFile(bundle) as archive:
+        assert len(archive.namelist()) == len(names) and set(archive.namelist()) == names
+        files = {name: archive.read(name) for name in names}
+    lines = files["SHA256SUMS"].decode().splitlines()
+    listed = dict(line.split()[::-1] for line in lines)
+    assert len(lines) == len(listed) == len(expected_profiles)
+    assert set(listed) == {f"{name}.json" for name in expected_profiles}
+    for name, dto in expected_profiles.items():
+        filename = f"{name}.json"
+        raw = files[filename]
+        assert hashlib.sha256(raw).hexdigest() == listed[filename], name
+        record = json.loads(raw)
+        assert record["profile"] == name and record["source"] == SOURCE
+        assert digest_json(record["input"]) == record["input_sha256"] == digest_json(dto)
+        assert (
+            record["manifest_sha256"]
+            == "e9a65ee85ec66cde3ea25043e5c45e5f7e3ca5376f868a9fe32f2ed575b7f838"
+        )
+        assert record["tree"] == "89da7c3e39aa1da95819f0b5e0d3a9b1d5bcd5a4"
+        assert record["browser"] == "158.0.8127.0"
+        assert record["platform"] == "Linux-6.18.64-x86_64-with-glibc2.41"
+        assert record["cpu"] == "AMD EPYC 9V74 80-Core Processor" and record["cpu_count"] == 9
+        assert record["viewport"] == {"width": 1100, "height": 800}
+        assert "harness_error" not in record
+        assert set(record["cold"]) == set(ENGINES)
+        for mode, row in record["cold"].items():
+            assert row["browser"] == record["browser"]
+            assert "harness_error" not in row and "error" not in row
+            assert 0 < row["startup_s"] < row["total_s"]
+            assert (
+                row["arm"]["train"]["rpc"]["result"]["engine_provenance"]["engine_requested"]
+                == mode
+            )
+        assert (
+            difference(
+                name,
+                dto["use_gauss_newton"],
+                {mode: row["arm"] for mode, row in record["cold"].items()},
+            )
+            is None
+        )
+        results = record["warm_pairs"]
+        assert len(results) == len(ORDER) == 5
+        for index, (order, row) in enumerate(zip(ORDER, results, strict=True), 1):
+            assert row["ordinal"] == index and row["order"] == list(order)
+            assert "harness_error" not in row and "error" not in row
+            assert set(row["arms"]) == set(ENGINES) and row["parity_error"] is None
+            assert difference(name, dto["use_gauss_newton"], row["arms"]) is None
+            for mode in ENGINES:
+                arm = row["arms"][mode]
+                assert "harness_error" not in arm and "error" not in arm
+                assert all(
+                    stage.get("rpc", {}).get("error") is None
+                    and "transport_failure" not in stage
+                    and "harness_error" not in stage
+                    for stage in arm.values()
+                )
+                assert row[f"{mode}_s"] == seconds(arm) > 0
+        assert record["summary"] == summary(results)
+        if name.startswith("point-"):
+            for counter in ("rust_actor_mlp_forward_rows", "rust_actor_mlp_vjp_rows"):
+                forge = deepcopy(results[0]["arms"])
+                provenance = forge["rust_wasm"]["train"]["rpc"]["result"]["engine_provenance"]
+                provenance["stages"]["gpi"]["operation_counts"].pop(counter)
+                err = difference(name, dto["use_gauss_newton"], forge)
+                assert err is not None and counter in err

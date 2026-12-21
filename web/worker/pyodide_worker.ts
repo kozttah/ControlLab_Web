@@ -1330,21 +1330,22 @@ export class PyodideWorkerRuntime {
                 kernelMap = (await py.runPythonAsync(MESHLESS_WASM_PYTHON_ADAPTER)) as PyProxyLike;
               }
             }
+            const adaptiveGrid = isPlainObject(problem) && isPlainObject(problem.grid) && problem.grid.kind === "adaptive";
             const gridRust = request.operation === OPTIMAL_CONTROL_OPERATIONS.solve &&
               (resolvedPayload.engine === "rust_wasm" || resolvedPayload.engine === "auto") &&
               isPlainObject(problem) && isPlainObject(problem.grid) &&
-              (problem.grid.kind === undefined || problem.grid.kind === "uniform") &&
+              (problem.grid.kind === undefined || problem.grid.kind === "uniform" || adaptiveGrid) &&
               !(isPlainObject(problem.target) && problem.target.kind === "point_lqr");
             if (gridRust) {
               const sharedSignal = { get aborted() {
                 return signal.aborted || (interrupt !== undefined && Atomics.load(interrupt, 1) !== 0);
               } };
-              gridBridge = py.globals?.delete ? await this.optimalRust.openGridBridge({ taskId: request.request_id, signal: sharedSignal }) : undefined;
+              gridBridge = py.globals?.delete ? await this.optimalRust.openGridBridge({ taskId: request.request_id, signal: sharedSignal }, adaptiveGrid) : undefined;
               if (gridBridge && py.globals) {
                 py.globals.set("_cl_grid_bridge", gridBridge);
                 gridMap = (await py.runPythonAsync(GRID_WASM_PYTHON_ADAPTER)) as PyProxyLike;
               } else {
-                gridMap = py.toPy?.({ uniform_attempted: true }) as PyProxyLike;
+                gridMap = py.toPy?.(adaptiveGrid ? { adaptive_attempted: true } : { uniform_attempted: true }) as PyProxyLike;
               }
             }
             if (installProgressCallback) {

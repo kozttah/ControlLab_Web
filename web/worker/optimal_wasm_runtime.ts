@@ -274,6 +274,7 @@ interface OptimalWasmExports {
     outMetaPtr: number,
     outHistoryPtr: number,
   ): number;
+  cl_transport_advance?(...args: number[]): number;
   cl_transport_uniform?(
     d: number,
     m: number,
@@ -1158,6 +1159,53 @@ export class OptimalWasmRuntime {
         cycle_period: meta[4] > 0 ? Math.trunc(meta[4]) : null,
         changed_actions: Math.trunc(meta[6]),
         history,
+      };
+    } finally {
+      arena.freeAll();
+    }
+  }
+
+  hasAdaptiveAdvance(): boolean {
+    return this.available && typeof this.exports?.cl_transport_advance === "function";
+  }
+
+  advanceTransport(
+    input: Omit<UniformTransportInput, "points" | "lqr">,
+    options?: WasmExecutionOptions,
+  ): { admissible: Int32Array; costs: Float64Array; nextStates: Float64Array; picardFailures: number } {
+    this.assertNotCancelled(options);
+    const ex = this.exports;
+    if (!ex?.cl_transport_advance || !this.hasAdaptiveAdvance()) throw new Error("WASM_ADVANCE_UNAVAILABLE");
+    const { d, m, dt, xLo, xHi, nodes, actions } = input;
+    if (!Number.isSafeInteger(d) || !Number.isSafeInteger(m) || d < 1 || m < 1 ||
+      !Number.isFinite(dt) || dt <= 0 || xLo.length !== d || xHi.length !== d ||
+      nodes.length === 0 || actions.length === 0 || nodes.length % d !== 0 || actions.length % m !== 0) {
+      throw new Error("VALIDATION_ERROR");
+    }
+    const n = nodes.length / d, a = actions.length / m;
+    const arena = new WasmArena(ex);
+    try {
+      const pack = (graph?: ExpressionGraphIr | null): number[] => {
+        if (!graph) return [0, arena.allocI32(1), arena.allocI32(1), arena.allocI32(1),
+          arena.allocF64(1), arena.allocI32(1), arena.allocI32(1)];
+        const p = arena.packIr(graph);
+        return [p.nNodes, p.opPtr, p.aPtr, p.bPtr, p.cPtr, p.actPtr, p.outPtr];
+      };
+      const dyn = pack(input.dynIr), cost = pack(input.costIr);
+      const write = (array: Float64Array): number => {
+        const ptr = arena.allocF64(array.length);
+        arena.writeF64(ptr, array);
+        return ptr;
+      };
+      const lo = write(xLo), hi = write(xHi), x = write(nodes), u = write(actions);
+      const adm = arena.allocI32(n * a), g = arena.allocF64(n * a), y = arena.allocF64(n * a * d);
+      const failures = ex.cl_transport_advance(d, m, n, a, dt, input.maxPicard ?? 32,
+        input.picardTol ?? 1e-12, ...dyn, input.costIr ? 1 : 0, ...cost, lo, hi, x, u, adm, g, y);
+      if (failures < 0) throw new Error(`WASM_TRANSPORT_ERROR_${failures}`);
+      this.assertNotCancelled(options);
+      return {
+        admissible: arena.readI32(adm, n * a), costs: arena.readF64(g, n * a),
+        nextStates: arena.readF64(y, n * a * d), picardFailures: failures,
       };
     } finally {
       arena.freeAll();

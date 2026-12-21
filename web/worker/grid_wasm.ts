@@ -17,10 +17,28 @@ function borrow<T>(args: ArrayProxy[], formats: ("f64" | "i32")[], work: (views:
 
 export function openGridWasmBridge(runtime: OptimalWasmRuntime, options: WasmExecutionOptions) {
   const copies = { transportInputBytes: 0, transportOutputBytes: 0, howardInputBytes: 0, howardOutputBytes: 0 };
+  const adaptiveCopies = { advance_input_bytes: 0, advance_output_bytes: 0, howard_warm_starts: 0 };
   const bytes = (views: ArrayView[]) => views.reduce((sum, view) => sum + view.byteLength, 0);
   return {
     // Boundary transfer counts, excluding IR packing, arena temporaries and Python reassembly.
     copyCounts: () => ({ ...copies }),
+    adaptiveCopyCounts: () => JSON.stringify({ ...adaptiveCopies,
+      howard_input_bytes: copies.howardInputBytes, howard_output_bytes: copies.howardOutputBytes }),
+    advance(raw: string, d: number, m: number, dt: number, ...args: ArrayProxy[]): number {
+      const [dynIr, costIr] = JSON.parse(raw) as [ExpressionGraphIr, ExpressionGraphIr | null];
+      return borrow(args, ["f64","f64","f64","f64","i32","f64","f64"], views => {
+        const result = runtime.advanceTransport({
+          dynIr, costIr, d, m, dt, xLo: views[0] as Float64Array, xHi: views[1] as Float64Array,
+          nodes: views[2] as Float64Array, actions: views[3] as Float64Array,
+        }, options);
+        views[4].set(result.admissible);
+        views[5].set(result.costs);
+        views[6].set(result.nextStates);
+        adaptiveCopies.advance_input_bytes += bytes(views.slice(0, 4));
+        adaptiveCopies.advance_output_bytes += bytes(views.slice(4));
+        return result.picardFailures;
+      });
+    },
     transport(raw: string, d: number, m: number, dt: number, ...args: ArrayProxy[]): number {
       const [dynIr, costIr] = JSON.parse(raw) as [ExpressionGraphIr, ExpressionGraphIr | null];
       return borrow(args, ["i32","f64","f64","f64","f64","i32","f64","i32","f64"], views => {
@@ -49,6 +67,7 @@ export function openGridWasmBridge(runtime: OptimalWasmRuntime, options: WasmExe
         views[8].set(policy);
         copies.howardInputBytes += bytes(views.slice(0, warm ? 7 : 6));
         copies.howardOutputBytes += bytes(views.slice(7));
+        if (warm) adaptiveCopies.howard_warm_starts++;
         return JSON.stringify(meta);
       });
     },
@@ -91,6 +110,24 @@ def _cl_make_grid_kernels(bridge):
             adm.reshape(-1), costs.reshape(-1), indices.reshape(-1), weights.reshape(-1))
         return dict(admissible=adm.astype(bool), costs=costs, indices=indices, weights=weights,
                     terminal_successors=None, picard_failures=int(failures))
+    cached_ir = None
+    cached_wire = None
+    def advance(dyn, cost, *, x_lo, x_hi, nodes, actions, dt):
+        nonlocal cached_ir, cached_wire
+        if cached_ir is None or cached_ir[0] is not dyn or cached_ir[1] is not cost:
+            graphs = [validate_expression_graph(dyn), None if cost is None else validate_expression_graph(cost)]
+            cached_ir = (dyn, cost)
+            cached_wire = json.dumps(graphs, allow_nan=False)
+        n, d = nodes.shape
+        a, m = actions.shape
+        adm = np.empty((n, a), dtype=np.int32)
+        costs = np.empty((n, a))
+        next_states = np.empty((n, a, d))
+        failures = invoke(bridge.advance, cached_wire, d, m, dt, f(x_lo), f(x_hi), f(nodes), f(actions),
+            adm.reshape(-1), costs.reshape(-1), next_states.reshape(-1))
+        return dict(admissible=adm, costs=costs, next_states=next_states, picard_failures=int(failures))
+    def copy_counts():
+        return json.loads(bridge.adaptiveCopyCounts())
     def howard(tr, *, initial_values, tol, max_pi, max_vi):
         n, a = tr.admissible.shape
         k = tr.indices.shape[-1]
@@ -101,7 +138,7 @@ def _cl_make_grid_kernels(bridge):
             i(tr.indices), f(tr.weights), f(initial_values if initial_values is not None else [0.]),
             values, policy)
         return dict(json.loads(meta), values=values, policy=policy)
-    return {"transport":transport, "howard":howard}
+    return {"transport":transport, "advance":advance, "howard":howard, "copy_counts":copy_counts}
 _cl_grid_kernels = _cl_make_grid_kernels(_cl_grid_bridge)
 del _cl_make_grid_kernels
 _cl_grid_kernels

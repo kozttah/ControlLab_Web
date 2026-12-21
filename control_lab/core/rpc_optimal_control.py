@@ -186,13 +186,34 @@ def _solve(
     engine_requested = route.requested
     if route.force_unavailable:
         raise UnsupportedModelError(
-            "Rust/WASM forçado indisponível para a malha uniforme.",
+            "Rust/WASM forçado indisponível para esta malha.",
             parameters={"engine": engine_requested, "reason": route.fallback_reason},
         )
     _SESSION = None
     history: list[dict[str, Any]] = []
     adaptive_history: list[dict[str, Any]] = []
     adaptive_status = None
+    adaptive_report: dict[str, Any] = {}
+    completed_counts: dict[str, int] = {}
+    copied: dict[str, int] = {}
+    copies_callback = (
+        route.adapter.get("copy_counts")
+        if problem.grid_kind == "adaptive" and route.adapter is not None
+        else None
+    )
+    adaptive_count_names = {
+        "rust_advance_calls": "rust_advance_calls",
+        "rust_howard_solves": "rust_howard_solves",
+        "python_transport_tables": "python_transport_tables",
+        "hybrid_advance_transport_tables": "python_stencil_transport_tables",
+        "python_howard_solves": "python_howard_solves",
+    }
+
+    def adaptive_counts() -> dict[str, int]:
+        return {
+            target: int(adaptive_report.get(source, 0))
+            for source, target in adaptive_count_names.items()
+        }
 
     def publish_policy(row: PolicyProgress) -> None:
         report = {**asdict(row), "level": len(adaptive_history)}
@@ -202,6 +223,30 @@ def _solve(
 
     def publish_stage(row: AdaptiveStage) -> None:
         report = asdict(row)
+        if route.adapter is not None:
+            now = adaptive_counts()
+            report["operation_counts"] = {
+                name: count - completed_counts.get(name, 0)
+                for name, count in now.items()
+                if count > completed_counts.get(name, 0)
+            }
+            completed_counts.update(now)
+            if callable(copies_callback):
+                current = copies_callback()
+                keys = (
+                    "advance_input_bytes",
+                    "advance_output_bytes",
+                    "howard_input_bytes",
+                    "howard_output_bytes",
+                    "howard_warm_starts",
+                )
+                if not isinstance(current, Mapping) or any(
+                    type(current.get(key)) is not int or current[key] < copied.get(key, 0)
+                    for key in keys
+                ):
+                    raise ValidationError("Contadores de cópia adaptativos inválidos.")
+                report["wasm_copies"] = {key: current[key] - copied.get(key, 0) for key in keys}
+                copied.update({key: current[key] for key in keys})
         adaptive_history.append(report)
         if progress is not None:
             progress({"kind": "adaptive", **report})
@@ -216,12 +261,21 @@ def _solve(
 
     stage_provenance: list[dict[str, Any]] = []
     if problem.grid_kind == "adaptive":
+        adaptive_args: dict[str, Any] = {}
+        if route.adapter is not None:
+            adaptive_args = {
+                "engine": engine_requested,
+                "advance_kernel": route.adapter["advance"],
+                "howard_kernel": route.adapter["howard"],
+                "rust_report": adaptive_report,
+            }
         refined = solve_adaptive(
             problem,
             progress=publish_stage,
             policy_progress=publish_policy,
             cancel_check=cancel_check,
             **terminal_args,
+            **adaptive_args,
         )
         tr, solution, adaptive_status = refined.transport, refined.solution, refined.status
         stage_provenance.append(
@@ -230,10 +284,18 @@ def _solve(
                 capability="transport",
                 task_id=req["request_id"],
                 engine_requested=engine_requested,
-                wasm_available=False,
-                operation_counts={
-                    "python_transport_tables": max(1, len(adaptive_history)),
-                    "python_howard_solves": max(1, len(adaptive_history)),
+                wasm_available=route.available,
+                fallback_reason=adaptive_report.get("fallback_reason")
+                or (
+                    "picard_indicator_recovered_python"
+                    if adaptive_report.get("python_indicator_fallback_attempts")
+                    else route.fallback_reason
+                ),
+                operation_counts={k: v for k, v in adaptive_counts().items() if v}
+                if route.adapter is not None
+                else {
+                    "python_transport_tables": len(refined.history),
+                    "python_howard_solves": len(refined.history),
                 },
             )
         )
@@ -339,6 +401,11 @@ def _solve(
         "history_total": len(history),
         "history_decimated": len(history_view) < len(history),
         "adaptive_history": adaptive_history,
+        **(
+            {"adaptive_engine_levels": adaptive_report["adaptive_levels"]}
+            if "adaptive_levels" in adaptive_report
+            else {}
+        ),
         "plot": _plot(problem, tr, solution),
         "engine_provenance": engine_provenance,
         **evidence,

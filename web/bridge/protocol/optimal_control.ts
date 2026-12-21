@@ -246,9 +246,16 @@ export interface OptimalControlPolicyProgress {
   bellman_residual: number; mean_value: number; saturated_fraction: number; changed_actions: number;
   elapsed_seconds: number; level: number;
 }
+const ADAPTIVE_COPY_KEYS = ["advance_input_bytes", "advance_output_bytes", "howard_input_bytes",
+  "howard_output_bytes", "howard_warm_starts"] as const;
+const ADAPTIVE_OPERATION_KEYS = ["rust_advance_calls", "rust_howard_solves", "python_transport_tables",
+  "python_stencil_transport_tables", "python_howard_solves"] as const;
+
 export interface OptimalControlAdaptiveProgress {
   level: number; nodes: number; cells: number; sampled_defect: number | null;
   mean_value: number; elapsed_seconds: number;
+  wasm_copies?: Partial<Record<typeof ADAPTIVE_COPY_KEYS[number], number>>;
+  operation_counts?: Partial<Record<typeof ADAPTIVE_OPERATION_KEYS[number], number>>;
 }
 export type OptimalControlProgress = ({ kind: "policy" } & OptimalControlPolicyProgress) |
   ({ kind: "adaptive" } & OptimalControlAdaptiveProgress);
@@ -313,7 +320,20 @@ export function parseOptimalControlProgress(value: unknown): OptimalControlProgr
     const { nodes, cells, sampled_defect } = value;
     if (!natural(nodes) || nodes < 1 || nodes > 100_000 || !natural(cells) || cells < 1 ||
         cells > 200_000 || !(sampled_defect === null || harmonic(sampled_defect))) return undefined;
-    return { kind, level, mean_value, elapsed_seconds, nodes, cells, sampled_defect };
+    const copy = <T extends string>(row: unknown, keys: readonly T[]): Partial<Record<T, number>> | undefined => {
+      if (!isPlainObject(row)) return undefined;
+      const out: Partial<Record<T, number>> = {};
+      for (const key of keys) {
+        const count = row[key];
+        if (natural(count)) out[key] = count;
+      }
+      return out;
+    };
+    const wasm_copies = copy(value.wasm_copies, ADAPTIVE_COPY_KEYS);
+    const operation_counts = copy(value.operation_counts, ADAPTIVE_OPERATION_KEYS);
+    return { kind, level, mean_value, elapsed_seconds, nodes, cells, sampled_defect,
+      ...(wasm_copies ? { wasm_copies } : {}),
+      ...(operation_counts ? { operation_counts } : {}) };
   }
   return undefined;
 }

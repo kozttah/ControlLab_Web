@@ -226,9 +226,9 @@ export class OptimalRustDispatcher {
     } };
   }
 
-  async openGridBridge(ctx: DispatchTaskContext) {
+  async openGridBridge(ctx: DispatchTaskContext, adaptive = false) {
     const rep = await this.ensureLoaded();
-    if (!rep.wasm_available || !this.runtime.hasCapability("transport") ||
+    if (!rep.wasm_available || (adaptive ? !this.runtime.hasAdaptiveAdvance() : !this.runtime.hasCapability("transport")) ||
       !this.runtime.hasCapability("howard") || ctx.signal?.aborted) return undefined;
     const runtime = this.runtime;
     runtime.beginTask(ctx.taskId);

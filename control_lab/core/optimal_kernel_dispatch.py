@@ -52,14 +52,17 @@ def resolve_kernel_route(
     wants_rust = requested in ("auto", "rust_wasm")
     if operation in _GRID:
         eligible = (
-            operation != "optimal_control.rollout" and grid_kind == "uniform" and not point_terminal
+            operation != "optimal_control.rollout"
+            and grid_kind in ("uniform", "adaptive")
+            and not point_terminal
         )
+        adaptive = grid_kind == "adaptive"
+        keys = ("advance", "howard") if adaptive else ("transport", "howard")
+        marker = "adaptive_attempted" if adaptive else "uniform_attempted"
         ready = (
-            eligible
-            and adapters is not None
-            and all(callable(adapters.get(key)) for key in ("transport", "howard"))
+            eligible and adapters is not None and all(callable(adapters.get(key)) for key in keys)
         )
-        attempted = eligible and adapters is not None and adapters.get("uniform_attempted") is True
+        attempted = eligible and adapters is not None and adapters.get(marker) is True
         reason = (
             "wasm_unavailable"
             if not ready and (requested == "rust_wasm" or (attempted and requested == "auto"))
@@ -69,7 +72,7 @@ def resolve_kernel_route(
             operation,
             requested,
             ready,
-            ("transport", "howard") if ready else (),
+            keys if ready else (),
             reason,
             adapters if ready and wants_rust else None,
             force_unavailable=attempted and requested == "rust_wasm" and not ready,

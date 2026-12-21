@@ -38,6 +38,9 @@ def adjoint_problem_score(
         ac = list(local.trim.active)
 
         def boundary(x):
+            evaluate = getattr(local, "harmonic_value_and_gradient", None)
+            if evaluate is not None:
+                return evaluate(x, "quadratic")
             e = x[ac] - local.trim.x[ac]
             w = e @ local.P @ e
             gradient = np.zeros_like(x)

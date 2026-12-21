@@ -63,6 +63,9 @@ def _target(
     problem: OptimalControlProblem, x: np.ndarray, terminal: GridTerminal | None = None
 ) -> np.ndarray:
     if terminal is not None:
+        batch = getattr(terminal, "contains_many", None)
+        if batch is not None:
+            return batch(x)
         return np.asarray([terminal.contains(row) for row in x], dtype=bool)
     return np.all((x >= problem.target_lower) & (x <= problem.target_upper), axis=1)
 
@@ -561,7 +564,12 @@ def _build_transport_rust(
     n, d = mesh.nodes.shape
     a = len(actions)
 
-    if advance is None and isinstance(mesh, CartesianMesh) and problem.grid_kind != "adaptive":
+    if (
+        advance is None
+        and isinstance(mesh, CartesianMesh)
+        and problem.grid_kind != "adaptive"
+        and getattr(terminal, "contains_many", None) is None
+    ):
         lqr_arg = None
         if terminal is not None:
             trim = getattr(terminal, "trim", None)

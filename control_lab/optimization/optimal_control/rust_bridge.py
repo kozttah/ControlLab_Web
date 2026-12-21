@@ -1038,3 +1038,60 @@ def greedy_gn_native(batch, states, incumbents):
     if rc != 0:
         raise ValidationError("Falha na proposta Gauss–Newton Rust em lote.")
     return output
+
+
+def terminal_lqr_native(states, center, trim, active, p, k, lower, upper, rho, quadratic):
+    """Native ABI comparator for the optional runtime terminal kernel."""
+    lib = load_native_lib()
+    fn = lib.cl_terminal_lqr_batch
+    f64p, i32p = ctypes.POINTER(ctypes.c_double), ctypes.POINTER(ctypes.c_int32)
+    states, center, trim, p, k, lower, upper = (
+        np.ascontiguousarray(a, dtype=np.float64)
+        for a in (states, center, trim, p, k, lower, upper)
+    )
+    active = np.ascontiguousarray(active, dtype=np.int32)
+    d, m, q = center.size, trim.size, active.size
+    if (
+        states.ndim != 2
+        or states.shape[1] != d
+        or center.shape != (d,)
+        or trim.shape != (m,)
+        or active.shape != (q,)
+        or p.shape != (q, q)
+        or k.shape != (m, q)
+        or lower.shape != (m,)
+        or upper.shape != (m,)
+    ):
+        raise ValidationError("Dimensões inválidas para avaliação terminal Rust.")
+    rows = len(states)
+    meta = np.empty((rows, 4))
+    action = np.empty((rows, m))
+    gradient = np.empty_like(states)
+    fn.argtypes = (
+        [ctypes.c_size_t] * 4
+        + [ctypes.c_int32, ctypes.c_double]
+        + [f64p, f64p, f64p, i32p, f64p, f64p, f64p, f64p, f64p, f64p, f64p]
+    )
+    fn.restype = ctypes.c_int32
+    status = fn(
+        d,
+        m,
+        q,
+        rows,
+        int(quadratic),
+        float(rho),
+        states.ctypes.data_as(f64p),
+        center.ctypes.data_as(f64p),
+        trim.ctypes.data_as(f64p),
+        active.ctypes.data_as(i32p),
+        p.ctypes.data_as(f64p),
+        k.ctypes.data_as(f64p),
+        lower.ctypes.data_as(f64p),
+        upper.ctypes.data_as(f64p),
+        meta.ctypes.data_as(f64p),
+        action.ctypes.data_as(f64p),
+        gradient.ctypes.data_as(f64p),
+    )
+    if status != 0:
+        raise ValidationError(f"Falha na avaliação terminal Rust ({status}).")
+    return meta, action, gradient

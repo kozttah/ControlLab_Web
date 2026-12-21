@@ -5,6 +5,7 @@ mod greedy_abi;
 pub mod howard;
 mod network;
 pub mod tape;
+mod terminal;
 pub mod transport;
 pub mod vi;
 
@@ -872,6 +873,102 @@ pub unsafe extern "C" fn cl_vi_compose_adjoint_batch(
         scale_g[r] = scaled_rem * scaled_rem;
         if !values[r].is_finite() || !scale_x[r].is_finite() || !scale_g[r].is_finite() {
             return 1;
+        }
+    }
+    0
+}
+
+/// Additive ABI v1 kernel: batched LQR terminal value, mask, action and adjoint.
+/// Active indices follow the order of physical-state coordinates in P and K.
+/// Output metadata is [W, Wbar, membership, action_in_bounds]; a -1 flag
+/// requests reference reevaluation when floating-point classification is ambiguous.
+/// Pointers must refer to non-overlapping suitably sized buffers.
+#[no_mangle]
+pub unsafe extern "C" fn cl_terminal_lqr_batch(
+    d: usize,
+    m: usize,
+    q: usize,
+    rows: usize,
+    quadratic: i32,
+    rho: f64,
+    x_ptr: *const f64,
+    center_ptr: *const f64,
+    trim_ptr: *const f64,
+    active_ptr: *const i32,
+    p_ptr: *const f64,
+    k_ptr: *const f64,
+    lo_ptr: *const f64,
+    hi_ptr: *const f64,
+    meta_ptr: *mut f64,
+    action_ptr: *mut f64,
+    gradient_ptr: *mut f64,
+) -> i32 {
+    if d == 0
+        || d > 20
+        || m == 0
+        || m > 8
+        || q == 0
+        || q > d
+        || rows == 0
+        || rows > 65_536
+        || !matches!(quadratic, 0 | 1)
+        || !rho.is_finite()
+        || rho <= 0.0
+        || [x_ptr, center_ptr, trim_ptr, p_ptr, k_ptr, lo_ptr, hi_ptr]
+            .iter()
+            .any(|p| p.is_null())
+        || active_ptr.is_null()
+        || meta_ptr.is_null()
+        || action_ptr.is_null()
+        || gradient_ptr.is_null()
+    {
+        return -1;
+    }
+    let x = slice::from_raw_parts(x_ptr, rows * d);
+    let c = slice::from_raw_parts(center_ptr, d);
+    let u = slice::from_raw_parts(trim_ptr, m);
+    let indices = slice::from_raw_parts(active_ptr, q);
+    let mut active = Vec::with_capacity(q);
+    for &index in indices {
+        if index < 0 || index as usize >= d || active.contains(&(index as usize)) {
+            return -1;
+        }
+        active.push(index as usize);
+    }
+    let p = slice::from_raw_parts(p_ptr, q * q);
+    let k = slice::from_raw_parts(k_ptr, m * q);
+    let lo = slice::from_raw_parts(lo_ptr, m);
+    let hi = slice::from_raw_parts(hi_ptr, m);
+    if [x, c, u, p, k, lo, hi]
+        .into_iter()
+        .flatten()
+        .any(|v| !v.is_finite())
+        || lo.iter().zip(hi).any(|(a, b)| a >= b)
+    {
+        return -1;
+    }
+    let meta = slice::from_raw_parts_mut(meta_ptr, rows * 4);
+    let action = slice::from_raw_parts_mut(action_ptr, rows * m);
+    let gradient = slice::from_raw_parts_mut(gradient_ptr, rows * d);
+    for i in 0..rows {
+        let result = terminal::evaluate(
+            &x[i * d..(i + 1) * d],
+            c,
+            u,
+            &active,
+            p,
+            k,
+            rho,
+            lo,
+            hi,
+            quadratic == 1,
+            &mut action[i * m..(i + 1) * m],
+            &mut gradient[i * d..(i + 1) * d],
+        );
+        if let Some(row) = result {
+            meta[i * 4..(i + 1) * 4].copy_from_slice(&row);
+        } else {
+            return -2;
         }
     }
     0

@@ -214,3 +214,45 @@ def test_actual_mobile_pair_budget_rejects_before_new_geometry(monkeypatch):
     monkeypatch.setattr(implementation, "Delaunay", allocation_forbidden)
     with pytest.raises(ResourceLimitError):
         mesh.refine(p, np.arange(15))
+
+
+def test_late_partial_retains_last_stationary_policy_for_contour():
+    from dataclasses import replace
+
+    from control_lab.core.optimal_control import OptimalControlProblem
+    from control_lab.optimization.optimal_control.rollout import rollout_policy
+
+    p = OptimalControlProblem.from_dict(
+        {
+            "states": [
+                {"name": "x", "lower": -1, "upper": 1},
+                {"name": "v", "lower": -1, "upper": 1},
+            ],
+            "actions": [{"name": "u", "lower": -1, "upper": 1}],
+            "dynamics": ["u", "0"],
+            "target": {"lower": [0, -0.25], "upper": [0, 0.25]},
+            "dt": 0.125,
+            "grid": {"kind": "adaptive", "points": [17, 9], "action_points": [3]},
+            "options": {"max_refinements": None, "adaptive_tolerance": 0.02},
+        }
+    )
+    capped = solve_adaptive(replace(p, max_refinements=4))
+    uncapped = solve_adaptive(p)
+    assert uncapped.status == "policy_partial" and uncapped.solution.converged
+    assert uncapped.history[-1].level == 5
+    assert uncapped.history[-1].policy_stop_reason == "value_iteration_limit"
+    assert uncapped.history[-1].sampled_defect is None
+    assert uncapped.history[-1].nodes > len(uncapped.transport.mesh.nodes)
+    assert uncapped.history[-2].nodes == len(uncapped.transport.mesh.nodes)
+    np.testing.assert_array_equal(uncapped.transport.mesh.nodes, capped.transport.mesh.nodes)
+    np.testing.assert_array_equal(uncapped.solution.values, capped.solution.values)
+    np.testing.assert_array_equal(uncapped.solution.policy, capped.solution.policy)
+    r = rollout_policy(p, uncapped.transport, uncapped.solution, [0.5, 0.0], 4.0)
+    assert r.stop_reason == "target_reached" and r.times[-1] == 0.5
+    np.testing.assert_array_equal(r.states[-1], [0.0, 0.0])
+
+    initial_partial = solve_adaptive(replace(p, max_value_iterations=1))
+    assert initial_partial.status == "policy_partial"
+    assert not initial_partial.solution.converged
+    assert len(initial_partial.history) == 1
+    assert initial_partial.history[0].policy_stop_reason == "value_iteration_limit"

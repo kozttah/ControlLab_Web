@@ -58,7 +58,7 @@ def _adaptive_peak_budget(problem, nodes, retained_bytes, engine, history_count)
     usage = check_transport_budget(problem, nodes)
     dim = len(problem.states)
     geometry = nodes * (_GEOMETRY_BYTES_PER_NODE if dim == 2 else 64 * dim + 80)
-    # Keep the last accepted state for rollback until new transport exists.
+    # Keep the last accepted state for rollback until the candidate policy converges.
     # Reserve new interpolation, prolongation and survey scratch; Rust may
     # coexist with the bridge's serialized and native/WASM result buffers.
     wasm = usage["pairs"] * (80 + 24 * dim) if engine != "python" else 0
@@ -88,6 +88,7 @@ def _retained_bytes(transport):
         transport.admissible,
         transport.terminal_successors,
         transport.terminal_nodes,
+        transport.mesh.target_mask,
     )
     dim = transport.mesh.nodes.shape[1]
     return sum(a.nbytes for a in arrays if a is not None) + len(transport.mesh.nodes) * (
@@ -415,6 +416,7 @@ class AdaptiveStage:
     sampled_defect: float | None
     mean_value: float
     elapsed_seconds: float
+    policy_stop_reason: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -537,7 +539,6 @@ def solve_adaptive(
                 cause,
                 usage,
             )
-        previous = None
         profile_stage(stages, "transport", began, prefix_calls, prefix_time)
         t_howard = perf_counter()
         howard_before = reporter.get("rust_howard_solves", 0)
@@ -562,6 +563,9 @@ def solve_adaptive(
         defects = preferred = None
         indicator_details: dict[str, float] = {}
         if solution.converged:
+            # The incoming level preflight covers coexistence with this one.
+            # Release the prior level before sampling or preparing another grid.
+            previous = None
             if isinstance(mesh, AdaptiveTensorMesh):
                 defects, preferred = _tensor_indicators(
                     problem,
@@ -594,12 +598,17 @@ def solve_adaptive(
             None if defects is None else float(defects.max()),
             float(solution.values.mean()),
             perf_counter() - start,
+            None if solution.converged else solution.status,
         )
         _append_bounded(history, stage)
         if progress is not None:
             progress(stage)
         _check_cancel(cancel_check)
         if defects is None:
+            if previous is not None:
+                return AdaptiveSolution(
+                    previous.transport, previous.solution, tuple(history), "policy_partial"
+                )
             return AdaptiveSolution(transport, solution, tuple(history), "policy_partial")
         if stage.sampled_defect is not None and stage.sampled_defect <= problem.adaptive_tolerance:
             return AdaptiveSolution(transport, solution, tuple(history), "indicator_tolerance")
@@ -607,7 +616,7 @@ def solve_adaptive(
             return AdaptiveSolution(transport, solution, tuple(history), "refinement_limit")
         refined: AdaptiveMesh | AdaptiveTensorMesh
         began = perf_counter()
-        retained = _retained_bytes(transport)
+        retained = _retained_bytes(transport) + solution.values.nbytes + solution.policy.nbytes
 
         def preflight(nodes):
             _check_cancel(cancel_check)

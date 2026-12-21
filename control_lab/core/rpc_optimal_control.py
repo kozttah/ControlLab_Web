@@ -226,6 +226,7 @@ def _solve(
     adaptive_history = _BoundedHistory()
     adaptive_status = None
     adaptive_stop: dict[str, Any] = {}
+    last_level_iterations = last_level_end = rejected_iterations = 0
     adaptive_report: dict[str, Any] = {}
     completed_counts: dict[str, int] = {}
     copied: dict[str, int] = {}
@@ -255,7 +256,12 @@ def _solve(
             progress({"kind": "policy", **report})
 
     def publish_stage(row: AdaptiveStage) -> None:
+        nonlocal last_level_iterations, last_level_end
+        last_level_iterations = history.total - last_level_end
+        last_level_end = history.total
         report = asdict(row)
+        if report.get("policy_stop_reason") is None:
+            report.pop("policy_stop_reason", None)
         if route.adapter is not None:
             now = adaptive_counts()
             report["operation_counts"] = {
@@ -311,6 +317,15 @@ def _solve(
             **adaptive_args,
         )
         tr, solution, adaptive_status = refined.transport, refined.solution, refined.status
+        if refined.status == "policy_partial" and solution.converged and len(refined.history) >= 2:
+            attempted = refined.history[-1]
+            adaptive_stop["adaptive_policy_level"] = refined.history[-2].level
+            adaptive_stop["adaptive_rejected_level"] = {
+                "level": attempted.level,
+                "nodes": attempted.nodes,
+                "policy_stop_reason": getattr(attempted, "policy_stop_reason", None),
+            }
+            rejected_iterations = last_level_iterations
         if refined.status == "resource_limit":
             reason = getattr(refined, "resource_reason", None)
             usage = getattr(refined, "resource_usage", None)
@@ -410,7 +425,7 @@ def _solve(
         "stop_reason": adaptive_status or solution.status,
         "nodes": len(tr.mesh.nodes),
         "actions": len(tr.actions),
-        "iterations": history.total,
+        "iterations": history.total - rejected_iterations,
         "residual": solution.history[-1].bellman_residual,
     }
     warnings = []
@@ -418,7 +433,7 @@ def _solve(
         warnings.append("partial_policy")
     if adaptive_status is not None and adaptive_status != "indicator_tolerance":
         warnings.append("adaptive_indicator_not_met")
-    if history.last["saturated_fraction"] > 0:
+    if solution.history[-1].saturated_fraction > 0:
         warnings.append("saturated_nodes")
     history_view = history.rows()
     workspace_payload: dict[str, Any] = {

@@ -21,6 +21,40 @@ def function(file, name):
     )
 
 
+def private_worker(python):
+    server = ThreadingHTTPServer(("127.0.0.1", 0), partial(ReleaseHandler, directory=DIST))
+    Thread(target=server.serve_forever, daemon=True).start()
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=os.environ["CONTROLLAB_CHROMIUM"])
+        page = browser.new_page(service_workers="block")
+        page.on(
+            "response", lambda response: print("HTTP", response.status, response.url, flush=True)
+        )
+        page.goto(f"http://127.0.0.1:{server.server_port}/probe.html")
+        data = page.evaluate(
+            """async source=>{
+          const invoke=(cancel)=>new Promise((resolve,reject)=>{
+            const w=new Worker('/cov12-private-worker.js',{type:'module'});
+            w.onmessage=e=>{
+              if(e.data.ready && !cancel) return;
+              w.terminate(); resolve(e.data);
+            };
+            w.onerror=e=>{w.terminate();reject(Error(e.message))};
+            w.postMessage(source);
+          });
+          const stopped=await invoke(true);
+          if(!stopped.ready) throw Error('test Worker could not start for cancellation');
+          return await invoke(false);
+        }""",
+            python,
+        )
+        browser.close()
+    server.shutdown()
+    print(json.dumps(data), flush=True)
+    assert "error" not in data, data
+    return data
+
+
 def test_cov12_private():
     python = """import json
 import numpy as np
@@ -81,35 +115,7 @@ out["score"]=refit["engine_report"]
 out["sim"]=g["sim_kernels"]["counters"]
 json.dumps(out,allow_nan=False)
 """
-    server = ThreadingHTTPServer(("127.0.0.1", 0), partial(ReleaseHandler, directory=DIST))
-    Thread(target=server.serve_forever, daemon=True).start()
-    with sync_playwright() as p:
-        browser = p.chromium.launch(executable_path=os.environ["CONTROLLAB_CHROMIUM"])
-        page = browser.new_page(service_workers="block")
-        page.on(
-            "response", lambda response: print("HTTP", response.status, response.url, flush=True)
-        )
-        page.goto(f"http://127.0.0.1:{server.server_port}/probe.html")
-        data = page.evaluate(
-            """async source=>{
-          const invoke=(cancel)=>new Promise((resolve,reject)=>{
-            const w=new Worker('/cov12-private-worker.js',{type:'module'});
-            w.onmessage=e=>{
-              if(e.data.ready && !cancel) return;
-              w.terminate(); resolve(e.data);
-            };
-            w.onerror=e=>{w.terminate();reject(Error(e.message))};
-            w.postMessage(source);
-          });
-          const stopped=await invoke(true);
-          if(!stopped.ready) throw Error('test Worker could not start for cancellation');
-          return await invoke(false);
-        }""",
-            python,
-        )
-        browser.close()
-    server.shutdown()
-    print(json.dumps(data), flush=True)
+    data = private_worker(python)
     assert "error" not in data, data
     assert data["scientific"]["sim"]["calls"] and data["scientific"]["terminal"]["calls"]
     assert data["actor"]

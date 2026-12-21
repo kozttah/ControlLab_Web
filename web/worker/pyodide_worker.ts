@@ -3,6 +3,7 @@ import { GRID_WASM_PYTHON_ADAPTER } from "./grid_wasm.ts";
 import { isMimoRobustOperation, type MimoRobustProgressEvent } from "../bridge/mimo_robustness.ts";
 import { MESHLESS_WASM_PYTHON_ADAPTER } from "./meshless_wasm.ts";
 import { OptimalRustDispatcher } from "./optimal_rust_dispatch.ts";
+import { wantsExplicitConventionalGnBatches } from "./conventional_gn_intent.ts";
 /**
  * Web Worker (type="module") do ControlLab Web:
  * integra WorkerModelStore, PyProxyRegistry, protocolo RPC v1.0, política estrita
@@ -1338,9 +1339,12 @@ export class PyodideWorkerRuntime {
             const allowDomain = (pointVi && resolvedPayload.phase === "critic") || pointRefitAttempted ||
               pointGpiAttempted || pointDirectAttempted;
             // Only constant internal names are interpolated into the trusted Python adapter.
-            const meshlessIntent = pointRefitAttempted ? ", point_refit_rb_attempted=True"
+            const conventionalGnAttempted = wantsExplicitConventionalGnBatches(request.operation, resolvedPayload);
+            const pointIntent = pointRefitAttempted ? ", point_refit_rb_attempted=True"
               : pointGpiAttempted ? ", point_gpi_attempted=True"
               : pointDirectAttempted ? ", point_direct_gpi_attempted=True" : "";
+            const meshlessIntent = pointIntent +
+              (conventionalGnAttempted ? ", conventional_gn_batches_attempted=True" : "");
             if (meshlessRust && py.globals?.delete) {
               kernelBridge = await this.optimalRust.openMeshlessBridge(task, !explicitStages, allowDomain);
               if (kernelBridge) {
@@ -1372,6 +1376,7 @@ export class PyodideWorkerRuntime {
                 ...(pointRefitAttempted ? { point_refit_rb_attempted: true } : {}),
                 ...(pointGpiAttempted ? { point_gpi_attempted: true } : {}),
                 ...(pointDirectAttempted ? { point_direct_gpi_attempted: true } : {}),
+                ...(conventionalGnAttempted ? { conventional_gn_batches_attempted: true } : {}),
                 ...(gridRust && !gridBridge ? adaptiveGrid ? { adaptive_attempted: true } : { uniform_attempted: true } : {}) };
               if (scientificBridge && py.globals) {
                 const discard = async (source: string) => {

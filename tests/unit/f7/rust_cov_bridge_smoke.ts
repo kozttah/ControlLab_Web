@@ -13,7 +13,8 @@ self.onmessage = async (event: MessageEvent<string>) => {
   const opts = { taskId:"cov12-private" };
   runtime.beginTask(opts.taskId);
   const scientific=runtime.openScientificBridge(opts);
-  const meshless=openMeshlessWasmBridge(runtime,opts,false);
+  // The disposable fixture also witnesses existing retained-domain transport.
+  const meshless=openMeshlessWasmBridge(runtime,opts,false,true);
   let sink;
   try {
     if (!scientific) throw new Error("Missing scientific ABI");

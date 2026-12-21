@@ -75,3 +75,102 @@ test("missing actor adjoint keeps private forward batches without changing legac
     } finally { forward.close(); }
   } finally { runtime.endTask(opts.taskId); runtime.dispose(); }
 });
+
+test("03-f7-gpi-gn-wasm: bounded RK4 transport of finite-difference and trial rows", async () => {
+  const { OptimalWasmRuntime } = await import("../../../web/worker/optimal_wasm_runtime.ts");
+  const { openMeshlessWasmBridge } = await import("../../../web/worker/meshless_wasm.ts");
+  const bytes = new Uint8Array(readFileSync(binary));
+  const d = 6, n = 258;
+  const graph = JSON.stringify([{ version: "optimal-rust-ir/1.0",
+    symbols: ["x0", "x1", "x2", "x3", "x4", "x5", "u0"],
+    nodes: [
+      { op: "symbol", opcode: 1, a: 6, b: -1, c: 0, active: true },
+      { op: "const", opcode: 0, a: -1, b: -1, c: 0, active: true },
+    ], outputs: [0, 1, 1, 1, 1, 1] }, null]);
+  const x = new Float64Array(n*d), u = new Float64Array(n);
+  // Explicit stencil (-h,+h), nominal, and a line-search trial, repeated across boundary.
+  const commands = [-1/128, 1/128, 0, -1/4];
+  for (let row = 0; row < n; ++row) {
+    x[row*d] = .125;
+    u[row] = commands[row % commands.length];
+  }
+  const lo = new Float64Array(d).fill(-1), hi = new Float64Array(d).fill(1);
+  const y = new Float64Array(x.length), cost = new Float64Array(n);
+  const valid = new Float64Array(n), terminalBox = new Float64Array(n);
+  const retained = new Float64Array(n * 4 * d);
+  let released = 0, nativeCalls = 0;
+  const borrow = (data: Float64Array) => ({
+    getBuffer: () => ({ data, offset: 0, release() { ++released; } }),
+  });
+  const arrays = [x, u, lo, hi, lo, hi, y, cost, valid, terminalBox, retained];
+  const args = arrays.map(borrow);
+  const signal = { aborted: false };
+  const runtime = new OptimalWasmRuntime();
+  assert.ok((await runtime.load({ wasmBytes: bytes, instantiateImpl: async input => {
+    const loaded = await WebAssembly.instantiate(input, {});
+    const ex = loaded.instance.exports;
+    return { ...loaded, instance: { exports: {
+      ...ex, cl_vi_rk4_domain_retain_batch: (...params: number[]) => {
+        const call = ex.cl_vi_rk4_domain_retain_batch as (...p: number[]) => number;
+        const result = call(...params);
+        ++nativeCalls;
+        if (nativeCalls === 1) {
+          const memory = ex.memory as WebAssembly.Memory;
+          const old = memory.buffer;
+          memory.grow(1);
+          assert.equal(old.byteLength, 0);
+        }
+        return result;
+      },
+    } } } as unknown as typeof loaded;
+  } })).wasm_available);
+  const opts = { taskId: "max03-stencil", signal };
+  runtime.beginTask(opts.taskId);
+  const bridge = openMeshlessWasmBridge(runtime, opts, false, true);
+  try {
+    assert.equal(bridge.available("domainRetained"), true);
+    bridge.configure(graph, d, 1);
+    bridge.runDomain(.5, 1, ...args);
+    assert.equal(nativeCalls, 2, "bounded 256+2 row chunks");
+    assert.equal(released, 11);
+    for (let row = 0; row < n; ++row) {
+      assert.ok(Math.abs(y[row*d] - (.125 + .5*u[row])) < 2e-16);
+      assert.equal(retained[row*4*d], .125);
+      assert.equal(cost[row], .5);
+      assert.equal(valid[row], 1);
+      assert.equal(terminalBox[row], 0, "domain transport does not classify LQR from box bounds");
+    }
+    const done = bridge.counts("critic");
+    assert.equal(done.bridge_retained_rk4_rows, n);
+    assert.equal(done.bridge_retained_rk4_calls, 2);
+    assert.equal(done.bridge_copy_bytes, 8*(n*(d+1+d+1+4*d)+4*d) + 8*n);
+    signal.aborted = true;
+    assert.throws(() => bridge.runDomain(.5, 1, ...args), /CANCELLED/);
+    assert.equal(nativeCalls, 2);
+    assert.equal(released, 22);
+    assert.deepEqual(bridge.counts("critic"), done);
+  } finally {
+    bridge.close();
+    runtime.endTask(opts.taskId);
+    runtime.dispose();
+  }
+  const oldRuntime = new OptimalWasmRuntime();
+  assert.ok((await oldRuntime.load({ wasmBytes: bytes, instantiateImpl: async input => {
+    const loaded = await WebAssembly.instantiate(input, {});
+    return { ...loaded, instance: { exports: {
+      ...loaded.instance.exports, cl_vi_rk4_domain_retain_batch: undefined,
+    } } } as unknown as typeof loaded;
+  } })).wasm_available);
+  const old = openMeshlessWasmBridge(oldRuntime, { taskId: "max03-missing" }, false, true);
+  try {
+    assert.equal(old.available("domainRetained"), false);
+    old.configure(graph, d, 1);
+    assert.throws(() => old.runDomain(.5, 1, ...args), /WASM_DOMAIN_RETAINED_BATCH_UNAVAILABLE/);
+    assert.deepEqual(old.counts("critic"), {});
+    old.run(false, .5, 1, ...args.slice(0, -1));
+    assert.equal(old.counts("critic").bridge_rk4_rows, n, "ordinary box path still available");
+  } finally {
+    old.close();
+    oldRuntime.dispose();
+  }
+});

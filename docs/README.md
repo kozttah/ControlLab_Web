@@ -34,6 +34,8 @@ Abra o laboratório e aguarde **Motor: ready**. O Workspace reúne os modelos, o
 | GPI direto experimental (Fase 9 da bancada de controle ótimo) | Compare B1 e B5, confira o orçamento da diferenciação reversa e interprete a bateria. | [Roteiro do GPI direto](./manual/Suplemento_Controle_Otimo_2.0.md#testar-o-gpi-direto-com-diferenciação-reversa) |
 | VI harmônica + refinamento do ator (Fase 12 da bancada de controle ótimo) | Treine primeiro o crítico, depois selecione os termos da perda do ator, com orçamento separado por etapa. | [Roteiro da VI e perda do ator](./manual/Suplemento_Controle_Otimo_2.0.md#configurar-a-vi-harmônica-e-a-perda-do-ator) |
 
+A bancada de controle ótimo também permite inspecionar o motor solicitado e o efetivo por operação. Veja a [auditoria de cobertura e desempenho Rust/WASM](./audits/FASE_13_COV15_RUST.md), que inclui os casos abaixo da meta.
+
 ## Documentos diretores
 
 | Documento | Versão | O que estabelece |

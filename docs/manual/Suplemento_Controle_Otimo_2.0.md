@@ -14,6 +14,9 @@ Na aba **Controle Ótimo**, escolha **Integrador 1D · tempo mínimo** na **Gale
 
 De x₀ = 0,5 m, o menor tempo até zero é **J = 0,5 s**, com u = −1 m/s enquanto a ação é aplicada. O valor armazenado pela transformação harmônica é **V̄ = J/(1 + J) = 1/3**. O valor é o mesmo nas duas observações abaixo.
 
+
+**Motor de cálculo.** `Automático` escolhe por operação e perfil. `Rust/WASM` explícito não troca silenciosamente para Python. Leia o motor solicitado e o efetivo separadamente para síntese, treino e simulação. Um resultado híbrido pode usar Python para escolher uma ação e Rust para integrar a trajetória. Mudar a seleção depois da síntese não reescreve o histórico do cálculo salvo. Consulte a [auditoria por perfil](../audits/FASE_13_COV15_RUST.md): o ganho depende do problema.
+
 ## 2. Duas simulações, a mesma política
 
 Em **Resultados e simulação**, confirme **Condição inicial · x = 0,5** e deixe **Subpasso de integração (s, opcional)** vazio. Em **Tempo máximo de observação (s)**, use os dois valores da tabela, clicando em **Simular em malha fechada** após cada alteração. Não recalcule a política entre os ensaios.
@@ -144,6 +147,6 @@ O D16 usa R+B no pré-treino e R+B+D no refinamento. O peso sugerido de R é 1; 
 
 **Comparação com o crítico congelado.** Depois de obter pesos com VI, mude apenas a perda do ator ou sua topologia e use **Treinar e refinar o ator**. O motor confere a assinatura da configuração do crítico e a assinatura dos seus pesos; não recalcula épocas do crítico quando elas são compatíveis. Alterações na planta, custo, arquitetura do crítico ou dados do treino da VI exigem novo crítico. Mesmo com o mesmo crítico, o novo ator precisa de nova bateria. Mantenha partidas, regra de execução e horizonte de observação ao comparar. Guardar o ensaio completo em .ctrlab preserva a configuração e os pesos; guardar só a configuração não permite reaproveitar o crítico.
 
-**O que foi observado no VANT da galeria.** Na comparação com o mesmo crítico por semente, o D16 teve cinco permanências em oito ensaios de tempo mínimo e oito em oito no quadrático; o atalho B teve quatro e cinco, respectivamente. E e F tiveram seis no tempo mínimo. Foram só quatro partidas distintas, duas sementes e execução em CPython, sem estabilização local. O D16 também levou mais tempo para ajustar. Use a sugestão como ponto de partida, não como melhor escolha para toda planta. Veja o [protocolo, resultados por semente e custos nos sucessos comuns](Ensaio_VANT_VI_Fase_10.md).
+**O que foi observado no VANT da galeria.** Na comparação com o mesmo crítico por semente, o D16 teve cinco permanências em oito ensaios de tempo mínimo e oito em oito no quadrático; o atalho B teve quatro e cinco, respectivamente. E e F tiveram seis no tempo mínimo. Foram só quatro partidas distintas, duas sementes e execução em CPython, sem estabilização local. O D16 também levou mais tempo para ajustar. Use a sugestão como ponto de partida, não como melhor escolha para toda planta. Veja o [protocolo, resultados por semente e custos nos sucessos comuns](./Ensaio_VANT_VI_Fase_10.md).
 
 Veja a [Fase 10 do documento diretor](../architecture/ControlLab_Web_2.0_Controle_Otimo_Harmonico.md#11-fase-10--vi-harmônica-e-perda-configurável-do-ator) para as derivadas e o protocolo de comparação. A regressão em pontos amostrados não herda uma garantia de contração do operador exato. Uma configuração bem-sucedida em um ensaio não prevê o resultado em outra planta, com outras sementes ou em outro dispositivo.

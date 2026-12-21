@@ -96,6 +96,7 @@ export interface SisoStabilityMarginsView {
   gain_crossovers: readonly SisoGainCrossoverView[];
   phase_crossovers: readonly SisoPhaseCrossoverView[];
   critical_phase_margin_deg: number | null;
+  non_isolated_gain_crossovers?: boolean;
   critical_omega_gc: number | null;
   critical_delay_margin_sec: number | null;
   critical_gain_margin_db: number | null;
@@ -321,6 +322,7 @@ export class SisoWorkspace {
   private readonly listeners = new Set<() => void>();
 
   // Configurações correntes de análise
+  private hasManualGrid = false;
   private w_min = 0.01;
   private w_max = 100;
   private n_points = 200;
@@ -481,6 +483,7 @@ export class SisoWorkspace {
     if (!Number.isFinite(wMax) || wMax <= wMin) {
       throw new ControlLabBridgeError("VALIDATION_ERROR", "w_max deve ser maior que w_min.");
     }
+    this.hasManualGrid = true;
     this.w_min = wMin;
     this.w_max = wMax;
     this.n_points = Math.max(16, Math.min(5000, Math.floor(nPoints)));
@@ -807,22 +810,17 @@ export class SisoWorkspace {
     const isPreview = options?.previewOnly === true;
     const feedbackSign = this.feedback_sign;
 
-    const rawDt = object.value.dt;
-    const activeDt = typeof rawDt === "number" && Number.isFinite(rawDt) && rawDt > 0 ? rawDt : null;
-
-    let wMin = options?.customWMin ?? this.w_min;
-    let wMax = options?.customWMax ?? this.w_max;
-    if (activeDt !== null) {
-      const nyquistLimit = Number(((Math.PI / activeDt) * 0.999).toFixed(4));
-      if (wMax > nyquistLimit) {
-        wMax = nyquistLimit;
-        this.w_max = Number((Math.PI / activeDt).toFixed(2));
-      }
-      if (wMin >= wMax) {
-        wMin = Number((wMax * 0.01).toFixed(4));
-        this.w_min = wMin;
-      }
-    }
+    // O núcleo escolhe os limites ausentes a partir da planta e de Ts.
+    const wMin = options?.customWMin ?? (this.hasManualGrid ? this.w_min : undefined);
+    const upper = options?.customWMax ?? (this.hasManualGrid ? this.w_max : undefined);
+    const dt = object.value.dt;
+    const wMax = upper !== undefined && typeof dt === "number" && dt > 0
+      ? Math.min(upper, (Math.PI / dt) * (1 - 1e-12))
+      : upper;
+    const grid = {
+      ...(wMin === undefined ? {} : { w_min: wMin }),
+      ...(wMax === undefined ? {} : { w_max: wMax }),
+    };
     const nPoints = options?.customNPoints ?? this.n_points;
     const delay = options?.customDelay ?? this.delay;
     const usePade = options?.customUsePade ?? this.use_pade;
@@ -847,8 +845,7 @@ export class SisoWorkspace {
         operation: "frequency.eval_response",
         payload: {
           ...plantPayload,
-          w_min: wMin,
-          w_max: wMax,
+          ...grid,
           n_points: nPoints,
           delay,
           use_pade: usePade,
@@ -869,8 +866,7 @@ export class SisoWorkspace {
         operation: "frequency.stability_margins",
         payload: {
           ...plantPayload,
-          w_min: wMin,
-          w_max: wMax,
+          ...grid,
           n_points: Math.max(nPoints, 1000),
           delay,
           use_pade: usePade,
@@ -904,6 +900,10 @@ export class SisoWorkspace {
       const marginsData = (marginsResp.result ?? {}) as Record<string, unknown>;
 
       const omega = extractNumberArray(evalData.omega);
+      if (!this.hasManualGrid && omega.length) {
+        this.w_min = omega[0];
+        this.w_max = omega[omega.length - 1];
+      }
       const magDb = extractNumberArray(evalData.mag_db);
       const phaseDeg = extractNumberArray(evalData.phase_deg);
 
@@ -1019,6 +1019,7 @@ export class SisoWorkspace {
       const marginsView: SisoStabilityMarginsView = {
         gain_crossovers: gainCrossovers,
         phase_crossovers: phaseCrossovers,
+        non_isolated_gain_crossovers: marginsResp.warnings?.some(w => (typeof w === "string" ? w : w.code) === "NON_ISOLATED_GAIN_CROSSOVERS"),
         critical_phase_margin_deg:
           marginsData.critical_phase_margin_deg !== null &&
           marginsData.critical_phase_margin_deg !== undefined
@@ -1079,7 +1080,7 @@ export class SisoWorkspace {
       }
 
       this.announcer.announce(
-        `Resposta em frequência calculada. Margem de fase: ${marginsView.critical_phase_margin_deg !== null ? `${marginsView.critical_phase_margin_deg.toFixed(1)} graus` : "infinita"}.`,
+        `Resposta em frequência calculada. Margem de fase: ${marginsView.critical_phase_margin_deg !== null ? `${marginsView.critical_phase_margin_deg.toFixed(1)} graus` : marginsView.non_isolated_gain_crossovers ? "indeterminada" : "infinita"}.`,
         "polite",
       );
 
@@ -1116,7 +1117,7 @@ export class SisoWorkspace {
       const projectId = this.projectIdProvider();
       const projectRevision = this.projectRevisionProvider();
       const nGains = options?.n_gains ?? 100;
-      const kMax = options?.k_max ?? 100;
+      const kMax = options?.k_max;
 
       const rlPlantPayload = this.buildPlantPayloadForOperation(ref, object, "open_loop_unit_gain");
 
@@ -1129,7 +1130,7 @@ export class SisoWorkspace {
         payload: {
           ...rlPlantPayload,
           n_gains: nGains,
-          k_max: kMax,
+          ...(kMax === undefined ? {} : { k_max: kMax }),
           feedback_sign: this.feedback_sign,
         },
         options: {},
@@ -1249,6 +1250,8 @@ export class SisoWorkspace {
         dt,
         gains,
         branches,
+        break_before: extractNumberArray(data.break_before),
+        singular_gains: extractNumberArray(data.singular_gains),
         open_loop_poles: openLoopPoles,
         open_loop_zeros: openLoopZeros,
         breakaway_points: breakawayPoints.map((bp) => bp.s_real),

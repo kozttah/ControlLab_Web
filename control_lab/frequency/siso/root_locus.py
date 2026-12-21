@@ -69,27 +69,32 @@ def _build_default_gains(
     den: np.ndarray,
     break_pts: list[dict[str, Any]],
     *,
+    radius: float,
+    discrete: bool,
     n_gains: int = 250,
     k_max: float | None = None,
 ) -> np.ndarray:
     """Constrói malha de ganhos K >= 0 incluindo K=0 e vizinhanças refinadas dos pontos de quebra."""
-    lead_num = abs(float(num[0]))
-    lead_den = abs(float(den[0]))
-    k_scale = (lead_den / lead_num) if lead_num > 1e-12 else 1.0
-
-    break_ks = [bp["gain_K"] for bp in break_pts if bp["gain_K"] > 1e-8]
-    if k_max is not None:
-        resolved_k_max = float(k_max)
-    elif break_ks:
-        resolved_k_max = max(20.0 * k_scale, 5.0 * max(break_ks))
-    else:
-        resolved_k_max = max(50.0, 50.0 * k_scale)
+    # Equilibrar D e K N na escala dos polos ou no círculo unitário.
+    norm_num = float(np.polyval(abs(num), radius))
+    k_scale = float(np.polyval(abs(den), radius)) / norm_num if norm_num else 1.0
+    break_ks = [bp["gain_K"] for bp in break_pts if bp["gain_K"] > 0]
+    for x in (-1, 1) if discrete else (0,):
+        nx = float(np.polyval(num, x))
+        if nx:
+            gain = -float(np.polyval(den, x)) / nx
+            if gain > 0 and math.isfinite(gain):
+                break_ks.append(gain)
+    if num.size == den.size and num[0] * den[0] < 0:
+        break_ks.append(float(-den[0] / num[0]))
+    resolved_k_max = float(k_max) if k_max is not None else max(20 * k_scale, 5 * max(break_ks, default=0))
 
     if not (math.isfinite(resolved_k_max) and resolved_k_max > 0.0):
         raise ValidationError("k_max deve ser número real positivo finito.")
 
     k_min_pos = min(1e-4 * k_scale, 1e-4 * resolved_k_max)
     log_ks = np.logspace(math.log10(k_min_pos), math.log10(resolved_k_max), max(20, n_gains - 1), dtype=np.float64)
+    log_ks[-1] = resolved_k_max
     extra_ks: list[float] = [0.0]
     for bk in break_ks:
         if bk <= resolved_k_max:
@@ -166,11 +171,35 @@ def root_locus(
             if k_vec.size >= 2 and not np.all(np.diff(k_vec) >= 0.0):
                 raise ValidationError("Vetor gains deve estar em ordem não-decrescente.")
         else:
-            k_vec = _build_default_gains(num_eff, den_raw, break_pts, n_gains=n_gains, k_max=k_max)
+            discrete = domain == "discrete"
+            radius = 1.0 if discrete else float(max(abs(open_poles), default=0)) or 1.0
+            k_vec = _build_default_gains(
+                num_eff, den_raw, break_pts, radius=radius, discrete=discrete, n_gains=n_gains, k_max=k_max
+            )
 
         max_len = n_branches + 1
         den_pad = np.pad(den_raw, (max_len - den_raw.size, 0))
         num_pad = np.pad(num_eff, (max_len - num_eff.size, 0))
+
+        # Uma raiz atravessa o infinito quando o coeficiente líder se anula.
+        # Mesmo que K singular esteja entre amostras, os segmentos são distintos.
+        singular_gains: list[float] = []
+        break_before: list[int] = []
+        if num_pad[0]:
+            singular = float(-den_pad[0] / num_pad[0])
+            if k_vec[0] <= singular <= k_vec[-1]:
+                singular_gains.append(singular)
+                k_vec = k_vec[~np.isclose(k_vec, singular, atol=0, rtol=8 * np.finfo(float).eps)]
+                if not k_vec.size:
+                    raise ValidationError("O polinômio característico perde grau em todos os ganhos informados.")
+                split = int(np.searchsorted(k_vec, singular))
+                if 0 < split < k_vec.size:
+                    break_before.append(split)
+                warnings_out.append(WarningItem(
+                    code="ROOT_LOCUS_DEGREE_DROP",
+                    message=f"Perda de grau em K={singular:.8g}. Os ramos são interrompidos nesse ganho.",
+                    details={"gain_K": singular},
+                ))
 
         n_k = k_vec.shape[0]
         branches = np.zeros((n_k, n_branches), dtype=np.complex128)
@@ -178,15 +207,12 @@ def root_locus(
 
         for idx, k_val in enumerate(k_vec):
             poly_k = den_pad + float(k_val) * num_pad
-            poly_trim = np.trim_zeros(poly_k, "f")
-            roots_k = np.roots(poly_trim) if poly_trim.size > 1 else np.array([], dtype=np.complex128)
-            if roots_k.size < n_branches:
-                # Se grau cair em ganho específico (ex.: K=0 quando grau(num) > grau(den)), preenche com raiz distante finita
-                pad_val = open_poles[0] if open_poles.size > 0 else 0.0 + 0j
-                roots_k = np.pad(roots_k, (0, n_branches - roots_k.size), constant_values=pad_val)
+            roots_k = np.roots(poly_k)
+            if roots_k.size != n_branches:
+                raise ValidationError("Perda de grau numérica no polinômio característico.")
 
-            if idx == 0:
-                branches[0, :] = sort_complex_roots(roots_k)
+            if idx == 0 or idx in break_before:
+                branches[idx, :] = sort_complex_roots(roots_k)
             else:
                 prev_roots = branches[idx - 1, :]
                 # Matriz de custo quadrático |r_prev[i] - r_curr[j]|^2 para preservar identidade de ramo
@@ -221,12 +247,30 @@ def root_locus(
             b_curve = branches[:, b_idx]
             metric = np.real(b_curve) if domain == "continuous" else (np.abs(b_curve) - 1.0)
             for k_idx in range(n_k - 1):
+                if k_idx + 1 in break_before:
+                    continue
                 m0 = float(metric[k_idx])
                 m1 = float(metric[k_idx + 1])
                 if (m0 < -1e-9 and m1 >= -1e-9) or (m0 > 1e-9 and m1 <= 1e-9):
-                    alpha = abs(m0) / (abs(m0) + abs(m1)) if (abs(m0) + abs(m1)) > 0.0 else 0.5
-                    k_crit = float(k_vec[k_idx] + alpha * (k_vec[k_idx + 1] - k_vec[k_idx]))
-                    s_crit = complex(b_curve[k_idx] + alpha * (b_curve[k_idx + 1] - b_curve[k_idx]))
+                    lo, hi = map(float, k_vec[k_idx:k_idx + 2])
+                    left, right = b_curve[k_idx:k_idx + 2]
+                    k_crit, s_crit = hi, right
+                    if abs(m1) > 1e-9:
+                        # Bisseção em K com raízes do polinômio, evitando
+                        # interpolar uma corda entre polos no plano complexo.
+                        for _ in range(52):
+                            k_crit = lo + (hi - lo) / 2
+                            candidates = np.roots(den_pad + k_crit * num_pad)
+                            s_crit = min(candidates, key=lambda r: abs(r - (left + right) / 2))
+                            mid = s_crit.real if domain == "continuous" else abs(s_crit) - 1
+                            if abs(mid) <= 1e-12:
+                                break
+                            if np.sign(mid) == np.sign(m0):
+                                lo, left = k_crit, s_crit
+                            else:
+                                hi, right = k_crit, s_crit
+                        if abs(mid) > 1e-9:
+                            continue
                     stability_crossings.append(
                         {
                             "branch_index": int(b_idx),
@@ -257,6 +301,8 @@ def root_locus(
             data={
                 "gains": k_vec,
                 "roots": branches,
+                "break_before": break_before,
+                "singular_gains": singular_gains,
                 "open_loop_poles": pzk["poles_pair"],
                 "open_loop_zeros": pzk["zeros_pair"],
                 "asymptotes": asymptotes,

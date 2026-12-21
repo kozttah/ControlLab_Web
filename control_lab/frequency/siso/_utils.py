@@ -221,6 +221,8 @@ def resolve_omega_grid(
     n_points: int = DEFAULT_N_OMEGA,
     omega_min: float | None = None,
     omega_max: float | None = None,
+    siso_coefficients: tuple[np.ndarray, np.ndarray] | None = None,
+    delay: float = 0.0,
 ) -> tuple[np.ndarray, list[WarningItem]]:
     """Resolve ou gera grade logarítmica de frequências (rad/s) validando Nyquist no discreto."""
     warnings_out: list[WarningItem] = []
@@ -258,37 +260,83 @@ def resolve_omega_grid(
         raise ValidationError("n_points deve ser inteiro >= 2.")
 
     # Estima faixa de frequências a partir das singularidades não-nulas
+    auto = siso_coefficients is not None and omega_min is None and omega_max is None
     char_freqs: list[float] = []
+    anchors: list[float] = []
+    if auto and delay > 0.0:
+        char_freqs.append(1.0 / delay)
     for arr in (poles, zeros):
-        if arr is not None and arr.size > 0:
-            if resolved_dt is None:
-                mags = np.abs(arr)
-                char_freqs.extend(float(m) for m in mags if m > 1e-6)
-            else:
-                for root in arr:
-                    if abs(root) > 1e-12:
-                        w_eq = abs(cmath_log_safe(complex(root)) / resolved_dt)
-                        if w_eq > 1e-6:
-                            char_freqs.append(w_eq)
+        if arr is None:
+            continue
+        for root in arr:
+            point = complex(root)
+            if resolved_dt is not None:
+                if abs(point) <= 1e-12:
+                    continue
+                point = cmath_log_safe(point) / resolved_dt
+            if abs(point) > (0.0 if auto else 1e-6):
+                char_freqs.append(abs(point))
+            # Densifica picos e entalhes estreitos na escala do amortecimento.
+            width, center = abs(point.real), point.imag
+            if auto and center > 0.0 and width < 0.2 * center:
+                if width > 1e-12 * center:
+                    anchors.append(center)
+                width = max(width, center * 1e-8)
+                anchors.extend(center + k * width for k in (-3, -1, 1, 3))
 
-    if omega_min is not None:
-        w_low = float(omega_min)
-    elif char_freqs:
-        w_low = max(1e-4, 0.05 * min(char_freqs))
+    if auto and char_freqs:
+        w_low = 0.05 * min(char_freqs)
+        w_high = 20.0 * max(char_freqs)
+    elif auto and nyquist_freq is not None:
+        w_low, w_high = 1e-4 * nyquist_freq, nyquist_freq
     else:
-        w_low = DEFAULT_OMEGA_MIN
+        if omega_min is not None:
+            w_low = float(omega_min)
+        elif char_freqs:
+            w_low = max(1e-4, 0.05 * min(char_freqs))
+        else:
+            w_low = DEFAULT_OMEGA_MIN
 
-    if omega_max is not None:
-        w_high = float(omega_max)
-    elif char_freqs:
-        w_high = min(1e5, 20.0 * max(char_freqs))
-    else:
-        w_high = DEFAULT_OMEGA_MAX
+        if omega_max is not None:
+            w_high = float(omega_max)
+        elif char_freqs:
+            w_high = min(1e5, 20.0 * max(char_freqs))
+        else:
+            w_high = DEFAULT_OMEGA_MAX
+
+    if auto and siso_coefficients is not None:
+        num, den = siso_coefficients
+
+        def gain(w: float) -> float:
+            z = 1j * w if resolved_dt is None else np.exp(1j * w * resolved_dt)
+            with np.errstate(all="ignore"):
+                return float(abs(np.polyval(num, z) / np.polyval(den, z)))
+
+        def extend(edge: float, factor: float) -> float:
+            # Inclui cruzamentos além da última quebra, inclusive em integradores.
+            for _ in range(12):
+                value = gain(edge)
+                inner = gain(edge / factor)
+                if not (inner > value > 1.0 or inner < value < 1.0):
+                    break
+                outer = gain(edge * factor)
+                if (outer - 1.0) * (value - 1.0) > 0 and abs(outer - value) < 0.1 * value:
+                    break  # Patamar assintótico, sem travessia na próxima década.
+                edge *= factor
+            return edge
+
+        if nyquist_freq is None:
+            w_high = extend(w_high, 10.0)
+        else:
+            w_high = nyquist_freq
+            w_low = min(w_low, 0.01 * nyquist_freq)
+        w_low = extend(w_low, 0.1)
 
     if nyquist_freq is not None:
         if omega_max is None:
-            w_high = min(w_high, 0.999 * nyquist_freq)
-            w_low = min(w_low, 0.01 * nyquist_freq)
+            w_high = nyquist_freq if auto else min(w_high, 0.999 * nyquist_freq)
+            if omega_min is None:
+                w_low = min(w_low, 0.01 * nyquist_freq)
         elif w_high > nyquist_freq * (1.0 + 1e-12):
             warnings_out.append(
                 WarningItem(
@@ -298,13 +346,32 @@ def resolve_omega_grid(
                 )
             )
 
+    if siso_coefficients is not None and w_low >= w_high:
+        if omega_max is None and nyquist_freq is None:
+            w_high = 100.0 * w_low
+        elif omega_min is None:
+            w_low = 0.01 * w_high
+
     if not (math.isfinite(w_low) and math.isfinite(w_high) and w_low > 0.0 and w_high > w_low):
         raise ValidationError(
             message=f"Limites de frequência inválidos: omega_min={w_low}, omega_max={w_high}.",
             parameters={"omega_min": w_low, "omega_max": w_high},
         )
 
-    w_grid = np.logspace(math.log10(w_low), math.log10(w_high), n_points, dtype=np.float64)
+    if auto:
+        # Reserva no máximo um terço da grade, preservando extremos e tamanho.
+        unique = sorted({w for w in anchors if w_low < w < w_high})
+        selected = unique if len(unique) <= n_points // 3 else [
+            unique[i] for i in np.linspace(0, len(unique) - 1, n_points // 3, dtype=int)
+        ]
+        w_grid = np.geomspace(w_low, w_high, n_points - len(selected))
+        for point in selected:
+            if np.any(np.isclose(point, w_grid, rtol=1e-13, atol=0.0)):
+                i = int(np.argmax(np.diff(np.log(w_grid))))
+                point = math.sqrt(w_grid[i] * w_grid[i + 1])
+            w_grid = np.insert(w_grid, np.searchsorted(w_grid, point), point)
+    else:
+        w_grid = np.logspace(math.log10(w_low), math.log10(w_high), n_points, dtype=np.float64)
     return w_grid, warnings_out
 
 

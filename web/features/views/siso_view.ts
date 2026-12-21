@@ -1,3 +1,4 @@
+import { renderNyquistDomain } from "../siso_nyquist_domain.ts";
 import { setElHidden } from "../../app/dom_state.ts";
 import { parseDecimalInput, decimalInputText, numericInputTokens, numericInputListText } from "../../app/decimal_input.ts";
 /**
@@ -218,6 +219,42 @@ function extractSvgClickPoint(
   return { svgX: vbWidth / 2, svgY: vbHeight / 2 };
 }
 
+type Plane = "nyquist" | "rl";
+interface PlaneView {
+  viewMode: "focus" | "full" | "curve";
+  zoom: number;
+  panX: number;
+  panY: number;
+  showMargins: boolean;
+}
+
+function defaultView(): PlaneView {
+  return { viewMode: "focus", zoom: 1, panX: 0, panY: 0, showMargins: true };
+}
+
+const planeControls = [
+  ["focus", "Foco", "Enquadrar a região crítica"],
+  ["full", "Completo", "Enquadrar toda a curva"],
+  ["curve", "Curva", "Ajustar à curva sem exigir o ponto crítico"],
+  ["in", "+", "Ampliar"], ["out", "−", "Reduzir"],
+  ["left", "←", "Mover vista para a esquerda"], ["right", "→", "Mover vista para a direita"],
+  ["up", "↑", "Mover vista para cima"], ["down", "↓", "Mover vista para baixo"],
+  ["reset", "Restaurar", "Restaurar vista inicial"],
+] as const;
+
+function renderPlaneControls(plane: Plane): string {
+  const label = plane === "nyquist" ? "Nyquist" : "Lugar das Raízes";
+  const buttons = planeControls.filter(([action]) => plane === "nyquist" || action !== "curve").map(([action, text, title]) =>
+    `<button type="button" id="siso-${plane}-${action}" class="touch-control btn-small btn-secondary" title="${title}" aria-label="${title}"` +
+    (action === "focus" || action === "full" || action === "curve" ? ` aria-pressed="${action === "focus"}"` : "") +
+    `>${text}</button>`,
+  );
+  if (plane === "nyquist") {
+    buttons.push(`<label class="checkbox-touch-label"><input type="checkbox" id="siso-nyquist-margins" checked /> Margens</label>`);
+  }
+  return `<div role="group" class="panel-actions" aria-label="Vista de ${label}">${buttons.join("")}</div>`;
+}
+
 export function renderSisoViewHtml(): string {
   return [
     `<section id="siso-workspace-panel" class="panel-card workspace-section" aria-label="Análise e Projeto SISO na Frequência">`,
@@ -257,11 +294,12 @@ export function renderSisoViewHtml(): string {
     `<div class="siso-advanced-grid">`,
     `<div class="subcard tool-field">`,
     `<label>Parâmetros de Resposta em Frequência (Bode / Nyquist / Margens)</label>`,
+    `<small>Deixe os limites de frequência em branco para ajustar a faixa à planta.</small>`,
     `<div class="siso-params-compact-grid">`,
     `<div class="tool-field"><label for="siso-w-min">ω_min (rad/s)</label>`,
-    `<input type="text" inputmode="decimal" data-decimal id="siso-w-min" class="touch-control" min="0.0001" max="1000" step="0.01" value="0,01" aria-label="Frequência mínima ω_min" /></div>`,
+    `<input type="text" inputmode="decimal" data-decimal id="siso-w-min" class="touch-control" placeholder="Auto" aria-label="Frequência mínima ω_min" /></div>`,
     `<div class="tool-field"><label for="siso-w-max">ω_max (rad/s)</label>`,
-    `<input type="text" inputmode="decimal" data-decimal id="siso-w-max" class="touch-control" min="0.1" max="100000" step="10" value="100" aria-label="Frequência máxima ω_max" /></div>`,
+    `<input type="text" inputmode="decimal" data-decimal id="siso-w-max" class="touch-control" placeholder="Auto" aria-label="Frequência máxima ω_max" /></div>`,
     `<div class="tool-field"><label for="siso-n-points">Pontos</label>`,
     `<input type="number" id="siso-n-points" class="touch-control" min="16" max="5000" step="10" value="200" aria-label="Número de pontos na grade de frequência" /></div>`,
     `<div class="tool-field"><label for="siso-delay">Atraso puro τ (s) — Exato e^{-jωτ}</label>`,
@@ -278,7 +316,7 @@ export function renderSisoViewHtml(): string {
     `<label>Parâmetros do Lugar das Raízes &amp; Guias <span class="badge badge-heuristic">[Heurístico]</span></label>`,
     `<div class="siso-params-compact-grid">`,
     `<div class="tool-field"><label for="siso-rl-kmax">K máx</label>`,
-    `<input type="text" inputmode="decimal" data-decimal id="siso-rl-kmax" class="touch-control" min="1" max="10000" step="10" value="100" aria-label="Ganho máximo K" /></div>`,
+    `<input type="text" inputmode="decimal" data-decimal id="siso-rl-kmax" class="touch-control" placeholder="Auto" aria-label="Ganho máximo K" /></div>`,
     `<div class="tool-field"><label for="siso-rl-zeta">Amortecimento ζ [Heurístico 2ª ordem]</label>`,
     `<input type="text" inputmode="decimal" data-decimal id="siso-rl-zeta" class="touch-control" min="0.05" max="0.95" step="0.05" value="0,5" aria-label="Fator de amortecimento mínimo ζ" /></div>`,
     `</div>`,
@@ -344,14 +382,17 @@ export function renderSisoViewHtml(): string {
     renderSisoExportBarHtml("siso-bode-chart-slot", "Bode"),
     `</div>`,
     `<div class="chart-card">`,
+    renderPlaneControls("nyquist"),
     `<div id="siso-nyquist-chart-slot" class="chart-container chart-interactive-slot" title="Clique sobre a curva de Nyquist para inspecionar a frequência, a distância ao ponto crítico e a sensibilidade"></div>`,
     `<div id="siso-nyquist-criterion-slot" aria-live="polite"></div>`,
     `<div id="siso-nyquist-datatip" class="chart-datatip-bar" aria-live="polite" hidden></div>`,
     renderSisoExportBarHtml("siso-nyquist-chart-slot", "Nyquist"),
     `</div>`,
     `<div class="chart-card">`,
+    renderPlaneControls("rl"),
     `<div id="siso-rl-chart-slot" class="chart-container chart-interactive-slot" title="Clique sobre qualquer ramo para congelar os polos em malha fechada no ganho K"></div>`,
     `<div id="siso-rl-datatip" class="chart-datatip-bar" aria-live="polite" hidden></div>`,
+    `<div id="siso-rl-singular" aria-live="polite"></div>`,
     renderSisoExportBarHtml("siso-rl-chart-slot", "Lugar das Raízes"),
     `</div>`,
     `<div class="chart-card">`,
@@ -646,7 +687,7 @@ export class SisoView {
   private isGainPreviewActive = false;
   private dragStartGain = 1.0;
   private previewInFlight = false;
-  private lastObservedPlantDt: number | null | undefined = undefined;
+  private readonly views: Record<Plane, PlaneView> = { nyquist: defaultView(), rl: defaultView() };
 
   private lastBodeModelRef: BodeChartModel | null = null;
   private lastNyquistModelRef: NyquistChartModel | null = null;
@@ -754,19 +795,6 @@ export class SisoView {
     };
   }
 
-  private syncDiscreteFrequencyBoundsIfChanged(): void {
-    const { isDiscrete, dt } = this.getActiveDomainInfo();
-    if (this.lastObservedPlantDt === dt) return;
-    this.lastObservedPlantDt = dt;
-    if (isDiscrete && dt !== null && this.wMaxEl) {
-      const nyquistW = Number((Math.PI / dt).toFixed(2));
-      const currentWMax = parseDecimalInput(this.wMaxEl.value);
-      if (!Number.isFinite(currentWMax) || currentWMax > nyquistW) {
-        this.wMaxEl.value = decimalInputText(nyquistW);
-      }
-    }
-  }
-
   private hasValidSisoPlant(): boolean {
     const sel = this.shell.getTypedWorkspace().getEffectiveSelection("frequencyPlant");
     if (!sel) return false;
@@ -775,8 +803,8 @@ export class SisoView {
 
   private readEvalOptions() {
     return {
-      customWMin: this.wMinEl ? parseDecimalInput(this.wMinEl.value) : 0.01,
-      customWMax: this.wMaxEl ? parseDecimalInput(this.wMaxEl.value) : 100,
+      customWMin: this.wMinEl?.value.trim() ? parseDecimalInput(this.wMinEl.value) : undefined,
+      customWMax: this.wMaxEl?.value.trim() ? parseDecimalInput(this.wMaxEl.value) : undefined,
       customNPoints: this.nPointsEl ? parseDecimalInput(this.nPointsEl.value) : 200,
       customDelay: this.delayEl ? parseDecimalInput(this.delayEl.value) : 0,
       customUsePade: this.usePadeEl ? this.usePadeEl.checked : false,
@@ -816,7 +844,53 @@ export class SisoView {
     this.compPreviewEl.textContent = `C(${varSym}) = K · (${numExpr}) / (${denExpr})`;
   }
 
+  private bindPlaneControls(plane: Plane): void {
+    const view = this.views[plane];
+    const redraw = () => {
+      if (plane === "nyquist") this.renderNyquistSlotAndTip();
+      else this.renderRootLocusSlotAndTip();
+    };
+    for (const [action] of planeControls) {
+      this.container.querySelector(`#siso-${plane}-${action}`)?.addEventListener("click", () => {
+        switch (action) {
+          case "focus":
+          case "full":
+          case "curve":
+          case "reset":
+            Object.assign(view, defaultView(), { showMargins: view.showMargins, viewMode: action === "reset" ? "focus" : action });
+            for (const mode of ["focus", "full", "curve"]) {
+              this.container.querySelector(`#siso-${plane}-${mode}`)?.setAttribute("aria-pressed", String(view.viewMode === mode));
+            }
+            break;
+          case "in":
+          case "out": {
+            const zoom = action === "in" ? Math.min(64, view.zoom * 1.5) : Math.max(0.125, view.zoom / 1.5);
+            // The offsets are fractions of the visible span. Keep the current center fixed.
+            view.panX *= zoom / view.zoom;
+            view.panY *= zoom / view.zoom;
+            view.zoom = zoom;
+            break;
+          }
+          case "left": view.panX -= 0.2; break;
+          case "right": view.panX += 0.2; break;
+          case "up": view.panY += 0.2; break;
+          case "down": view.panY -= 0.2; break;
+        }
+        redraw();
+      });
+    }
+    if (plane === "nyquist") {
+      const margins = this.container.querySelector<HTMLInputElement>("#siso-nyquist-margins");
+      margins?.addEventListener("change", () => {
+        view.showMargins = margins.checked;
+        redraw();
+      });
+    }
+  }
+
   private bindEvents(): void {
+    this.bindPlaneControls("nyquist");
+    this.bindPlaneControls("rl");
     const sisoWorkspace = this.shell.getSisoWorkspace();
 
     this.container
@@ -865,7 +939,7 @@ export class SisoView {
     this.container
       .querySelector<HTMLElement>('[data-action="siso-eval-all"]')
       ?.addEventListener("click", () => {
-        const kMax = this.rlKMaxEl ? parseDecimalInput(this.rlKMaxEl.value) : 100;
+        const kMax = this.rlKMaxEl?.value.trim() ? parseDecimalInput(this.rlKMaxEl.value) : undefined;
         const zeta = this.rlZetaEl ? parseDecimalInput(this.rlZetaEl.value) : 0.5;
         const amp = this.stepAmpEl ? parseDecimalInput(this.stepAmpEl.value) : 1;
         const tf = this.stepTFinalEl ? parseDecimalInput(this.stepTFinalEl.value) : 10;
@@ -897,7 +971,7 @@ export class SisoView {
     this.container
       .querySelector<HTMLElement>('[data-action="siso-eval-rl"]')
       ?.addEventListener("click", () => {
-        const kMax = this.rlKMaxEl ? parseDecimalInput(this.rlKMaxEl.value) : 100;
+        const kMax = this.rlKMaxEl?.value.trim() ? parseDecimalInput(this.rlKMaxEl.value) : undefined;
         const zeta = this.rlZetaEl ? parseDecimalInput(this.rlZetaEl.value) : 0.5;
         void sisoWorkspace
           .evaluateRootLocus({
@@ -1090,7 +1164,7 @@ export class SisoView {
       const model = sisoWorkspace.getNyquistChartModel();
       if (!model || !this.nyquistChartSlotEl) return;
       const { svgX, svgY } = extractSvgClickPoint(this.nyquistChartSlotEl, ev, 640, 400);
-      const tip = inspectNyquistAtSvgPoint(model, svgX, svgY);
+      const tip = inspectNyquistAtSvgPoint({ ...model, ...this.views.nyquist }, svgX, svgY);
       if (tip) {
         this.selectedNyquistTip = tip;
         this.renderNyquistSlotAndTip();
@@ -1101,7 +1175,7 @@ export class SisoView {
       const model = sisoWorkspace.getRootLocusChartModel();
       if (!model || !this.rlChartSlotEl) return;
       const { svgX, svgY } = extractSvgClickPoint(this.rlChartSlotEl, ev, 640, 420);
-      const tip = inspectRootLocusAtSvgPoint(model, svgX, svgY);
+      const tip = inspectRootLocusAtSvgPoint({ ...model, ...this.views.rl }, svgX, svgY);
       if (tip) {
         this.frozenRlTip = tip;
         this.renderRootLocusSlotAndTip();
@@ -1238,7 +1312,7 @@ export class SisoView {
       `<span class="block-node block-signal">y</span>`,
       `</div>`,
       `<div class="loop-margins-pills">`,
-      `<span class="badge badge-sufficient">MF: ${escapeHtml(fmtM(margins?.critical_phase_margin_deg, "°"))}</span>`,
+      `<span class="badge badge-sufficient">MF: ${margins?.non_isolated_gain_crossovers ? "indeterminada" : escapeHtml(fmtM(margins?.critical_phase_margin_deg, "°"))}</span>`,
       `<span class="badge badge-sufficient">MG: ${escapeHtml(fmtM(margins?.critical_gain_margin_db, " dB"))}</span>`,
       stablePill,
       syncPill,
@@ -1335,7 +1409,7 @@ export class SisoView {
 
   private async reEvaluateAllCharts(): Promise<void> {
     const siso = this.shell.getSisoWorkspace();
-    const kMax = this.rlKMaxEl ? parseDecimalInput(this.rlKMaxEl.value) : 100;
+    const kMax = this.rlKMaxEl?.value.trim() ? parseDecimalInput(this.rlKMaxEl.value) : undefined;
     const zeta = this.rlZetaEl ? parseDecimalInput(this.rlZetaEl.value) : 0.5;
     const amp = this.stepAmpEl ? parseDecimalInput(this.stepAmpEl.value) : 1;
     const tf = this.stepTFinalEl ? parseDecimalInput(this.stepTFinalEl.value) : 10;
@@ -1443,7 +1517,7 @@ export class SisoView {
 
     if (this.nyquistChartSlotEl) {
       this.nyquistChartSlotEl.innerHTML = model
-        ? renderNyquistSvg(model, {
+        ? renderNyquistSvg({ ...model, ...this.views.nyquist }, {
             decimals,
             selectedSampleIndex: this.selectedNyquistTip?.sampleIndex ?? null,
             themeMode,
@@ -1509,9 +1583,15 @@ export class SisoView {
         : rawModel;
     const decimals = this.shell.getDisplayDecimals();
     const themeMode = this.shell.getThemeMode();
+    const singular = this.container.querySelector<HTMLElement>("#siso-rl-singular");
+    if (singular) {
+      singular.textContent = model?.singular_gains?.length
+        ? `Ganho singular em K = ${model.singular_gains.map(decimalInputText).join(" e ")}. Há perda de grau e os ramos são interrompidos nesse ganho.`
+        : "";
+    }
     if (this.rlChartSlotEl) {
       this.rlChartSlotEl.innerHTML = model
-        ? renderRootLocusSvg(model, {
+        ? renderRootLocusSvg({ ...model, ...this.views.rl }, {
             decimals,
             frozenGainIndex: this.frozenRlTip?.gainIndex ?? null,
             themeMode,
@@ -1574,7 +1654,6 @@ export class SisoView {
     }
 
     this.syncPhase17Plant(selPlant, dims.isMimo, sisoWorkspace.getFeedbackSign());
-    this.syncDiscreteFrequencyBoundsIfChanged();
     this.renderLoopDiagramHeader();
     this.renderTunerControls();
 
@@ -1607,7 +1686,7 @@ export class SisoView {
       } else {
         const fmtM = (v: number | null, unit: string) =>
           v !== null ? `${formatNumericDisplay(v, decimals)} ${unit}` : "∞";
-        const pmStr = fmtM(margins.critical_phase_margin_deg, "°");
+        const pmStr = margins.non_isolated_gain_crossovers ? "indeterminada (ganho unitário em toda a faixa)" : fmtM(margins.critical_phase_margin_deg, "°");
         const gmStr = fmtM(margins.critical_gain_margin_db, "dB");
         const wgcStr = fmtM(margins.critical_omega_gc, "rad/s");
         const wpcStr = fmtM(margins.critical_omega_pc, "rad/s");
@@ -1645,7 +1724,7 @@ export class SisoView {
 
     this.renderNyquistSlotAndTip();
     if (this.nyquistCriterionSlotEl) {
-      this.nyquistCriterionSlotEl.innerHTML = nyquistChart ? renderNyquistCriterionHtml(nyquistChart, decimals) : "";
+      this.nyquistCriterionSlotEl.innerHTML = nyquistChart ? renderNyquistCriterionHtml(nyquistChart, decimals) + renderNyquistDomain(nyquistChart) : "";
     }
     if (this.nyquistTableSlotEl) {
       if (nyquistChart) {

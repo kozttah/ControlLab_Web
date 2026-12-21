@@ -1,7 +1,7 @@
 /** Share viewport transforms between SVG renderers and point inspection. */
 import type { ChartViewport } from "./overlays.ts";
 import type { BodeChartModel, NyquistChartModel, RootLocusChartModel } from "./scientific_chart.ts";
-import { computeCenteredDiscreteBounds, computeSafeAxisBounds, type AxisBounds } from "./scientific_chart_primitives.ts";
+import { computeSafeAxisBounds, type AxisBounds } from "./scientific_chart_primitives.ts";
 
 export interface BodeDatatipInspection {
   sampleIndex: number;
@@ -145,13 +145,31 @@ export function nyquistCriticalReal(model: NyquistChartModel): number {
 }
 
 export function nyquistDatatipSeries(model: NyquistChartModel) {
-  const frequency = model.contour?.segments.filter((segment) => segment.kind === "frequency" && segment.omega !== null);
+  const frequency = model.contour?.segments.filter((segment) => segment.kind === "frequency" && segment.omega != null);
   if (!frequency?.length) return model;
   return {
     re: frequency.flatMap((segment) => segment.real),
     im: frequency.flatMap((segment) => segment.imag),
     omega: frequency.flatMap((segment) => segment.omega ?? []),
   };
+}
+
+// The real and imaginary axes must share one physical scale.
+function planeBounds(model: NyquistChartModel | RootLocusChartModel, re: number[], im: number[], w: number, h: number) {
+  const x = computeSafeAxisBounds(re, 0.125);
+  const y = computeSafeAxisBounds(im, 0.125);
+  const zoom = Number.isFinite(model.zoom) && model.zoom! > 0 ? model.zoom! : 1;
+  // For an axis-aligned curve the constant axis should not impose a
+  // one-unit minimum span on a response with a much smaller gain.
+  const units = Math.max(
+    x.isConstant && !y.isConstant ? 0 : x.span / w,
+    y.isConstant && !x.isConstant ? 0 : y.span / h,
+  ) / zoom;
+  function axis(bounds: AxisBounds, span: number, pan = 0): AxisBounds {
+    const center = (bounds.min + bounds.max) / 2 + span * (Number.isFinite(pan) ? pan : 0);
+    return { min: center - span / 2, max: center + span / 2, span, isConstant: false };
+  }
+  return { xBounds: axis(x, units * w, model.panX), yBounds: axis(y, units * h, model.panY) };
 }
 
 export function computeNyquistGeometry(
@@ -167,28 +185,24 @@ export function computeNyquistGeometry(
   const plotW = widthPx - padLeft - padRight;
   const plotH = heightPx - padTop - padBottom;
 
-  // Supplemental segments share the viewport of the regular frequency trace.
-  // In particular, the image of an indentation can grow as its radius tends to zero.
-  const magnitudes = model.re.map((real, i) => Math.hypot(real, model.im[i]));
-  const hasIndentations = model.contour?.segments.some((segment) => segment.kind === "indentation");
-  const ordered = hasIndentations ? magnitudes.filter(Number.isFinite).sort((a, b) => a - b) : [];
-  const limit = ordered.length >= 10 ? Math.max(2, 2 * ordered[Math.floor(0.9 * (ordered.length - 1))]) : Infinity;
-  const allRe = [-1, 0, 1];
-  const allIm = [-1, 0, 1];
-  magnitudes.forEach((magnitude, i) => {
-    if (Number.isFinite(magnitude) && magnitude <= limit) {
-      allRe.push(model.re[i]);
-      allIm.push(model.im[i]);
-      if (model.contour?.segments.length) allIm.push(-model.im[i]);
+  const curveOnly = model.viewMode === "curve";
+  const allRe: number[] = curveOnly ? [] : [-1, 1];
+  const allIm: number[] = curveOnly ? [] : [-1, 1];
+  const segments = model.contour?.segments;
+  // Fit regular curves even at high gain. Only a detour around a pole
+  // warrants cropping its unbounded image to preserve the critical region.
+  if (curveOnly || model.viewMode === "full" || !segments?.some(segment => segment.kind === "indentation")) {
+    for (const segment of segments?.length ? segments : [{real: model.re, imag: model.im}]) {
+      for (const r of segment.real) allRe.push(r);
+      for (const j of segment.imag) allIm.push(j);
     }
-  });
-  const xBounds = computeSafeAxisBounds(allRe, 0.15);
-  const yBounds = computeSafeAxisBounds(allIm, 0.15);
+  }
+  const { xBounds, yBounds } = planeBounds(model, allRe, allIm, plotW, plotH);
 
   const toPxX = (r: number) =>
-    padLeft + ((r - xBounds.min) / Math.max(1e-4, xBounds.span)) * plotW;
+    padLeft + ((r - xBounds.min) / xBounds.span) * plotW;
   const toPxY = (i: number) =>
-    padTop + ((yBounds.max - i) / Math.max(1e-4, yBounds.span)) * plotH;
+    padTop + ((yBounds.max - i) / yBounds.span) * plotH;
 
   return {
     widthPx,
@@ -273,29 +287,33 @@ export function computeRootLocusGeometry(
 
   const allRe: number[] = [0];
   const allIm: number[] = [0];
-  if (model.open_loop_poles) {
-    allRe.push(...model.open_loop_poles.real);
-    allIm.push(...model.open_loop_poles.imag);
+  const discrete = model.dt !== null;
+  if (discrete) {
+    allRe.push(-1, 1);
+    allIm.push(-1, 1);
   }
-  if (model.open_loop_zeros) {
-    allRe.push(...model.open_loop_zeros.real);
-    allIm.push(...model.open_loop_zeros.imag);
+  if (!discrete || model.viewMode === "full") {
+    for (const points of [model.open_loop_poles, model.open_loop_zeros]) {
+      if (!points) continue;
+      allRe.push(...points.real);
+      allIm.push(...points.imag);
+    }
+    for (const point of model.stability_crossings) {
+      const crossing = point as {pole_real?: number; pole_imag?: number} | null;
+      allRe.push(crossing?.pole_real ?? 0);
+      allIm.push(crossing?.pole_imag ?? 0);
+    }
+    for (const b of model.branches) {
+      if (model.viewMode === "full") {
+        for (const r of b.real) allRe.push(r);
+        for (const j of b.imag) allIm.push(j);
+      } else {
+        allRe.push(b.real[0]);
+        allIm.push(b.imag[0]);
+      }
+    }
   }
-  for (const b of model.branches) {
-    allRe.push(...b.real.filter(Number.isFinite));
-    allIm.push(...b.imag.filter(Number.isFinite));
-  }
-
-  let xBounds: AxisBounds;
-  let yBounds: AxisBounds;
-  if (model.dt !== null) {
-    const centered = computeCenteredDiscreteBounds(allRe, allIm, plotW, plotH);
-    xBounds = centered.xBounds;
-    yBounds = centered.yBounds;
-  } else {
-    xBounds = computeSafeAxisBounds(allRe, 0.15);
-    yBounds = computeSafeAxisBounds(allIm, 0.15);
-  }
+  const { xBounds, yBounds } = planeBounds(model, allRe, allIm, plotW, plotH);
 
   const vp: ChartViewport = {
     widthPx,
@@ -311,9 +329,9 @@ export function computeRootLocusGeometry(
   };
 
   const toPxX = (r: number) =>
-    padLeft + ((r - xBounds.min) / Math.max(1e-4, xBounds.span)) * plotW;
+    padLeft + ((r - xBounds.min) / xBounds.span) * plotW;
   const toPxY = (i: number) =>
-    padTop + ((yBounds.max - i) / Math.max(1e-4, yBounds.span)) * plotH;
+    padTop + ((yBounds.max - i) / yBounds.span) * plotH;
 
   return {
     widthPx,
@@ -325,6 +343,8 @@ export function computeRootLocusGeometry(
     plotW,
     plotH,
     vp,
+    xBounds,
+    yBounds,
     toPxX,
     toPxY,
   };
@@ -352,6 +372,7 @@ export function inspectRootLocusAtSvgPoint(
       const im = b.imag[kIdx];
       const kVal = model.gains[kIdx];
       if (!Number.isFinite(re) || !Number.isFinite(im) || !Number.isFinite(kVal)) continue;
+      if (re < geom.vp.xMin || re > geom.vp.xMax || im < geom.vp.yMin || im > geom.vp.yMax) continue;
       const pxX = geom.toPxX(re);
       const pxY = geom.toPxY(im);
       const d2 = (pxX - svgX) ** 2 + (pxY - svgY) ** 2;

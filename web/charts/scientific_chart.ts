@@ -150,6 +150,9 @@ export interface NyquistContourSegment {
   omega: readonly number[] | null;
   pole_real?: number;
   pole_imag?: number;
+  domain_real?: readonly number[];
+  domain_imag?: readonly number[];
+  radius?: number;
 }
 
 export interface NyquistContour {
@@ -179,7 +182,14 @@ export const NYQUIST_SEGMENT_DASHES: Record<NyquistContourSegment["kind"], strin
   indentation: "8 3 2 3",
 };
 
-export interface NyquistChartModel extends ChartCommonMetadata {
+interface PlaneView {
+  viewMode?: "focus" | "full" | "curve";
+  zoom?: number;
+  panX?: number;
+  panY?: number;
+}
+
+export interface NyquistChartModel extends ChartCommonMetadata, PlaneView {
   kind: "nyquist";
   dt: number | null;
   omega: readonly number[];
@@ -187,13 +197,16 @@ export interface NyquistChartModel extends ChartCommonMetadata {
   im: readonly number[];
   delay_representation: "none" | "exact" | "pade";
   margins?: NyquistStabilityMarginsMetadata | null;
+  showMargins?: boolean;
   contour?: NyquistContour | null;
   feedback_sign?: "negative" | "positive";
 }
 
-export interface RootLocusChartModel extends ChartCommonMetadata {
+export interface RootLocusChartModel extends ChartCommonMetadata, PlaneView {
   kind: "root_locus";
   dt: number | null;
+  break_before?: readonly number[];
+  singular_gains?: readonly number[];
   gains: readonly number[];
   /** branches[b].real[i] / imag[i] = raiz do ramo b no ganho gains[i]. */
   branches: ReadonlyArray<{ real: readonly number[]; imag: readonly number[] }>;
@@ -481,7 +494,7 @@ export function buildBodeChartModel(input: {
   };
 }
 
-export function buildNyquistChartModel(input: {
+export function buildNyquistChartModel(input: PlaneView & {
   chart_id?: string;
   title?: string;
   model_revision: number | null;
@@ -495,11 +508,17 @@ export function buildNyquistChartModel(input: {
   im: readonly number[];
   delay_representation?: "none" | "exact" | "pade";
   margins?: NyquistStabilityMarginsMetadata | null;
+  showMargins?: boolean;
   contour?: NyquistContour | null;
   feedback_sign?: "negative" | "positive";
 }): NyquistChartModel {
   const response = input.dt === null ? "L(jω)" : "L(exp(jωTₛ))";
   return {
+    viewMode: input.viewMode,
+    zoom: input.zoom,
+    panX: input.panX,
+    panY: input.panY,
+    showMargins: input.showMargins,
     kind: "nyquist",
     chart_id: input.chart_id ?? "siso-nyquist-chart",
     title: input.title ?? "Diagrama de Nyquist SISO",
@@ -523,7 +542,7 @@ export function buildNyquistChartModel(input: {
   };
 }
 
-export function buildRootLocusChartModel(input: {
+export function buildRootLocusChartModel(input: PlaneView & {
   chart_id?: string;
   title?: string;
   model_revision: number | null;
@@ -532,6 +551,8 @@ export function buildRootLocusChartModel(input: {
   series_semantics?: ResultVerificationIndicator;
   theme_mode?: AccessibilityThemeMode;
   dt: number | null;
+  break_before?: readonly number[];
+  singular_gains?: readonly number[];
   gains: readonly number[];
   branches: ReadonlyArray<{ real: readonly number[]; imag: readonly number[] }>;
   open_loop_poles?: ComplexVectorPair | null;
@@ -541,6 +562,12 @@ export function buildRootLocusChartModel(input: {
   overlays?: readonly RequirementOverlay[];
 }): RootLocusChartModel {
   return {
+    viewMode: input.viewMode,
+    zoom: input.zoom,
+    panX: input.panX,
+    panY: input.panY,
+    break_before: input.break_before,
+    singular_gains: input.singular_gains,
     kind: "root_locus",
     chart_id: input.chart_id ?? "siso-root-locus-chart",
     title: input.title ?? "Lugar das Raízes SISO (Root Locus)",
@@ -809,6 +836,18 @@ export function renderBodeSvg(
     }
   }
 
+  // A manual interval within one decade may contain no power of ten.
+  if (logMaxW - logMinW < 1) {
+    freqGridLines.length = 0;
+    for (const w of new Set([minW, 10 ** ((logMinW + logMaxW) / 2), maxW])) {
+      const x = toPxX(w).toFixed(1);
+      freqGridLines.push(
+        `<line x1="${x}" y1="${magTop}" x2="${x}" y2="${phaseTop + subH}" stroke="${theme.chartGrid}" stroke-dasharray="2 3"/>`,
+        `<text x="${x}" y="${phaseTop + subH + 16}" text-anchor="middle" font-size="10" fill="${theme.textSecondary}">${Number(w.toPrecision(4))}</text>`,
+      );
+    }
+  }
+
   const desc = `Diagrama de Bode de ${model.title}. Faixa de frequência: ${minW.toExponential(2)} a ${maxW.toExponential(2)} rad/s. ${model.markers.length} marcadores de cruzamento. Atraso: ${model.delay_representation}.`;
 
   return [
@@ -819,6 +858,8 @@ export function renderBodeSvg(
     `<rect x="${padLeft}" y="${magTop}" width="${plotW}" height="${subH}" fill="none" stroke="${theme.chartGrid}" stroke-width="1" />`,
     `<rect x="${padLeft}" y="${phaseTop}" width="${plotW}" height="${subH}" fill="none" stroke="${theme.chartGrid}" stroke-width="1" />`,
     ...freqGridLines,
+    axisGrid(magBounds, toPxMagY, subH, padLeft, padLeft + plotW, false, theme),
+    axisGrid(phaseBounds, toPxPhaseY, subH, padLeft, padLeft + plotW, false, theme),
     zeroDbLine,
     minus180Line,
     `<polyline fill="none" stroke="${theme.chartClosedLoop}" stroke-width="2" points="${magPts.join(" ")}" data-layer="mag_db" />`,
@@ -861,6 +902,89 @@ function normalizeOverlayForDomain(
   return ov;
 }
 
+type PlaneGeometry = ReturnType<typeof computeNyquistGeometry>;
+
+function axisGrid(bounds: { min: number; max: number; span: number }, project: (v: number) => number,
+  length: number, start: number, end: number, vertical: boolean, theme: ReturnType<typeof getThemeTokens>) {
+  const interval = bounds.span / Math.max(2, Math.floor(length / (vertical ? 70 : 34)));
+  const decade = 10 ** Math.floor(Math.log10(interval));
+  const step = ([1, 2, 5, 10].find(n => n * decade >= interval) ?? 10) * decade;
+  const first = Math.ceil(bounds.min / step);
+  const lines: string[] = [];
+  for (let i = 0; i < 100; i++) {
+    const value = (first + i) * step;
+    if (!Number.isFinite(value) || value > bounds.max) break;
+    const xy = project(value).toFixed(2);
+    const label = String(Number(value.toPrecision(8)));
+    const line = vertical ? `M${xy},${start} V${end}` : `M${start},${xy} H${end}`;
+    const pos = vertical ? `x="${xy}" y="${end + 14}" text-anchor="middle"` : `x="${start - 6}" y="${xy}" dy="3" text-anchor="end"`;
+    lines.push(`<path d="${line}" stroke="${value ? theme.chartGrid : theme.chartAxis}" opacity="0.65"/>`,
+      `<text data-axis-tick="${vertical ? "x" : "y"}" ${pos} font-size="10" fill="${theme.textSecondary}">${label}</text>`);
+  }
+  return lines.join("");
+}
+
+function planeGrid(g: PlaneGeometry, theme: ReturnType<typeof getThemeTokens>) {
+  return axisGrid(g.xBounds, g.toPxX, g.plotW, g.padTop, g.padTop + g.plotH, true, theme)
+    + axisGrid(g.yBounds, g.toPxY, g.plotH, g.padLeft, g.padLeft + g.plotW, false, theme);
+}
+
+// Clip in pixel space before serializing. Large indentation images and roots
+// near infinity can otherwise overflow the browser's path rasterizer.
+function planeTrace(g: PlaneGeometry, re: readonly number[], im: readonly number[], color: string,
+  breaks?: ReadonlySet<number>) {
+  const commands: string[] = [];
+  const edges: number[][] = [];
+  let clipped = false;
+  let length = 0;
+  let previousVisible = false;
+  let x = NaN, y = NaN;
+  for (let i = 0; i < Math.min(re.length, im.length); i++) {
+    const ox = x, oy = y;
+    x = g.toPxX(re[i]);
+    y = g.toPxY(im[i]);
+    const visible = x >= g.padLeft && x <= g.padLeft + g.plotW && y >= g.padTop && y <= g.padTop + g.plotH;
+    clipped ||= !visible;
+    const join = previousVisible && !breaks?.has(i);
+    previousVisible = visible;
+    const dx = x - ox, dy = y - oy;
+    if (!Number.isFinite(dx) || !Number.isFinite(dy) || breaks?.has(i)) {
+      if (visible) commands.push(`M${x.toFixed(2)},${y.toFixed(2)}`);
+      continue;
+    }
+    let lo = 0, hi = 1;
+    for (const [origin, delta, min, max] of [[ox, dx, g.padLeft, g.padLeft + g.plotW], [oy, dy, g.padTop, g.padTop + g.plotH]]) {
+      if (!delta) {
+        if (origin < min || origin > max) hi = -1;
+      } else {
+        const a = (min - origin) / delta, b = (max - origin) / delta;
+        lo = Math.max(lo, Math.min(a, b));
+        hi = Math.min(hi, Math.max(a, b));
+      }
+    }
+    if (lo > hi) continue;
+    const ax = ox + lo * dx, ay = oy + lo * dy;
+    if (!join) commands.push(`M${ax.toFixed(2)},${ay.toFixed(2)}`);
+    commands.push(`L${(ox + hi * dx).toFixed(2)},${(oy + hi * dy).toFixed(2)}`);
+    const size = Math.hypot(dx, dy) * (hi - lo);
+    if (size > 0) edges.push([ax, ay, Math.atan2(dy, dx), size]);
+    length += size;
+  }
+  let arrow = "";
+  let remaining = length * 0.55;
+  if (length >= 28) {
+    for (const [ax, ay, angle, size] of edges) {
+      if (remaining <= size) {
+        const px = ax + remaining * Math.cos(angle), py = ay + remaining * Math.sin(angle);
+        arrow = `<path data-direction="forward" fill="${color}" transform="translate(${px.toFixed(2)} ${py.toFixed(2)}) rotate(${angle * 180 / Math.PI})" d="M6 0 L-5 -4 L-3 0 L-5 4 Z"/>`;
+        break;
+      }
+      remaining -= size;
+    }
+  }
+  return { path: commands.join(" "), clipped, arrow };
+}
+
 export function renderNyquistSvg(
   model: NyquistChartModel,
   options?: {
@@ -882,26 +1006,10 @@ export function renderNyquistSvg(
     : [{ kind: "frequency", real: model.re, imag: model.im, omega: model.omega }] satisfies NyquistContourSegment[];
   let clipped = false;
   const segmentSvg = segments.map(({ kind, real, imag }) => {
-    const commands: string[] = [];
-    let pendingMove = true;
-    for (let i = 0; i < Math.min(real.length, imag.length); i += 1) {
-      if (!Number.isFinite(real[i]) || !Number.isFinite(imag[i])) {
-        pendingMove = true;
-        continue;
-      }
-      const x = toPxX(real[i]);
-      const y = toPxY(imag[i]);
-      if (!Number.isFinite(x) || !Number.isFinite(y)) {
-        clipped = true;
-        pendingMove = true;
-        continue;
-      }
-      clipped ||= x < padLeft || x > padLeft + plotW || y < padTop || y > padTop + plotH;
-      commands.push(`${pendingMove ? "M" : "L"}${x.toFixed(2)},${y.toFixed(2)}`);
-      pendingMove = false;
-    }
     const stroke = kind === "indentation" ? theme.chartOpenLoop : theme.chartClosedLoop;
-    return `<path d="${commands.join(" ")}" fill="none" stroke="${stroke}" stroke-width="2" stroke-dasharray="${NYQUIST_SEGMENT_DASHES[kind]}" data-nyquist-segment="${kind}"><title>${NYQUIST_SEGMENT_LABELS[kind]}</title></path>`;
+    const trace = planeTrace(geom, real, imag, stroke);
+    clipped ||= trace.clipped;
+    return `<path d="${trace.path}" fill="none" stroke="${stroke}" stroke-width="2" stroke-dasharray="${NYQUIST_SEGMENT_DASHES[kind]}" data-nyquist-segment="${kind}"><title>${NYQUIST_SEGMENT_LABELS[kind]}</title></path>${trace.arrow}`;
   }).join("");
   const clipId = `nyquist-clip-${model.chart_id.replace(/[^\w-]/g, "-")}`;
   const criticalReal = nyquistCriticalReal(model);
@@ -918,7 +1026,7 @@ export function renderNyquistSvg(
   let phaseMarginSvg = "";
   let gainMarginSvg = "";
 
-  if (margins && criticalReal === -1) {
+  if (model.showMargins !== false && margins && criticalReal === -1) {
     const pmDeg = margins.phase_margin_deg;
     if (typeof pmDeg === "number" && Number.isFinite(pmDeg)) {
       const pmRad = (pmDeg * Math.PI) / 180;
@@ -1042,19 +1150,18 @@ export function renderNyquistSvg(
     `<rect x="0" y="0" width="${widthPx}" height="${heightPx}" fill="${theme.surface}" />`,
     `<defs><clipPath id="${clipId}"><rect x="${padLeft}" y="${padTop}" width="${plotW}" height="${plotH}" /></clipPath></defs>`,
     `<rect x="${padLeft}" y="${padTop}" width="${plotW}" height="${plotH}" fill="none" stroke="${theme.chartGrid}" stroke-width="1" />`,
-    `<line x1="${padLeft}" y1="${zeroY.toFixed(1)}" x2="${padLeft + plotW}" y2="${zeroY.toFixed(1)}" stroke="${theme.chartGrid}" stroke-width="1" />`,
-    `<line x1="${zeroX.toFixed(1)}" y1="${padTop}" x2="${zeroX.toFixed(1)}" y2="${padTop + plotH}" stroke="${theme.chartGrid}" stroke-width="1" />`,
-    `<g clip-path="url(#${clipId})" data-layer="nyquist-curve">${segmentSvg}</g>`,
+    planeGrid(geom, theme),
+    `<g clip-path="url(#${clipId})"><g data-layer="nyquist-curve">${segmentSvg}</g>`,
     phaseMarginSvg,
     gainMarginSvg,
     `<g data-critical-point="${criticalPointName}">`,
     `<circle cx="${critX.toFixed(1)}" cy="${critY.toFixed(1)}" r="5" fill="${theme.chartOverlayHeuristic}" stroke="#fff" stroke-width="1.5" />`,
     `<text x="${(critX + (criticalReal < 0 ? 6 : -6)).toFixed(1)}" y="${(critY - 8).toFixed(1)}" font-size="11" font-weight="bold" fill="${theme.chartOverlayHeuristic}" text-anchor="${criticalReal < 0 ? "start" : "end"}">(${criticalText}, j0)</text>`,
     `</g>`,
-    datatipSvg,
+    datatipSvg, "</g>",
     `<text x="${padLeft}" y="20" font-size="13" font-weight="bold" fill="${theme.textPrimary}">${escapeHtml(formatChartHeadingTitle(model.title, model.series_semantics))}</text>`,
     `<text x="16" y="${(padTop + plotH / 2).toFixed(1)}" transform="rotate(-90 16 ${(padTop + plotH / 2).toFixed(1)})" text-anchor="middle" font-size="11" fill="${theme.textSecondary}">Im ${response}</text>`,
-    clipped ? `<text data-nyquist-clipping-note x="${padLeft}" y="${heightPx - 28}" font-size="11" fill="${theme.textSecondary}">${clippingNote}</text>` : "",
+    clipped ? `<text data-nyquist-clipping-note="" x="${padLeft + plotW}" text-anchor="end" y="31" font-size="10" fill="${theme.textSecondary}">${clippingNote}</text>` : "",
     `<text x="${(padLeft + plotW / 2).toFixed(1)}" y="${heightPx - 10}" text-anchor="middle" font-size="11" fill="${theme.textSecondary}">Re ${response}</text>`,
     `</svg>`,
   ].join("");
@@ -1075,15 +1182,13 @@ export function renderRootLocusSvg(
   const geom = computeRootLocusGeometry(model, options);
   const { widthPx, heightPx, padLeft, padTop, plotW, plotH, vp, toPxX, toPxY } = geom;
 
+  const clipId = `rl-clip-${model.chart_id.replace(/[^a-zA-Z0-9_-]/g, "-")}`;
+  const breaks = new Set(model.break_before);
+  let clipped = false;
   const branchPolylines = model.branches.map((b, idx) => {
-    const pts: string[] = [];
-    const bn = Math.min(b.real.length, b.imag.length);
-    for (let k = 0; k < bn; k += 1) {
-      if (Number.isFinite(b.real[k]) && Number.isFinite(b.imag[k])) {
-        pts.push(`${toPxX(b.real[k]).toFixed(1)},${toPxY(b.imag[k]).toFixed(1)}`);
-      }
-    }
-    return `<polyline fill="none" stroke="${theme.chartClosedLoop}" stroke-width="1.8" points="${pts.join(" ")}" data-branch-index="${idx}"><title>Ramo ${idx + 1}</title></polyline>`;
+    const trace = planeTrace(geom, b.real, b.imag, theme.chartClosedLoop, breaks);
+    clipped ||= trace.clipped;
+    return `<path fill="none" stroke="${theme.chartClosedLoop}" stroke-width="1.8" d="${trace.path}" data-branch-index="${idx}"><title>Ramo ${idx + 1}</title></path>${trace.arrow}`;
   });
 
   const poleSvgs: string[] = [];
@@ -1178,14 +1283,16 @@ export function renderRootLocusSvg(
     `<desc>${escapeHtml(desc)}</desc>`,
     `<rect x="0" y="0" width="${widthPx}" height="${heightPx}" fill="${theme.surface}" />`,
     `<rect x="${padLeft}" y="${padTop}" width="${plotW}" height="${plotH}" fill="none" stroke="${theme.chartGrid}" stroke-width="1" />`,
-    `<line x1="${padLeft}" y1="${zeroY.toFixed(1)}" x2="${padLeft + plotW}" y2="${zeroY.toFixed(1)}" stroke="${theme.chartGrid}" stroke-width="1" />`,
-    `<line x1="${zeroX.toFixed(1)}" y1="${padTop}" x2="${zeroX.toFixed(1)}" y2="${padTop + plotH}" stroke="${theme.chartGrid}" stroke-width="1" />`,
+    planeGrid(geom, theme),
+    clipped ? `<text data-rlocus-clipped="true" x="${padLeft + plotW}" text-anchor="end" y="31" font-size="10" fill="${theme.textSecondary}">Trechos fora da escala foram recortados apenas na visualização.</text>` : "",
+    `<defs><clipPath id="${clipId}"><rect x="${padLeft}" y="${padTop}" width="${plotW}" height="${plotH}"/></clipPath></defs>`,
+    `<g clip-path="url(#${clipId})">`,
     unitCircleSvg,
     overlaysSvg,
     ...branchPolylines,
     ...poleSvgs,
     ...zeroSvgs,
-    frozenDatatipSvg,
+    frozenDatatipSvg, "</g>",
     `<text x="${padLeft}" y="20" font-size="13" font-weight="bold" fill="${theme.textPrimary}">${escapeHtml(formatChartHeadingTitle(model.title, model.series_semantics))}</text>`,
     `<text x="16" y="${(padTop + plotH / 2).toFixed(1)}" transform="rotate(-90 16 ${(padTop + plotH / 2).toFixed(1)})" text-anchor="middle" font-size="11" fill="${theme.textSecondary}">Im(${axisVar})</text>`,
     `<text x="${(padLeft + plotW / 2).toFixed(1)}" y="${heightPx - 10}" text-anchor="middle" font-size="11" fill="${theme.textSecondary}">Re(${axisVar})</text>`,

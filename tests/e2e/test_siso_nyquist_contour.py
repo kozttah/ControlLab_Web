@@ -97,6 +97,24 @@ def assert_rendered_projection(svg, engine_segments):
     assert float(critical.get_attribute("cy")) == pytest.approx(expected_y, abs=0.15)
 
 
+def test_auto_band_and_curve_view(siso_page):
+    page = siso_page
+    try:
+        for field in ("min", "max"):
+            page.locator("#siso-w-" + field).fill("")
+        case = Case("ct-fast-auto", (2000,), (1, 1000), (-1000,), (-3000,))
+        select_plant(page, case.plant())
+        evaluate_nyquist(page, case.name)
+        omega = page.evaluate("() => app.shell.getSisoWorkspace().getBodeChartModel().omega")
+        assert min(omega) < math.sqrt(3) * 1000 < max(omega)
+        page.locator("#siso-nyquist-curve").click()
+        assert page.locator("#siso-nyquist-curve").get_attribute("aria-pressed") == "true"
+    finally:
+        page.locator("#siso-nyquist-reset").click()
+        for field, value in zip(("min", "max"), VISIBLE_BAND):
+            page.locator("#siso-w-" + field).fill(str(value))
+
+
 @pytest.mark.parametrize("case", CASES, ids=lambda case: case.name)
 def test_nyquist_full_contour_and_criterion_dom(case, siso_page, browser_harness):
     page = siso_page
@@ -128,7 +146,15 @@ def test_nyquist_full_contour_and_criterion_dom(case, siso_page, browser_harness
     assert svg.locator('[data-nyquist-annotation="unit-circle"]').count() == 0
     assert svg.locator("ellipse").count() == 0
     assert ("L(jω)" if case.dt is None else "L(exp(jωTₛ))") in svg.locator("desc").text_content()
+    domain = page.locator(".siso-domain")
+    assert domain.locator("svg").count() == 1 + len(case.boundary_poles)
+    assert domain.locator("svg").first.locator("polyline").count() == len(contour["segments"])
+    focused_clip = svg.get_attribute("data-nyquist-clipped") == "true"
+    if focused_clip:
+        assert svg.locator("[data-nyquist-clipping-note]").is_visible()
+    page.locator("#siso-nyquist-full").click()
     assert_rendered_projection(svg, contour["segments"])
+    page.locator("#siso-nyquist-focus").click()
     distinguishes_detours = set(
         svg.locator('[data-nyquist-segment="indentation"]').evaluate_all(
             "paths => paths.map(path => path.getAttribute('stroke-dasharray'))"

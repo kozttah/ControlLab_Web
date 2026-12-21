@@ -719,6 +719,31 @@ test("WP-UX-REFACTOR-02: SisoView (diagrama de malha, guarda MIMO, slider C(s) e
   assert.ok(loopBar.textContent.includes("MF:"));
   assert.ok(loopBar.textContent.includes("Estável"));
 
+  // Empty limits delegate the frequency and gain grids to the numerical engine.
+  for (const operation of ["frequency.eval_response", "frequency.stability_margins", "frequency.root_locus"]) {
+    const request = client.executedRequests.slice().reverse().find((req) => req.operation === operation);
+    assert.ok(request);
+    for (const key of ["w_min", "w_max", "k_max"]) assert.equal(Object.hasOwn(request.payload, key), false);
+  }
+  const count = client.executedRequests.length;
+  for (const plane of ["nyquist", "rl"]) {
+    const slot = root.querySelector<FakeElement>(`#siso-${plane}-chart-slot`)!;
+    const initial = slot.innerHTML;
+    const control = (action: string) => root.querySelector<FakeElement>(`#siso-${plane}-${action}`)!;
+    control("full").dispatchEvent("click");
+    assert.equal(control("full").getAttribute("aria-pressed"), "true");
+    const full = slot.innerHTML;
+    control("in").dispatchEvent("click");
+    assert.notEqual(slot.innerHTML, full);
+    const zoomed = slot.innerHTML;
+    control("left").dispatchEvent("click");
+    assert.notEqual(slot.innerHTML, zoomed);
+    control("reset").dispatchEvent("click");
+    assert.equal(control("focus").getAttribute("aria-pressed"), "true");
+    assert.equal(slot.innerHTML, initial);
+  }
+  assert.equal(client.executedRequests.length, count);
+
   // Click on Bode chart -> updates #siso-bode-datatip + SVG datatip layer + clear button
   const bodeSlot = root.querySelector<FakeElement>("#siso-bode-chart-slot")!;
   bodeSlot.dispatchEvent("click", { svgX: 320, svgY: 160 });

@@ -908,7 +908,7 @@
       "file": "web/features/views/siso_view.ts",
       "owner": "SisoView.renderLoopDiagramHeader",
       "kind": "write:innerHTML",
-      "fingerprint": "1c9fade65e40fbf8822a8e02ce2763ebbd7c90ef6a5c92af9fd6e58c499dbd4c",
+      "fingerprint": "5551e12dc61d718535f61a2157c19807364e40df153af4945dc3a4cbc0cea587",
       "line": 1233
     },
     {
@@ -950,7 +950,7 @@
       "file": "web/features/views/siso_view.ts",
       "owner": "SisoView.renderNyquistSlotAndTip",
       "kind": "write:innerHTML",
-      "fingerprint": "583d4f86f49e7119ecb1c126ad5b13b94427ddcdc24901bdebb34b34322fda91",
+      "fingerprint": "8570244fe7e7c9792b55649f8e2f365de110a40e766548f4d249b0241c3c6e06",
       "line": 1451
     },
     {
@@ -971,7 +971,7 @@
       "file": "web/features/views/siso_view.ts",
       "owner": "SisoView.renderRootLocusSlotAndTip",
       "kind": "write:innerHTML",
-      "fingerprint": "95486e2c548c188dc727074c156732ed90e0c78ce9f7cb0613efcb644c2f8f29",
+      "fingerprint": "b73dc800980ea75d36906e0eb8de6f54d5d473dcf0f745da28098e8898b04e08",
       "line": 1519
     },
     {
@@ -1020,7 +1020,7 @@
       "file": "web/features/views/siso_view.ts",
       "owner": "SisoView.render",
       "kind": "write:innerHTML",
-      "fingerprint": "4627e42a3f92992272d32800ff864c2c0abed241cd613abe98350a6e0589ff3e",
+      "fingerprint": "c08a576d924554a481687cc204935aae29798bf41eb3068ac24a3463ab3f801c",
       "line": 1654
     },
     {

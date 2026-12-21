@@ -129,6 +129,8 @@ def eval_response(
             n_points=n_points,
             omega_min=omega_min,
             omega_max=omega_max,
+            siso_coefficients=(num, den),
+            delay=effective_delay_exact,
         )
         warnings_out.extend(w_warns)
 

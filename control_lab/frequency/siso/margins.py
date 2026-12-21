@@ -37,7 +37,7 @@ def _refine_root_bracket(fn: Any, a: float, b: float) -> float:
         return b
     if fa * fb < 0.0:
         try:
-            root = scipy.optimize.brentq(fn, a, b, xtol=1e-12, rtol=1e-12, maxiter=100)
+            root = scipy.optimize.brentq(fn, a, b, xtol=max(1e-300, 1e-13 * b), rtol=1e-12, maxiter=100)
             return float(root)
         except ValueError:
             pass
@@ -113,6 +113,8 @@ def stability_margins(
             n_points=max(500, int(n_points)),
             omega_min=omega_min,
             omega_max=omega_max,
+            siso_coefficients=(num, den),
+            delay=effective_delay_exact,
         )
         warnings_out.extend(w_warns)
 
@@ -138,14 +140,24 @@ def stability_margins(
 
         # 1. Travessias de ganho (|L(jw)| = 1 <=> mag_db = 0)
         gain_crossovers: list[dict[str, Any]] = []
-        for idx in range(w_grid.size - 1):
+        # Passa-tudo unitário: oscilações de arredondamento não são cruzamentos.
+        unity_band = w_grid.size > 1 and bool(np.all(np.abs(mag_db) <= 1e-12))
+        if unity_band:
+            warnings_out.append(WarningItem(
+                code="NON_ISOLATED_GAIN_CROSSOVERS",
+                message="O módulo é unitário em toda a grade. Sem cruzamento isolado, a margem de fase é indeterminada.",
+                details={"tolerance_db": 1e-12},
+            ))
+        for idx in range(0 if unity_band else w_grid.size - 1):
             y0 = float(mag_db[idx])
             y1 = float(mag_db[idx + 1])
-            if y0 == 0.0 or y0 * y1 < 0.0:
+            if y0 == y1 == 0.0:
+                continue
+            if y0 == 0.0 or y1 == 0.0 or y0 * y1 < 0.0:
                 w_a = float(w_grid[idx])
                 w_b = float(w_grid[idx + 1])
                 w_gc = w_a if y0 == 0.0 else _refine_root_bracket(lambda w: _eval_single_w(w)[1], w_a, w_b)
-                if gain_crossovers and abs(w_gc - gain_crossovers[-1]["omega_gc"]) <= 1e-7 * max(1.0, w_gc):
+                if gain_crossovers and abs(w_gc - gain_crossovers[-1]["omega_gc"]) <= 1e-10 * w_gc:
                     continue
                 # Interpola fase contínua no intervalo e refina
                 alpha = (w_gc - w_a) / (w_b - w_a) if w_b > w_a else 0.0
@@ -180,6 +192,13 @@ def stability_margins(
             # Encontra todos os k tais que target = -180 + 360*k pertença a [p_min, p_max]
             k_start = math.ceil((p_min + 180.0) / 360.0)
             k_end = math.floor((p_max + 180.0) / 360.0)
+            if len(phase_crossovers) + max(0, k_end - k_start + 1) > 2000:
+                warnings_out.append(WarningItem(
+                    code="PHASE_CROSSOVERS_TRUNCATED",
+                    message="Travessias de fase limitadas a 2000. Margem de ganho parcial. Reduza a faixa de frequência.",
+                    details={"limit": 2000},
+                ))
+                break
             for k_int in range(k_start, k_end + 1):
                 target_deg = -180.0 + 360.0 * k_int
                 if abs(p1 - p0) <= 1e-12:
@@ -195,7 +214,7 @@ def stability_margins(
                     return (ph_mod + 360.0 * n_turns) - _tgt
 
                 w_pc = _refine_root_bracket(_phase_diff, w_a, w_b)
-                if phase_crossovers and abs(w_pc - phase_crossovers[-1]["omega_pc"]) <= 1e-7 * max(1.0, w_pc):
+                if phase_crossovers and abs(w_pc - phase_crossovers[-1]["omega_pc"]) <= 1e-10 * w_pc:
                     continue
                 mag_lin, mag_db_pc, _ = _eval_single_w(w_pc)
                 gm_lin = (1.0 / mag_lin) if mag_lin > 1e-15 else None
@@ -273,7 +292,8 @@ def stability_margins(
             "has_multiple_crossings": len(gain_crossovers) > 1 or len(phase_crossovers) > 1,
             "closed_loop_stable": closed_loop_stable,
             "infinite_gain_margin": len(phase_crossovers) == 0,
-            "infinite_phase_margin": len(gain_crossovers) == 0,
+            "infinite_phase_margin": not unity_band and not gain_crossovers,
+            "non_isolated_gain_crossovers": unity_band,
         }
 
         data = {

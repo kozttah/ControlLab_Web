@@ -187,7 +187,8 @@ def _sample(
         if piece.frequency is not None:
             local = anchors[(anchors > piece.start) & (anchors < piece.stop)]
             t = np.union1d(t, local)
-        actual = _evaluate_response(num, den, piece.domain(t))
+        domain_points = piece.domain(t)
+        actual = _evaluate_response(num, den, domain_points)
         if not np.isfinite(actual).all():
             return [], None, None
         relative = actual - critical
@@ -205,6 +206,8 @@ def _sample(
         phase_steps.append(np.diff(angle))
         segment: dict[str, Any] = {
             "kind": piece.kind,
+            "domain_real": domain_points.real.tolist(),
+            "domain_imag": domain_points.imag.tolist(),
             "real": actual.real.tolist(),
             "imag": actual.imag.tolist(),
             "omega": None if piece.frequency is None else piece.frequency(t).tolist(),

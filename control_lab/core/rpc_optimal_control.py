@@ -42,6 +42,7 @@ from .optimal_control import (
     _number,
     _object,
 )
+from .optimal_kernel_dispatch import KernelRoute, resolve_kernel_route
 from .rpc_support import _build_rpc_response
 
 _MAX_TRACE_STEPS = 4096
@@ -348,6 +349,9 @@ def _rollout(
     payload: Mapping[str, Any],
     config_hash: str,
     cancel_check: Callable[[], bool] | None,
+    *,
+    route: KernelRoute,
+    explicit_engine: bool,
 ) -> dict[str, Any]:
     session, token = _SESSION, payload.get("solution_token")
     if (
@@ -434,6 +438,27 @@ def _rollout(
         "warnings": warnings,
         "detail": r.detail,
     }
+    if explicit_engine:
+        from .optimal_rust_contract import (
+            build_execution_provenance,
+            build_stage_execution_provenance,
+        )
+
+        stage = build_stage_execution_provenance(
+            stage="rollout",
+            capability="rollout",
+            task_id=req["request_id"],
+            engine_requested=route.requested,
+            wasm_available=route.available,
+            fallback_reason=route.fallback_reason,
+            operation_counts={"python_rollout_actions": len(r.actions)},
+        )
+        result["engine_provenance"] = build_execution_provenance(
+            task_id=req["request_id"],
+            engine_requested=route.requested,
+            wasm_available=route.available,
+            stages=[stage],
+        )
     if point_target is not None:
         result.update(
             arrival_time=r.arrival_time,
@@ -476,8 +501,9 @@ def handle(
     *,
     progress: Callable[[dict[str, Any]], None] | None = None,
     cancel_check: Callable[[], bool] | None = None,
+    rust_kernels: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    from .optimal_rust_contract import engine_capabilities, validate_engine_selection
+    from .optimal_rust_contract import validate_engine_selection
 
     operation = req["operation"]
     is_rollout = operation == "optimal_control.rollout"
@@ -491,6 +517,7 @@ def handle(
     engine_requested = validate_engine_selection(payload.get("engine"), default="python")
     problem = OptimalControlProblem.from_dict(payload.get("problem"))
     normalized, config_hash = _identity(problem)
+    route = resolve_kernel_route(operation, engine_requested, adapters=rust_kernels)
     if operation == "optimal_control.prepare":
         return _response(
             req,
@@ -501,9 +528,7 @@ def handle(
                 "budget": problem.grid_budget(),
                 "cost_assurance": problem.cost_assurance,
                 "dynamics_is_affine_in_actions": problem.dynamics_is_affine_in_actions,
-                "engine_capabilities": engine_capabilities(
-                    requested=engine_requested, wasm_available=False
-                ),
+                "engine_capabilities": route.capabilities(),
                 **_terminal_evidence(_build_terminal(problem, cancel_check)),
             },
         )
@@ -511,7 +536,15 @@ def handle(
         raise ResourceLimitError("Já há um ensaio de controle ótimo neste motor.")
     try:
         if is_rollout:
-            return _rollout(req, problem, payload, config_hash, cancel_check)
+            return _rollout(
+                req,
+                problem,
+                payload,
+                config_hash,
+                cancel_check,
+                route=route,
+                explicit_engine=explicit_engine,
+            )
         return _solve(
             req,
             problem,

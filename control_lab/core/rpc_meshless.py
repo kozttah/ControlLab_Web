@@ -21,6 +21,7 @@ from .meshless import (
     parameter_count,
 )
 from .optimal_control import _invalid, _object
+from .optimal_kernel_dispatch import KernelRoute, resolve_kernel_route
 from .rpc_support import _build_rpc_response
 
 _LOCK = Lock()
@@ -277,7 +278,7 @@ def handle(
     cancel_check: Callable[[], bool] | None = None,
     rust_kernels: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    from .optimal_rust_contract import engine_capabilities, validate_engine_selection
+    from .optimal_rust_contract import validate_engine_selection
 
     operation = req["operation"]
     fields = {"problem", "profile", "engine"} | (
@@ -294,11 +295,6 @@ def handle(
             raise _invalid("problem", "Informe a configuração do problema.")
         raw = {**raw, "profile": payload["profile"]}
     problem = MeshlessProblem.from_dict(raw)
-    wasm_available = rust_kernels is not None and all(
-        callable(rust_kernels.get(name)) for name in ("vi_fn", "vjp_fn")
-    )
-    rust_eligible = problem.training_method == "harmonic_vi" and problem.terminal_lqr is None
-    supported = ("vi", "actor") if rust_eligible and wasm_available else ()
     phase = payload.get("phase")
     if "phase" in payload and (
         phase not in ("critic", "actor") or problem.training_method != "harmonic_vi"
@@ -316,24 +312,21 @@ def handle(
         and (problem.training_method != "harmonic_vi" or payload.get("weights") is None)
     ):
         raise _invalid("weights", "O reajuste requer pesos de um crítico harmonic_vi compatível.")
+    route = resolve_kernel_route(
+        operation,
+        engine_requested,
+        training_method=problem.training_method,
+        point_terminal=problem.terminal_lqr is not None,
+        critic_only=critic_only,
+        adapters=rust_kernels,
+    )
     result = {
         "problem": problem.to_dict(),
         "config_hash": problem.synthesis_hash,
         "budget": budget(problem, refit=refit, critic_only=critic_only),
     }
     if operation == PREPARE:
-        capabilities = engine_capabilities(
-            requested=engine_requested,
-            wasm_available=wasm_available,
-            supported_stages=supported,
-        )
-        if engine_requested in ("auto", "rust_wasm"):
-            if not rust_eligible:
-                capabilities["engine_effective"] = "python"
-                capabilities["fallback_reason"] = "unsupported_meshless_profile"
-            elif not wasm_available:
-                capabilities["fallback_reason"] = "wasm_unavailable"
-        result["engine_capabilities"] = capabilities
+        result["engine_capabilities"] = route.capabilities()
         result.update(_prepare_terminal_evidence(problem, cancel_check))
         return _response(req, problem, result, [])
     if not _LOCK.acquire(blocking=False):
@@ -347,9 +340,8 @@ def handle(
             cancel_check,
             critic_only=critic_only,
             task_id=req["request_id"],
-            engine_requested=engine_requested,
             explicit_engine=explicit_engine,
-            rust_kernels=rust_kernels if wasm_available else None,
+            route=route,
         )
         result.update(solved)
     except KeyboardInterrupt as exc:
@@ -378,9 +370,8 @@ def _run(
     *,
     critic_only: bool = False,
     task_id: str = "meshless",
-    engine_requested: str = "python",
     explicit_engine: bool = False,
-    rust_kernels: Mapping[str, Any] | None = None,
+    route: KernelRoute,
 ) -> dict[str, Any]:
     from control_lab.io.meshless import validate_meshless_record, validate_refit_critic
     from control_lab.optimization.optimal_control.meshless_gpi import (
@@ -407,24 +398,16 @@ def _run(
     train_metadata: dict[str, Any] = {}
     if cancel_check is not None and cancel_check():
         raise CancelledError("Ensaio sem malha cancelado antes de começar.")
-    wasm_available = rust_kernels is not None
-    forced_rust = operation == TRAIN and engine_requested == "rust_wasm"
-    rust_eligible = problem.training_method == "harmonic_vi" and problem.terminal_lqr is None
-    use_rust = (
-        operation == TRAIN
-        and engine_requested in ("auto", "rust_wasm")
-        and wasm_available
-        and rust_eligible
-    )
-    fallback_reason = None
+    engine_requested = route.requested
+    wasm_available = route.available
+    forced_rust = operation == TRAIN and route.requested == "rust_wasm"
+    use_rust = route.adapter is not None
+    fallback_reason = route.fallback_reason
     if forced_rust and not use_rust:
-        reason = "wasm_unavailable" if not wasm_available else "unsupported_meshless_profile"
         raise UnsupportedModelError(
             "Rust/WASM forçado indisponível para este treino sem malha.",
-            parameters={"engine": engine_requested, "reason": reason},
+            parameters={"engine": route.requested, "reason": fallback_reason},
         )
-    if operation == TRAIN and engine_requested == "auto" and not use_rust:
-        fallback_reason = "wasm_unavailable" if rust_eligible else "unsupported_meshless_profile"
     training_engine = "rust_wasm" if use_rust else "python"
 
     def train_vi(*, frozen: Any = None) -> dict[str, Any]:
@@ -438,7 +421,7 @@ def _run(
             progress=publish,
             cancelled=cancel_check,
             engine=training_engine,
-            rust_kernels=rust_kernels if use_rust else None,
+            rust_kernels=route.adapter,
         )
         if use_rust and (
             (cancel_check is not None and cancel_check()) or trained.get("status") == "cancelled"
@@ -592,9 +575,7 @@ def _run(
                 task_id=task_id,
                 engine_requested=engine_requested,
                 wasm_available=wasm_available,
-                fallback_reason="diagnostic_uses_python_reference"
-                if engine_requested in ("auto", "rust_wasm")
-                else None,
+                fallback_reason=route.fallback_reason,
                 operation_counts={"python_diagnose_runs": len(diagnostic.get("runs", []))},
             )
         )

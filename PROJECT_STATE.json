@@ -48,7 +48,7 @@
       "2026-12-17": 39,
       "2026-12-19": 1,
       "2026-12-20": 39,
-      "2026-12-21": 5
+      "2026-12-21": 6
     }
   },
   "audit_reference": {
@@ -5323,14 +5323,28 @@
         "web/worker/",
         "web/storage/",
         "tests/unit/f7/",
-        "docs/audits/handoffs/"
+        "docs/audits/handoffs/",
+        "control_lab/core/optimal_kernel_dispatch.py",
+        "control_lab/core/rpc_optimal_control.py",
+        "tests/unit/f1/test_rust_cov_adaptive_rpc.py"
       ],
       "dependencies": [
         "WP-P13-COV-05-F6-ADAPT"
       ],
-      "acceptance_cmd": "npm --prefix web run typecheck && npm --prefix web run test:unit:f7 && node --test tests/unit/f7/rust_cov_levels.test.ts",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/FASE_13_COBERTURA_RUST.md"
+      "acceptance_cmd": "npm --prefix web run typecheck && npm --prefix web run test:unit:f7 && node --test tests/unit/f7/rust_cov_levels.test.ts && python -m pytest -q tests/unit/f1/test_rust_cov_adaptive_rpc.py tests/unit/f1/test_rust_cov_uniform_rpc.py tests/unit/f1/test_rust_cov_rpc.py",
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/FASE_13_COBERTURA_RUST.md",
+      "supporting_ownership": {
+        "f1-core-io": [
+          "control_lab/core/optimal_kernel_dispatch.py",
+          "control_lab/core/rpc_optimal_control.py",
+          "tests/unit/f1/test_rust_cov_adaptive_rpc.py"
+        ]
+      },
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-COV-06-F7-LEVELS.md",
+      "assessed_commit": "ab58e5be52a33e901b74123cfa7a6df28f137985",
+      "acceptance_scope": "real_hybrid_adaptive_worker_box_per_level_reuse_and_telemetry_chromium_with_recovery_and_cancellation"
     },
     {
       "wp_id": "WP-P13-COV-07-F6-LQR",

@@ -48,7 +48,7 @@
       "2026-12-17": 39,
       "2026-12-19": 1,
       "2026-12-20": 39,
-      "2026-12-21": 4
+      "2026-12-21": 5
     }
   },
   "audit_reference": {
@@ -5306,8 +5306,12 @@
         "WP-P13-COV-04-F7-UNIFORM"
       ],
       "acceptance_cmd": "cargo test --locked --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && cargo build --locked --release --target wasm32-unknown-unknown --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && python -m pytest -q tests/unit/f6/test_rust_grid_pipeline.py tests/unit/f6/test_rust_training_pipeline.py tests/unit/f6/test_rust_cov_adapt.py",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/FASE_13_COBERTURA_RUST.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/FASE_13_COBERTURA_RUST.md",
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-COV-05-F6-ADAPT.md",
+      "assessed_commit": "e61f67f7685a1c4e4b85252dc99a74c293bbe24c",
+      "acceptance_scope": "hybrid_adaptive_advance_howard_batched_indicators_frozen_1d_2d_3d_native_profile_no_browser_enablement"
     },
     {
       "wp_id": "WP-P13-COV-06-F7-LEVELS",

@@ -65,3 +65,25 @@ solver ou cópias simultâneas no Worker. O teste de fronteira usa 4.096
 sondas e nove ações, atinge quatro lotes de 8.192 pares e um de 4.096,
 e compara a ordem completa das ações. Os orçamentos de topologia e
 tabela do núcleo permanecem vigentes.
+
+## Checklist do Apêndice E
+
+| Item | Evidência |
+|---|---|
+| 1 | Injeção de advance e Howard em cada nível, com contrato de erro ativo preservado. |
+| 2 | Contagens por etapa e tempos discriminam propagação, solução, indicadores e geometria host. |
+| 3 | Paridade dos três níveis e da topologia nos oráculos congelados de 1D, 2D e 3D. |
+| 4 | Reprodução F9 em cópia isolada: singularidade ativa inválida sem fallback; absorção preservada. |
+| 5 | Diferenças em fontes F6, testes próprios e handoff; motor do Worker e limites de refinamento não alterados. |
+| 6 | Cargo 10/10, builds nativo e Wasm locked, Python 14/14, limites e ordem dos lotes. |
+| 7 | Transporte adaptativo não usa kernel uniforme. Geometria, estênceis e prolongação seguem no host. |
+| 8 | Comando de perfil reproduzível no relatório acima; F9 repetiu as medições, separadas do gate de correção. |
+| 9 | Razões medianas CPython de 3,51×, 3,70× e 3,60× apenas para os casos medidos. |
+| 10 | Não há prova de navegador, limite de RAM física ou desempenho geral; WP06 fará a conexão real. |
+
+## 5. Revisão independente
+
+- Revisor independente: F9, separado da autoria F6.
+- Commit SHA auditado: e61f67f7685a1c4e4b85252dc99a74c293bbe24c; árvore 4f1e7303dceeb7c1c137a736d20b2c99ef32f831 idêntica à de 76f3147b7ae564d30cf9c753b22bd5606ed87a2e.
+- Data (UTC): 2026-12-21.
+- Veredito F9: accepted para núcleo híbrido adaptativo, sem promoção do navegador.

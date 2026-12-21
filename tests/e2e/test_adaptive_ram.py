@@ -51,7 +51,9 @@ def test_numeric_ninth_refinement_and_uncapped_wire(preview_browser):  # noqa: F
             }"""
         )
         page.locator("#optimal-cancel").click()
-        expect(page.locator("#optimal-status")).to_contain_text("Operação cancelada", timeout=45_000)
+        expect(page.locator("#optimal-status")).to_contain_text(
+            "Operação cancelada", timeout=45_000
+        )
         expect(page.locator("#optimal-rollout")).to_be_disabled()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
     finally:

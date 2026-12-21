@@ -1,0 +1,33 @@
+{
+  "stock_source": "772d565a89b91e2937e9ac4e0a292b5c5bd5b9b3",
+  "product_equivalent_base": "a20124b4e14e33616e7d2c2d9871b93a09f9b98f",
+  "stock_manifest_sha256": "5925cfaaa7cd2b3bb981785777613c7cdaa9841c1f3d4138155cc0b6938c404d",
+  "private_manifest_sha256": "4b7634dfcde88a36ec785f8da357062b5981713658fece9b8a64e4a42674cef1",
+  "fixture_sha256": "df78c92ff487e0c9a62e49326e856a9735c772d13689c9f0ba0656bbc4ac1dbb",
+  "receipts_sha256": {
+    "main": "daf3ce6d7a6565d31694808351ed11a11b8335b45f2ae860e4d85d334c7cfdea",
+    "unavailable": "1771e4351d249f35c1ad16e53dc30b1fd787fd814e9d5cdc2e63580f0b4e414d",
+    "cancel": "5174e8c8b18f3e44f344e411b06e17328385ee1d643de883febf5c206eaf6c36"
+  },
+  "actor_refine": {
+    "c_native_visit_rk4_rows": 143,
+    "c_native_one_step_retained_rows": 131,
+    "c_native_terminal_rows": 724,
+    "rust_actor_mlp_forward_rows": 366,
+    "rust_actor_mlp_forward_batches": 149,
+    "rust_actor_mlp_vjp_rows": 143,
+    "rust_actor_mlp_vjp_batches": 3
+  },
+  "stock_terminal_rows": 1927,
+  "whole_wasm_404": {
+    "forced_actor_rpcs": 1,
+    "http_load_attempts": 2,
+    "code": "UNSUPPORTED_MODEL",
+    "no_result": true
+  },
+  "no_sab_cancel": {
+    "code": "CANCELLED",
+    "no_result": true,
+    "recovery_pass": true
+  }
+}

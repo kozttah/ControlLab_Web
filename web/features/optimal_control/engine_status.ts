@@ -72,6 +72,7 @@ export interface FormattedExecutionProvenance {
 }
 
 const FALLBACK_COPY: Record<string, string> = {
+  main_method_uses_python_for_point_target: "O método principal roda em Python com este alvo por ponto. A avaliação do LQR terminal pode usar Rust/WASM.",
   auto_profile_not_promoted: "Este perfil ainda não foi habilitado para Rust/WASM no modo Automático.",
   unsupported_grid_profile: "O perfil de malha solicitado não tem suporte em Rust/WASM.",
   picard_indicator_recovered_python: "O indicador adaptativo foi recuperado em Python após a não convergência de Picard.",
@@ -288,7 +289,7 @@ export function formatExecutionProvenance(
         ? "Motor efetivo: Híbrido (Rust/WASM + Python)"
         : "Motor efetivo: Python (referência)";
 
-  const detail = isFallback
+  const detail = isFallback || provenance.fallback_reason === "main_method_uses_python_for_point_target"
     ? describeFallbackReason(provenance.fallback_reason)
     : isHybrid
       ? "O motor registrou operações em Rust/WASM e em Python."

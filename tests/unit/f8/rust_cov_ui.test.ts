@@ -57,3 +57,50 @@ test("salvar e reabrir seleção Python não herda o motor antigo do resultado",
   assert.equal(saved.engine_provenance,history);
   assert.equal(saved.engine_provenance.engine_requested,"rust_wasm");
 });
+
+test("alvo por ponto explica o método principal sem confundir possibilidade com execução Rust", () => {
+  const base = {
+    task_id:"point", contract_version:"1.0", engine_abi_version:"1",
+    engine_requested:"rust_wasm", wasm_available:true, execution_verified:true,
+    fallback_reason:"main_method_uses_python_for_point_target", operation_counts:{},
+  } as const;
+  for (const engine_effective of ["python","hybrid"] as const) {
+    const usedRust=engine_effective==="hybrid";
+    const formatted=formatExecutionProvenance({
+      ...base, engine_effective, executed_in_rust:usedRust, mixed_path:usedRust, stages:{},
+    });
+    assert.equal(formatted.requestedLabel,"Rust/WASM");
+    assert.match(formatted.badge, usedRust?/Híbrido/u:/Motor efetivo: Python/u);
+    assert.match(formatted.detail,/método principal roda em Python.*alvo por ponto/u);
+    assert.match(formatted.detail,/LQR terminal pode usar Rust\/WASM/u);
+    assert.equal(formatted.exportedDiagnostic.executed_in_rust,usedRust);
+  }
+});
+
+test("refit híbrido não atribui ao treino o motivo informado só pelo diagnóstico", () => {
+  const base = {
+    task_id:"refit", contract_version:"1.0", engine_abi_version:"1",
+    engine_requested:"rust_wasm", wasm_available:true, execution_verified:true,
+  } as const;
+  const reason="not_dispatched_to_wasm";
+  const formatted=formatExecutionProvenance({
+    ...base, engine_effective:"hybrid", executed_in_rust:true, mixed_path:true,
+    fallback_reason:reason, operation_counts:{rust_actor_steps:7,python_diagnostic_runs:2},
+    stages:{
+      actor_refine:{...base,stage:"actor_refine",capability:"actor",engine_effective:"rust_wasm",
+        executed_in_rust:true,mixed_path:false,fallback_reason:null,operation_counts:{rust_actor_steps:7}},
+      diagnose:{...base,stage:"diagnose",capability:"simulate",engine_effective:"python",
+        executed_in_rust:false,mixed_path:false,fallback_reason:reason,operation_counts:{python_diagnostic_runs:2}},
+    },
+  });
+  assert.equal(formatted.isFallback,false);
+  assert.match(formatted.badge,/Híbrido/u);
+  assert.match(formatted.detail,/Rust\/WASM e em Python/u);
+  assert.doesNotMatch(formatted.detail,/referência/u);
+  assert.equal(formatted.stages[0].effectiveLabel,"Rust/WASM");
+  assert.equal(formatted.stages[0].fallbackDetail,"");
+  assert.equal(formatted.stages[1].label,"Bateria de diagnóstico");
+  assert.equal(formatted.stages[1].effectiveLabel,"Python");
+  assert.match(formatted.stages[1].fallbackDetail,/Python de referência/u);
+  assert.equal(formatted.exportedDiagnostic.fallback_reason,reason);
+});

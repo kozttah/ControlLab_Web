@@ -9,6 +9,7 @@ from typing import Any
 
 from control_lab.diagnostics import (
     CancelledError,
+    InternalError,
     ResourceLimitError,
     UnsupportedModelError,
     build_provenance,
@@ -312,6 +313,15 @@ def handle(
         and (problem.training_method != "harmonic_vi" or payload.get("weights") is None)
     ):
         raise _invalid("weights", "O reajuste requer pesos de um crítico harmonic_vi compatível.")
+    active_losses = (
+        tuple(
+            stage.weights
+            for stage in (problem.actor_loss.pretrain, problem.actor_loss.refinement)
+            if stage.epochs > 0
+        )
+        if refit and problem.actor_loss is not None
+        else ()
+    )
     route = resolve_kernel_route(
         operation,
         engine_requested,
@@ -319,6 +329,8 @@ def handle(
         point_terminal=problem.terminal_lqr is not None,
         critic_only=critic_only,
         refit=refit,
+        refit_rb=bool(active_losses) and all(not (w.c or w.d or w.e) for w in active_losses),
+        refit_has_b=any(w.b > 0 for w in active_losses),
         adapters=rust_kernels,
     )
     result = {
@@ -390,7 +402,11 @@ def _run(
     explicit_engine: bool = False,
     route: KernelRoute,
 ) -> dict[str, Any]:
-    from control_lab.io.meshless import validate_meshless_record, validate_refit_critic
+    from control_lab.io.meshless import (
+        build_critic_snapshot,
+        validate_meshless_record,
+        validate_refit_critic,
+    )
     from control_lab.optimization.optimal_control.meshless_gpi import (
         diagnose_meshless_actor,
         meshless_actor,
@@ -427,6 +443,7 @@ def _run(
         )
     training_engine = "rust_wasm" if route.adapter is not None else "python"
     sim = route.new_simulation()
+    composed_refit = route.required_execution_stage == "critic_teacher"
     terminal_counts: dict[str, int] = {}
 
     def checked_stages(stages: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -487,7 +504,7 @@ def _run(
             definitions.append(
                 (
                     "critic_teacher" if refit else "critic_vi",
-                    "critic_vi",
+                    "teacher_refit" if composed_refit else "critic_vi",
                     "vi",
                     {
                         "python_vi_iterations": iterations,
@@ -532,7 +549,7 @@ def _run(
                     operation_counts=_completed_gpi_counts(trained),
                 )
             )
-        if sim is not None:
+        if sim is not None or composed_refit:
             stages.append(
                 build_stage_execution_provenance(
                     stage="diagnose",
@@ -542,7 +559,7 @@ def _run(
                     wasm_available=wasm_available,
                     operation_counts={
                         "python_diagnose_runs": len(trained["diagnostic"].get("runs", [])),
-                        **sim["counters"],
+                        **(sim["counters"] if sim is not None else {}),
                     },
                 )
             )
@@ -556,7 +573,7 @@ def _run(
 
     resolved: Any = problem
     evidence: dict[str, Any] = {}
-    if problem.terminal_lqr is not None and route.required_execution_stage != "critic_vi":
+    if problem.terminal_lqr is not None and route.required_execution_stage is None:
         from control_lab.optimization.optimal_control.terminal_lqr import terminal_lqr_evidence
         from control_lab.optimization.optimal_control.terminal_meshless import (
             resolve_meshless_terminal,
@@ -570,8 +587,6 @@ def _run(
         )
         evidence["target_lqr"] = terminal_lqr_evidence(resolved.terminal_controller)
     if critic_only:
-        from control_lab.io.meshless import build_critic_snapshot
-
         trained = train_vi()
         critic_stages = training_stages(trained, refit=False)
         if route.required_execution_stage == "critic_vi":
@@ -595,6 +610,11 @@ def _run(
     if operation == TRAIN:
         if weights is not None:
             trained = train_vi(frozen=validate_refit_critic(problem, weights))
+            if composed_refit:
+                snapshot = build_critic_snapshot(problem, trained["critic"])
+                if snapshot["critic_weights_hash"] != weights["critic_weights_hash"]:
+                    raise InternalError("O reajuste alterou o crítico congelado.")
+                evidence["target_lqr"] = trained["target_lqr"]
         elif problem.training_method == "harmonic_vi":
             trained = train_vi()
         else:

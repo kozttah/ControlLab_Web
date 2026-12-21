@@ -29,6 +29,7 @@ class KernelRoute:
     stage_adapters: Mapping[str, Any] | None = None
     required_execution_counts: tuple[str, ...] = ()
     required_execution_stage: str | None = None
+    required_stage_counts: tuple[tuple[str, str], ...] = ()
 
     def stage_adapter(self, name: str) -> Any:
         return None if self.stage_adapters is None else self.stage_adapters.get(name)
@@ -38,15 +39,15 @@ class KernelRoute:
         return None if sim is None else {"sim_fn": sim["sim_fn"], "counters": {}}
 
     def require_execution(self, stages: list[dict[str, Any]]) -> None:
+        checks = (
+            *((self.required_execution_stage, key) for key in self.required_execution_counts),
+            *self.required_stage_counts,
+        )
         missing = [
             key
-            for key in self.required_execution_counts
+            for stage, key in checks
             if not any(
-                row["operation_counts"].get(key, 0) > 0
-                and (
-                    self.required_execution_stage is None
-                    or row["stage"] == self.required_execution_stage
-                )
+                row["operation_counts"].get(key, 0) > 0 and (stage is None or row["stage"] == stage)
                 for row in stages
             )
         ]
@@ -147,6 +148,8 @@ def resolve_kernel_route(
     point_terminal: bool = False,
     critic_only: bool = False,
     refit: bool = False,
+    refit_rb: bool = False,
+    refit_has_b: bool = False,
     adapters: Mapping[str, Any] | None = None,
 ) -> KernelRoute:
     """Admit only already verified production routes, independently of adapter presence."""
@@ -245,32 +248,57 @@ def resolve_kernel_route(
     if operation not in _TRAIN:
         raise ValueError(f"Operação sem contrato de roteamento: {operation}.")
     if point_terminal:
-        if training_method == "harmonic_vi" and critic_only and requested == "rust_wasm":
-            supplied = adapters or {}
-            vi = supplied.get("rust_kernels")
-            terminal = supplied.get("terminal_kernel")
-            vi_map: Mapping[str, Any] = vi if isinstance(vi, Mapping) else {}
+        supplied = adapters or {}
+        vi = supplied.get("rust_kernels")
+        terminal = supplied.get("terminal_kernel")
+        vi_map: Mapping[str, Any] = vi if isinstance(vi, Mapping) else {}
+        rb_selected = refit and refit_rb and supplied.get("point_refit_rb_attempted") is True
+        if (
+            training_method == "harmonic_vi"
+            and (critic_only or rb_selected)
+            and requested == "rust_wasm"
+        ):
+            required: tuple[str, ...] = ("domain_vi_fn", "vjp_fn")
+            if rb_selected:
+                required += ("network_forward", "network_vjp")
+            physical = ("rust_domain_rk4_rows", "rust_saved_rk4_rows", "rust_terminal_rows")
+            actor_counts = (
+                "rust_actor_mlp_forward_rows",
+                "rust_actor_mlp_vjp_rows",
+                *(physical if refit_has_b else ()),
+            )
             complete = (
                 vi_map.get("retained_rk4") is True
-                and all(callable(vi_map.get(key)) for key in ("domain_vi_fn", "vjp_fn"))
+                and all(callable(vi_map.get(key)) for key in required)
                 and callable(terminal)
             )
             return KernelRoute(
                 operation,
                 requested,
                 complete,
-                ("vi", "terminal_evaluation") if complete else (),
-                None if complete else "wasm_unavailable",
-                adapter={**vi_map, "terminal_fn": terminal} if complete else None,
-                force_unavailable=not complete,
-                required_execution_counts=(
-                    "rust_domain_rk4_rows",
-                    "rust_saved_rk4_rows",
-                    "rust_terminal_rows",
+                (
+                    ("critic_teacher", "actor", "terminal_evaluation")
+                    if rb_selected
+                    else ("vi", "terminal_evaluation")
                 )
                 if complete
                 else (),
-                required_execution_stage="critic_vi" if complete else None,
+                None if complete else "wasm_unavailable",
+                adapter={
+                    **vi_map,
+                    "terminal_fn": terminal,
+                    **({"ellipsoid_refit_rb": True} if rb_selected else {}),
+                }
+                if complete
+                else None,
+                force_unavailable=not complete,
+                required_execution_counts=physical if complete else (),
+                required_execution_stage=("critic_teacher" if rb_selected else "critic_vi")
+                if complete
+                else None,
+                required_stage_counts=tuple(("actor_refine", key) for key in actor_counts)
+                if complete and rb_selected
+                else (),
             )
         partial = _new_route(
             operation, requested, adapters, terminal=True, simulation=not critic_only

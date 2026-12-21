@@ -13,14 +13,16 @@ GPI_BATCH_ROWS = 128
 class GPIBatch:
     """Accelerate admissible holds; preserve scalar failure classifications on rejects."""
 
+    _training_method = "gpi"
+
     def __init__(self, problem, model, kernels, cancel):
         if (
-            getattr(problem, "training_method", "gpi") != "gpi"
+            getattr(problem, "training_method", "gpi") != self._training_method
             or getattr(problem, "terminal_lqr", None) is not None
             or hasattr(problem, "dynamics_at")
         ):
             raise ValidationError(
-                "GPI Rust em lotes requer GPI convencional declarativo e alvo caixa."
+                f"GPI Rust em lotes ({self._training_method}) requer modelo declarativo e alvo caixa."
             )
         self.model = model
         self.cancel = cancel

@@ -6,16 +6,26 @@ from .reverse_gpi_rk4 import harmonic_hold_vjp
 from .reverse_gpi_tape import ReverseTape
 
 
-def adjoint_problem_score(
-    problem, model, network, *, cancel=None, batched=False, rust_context=None
-):
+def reverse_tapes(problem):
+    """Compile the reference dynamics and (when symbolic) cost tapes once."""
     symbols = [v.name for v in (*problem.states, *problem.actions)]
-    tape = ReverseTape(problem.dynamics, symbols)
+    cost = problem.cost
+    return (
+        ReverseTape(problem.dynamics, symbols),
+        ReverseTape([cost], symbols)
+        if cost is not None and not hasattr(cost, "state_reference")
+        else None,
+    )
+
+
+def adjoint_problem_score(
+    problem, model, network, *, cancel=None, batched=False, rust_context=None, tapes=None
+):
+    tape, cost_tape = reverse_tapes(problem) if tapes is None else tapes
     n = len(problem.states)
     sx = (model.state_upper - model.state_lower) / 2
     cost = problem.cost
     qt = hasattr(cost, "state_reference")
-    cost_tape = ReverseTape([cost], symbols) if cost is not None and not qt else None
 
     def cost_gradient(x, u):
         if qt:

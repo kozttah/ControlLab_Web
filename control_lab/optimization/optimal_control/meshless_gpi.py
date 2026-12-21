@@ -451,12 +451,22 @@ def estimate_meshless_gpi_resources(problem, options=None):
 
 
 def train_meshless_gpi(
-    problem, options=None, *, progress=None, cancelled=None, rust_gpi_kernels=None
+    problem,
+    options=None,
+    *,
+    progress=None,
+    cancelled=None,
+    rust_gpi_kernels=None,
+    rust_direct_gpi_kernels=None,
 ):
-    """Optionally inject the conventional GPI batch kernels without ctypes."""
+    """Optionally inject distinct conventional/direct GPI kernels without ctypes."""
     from .gpi_batch import GPI_BATCH_ROWS, GPIBatch
 
-    if rust_gpi_kernels is not None and getattr(problem, "training_method", "gpi") != "gpi":
+    method = getattr(problem, "training_method", "gpi")
+    direct = method == "direct_gpi"
+    if rust_direct_gpi_kernels is not None and not direct:
+        raise ValidationError("Kernels de adjunto em lotes são exclusivos da GPI direta.")
+    if rust_gpi_kernels is not None and method != "gpi":
         raise ValidationError("Kernels GPI em lotes são exclusivos da GPI convencional.")
     if getattr(problem, "training_method", "gpi") == "harmonic_vi":
         if options is not None:
@@ -481,6 +491,10 @@ def train_meshless_gpi(
         if rust_gpi_kernels is not None
         else 0
     )
+    if rust_direct_gpi_kernels is not None:
+        from .direct_gpi_batch import direct_workspace_bound
+
+        gpi_batch_bytes = direct_workspace_bound(problem, spec)
     if resources["estimated_peak_bytes"] + gpi_batch_bytes > ceiling:
         raise ResourceLimitError("Orçamento sem malha insuficiente para treino e bateria.")
     largest_network = max(resources["actor_parameters"], resources["critic_parameters"])
@@ -488,9 +502,17 @@ def train_meshless_gpi(
     if spec.points <= largest_network:
         raise ValidationError(coverage_error)
     model = MeshlessModel.from_problem(problem)
-    batch = (
-        GPIBatch(problem, model, rust_gpi_kernels, cancel) if rust_gpi_kernels is not None else None
-    )
+    if rust_direct_gpi_kernels is not None:
+        from .direct_gpi_batch import DirectGPIBatch
+
+        batch = DirectGPIBatch(problem, model, rust_direct_gpi_kernels, cancel, spec)
+        actor_kernels = rust_direct_gpi_kernels
+    elif rust_gpi_kernels is not None:
+        batch = GPIBatch(problem, model, rust_gpi_kernels, cancel)
+        actor_kernels = rust_gpi_kernels
+    else:
+        batch = None
+        actor_kernels = None
     rng = np.random.default_rng(spec.seed)
     samples = model.sample_splits(spec.points, spec.validation_points, 1, spec.seed)
     x, val = np.asarray(samples["train"]), np.asarray(samples["validation"])
@@ -505,19 +527,22 @@ def train_meshless_gpi(
     else:
         from .actor_network import AcceleratedActor
 
-        if not all(callable(rust_gpi_kernels.get(k)) for k in ("network_forward", "network_vjp")):
+        if not all(callable(actor_kernels.get(k)) for k in ("network_forward", "network_vjp")):
             raise ValidationError("A GPI Rust requer os kernels forward/VJP do ator.")
         actor = AcceleratedActor(
-            n, m, rng, actor_hidden, {**rust_gpi_kernels, "counters": batch.counters}, cancel
+            n, m, rng, actor_hidden, {**actor_kernels, "counters": batch.counters}, cancel
         )
-    direct = getattr(problem, "training_method", "gpi") == "direct_gpi"
     if direct and (problem.use_gauss_newton or spec.warmup):
         raise ValidationError("GPI direta exige GN desativado e aquecimento supervisionado zero.")
+    batch_score = None
     if direct:
         from .reverse_objective import adjoint_problem_score
 
-        score_action = adjoint_problem_score(problem, model, critic, cancel=cancel)
         action_scale = (model.action_upper - model.action_lower) / 2
+        if rust_direct_gpi_kernels is not None:
+            batch_score = batch.bind_score(critic)
+        else:
+            score_action = adjoint_problem_score(problem, model, critic, cancel=cancel)
     direct_actor_updates = 0
 
     def direct_actor_epoch():
@@ -529,19 +554,29 @@ def train_meshless_gpi(
             if cancel():
                 return None
             ids = order[start : start + spec.batch_size]
-            y, activations, _ = actor.forward(normx[ids])
-            gradients = np.zeros_like(y)
-            for k, i in enumerate(ids):
-                try:
-                    result = score_action(x[i], model.denormalize_action(y[k]))
-                except CancelledError:
-                    return None
-                valid_count += int(result.valid)
-                total += result.value
-                if result.valid:
-                    gradients[k] = result.du * action_scale / len(ids)
-            if np.any(gradients):
-                actor.apply_output_gradient(y, activations, gradients)
+            try:
+                y, activations, _ = actor.forward(normx[ids])
+                gradients = np.zeros_like(y)
+                if batch_score is None:
+                    for k, i in enumerate(ids):
+                        result = score_action(x[i], model.denormalize_action(y[k]))
+                        valid_count += int(result.valid)
+                        total += result.value
+                        if result.valid:
+                            gradients[k] = result.du * action_scale / len(ids)
+                else:
+                    commands = model.denormalize_action(y)
+                    for a in range(0, len(ids), batch.width):
+                        segment = slice(a, a + batch.width)
+                        result = batch_score(x[ids[segment]], commands[segment])
+                        valid_count += int(result.valid.sum())
+                        for value in result.value:
+                            total += float(value)
+                        gradients[segment] = result.du * action_scale / len(ids)
+                if np.any(gradients):
+                    actor.apply_output_gradient(y, activations, gradients)
+            except CancelledError:
+                return None
         direct_actor_updates += 1
         return {
             "actor_updates": direct_actor_updates,
@@ -824,7 +859,11 @@ def train_meshless_gpi(
     training_seconds = perf_counter() - start
     probes = None
     if not stopped and direct:
+        if batch is not None:
+            actor.kernels = None  # independent validation policy; fixed RK4 still batched
         actor_eval = evaluation(val)
+        if actor_eval is None and batch is not None:
+            stopped = True
         if actor_eval is not None:
             residual = actor_eval[0].ravel() - np.asarray([value(xi) for xi in val])
             predictions = np.asarray([model.normalize_action(policy(xi)) for xi in val])

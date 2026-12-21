@@ -48,10 +48,12 @@ export interface StageDiagnosticView {
   executedInRust: boolean;
   countsSummary: string;
   fallbackDetail: string;
+  elapsedSeconds?: number;
 }
 
 export interface FormattedExecutionProvenance {
   badge: string;
+  requestedLabel: string;
   detail: string;
   isFallback: boolean;
   isHybrid: boolean;
@@ -70,6 +72,9 @@ export interface FormattedExecutionProvenance {
 }
 
 const FALLBACK_COPY: Record<string, string> = {
+  auto_profile_not_promoted: "Este perfil ainda não foi habilitado para Rust/WASM no modo Automático.",
+  unsupported_grid_profile: "O perfil de malha solicitado não tem suporte em Rust/WASM.",
+  picard_indicator_recovered_python: "O indicador adaptativo foi recuperado em Python após a não convergência de Picard.",
   unsupported_meshless_profile: "Treino incompatível com Rust/WASM; executado em Python.",
   diagnostic_uses_python_reference: "Diagnóstico executado no motor Python de referência.",
   wasm_unavailable: "Executado em Python (módulo acelerado indisponível neste dispositivo).",
@@ -79,6 +84,7 @@ const FALLBACK_COPY: Record<string, string> = {
   runtime_disposed: "Executado em Python (instância acelerada encerrada).",
   stiff_picard_fallback: "Recuperado no motor Python verificado para dinâmica rígida.",
   not_dispatched_to_wasm: "Módulo disponível, mas etapa executada no motor Python de referência.",
+  terminal_setup_uses_python_reference: "A preparação do alvo LQR é calculada em Python.",
   terminal_lqr_uses_python_reference: "Alvo LQR terminal executado no motor Python de referência.",
   rust_native_unavailable: "Executado em Python (biblioteca acelerada não disponível neste ambiente).",
 };
@@ -90,18 +96,28 @@ const STAGE_LABELS: Record<string, string> = {
   critic_vi: "Crítico (VI harmônica)",
   actor_refine: "Ator (refinamento)",
   diagnose: "Bateria de diagnóstico",
+  rollout: "Simulação em malha fechada",
+  terminal_evaluation: "Avaliação do alvo terminal",
+  gpi: "Treino GPI por alvos",
+  direct_gpi: "Treino GPI direto",
+  critic_teacher: "Busca dos comandos de referência",
+  simulate: "Simulação",
+  vi: "Iteração de valor",
+  actor: "Ator",
+  tape: "Avaliação da dinâmica",
+
 };
 
 export function describeFallbackReason(reason: string | null): string {
   if (!reason) return "";
   if (reason in FALLBACK_COPY) return FALLBACK_COPY[reason];
   if (reason.startsWith("picard_failures_")) {
-    return "Recuperado no motor Python verificado após não convergência de Picard em dinâmica rígida.";
+    return "Recuperado no motor Python após não convergência de Picard.";
   }
   if (reason.startsWith("load_failed")) {
     return "Executado em Python (não foi possível carregar o módulo acelerado).";
   }
-  return "Executado no motor Python de referência.";
+  return "O motor não forneceu uma explicação detalhada para este código.";
 }
 
 export function formatOptimalEngineStatus(report: OptimalEngineReport): FormattedEngineStatus {
@@ -213,11 +229,11 @@ export function buildEngineSelectorOptions(state: EngineSelectorState): EngineOp
     },
     {
       value: "rust_wasm",
-      label: state.wasmAvailable ? "Rust/WASM (acelerado)" : "Rust/WASM (indisponível)",
+      label: state.wasmAvailable ? "Rust/WASM" : "Rust/WASM (indisponível)",
       description: state.wasmAvailable
         ? "Aceleração numérica em WebAssembly com recuperação explícita em Python."
         : describeFallbackReason(state.unavailableReason ?? "wasm_unavailable"),
-      disabled: !state.wasmAvailable,
+      disabled: !state.wasmAvailable && selected !== "rust_wasm",
       selected: selected === "rust_wasm",
     },
     {
@@ -237,6 +253,7 @@ function formatStageEntry(st: OptimalStageProvenanceDto): StageDiagnosticView {
       : st.engine_effective === "hybrid"
         ? "Híbrido (Rust/WASM + Python)"
         : "Python";
+  const elapsedSeconds=readEngineElapsed(st);
   const entries = Object.entries(st.operation_counts).filter(([, v]) => v > 0);
   const countsSummary = entries.length
     ? entries.map(([k, v]) => `${k}: ${v}`).join(", ")
@@ -249,6 +266,7 @@ function formatStageEntry(st: OptimalStageProvenanceDto): StageDiagnosticView {
     executedInRust: st.executed_in_rust,
     countsSummary,
     fallbackDetail: describeFallbackReason(st.fallback_reason),
+    ...(elapsedSeconds===undefined?{}:{elapsedSeconds}),
   };
 }
 
@@ -273,9 +291,9 @@ export function formatExecutionProvenance(
   const detail = isFallback
     ? describeFallbackReason(provenance.fallback_reason)
     : isHybrid
-      ? "Etapas numéricas aceleradas em Rust/WASM combinadas com operações mantidas em Python."
+      ? "O motor registrou operações em Rust/WASM e em Python."
       : provenance.engine_effective === "rust_wasm"
-        ? "Etapas executadas com aceleração Rust/WASM comprovada."
+        ? "O motor registrou execução em Rust/WASM; isso não mede ganho de velocidade."
         : "Executado integralmente no motor Python de referência.";
 
   const exportedStages: Record<
@@ -292,6 +310,7 @@ export function formatExecutionProvenance(
 
   return {
     badge,
+    requestedLabel: engineChoiceLabel(provenance.engine_requested),
     detail,
     isFallback,
     isHybrid,
@@ -308,4 +327,57 @@ export function formatExecutionProvenance(
       stages: exportedStages,
     },
   };
+}
+
+
+export function engineChoiceLabel(choice: OptimalEngineChoice): string {
+  return choice==="rust_wasm"?"Rust/WASM":choice==="auto"?"Automático":"Python";
+}
+
+export function readEngineElapsed(raw: unknown): number | undefined {
+  if(!raw||typeof raw!=="object"||!("elapsed_seconds" in raw))return undefined;
+  const elapsed=raw.elapsed_seconds;
+  return typeof elapsed==="number"&&Number.isFinite(elapsed)&&elapsed>=0?elapsed:undefined;
+}
+
+/** Availability describes this preparation, not execution or other stages. */
+export function describeEngineCapabilities(raw: unknown): string | undefined {
+  if(!raw||typeof raw!=="object"||!("wasm_available" in raw)||typeof raw.wasm_available!=="boolean")return undefined;
+  const code="fallback_reason" in raw?raw.fallback_reason:null;
+  const reason=code==="wasm_unavailable"?""
+    :code==="unsupported_meshless_profile"?"Perfil sem malha não habilitado nesta verificação."
+    :typeof code==="string"?describeFallbackReason(code):"";
+  const stages="supported_stages" in raw&&Array.isArray(raw.supported_stages)
+    ? raw.supported_stages.filter((v):v is string=>typeof v==="string").map(v=>STAGE_LABELS[v]??v):[];
+  const status=raw.wasm_available?"Módulo Rust/WASM disponível para esta verificação."
+    :"Esta preparação não confirmou a disponibilidade de Rust/WASM; a execução verifica a rota efetiva.";
+  return [status,stages.length?`Perfis informados: ${stages.join(", ")}.`:"",reason,
+    "Disponibilidade não confirma execução nem ganho de velocidade."].filter(Boolean).join(" ");
+}
+
+
+export function adaptiveStageTimings(raw: unknown): Map<number, {label:string; seconds:number; rustSeconds?:number}[]> {
+  const timings=new Map<number,{label:string; seconds:number; rustSeconds?:number}[]>();
+  if(!Array.isArray(raw))return timings;
+  const labels:Record<string,string>={transport:"Transporte",howard:"Howard",indicators:"Indicadores"};
+  for(const entry of raw){
+    if(!entry||!Number.isSafeInteger(entry.level)||entry.level<0||!entry.stages||typeof entry.stages!=="object")continue;
+    const rows=Object.entries(entry.stages).flatMap(([key,rawStage])=>{
+      if(!labels[key]||!rawStage||typeof rawStage!=="object"||!("seconds" in rawStage))return [];
+      const {seconds}=rawStage;
+      if(typeof seconds!=="number"||!Number.isFinite(seconds)||seconds<0)return [];
+      const rust="rust_advance_seconds" in rawStage?rawStage.rust_advance_seconds:undefined;
+      return [{label:labels[key],seconds,
+        ...(typeof rust==="number"&&Number.isFinite(rust)&&rust>0?{rustSeconds:rust}:{})}];
+    });
+    if(rows.length)timings.set(entry.level,rows);
+  }
+  return timings;
+}
+
+
+/** The next request may use a different engine from the one that produced this snapshot. */
+export function applyEngineSelection<T extends object>(snapshot:T, choice:OptimalEngineChoice):
+  Omit<T,"engine_selection"> & {engine_selection:OptimalEngineChoice} {
+  return {...snapshot,engine_selection:choice};
 }

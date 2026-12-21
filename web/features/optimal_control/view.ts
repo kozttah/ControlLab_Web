@@ -14,9 +14,12 @@ import { NetworkArchitecture } from "./network_architecture.ts";
 import { meshlessVantExample, vantExampleDescription, vantExampleTitle } from "./vant_longitudinal.ts";
 import { element, show } from "../../app/optimal_control_ui_util.ts";
 import {
+  adaptiveStageTimings,
+  applyEngineSelection,
   buildEngineSelectorOptions,
+  describeEngineCapabilities,
+  engineChoiceLabel,
   formatExecutionProvenance,
-  resolveOptimalEngine,
   restoreEngineSelection,
   serializeEngineSelection,
 } from "./engine_status.ts";
@@ -334,8 +337,16 @@ export class OptimalControlView {
     this.engineDiagnostic.id="optimal-engine-diagnostic";
     this.engineDiagnostic.setAttribute("role","status");
     this.engineDiagnostic.setAttribute("aria-live","polite");
+    this.engineSelect.setAttribute("aria-describedby",this.engineDiagnostic.id);
     engineRow.append(engineLabel,this.engineSelect,this.engineDiagnostic);
-    this.engineSelect.addEventListener("change",()=>this.refreshEngineNote());
+    this.engineSelect.addEventListener("change",()=>{
+      const observed=this.engineDiagnostic.querySelector(".optimal-engine-execution");
+      if(!observed){this.refreshEngineNote();return;}
+      this.engineDiagnostic.querySelector(".optimal-next-engine")?.remove();
+      this.engineDiagnostic.prepend(this.el("small",
+        `Motor selecionado para a próxima operação: ${engineChoiceLabel(this.selectedEngine())}.`,
+        "optimal-next-engine"));
+    });
     this.refreshEngineNote();
     grid.append(engineRow);
     const commands=this.el("div",undefined,"panel-actions"); grid.append(commands);
@@ -402,7 +413,7 @@ export class OptimalControlView {
       if (target instanceof this.doc.defaultView!.HTMLSelectElement && event.type!=="change") return;
       if (event.type==="change" && !(target instanceof this.doc.defaultView!.HTMLSelectElement)) return;
       if (target instanceof this.doc.defaultView!.HTMLElement) target.removeAttribute("aria-invalid");
-      if (target===example||target===this.configOnly||target===this.shapeStates||target===this.shapeActions||target===this.mode||
+      if (target===example||target===this.configOnly||target===this.shapeStates||target===this.shapeActions||target===this.mode||target===this.engineSelect||
           (target instanceof this.doc.defaultView!.Node && this.resultView.contains(target))) return;
       if (this.isMeshless() && target instanceof this.doc.defaultView!.Node && (this.batteryFields.contains(target)||target===this.localEnabled)) {
         if(this.meshlessResult) {
@@ -540,7 +551,7 @@ export class OptimalControlView {
         : numberText(problem.options?.[item.key]??item.initial);
     }
     this.refreshHints();
-    if(this.selectedEngine()==="auto")this.refreshEngineNote();
+    this.refreshEngineNote();
     this.updateControls();
   }
 
@@ -614,7 +625,7 @@ export class OptimalControlView {
     this.prepared=null; this.session=null; this.lastObservation=undefined; this.probe=undefined;
     this.preview.textContent=""; this.clearProgress(); this.resultView.replaceChildren(); this.observationView.replaceChildren();
     if(!this.busy) this.say("Configuração alterada. Verifique ou calcule novamente.");
-    if(this.selectedEngine()==="auto")this.refreshEngineNote();
+    this.refreshEngineNote();
     this.updateControls();
   }
   private updateControls(): void {
@@ -663,7 +674,7 @@ export class OptimalControlView {
     this.engineSelect.value=restoreEngineSelection(record.engine_selection);
     this.lastProvenance=record.engine_provenance;
     this.load(record.problem,record.observation,true);
-    if(record.engine_provenance) this.renderEngineProvenance(record.engine_provenance);
+    if(record.engine_provenance) this.renderEngineProvenance(record.engine_provenance,"Síntese salva");
     else this.refreshEngineNote();
     const terminal=terminalEvidence(this.doc,record.target_lqr);
     if(terminal)this.preview.append(terminal);
@@ -673,34 +684,35 @@ export class OptimalControlView {
   private selectedEngine(): OptimalEngineChoice {
     return serializeEngineSelection(restoreEngineSelection(this.engineSelect.value));
   }
-  private refreshEngineNote(): void {
-    const resolved=resolveOptimalEngine({
-      selected: this.selectedEngine(),
-      wasmAvailable: true,
-      rustEligible: this.isVi() && this.targetKind.value !== "point_lqr",
-    });
-    this.engineDiagnostic.replaceChildren(this.el("small",resolved.note));
+  private refreshEngineNote(capabilities?: unknown): void {
+    const label=engineChoiceLabel(this.selectedEngine());
+    const report=this.selectedEngine()==="python"?undefined:describeEngineCapabilities(capabilities);
+    const note=report??"O motor efetivo depende da operação e será informado após a execução.";
+    this.engineDiagnostic.replaceChildren(this.el("small",`Motor solicitado: ${label}. ${note}`));
   }
-  private renderEngineProvenance(prov: OptimalEngineProvenanceDto | undefined): void {
-    if (!prov) {
-      this.refreshEngineNote();
-      return;
-    }
-    this.lastProvenance=prov;
+
+  private engineExecutionView(prov:OptimalEngineProvenanceDto, heading:string):HTMLElement {
     const formatted=formatExecutionProvenance(prov);
-    const parts: HTMLElement[] = [
-      this.el("strong",formatted.badge),
-      this.el("small",` · ${formatted.detail}`),
-    ];
-    if (formatted.stages.length > 0) {
+    const section=this.el("div",undefined,"optimal-engine-execution");
+    section.append(this.el("p",heading),
+      this.el("strong",`Motor solicitado: ${formatted.requestedLabel} · ${formatted.badge}`),
+      this.el("p",formatted.detail));
+    if(formatted.stages.length){
       const list=this.el("ul",undefined,"optimal-engine-stages");
-      for (const st of formatted.stages) {
-        const extra=st.fallbackDetail ? ` (${st.fallbackDetail})` : "";
-        list.append(this.el("li",`${st.label}: ${st.effectiveLabel} · ${st.countsSummary}${extra}`));
+      for(const st of formatted.stages){
+        const measured=st.elapsedSeconds===undefined?"":` · ${show(st.elapsedSeconds)} s medidos`;
+        const fallback=st.fallbackDetail?` · ${st.fallbackDetail}`:"";
+        list.append(this.el("li",`${st.label}: ${st.effectiveLabel}${measured} · ${st.countsSummary}${fallback}`));
       }
-      parts.push(list);
+      section.append(list);
     }
-    this.engineDiagnostic.replaceChildren(...parts);
+    return section;
+  }
+
+  private renderEngineProvenance(prov: OptimalEngineProvenanceDto | undefined, heading="Síntese em malha"): void {
+    if(!prov){this.refreshEngineNote();return;}
+    this.lastProvenance=prov;
+    this.engineDiagnostic.replaceChildren(this.engineExecutionView(prov,heading));
   }
   private saveRecord():void {
     if(this.isMeshless()){this.saveMeshless();return;}
@@ -712,7 +724,7 @@ export class OptimalControlView {
     const engineField=engineChoice !== "python" ? { engine_selection: engineChoice } : {};
     this.record=this.configOnly.checked||!result
       ? {version:"1.0",problem,requires_recalculation:true,...engineField}
-      : {...result,problem,...engineField,...(this.lastObservation?{observation:this.lastObservation}:{})};
+      : applyEngineSelection({...result,problem,...(this.lastObservation?{observation:this.lastObservation}:{})},engineChoice);
     this.say("Registro atualizado no Workspace. Para gravá-lo em arquivo, use Salvar .ctrlab no cabeçalho.");
     this.opts.onRecordChange();
   }
@@ -790,8 +802,10 @@ export class OptimalControlView {
       await this.opts.client.init();
       if(this.probe!==identity||!this.current(identity)||this.disposed) return;
       this.restartRequired=false;
-      const response=await this.execute(ops.prepare,{problem},identity); if(!response||this.probe!==identity) return;
+      const selection=this.selectedEngine();
+      const response=await this.execute(ops.prepare,{problem,...(selection!=="python"?{engine:selection}:{})},identity); if(!response||this.probe!==identity) return;
       this.prepared=response.result as Preparation;
+      this.refreshEngineNote(this.prepared.engine_capabilities);
       const { budget, cost_assurance, dynamics_is_affine_in_actions }=this.prepared;
       this.preview.textContent=`Malha inicial: ${show(budget.nodes)} nós; ${show(budget.actions)} ações conjuntas; ${show(budget.pairs)} pares nó–ação; `+
         `estêncil de ${show(budget.stencil_width)}; ${show(budget.estimated_bytes/1048576)} MiB estimados para os dados numéricos (não é medição da RAM do navegador). `+
@@ -919,7 +933,8 @@ export class OptimalControlView {
     this.meshlessResult={problem:p,weights:record.snapshot??undefined,target_lqr:record.target_lqr,
       history:record.snapshot?.history as MeshlessResult["history"],diagnostic:record.diagnostic};
     this.drawMeshless(this.meshlessResult);
-    if(restoreEngine)this.refreshEngineNote();
+    if(restoreEngine&&record.engine_provenance)this.renderEngineProvenance(record.engine_provenance,"Execução sem malha salva");
+    else this.refreshEngineNote();
     this.say(record.snapshot?"Política sem malha reaberta. É possível repetir os testes sem retreinar.":"Configuração sem malha reaberta. Treine para obter a política.");
     this.updateControls();
   }
@@ -1020,7 +1035,8 @@ export class OptimalControlView {
       const engineChoice=this.selectedEngine();
       const response=await this.execute(meshlessOps[kind],{problem,profile:problem.profile,...(phase?{phase}:{}),...(kind==="diagnose"||(refit&&kind==="train")?{weights}:{}),...(engineChoice!=="python"?{engine:engineChoice}:{})},identity);
       if(!response||this.probe!==identity)return;
-      const result=response.result as MeshlessResult & { engine_provenance?: OptimalEngineProvenanceDto };
+      const result=response.result as MeshlessResult & { engine_provenance?: OptimalEngineProvenanceDto; engine_capabilities?:unknown };
+      if(kind==="prepare")this.refreshEngineNote(result.engine_capabilities);
       if(kind==="prepare"&&phase){
         this.showMeshlessPreview(result.problem??problem,result.budget,result.target_lqr);
         this.say("Orçamento da etapa verificado. Nenhum treino executado.");
@@ -1032,7 +1048,7 @@ export class OptimalControlView {
         this.criticHistory=result.vi_history;
         this.meshlessIdentity=identity;
         this.showMeshlessPreview(result.problem??problem,result.budget,result.target_lqr);
-        this.renderEngineProvenance(result.engine_provenance);
+        this.renderEngineProvenance(result.engine_provenance,"Treino do crítico");
         this.drawCritic();
         this.actorLoss.panel.open=true;
         this.say("Crítico pronto. Configure e treine o ator para executar a bateria em malha fechada.");
@@ -1041,7 +1057,7 @@ export class OptimalControlView {
       this.meshlessIdentity=identity;
       this.meshlessPrepared=result.problem??result.workspace_snapshot?.problem??problem;
       this.showMeshlessPreview(this.meshlessPrepared,result.budget,result.target_lqr);
-      if(result.engine_provenance)this.renderEngineProvenance(result.engine_provenance);
+      if(result.engine_provenance)this.renderEngineProvenance(result.engine_provenance,kind==="diagnose"?"Bateria de diagnóstico":phase==="actor"?"Treino do ator e diagnóstico":"Treino e diagnóstico");
       if(kind==="prepare"){this.say("Configuração validada; nenhum diagnóstico foi concluído.");return;}
       this.meshlessRecord=result.workspace_snapshot??(this.meshlessRecord?{...this.meshlessRecord,problem:this.meshlessPrepared,diagnostic:result.diagnostic}:undefined);
       this.meshlessResult={...previous,...result,problem:this.meshlessPrepared,weights:result.weights??(kind==="diagnose"?previous?.weights:undefined)};
@@ -1183,7 +1199,11 @@ export class OptimalControlView {
     }
     if(result.adaptive_history.length) {
       const list=this.el("ul");
-      for(const level of result.adaptive_history) list.append(this.el("li",`Nível ${level.level}: ${show(level.nodes)} nós, ${show(level.cells)} células, ${show(level.elapsed_seconds)} s, defeito amostrado ${show(level.sampled_defect)}.`));
+      const timings=adaptiveStageTimings(result.adaptive_engine_levels);
+      for(const level of result.adaptive_history){
+        const measured=timings.get(level.level)?.map(stage=>`${stage.label}: ${show(stage.seconds)} s${stage.rustSeconds===undefined?"":` (avanço Rust: ${show(stage.rustSeconds)} s)`}`).join("; ");
+        list.append(this.el("li",`Nível ${level.level}: ${show(level.nodes)} nós, ${show(level.cells)} células, ${show(level.elapsed_seconds)} s, defeito amostrado ${show(level.sampled_defect)}.${measured?` Tempos medidos: ${measured}.`:""}`));
+      }
       nodes.push(this.el("h4","Refinamentos da malha"));
       if(result.adaptive_history_decimated&&typeof result.adaptive_history_total==="number")nodes.push(this.el("p",
         `Exibindo ${result.adaptive_history.length} de ${result.adaptive_history_total} níveis registrados.`));
@@ -1210,14 +1230,17 @@ export class OptimalControlView {
     this.busy=true; const proof=this.opts.context(); this.probe=proof; this.updateControls();
     this.say("Simulando em malha fechada…");
     try {
-      const response=await this.execute(ops.rollout,{...observation,problem:this.withLocalChoice(session.result.problem),solution_token:session.token},session.identity);
+      const choice=this.selectedEngine();
+      const response=await this.execute(ops.rollout,{...observation,problem:this.withLocalChoice(session.result.problem),solution_token:session.token,
+        ...(choice!=="python"?{engine:choice}:{})},session.identity);
       if(!response||this.probe!==proof)return;
-      const result=response.result as Rollout;
+      const result=response.result as Rollout & {engine_provenance?:OptimalEngineProvenanceDto};
       this.lastObservation=["target_reached","simulation_horizon"].includes(result.stop_reason) &&
         observation.horizon/result.step <= 100_000 ? {...observation,step:result.step} : undefined;
       const description=`${describe(result.stop_reason)}. Tempo: ${show(result.times.at(-1)??0)} s; V̄(x₀): ${show(result.initial_value)}; custo acumulado: ${show(result.accumulated_cost)}. `+
         `Integrador: ${result.method}; subpasso: ${show(result.step)} s; retenção do comando: ${show(result.hold_period)} s.`;
       const nodes:HTMLElement[]=[this.el("p",description)];
+      if(result.engine_provenance)nodes.push(this.engineExecutionView(result.engine_provenance,"Simulação em malha fechada"));
       if(pointTarget(session.result.problem.target))nodes.push(contactMetrics(this.doc,result));
       if(result.detail)nodes.push(this.el("p",result.detail));
       if(result.warnings.includes("near_saturation")) nodes.push(this.el("p","Valor próximo da saturação. Valor finito não certifica chegada."));

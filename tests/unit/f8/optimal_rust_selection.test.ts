@@ -42,7 +42,8 @@ test("WP-18 selector exposes Python, Rust/WASM, and Rust-first Auto according to
     rustEligible: false,
     unavailableReason: "load_failed_http_404",
   });
-  assert.equal(optsNoWasm[1].disabled, true);
+  assert.equal(optsNoWasm[1].disabled, false);
+  assert.equal(optsNoWasm[1].selected, true);
   assert.match(optsNoWasm[1].label, /indisponível/i);
   const resolvedNoWasm = resolveOptimalEngine({
     selected: "rust_wasm",

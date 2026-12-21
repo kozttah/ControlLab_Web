@@ -5913,6 +5913,397 @@
       "handoff_ref": "docs/audits/handoffs/WP-P13-POINT-GPI-DIRECT.md",
       "assessed_commit": "38a88d8ca41861057b776983702ccf5284601a7f",
       "acceptance_scope": "forced_point_direct_gpi_worker_distinct_critic_fixed_and_retained_actor_native_lqr_stages_no_new_auto"
+    },
+    {
+      "wp_id": "WP-P13-MAX-01-F9-BASE",
+      "front": "f9-integration-qa",
+      "phase": "V2.0-Phase-13",
+      "title": "Fixar baseline e oráculos da extensão Rust/WASM",
+      "allowed_paths": [
+        "contracts/",
+        "tests/oracles/",
+        "tests/wasm/",
+        "tests/e2e/",
+        "tests/performance/",
+        "docs/audits/",
+        "docs/audits/handoffs/WP-P13-MAX-01-F9-BASE.md"
+      ],
+      "dependencies": [
+        "WP-P13-COV-14-F8-UI",
+        "WP-P13-POINT-GPI",
+        "WP-P13-POINT-GPI-DIRECT"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/oracles/test_rust_cov_base.py tests/oracles/test_reverse_gpi_oracles.py && python -m pytest -q tests/oracles/test_rust_cov_base.py -k rust_max_gpi_gn_oracle && python -m pytest -q tests/performance/test_rust_cov_profiles.py -k rust_max_gpi_gn_baseline_artifacts",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_RUST_MAX.md"
+    },
+    {
+      "wp_id": "WP-P13-MAX-02-F6-GPI-GN",
+      "front": "f6-optimization-lmi",
+      "phase": "V2.0-Phase-13",
+      "title": "Acelerar a propagação RK4 dos stencils e candidatos do GN específico do GPI",
+      "allowed_paths": [
+        "control_lab/optimization/optimal_control/",
+        "tests/unit/f6/",
+        "docs/audits/handoffs/WP-P13-MAX-02-F6-GPI-GN.md"
+      ],
+      "dependencies": [
+        "WP-P13-MAX-01-F9-BASE"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && cargo test --locked --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && cargo build --locked --release --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && python -m pytest -q tests/unit/f6/test_rust_cov_gpi.py tests/unit/f6/test_ellipsoid_gpi_native.py && python -m pytest -q tests/unit/f6/test_rust_cov_gpi.py -k rust_max_gpi_gn",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_RUST_MAX.md"
+    },
+    {
+      "wp_id": "WP-P13-MAX-03-F7-GPI-GN-WASM",
+      "front": "f7-worker-bridge",
+      "phase": "V2.0-Phase-13",
+      "title": "Transportar em lote as avaliações RK4 das sondas e candidatos GN do GPI",
+      "allowed_paths": [
+        "web/bridge/",
+        "web/worker/",
+        "web/storage/",
+        "tests/unit/f7/",
+        "docs/audits/handoffs/WP-P13-MAX-03-F7-GPI-GN-WASM.md"
+      ],
+      "dependencies": [
+        "WP-P13-MAX-02-F6-GPI-GN"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && npm --prefix web run typecheck && npm --prefix web run test:unit:f7 && npm --prefix web run build && (out=$(node --test --test-name-pattern=03-f7-gpi-gn-wasm tests/unit/f7/rust_cov_bridge.test.ts) && printf '%s\\n' \"$out\" | grep -E '^# pass [1-9][0-9]*$')",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_RUST_MAX.md"
+    },
+    {
+      "wp_id": "WP-P13-MAX-04-F1-GPI-GN-ROUTE",
+      "front": "f1-core-io",
+      "phase": "V2.0-Phase-13",
+      "title": "Contratar despacho do RK4 GN GPI com decisão GN no host",
+      "allowed_paths": [
+        "control_lab/core/",
+        "control_lab/diagnostics/",
+        "control_lab/io/",
+        "tests/unit/f1/",
+        "docs/audits/handoffs/WP-P13-MAX-04-F1-GPI-GN-ROUTE.md"
+      ],
+      "dependencies": [
+        "WP-P13-MAX-03-F7-GPI-GN-WASM"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f1/test_rust_cov_route.py tests/unit/f1/test_rust_cov_point_gpi.py && python -m pytest -q tests/unit/f1/test_rust_cov_route.py -k rust_max_gpi_gn",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_RUST_MAX.md"
+    },
+    {
+      "wp_id": "WP-P13-MAX-05-F9-GPI-GN-GATE",
+      "front": "f9-integration-qa",
+      "phase": "V2.0-Phase-13",
+      "title": "Auditar RK4 nativo e decisão GN de GPI no host",
+      "allowed_paths": [
+        "contracts/",
+        "tests/oracles/",
+        "tests/wasm/",
+        "tests/e2e/",
+        "tests/performance/",
+        "docs/audits/",
+        "docs/audits/handoffs/WP-P13-MAX-05-F9-GPI-GN-GATE.md"
+      ],
+      "dependencies": [
+        "WP-P13-MAX-04-F1-GPI-GN-ROUTE"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && npm --prefix web run build && python -m pytest -q tests/wasm/test_rust_cov_worker.py tests/unit/f7/rust_point_gpi_browser.py && python -m pytest -q tests/unit/f7/rust_point_gpi_absent_browser.py && python -m pytest -q tests/wasm/test_rust_cov_worker.py -k rust_max_gpi_gn",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_RUST_MAX.md"
+    },
+    {
+      "wp_id": "WP-P13-MAX-06-F6-TRACE",
+      "front": "f6-optimization-lmi",
+      "phase": "V2.0-Phase-13",
+      "title": "Instrumentar o motor e portar a proposta GN do GPI além da propagação",
+      "allowed_paths": [
+        "control_lab/optimization/optimal_control/",
+        "tests/unit/f6/",
+        "docs/audits/handoffs/WP-P13-MAX-06-F6-TRACE.md"
+      ],
+      "dependencies": [
+        "WP-P13-MAX-05-F9-GPI-GN-GATE"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && cargo test --locked --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && cargo build --locked --release --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && python -m pytest -q tests/unit/f6/test_rust_cov_adapt.py tests/unit/f6/test_rust_cov_gpi.py tests/unit/f6/test_rust_cov_loss.py tests/unit/f6/test_rust_cov_sim.py && python -m pytest -q tests/unit/f6/test_rust_cov_gpi.py -k rust_max_trace && python -m pytest -q tests/unit/f6/test_rust_cov_gpi.py -k rust_max_gpi_gn_full_proposal",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_RUST_MAX.md"
+    },
+    {
+      "wp_id": "WP-P13-MAX-07-F7-TRACE",
+      "front": "f7-worker-bridge",
+      "phase": "V2.0-Phase-13",
+      "title": "Instrumentar a ponte e integrar o GN GPI completo provado",
+      "allowed_paths": [
+        "web/bridge/",
+        "web/worker/",
+        "web/storage/",
+        "tests/unit/f7/",
+        "docs/audits/handoffs/WP-P13-MAX-07-F7-TRACE.md"
+      ],
+      "dependencies": [
+        "WP-P13-MAX-06-F6-TRACE"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && npm --prefix web run typecheck && npm --prefix web run test:unit:f7 && npm --prefix web run build && (out=$(node --test --test-name-pattern=07-f7-trace tests/unit/f7/rust_cov_bridge.test.ts) && printf '%s\\n' \"$out\" | grep -E '^# pass [1-9][0-9]*$') && (out=$(node --test --test-name-pattern=07-f7-gpi-gn-full tests/unit/f7/rust_cov_bridge.test.ts) && printf '%s\\n' \"$out\" | grep -E '^# pass [1-9][0-9]*$')",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_RUST_MAX.md"
+    },
+    {
+      "wp_id": "WP-P13-MAX-08-F6-RESIDENT",
+      "front": "f6-optimization-lmi",
+      "phase": "V2.0-Phase-13",
+      "title": "Manter modelo, derivadas, redes e Adam residentes",
+      "allowed_paths": [
+        "control_lab/optimization/optimal_control/",
+        "tests/unit/f6/",
+        "docs/audits/handoffs/WP-P13-MAX-08-F6-RESIDENT.md"
+      ],
+      "dependencies": [
+        "WP-P13-MAX-07-F7-TRACE"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && cargo test --locked --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && cargo build --locked --release --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && python -m pytest -q tests/unit/f6/test_rust_cov_gpi.py tests/unit/f6/test_rust_cov_direct.py tests/unit/f6/test_rust_cov_loss.py tests/unit/f6/test_actor_loss_train.py && python -m pytest -q tests/unit/f6/test_rust_cov_loss.py -k rust_max_resident",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_RUST_MAX.md"
+    },
+    {
+      "wp_id": "WP-P13-MAX-09-F7-RESIDENT",
+      "front": "f7-worker-bridge",
+      "phase": "V2.0-Phase-13",
+      "title": "Integrar sessões residentes e invalidação no Worker",
+      "allowed_paths": [
+        "web/bridge/",
+        "web/worker/",
+        "web/storage/",
+        "tests/unit/f7/",
+        "docs/audits/handoffs/WP-P13-MAX-09-F7-RESIDENT.md"
+      ],
+      "dependencies": [
+        "WP-P13-MAX-08-F6-RESIDENT"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && npm --prefix web run typecheck && npm --prefix web run test:unit:f7 && npm --prefix web run build && (out=$(node --test --test-name-pattern=09-f7-resident tests/unit/f7/rust_cov_bridge.test.ts) && printf '%s\\n' \"$out\" | grep -E '^# pass [1-9][0-9]*$')",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_RUST_MAX.md"
+    },
+    {
+      "wp_id": "WP-P13-MAX-10-F1-RESIDENT",
+      "front": "f1-core-io",
+      "phase": "V2.0-Phase-13",
+      "title": "Preservar arquivos, recursos e contrato de composições residentes",
+      "allowed_paths": [
+        "control_lab/core/",
+        "control_lab/diagnostics/",
+        "control_lab/io/",
+        "tests/unit/f1/",
+        "docs/audits/handoffs/WP-P13-MAX-10-F1-RESIDENT.md"
+      ],
+      "dependencies": [
+        "WP-P13-MAX-09-F7-RESIDENT"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f1/test_rust_cov_rpc.py tests/unit/f1/test_rust_cov_route.py tests/unit/f1/test_actor_loss_contract.py tests/unit/f1/test_actor_loss_rpc.py && python -m pytest -q tests/unit/f1/test_rust_cov_route.py -k rust_max_resident && python -m pytest -q tests/unit/f1/test_rust_cov_route.py -k rust_max_point_losses_route && python -m pytest -q tests/unit/f1/test_rust_cov_route.py -k rust_max_gpi_gn_full_route",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_RUST_MAX.md"
+    },
+    {
+      "wp_id": "WP-P13-MAX-11-F6-POINT-LOSS",
+      "front": "f6-optimization-lmi",
+      "phase": "V2.0-Phase-13",
+      "title": "Completar perdas e composição point/box",
+      "allowed_paths": [
+        "control_lab/optimization/optimal_control/",
+        "tests/unit/f6/",
+        "docs/audits/handoffs/WP-P13-MAX-11-F6-POINT-LOSS.md"
+      ],
+      "dependencies": [
+        "WP-P13-MAX-10-F1-RESIDENT",
+        "WP-P13-POINT-VI-REFIT-RB",
+        "WP-P13-POINT-GPI-DIRECT"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && cargo test --locked --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && cargo build --locked --release --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && python -m pytest -q tests/unit/f6/test_rust_cov_loss.py tests/unit/f6/test_ellipsoid_vi_rb_native.py tests/unit/f6/test_rust_cov_direct.py tests/unit/f6/test_rust_cov_sim.py && python -m pytest -q tests/unit/f6/test_rust_cov_loss.py -k rust_max_point_composition",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_RUST_MAX.md"
+    },
+    {
+      "wp_id": "WP-P13-MAX-12-F7-POINT-LOSS",
+      "front": "f7-worker-bridge",
+      "phase": "V2.0-Phase-13",
+      "title": "Integrar composição de métodos/perdas por rota",
+      "allowed_paths": [
+        "web/bridge/",
+        "web/worker/",
+        "web/storage/",
+        "tests/unit/f7/",
+        "docs/audits/handoffs/WP-P13-MAX-12-F7-POINT-LOSS.md"
+      ],
+      "dependencies": [
+        "WP-P13-MAX-11-F6-POINT-LOSS"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && npm --prefix web run typecheck && npm --prefix web run test:unit:f7 && npm --prefix web run build && python -m pytest -q tests/unit/f7/rust_point_rb_browser.py tests/unit/f7/rust_point_vi_browser.py && (out=$(node --test --test-name-pattern=12-f7-point-loss tests/unit/f7/rust_cov_bridge.test.ts) && printf '%s\\n' \"$out\" | grep -E '^# pass [1-9][0-9]*$') && python -m pytest -q tests/unit/f7/rust_point_rb_absent_browser.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_RUST_MAX.md"
+    },
+    {
+      "wp_id": "WP-P13-MAX-13-F6-ADAPT-REUSE",
+      "front": "f6-optimization-lmi",
+      "phase": "V2.0-Phase-13",
+      "title": "Reusar dinâmica e custo entre níveis adaptativos",
+      "allowed_paths": [
+        "control_lab/optimization/optimal_control/",
+        "tests/unit/f6/",
+        "docs/audits/handoffs/WP-P13-MAX-13-F6-ADAPT-REUSE.md"
+      ],
+      "dependencies": [
+        "WP-P13-MAX-07-F7-TRACE"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && cargo test --locked --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && cargo build --locked --release --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && python -m pytest -q tests/unit/f6/test_rust_cov_adapt.py tests/unit/f6/test_optimal_control_adaptive.py tests/unit/f6/test_optimal_control_adaptive_tensor.py && python -m pytest -q tests/unit/f6/test_rust_cov_adapt.py -k rust_max_adaptive_reuse",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_RUST_MAX.md"
+    },
+    {
+      "wp_id": "WP-P13-MAX-14-F7-ADAPT-REUSE",
+      "front": "f7-worker-bridge",
+      "phase": "V2.0-Phase-13",
+      "title": "Integrar invalidação, cancelamento e memória adaptativa",
+      "allowed_paths": [
+        "web/bridge/",
+        "web/worker/",
+        "web/storage/",
+        "tests/unit/f7/",
+        "docs/audits/handoffs/WP-P13-MAX-14-F7-ADAPT-REUSE.md"
+      ],
+      "dependencies": [
+        "WP-P13-MAX-13-F6-ADAPT-REUSE",
+        "WP-P13-MAX-10-F1-RESIDENT"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && npm --prefix web run typecheck && npm --prefix web run test:unit:f7 && npm --prefix web run build && python -m pytest -q tests/unit/f7/rust_point_grid_browser.py && python -m pytest -q tests/unit/f7/rust_point_grid_browser.py -k rust_max_adaptive_reuse",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_RUST_MAX.md"
+    },
+    {
+      "wp_id": "WP-P13-MAX-15-F6-SPECIALIZE",
+      "front": "f6-optimization-lmi",
+      "phase": "V2.0-Phase-13",
+      "title": "Investigar SIMD128, casos pequenos e paralelismo determinístico",
+      "allowed_paths": [
+        "control_lab/optimization/optimal_control/",
+        "tests/unit/f6/",
+        "docs/audits/handoffs/WP-P13-MAX-15-F6-SPECIALIZE.md"
+      ],
+      "dependencies": [
+        "WP-P13-MAX-12-F7-POINT-LOSS",
+        "WP-P13-MAX-14-F7-ADAPT-REUSE"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && cargo test --locked --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && cargo build --locked --release --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && python -m pytest -q tests/unit/f6/test_rust_cov_grid.py tests/unit/f6/test_rust_cov_gpi.py tests/unit/f6/test_rust_cov_loss.py && python -m pytest -q tests/unit/f6/test_rust_cov_grid.py -k rust_max_specialization",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_RUST_MAX.md"
+    },
+    {
+      "wp_id": "WP-P13-MAX-16-F7-SPECIALIZE",
+      "front": "f7-worker-bridge",
+      "phase": "V2.0-Phase-13",
+      "title": "Integrar somente as especializações validadas",
+      "allowed_paths": [
+        "web/bridge/",
+        "web/worker/",
+        "web/storage/",
+        "tests/unit/f7/",
+        "docs/audits/handoffs/WP-P13-MAX-16-F7-SPECIALIZE.md"
+      ],
+      "dependencies": [
+        "WP-P13-MAX-15-F6-SPECIALIZE"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && npm --prefix web run typecheck && npm --prefix web run test:unit:f7 && npm --prefix web run build && (out=$(node --test --test-name-pattern=16-f7-specialize tests/unit/f7/rust_cov_bridge.test.ts) && printf '%s\\n' \"$out\" | grep -E '^# pass [1-9][0-9]*$')",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_RUST_MAX.md"
+    },
+    {
+      "wp_id": "WP-P13-MAX-17-F9-MATRIX",
+      "front": "f9-integration-qa",
+      "phase": "V2.0-Phase-13",
+      "title": "Medir matriz de regressão, VANT literal e novas composições",
+      "allowed_paths": [
+        "contracts/",
+        "tests/oracles/",
+        "tests/wasm/",
+        "tests/e2e/",
+        "tests/performance/",
+        "docs/audits/",
+        "docs/audits/handoffs/WP-P13-MAX-17-F9-MATRIX.md"
+      ],
+      "dependencies": [
+        "WP-P13-MAX-05-F9-GPI-GN-GATE",
+        "WP-P13-MAX-12-F7-POINT-LOSS",
+        "WP-P13-MAX-14-F7-ADAPT-REUSE",
+        "WP-P13-MAX-16-F7-SPECIALIZE"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && npm --prefix web run build && python -m pytest -q tests/oracles/test_rust_cov_base.py tests/wasm/test_rust_cov_worker.py tests/performance/test_rust_cov_profiles.py tests/performance/test_optimal_control_budget.py && python -m pytest -q tests/performance/test_rust_cov_profiles.py -k rust_max_frozen_matrix",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_RUST_MAX.md"
+    },
+    {
+      "wp_id": "WP-P13-MAX-18-F1-AUTO-DECISION",
+      "front": "f1-core-io",
+      "phase": "V2.0-Phase-13",
+      "title": "Aplicar apenas eventual decisão explícita sobre Auto",
+      "allowed_paths": [
+        "control_lab/core/",
+        "control_lab/diagnostics/",
+        "control_lab/io/",
+        "tests/unit/f1/",
+        "docs/audits/handoffs/WP-P13-MAX-18-F1-AUTO-DECISION.md"
+      ],
+      "dependencies": [
+        "WP-P13-MAX-17-F9-MATRIX"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f1/test_rust_cov_route.py tests/unit/f1/test_rust_cov_point_grid.py tests/unit/f1/test_rust_cov_point_gpi.py tests/unit/f1/test_rust_cov_point_vi.py && python -m pytest -q tests/unit/f1/test_rust_cov_route.py -k rust_max_auto_decision",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_RUST_MAX.md"
+    },
+    {
+      "wp_id": "WP-P13-MAX-19-F8-UI",
+      "front": "f8-ui-charts",
+      "phase": "V2.0-Phase-13",
+      "title": "Representar escolha, execução e limites reais no painel",
+      "allowed_paths": [
+        "web/features/optimal_control/",
+        "web/charts/",
+        "web/app/",
+        "tests/unit/f8/",
+        "docs/audits/handoffs/WP-P13-MAX-19-F8-UI.md"
+      ],
+      "dependencies": [
+        "WP-P13-MAX-18-F1-AUTO-DECISION"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && npm --prefix web run typecheck && node --test tests/unit/f8/rust_cov_ui.test.ts && (out=$(node --test --test-name-pattern=19-f8-ui tests/unit/f8/rust_cov_ui.test.ts) && printf '%s\\n' \"$out\" | grep -E '^# pass [1-9][0-9]*$')",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_RUST_MAX.md"
+    },
+    {
+      "wp_id": "WP-P13-MAX-20-F9-CLOSE",
+      "front": "f9-integration-qa",
+      "phase": "V2.0-Phase-13",
+      "title": "Auditar a extensão máxima e o artefato servido",
+      "allowed_paths": [
+        "contracts/",
+        "tests/oracles/",
+        "tests/wasm/",
+        "tests/e2e/",
+        "tests/performance/",
+        "docs/audits/",
+        "README.md",
+        "docs/README.md",
+        "docs/architecture/",
+        "docs/manual/",
+        "docs/audits/handoffs/WP-P13-MAX-20-F9-CLOSE.md"
+      ],
+      "dependencies": [
+        "WP-P13-MAX-17-F9-MATRIX",
+        "WP-P13-MAX-19-F8-UI",
+        "WP-P13-COV-15-F9-CLOSE"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && npm --prefix web run build && python -m pytest -q tests/oracles/test_rust_cov_base.py tests/wasm/test_rust_cov_worker.py tests/e2e/test_rust_cov_ui.py tests/e2e/test_adaptive_ram.py tests/performance/test_rust_cov_profiles.py && python -m pytest -q tests/e2e/test_rust_cov_ui.py -k rust_max_public_close",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_RUST_MAX.md"
     }
   ],
   "audit_history": [
@@ -6274,9 +6665,29 @@
           "WP-P13-COV-12-F7-BRIDGE",
           "WP-P13-COV-13-F1-ROUTE",
           "WP-P13-COV-14-F8-UI",
-          "WP-P13-COV-15-F9-CLOSE"
+          "WP-P13-COV-15-F9-CLOSE",
+          "WP-P13-MAX-01-F9-BASE",
+          "WP-P13-MAX-02-F6-GPI-GN",
+          "WP-P13-MAX-03-F7-GPI-GN-WASM",
+          "WP-P13-MAX-04-F1-GPI-GN-ROUTE",
+          "WP-P13-MAX-05-F9-GPI-GN-GATE",
+          "WP-P13-MAX-06-F6-TRACE",
+          "WP-P13-MAX-07-F7-TRACE",
+          "WP-P13-MAX-08-F6-RESIDENT",
+          "WP-P13-MAX-09-F7-RESIDENT",
+          "WP-P13-MAX-10-F1-RESIDENT",
+          "WP-P13-MAX-11-F6-POINT-LOSS",
+          "WP-P13-MAX-12-F7-POINT-LOSS",
+          "WP-P13-MAX-13-F6-ADAPT-REUSE",
+          "WP-P13-MAX-14-F7-ADAPT-REUSE",
+          "WP-P13-MAX-15-F6-SPECIALIZE",
+          "WP-P13-MAX-16-F7-SPECIALIZE",
+          "WP-P13-MAX-17-F9-MATRIX",
+          "WP-P13-MAX-18-F1-AUTO-DECISION",
+          "WP-P13-MAX-19-F8-UI",
+          "WP-P13-MAX-20-F9-CLOSE"
         ],
-        "exit_work_package": "WP-P13-COV-15-F9-CLOSE"
+        "exit_work_package": "WP-P13-MAX-20-F9-CLOSE"
       }
     ]
   },

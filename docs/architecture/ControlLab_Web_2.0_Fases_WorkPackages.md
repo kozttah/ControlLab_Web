@@ -227,3 +227,7 @@ A ordem de implementação antecipa o contrato de seleção necessário ao Worke
 ### Extensão vigente da Fase 13 · Cobertura Rust/WASM
 
 A fila [Cobertura numérica](FASE_13_COBERTURA_RUST.md) sucede os sete pacotes PERF aceitos. Início em `WP-P13-COV-01-F9-BASE` e saída em `WP-P13-COV-15-F9-CLOSE`. Os fechamentos anteriores são históricos. A prévia já prioriza Rust na VI compatível.
+
+### Extensão máxima Rust/WASM — Fase 13
+
+A [proposta de extensão máxima](FASE_13_RUST_MAX.md) preserva os aceites anteriores e prioriza a Gauss–Newton específica do GPI, a execução residente e a nova auditoria por perfil. A fila pendente está em `PROJECT_STATE.json`. A abertura não muda o Automático, não publica release e não declara ganho antes das medições.

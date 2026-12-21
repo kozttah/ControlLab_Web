@@ -48,7 +48,7 @@
       "2026-12-17": 39,
       "2026-12-19": 1,
       "2026-12-20": 39,
-      "2026-12-21": 14
+      "2026-12-21": 15
     }
   },
   "audit_reference": {
@@ -5483,14 +5483,30 @@
         "control_lab/core/",
         "control_lab/io/",
         "tests/unit/f1/",
-        "docs/audits/handoffs/"
+        "docs/audits/handoffs/",
+        "tests/unit/f7/rust_cov_route_absent_browser.py",
+        "tests/unit/f7/rust_cov_route_browser.py",
+        "web/worker/optimal_rust_dispatch.ts",
+        "web/worker/pyodide_worker.ts"
       ],
       "dependencies": [
         "WP-P13-COV-12-F7-BRIDGE"
       ],
-      "acceptance_cmd": "python -m pytest -q tests/unit/f1/test_rust_execution_contract.py tests/unit/f1/test_rust_meshless_rpc.py tests/unit/f1/test_rust_cov_route.py",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/FASE_13_COBERTURA_RUST.md"
+      "acceptance_cmd": "python -m pytest -q tests/unit/f1/test_rust_execution_contract.py tests/unit/f1/test_rust_meshless_rpc.py tests/unit/f1/test_rust_cov_route.py && npm --prefix web run typecheck && npm --prefix web run test:unit:f7 && python -m pytest -q tests/unit/f7/rust_cov_route_browser.py && python -m pytest -q tests/unit/f7/rust_cov_route_absent_browser.py",
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/FASE_13_COBERTURA_RUST.md",
+      "supporting_ownership": {
+        "f7-worker-bridge": [
+          "tests/unit/f7/rust_cov_route_absent_browser.py",
+          "tests/unit/f7/rust_cov_route_browser.py",
+          "web/worker/optimal_rust_dispatch.ts",
+          "web/worker/pyodide_worker.ts"
+        ]
+      },
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-COV-13-F1-ROUTE.md",
+      "assessed_commit": "1719a9def9fb400e8f8e0ab1e37acc87f60faffb",
+      "acceptance_scope": "real_chromium_worker_explicit_supported_profiles_hybrid_stage_provenance_safe_fallback_no_new_auto"
     },
     {
       "wp_id": "WP-P13-COV-14-F8-UI",

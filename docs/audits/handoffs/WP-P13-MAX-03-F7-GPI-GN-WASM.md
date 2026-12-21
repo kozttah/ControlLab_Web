@@ -58,3 +58,12 @@ Em Node 24, o reporter TAP explícito estabiliza o rodapé `# pass` do gate.
 | 8 | Agrupamento bounded, buffers pós-grow e escopo por tarefa. |
 | 9 | Sem promessa de ganho ou Gauss–Newton integral nativo. |
 | 10 | Revisão independente F9 e contrato MAX-04 antes de publicação da rota. |
+
+## 5. Revisão independente
+
+- Revisor independente: F9, distinto da autoria F7.
+- Commit SHA auditado: ff14d21c779a66a803a1fcf8ba538601790e05bb
+- Data (UTC): 2026-12-21.
+- Veredito F9: accepted para a ponte privada, na árvore `868bda8434d5743773c0b6000d46bfa19d1d15dd` equivalente ao candidato `f413454a53d867e2d43dfb84db19f9e19f8c23d5`.
+
+A F9 reaplicou o patch exato e validou build fresco (48 ativos), TypeScript, formatação, Ruff/DOM, governança e TAP real. Node comprovou 258 linhas em blocos 256+2, crescimento de memória, bytes, cancelamento e ausência parcial de exportação. O autor rodou 146 testes F7 e o gate literal. O Chromium independente passou três jornadas (caixa e ponto em tarefas separadas e regressão da ponte COV12). Contagem lógica e resultados preservados: caixa 1.440 avaliações em 76 lotes; ponto 860 em 35, com 60 reavaliações host (subtotais). GN desligado não ganha crédito. Não há medição de velocidade, ativação pública, mudança no Automático ou migração de Jacobiano, solve, decisões e Adam neste pacote.

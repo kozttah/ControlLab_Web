@@ -48,7 +48,7 @@
       "2026-12-17": 39,
       "2026-12-19": 1,
       "2026-12-20": 39,
-      "2026-12-21": 23
+      "2026-12-21": 24
     }
   },
   "audit_reference": {
@@ -5978,8 +5978,12 @@
         "WP-P13-MAX-02-F6-GPI-GN"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && npm --prefix web run typecheck && npm --prefix web run test:unit:f7 && npm --prefix web run build && bash -o pipefail -c 'out=$(node --test --test-reporter=tap --test-name-pattern=03-f7-gpi-gn-wasm tests/unit/f7/rust_cov_bridge.test.ts) && printf '\"'\"'%s\\n'\"'\"' \"$out\" | grep -Eq '\"'\"'^# pass [1-9][0-9]*$'\"'\"' && printf '\"'\"'%s\\n'\"'\"' \"$out\" | grep -E '\"'\"'^ok [[:digit:]]+ - 03-f7-gpi-gn-wasm([[:space:]:]|$)'\"'\"' | grep -Eiv '\"'\"' #[[:space:]]*(skip|todo)([[:space:]]|$)'\"'\"''",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/FASE_13_RUST_MAX.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/FASE_13_RUST_MAX.md",
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-MAX-03-F7-GPI-GN-WASM.md",
+      "assessed_commit": "ff14d21c779a66a803a1fcf8ba538601790e05bb",
+      "acceptance_scope": "private_worker_bridge_only_gpi_gn_rk4_subsets_no_public_activation_no_auto"
     },
     {
       "wp_id": "WP-P13-MAX-04-F1-GPI-GN-ROUTE",

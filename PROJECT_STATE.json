@@ -47,7 +47,8 @@
       "2026-12-16": 9,
       "2026-12-17": 39,
       "2026-12-19": 1,
-      "2026-12-20": 39
+      "2026-12-20": 39,
+      "2026-12-21": 1
     }
   },
   "audit_reference": {
@@ -5206,8 +5207,12 @@
         "WP-P13-PERF-07-F9-BENCH"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python -m pytest -q tests/oracles/test_rust_cov_base.py",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/FASE_13_COBERTURA_RUST.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/FASE_13_COBERTURA_RUST.md",
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-COV-01-F9-BASE.md",
+      "acceptance_scope": "pre_port_independent_oracles_cpython_baseline_and_chromium_real_worker_legacy_grid_routing",
+      "assessed_commit": "7f7e1471c8e27fe7d6717ec3d0999509ed171459"
     },
     {
       "wp_id": "WP-P13-COV-02-F1-RPC",

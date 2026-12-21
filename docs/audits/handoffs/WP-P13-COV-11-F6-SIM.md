@@ -22,3 +22,25 @@ Adaptador Python: `sim_fn(graph, x, u, duration, *, mode, substeps, bounds) -> (
 Gate do pacote: Cargo locked, build release Wasm, três suítes Python normativas (grid, treino, simulação), Ruff 0.11.13 lint e formato. Revisão F9 pendente.
 
 Sonda CPython nativo exploratória, não navegador: cinco pares quentes alternados, BLAS 1. O custo total da simulação de um integrador de malha, 96 subpassos e custo simbólico, teve 10,29 → 18,88 ms (0,55×; não promover esta rota por desempenho). Bateria sem malha de 20D, catálogo de três ações, duas partidas e 32 subpassos por retenção: 62,31 → 3,75 ms (16,61×); não generalizar para ator, outras dimensões/catálogos ou Worker. Reprodução: no novo teste, `problem(cost="1+x1^2")` + solução Python, `rollout_policy(...,[.75],3,step=1/128)`; `meshless(selection="enumeration",dim=20)`, editar só `test_battery.substeps=32` e critico `Network(20,1,default_rng(9),False,hidden_layers=p.critic_hidden_layers).export()`. Comparar com e sem `sim_kernels=kernels()`.
+
+## Checklist do Apêndice E
+
+| Item | Evidência |
+|---|---|
+| 1 | ABI cl_sim_rk4_batch_v1, sem ligar rota pública. |
+| 2 | Contagens distinguem estágios nativos e seleção/diagnóstico host; bateladas canceladas não contam conclusão. |
+| 3 | Paridade de estado, custo e classificação das 3840 retenções de catálogo adicionais. |
+| 4 | F9 separada reproduziu fonte exata, incluindo níveis de subpasso e fronteiras a um ULP. |
+| 5 | Mudanças restritas à F6, seu teste e handoff. |
+| 6 | 44 Python independente, 51 autor; 10 Cargo, builds release nativo e Wasm, Ruff pinned. |
+| 7 | Contato/saída/cronologia e guarda de custo preservados em malha e sem malha. |
+| 8 | Entradas inválidas não entram no traço, máscara e cancelamento cobertos. |
+| 9 | CPython do autor: 0,55× para malha e 16,61× para catálogo 20D/32 subpassos; não promover malha. |
+| 10 | Sem inferência de browser, integração/diagnóstico integral ou melhora para outros perfis. |
+
+## 5. Revisão independente
+
+- Revisor independente: F9, distinto da autoria F6.
+- Commit SHA auditado: e822d6636ac89365baf0d07889746ddf1c7e73f5, árvore 15899515288daccac2859b27e89eb01f388c2db3 idêntica ao candidato d318e8b9253880e07ff0618769ede8b12c873f38.
+- Data (UTC): 2026-12-21.
+- Veredito F9: accepted para integração injetável de trajetórias, sem Worker, API pública ou ganho geral.

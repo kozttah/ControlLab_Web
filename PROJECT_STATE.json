@@ -48,7 +48,7 @@
       "2026-12-17": 39,
       "2026-12-19": 1,
       "2026-12-20": 39,
-      "2026-12-21": 20
+      "2026-12-21": 21
     }
   },
   "audit_reference": {
@@ -5861,6 +5861,58 @@
       "handoff_ref": "docs/audits/handoffs/WP-P13-POINT-GPI.md",
       "assessed_commit": "7798e1c150e90466bd78b122696b5f21eacb7fb5",
       "acceptance_scope": "forced_point_gpi_worker_same_stage_domain_rk4_terminal_lqr_and_mlp_cancel_atomic_no_new_auto"
+    },
+    {
+      "wp_id": "WP-P13-POINT-GPI-DIRECT",
+      "phase": "V2.0-Phase-13",
+      "front": "f1-core-io",
+      "title": "Compor GPI direta e região LQR no Worker",
+      "allowed_paths": [
+        "control_lab/core/optimal_kernel_dispatch.py",
+        "control_lab/core/rpc_meshless.py",
+        "control_lab/optimization/optimal_control/ellipsoid_direct.py",
+        "control_lab/optimization/optimal_control/ellipsoid_gpi.py",
+        "control_lab/optimization/optimal_control/meshless_gpi.py",
+        "docs/audits/handoffs/COV15-LQR-GPI-DIRECT-F6.md",
+        "tests/unit/f1/test_rust_cov_point_direct.py",
+        "tests/unit/f6/test_ellipsoid_direct_native.py",
+        "tests/unit/f7/rust_point_direct_absent_browser.py",
+        "tests/unit/f7/rust_point_direct_browser.py",
+        "tests/unit/f7/rust_point_vi_absent_browser.py",
+        "web/worker/pyodide_worker.ts",
+        "docs/audits/handoffs/WP-P13-POINT-GPI-DIRECT.md"
+      ],
+      "supporting_ownership": {
+        "f1-core-io": [
+          "control_lab/core/optimal_kernel_dispatch.py",
+          "control_lab/core/rpc_meshless.py",
+          "tests/unit/f1/test_rust_cov_point_direct.py"
+        ],
+        "f6-optimization-lmi": [
+          "control_lab/optimization/optimal_control/ellipsoid_direct.py",
+          "control_lab/optimization/optimal_control/ellipsoid_gpi.py",
+          "control_lab/optimization/optimal_control/meshless_gpi.py",
+          "docs/audits/handoffs/COV15-LQR-GPI-DIRECT-F6.md",
+          "tests/unit/f6/test_ellipsoid_direct_native.py"
+        ],
+        "f7-worker-bridge": [
+          "tests/unit/f7/rust_point_direct_absent_browser.py",
+          "tests/unit/f7/rust_point_direct_browser.py",
+          "tests/unit/f7/rust_point_vi_absent_browser.py",
+          "web/worker/pyodide_worker.ts"
+        ]
+      },
+      "dependencies": [
+        "WP-P13-POINT-GPI",
+        "WP-P13-COV-09-F6-DIRECT"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f1/test_rust_cov_point_direct.py tests/unit/f6/test_ellipsoid_direct_native.py && npm --prefix web run typecheck && python -m pytest -q tests/unit/f7/rust_point_direct_browser.py && python -m pytest -q tests/unit/f7/rust_point_direct_absent_browser.py",
+      "origin_ref": "docs/audits/handoffs/WP-P13-POINT-GPI-DIRECT.md",
+      "status": "ACCEPTED_BY_F9",
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-POINT-GPI-DIRECT.md",
+      "assessed_commit": "38a88d8ca41861057b776983702ccf5284601a7f",
+      "acceptance_scope": "forced_point_direct_gpi_worker_distinct_critic_fixed_and_retained_actor_native_lqr_stages_no_new_auto"
     }
   ],
   "audit_history": [

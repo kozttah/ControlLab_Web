@@ -48,7 +48,7 @@
       "2026-12-17": 39,
       "2026-12-19": 1,
       "2026-12-20": 39,
-      "2026-12-21": 12
+      "2026-12-21": 13
     }
   },
   "audit_reference": {
@@ -5598,6 +5598,39 @@
       "handoff_ref": "docs/audits/handoffs/WP-P13-ADAPT-RAM.md",
       "assessed_commit": "9e1c374e01bd4ecd67add5996cc0696007f8df25",
       "acceptance_scope": "adaptive_resource_driven_preflight_previous_policy_legacy_archive_real_chromium_and_zero_sweep_howard_regression"
+    },
+    {
+      "wp_id": "WP-P13-ADAPT-RETAIN",
+      "phase": "V2.0-Phase-13",
+      "front": "f6-optimization-lmi",
+      "title": "Preservar a política válida ao parar refinamento sem convergência",
+      "allowed_paths": [
+        "control_lab/core/rpc_optimal_control.py",
+        "control_lab/optimization/optimal_control/adaptive.py",
+        "tests/unit/f1/test_adaptive_retained_policy_rpc.py",
+        "tests/unit/f6/test_optimal_control_adaptive.py",
+        "docs/audits/handoffs/WP-P13-ADAPT-RETAIN.md"
+      ],
+      "supporting_ownership": {
+        "f1-core-io": [
+          "control_lab/core/rpc_optimal_control.py",
+          "tests/unit/f1/test_adaptive_retained_policy_rpc.py"
+        ],
+        "f6-optimization-lmi": [
+          "control_lab/optimization/optimal_control/adaptive.py",
+          "tests/unit/f6/test_optimal_control_adaptive.py"
+        ]
+      },
+      "dependencies": [
+        "WP-P13-ADAPT-RAM"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f1/test_adaptive_retained_policy_rpc.py tests/unit/f6/test_optimal_control_adaptive.py && python -m pytest -q tests/e2e/test_adaptive_ram.py && python -m pytest -q tests/e2e/test_optimal_control_e2e.py -k \"preview_prefix_analytic_roundtrip_and_adaptive or contour_2d_uniform_and_adaptive_keep_target_and_trajectory\"",
+      "origin_ref": "docs/audits/handoffs/WP-P13-ADAPT-RETAIN.md",
+      "status": "ACCEPTED_BY_F9",
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-ADAPT-RETAIN.md",
+      "assessed_commit": "84aa5fe54377245e88409467b3dca1dd625279c3",
+      "acceptance_scope": "adaptive_partial_retains_last_converged_policy_when_later_howard_inconclusive_real_chromium_regression"
     }
   ],
   "audit_history": [

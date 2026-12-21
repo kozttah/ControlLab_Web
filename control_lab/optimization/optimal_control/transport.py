@@ -780,7 +780,9 @@ def build_transport(
         if accelerated is not None:
             return accelerated
         if (transport_kernel is not None or adaptive_advance is not None) and engine == "rust_wasm":
-            raise NumericalInconclusiveError("Transporte uniforme Rust não concluiu sem fallback.")
+            raise NumericalInconclusiveError(
+                f"Transporte {'adaptativo' if adaptive_advance is not None else 'uniforme'} Rust não concluiu sem fallback."
+            )
         if rust_report is not None:
             rust_report["python_transport_fallback_attempts"] = (
                 int(rust_report.get("python_transport_fallback_attempts", 0)) + 1

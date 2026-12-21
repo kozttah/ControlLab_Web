@@ -211,3 +211,45 @@ def test_real_picard_provenance_only_records_completed_recovery():
     assert failed["python_transport_fallback_attempts"] == 1
     assert "python_transport_tables" not in failed
     assert "recovered" not in failed["fallback_reason"]
+
+
+def test_howard_accepts_valid_saturated_zero_sweep_and_rejects_false_history():
+    p = OptimalControlProblem.from_dict(
+        {
+            "states": [dict(name="x", lower=-1, upper=1)],
+            "actions": [dict(name="u", lower=-1, upper=1)],
+            "dynamics": ["0"],
+            "target": {"lower": [0], "upper": [0]},
+            "dt": 0.125,
+            "grid": {"kind": "uniform", "points": [17], "action_points": [3]},
+        }
+    )
+    py = solve_policy(p, build_transport(p))
+    t = build_transport(p, engine="rust_wasm", transport_kernel=build_transport_uniform_native)
+    result = solve_policy(p, t, engine="rust_wasm", howard_kernel=solve_howard_native)
+    assert result.status == py.status == "converged"
+    assert result.history[0].value_iterations == py.history[0].value_iterations == 0
+    assert result.history[0].saturated_fraction == pytest.approx(16 / 17)
+    np.testing.assert_array_equal(result.values, py.values)
+    np.testing.assert_array_equal(result.policy, py.policy)
+
+    def false_residual(*args, **kwargs):
+        report = solve_howard_native(*args, **kwargs)
+        report["history"][0]["fixed_residual"] = p.tolerance / 2
+        return report
+
+    with pytest.raises(ValidationError, match="zero iterações"):
+        solve_policy(p, t, engine="rust_wasm", howard_kernel=false_residual)
+
+
+def test_howard_zero_sweeps_requires_no_supported_nonterminal_nodes():
+    p = problem()
+    t = build_transport(p)
+
+    def forged(*args, **kwargs):
+        report = solve_howard_native(*args, **kwargs)
+        report["history"][-1].update(value_iterations=0, fixed_residual=0.0, value_span=0.0)
+        return report
+
+    with pytest.raises(ValidationError, match="suporte"):
+        solve_policy(p, t, engine="rust_wasm", howard_kernel=forged)

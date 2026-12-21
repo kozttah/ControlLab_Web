@@ -91,9 +91,12 @@ function fakeWorker() {
 
 test("optimal progress whitelists numeric fields and bounds without forwarding supplied extra keys", () => {
   assert.deepEqual(parseOptimalControlProgress({...report,unknown:{any:"value"}}),report);
-  for (const update of [{value_span:1.1},{iteration:0},{level:9},{elapsed_seconds:Infinity},{changed_actions:100_001}]) {
+  for (const update of [{value_span:1.1},{iteration:0},{level:-1},{level:1.5},{elapsed_seconds:Infinity},{changed_actions:100_001}]) {
     assert.equal(parseOptimalControlProgress({...report,...update}),undefined);
   }
+  assert.deepEqual(parseOptimalControlProgress({...report, level:9}), {...report, level:9});
+  assert.equal(parseOptimalControlProgress({kind:"adaptive",level:12,nodes:9,cells:8,
+    sampled_defect:null,mean_value:.5,elapsed_seconds:.25})?.level, 12);
   assert.deepEqual(parseOptimalControlProgress({kind:"adaptive",level:0,nodes:9,cells:8,
     sampled_defect:null,mean_value:.5,elapsed_seconds:.25}),{kind:"adaptive",level:0,nodes:9,
     cells:8,sampled_defect:null,mean_value:.5,elapsed_seconds:.25});
@@ -495,6 +498,23 @@ test("staged harmonic VI retries actor with the exact critic snapshot after canc
     assert.equal(retried.status, "success");
     assert.deepEqual(retried.result?.weights, weights);
     assert.equal(f.dispatched.filter(row => row.payload.phase === "critic").length, 1);
+  } finally {
+    f.client.dispose();
+  }
+});
+
+
+test("adaptive null refinement limit goes through Worker unchanged", async () => {
+  const f = fakeWorker();
+  try {
+    const p: OptimalControlProblemDto = {
+      ...problem, grid: { ...problem.grid, kind:"adaptive" }, options: { max_refinements:null },
+    };
+    const input = request(OPS.solve, { problem:p });
+    const result = await f.client.execute(input);
+    assert.equal(result.status, "success");
+    const actual = f.dispatched.find(row => row.request_id === input.request_id)?.payload.problem;
+    assert.deepEqual(actual, p);
   } finally {
     f.client.dispose();
   }

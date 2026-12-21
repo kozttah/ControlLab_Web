@@ -5,7 +5,8 @@ from __future__ import annotations
 import hashlib
 import math
 import secrets
-from collections.abc import Callable, Mapping
+from collections import deque
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import asdict, dataclass
 from threading import Lock
 from typing import Any
@@ -156,19 +157,50 @@ def _plot(problem: OptimalControlProblem, tr: Transport, solution: PolicySolutio
     }
 
 
-def _bounded_history(history: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    if len(history) <= _MAX_HISTORY_ROWS:
-        return history
-    # Preserve first/final iterations and both sides of every level transition.
-    boundary = {
-        j
-        for i in range(1, len(history))
-        if history[i - 1]["level"] != history[i]["level"]
-        for j in (i - 1, i)
-    }
-    remaining = _MAX_HISTORY_ROWS - len(boundary)
-    rows = boundary | set(np.linspace(0, len(history) - 1, remaining, dtype=int).tolist())
-    return [history[i] for i in sorted(rows)]
+class _BoundedHistory:
+    """Bounded streaming sampler; preserves chronology and exact total count."""
+
+    def __init__(self, *, boundaries: bool = False) -> None:
+        self.total = 0
+        self.last: dict[str, Any] = {}
+        self._first: dict[str, Any] | None = None
+        self._tail: deque[tuple[int, dict[str, Any]]] = deque(maxlen=_MAX_HISTORY_ROWS)
+        self._boundaries: deque[tuple[int, dict[str, Any]]] | None = (
+            deque(maxlen=_MAX_HISTORY_ROWS) if boundaries else None
+        )
+
+    def append(self, row: dict[str, Any]) -> None:
+        if self._first is None:
+            self._first = row
+        idx = self.total
+        if self._boundaries is not None and idx and row["level"] != self.last["level"]:
+            self._boundaries.extend(((idx - 1, self.last), (idx, row)))
+        self._tail.append((idx, row))
+        self.last = row
+        self.total += 1
+
+    def rows(self) -> list[dict[str, Any]]:
+        if self.total <= _MAX_HISTORY_ROWS:
+            return [row for _, row in self._tail]
+        assert self._first is not None
+        chosen = {0: self._first, self.total - 1: self.last}
+        if self._boundaries is not None:
+            for i, row in reversed(self._boundaries):
+                if len(chosen) == _MAX_HISTORY_ROWS:
+                    break
+                chosen.setdefault(i, row)
+        for i, row in reversed(self._tail):
+            if len(chosen) == _MAX_HISTORY_ROWS:
+                break
+            chosen.setdefault(i, row)
+        return [chosen[i] for i in sorted(chosen)]
+
+
+def _bounded_history(history: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+    sampled = _BoundedHistory(boundaries=True)
+    for row in history:
+        sampled.append(row)
+    return sampled.rows()
 
 
 def _solve(
@@ -190,9 +222,10 @@ def _solve(
             parameters={"engine": engine_requested, "reason": route.fallback_reason},
         )
     _SESSION = None
-    history: list[dict[str, Any]] = []
-    adaptive_history: list[dict[str, Any]] = []
+    history = _BoundedHistory(boundaries=True)
+    adaptive_history = _BoundedHistory()
     adaptive_status = None
+    adaptive_stop: dict[str, Any] = {}
     adaptive_report: dict[str, Any] = {}
     completed_counts: dict[str, int] = {}
     copied: dict[str, int] = {}
@@ -216,7 +249,7 @@ def _solve(
         }
 
     def publish_policy(row: PolicyProgress) -> None:
-        report = {**asdict(row), "level": len(adaptive_history)}
+        report = {**asdict(row), "level": adaptive_history.total}
         history.append(report)
         if progress is not None:
             progress({"kind": "policy", **report})
@@ -278,6 +311,13 @@ def _solve(
             **adaptive_args,
         )
         tr, solution, adaptive_status = refined.transport, refined.solution, refined.status
+        if refined.status == "resource_limit":
+            reason = getattr(refined, "resource_reason", None)
+            usage = getattr(refined, "resource_usage", None)
+            if reason is not None:
+                adaptive_stop["adaptive_resource_reason"] = reason
+            if usage is not None:
+                adaptive_stop["adaptive_resource_usage"] = usage
         stage_provenance.append(
             build_stage_execution_provenance(
                 stage="adaptive_refinement",
@@ -294,8 +334,8 @@ def _solve(
                 operation_counts={k: v for k, v in adaptive_counts().items() if v}
                 if route.adapter is not None
                 else {
-                    "python_transport_tables": len(refined.history),
-                    "python_howard_solves": len(refined.history),
+                    "python_transport_tables": adaptive_history.total,
+                    "python_howard_solves": adaptive_history.total,
                 },
             )
         )
@@ -370,7 +410,7 @@ def _solve(
         "stop_reason": adaptive_status or solution.status,
         "nodes": len(tr.mesh.nodes),
         "actions": len(tr.actions),
-        "iterations": len(history),
+        "iterations": history.total,
         "residual": solution.history[-1].bellman_residual,
     }
     warnings = []
@@ -378,9 +418,9 @@ def _solve(
         warnings.append("partial_policy")
     if adaptive_status is not None and adaptive_status != "indicator_tolerance":
         warnings.append("adaptive_indicator_not_met")
-    if history[-1]["saturated_fraction"] > 0:
+    if history.last["saturated_fraction"] > 0:
         warnings.append("saturated_nodes")
-    history_view = _bounded_history(history)
+    history_view = history.rows()
     workspace_payload: dict[str, Any] = {
         "version": CONTRACT_VERSION,
         "problem": normalized,
@@ -398,9 +438,15 @@ def _solve(
         "policy_status": solution.status,
         "adaptive_status": adaptive_status,
         "history": history_view,
-        "history_total": len(history),
-        "history_decimated": len(history_view) < len(history),
-        "adaptive_history": adaptive_history,
+        "history_total": history.total,
+        "history_decimated": len(history_view) < history.total,
+        "adaptive_history": adaptive_history.rows(),
+        **(
+            {"adaptive_history_total": adaptive_history.total, "adaptive_history_decimated": True}
+            if adaptive_history.total > _MAX_HISTORY_ROWS
+            else {}
+        ),
+        **adaptive_stop,
         **(
             {"adaptive_engine_levels": adaptive_report["adaptive_levels"]}
             if "adaptive_levels" in adaptive_report

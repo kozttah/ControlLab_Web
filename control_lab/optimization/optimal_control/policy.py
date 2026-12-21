@@ -338,7 +338,7 @@ def _validate_howard_adapter(result, problem, transport, cancel_check):
             or type(row.get("iteration")) is not int
             or row["iteration"] != i
             or type(row.get("value_iterations")) is not int
-            or not 1 <= row["value_iterations"] <= problem.max_value_iterations
+            or not 0 <= row["value_iterations"] <= problem.max_value_iterations
             or type(row.get("changed_actions")) is not int
             or not 0 <= row["changed_actions"] <= len(active)
             or any(
@@ -355,7 +355,18 @@ def _validate_howard_adapter(result, problem, transport, cancel_check):
             )
         ):
             raise ValidationError("Diagnósticos inválidos no retorno Howard Rust.")
+        # A fixed policy with no nonterminal support already has identical
+        # lower/upper envelopes; zero sweeps means exactly zero fixed defect
+        # and span. The greedy defect can still differ for another action.
+        if row["value_iterations"] == 0 and (row["fixed_residual"] != 0 or row["value_span"] != 0):
+            raise ValidationError("Diagnóstico de zero iterações Howard Rust inconsistente.")
     last = history[-1]
+    if last["value_iterations"] == 0:
+        reachable, _ = _support(transport, policy, cancel_check)
+        if np.any(reachable & ~target) or np.any(values[~target] != 1):
+            raise ValidationError(
+                "Zero iterações Howard Rust incompatível com o suporte da política."
+            )
     atol = 32 * np.finfo(float).eps
     if not (
         np.isclose(last["mean_value"], values.mean(), rtol=0, atol=atol)

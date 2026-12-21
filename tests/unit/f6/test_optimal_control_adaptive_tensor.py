@@ -89,3 +89,48 @@ def test_cancel_after_coarse_stage():
             adaptive_problem(3), progress=stages.append, cancel_check=lambda: bool(stages)
         )
     assert len(stages) == 1
+
+
+def test_unbounded_ninth_refinement_returns_before_estimated_peak(monkeypatch):
+    from control_lab.optimization.optimal_control import adaptive
+
+    base = adaptive_problem(1)
+    explicit = solve_adaptive(replace(base, max_refinements=9))
+    assert explicit.status == "refinement_limit"
+    assert explicit.history[-1].level == 9
+    # Fixture-specific numerical-storage ceiling: admits all observed growth
+    # through level 9, refuses the next knot before allocating Cartesian nodes.
+    profile = base.profile
+    current = adaptive.GRID_LIMITS[profile]
+    monkeypatch.setitem(adaptive.GRID_LIMITS, profile, (*current[:3], 2_155_000))
+    allocated = []
+    cartesian = adaptive_tensor._cartesian
+
+    def traced(axes):
+        allocated.append(int(np.prod([len(axis) for axis in axes])))
+        return cartesian(axes)
+
+    monkeypatch.setattr(adaptive_tensor, "_cartesian", traced)
+    progress = []
+    out = solve_adaptive(replace(base, max_refinements=None), progress=progress.append)
+    assert out.status == "resource_limit"
+    assert out.resource_reason == "adaptive_peak_memory"
+    assert out.resource_usage["estimated_peak_bytes"] > out.resource_usage["memory_budget_bytes"]
+    assert out.resource_usage["retained_bytes"] > 0
+    assert out.history[-1].sampled_defect > base.adaptive_tolerance
+    assert out.history[-1].level == 9
+    assert [step.level for step in progress] == list(range(10))
+    assert all(a.nodes < b.nodes for a, b in zip(progress[:-1], progress[1:], strict=True))
+    assert allocated == [step.nodes for step in progress[1:]]
+    np.testing.assert_array_equal(out.transport.mesh.nodes, explicit.transport.mesh.nodes)
+    np.testing.assert_array_equal(out.solution.values, explicit.solution.values)
+    np.testing.assert_array_equal(out.solution.policy, explicit.solution.policy)
+
+
+def test_unbounded_can_make_ninth_refinement_with_real_profile_budget():
+    base = replace(adaptive_problem(1), max_refinements=None)
+    progress = []
+    with pytest.raises(CancelledError):
+        solve_adaptive(base, progress=progress.append, cancel_check=lambda: len(progress) >= 10)
+    assert [stage.level for stage in progress] == list(range(10))
+    assert progress[-1].nodes > progress[-2].nodes

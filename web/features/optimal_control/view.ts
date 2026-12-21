@@ -6,7 +6,7 @@ import { MESHLESS_BATTERY_ACTION_LIMITS, MESHLESS_TRAINING_LIMITS, OPTIMAL_CONTR
   type OptimalControlRolloutResult as Rollout, type OptimalControlSolveResult,
   type OptimalControlProgressEvent as ProgressEvent, type OptimalControlPolicyProgress as PolicyProgress } from "../../bridge/protocol/optimal_control.ts";
 import { historyChart, timeCharts, valueChart } from "../../charts/optimal_control_charts.ts";
-import { expressionToWire, numberFrom, numberText, samples } from "./form.ts";
+import { adaptiveRefinementText, readAdaptiveRefinementLimit, expressionToWire, numberFrom, numberText, samples } from "./form.ts";
 import { batteryDefaults,batteryLabels,diagnosticActionLabel,diagnosticActionSettings,maximumDiagnosticActions,directMeshlessTraining,meshlessExample,meshlessThermalExample,meshlessOps,meshlessTraining,readBatteryStates,type MeshlessProblem,type MeshlessRecord,type MeshlessResult,type MeshlessRun as MeshlessResultRun } from "./meshless.ts";
 import { contactMetrics, terminalEvidence } from "./terminal_view.ts";
 import { ActorLossPanel } from "./actor_loss.ts";
@@ -40,6 +40,16 @@ const stops: Record<string,string> = {
   saturated:"Valor inicial saturado; simulação não iniciada", no_admissible_action:"Sem ação discreta admissível",
   numerical_failure:"Falha numérica", step_limit:"Limite de passos de observação", cancelled:"Operação cancelada",
 };
+const adaptiveResourceNames:Record<string,string>={
+  adaptive_peak_memory:"memória estimada durante o refinamento",node_limit:"nós",pair_limit:"pares nó–ação",
+  action_limit:"ações",transport_memory:"memória estimada de transporte",geometry_memory:"memória estimada de geometria",
+};
+const adaptiveResourceFields:Record<string,string>={
+  nodes:"nós",max_nodes:"máximo de nós",pairs:"pares nó–ação",max_pairs:"máximo de pares nó–ação",
+  actions:"ações",max_actions:"máximo de ações",estimated_bytes:"estimativa dos dados",
+  estimated_peak_bytes:"pico estimado",retained_bytes:"dados retidos",memory_budget_bytes:"orçamento de memória",
+  max_bytes:"limite estimado de memória",
+};
 const budgetNames:Record<string,string>={estimated_bytes:"Ressalva: bytes estimados, não RAM medida",parameters:"Parâmetros",training_points:"Amostras de treino",validation_points:"Amostras de validação",diagnostic_steps:"Passos estimados da bateria"};
 const runReasons:Record<string,string>={observation_complete:"Janela concluída",arrival_timeout:"Prazo encerrado sem chegar",domain_exit:"Saída do domínio",invalid_action:"Comando inválido",no_admissible_action:"Nenhuma ação admissível no catálogo",numerical_failure:"Falha numérica",cancelled:"Cancelada",infrastructure_error:"Erro de infraestrutura"};
 const runNames:Record<string,string>={reached:"Chegou",stayed:"Permanência ininterrupta",outside_time:"Tempo fora do alvo (s)",window_completed:"Janela concluída",final_in_target:"No alvo ao final",max_distance:"Máximo afastamento",first_contact:"Primeiro contato (s)",arrival_time:"Tempo de chegada (s)",cost_until_contact:"Custo até contato",arrival_cost:"Custo de chegada",uninterrupted:"Permanência ininterrupta",out_of_target_time:"Tempo fora do alvo (s)",time_outside:"Tempo fora do alvo (s)",exits:"Saídas",returns:"Retornos",in_target_at_end:"No alvo ao final",max_target_distance:"Máximo afastamento",arrived:"Chegou",observation_complete:"Janela concluída"};
@@ -49,7 +59,7 @@ const settings: { key: keyof Settings; label: string; initial: number; adaptiveO
   { key:"max_policy_iterations",label:"Limite de iterações de política",initial:100 },
   { key:"max_value_iterations",label:"Limite de varreduras da avaliação",initial:10000 },
   { key:"adaptive_tolerance",label:"Tolerância do indicador adaptativo",initial:0.02,adaptiveOnly:true },
-  { key:"max_refinements",label:"Limite de refinamentos",initial:3,adaptiveOnly:true },
+  { key:"max_refinements",label:"Limite de refinamentos (opcional)",initial:3,adaptiveOnly:true },
 ];
 interface Row { name: HTMLInputElement; unit: HTMLInputElement; lower: HTMLInputElement; upper: HTMLInputElement; points: HTMLInputElement; }
 interface StateRow extends Row { expression: HTMLInputElement; targetPoint: HTMLInputElement; targetReference: HTMLInputElement; targetLower: HTMLInputElement; targetUpper: HTMLInputElement; initial: HTMLInputElement; }
@@ -253,7 +263,19 @@ export class OptimalControlView {
     this.meshRows=this.el("div",undefined,"optimal-fields"); this.meshFields.append(this.meshRows);
     const advanced=this.el("details"); advanced.append(this.el("summary","Tolerâncias e limites de iteração"));
     const optionFields=this.el("div",undefined,"optimal-fields"); advanced.append(optionFields); this.meshFields.append(advanced);
-    for (const item of settings) this.settingFields.set(item.key,this.field(optionFields,item.key,item.label,numberText(item.initial),true,32,`options.${item.key}`));
+    for (const item of settings) {
+      const field=this.field(optionFields,item.key,item.label,numberText(item.initial),true,32,`options.${item.key}`);
+      this.settingFields.set(item.key,field);
+      if(item.key==="max_refinements"){
+        field.placeholder="Até o orçamento";
+        field.inputMode="numeric";
+        const note=this.el("p","Em branco: até atingir a tolerância ou o orçamento da bancada. Informe um inteiro para limitar as rodadas.");
+        note.id="optimal-adaptive-refinement-help";
+        note.dataset.optimalAdaptive="";
+        field.setAttribute("aria-describedby",note.id);
+        optionFields.append(note);
+      }
+    }
     this.approximation=this.el("div");grid.append(this.approximation);
     this.approximation.append(this.el("p","Aproximação experimental por ator e crítico, sem malha. Na simulação, escolha entre o ator MLP e a enumeração pelo crítico. Os diagnósticos são empíricos e não certificam estabilidade, alcance nem otimalidade."));
     this.trainingMethod=this.select(this.approximation,"meshless-training-method","Método de treino",
@@ -482,7 +504,7 @@ export class OptimalControlView {
     this.invalidate(); this.refreshHints();
   }
 
-  private load(problem:Problem,observation?:Observation):void {
+  private load(problem:Problem,observation?:Observation,reopened=false):void {
     this.mode.value=problem.states.length>5?"meshless":"grid"; this.applyMode(false);
     this.shapeStates.value=String(problem.states.length); this.shapeActions.value=String(problem.actions.length); this.resize();
     const set=(fields: Row,value: Problem["states"][number],points:number)=>{
@@ -512,7 +534,11 @@ export class OptimalControlView {
     this.dt.value=numberText(problem.dt); this.horizon.value=numberText(observation?.horizon??2);
     this.step.value=observation?.step==null?"":numberText(observation.step);
     this.revision=problem.model_revision??0;
-    for(const item of settings) this.settingFields.get(item.key)!.value=numberText(problem.options?.[item.key]??item.initial);
+    for(const item of settings) {
+      this.settingFields.get(item.key)!.value=item.key==="max_refinements"
+        ? adaptiveRefinementText(problem.options?.max_refinements,reopened&&problem.grid.kind==="adaptive")
+        : numberText(problem.options?.[item.key]??item.initial);
+    }
     this.refreshHints();
     if(this.selectedEngine()==="auto")this.refreshEngineNote();
     this.updateControls();
@@ -531,7 +557,7 @@ export class OptimalControlView {
       grid:{kind:adaptive?"adaptive":"uniform",profile:this.profile.value==="mobile"?"mobile":"desktop",
         points:this.states.map(row=>numberFrom(row.points)),action_points:this.actions.map(row=>numberFrom(row.points))},
       options:Object.fromEntries(settings.map(({key,initial,adaptiveOnly})=>
-        [key,adaptiveOnly&&!adaptive?initial:numberFrom(this.settingFields.get(key)!)])),
+        [key,adaptiveOnly&&!adaptive?initial:key==="max_refinements"?readAdaptiveRefinementLimit(this.settingFields.get(key)!):numberFrom(this.settingFields.get(key)!)])),
     };
   }
 
@@ -604,6 +630,7 @@ export class OptimalControlView {
     this.rollout.disabled=this.busy||!this.session?.token; this.recordButton.disabled=this.busy||!(this.isMeshless()?this.meshlessPrepared:this.prepared);
     this.panel.querySelectorAll<HTMLInputElement|HTMLSelectElement>("input, select, textarea, button[data-optimal-pending]").forEach(f=>{ f.disabled=this.busy; });
     this.gn.disabled=this.busy||this.isDirect();
+    this.panel.querySelector<HTMLElement>("[data-optimal-adaptive]")!.hidden=this.gridType.value!=="adaptive";
     for (const {key,adaptiveOnly} of settings) {
       if(adaptiveOnly) this.settingFields.get(key)!.disabled=this.busy||this.gridType.value!=="adaptive";
     }
@@ -635,7 +662,7 @@ export class OptimalControlView {
     }
     this.engineSelect.value=restoreEngineSelection(record.engine_selection);
     this.lastProvenance=record.engine_provenance;
-    this.load(record.problem,record.observation);
+    this.load(record.problem,record.observation,true);
     if(record.engine_provenance) this.renderEngineProvenance(record.engine_provenance);
     else this.refreshEngineNote();
     const terminal=terminalEvidence(this.doc,record.target_lqr);
@@ -1143,10 +1170,24 @@ export class OptimalControlView {
       `nós saturados ${saturated==null?"—":show(100*saturated)+"%"}. `+
       `Isso não certifica otimalidade nem alcançabilidade para o sistema contínuo.`;
     const nodes:Node[]=[summary];
+    if(result.adaptive_status==="resource_limit") {
+      const reason=result.adaptive_resource_reason;
+      const usage=result.adaptive_resource_usage;
+      const parts=usage&&typeof usage==="object"?Object.entries(usage).flatMap(([key,value])=>{
+        const label=adaptiveResourceFields[key];
+        if(!label||typeof value!=="number"||!Number.isFinite(value))return [];
+        return [`${label}: ${key.endsWith("_bytes")?`${show(value/1048576)} MiB`:show(value)}`];
+      }):[];
+      if(reason||parts.length)nodes.push(this.el("p",
+        `Limite de recursos${typeof reason==="string"&&adaptiveResourceNames[reason]?` (${adaptiveResourceNames[reason]})`:""}.${parts.length?` ${parts.join("; ")}. Estimativas não medem a RAM do navegador.`:""}`));
+    }
     if(result.adaptive_history.length) {
       const list=this.el("ul");
       for(const level of result.adaptive_history) list.append(this.el("li",`Nível ${level.level}: ${show(level.nodes)} nós, ${show(level.cells)} células, ${show(level.elapsed_seconds)} s, defeito amostrado ${show(level.sampled_defect)}.`));
-      nodes.push(this.el("h4","Refinamentos da malha"),list);
+      nodes.push(this.el("h4","Refinamentos da malha"));
+      if(result.adaptive_history_decimated&&typeof result.adaptive_history_total==="number")nodes.push(this.el("p",
+        `Exibindo ${result.adaptive_history.length} de ${result.adaptive_history_total} níveis registrados.`));
+      nodes.push(list);
       if(result.status==="partial"&&this.session?.token) nodes.push(this.el("p","A simulação usa a política discreta convergida na última malha disponível, mas o critério adaptativo geral não foi atendido."));
     }
     if(result.history.length) {

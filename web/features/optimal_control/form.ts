@@ -42,3 +42,21 @@ export function numberFrom(input: HTMLInputElement): number {
 }
 
 export const numberText = decimalInputText;
+
+
+/** A blank optional ceiling delegates stopping to tolerance and resource guards. */
+export function readAdaptiveRefinementLimit(input: HTMLInputElement): number | null {
+  if (!input.value.trim()) return null;
+  const value = numberFrom(input);
+  if (!Number.isSafeInteger(value) || value < 0) {
+    input.setAttribute("aria-invalid", "true");
+    input.focus();
+    throw new Error("Limite de refinamentos: informe um inteiro não negativo ou deixe em branco.");
+  }
+  return value;
+}
+
+export function adaptiveRefinementText(saved: number | null | undefined, reopened: boolean): string {
+  if (saved === null || (saved === undefined && !reopened)) return "";
+  return numberText(saved ?? 2);
+}

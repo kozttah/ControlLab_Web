@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from math import prod
 from dataclasses import dataclass
 from time import perf_counter
 from typing import Any, Literal
@@ -50,6 +51,77 @@ def _budget(problem: OptimalControlProblem, n: int) -> None:
             "Reduza a malha ou a grade de ações antes de refinar.",
             parameters={"field": "grid", **usage, "geometry_bytes": n * _GEOMETRY_BYTES_PER_NODE},
         )
+
+
+def _adaptive_peak_budget(problem, nodes, retained_bytes, engine, history_count):
+    """Conservative numerical working-set estimate, not browser RSS."""
+    usage = check_transport_budget(problem, nodes)
+    dim = len(problem.states)
+    geometry = nodes * (_GEOMETRY_BYTES_PER_NODE if dim == 2 else 64 * dim + 80)
+    # Keep the last accepted state for rollback until new transport exists.
+    # Reserve new interpolation, prolongation and survey scratch; Rust may
+    # coexist with the bridge's serialized and native/WASM result buffers.
+    wasm = usage["pairs"] * (80 + 24 * dim) if engine != "python" else 0
+    scratch = nodes * 96 + 2 * 1024**2 + min(history_count, 512) * 4096
+    peak = usage["estimated_bytes"] + geometry + wasm + scratch + retained_bytes
+    limit = GRID_LIMITS[problem.profile][3]
+    if peak > limit:
+        raise ResourceLimitError(
+            "Pico estimado não comporta o próximo refinamento adaptativo.",
+            parameters={
+                "field": "grid",
+                **usage,
+                "resource_reason": "adaptive_peak_memory",
+                "estimated_peak_bytes": peak,
+                "retained_bytes": retained_bytes,
+                "memory_budget_bytes": limit,
+            },
+        )
+
+
+def _retained_bytes(transport):
+    arrays = (
+        transport.actions,
+        transport.indices,
+        transport.weights,
+        transport.costs,
+        transport.admissible,
+        transport.terminal_successors,
+        transport.terminal_nodes,
+    )
+    dim = transport.mesh.nodes.shape[1]
+    return sum(a.nbytes for a in arrays if a is not None) + len(transport.mesh.nodes) * (
+        _GEOMETRY_BYTES_PER_NODE if dim == 2 else 64 * dim + 80
+    )
+
+
+def _resource_details(problem, error):
+    p = getattr(error, "parameters", {})
+    if not isinstance(p, dict):
+        p = {}
+    if "resource_reason" in p:
+        reason = str(p["resource_reason"])
+    elif "geometry_bytes" in p:
+        reason = "geometry_memory"
+    else:
+        keys = ("nodes", "actions", "pairs", "estimated_bytes")
+        kinds = ("node_limit", "action_limit", "pair_limit", "transport_memory")
+        reason = next(
+            (
+                kinds[i]
+                for i, key in enumerate(keys)
+                if p.get(key, 0) > GRID_LIMITS[problem.profile][i]
+            ),
+            "resource_limit",
+        )
+    return reason, {k: v for k, v in p.items() if type(v) is int}
+
+
+def _append_bounded(history, row):
+    # Preserve the first 32 summaries and the latest 480; true levels are in rows.
+    if len(history) == 512:
+        del history[32]
+    history.append(row)
 
 
 def _coverage_error() -> NumericalInconclusiveError:
@@ -159,7 +231,13 @@ class AdaptiveMesh:
             raise ValidationError("Ponto fora do domínio.", parameters={"field": "x"})
         return _scores(values, ids, weights, np.zeros(len(ids)))
 
-    def refine(self, problem: OptimalControlProblem, marks: np.ndarray) -> AdaptiveMesh:
+    def refine(
+        self,
+        problem: OptimalControlProblem,
+        marks: np.ndarray,
+        *,
+        refinement_budget: Callable[[int], None] | None = None,
+    ) -> AdaptiveMesh:
         """Split selected edges: retriangulate all unchanged and new nodes."""
         marks = np.asarray(marks)
         if (
@@ -171,7 +249,10 @@ class AdaptiveMesh:
         if not len(marks):
             return self
         marks = np.unique(marks)
-        _budget(problem, len(self.nodes) + 3 * len(marks))
+        upper_nodes = len(self.nodes) + 3 * len(marks)
+        _budget(problem, upper_nodes)
+        if refinement_budget is not None:
+            refinement_budget(upper_nodes)
         marked = self.triangles[marks]
         edges = np.concatenate((marked[:, [0, 1]], marked[:, [1, 2]], marked[:, [2, 0]]))
         edges.sort(axis=1)
@@ -348,6 +429,8 @@ class AdaptiveSolution:
         "mesh_resolution",
         "policy_partial",
     ]
+    resource_reason: str | None = None
+    resource_usage: dict[str, int] | None = None
 
 
 def _mark(mesh: AdaptiveMesh, defects: np.ndarray, tolerance: float) -> np.ndarray:
@@ -383,6 +466,8 @@ def solve_adaptive(
     start = perf_counter()
     dimension = len(problem.states)
     mesh: AdaptiveMesh | AdaptiveTensorMesh
+    if dimension in (1, 2, 3):
+        _adaptive_peak_budget(problem, prod(problem.points), 0, engine, 0)
     if dimension == 2:
         mesh = AdaptiveMesh.from_problem(problem, terminal=terminal)
     elif dimension in (1, 3):
@@ -423,20 +508,36 @@ def solve_adaptive(
 
     history: list[AdaptiveStage] = []
     warm = None
-    for level in range(problem.max_refinements + 1):
+    level = 0
+    previous: AdaptiveSolution | None = None
+    while True:
         stages: dict[str, Any] = {}
         prefix_calls = reporter.get("rust_advance_calls", 0)
         prefix_time = reporter.get("rust_advance_seconds", 0.0)
         began = perf_counter()
-        transport = build_transport(
-            problem,
-            mesh,
-            cancel_check=cancel_check,
-            terminal=terminal,
-            engine=engine,
-            rust_report=reporter,
-            adaptive_advance=advance,
-        )
+        try:
+            transport = build_transport(
+                problem,
+                mesh,
+                cancel_check=cancel_check,
+                terminal=terminal,
+                engine=engine,
+                rust_report=reporter,
+                adaptive_advance=advance,
+            )
+        except ResourceLimitError as exc:
+            if previous is None:
+                raise
+            cause, usage = _resource_details(problem, exc)
+            return AdaptiveSolution(
+                previous.transport,
+                previous.solution,
+                previous.history,
+                "resource_limit",
+                cause,
+                usage,
+            )
+        previous = None
         profile_stage(stages, "transport", began, prefix_calls, prefix_time)
         t_howard = perf_counter()
         howard_before = reporter.get("rust_howard_solves", 0)
@@ -483,7 +584,9 @@ def solve_adaptive(
         profile_stage(stages, "indicators", began, prefix_calls, prefix_time)
         stages["indicators"]["details"] = indicator_details
         if rust_report is not None:
-            rust_report.setdefault("adaptive_levels", []).append({"level": level, "stages": stages})
+            _append_bounded(
+                rust_report.setdefault("adaptive_levels", []), {"level": level, "stages": stages}
+            )
         stage = AdaptiveStage(
             level,
             len(mesh.nodes),
@@ -492,7 +595,7 @@ def solve_adaptive(
             float(solution.values.mean()),
             perf_counter() - start,
         )
-        history.append(stage)
+        _append_bounded(history, stage)
         if progress is not None:
             progress(stage)
         _check_cancel(cancel_check)
@@ -500,25 +603,41 @@ def solve_adaptive(
             return AdaptiveSolution(transport, solution, tuple(history), "policy_partial")
         if stage.sampled_defect is not None and stage.sampled_defect <= problem.adaptive_tolerance:
             return AdaptiveSolution(transport, solution, tuple(history), "indicator_tolerance")
-        if level == problem.max_refinements:
+        if problem.max_refinements is not None and level >= problem.max_refinements:
             return AdaptiveSolution(transport, solution, tuple(history), "refinement_limit")
         refined: AdaptiveMesh | AdaptiveTensorMesh
         began = perf_counter()
+        retained = _retained_bytes(transport)
+
+        def preflight(nodes):
+            _check_cancel(cancel_check)
+            _adaptive_peak_budget(problem, nodes, retained, engine, level + 1)
+
         try:
             if isinstance(mesh, AdaptiveTensorMesh):
-                refined = mesh.refine(problem, defects, problem.adaptive_tolerance, preferred)
+                refined = mesh.refine(
+                    problem,
+                    defects,
+                    problem.adaptive_tolerance,
+                    preferred,
+                    refinement_budget=preflight,
+                )
             else:
                 marks = _mark(mesh, defects, problem.adaptive_tolerance)
-                refined = mesh.refine(problem, marks)
-        except ResourceLimitError:
-            return AdaptiveSolution(transport, solution, tuple(history), "resource_limit")
+                refined = mesh.refine(problem, marks, refinement_budget=preflight)
+        except ResourceLimitError as exc:
+            cause, usage = _resource_details(problem, exc)
+            return AdaptiveSolution(
+                transport, solution, tuple(history), "resource_limit", cause, usage
+            )
         stages["python_mark_refine_seconds"] = perf_counter() - began
-        if len(refined.nodes) == len(mesh.nodes):
+        if len(refined.nodes) <= len(mesh.nodes):
             return AdaptiveSolution(transport, solution, tuple(history), "mesh_resolution")
         began = perf_counter()
         warm = mesh.interpolate(refined.nodes, solution.values)
         warm[refined.target_mask] = 0
         stages["python_prolongation_seconds"] = perf_counter() - began
+        previous = AdaptiveSolution(transport, solution, tuple(history), "resource_limit")
         mesh = refined
-        del transport
-    raise AssertionError("adaptive iteration bounds")
+        del transport, solution, defects, preferred
+        level += 1

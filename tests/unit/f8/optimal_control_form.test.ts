@@ -116,3 +116,21 @@ test("D16 distingue escala quadrática e mantém pesos absolutos por etapa", () 
   assert.equal(d4.refinement.weights.d,0.5);
   assert.deepEqual(actorLossPreset("C",false).refinement.weights,{r:1,b:0,c:0.5,d:0,e:0});
 });
+
+import { adaptiveRefinementText, readAdaptiveRefinementLimit } from "../../../web/features/optimal_control/form.ts";
+
+test("limite adaptativo vazio delega ao orçamento sem migrar arquivos antigos", () => {
+  assert.equal(adaptiveRefinementText(undefined,false), "");
+  assert.equal(adaptiveRefinementText(undefined,true), "2");
+  assert.equal(adaptiveRefinementText(null,true), "");
+  assert.equal(adaptiveRefinementText(12,true), "12");
+  const get = (value: string) => ({
+    value, setAttribute() {}, focus() {},
+  }) as unknown as HTMLInputElement;
+  assert.equal(readAdaptiveRefinementLimit(get(" ")), null);
+  assert.equal(readAdaptiveRefinementLimit(get("0")), 0);
+  assert.equal(readAdaptiveRefinementLimit(get("12")), 12);
+  for(const value of ["-1","1,5","9007199254740992"]) {
+    assert.throws(()=>readAdaptiveRefinementLimit(get(value)), /inteiro não negativo/);
+  }
+});

@@ -179,7 +179,7 @@ export interface OptimalControlProblemDto<Target extends OptimalControlTargetDto
   cost?: string | null | { constant: number; state_weights: number[]; action_matrix: number[][] };
   dt: number;
   grid: { kind?: "uniform" | "adaptive"; points: number[]; action_points: number[]; profile?: "desktop" | "mobile" };
-  options?: { tolerance?: number; adaptive_tolerance?: number; max_policy_iterations?: number; max_value_iterations?: number; max_refinements?: number };
+  options?: { tolerance?: number; adaptive_tolerance?: number; max_policy_iterations?: number; max_value_iterations?: number; max_refinements?: number | null };
   model_revision?: number;
 }
 export type OptimalEngineSelectionDto = "python" | "rust_wasm" | "auto";
@@ -275,6 +275,10 @@ export interface OptimalControlSolveResult<Target extends OptimalControlTargetDt
   policy_status: OptimalControlPolicyStatus; adaptive_status: OptimalControlAdaptiveStatus | null;
   history: OptimalControlPolicyProgress[]; history_total: number; history_decimated: boolean;
   adaptive_history: OptimalControlAdaptiveProgress[];
+  adaptive_history_total?: number;
+  adaptive_history_decimated?: true;
+  adaptive_resource_reason?: string;
+  adaptive_resource_usage?: Record<string, number>;
   plot: {
     x: number[]; y: number[]; values: number[][];
     mesh: { nodes: number[][]; triangles: number[][]; values?: number[] } | null;
@@ -307,7 +311,7 @@ export const isOptimalControlToken = (value: unknown): value is string =>
 export function parseOptimalControlProgress(value: unknown): OptimalControlProgress | undefined {
   if (!isPlainObject(value)) return undefined;
   const { kind, level, mean_value, elapsed_seconds } = value;
-  if (!natural(level) || level > 8 || !harmonic(mean_value) || !nonnegative(elapsed_seconds)) return undefined;
+  if (!natural(level) || !harmonic(mean_value) || !nonnegative(elapsed_seconds)) return undefined;
   if (kind === "policy") {
     const { iteration, value_iterations, fixed_residual, value_span, bellman_residual, saturated_fraction, changed_actions } = value;
     if (!natural(iteration) || iteration < 1 || iteration > 1000 || !natural(value_iterations) ||

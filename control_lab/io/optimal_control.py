@@ -47,11 +47,16 @@ def _result(problem: OptimalControlProblem, value: Any) -> dict[str, Any]:
     )
     n = _count(r.get("nodes"), "result.nodes", expected_nodes, upper)
     m = _count(r.get("actions"), "result.actions", budget["actions"], budget["actions"])
+    # Growth is strict: an adaptive level beyond zero contributes at least one new node.
+    # Use the last archived grid as well as the validated profile caps, never an unbounded multiplier.
+    refinements = n - expected_nodes if problem.grid_kind == "adaptive" else 0
+    if problem.max_refinements is not None:
+        refinements = min(refinements, problem.max_refinements)
     iterations = _count(
         r.get("iterations"),
         "result.iterations",
         0,
-        problem.max_policy_iterations * (problem.max_refinements + 1),
+        problem.max_policy_iterations * (refinements + 1),
     )
     residual = _number(r.get("residual"), "result.residual")
     if not 0 <= residual <= 1:

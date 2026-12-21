@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from math import prod
 
@@ -66,6 +66,8 @@ class AdaptiveTensorMesh(CartesianMesh):
         defects: np.ndarray,
         tolerance: float,
         preferred_axis: np.ndarray | None = None,
+        *,
+        refinement_budget: Callable[[int], None] | None = None,
     ) -> AdaptiveTensorMesh:
         """Rank knots by projected volume-weighted defect, per added node."""
         scores = [np.zeros(len(axis) - 1) for axis in self.axes]
@@ -99,6 +101,8 @@ class AdaptiveTensorMesh(CartesianMesh):
             shape[j] += 1
             try:
                 check_transport_budget(problem, prod(shape))
+                if refinement_budget is not None:
+                    refinement_budget(prod(shape))
             except ResourceLimitError as exc:
                 shape[j] -= 1
                 refusal = exc

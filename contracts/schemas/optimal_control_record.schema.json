@@ -265,9 +265,9 @@
               "exclusiveMaximum": 1
             },
             "max_refinements": {
-              "type": "integer",
+              "type": ["integer", "null"],
               "minimum": 0,
-              "maximum": 8
+              "maximum": 9007199254740991
             }
           }
         },
@@ -275,6 +275,17 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 9007199254740991
+        }
+      },
+      "if": {
+        "required": ["grid"],
+        "properties": {
+          "grid": {"required": ["kind"], "properties": {"kind": {"const": "adaptive"}}}
+        }
+      },
+      "else": {
+        "properties": {
+          "options": {"properties": {"max_refinements": {"type": "integer"}}}
         }
       }
     },
@@ -314,7 +325,7 @@
         "iterations": {
           "type": "integer",
           "minimum": 0,
-          "maximum": 9000
+          "maximum": 100000000
         },
         "residual": {
           "type": "number",

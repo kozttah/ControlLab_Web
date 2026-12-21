@@ -197,7 +197,7 @@ class OptimalControlProblem:
     max_policy_iterations: int
     max_value_iterations: int
     adaptive_tolerance: float
-    max_refinements: int
+    max_refinements: int | None
     model_revision: int
     terminal_lqr: TerminalLqrTarget | None = None
 
@@ -313,6 +313,15 @@ class OptimalControlProblem:
             raise _invalid(
                 "options.adaptive_tolerance", "A tolerância adaptativa deve estar em (0, 1)."
             )
+        refinements_raw = options.get("max_refinements", 2)
+        max_refinements = None
+        if refinements_raw is None:
+            if kind != "adaptive":
+                raise _invalid(
+                    "options.max_refinements", "O refinamento por orçamento exige malha adaptativa."
+                )
+        else:
+            max_refinements = _count(refinements_raw, "options.max_refinements", 0, 2**53 - 1)
         problem = cls(
             states,
             actions,
@@ -336,7 +345,7 @@ class OptimalControlProblem:
                 100_000,
             ),
             adapt_tol,
-            _count(options.get("max_refinements", 2), "options.max_refinements", 0, 8),
+            max_refinements,
             _count(d.get("model_revision", 0), "model_revision", 0, 2**53 - 1),
             terminal_lqr,
         )

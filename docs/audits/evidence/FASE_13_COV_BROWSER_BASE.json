@@ -1,0 +1,678 @@
+{
+  "browser": "158.0.8127.0",
+  "manifest": "560ba5e39317c8be7076fab366a5d176ea01d62b01d7b10483445d699039aa7e",
+  "runs": [
+    {
+      "requested": "python",
+      "samples": [
+        {
+          "seconds": 0.09116564599389676,
+          "wire_engine": null,
+          "provenance": {
+            "contract_version": "optimal-rust-ir/1.0",
+            "engine_abi_version": "optimal-rust-abi/1.0",
+            "task_id": "optimal-68764923-cf02-42cf-9e12-c73522338c96",
+            "engine_requested": "python",
+            "engine_effective": "python",
+            "wasm_available": false,
+            "execution_verified": true,
+            "executed_in_rust": false,
+            "mixed_path": false,
+            "fallback_reason": null,
+            "operation_counts": {
+              "python_transport_tables": 1,
+              "python_howard_solves": 1
+            },
+            "stages": {
+              "transport": {
+                "stage": "transport",
+                "capability": "transport",
+                "contract_version": "optimal-rust-ir/1.0",
+                "engine_abi_version": "optimal-rust-abi/1.0",
+                "task_id": "optimal-68764923-cf02-42cf-9e12-c73522338c96",
+                "engine_requested": "python",
+                "engine_effective": "python",
+                "wasm_available": false,
+                "executed_in_rust": false,
+                "mixed_path": false,
+                "operation_counts": {
+                  "python_transport_tables": 1
+                },
+                "fallback_reason": null
+              },
+              "howard": {
+                "stage": "howard",
+                "capability": "howard",
+                "contract_version": "optimal-rust-ir/1.0",
+                "engine_abi_version": "optimal-rust-abi/1.0",
+                "task_id": "optimal-68764923-cf02-42cf-9e12-c73522338c96",
+                "engine_requested": "python",
+                "engine_effective": "python",
+                "wasm_available": false,
+                "executed_in_rust": false,
+                "mixed_path": false,
+                "operation_counts": {
+                  "python_howard_solves": 1
+                },
+                "fallback_reason": null
+              }
+            }
+          },
+          "bellman": 0
+        },
+        {
+          "seconds": 0.056936938999569975,
+          "wire_engine": null,
+          "provenance": {
+            "contract_version": "optimal-rust-ir/1.0",
+            "engine_abi_version": "optimal-rust-abi/1.0",
+            "task_id": "optimal-f9127704-7eaa-473f-8a11-7d5bcf39e521",
+            "engine_requested": "python",
+            "engine_effective": "python",
+            "wasm_available": false,
+            "execution_verified": true,
+            "executed_in_rust": false,
+            "mixed_path": false,
+            "fallback_reason": null,
+            "operation_counts": {
+              "python_transport_tables": 1,
+              "python_howard_solves": 1
+            },
+            "stages": {
+              "transport": {
+                "stage": "transport",
+                "capability": "transport",
+                "contract_version": "optimal-rust-ir/1.0",
+                "engine_abi_version": "optimal-rust-abi/1.0",
+                "task_id": "optimal-f9127704-7eaa-473f-8a11-7d5bcf39e521",
+                "engine_requested": "python",
+                "engine_effective": "python",
+                "wasm_available": false,
+                "executed_in_rust": false,
+                "mixed_path": false,
+                "operation_counts": {
+                  "python_transport_tables": 1
+                },
+                "fallback_reason": null
+              },
+              "howard": {
+                "stage": "howard",
+                "capability": "howard",
+                "contract_version": "optimal-rust-ir/1.0",
+                "engine_abi_version": "optimal-rust-abi/1.0",
+                "task_id": "optimal-f9127704-7eaa-473f-8a11-7d5bcf39e521",
+                "engine_requested": "python",
+                "engine_effective": "python",
+                "wasm_available": false,
+                "executed_in_rust": false,
+                "mixed_path": false,
+                "operation_counts": {
+                  "python_howard_solves": 1
+                },
+                "fallback_reason": null
+              }
+            }
+          },
+          "bellman": 0
+        },
+        {
+          "seconds": 0.0696176830024342,
+          "wire_engine": null,
+          "provenance": {
+            "contract_version": "optimal-rust-ir/1.0",
+            "engine_abi_version": "optimal-rust-abi/1.0",
+            "task_id": "optimal-d7ae1560-b8b4-41ad-b8ac-d12335e076db",
+            "engine_requested": "python",
+            "engine_effective": "python",
+            "wasm_available": false,
+            "execution_verified": true,
+            "executed_in_rust": false,
+            "mixed_path": false,
+            "fallback_reason": null,
+            "operation_counts": {
+              "python_transport_tables": 1,
+              "python_howard_solves": 1
+            },
+            "stages": {
+              "transport": {
+                "stage": "transport",
+                "capability": "transport",
+                "contract_version": "optimal-rust-ir/1.0",
+                "engine_abi_version": "optimal-rust-abi/1.0",
+                "task_id": "optimal-d7ae1560-b8b4-41ad-b8ac-d12335e076db",
+                "engine_requested": "python",
+                "engine_effective": "python",
+                "wasm_available": false,
+                "executed_in_rust": false,
+                "mixed_path": false,
+                "operation_counts": {
+                  "python_transport_tables": 1
+                },
+                "fallback_reason": null
+              },
+              "howard": {
+                "stage": "howard",
+                "capability": "howard",
+                "contract_version": "optimal-rust-ir/1.0",
+                "engine_abi_version": "optimal-rust-abi/1.0",
+                "task_id": "optimal-d7ae1560-b8b4-41ad-b8ac-d12335e076db",
+                "engine_requested": "python",
+                "engine_effective": "python",
+                "wasm_available": false,
+                "executed_in_rust": false,
+                "mixed_path": false,
+                "operation_counts": {
+                  "python_howard_solves": 1
+                },
+                "fallback_reason": null
+              }
+            }
+          },
+          "bellman": 0
+        },
+        {
+          "seconds": 0.0644780200018431,
+          "wire_engine": null,
+          "provenance": {
+            "contract_version": "optimal-rust-ir/1.0",
+            "engine_abi_version": "optimal-rust-abi/1.0",
+            "task_id": "optimal-9fc2067a-dfde-465d-b6b5-bf63d4ea2ed3",
+            "engine_requested": "python",
+            "engine_effective": "python",
+            "wasm_available": false,
+            "execution_verified": true,
+            "executed_in_rust": false,
+            "mixed_path": false,
+            "fallback_reason": null,
+            "operation_counts": {
+              "python_transport_tables": 1,
+              "python_howard_solves": 1
+            },
+            "stages": {
+              "transport": {
+                "stage": "transport",
+                "capability": "transport",
+                "contract_version": "optimal-rust-ir/1.0",
+                "engine_abi_version": "optimal-rust-abi/1.0",
+                "task_id": "optimal-9fc2067a-dfde-465d-b6b5-bf63d4ea2ed3",
+                "engine_requested": "python",
+                "engine_effective": "python",
+                "wasm_available": false,
+                "executed_in_rust": false,
+                "mixed_path": false,
+                "operation_counts": {
+                  "python_transport_tables": 1
+                },
+                "fallback_reason": null
+              },
+              "howard": {
+                "stage": "howard",
+                "capability": "howard",
+                "contract_version": "optimal-rust-ir/1.0",
+                "engine_abi_version": "optimal-rust-abi/1.0",
+                "task_id": "optimal-9fc2067a-dfde-465d-b6b5-bf63d4ea2ed3",
+                "engine_requested": "python",
+                "engine_effective": "python",
+                "wasm_available": false,
+                "executed_in_rust": false,
+                "mixed_path": false,
+                "operation_counts": {
+                  "python_howard_solves": 1
+                },
+                "fallback_reason": null
+              }
+            }
+          },
+          "bellman": 0
+        },
+        {
+          "seconds": 0.06289065899909474,
+          "wire_engine": null,
+          "provenance": {
+            "contract_version": "optimal-rust-ir/1.0",
+            "engine_abi_version": "optimal-rust-abi/1.0",
+            "task_id": "optimal-f915ca09-192c-4699-ab3d-1aaf0fd76d66",
+            "engine_requested": "python",
+            "engine_effective": "python",
+            "wasm_available": false,
+            "execution_verified": true,
+            "executed_in_rust": false,
+            "mixed_path": false,
+            "fallback_reason": null,
+            "operation_counts": {
+              "python_transport_tables": 1,
+              "python_howard_solves": 1
+            },
+            "stages": {
+              "transport": {
+                "stage": "transport",
+                "capability": "transport",
+                "contract_version": "optimal-rust-ir/1.0",
+                "engine_abi_version": "optimal-rust-abi/1.0",
+                "task_id": "optimal-f915ca09-192c-4699-ab3d-1aaf0fd76d66",
+                "engine_requested": "python",
+                "engine_effective": "python",
+                "wasm_available": false,
+                "executed_in_rust": false,
+                "mixed_path": false,
+                "operation_counts": {
+                  "python_transport_tables": 1
+                },
+                "fallback_reason": null
+              },
+              "howard": {
+                "stage": "howard",
+                "capability": "howard",
+                "contract_version": "optimal-rust-ir/1.0",
+                "engine_abi_version": "optimal-rust-abi/1.0",
+                "task_id": "optimal-f915ca09-192c-4699-ab3d-1aaf0fd76d66",
+                "engine_requested": "python",
+                "engine_effective": "python",
+                "wasm_available": false,
+                "executed_in_rust": false,
+                "mixed_path": false,
+                "operation_counts": {
+                  "python_howard_solves": 1
+                },
+                "fallback_reason": null
+              }
+            }
+          },
+          "bellman": 0
+        },
+        {
+          "seconds": 0.06492682499811053,
+          "wire_engine": null,
+          "provenance": {
+            "contract_version": "optimal-rust-ir/1.0",
+            "engine_abi_version": "optimal-rust-abi/1.0",
+            "task_id": "optimal-8773140f-e6f0-479b-b270-d9212202fb67",
+            "engine_requested": "python",
+            "engine_effective": "python",
+            "wasm_available": false,
+            "execution_verified": true,
+            "executed_in_rust": false,
+            "mixed_path": false,
+            "fallback_reason": null,
+            "operation_counts": {
+              "python_transport_tables": 1,
+              "python_howard_solves": 1
+            },
+            "stages": {
+              "transport": {
+                "stage": "transport",
+                "capability": "transport",
+                "contract_version": "optimal-rust-ir/1.0",
+                "engine_abi_version": "optimal-rust-abi/1.0",
+                "task_id": "optimal-8773140f-e6f0-479b-b270-d9212202fb67",
+                "engine_requested": "python",
+                "engine_effective": "python",
+                "wasm_available": false,
+                "executed_in_rust": false,
+                "mixed_path": false,
+                "operation_counts": {
+                  "python_transport_tables": 1
+                },
+                "fallback_reason": null
+              },
+              "howard": {
+                "stage": "howard",
+                "capability": "howard",
+                "contract_version": "optimal-rust-ir/1.0",
+                "engine_abi_version": "optimal-rust-abi/1.0",
+                "task_id": "optimal-8773140f-e6f0-479b-b270-d9212202fb67",
+                "engine_requested": "python",
+                "engine_effective": "python",
+                "wasm_available": false,
+                "executed_in_rust": false,
+                "mixed_path": false,
+                "operation_counts": {
+                  "python_howard_solves": 1
+                },
+                "fallback_reason": null
+              }
+            }
+          },
+          "bellman": 0
+        }
+      ],
+      "arrival_s": 0.5
+    },
+    {
+      "requested": "rust_wasm",
+      "samples": [
+        {
+          "seconds": 0.0895086460004677,
+          "wire_engine": "rust_wasm",
+          "provenance": {
+            "contract_version": "optimal-rust-ir/1.0",
+            "engine_abi_version": "optimal-rust-abi/1.0",
+            "task_id": "optimal-d87269e1-d1ea-46d1-9a38-267ecfc049bb",
+            "engine_requested": "rust_wasm",
+            "engine_effective": "python",
+            "wasm_available": false,
+            "execution_verified": true,
+            "executed_in_rust": false,
+            "mixed_path": false,
+            "fallback_reason": "wasm_unavailable",
+            "operation_counts": {
+              "python_transport_tables": 1,
+              "python_howard_solves": 1
+            },
+            "stages": {
+              "transport": {
+                "stage": "transport",
+                "capability": "transport",
+                "contract_version": "optimal-rust-ir/1.0",
+                "engine_abi_version": "optimal-rust-abi/1.0",
+                "task_id": "optimal-d87269e1-d1ea-46d1-9a38-267ecfc049bb",
+                "engine_requested": "rust_wasm",
+                "engine_effective": "python",
+                "wasm_available": false,
+                "executed_in_rust": false,
+                "mixed_path": false,
+                "operation_counts": {
+                  "python_transport_tables": 1
+                },
+                "fallback_reason": "wasm_unavailable"
+              },
+              "howard": {
+                "stage": "howard",
+                "capability": "howard",
+                "contract_version": "optimal-rust-ir/1.0",
+                "engine_abi_version": "optimal-rust-abi/1.0",
+                "task_id": "optimal-d87269e1-d1ea-46d1-9a38-267ecfc049bb",
+                "engine_requested": "rust_wasm",
+                "engine_effective": "python",
+                "wasm_available": false,
+                "executed_in_rust": false,
+                "mixed_path": false,
+                "operation_counts": {
+                  "python_howard_solves": 1
+                },
+                "fallback_reason": "wasm_unavailable"
+              }
+            }
+          },
+          "bellman": 0
+        },
+        {
+          "seconds": 0.0633699979953235,
+          "wire_engine": "rust_wasm",
+          "provenance": {
+            "contract_version": "optimal-rust-ir/1.0",
+            "engine_abi_version": "optimal-rust-abi/1.0",
+            "task_id": "optimal-5200130d-cbf9-47f2-9923-f3516e68dc12",
+            "engine_requested": "rust_wasm",
+            "engine_effective": "python",
+            "wasm_available": false,
+            "execution_verified": true,
+            "executed_in_rust": false,
+            "mixed_path": false,
+            "fallback_reason": "wasm_unavailable",
+            "operation_counts": {
+              "python_transport_tables": 1,
+              "python_howard_solves": 1
+            },
+            "stages": {
+              "transport": {
+                "stage": "transport",
+                "capability": "transport",
+                "contract_version": "optimal-rust-ir/1.0",
+                "engine_abi_version": "optimal-rust-abi/1.0",
+                "task_id": "optimal-5200130d-cbf9-47f2-9923-f3516e68dc12",
+                "engine_requested": "rust_wasm",
+                "engine_effective": "python",
+                "wasm_available": false,
+                "executed_in_rust": false,
+                "mixed_path": false,
+                "operation_counts": {
+                  "python_transport_tables": 1
+                },
+                "fallback_reason": "wasm_unavailable"
+              },
+              "howard": {
+                "stage": "howard",
+                "capability": "howard",
+                "contract_version": "optimal-rust-ir/1.0",
+                "engine_abi_version": "optimal-rust-abi/1.0",
+                "task_id": "optimal-5200130d-cbf9-47f2-9923-f3516e68dc12",
+                "engine_requested": "rust_wasm",
+                "engine_effective": "python",
+                "wasm_available": false,
+                "executed_in_rust": false,
+                "mixed_path": false,
+                "operation_counts": {
+                  "python_howard_solves": 1
+                },
+                "fallback_reason": "wasm_unavailable"
+              }
+            }
+          },
+          "bellman": 0
+        },
+        {
+          "seconds": 0.0854619259989704,
+          "wire_engine": "rust_wasm",
+          "provenance": {
+            "contract_version": "optimal-rust-ir/1.0",
+            "engine_abi_version": "optimal-rust-abi/1.0",
+            "task_id": "optimal-d7fedb72-7e44-4602-98c7-e9e0280eee8e",
+            "engine_requested": "rust_wasm",
+            "engine_effective": "python",
+            "wasm_available": false,
+            "execution_verified": true,
+            "executed_in_rust": false,
+            "mixed_path": false,
+            "fallback_reason": "wasm_unavailable",
+            "operation_counts": {
+              "python_transport_tables": 1,
+              "python_howard_solves": 1
+            },
+            "stages": {
+              "transport": {
+                "stage": "transport",
+                "capability": "transport",
+                "contract_version": "optimal-rust-ir/1.0",
+                "engine_abi_version": "optimal-rust-abi/1.0",
+                "task_id": "optimal-d7fedb72-7e44-4602-98c7-e9e0280eee8e",
+                "engine_requested": "rust_wasm",
+                "engine_effective": "python",
+                "wasm_available": false,
+                "executed_in_rust": false,
+                "mixed_path": false,
+                "operation_counts": {
+                  "python_transport_tables": 1
+                },
+                "fallback_reason": "wasm_unavailable"
+              },
+              "howard": {
+                "stage": "howard",
+                "capability": "howard",
+                "contract_version": "optimal-rust-ir/1.0",
+                "engine_abi_version": "optimal-rust-abi/1.0",
+                "task_id": "optimal-d7fedb72-7e44-4602-98c7-e9e0280eee8e",
+                "engine_requested": "rust_wasm",
+                "engine_effective": "python",
+                "wasm_available": false,
+                "executed_in_rust": false,
+                "mixed_path": false,
+                "operation_counts": {
+                  "python_howard_solves": 1
+                },
+                "fallback_reason": "wasm_unavailable"
+              }
+            }
+          },
+          "bellman": 0
+        },
+        {
+          "seconds": 0.08268235200375784,
+          "wire_engine": "rust_wasm",
+          "provenance": {
+            "contract_version": "optimal-rust-ir/1.0",
+            "engine_abi_version": "optimal-rust-abi/1.0",
+            "task_id": "optimal-273ed9c5-d267-41f6-a117-627c8cce6c26",
+            "engine_requested": "rust_wasm",
+            "engine_effective": "python",
+            "wasm_available": false,
+            "execution_verified": true,
+            "executed_in_rust": false,
+            "mixed_path": false,
+            "fallback_reason": "wasm_unavailable",
+            "operation_counts": {
+              "python_transport_tables": 1,
+              "python_howard_solves": 1
+            },
+            "stages": {
+              "transport": {
+                "stage": "transport",
+                "capability": "transport",
+                "contract_version": "optimal-rust-ir/1.0",
+                "engine_abi_version": "optimal-rust-abi/1.0",
+                "task_id": "optimal-273ed9c5-d267-41f6-a117-627c8cce6c26",
+                "engine_requested": "rust_wasm",
+                "engine_effective": "python",
+                "wasm_available": false,
+                "executed_in_rust": false,
+                "mixed_path": false,
+                "operation_counts": {
+                  "python_transport_tables": 1
+                },
+                "fallback_reason": "wasm_unavailable"
+              },
+              "howard": {
+                "stage": "howard",
+                "capability": "howard",
+                "contract_version": "optimal-rust-ir/1.0",
+                "engine_abi_version": "optimal-rust-abi/1.0",
+                "task_id": "optimal-273ed9c5-d267-41f6-a117-627c8cce6c26",
+                "engine_requested": "rust_wasm",
+                "engine_effective": "python",
+                "wasm_available": false,
+                "executed_in_rust": false,
+                "mixed_path": false,
+                "operation_counts": {
+                  "python_howard_solves": 1
+                },
+                "fallback_reason": "wasm_unavailable"
+              }
+            }
+          },
+          "bellman": 0
+        },
+        {
+          "seconds": 0.10584143999585649,
+          "wire_engine": "rust_wasm",
+          "provenance": {
+            "contract_version": "optimal-rust-ir/1.0",
+            "engine_abi_version": "optimal-rust-abi/1.0",
+            "task_id": "optimal-f34cbed1-85b8-4d75-a4ad-1a03c9ef7cc0",
+            "engine_requested": "rust_wasm",
+            "engine_effective": "python",
+            "wasm_available": false,
+            "execution_verified": true,
+            "executed_in_rust": false,
+            "mixed_path": false,
+            "fallback_reason": "wasm_unavailable",
+            "operation_counts": {
+              "python_transport_tables": 1,
+              "python_howard_solves": 1
+            },
+            "stages": {
+              "transport": {
+                "stage": "transport",
+                "capability": "transport",
+                "contract_version": "optimal-rust-ir/1.0",
+                "engine_abi_version": "optimal-rust-abi/1.0",
+                "task_id": "optimal-f34cbed1-85b8-4d75-a4ad-1a03c9ef7cc0",
+                "engine_requested": "rust_wasm",
+                "engine_effective": "python",
+                "wasm_available": false,
+                "executed_in_rust": false,
+                "mixed_path": false,
+                "operation_counts": {
+                  "python_transport_tables": 1
+                },
+                "fallback_reason": "wasm_unavailable"
+              },
+              "howard": {
+                "stage": "howard",
+                "capability": "howard",
+                "contract_version": "optimal-rust-ir/1.0",
+                "engine_abi_version": "optimal-rust-abi/1.0",
+                "task_id": "optimal-f34cbed1-85b8-4d75-a4ad-1a03c9ef7cc0",
+                "engine_requested": "rust_wasm",
+                "engine_effective": "python",
+                "wasm_available": false,
+                "executed_in_rust": false,
+                "mixed_path": false,
+                "operation_counts": {
+                  "python_howard_solves": 1
+                },
+                "fallback_reason": "wasm_unavailable"
+              }
+            }
+          },
+          "bellman": 0
+        },
+        {
+          "seconds": 0.07626243000413524,
+          "wire_engine": "rust_wasm",
+          "provenance": {
+            "contract_version": "optimal-rust-ir/1.0",
+            "engine_abi_version": "optimal-rust-abi/1.0",
+            "task_id": "optimal-8ed229d1-9c99-4c62-a871-ab49d3de6faa",
+            "engine_requested": "rust_wasm",
+            "engine_effective": "python",
+            "wasm_available": false,
+            "execution_verified": true,
+            "executed_in_rust": false,
+            "mixed_path": false,
+            "fallback_reason": "wasm_unavailable",
+            "operation_counts": {
+              "python_transport_tables": 1,
+              "python_howard_solves": 1
+            },
+            "stages": {
+              "transport": {
+                "stage": "transport",
+                "capability": "transport",
+                "contract_version": "optimal-rust-ir/1.0",
+                "engine_abi_version": "optimal-rust-abi/1.0",
+                "task_id": "optimal-8ed229d1-9c99-4c62-a871-ab49d3de6faa",
+                "engine_requested": "rust_wasm",
+                "engine_effective": "python",
+                "wasm_available": false,
+                "executed_in_rust": false,
+                "mixed_path": false,
+                "operation_counts": {
+                  "python_transport_tables": 1
+                },
+                "fallback_reason": "wasm_unavailable"
+              },
+              "howard": {
+                "stage": "howard",
+                "capability": "howard",
+                "contract_version": "optimal-rust-ir/1.0",
+                "engine_abi_version": "optimal-rust-abi/1.0",
+                "task_id": "optimal-8ed229d1-9c99-4c62-a871-ab49d3de6faa",
+                "engine_requested": "rust_wasm",
+                "engine_effective": "python",
+                "wasm_available": false,
+                "executed_in_rust": false,
+                "mixed_path": false,
+                "operation_counts": {
+                  "python_howard_solves": 1
+                },
+                "fallback_reason": "wasm_unavailable"
+              }
+            }
+          },
+          "bellman": 0
+        }
+      ],
+      "arrival_s": 0.5
+    }
+  ]
+}

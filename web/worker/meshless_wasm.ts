@@ -15,15 +15,15 @@ function borrow<T>(args: BufferProxy[], use: (arrays: Float64Array[]) => T): T {
   }
 }
 
-export function openMeshlessWasmBridge(runtime: OptimalWasmRuntime, options: WasmExecutionOptions) {
-  const session = runtime.openMeshlessBatchSession(options);
+export function openMeshlessWasmBridge(runtime: OptimalWasmRuntime, options: WasmExecutionOptions, requireActor = true) {
+  const session = runtime.openMeshlessBatchSession(options, requireActor);
   return {
     configure(raw: string, d: number, m: number): void {
       const [dyn, cost] = JSON.parse(raw) as [ExpressionGraphIr, ExpressionGraphIr | null];
       session.configure(dyn, cost, d, m);
     },
-    available(name: MeshlessExtraOperation | "retained") {
-      return name === "retained" ? session.retainedSupported : session.extras.available(name);
+    available(name: MeshlessExtraOperation | "retained" | "vjp") {
+      return name === "retained" ? session.retainedSupported : name === "vjp" ? session.actorSupported : session.extras.available(name);
     },
     run(actor: boolean, dt: number, substeps: number, ...args: BufferProxy[]): void {
       borrow(args, arrays => {
@@ -165,7 +165,9 @@ def _cl_make_meshless_kernels(bridge):
         dx, factor = np.empty_like(model_dx, order="C"), np.empty(len(stage))
         extra("trajectory",model_dx.shape,(stage,tail,model_dx,actor_dx,scale),(dx,factor))
         return dx,factor
-    result = {"vi_fn": vi, "vjp_fn": vjp, "retained_rk4": bridge.available("retained")}
+    result = {"vi_fn": vi, "retained_rk4": bridge.available("retained")}
+    if bridge.available("vjp"):
+        result["vjp_fn"] = vjp
     for key, capability, entry in (
         ("compose_fn","compose",compose), ("greedy_fn","greedy",greedy), ("gn_fn","gn",gn),
         ("network_forward","forward",network_forward), ("network_vjp","networkVjp",network_vjp),

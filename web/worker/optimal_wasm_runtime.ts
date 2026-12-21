@@ -1,3 +1,4 @@
+import { openScientificWasmBridge } from "./scientific_wasm.ts";
 import { openMeshlessExtras } from "./meshless_extra_wasm.ts";
 import { MeshlessTrace } from "./meshless_trace.ts";
 /**
@@ -274,6 +275,8 @@ interface OptimalWasmExports {
     outMetaPtr: number,
     outHistoryPtr: number,
   ): number;
+  cl_sim_rk4_batch_v1?(...args: number[]): number;
+  cl_terminal_lqr_batch?(...args: number[]): number;
   cl_transport_advance?(...args: number[]): number;
   cl_transport_uniform?(
     d: number,
@@ -714,16 +717,18 @@ export class OptimalWasmRuntime {
   }
 
   /** Hold one graph and bounded scratch arena for the lifetime of a Python training task. */
-  openMeshlessBatchSession(options: WasmExecutionOptions): {
+  openMeshlessBatchSession(options: WasmExecutionOptions, requireActor = true): {
     configure: (dyn: ExpressionGraphIr, cost: ExpressionGraphIr | null, d: number, m: number) => void;
     run: (actor: boolean, dt: number, substeps: number, inputs: Float64Array[], outputs: Float64Array[], retained?: Float64Array, endpoint?: Float64Array) => void;
     extras: ReturnType<typeof openMeshlessExtras>;
     trace: MeshlessTrace;
     retainedSupported: boolean;
+    actorSupported: boolean;
     close: () => void;
   } {
     const ex = this.requireCapability("vi");
-    if (typeof ex.cl_actor_rk4_vjp_batch !== "function") throw new Error("WASM_ACTOR_BATCH_UNAVAILABLE");
+    const actorSupported = typeof ex.cl_actor_rk4_vjp_batch === "function";
+    if (requireActor && !actorSupported) throw new Error("WASM_ACTOR_BATCH_UNAVAILABLE");
     const arena = new WasmArena(ex);
     const chunk = 256;
     const trace = new MeshlessTrace();
@@ -749,8 +754,9 @@ export class OptimalWasmRuntime {
           d, d, d, d].map(n => arena.allocF64(n))
           .concat(arena.allocI32(chunk), arena.allocI32(chunk));
       },
-      extras, trace, retainedSupported,
+      extras, trace, retainedSupported, actorSupported,
       run: (actor, dt, substeps, inputs, outputs, retained, endpoint) => {
+        if (actor && !actorSupported) throw new Error("WASM_ACTOR_BATCH_UNAVAILABLE");
         if (closed || !d || !Number.isFinite(dt) || dt <= 0 || !Number.isSafeInteger(substeps) || substeps < 1) {
           throw new Error("VALIDATION_ERROR");
         }
@@ -1163,6 +1169,13 @@ export class OptimalWasmRuntime {
     } finally {
       arena.freeAll();
     }
+  }
+
+  openScientificBridge(options: WasmExecutionOptions) {
+    const ex = this.exports;
+    if (!this.available || !ex) return undefined;
+    this.assertNotCancelled(options);
+    return openScientificWasmBridge(ex, () => this.assertNotCancelled(options));
   }
 
   hasAdaptiveAdvance(): boolean {

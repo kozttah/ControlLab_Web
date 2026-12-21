@@ -962,25 +962,31 @@ export class MimoView {
         if (!eff) throw new ControlLabBridgeError("VALIDATION_ERROR", "Selecione uma planta para calcular o Nyquist MIMO.");
         const ctrl = this.getSelectedControllerRef();
         const operation = "mimo.nyquist_generalized";
-        const params = {
-          plant_ref: eff.ref,
-          ...(ctrl ? { controller_ref: ctrl } : {}),
+        const automatic = this.container.querySelector<HTMLInputElement>("#mimo-nyquist-auto")?.checked ?? true;
+        const grid = automatic ? {} : {
           w_min: parseDecimalInput(this.wMinEl?.value ?? 0.01),
           w_max: parseDecimalInput(this.wMaxEl?.value ?? 100),
           n_points: Math.round(parseDecimalInput(this.nPointsEl?.value ?? 40)),
-          feedback_sign: this.feedbackSignEl?.value === "positive" ? "positive" : "negative",
         };
-        if (!Number.isFinite(params.w_min) || !Number.isFinite(params.w_max) ||
-          params.w_min <= 0 || params.w_max <= params.w_min ||
-          !Number.isInteger(params.n_points) || params.n_points < 2 || params.n_points > 2000) {
+        if (grid.w_min !== undefined && grid.w_max !== undefined && grid.n_points !== undefined &&
+          (!Number.isFinite(grid.w_min) || !Number.isFinite(grid.w_max) ||
+          grid.w_min <= 0 || grid.w_max <= grid.w_min ||
+          !Number.isInteger(grid.n_points) || grid.n_points < 2 || grid.n_points > 2000)) {
           throw new ControlLabBridgeError("VALIDATION_ERROR", "Exija 0 < ω_min < ω_max e entre 2 e 2000 pontos.");
         }
+        const params = {
+          plant_ref: eff.ref,
+          ...(ctrl ? { controller_ref: ctrl } : {}),
+          ...grid,
+          feedback_sign: this.feedbackSignEl?.value === "positive" ? "positive" : "negative",
+        };
         const plan = await typed.prepareToolExecution(operation, params, { extraPayload: params });
         return this.executeRpc(operation, plan.extraPayload);
       },
       () => this.shell.getDisplayDecimals(),
     );
     this.controllerSelectEl?.addEventListener("change", () => this.render());
+    this.container.querySelector("#mimo-nyquist-auto")?.addEventListener("change", () => this.render());
     for (const input of [this.feedbackSignEl, this.wMinEl, this.wMaxEl, this.nPointsEl]) {
       input?.addEventListener("input", () => this.render());
     }
@@ -2083,6 +2089,7 @@ export class MimoView {
     const source = [this.shell.getLqrWorkspace().getProjectId(), eff?.ref, ctrl];
     this.robustness.updateContext(JSON.stringify(source));
     this.nyquist.updateContext(JSON.stringify([...source, this.feedbackSignEl?.value,
+      this.container.querySelector<HTMLInputElement>("#mimo-nyquist-auto")?.checked,
       this.wMinEl?.value, this.wMaxEl?.value, this.nPointsEl?.value]));
     if (this.activePlantInfoEl) {
       this.activePlantInfoEl.innerHTML = eff

@@ -904,16 +904,24 @@ function normalizeOverlayForDomain(
 
 type PlaneGeometry = ReturnType<typeof computeNyquistGeometry>;
 
-function axisGrid(bounds: { min: number; max: number; span: number }, project: (v: number) => number,
-  length: number, start: number, end: number, vertical: boolean, theme: ReturnType<typeof getThemeTokens>) {
+export function planeTicks(bounds: { min: number; max: number; span: number }, length: number, vertical: boolean) {
   const interval = bounds.span / Math.max(2, Math.floor(length / (vertical ? 70 : 34)));
   const decade = 10 ** Math.floor(Math.log10(interval));
   const step = ([1, 2, 5, 10].find(n => n * decade >= interval) ?? 10) * decade;
   const first = Math.ceil(bounds.min / step);
-  const lines: string[] = [];
+  const ticks: number[] = [];
   for (let i = 0; i < 100; i++) {
     const value = (first + i) * step;
     if (!Number.isFinite(value) || value > bounds.max) break;
+    ticks.push(value);
+  }
+  return ticks;
+}
+
+function axisGrid(bounds: { min: number; max: number; span: number }, project: (v: number) => number,
+  length: number, start: number, end: number, vertical: boolean, theme: ReturnType<typeof getThemeTokens>) {
+  const lines: string[] = [];
+  for (const value of planeTicks(bounds, length, vertical)) {
     const xy = project(value).toFixed(2);
     const label = String(Number(value.toPrecision(8)));
     const line = vertical ? `M${xy},${start} V${end}` : `M${start},${xy} H${end}`;
@@ -931,7 +939,7 @@ function planeGrid(g: PlaneGeometry, theme: ReturnType<typeof getThemeTokens>) {
 
 // Clip in pixel space before serializing. Large indentation images and roots
 // near infinity can otherwise overflow the browser's path rasterizer.
-function planeTrace(g: PlaneGeometry, re: readonly number[], im: readonly number[], color: string,
+export function planeTrace(g: Pick<PlaneGeometry, "padLeft" | "padTop" | "plotW" | "plotH" | "toPxX" | "toPxY">, re: readonly number[], im: readonly number[], color: string,
   breaks?: ReadonlySet<number>) {
   const commands: string[] = [];
   const edges: number[][] = [];
@@ -970,19 +978,20 @@ function planeTrace(g: PlaneGeometry, re: readonly number[], im: readonly number
     if (size > 0) edges.push([ax, ay, Math.atan2(dy, dx), size]);
     length += size;
   }
-  let arrow = "";
+  let arrow = "", transform = "";
   let remaining = length * 0.55;
   if (length >= 28) {
     for (const [ax, ay, angle, size] of edges) {
       if (remaining <= size) {
         const px = ax + remaining * Math.cos(angle), py = ay + remaining * Math.sin(angle);
-        arrow = `<path data-direction="forward" fill="${color}" transform="translate(${px.toFixed(2)} ${py.toFixed(2)}) rotate(${angle * 180 / Math.PI})" d="M6 0 L-5 -4 L-3 0 L-5 4 Z"/>`;
+        transform = `translate(${px.toFixed(2)} ${py.toFixed(2)}) rotate(${angle * 180 / Math.PI})`;
+        arrow = `<path data-direction="forward" fill="${color}" transform="${transform}" d="M6 0 L-5 -4 L-3 0 L-5 4 Z"/>`;
         break;
       }
       remaining -= size;
     }
   }
-  return { path: commands.join(" "), clipped, arrow };
+  return { path: commands.join(" "), clipped, arrow, transform };
 }
 
 export function renderNyquistSvg(

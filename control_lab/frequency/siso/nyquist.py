@@ -174,6 +174,16 @@ def _sample(
     pieces: list[_Piece], num: np.ndarray, den: np.ndarray, critical: float, n: int,
     anchors: np.ndarray, *, discrete: bool,
 ) -> tuple[list[dict[str, Any]], int | None, float | None]:
+    return _sample_mapped(
+        pieces, lambda points: _evaluate_response(num, den, points), critical, n, anchors, discrete=discrete
+    )
+
+
+def _sample_mapped(
+    pieces: list[_Piece], evaluate: Callable[[np.ndarray], np.ndarray], critical: float,
+    n: int, anchors: np.ndarray, *, discrete: bool,
+) -> tuple[list[dict[str, Any]], int | None, float | None]:
+    """Map the original path before measuring winding, for SISO or a return determinant."""
     segments = []
     phase_steps = []
     minimum_clearance = math.inf
@@ -188,7 +198,7 @@ def _sample(
             local = anchors[(anchors > piece.start) & (anchors < piece.stop)]
             t = np.union1d(t, local)
         domain_points = piece.domain(t)
-        actual = _evaluate_response(num, den, domain_points)
+        actual = evaluate(domain_points)
         if not np.isfinite(actual).all():
             return [], None, None
         relative = actual - critical

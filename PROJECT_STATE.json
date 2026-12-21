@@ -6832,6 +6832,13 @@
       "sha256": "3a8899690c055903cfd3341d26400c4ca68278cbde8b2ea547275a60872119b0"
     }
   ],
+  "external_mimo_nyquist": {
+    "id": "WP-EXT-MIMO-NYQUIST",
+    "date": "2026-12-21",
+    "branch": "main",
+    "status": "ACCEPTED_BY_F9",
+    "handoff": "docs/audits/handoffs/WP-EXT-MIMO-NYQUIST.md"
+  },
   "external_siso_plots": {
     "id": "WP-EXT-SISO-PLOTS",
     "date": "2026-12-21",

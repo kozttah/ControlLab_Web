@@ -73,8 +73,10 @@ def test_rectangular_with_dynamic_controller_and_feedback_sign(positive):
 def test_boundary_gaps_and_algebraic_singularity_are_not_certificates():
     plant = StateSpace(A=[[0.0, -4.0], [4.0, 0.0]], B=np.eye(2), C=np.eye(2), D=np.zeros((2, 2)))
     axes = nyquist_generalized(plant, omega=np.array([1.0, 2.3, 5.1, 13.0]))
-    assert axes.status == "inconclusive"
-    assert axes.data["stability_verdict"] == "inconclusive_boundary_poles"
+    # A - I has eigenvalues -1 ± 4j. Both open-loop poles are bypassed.
+    assert axes.status == "warning"
+    assert axes.data["stability_verdict"] == "stable_under_nyquist_criterion"
+    assert sum(s["kind"] == "indentation" for s in axes.data["contour_segments"]) == 2
     for segment in axes.data["segments"]:
         w = [point["omega"] for point in segment]
         assert not min(w) < 4 < max(w)
@@ -117,11 +119,21 @@ def test_discrete_circle_boundary_and_incompatible_dt():
     marginal = nyquist_generalized(
         _diag([-1], [1], dt=0.2), omega=np.linspace(0.001, np.pi / 0.2, 400)
     )
-    assert marginal.status == "inconclusive"
-    assert marginal.data["stability_verdict"] == "inconclusive_boundary_poles"
+    # The open pole at -1 is bypassed and the closed pole is -2.
+    assert marginal.status == "warning"
+    assert marginal.data["stability_verdict"] == "unstable_under_nyquist_criterion"
+    assert marginal.data["cw_encirclements_of_origin"] == 1
     assert any(w.code == "NYQUIST_POLES_ON_UNIT_CIRCLE" for w in marginal.warnings)
     incompatible = nyquist_generalized(
         _diag([0.4], [0.1], dt=0.2), _diag([0.4], [0.1], dt=0.3), omega=W
     )
     assert incompatible.status == "failure"
     assert incompatible.error.code == "DIMENSION_MISMATCH"
+
+
+def test_near_axis_unstable_pole_is_not_an_integrator():
+    data = nyquist_generalized(_diag([1e-10, -1], [1, 1])).data
+    assert data["n_open_loop_boundary_poles"] == 0
+    assert data["n_open_loop_unstable_poles"] == 1
+    assert data["cw_encirclements_of_origin"] == -1
+    assert all(s["kind"] != "indentation" for s in data["contour_segments"])

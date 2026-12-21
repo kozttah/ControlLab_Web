@@ -472,7 +472,7 @@ def test_benchmark_b_mimo_2x2_and_unitary_invariance() -> None:
     lam0_ref = G0 * np.linalg.inv(G0).T
     np.testing.assert_allclose(lam0.real, lam0_ref, rtol=1e-12)
 
-    # 4. Nyquist generalizado: caso estável sem polos sobre jw vs caso com polo sobre jw (inconclusive)
+    # 4. Nyquist generalizado: caso estável sem polos sobre jw e com desvio sobre jw
     nyq_stable = nyquist_generalized(
         StateSpace(A=np.diag([-1.0, -2.0]), B=np.eye(2), C=np.eye(2), D=np.zeros((2, 2))),
         omega=np.logspace(-3, 3, 400),
@@ -483,14 +483,15 @@ def test_benchmark_b_mimo_2x2_and_unitary_invariance() -> None:
     assert nyq_stable.data["stability_verdict"] == "stable_under_nyquist_criterion"
     assert nyq_stable.data["estimated_closed_loop_unstable_poles"] == 0
 
-    # Planta com polo em s=0 sobre o eixo imaginário -> deve sinalizar inconclusive_boundary_poles
+    # Polo em s=0 excluído pelo desvio. A - I tem polos -1 e -3.
     nyq_boundary = nyquist_generalized(
         StateSpace(A=np.diag([0.0, -2.0]), B=np.eye(2), C=np.eye(2), D=np.zeros((2, 2))),
         omega=np.logspace(-2, 2, 200),
     )
-    assert nyq_boundary.status == "inconclusive"
+    assert nyq_boundary.status == "warning"
     assert nyq_boundary.data is not None
-    assert nyq_boundary.data["stability_verdict"] == "inconclusive_boundary_poles"
+    assert nyq_boundary.data["stability_verdict"] == "stable_under_nyquist_criterion"
+    assert nyq_boundary.data["cw_encirclements_of_origin"] == 0
     assert any(w.code == "NYQUIST_POLES_ON_IMAGINARY_AXIS" for w in nyq_boundary.warnings)
 
 

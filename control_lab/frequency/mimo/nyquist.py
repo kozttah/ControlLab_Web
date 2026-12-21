@@ -7,7 +7,7 @@ from typing import Any, TypedDict
 
 import numpy as np
 
-from control_lab.core.controllers import DynamicController, _validate_feedback_sign
+from control_lab.core.controllers import DynamicController, StateFeedbackController, _validate_feedback_sign
 from control_lab.core.models import StateSpace, TransferFunction
 from control_lab.core.tensors import check_dt_compatible, complex_to_pair
 from control_lab.diagnostics import (
@@ -21,6 +21,10 @@ from control_lab.diagnostics import (
 )
 from control_lab.frequency.siso._utils import handle_failure, resolve_omega_grid, sort_complex_roots
 
+from control_lab.frequency.siso.nyquist import (
+    _contour, _evaluate_response, _frequency_anchors, _indent_radii, _sample_mapped,
+)
+
 from .analysis import _eval_model_matrix_at_omega
 from .certified_interconnection import MatrixBound, closeloop
 
@@ -32,6 +36,8 @@ def _explicit_ss(model: Any) -> StateSpace | None:
         return model
     if isinstance(model, DynamicController):
         return StateSpace(A=model.Ac, B=model.Bc, C=model.Cc, D=model.Dc, dt=model.dt)
+    if isinstance(model, StateFeedbackController):
+        model = model.K
     arr = np.asarray(model) if isinstance(model, (np.ndarray, list, tuple)) else None
     if arr is not None and arr.ndim == 2 and np.isrealobj(arr):
         p, m = arr.shape
@@ -88,7 +94,7 @@ def _pole_count(a: np.ndarray, e: np.ndarray, *, discrete: bool) -> tuple[int, i
     if not math.isfinite(delta):
         raise NumericalInconclusiveError("Erro modal não finito; contagem não confirmada.")
     distance = np.abs(poles) - 1.0 if discrete else poles.real
-    boundary = np.abs(distance) <= max(1e-9, delta)
+    boundary = np.abs(distance) <= np.maximum(64 * _EPS * np.maximum(1.0, np.abs(poles)), delta)
     return int(np.sum((distance > 0) & ~boundary)), int(np.sum(boundary))
 
 
@@ -157,6 +163,66 @@ def _segments(
     return [part for part in [*negative, *positive] if part]
 
 
+def _matrix_on_path(model: Any, x: np.ndarray) -> np.ndarray:
+    """Evaluate G(x) off the frequency axis as well as on it."""
+    if isinstance(model, TransferFunction):
+        out = np.empty((len(x), model.n_outputs, model.n_inputs), dtype=complex)
+        for i in range(model.n_outputs):
+            for j in range(model.n_inputs):
+                num, den = model._channel_descending_z_or_s(i, j)
+                out[:, i, j] = _evaluate_response(num, den, x)
+        return out
+    ss = _explicit_ss(model)
+    if ss is None:
+        raise ValueError("No analytic continuation for sampled data")
+    n = len(ss.A)
+    if not n:
+        return np.broadcast_to(ss.D, (len(x), *ss.D.shape))
+    out = np.empty((len(x), *ss.D.shape), dtype=complex)
+    # Bound temporary storage for the batched resolvent in Pyodide.
+    block = max(1, 262144 // (n * n))
+    for i in range(0, len(x), block):
+        points = x[i:i + block]
+        mat = points[:, None, None] * np.eye(n) - ss.A
+        rhs = np.broadcast_to(ss.B, (len(points), *ss.B.shape))
+        out[i:i + block] = ss.C @ np.linalg.solve(mat, rhs) + ss.D
+    return out
+
+
+def _mapped_loop(
+    plant: Any, controller: Any, sign: float, dt: float | None, poles: np.ndarray,
+    boundary: np.ndarray, closed: np.ndarray, w: np.ndarray, n: int,
+) -> tuple[list[dict[str, Any]], int | None]:
+    centers: list[complex] = []
+    for pole in poles[boundary]:
+        center = complex(1j * pole.imag if dt is None else pole / abs(pole))
+        if center not in centers:
+            centers.append(center)
+    roots = np.r_[poles, closed]
+    nearby = np.r_[poles[~boundary], closed]
+    # A coincident closed pole makes the verdict inconclusive but must not
+    # collapse the drawing radius to zero.
+    nearby = np.asarray([r for r in nearby if r not in centers], dtype=complex)
+    indents = _indent_radii(centers, nearby, dt)
+    radius = max(float(w[-1]), 100 * max(np.abs(roots), default=1.0), 1.0)
+    pieces = _contour(dt, radius, indents, float(w[1]) if len(w) > 1 else 0.0, float(w[-1]))
+    anchors = _frequency_anchors(roots, dt)
+    grid = w if dt is None else w * dt
+    anchors = np.unique(np.r_[anchors, grid, -grid])
+
+    def determinant(x: np.ndarray) -> np.ndarray:
+        loop = _matrix_on_path(plant, x) @ _matrix_on_path(controller, x)
+        return np.linalg.det(np.eye(loop.shape[-1]) + sign * loop)
+
+    for density in (max(128, n), max(512, 2 * n)):
+        segments, winding, _ = _sample_mapped(
+            pieces, determinant, 0.0, density, anchors, discrete=dt is not None
+        )
+        if winding is not None:
+            break
+    return segments, winding
+
+
 def _nyquist_generalized(
     plant: Any,
     controller: Any,
@@ -184,8 +250,21 @@ def _nyquist_generalized(
         edge = math.pi / dt_p if dt_p is not None else None
         if edge is not None and not math.isfinite(edge):
             raise ValidationError("Frequência de Nyquist não finita neste passo de amostragem.")
+        scales = None
+        if omega is None and omega_min is None and omega_max is None:
+            roots = [np.empty(0, dtype=complex)]
+            for model in (plant, controller):
+                ss = _explicit_ss(model)
+                if ss is not None and len(ss.A):
+                    roots.append(np.linalg.eigvals(ss.A))
+                elif isinstance(model, TransferFunction):
+                    for r in range(model.n_outputs):
+                        for c in range(model.n_inputs):
+                            roots.append(np.roots(model._channel_descending_z_or_s(r, c)[1]))
+            scales = np.concatenate(roots)
         w, warnings = resolve_omega_grid(
             omega,
+            poles=scales,
             dt=dt_p,
             n_points=max(200, int(n_points)),
             omega_min=omega_min,
@@ -212,7 +291,7 @@ def _nyquist_generalized(
             warnings_out.extend(info["warnings"])
         poles = np.concatenate([g_pre["poles"], k_pre["poles"]])
         distance = np.abs(poles) - 1.0 if discrete else poles.real
-        close_axis = np.abs(distance) <= 1e-9
+        close_axis = np.abs(distance) <= 64 * _EPS * np.maximum(1.0, np.abs(poles))
         break_frequencies = (
             np.abs(np.angle(poles[close_axis])) / dt_p
             if dt_p is not None
@@ -262,38 +341,50 @@ def _nyquist_generalized(
         n_open = n_closed = n_enc = None
         reliable = False
         reason = "inconclusive_realization"
-        if np.any(close_axis) or not bool(np.all(mask)):
-            reason = "inconclusive_boundary_poles"
-            warnings_out.append(
-                WarningItem(
-                    code=(
-                        "NYQUIST_POLES_ON_UNIT_CIRCLE"
-                        if discrete
-                        else "NYQUIST_POLES_ON_IMAGINARY_AXIS"
-                    ),
-                    message="Contorno interrompido: polo na fronteira ou resposta singular. Sem indentação, não há contagem.",
-                    details={"n_boundary_poles": int(np.sum(close_axis))},
-                )
-            )
-        elif not well_posed or dlimit is None:
-            reason = "inconclusive_feedthrough"
-        elif gss is not None and kss is not None:
+        ac = None
+        closed = np.empty(0, dtype=complex)
+        if well_posed and gss is not None and kss is not None:
             try:
                 ac = _closed_a(gss, kss, sign)
+                closed = np.linalg.eigvals(ac.x)
+            except (ControlLabError, np.linalg.LinAlgError, FloatingPointError, ValueError):
+                ac = None
+                reason = "inconclusive_conditioning"
+        contour_segments: list[dict[str, Any]] = []
+        observed = None
+        try:
+            with np.errstate(over="raise", invalid="raise", divide="raise"):
+                contour_segments, observed = _mapped_loop(
+                    plant, controller, sign, dt_p, poles, close_axis, closed, w, min(2000, int(n_points))
+                )
+        except (ControlLabError, np.linalg.LinAlgError, FloatingPointError, ValueError):
+            reason = "inconclusive_conditioning"
+        boundary_count = int(np.sum(close_axis))
+        if boundary_count:
+            warnings_out.append(WarningItem(
+                code="NYQUIST_POLES_ON_UNIT_CIRCLE" if discrete else "NYQUIST_POLES_ON_IMAGINARY_AXIS",
+                message=("Desvios calculados no domínio original." if contour_segments
+                         else "Não foi possível resolver os desvios no domínio original."),
+                details={"n_boundary_poles": boundary_count},
+            ))
+        if not well_posed:
+            reason = "inconclusive_feedthrough"
+        elif ac is not None and gss is not None and kss is not None:
+            try:
                 pg, bg = _pole_count(gss.A, np.zeros_like(gss.A), discrete=discrete)
                 pk, bk = _pole_count(kss.A, np.zeros_like(kss.A), discrete=discrete)
                 z, bz = _pole_count(ac.x, ac.e, discrete=discrete)
-                if bg or bk or bz or np.min(np.abs(ds)) <= 1e-10:
+                if bz or bg + bk != boundary_count or np.any(np.abs(ds[mask]) <= 1e-10):
                     reason = "inconclusive_boundary_poles"
                 else:
                     n_open, n_closed = pg + pk, z
-                    # CCW unit circle encloses stable poles, whereas the
-                    # upward jω path encloses right-half-plane poles CW.
-                    # In both plotted orientations, N_cw = Z_unstable - P_unstable.
-                    angles = np.unwrap(np.angle(ds if discrete else np.r_[ds, dlimit]))
-                    delta_pos = float(angles[-1] - angles[0])
-                    observed = int(round(-delta_pos / math.pi))
-                    if observed == n_closed - n_open:
+                    grid_ok = not bad or bool(boundary_count)
+                    # The raw vector omits indentation arcs, so only compare
+                    # its winding on regular contours.
+                    if omega is not None and not boundary_count:
+                        angles = np.unwrap(np.angle(ds if discrete else np.r_[ds, dlimit]))
+                        grid_ok = grid_ok and int(round(float(angles[0] - angles[-1]) / math.pi)) == observed
+                    if grid_ok and observed == n_closed - n_open:
                         n_enc = observed
                         reliable = True
                         reason = (
@@ -334,6 +425,7 @@ def _nyquist_generalized(
                 "det_I_plus_L_positive": complex_to_pair(used),
                 "det_I_plus_L_negative": complex_to_pair(np.conj(used[::-1])),
                 "characteristic_loci": [complex_to_pair(row) for row in eigs],
+                "contour_segments": contour_segments,
                 "segments": _segments(w, ds, mask, break_frequencies),
                 "limit_infinity": _point(None, dlimit)
                 if not discrete and dlimit is not None

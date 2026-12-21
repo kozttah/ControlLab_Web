@@ -207,7 +207,17 @@ def test_mimo_wiki_nyquist_and_structured_performance_same_k(browser_harness):
     expect(page.locator("#mimo-nyquist-status")).to_contain_text(
         "P = 0, N = 0, Z = 0", timeout=60_000
     )
-    expect(page.locator("#mimo-nyquist-output svg")).to_be_visible()
+    svg = page.locator("#mimo-nyquist-output svg")
+    expect(svg).to_be_visible()
+    expect(page.locator("#mimo-nyquist-auto")).to_be_checked()
+    expect(svg).to_have_attribute("data-view", "full")
+    expect(svg.locator('[data-nyquist-segment="outer_arc"]')).to_have_count(1)
+    expect(svg.locator('[data-critical-point="origin"]')).to_have_count(1)
+    for mode in ("domain", "curve", "full"):
+        page.locator(f'[data-mimo-nyquist="{mode}"]').click()
+        expect(svg).to_have_attribute("data-view", mode)
+    svg.click()
+    expect(page.locator("#mimo-nyquist-output output")).to_contain_text("distância à origem")
     page.locator("#mimo-robust-topology").select_option("input_multiplicative")
     page.locator("#mimo-robust-dc").fill("0,25")
     page.locator("#mimo-robust-card > details > summary").click()
@@ -246,3 +256,29 @@ json.dumps([analyze_uncertainty(*args,scaling_max_order=n) for n in (1,3)])
     assert high["status"] == "certified"
     assert high["scaling_order"] == high["scaling_order_tried"] == 2
     assert 0.85 <= high["upper_bound"] < 0.90
+
+
+def test_mimo_nyquist_integrator_domain_and_manual_band(browser_harness):
+    import numpy as np
+
+    from control_lab.core.models import StateSpace
+
+    page = mount_ui(browser_harness, "e2e-mimo-nyquist-integrator")
+    page.locator("[data-tab-id='mimo_frequency']").click()
+    expect(page.locator("#engine-status-badge")).to_contain_text("Motor: ready", timeout=140_000)
+    plant = StateSpace(A=np.diag([0, -2]), B=np.eye(2), C=np.eye(2), D=np.zeros((2, 2)),
+                       id="ss-mimo-nyq-integrator", revision=1)
+    page.evaluate("""async dto => app.shell.getTypedWorkspace().registerTypedObject(
+        dto, {selectRole:"frequencyPlant",source:"manual"})""", plant.to_dict())
+    page.locator("#mimo-nyquist-panel > summary").click()
+    svg = page.locator("#mimo-nyquist-output svg")
+    for automatic in (True, False):
+        page.locator("#mimo-nyquist-auto").set_checked(automatic)
+        page.locator("#mimo-nyquist-run").click()
+        expect(page.locator("#mimo-nyquist-status")).to_contain_text("P = 0, N = 0, Z = 0", timeout=60_000)
+        expect(svg).to_have_attribute("data-view", "focus")
+        page.locator('[data-mimo-nyquist^="arc"]').click()
+        expect(svg.locator('[data-nyquist-segment="indentation"]')).to_have_count(1)
+        expect(svg.locator('[data-critical-point="origin"]')).to_have_count(0)
+        page.locator('[data-mimo-nyquist="full"]').click()
+        expect(svg.locator('[data-critical-point="origin"]')).to_have_count(1)

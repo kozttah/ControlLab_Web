@@ -155,7 +155,7 @@ export function nyquistDatatipSeries(model: NyquistChartModel) {
 }
 
 // The real and imaginary axes must share one physical scale.
-function planeBounds(model: NyquistChartModel | RootLocusChartModel, re: number[], im: number[], w: number, h: number) {
+export function planeBounds(model: Pick<NyquistChartModel, "zoom" | "panX" | "panY">, re: number[], im: number[], w: number, h: number) {
   const x = computeSafeAxisBounds(re, 0.125);
   const y = computeSafeAxisBounds(im, 0.125);
   const zoom = Number.isFinite(model.zoom) && model.zoom! > 0 ? model.zoom! : 1;

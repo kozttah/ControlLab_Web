@@ -289,6 +289,102 @@ def _greedy(
     return out, residual
 
 
+def _validate_howard_adapter(result, problem, transport, cancel_check):
+    n = len(transport.mesh.nodes)
+    values = np.asarray(result.get("values"))
+    policy = np.asarray(result.get("policy"))
+    if (
+        values.shape != (n,)
+        or values.dtype.kind != "f"
+        or not np.all(np.isfinite(values) & (values >= 0) & (values <= 1))
+        or policy.shape != (n,)
+        or policy.dtype.kind != "i"
+        or np.any((policy < -1) | (policy >= len(transport.actions)))
+        or np.any(policy[transport.mesh.target_mask] != -1)
+    ):
+        raise ValidationError("Valores ou política inválidos no retorno Howard Rust.")
+    target = transport.mesh.target_mask
+    expected_active = transport.admissible.any(axis=1) & ~target
+    active = np.flatnonzero(policy >= 0)
+    if (
+        not np.array_equal(policy >= 0, expected_active)
+        or not np.all(transport.admissible[active, policy[active]])
+        or not np.array_equal(values[target], transport.boundary_values()[target])
+        or np.any(values[~(target | expected_active)] != 1.0)
+    ):
+        raise ValidationError("Máscara, contorno ou comando inadmissível no retorno Howard Rust.")
+    status = result.get("status")
+    if status not in (
+        "converged",
+        "policy_cycle",
+        "policy_iteration_limit",
+        "value_iteration_limit",
+    ):
+        raise ValidationError("Estado de término inválido no retorno Howard Rust.")
+    history = result.get("history")
+    if (
+        not isinstance(history, (tuple, list))
+        or not 1 <= len(history) <= problem.max_policy_iterations
+    ):
+        raise ValidationError("Histórico ausente ou inválido no retorno Howard Rust.")
+    cycle = result.get("cycle_period")
+    if (
+        status == "policy_cycle" and (type(cycle) is not int or not 1 <= cycle <= len(history))
+    ) or (status != "policy_cycle" and cycle is not None):
+        raise ValidationError("Período de ciclo inválido no retorno Howard Rust.")
+    for i, row in enumerate(history, 1):
+        if (
+            not isinstance(row, dict)
+            or type(row.get("iteration")) is not int
+            or row["iteration"] != i
+            or type(row.get("value_iterations")) is not int
+            or not 1 <= row["value_iterations"] <= problem.max_value_iterations
+            or type(row.get("changed_actions")) is not int
+            or not 0 <= row["changed_actions"] <= len(active)
+            or any(
+                type(row.get(key)) not in (int, float)
+                or not np.isfinite(row[key])
+                or not 0 <= row[key] <= 1
+                for key in (
+                    "fixed_residual",
+                    "value_span",
+                    "bellman_residual",
+                    "mean_value",
+                    "saturated_fraction",
+                )
+            )
+        ):
+            raise ValidationError("Diagnósticos inválidos no retorno Howard Rust.")
+    last = history[-1]
+    atol = 32 * np.finfo(float).eps
+    if not (
+        np.isclose(last["mean_value"], values.mean(), rtol=0, atol=atol)
+        and np.isclose(last["saturated_fraction"], np.mean(values == 1), rtol=0, atol=atol)
+    ):
+        raise ValidationError("Diagnósticos inconsistentes no retorno Howard Rust.")
+    if status == "converged":
+        improved, residual = _greedy(transport, values, policy, cancel_check)
+        chosen = policy[active]
+        selected = _scores(
+            values,
+            transport.indices[active, chosen],
+            transport.weights[active, chosen],
+            transport.costs[active, chosen],
+            None
+            if transport.terminal_successors is None
+            else transport.terminal_successors[active, chosen],
+        )
+        fixed = float(np.max(np.abs(selected - values[active]), initial=0))
+        if (
+            last["changed_actions"] != 0
+            or not np.array_equal(improved, policy)
+            or last["fixed_residual"] > problem.tolerance
+            or last["bellman_residual"] > problem.tolerance
+            or max(fixed, residual) > problem.tolerance + atol
+        ):
+            raise ValidationError("Convergência Howard Rust não confirmada pelo resíduo.")
+
+
 def solve_policy(
     problem: OptimalControlProblem,
     transport: Transport,
@@ -298,6 +394,7 @@ def solve_policy(
     cancel_check: Callable[[], bool] | None = None,
     engine: str = "python",
     rust_report: dict[str, Any] | None = None,
+    howard_kernel: Callable[..., dict[str, Any]] | None = None,
 ) -> PolicySolution:
     """Run bounded Howard iteration on the stationary discretized model.
 
@@ -310,13 +407,18 @@ def solve_policy(
     start = perf_counter()
     _cancel(cancel_check)
     if engine in ("rust_wasm", "auto"):
-        from .rust_bridge import native_lib_available, solve_howard_native
+        solve_howard = howard_kernel
+        if solve_howard is None:
+            from .rust_bridge import native_lib_available, solve_howard_native
 
-        if native_lib_available():
+            if native_lib_available():
+                solve_howard = solve_howard_native
+
+        if solve_howard is not None:
             warm_valid = (
                 _initial_values(transport, initial_values) if initial_values is not None else None
             )
-            rs = solve_howard_native(
+            rs = solve_howard(
                 transport,
                 initial_values=warm_valid,
                 tol=problem.tolerance,
@@ -324,6 +426,8 @@ def solve_policy(
                 max_vi=problem.max_value_iterations,
             )
             _cancel(cancel_check)
+            if howard_kernel is not None:
+                _validate_howard_adapter(rs, problem, transport, cancel_check)
             elapsed = perf_counter() - start
             hist = tuple(
                 PolicyProgress(

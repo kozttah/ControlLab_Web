@@ -754,7 +754,10 @@ pub unsafe extern "C" fn cl_transport_uniform(
         slice::from_raw_parts_mut(out_weights_ptr, n_nodes * n_actions * k),
         slice::from_raw_parts_mut(out_terminal_ptr, n_nodes * n_actions),
     );
-    fails as i32
+    match fails {
+        Ok(count) => count as i32,
+        Err(_) => -2, // Existing negative status range: fatal expression evaluation.
+    }
 }
 
 /// Mesh-agnostic implicit-trapezoidal Picard advance for adaptive / arbitrary meshes in f64.

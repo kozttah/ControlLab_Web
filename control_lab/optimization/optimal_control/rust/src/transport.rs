@@ -36,6 +36,13 @@ pub fn trapezoidal_picard(
     xu[..d].copy_from_slice(x);
     xu[d..].copy_from_slice(u);
 
+    let mut c0 = [0.0; 1];
+    if let Some(ct) = cost_tape {
+        if ct.forward_row(&xu, ws_cost, &mut c0).is_err() || c0[0] <= 0.0 {
+            return (StepOutcome::EvalError, f64::INFINITY);
+        }
+    }
+
     let mut f0 = vec![0.0; d];
     if dyn_tape.forward_row(&xu, ws_dyn, &mut f0).is_err() {
         return (StepOutcome::EvalError, f64::INFINITY);
@@ -52,7 +59,8 @@ pub fn trapezoidal_picard(
     for _ in 0..max_picard {
         xu[..d].copy_from_slice(&y);
         if dyn_tape.forward_row(&xu, ws_dyn, &mut f1).is_err() {
-            return (StepOutcome::EvalError, f64::INFINITY);
+            // An invalid trial iterate is not proof that the held step is invalid.
+            return (StepOutcome::PicardFailed, f64::INFINITY);
         }
         let mut diff = 0.0_f64;
         for i in 0..d {
@@ -77,12 +85,7 @@ pub fn trapezoidal_picard(
     }
 
     let stage_cost = if let Some(ct) = cost_tape {
-        let mut c0 = [0.0; 1];
         let mut c1 = [0.0; 1];
-        xu[..d].copy_from_slice(x);
-        if ct.forward_row(&xu, ws_cost, &mut c0).is_err() || c0[0] < 0.0 {
-            return (StepOutcome::EvalError, f64::INFINITY);
-        }
         xu[..d].copy_from_slice(&y);
         if ct.forward_row(&xu, ws_cost, &mut c1).is_err() || c1[0] < 0.0 {
             return (StepOutcome::EvalError, f64::INFINITY);
@@ -198,7 +201,7 @@ pub fn build_uniform_transport(
     out_indices: &mut [i32],
     out_weights: &mut [f64],
     out_terminal: &mut [f64],
-) -> usize {
+) -> Result<usize, StepOutcome> {
     let n = nodes_flat.len() / d;
     let a = actions_flat.len() / m;
     let k = d + 1;
@@ -253,7 +256,8 @@ pub fn build_uniform_transport(
                         out_weights[pa * k + c] = 0.0;
                     }
                 }
-                StepOutcome::DomainExit | StepOutcome::EvalError => {
+                StepOutcome::EvalError => return Err(outcome),
+                StepOutcome::DomainExit => {
                     out_adm[pa] = 0;
                     out_costs[pa] = f64::INFINITY;
                     out_terminal[pa] = f64::NAN;
@@ -265,7 +269,7 @@ pub fn build_uniform_transport(
             }
         }
     }
-    picard_failures
+    Ok(picard_failures)
 }
 
 /// Mesh-agnostic implicit trapezoidal Picard step for arbitrary `(n_nodes, n_actions)`.

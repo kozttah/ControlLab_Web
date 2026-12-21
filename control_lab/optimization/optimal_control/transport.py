@@ -396,6 +396,56 @@ class Transport:
         )
 
 
+def _expand_uniform_rows(rs, rows, n, actions, d, has_terminal):
+    """Validate adapter output and restore absorbing target rows."""
+    pairs = (len(rows), actions)
+    out = {}
+    for key, shape, kind in (
+        ("admissible", pairs, "biu"),
+        ("costs", pairs, "f"),
+        ("indices", (*pairs, d + 1), "iu"),
+        ("weights", (*pairs, d + 1), "f"),
+        ("terminal_successors", pairs, "f"),
+    ):
+        value = rs.get(key)
+        if key == "terminal_successors" and not has_terminal:
+            if value is not None:
+                raise ValidationError("Contorno terminal inesperado no transporte Rust.")
+            out[key] = None
+            continue
+        array = np.asarray(value)
+        if array.shape != shape or array.dtype.kind not in kind:
+            raise ValidationError(f"Formato inválido no transporte Rust: {key}.")
+        dtype = {"indices": np.int32, "admissible": np.bool_}.get(key, np.float64)
+        if key == "indices" and np.any((array < 0) | (array >= n)):
+            raise ValidationError("Índice de estêncil inválido no transporte Rust.")
+        if key == "admissible" and np.any((array != 0) & (array != 1)):
+            raise ValidationError("Máscara inválida no transporte Rust.")
+        if key == "terminal_successors":
+            if np.any(~np.isnan(array) & (~np.isfinite(array) | (array < 0) | (array > 1))):
+                raise ValidationError("Valor terminal inválido no transporte Rust.")
+            full = np.full((n, *shape[1:]), np.nan, dtype=dtype)
+        else:
+            if key == "costs":
+                active = np.asarray(rs["admissible"], dtype=bool)
+                if np.any(np.isnan(array) | (array < 0) | (active & ~np.isfinite(array))):
+                    raise ValidationError("Custos inválidos no transporte Rust.")
+                array = np.where(active, array, 0.0)
+            elif not np.all(np.isfinite(array)) or np.any(array < 0):
+                raise ValidationError(f"Valores inválidos no transporte Rust: {key}.")
+            full = np.zeros((n, *shape[1:]), dtype=dtype)
+        full[rows] = array
+        out[key] = full
+    if np.any(out["admissible"] & (out["costs"] <= 0)):
+        raise ValidationError("Custo admissível não positivo no transporte Rust.")
+    interpolated = out["admissible"]
+    if has_terminal:
+        interpolated = interpolated & np.isnan(out["terminal_successors"])
+    if np.any(np.abs(np.sum(out["weights"][interpolated], axis=-1) - 1) > 1e-12):
+        raise ValidationError("Pesos do simplex inválidos no transporte Rust.")
+    return out
+
+
 def _build_transport_rust(
     problem: OptimalControlProblem,
     mesh: TransportMesh,
@@ -406,25 +456,26 @@ def _build_transport_rust(
     mode: str,
     nodes_terminal: np.ndarray | None,
     rust_report: dict[str, Any] | None,
+    kernel: Callable[..., dict[str, Any]] | None = None,
+    cancel_check: Callable[[], bool] | None = None,
 ) -> Transport | None:
     from control_lab.core.optimal_rust_contract import compile_expression_graph
 
-    from .rust_bridge import (
-        advance_transport_native,
-        build_transport_uniform_native,
-        native_lib_available,
-    )
-
     def _record_fallback(reason: str) -> None:
         if rust_report is not None:
-            rust_report["python_transport_tables"] = (
-                int(rust_report.get("python_transport_tables", 0)) + 1
-            )
+            rust_report["transport_fallback_reason"] = reason
             rust_report.setdefault("fallback_reason", reason)
 
-    if not native_lib_available():
-        _record_fallback("rust_native_unavailable")
-        return None
+    if kernel is None:
+        from .rust_bridge import (
+            advance_transport_native,
+            build_transport_uniform_native,
+            native_lib_available,
+        )
+
+        if not native_lib_available():
+            _record_fallback("rust_native_unavailable")
+            return None
 
     symbols = [v.name for v in (*problem.states, *problem.actions)]
     dyn_ir = compile_expression_graph(problem.dynamics, symbols)
@@ -472,20 +523,30 @@ def _build_transport_rust(
                 lqr_arg = None
 
         if terminal is None or lqr_arg is not None:
-            rs = build_transport_uniform_native(
+            uniform = build_transport_uniform_native if kernel is None else kernel
+            rows = np.flatnonzero(~mesh.target_mask)
+            if not len(rows):
+                _record_fallback("no_active_transport_rows")
+                return None
+            rs = uniform(
                 dyn_ir,
                 cost_ir,
                 points=tuple(len(ax) for ax in mesh.axes),
                 x_lo=lower,
                 x_hi=upper,
-                nodes=mesh.nodes,
+                nodes=mesh.nodes[rows],
                 actions=actions,
                 dt=problem.dt,
                 lqr=lqr_arg,
             )
+            if kernel is not None:
+                _check_cancel(cancel_check)
+                if type(rs.get("picard_failures")) is not int or rs["picard_failures"] < 0:
+                    raise ValidationError("Contagem Picard inválida no transporte Rust.")
             if rs["picard_failures"] > 0:
-                _record_fallback(f"picard_failures_{rs['picard_failures']}_recovered_python")
+                _record_fallback(f"picard_failures_{rs['picard_failures']}")
                 return None
+            rs = _expand_uniform_rows(rs, rows, n, a, d, lqr_arg is not None)
             adm = rs["admissible"].copy()
             costs = np.where(adm, rs["costs"], 0.0)
             indices = rs["indices"].copy()
@@ -520,6 +581,10 @@ def _build_transport_rust(
                 None if direct is None else _readonly(direct),
             )
 
+    if kernel is not None:
+        _record_fallback("unsupported_injected_uniform_profile")
+        return None
+
     # Adaptive / arbitrary mesh (or non-quadratic terminal LQR): Rust Picard advance + mesh.stencils
     active = np.flatnonzero(~mesh.target_mask)
     shape = (n, a)
@@ -539,7 +604,7 @@ def _build_transport_rust(
             dt=problem.dt,
         )
         if rs["picard_failures"] > 0:
-            _record_fallback(f"picard_failures_{rs['picard_failures']}_recovered_python")
+            _record_fallback(f"picard_failures_{rs['picard_failures']}")
             return None
         for j in range(a):
             inside = rs["admissible"][:, j]
@@ -548,7 +613,7 @@ def _build_transport_rust(
             y_in = rs["next_states"][inside, j, :]
             ids, wts, located = mesh.stencils(y_in)
             if not np.all(located):
-                _record_fallback("stencil_uncovered_recovered_python")
+                _record_fallback("stencil_uncovered")
                 return None
             good = active[inside]
             indices[good, j] = ids
@@ -583,6 +648,7 @@ def build_transport(
     terminal: GridTerminal | None = None,
     engine: str = "python",
     rust_report: dict[str, Any] | None = None,
+    transport_kernel: Callable[..., dict[str, Any]] | None = None,
 ) -> Transport:
     """Precompute shape (nodes, actions, d+1) and (nodes, actions) tables."""
     _check_cancel(cancel_check)
@@ -621,10 +687,26 @@ def build_transport(
 
     if engine in ("rust_wasm", "auto"):
         accelerated = _build_transport_rust(
-            problem, mesh, actions, lower, upper, terminal, mode, nodes_terminal, rust_report
+            problem,
+            mesh,
+            actions,
+            lower,
+            upper,
+            terminal,
+            mode,
+            nodes_terminal,
+            rust_report,
+            transport_kernel,
+            cancel_check,
         )
         if accelerated is not None:
             return accelerated
+        if transport_kernel is not None and engine == "rust_wasm":
+            raise NumericalInconclusiveError("Transporte uniforme Rust não concluiu sem fallback.")
+        if rust_report is not None:
+            rust_report["python_transport_fallback_attempts"] = (
+                int(rust_report.get("python_transport_fallback_attempts", 0)) + 1
+            )
 
     indices = np.zeros((*shape, d + 1), dtype=np.int32)
     weights = np.zeros((*shape, d + 1))
@@ -666,11 +748,7 @@ def build_transport(
                 weights[good[hit], j] = 0.0
             costs[good, j] = _costs(problem, x[inside], y[inside], u, r0[inside])
             admissible[good, j] = True
-    if rust_report is not None and engine == "python":
-        rust_report["python_transport_tables"] = (
-            int(rust_report.get("python_transport_tables", 0)) + 1
-        )
-    return Transport(
+    result = Transport(
         mesh,
         _readonly(actions),
         _readonly(indices),
@@ -682,3 +760,14 @@ def build_transport(
         None if nodes_terminal is None else _readonly(nodes_terminal),
         None if direct is None else _readonly(direct),
     )
+    if rust_report is not None:
+        rust_report["python_transport_tables"] = (
+            int(rust_report.get("python_transport_tables", 0)) + 1
+        )
+        reason = rust_report.get("transport_fallback_reason") if engine != "python" else None
+        if isinstance(reason, str) and reason.startswith(("picard_failures_", "stencil_uncovered")):
+            recovered = f"{reason}_recovered_python"
+            rust_report["transport_fallback_reason"] = recovered
+            if rust_report.get("fallback_reason") == reason:
+                rust_report["fallback_reason"] = recovered
+    return result

@@ -221,7 +221,7 @@ function extractSvgClickPoint(
 
 type Plane = "nyquist" | "rl";
 interface PlaneView {
-  viewMode: "focus" | "full" | "curve";
+  viewMode: "focus" | "full" | "curve" | "domain";
   zoom: number;
   panX: number;
   panY: number;
@@ -236,6 +236,7 @@ const planeControls = [
   ["focus", "Foco", "Enquadrar a região crítica"],
   ["full", "Completo", "Enquadrar toda a curva"],
   ["curve", "Curva", "Ajustar à curva sem exigir o ponto crítico"],
+  ["domain", "Caminho em s", "Ver o percurso antes da transformação"],
   ["in", "+", "Ampliar"], ["out", "−", "Reduzir"],
   ["left", "←", "Mover vista para a esquerda"], ["right", "→", "Mover vista para a direita"],
   ["up", "↑", "Mover vista para cima"], ["down", "↓", "Mover vista para baixo"],
@@ -244,7 +245,7 @@ const planeControls = [
 
 function renderPlaneControls(plane: Plane): string {
   const label = plane === "nyquist" ? "Nyquist" : "Lugar das Raízes";
-  const buttons = planeControls.filter(([action]) => plane === "nyquist" || action !== "curve").map(([action, text, title]) =>
+  const buttons = planeControls.filter(([action]) => plane === "nyquist" || (action !== "curve" && action !== "domain")).map(([action, text, title]) =>
     `<button type="button" id="siso-${plane}-${action}" class="touch-control btn-small btn-secondary" title="${title}" aria-label="${title}"` +
     (action === "focus" || action === "full" || action === "curve" ? ` aria-pressed="${action === "focus"}"` : "") +
     `>${text}</button>`,
@@ -856,9 +857,10 @@ export class SisoView {
           case "focus":
           case "full":
           case "curve":
+          case "domain":
           case "reset":
             Object.assign(view, defaultView(), { showMargins: view.showMargins, viewMode: action === "reset" ? "focus" : action });
-            for (const mode of ["focus", "full", "curve"]) {
+            for (const mode of ["focus", "full", "curve", "domain"]) {
               this.container.querySelector(`#siso-${plane}-${mode}`)?.setAttribute("aria-pressed", String(view.viewMode === mode));
             }
             break;
@@ -1162,7 +1164,7 @@ export class SisoView {
 
     this.nyquistChartSlotEl?.addEventListener("click", (ev: Event) => {
       const model = sisoWorkspace.getNyquistChartModel();
-      if (!model || !this.nyquistChartSlotEl) return;
+      if (!model || !this.nyquistChartSlotEl || this.views.nyquist.viewMode === "domain") return;
       const { svgX, svgY } = extractSvgClickPoint(this.nyquistChartSlotEl, ev, 640, 400);
       const tip = inspectNyquistAtSvgPoint({ ...model, ...this.views.nyquist }, svgX, svgY);
       if (tip) {
@@ -1515,6 +1517,29 @@ export class SisoView {
         }
       : model?.margins ?? null;
 
+    const button = this.container.querySelector<HTMLButtonElement>("#siso-nyquist-domain");
+    const parts = model?.contour?.segments;
+    const available = !!parts?.length && parts.every(p =>
+      !!p.domain_real?.length && p.domain_real.length === p.domain_imag?.length);
+    const view = this.views.nyquist;
+    if (!available && view.viewMode === "domain") {
+      Object.assign(view, defaultView(), { showMargins: view.showMargins });
+      this.container.querySelector("#siso-nyquist-focus")?.setAttribute("aria-pressed", "true");
+    }
+    const domain = view.viewMode === "domain";
+    if (button) {
+      button.disabled = !available;
+      button.textContent = "Caminho em " + ((model ? model.dt !== null : this.getActiveDomainInfo().isDiscrete) ? "z" : "s");
+      button.setAttribute("aria-label", button.textContent);
+      button.setAttribute("aria-pressed", String(domain));
+    }
+    const margins = this.container.querySelector<HTMLInputElement>("#siso-nyquist-margins");
+    if (margins) margins.disabled = domain;
+    if (this.nyquistChartSlotEl) {
+      this.nyquistChartSlotEl.title = domain
+        ? "Percurso original. Use Foco, Completo ou Curva para voltar à resposta."
+        : "Clique na curva para inspecionar frequência, distância ao ponto crítico e sensibilidade.";
+    }
     if (this.nyquistChartSlotEl) {
       this.nyquistChartSlotEl.innerHTML = model
         ? renderNyquistSvg({ ...model, ...this.views.nyquist }, {
@@ -1526,7 +1551,7 @@ export class SisoView {
         : "";
     }
     if (this.nyquistDatatipEl) {
-      if (model && this.selectedNyquistTip) {
+      if (!domain && model && this.selectedNyquistTip) {
         const t = this.selectedNyquistTip;
         const imSign = t.im >= 0 ? "+" : "-";
         const imAbs = formatNumericDisplay(Math.abs(t.im), decimals);

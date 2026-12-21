@@ -183,7 +183,7 @@ export const NYQUIST_SEGMENT_DASHES: Record<NyquistContourSegment["kind"], strin
 };
 
 interface PlaneView {
-  viewMode?: "focus" | "full" | "curve";
+  viewMode?: "focus" | "full" | "curve" | "domain";
   zoom?: number;
   panX?: number;
   panY?: number;
@@ -1007,6 +1007,19 @@ export function renderNyquistSvg(
 ): string {
   const decimals = options?.decimals ?? 3;
   const theme = getThemeTokens(options?.themeMode ?? model.theme_mode ?? "standard_aa");
+  const domain = model.viewMode === "domain";
+  if (domain) {
+    const contour = model.contour;
+    if (!contour?.segments.length || contour.segments.some(p =>
+      !p.domain_real?.length || p.domain_real.length !== p.domain_imag?.length)) return "";
+    model = {
+      ...model, viewMode: "curve", showMargins: false,
+      title: "Caminho em " + (model.dt === null ? "s" : "z") + " antes da transformação",
+      contour: { ...contour, segments: contour.segments.map(p => ({
+        ...p, real: p.domain_real!, imag: p.domain_imag!,
+      })) },
+    };
+  }
   const geom = computeNyquistGeometry(model, options);
   const { widthPx, heightPx, padLeft, padTop, plotW, plotH, toPxX, toPxY } = geom;
 
@@ -1024,7 +1037,7 @@ export function renderNyquistSvg(
   const criticalReal = nyquistCriticalReal(model);
   const criticalText = criticalReal === 1 ? "+1" : "-1";
   const criticalPointName = criticalReal === 1 ? "plus-one" : "minus-one";
-  const response = model.dt === null ? "L(jω)" : "L(exp(jωTₛ))";
+  const response = domain ? (model.dt === null ? "s" : "z") : model.dt === null ? "L(jω)" : "L(exp(jωTₛ))";
   const critX = toPxX(criticalReal);
   const critY = toPxY(0);
   const zeroX = toPxX(0);
@@ -1116,7 +1129,7 @@ export function renderNyquistSvg(
 
   // Datatip interativo com vetor de distância até o ponto crítico.
   let datatipSvg = "";
-  const selIdx = options?.selectedSampleIndex;
+  const selIdx = domain ? null : options?.selectedSampleIndex;
   const { re: tipRe, im: tipIm, omega: tipOmega } = nyquistDatatipSeries(model);
   if (
     typeof selIdx === "number" &&
@@ -1150,7 +1163,7 @@ export function renderNyquistSvg(
   }
 
   const clippingNote = "Trechos fora da escala foram recortados apenas na visualização.";
-  const desc = `Plano da resposta ${response}. Ponto crítico (${criticalText}, j0). Trechos do contorno: ${[...new Set(segments.map((segment) => NYQUIST_SEGMENT_LABELS[segment.kind]))].join(", ")}. ${clipped ? clippingNote : ""}`;
+  const desc = domain ? `Percurso original no plano ${response}. As setas indicam o sentido do contorno antes de aplicar L(${response}).` : `Plano da resposta ${response}. Ponto crítico (${criticalText}, j0). Trechos do contorno: ${[...new Set(segments.map((segment) => NYQUIST_SEGMENT_LABELS[segment.kind]))].join(", ")}. ${clipped ? clippingNote : ""}`;
 
   return [
     `<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${escapeHtml(model.title)}" class="scientific-chart-svg nyquist-chart" viewBox="0 0 ${widthPx} ${heightPx}" width="${widthPx}" height="${heightPx}" data-chart-id="${escapeHtml(model.chart_id)}" data-nyquist-clipped="${clipped}">`,
@@ -1163,10 +1176,12 @@ export function renderNyquistSvg(
     `<g clip-path="url(#${clipId})"><g data-layer="nyquist-curve">${segmentSvg}</g>`,
     phaseMarginSvg,
     gainMarginSvg,
+    domain ? "" : [
     `<g data-critical-point="${criticalPointName}">`,
     `<circle cx="${critX.toFixed(1)}" cy="${critY.toFixed(1)}" r="5" fill="${theme.chartOverlayHeuristic}" stroke="#fff" stroke-width="1.5" />`,
     `<text x="${(critX + (criticalReal < 0 ? 6 : -6)).toFixed(1)}" y="${(critY - 8).toFixed(1)}" font-size="11" font-weight="bold" fill="${theme.chartOverlayHeuristic}" text-anchor="${criticalReal < 0 ? "start" : "end"}">(${criticalText}, j0)</text>`,
     `</g>`,
+    ].join(""),
     datatipSvg, "</g>",
     `<text x="${padLeft}" y="20" font-size="13" font-weight="bold" fill="${theme.textPrimary}">${escapeHtml(formatChartHeadingTitle(model.title, model.series_semantics))}</text>`,
     `<text x="16" y="${(padTop + plotH / 2).toFixed(1)}" transform="rotate(-90 16 ${(padTop + plotH / 2).toFixed(1)})" text-anchor="middle" font-size="11" fill="${theme.textSecondary}">Im ${response}</text>`,

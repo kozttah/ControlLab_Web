@@ -14,3 +14,7 @@ Intervenção paralela autorizada em 21/12/2026. Base main `9aa0493`. Árvore do
 8. F9 confirmou escalas extremas, inspeção, oráculos analíticos e contratos RPC. 204 testes passaram em tests/unit/f3 e tests/oracles/test_siso*.
 9. Chromium com Pyodide passou os 23 testes de tests/e2e/test_siso_nyquist_contour.py. Bundle local e módulos Python SISO atualizados sobre os ativos de preview, sem reconstruir Rust ou certificar o pacote oficial.
 10. Entrega para main, sem alteração de stable. Pacote avulso sem fechamento de fase ou mudança de canal.
+
+## Complemento F8 de 21/12/2026 · Caminho em s ou z
+
+F9 **accepted**. O botão ao lado de Curva substitui o traçado principal pelas coordenadas originais do motor, com zoom e deslocamento. Foco, Completo e Curva restauram a resposta. As margens, o ponto crítico e a inspeção de sensibilidade ficam restritos ao plano da resposta. O painel de detalhes ampliados permanece disponível. Sem alterações de contrato, cálculo, fila ou canal. Passaram 23 testes Chromium com projeção ponto a ponto nos dois domínios, 27 testes Node, TypeScript, inventário DOM, Ruff e verificação de formatação.

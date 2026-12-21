@@ -59,7 +59,7 @@ def read_svg_segments(svg):
     }))""")
 
 
-def assert_rendered_projection(svg, engine_segments):
+def assert_rendered_projection(svg, engine_segments, *, original=False):
     rendered = read_svg_segments(svg)
     assert [path["kind"] for path in rendered] == [segment["kind"] for segment in engine_segments]
     xy, ri = [], []
@@ -90,6 +90,9 @@ def assert_rendered_projection(svg, engine_segments):
         for xyz, response in zip(xy, ri):
             assert xyz[axis] == pytest.approx(slope * response[axis] + intercept, abs=0.05)
         transforms.append((slope, intercept))
+    if original:
+        assert svg.locator("[data-critical-point], [data-nyquist-annotation]").count() == 0
+        return
     critical = svg.locator('[data-critical-point="minus-one"] circle')
     expected_x = transforms[0][1] - transforms[0][0]
     expected_y = transforms[1][1]
@@ -152,6 +155,13 @@ def test_nyquist_full_contour_and_criterion_dom(case, siso_page, browser_harness
     focused_clip = svg.get_attribute("data-nyquist-clipped") == "true"
     if focused_clip:
         assert svg.locator("[data-nyquist-clipping-note]").is_visible()
+    button = page.locator("#siso-nyquist-domain")
+    assert button.inner_text() == ("Caminho em s" if case.dt is None else "Caminho em z")
+    button.click()
+    assert button.get_attribute("aria-pressed") == "true"
+    assert page.locator("#siso-nyquist-margins").is_disabled()
+    original = [dict(p, real=p["domain_real"], imag=p["domain_imag"]) for p in contour["segments"]]
+    assert_rendered_projection(svg, original, original=True)
     page.locator("#siso-nyquist-full").click()
     assert_rendered_projection(svg, contour["segments"])
     page.locator("#siso-nyquist-focus").click()

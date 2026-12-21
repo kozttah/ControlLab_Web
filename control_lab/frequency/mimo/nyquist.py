@@ -7,7 +7,11 @@ from typing import Any, TypedDict
 
 import numpy as np
 
-from control_lab.core.controllers import DynamicController, StateFeedbackController, _validate_feedback_sign
+from control_lab.core.controllers import (
+    DynamicController,
+    StateFeedbackController,
+    _validate_feedback_sign,
+)
 from control_lab.core.models import StateSpace, TransferFunction
 from control_lab.core.tensors import check_dt_compatible, complex_to_pair
 from control_lab.diagnostics import (
@@ -22,7 +26,11 @@ from control_lab.diagnostics import (
 from control_lab.frequency.siso._utils import handle_failure, resolve_omega_grid, sort_complex_roots
 
 from control_lab.frequency.siso.nyquist import (
-    _contour, _evaluate_response, _frequency_anchors, _indent_radii, _sample_mapped,
+    _contour,
+    _evaluate_response,
+    _frequency_anchors,
+    _indent_radii,
+    _sample_mapped,
 )
 
 from .analysis import _eval_model_matrix_at_omega
@@ -182,16 +190,23 @@ def _matrix_on_path(model: Any, x: np.ndarray) -> np.ndarray:
     # Bound temporary storage for the batched resolvent in Pyodide.
     block = max(1, 262144 // (n * n))
     for i in range(0, len(x), block):
-        points = x[i:i + block]
+        points = x[i : i + block]
         mat = points[:, None, None] * np.eye(n) - ss.A
         rhs = np.broadcast_to(ss.B, (len(points), *ss.B.shape))
-        out[i:i + block] = ss.C @ np.linalg.solve(mat, rhs) + ss.D
+        out[i : i + block] = ss.C @ np.linalg.solve(mat, rhs) + ss.D
     return out
 
 
 def _mapped_loop(
-    plant: Any, controller: Any, sign: float, dt: float | None, poles: np.ndarray,
-    boundary: np.ndarray, closed: np.ndarray, w: np.ndarray, n: int,
+    plant: Any,
+    controller: Any,
+    sign: float,
+    dt: float | None,
+    poles: np.ndarray,
+    boundary: np.ndarray,
+    closed: np.ndarray,
+    w: np.ndarray,
+    n: int,
 ) -> tuple[list[dict[str, Any]], int | None]:
     centers: list[complex] = []
     for pole in poles[boundary]:
@@ -355,18 +370,33 @@ def _nyquist_generalized(
         try:
             with np.errstate(over="raise", invalid="raise", divide="raise"):
                 contour_segments, observed = _mapped_loop(
-                    plant, controller, sign, dt_p, poles, close_axis, closed, w, min(2000, int(n_points))
+                    plant,
+                    controller,
+                    sign,
+                    dt_p,
+                    poles,
+                    close_axis,
+                    closed,
+                    w,
+                    min(2000, int(n_points)),
                 )
         except (ControlLabError, np.linalg.LinAlgError, FloatingPointError, ValueError):
             reason = "inconclusive_conditioning"
         boundary_count = int(np.sum(close_axis))
         if boundary_count:
-            warnings_out.append(WarningItem(
-                code="NYQUIST_POLES_ON_UNIT_CIRCLE" if discrete else "NYQUIST_POLES_ON_IMAGINARY_AXIS",
-                message=("Desvios calculados no domínio original." if contour_segments
-                         else "Não foi possível resolver os desvios no domínio original."),
-                details={"n_boundary_poles": boundary_count},
-            ))
+            warnings_out.append(
+                WarningItem(
+                    code="NYQUIST_POLES_ON_UNIT_CIRCLE"
+                    if discrete
+                    else "NYQUIST_POLES_ON_IMAGINARY_AXIS",
+                    message=(
+                        "Desvios calculados no domínio original."
+                        if contour_segments
+                        else "Não foi possível resolver os desvios no domínio original."
+                    ),
+                    details={"n_boundary_poles": boundary_count},
+                )
+            )
         if not well_posed:
             reason = "inconclusive_feedthrough"
         elif ac is not None and gss is not None and kss is not None:
@@ -383,7 +413,10 @@ def _nyquist_generalized(
                     # its winding on regular contours.
                     if omega is not None and not boundary_count:
                         angles = np.unwrap(np.angle(ds if discrete else np.r_[ds, dlimit]))
-                        grid_ok = grid_ok and int(round(float(angles[0] - angles[-1]) / math.pi)) == observed
+                        grid_ok = (
+                            grid_ok
+                            and int(round(float(angles[0] - angles[-1]) / math.pi)) == observed
+                        )
                     if grid_ok and observed == n_closed - n_open:
                         n_enc = observed
                         reliable = True

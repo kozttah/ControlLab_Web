@@ -16,6 +16,7 @@ def check_contour(data, determinant, poles, discrete, expected_cw):
     previous = pieces[-1]
     cw = 0
     for piece in pieces:
+
         def coordinates(prefix):
             x = np.asarray(piece[prefix + "real"])
             y = np.asarray(piece[prefix + "imag"])
@@ -33,13 +34,14 @@ def check_contour(data, determinant, poles, discrete, expected_cw):
             center = min(poles, key=lambda p: abs(domain[0] - p))
             np.testing.assert_allclose(abs(domain - center), piece["radius"], rtol=1e-6)
             outside = abs(domain) - 1 if discrete else domain.real
-            assert min(outside) >= -1e-9 and max(outside) > .5 * piece["radius"]
+            assert min(outside) >= -1e-9 and max(outside) > 0.5 * piece["radius"]
         elif piece["kind"] != "outer_arc":
-            np.testing.assert_allclose(abs(domain) if discrete else domain.real,
-                                       1 if discrete else 0, atol=1e-10)
+            np.testing.assert_allclose(
+                abs(domain) if discrete else domain.real, 1 if discrete else 0, atol=1e-10
+            )
 
         # Intersect a rotated positive ray to avoid real endpoints at the seams.
-        rotated = image * (1 + .37j)
+        rotated = image * (1 + 0.37j)
         for a, b in zip(rotated[:-1], rotated[1:]):
             if (a.imag > 0) != (b.imag > 0):
                 if a.real - a.imag * (b.real - a.real) / (b.imag - a.imag) > 0:
@@ -48,22 +50,26 @@ def check_contour(data, determinant, poles, discrete, expected_cw):
     assert cw == expected_cw
 
 
-@pytest.mark.parametrize("dt,a,g,p,z,boundary", [
-    (None, 0, 1, 0, 0, True),
-    (None, 0, -1, 0, 1, True),
-    (None, 1, 2, 1, 0, False),
-    (None, -1, -2, 0, 1, False),
-    (.1, 1, .5, 0, 0, True),
-    (.1, -1, -.5, 0, 0, True),
-    (.1, 1.4, .6, 1, 0, False),
-    (.1, .5, -.8, 0, 1, False),
-])
+@pytest.mark.parametrize(
+    "dt,a,g,p,z,boundary",
+    [
+        (None, 0, 1, 0, 0, True),
+        (None, 0, -1, 0, 1, True),
+        (None, 1, 2, 1, 0, False),
+        (None, -1, -2, 0, 1, False),
+        (0.1, 1, 0.5, 0, 0, True),
+        (0.1, -1, -0.5, 0, 0, True),
+        (0.1, 1.4, 0.6, 1, 0, False),
+        (0.1, 0.5, -0.8, 0, 1, False),
+    ],
+)
 def test_triangular_feedback_independent_winding(dt, a, g, p, z, boundary):
     # Upper triangular coupling leaves exact closed poles a-g and b-h.
-    b, h = (-2, 1) if dt is None else (.4, .2)
-    plant = StateSpace(A=np.diag([a, b]), B=np.eye(2), C=[[g, .7], [0, h]],
-                       D=np.zeros((2, 2)), dt=dt)
-    result = nyquist_generalized(plant, omega=np.geomspace(.01, 30, 301), raise_on_error=True)
+    b, h = (-2, 1) if dt is None else (0.4, 0.2)
+    plant = StateSpace(
+        A=np.diag([a, b]), B=np.eye(2), C=[[g, 0.7], [0, h]], D=np.zeros((2, 2)), dt=dt
+    )
+    result = nyquist_generalized(plant, omega=np.geomspace(0.01, 30, 301), raise_on_error=True)
     data = result.data
     assert result.status in {"success", "warning"}
     assert data["n_open_loop_unstable_poles"] == p
@@ -79,14 +85,14 @@ def test_triangular_feedback_independent_winding(dt, a, g, p, z, boundary):
 
 def test_oscillator_maps_both_boundary_detours():
     plant = StateSpace(A=[[0, -4], [4, 0]], B=np.eye(2), C=np.eye(2), D=np.zeros((2, 2)))
-    data = nyquist_generalized(plant, omega=np.geomspace(.01, 100, 401), raise_on_error=True).data
+    data = nyquist_generalized(plant, omega=np.geomspace(0.01, 100, 401), raise_on_error=True).data
     assert data["stability_verdict"] == "stable_under_nyquist_criterion"
-    check_contour(data, lambda s: ((s + 1)**2 + 16) / (s**2 + 16), [-4j, 4j], False, 0)
+    check_contour(data, lambda s: ((s + 1) ** 2 + 16) / (s**2 + 16), [-4j, 4j], False, 0)
 
 
 def test_closed_boundary_zero_does_not_indent():
     plant = StateSpace(A=-np.eye(2), B=np.eye(2), C=np.diag([-1, 1]), D=np.zeros((2, 2)))
-    result = nyquist_generalized(plant, omega=np.geomspace(.01, 100, 301))
+    result = nyquist_generalized(plant, omega=np.geomspace(0.01, 100, 301))
     assert result.status == "inconclusive"
     assert result.data["cw_encirclements_of_origin"] is None
     assert not any(s["kind"] == "indentation" for s in result.data["contour_segments"])
@@ -96,6 +102,6 @@ def test_closed_boundary_zero_does_not_indent():
 def test_two_turns_even_when_both_endpoints_are_positive(a, g, n):
     # Repeated all-pass channels. A sign comparison at DC and infinity misses both turns.
     plant = StateSpace(A=a * np.eye(2), B=np.eye(2), C=g * np.eye(2), D=np.zeros((2, 2)))
-    result = nyquist_generalized(plant, omega=np.geomspace(.01, 100, 301))
+    result = nyquist_generalized(plant, omega=np.geomspace(0.01, 100, 301))
     assert result.data["cw_encirclements_of_origin"] == n
     check_contour(result.data, lambda s: ((s - a + g) / (s - a)) ** 2, [], False, n)

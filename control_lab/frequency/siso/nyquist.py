@@ -8,9 +8,21 @@ from typing import Any, Callable
 
 import numpy as np
 
-from control_lab.diagnostics import ControlLabError, Result, ValidationError, WarningItem, build_provenance
+from control_lab.diagnostics import (
+    ControlLabError,
+    Result,
+    ValidationError,
+    WarningItem,
+    build_provenance,
+)
 
-from ._utils import DEFAULT_N_OMEGA, compute_poles_zeros_gain, extract_siso_tf_channel, handle_failure, pade_delay_tf
+from ._utils import (
+    DEFAULT_N_OMEGA,
+    compute_poles_zeros_gain,
+    extract_siso_tf_channel,
+    handle_failure,
+    pade_delay_tf,
+)
 
 _ROOT_TOL = 1e-9
 _PHASE_LIMIT = np.pi / 4
@@ -36,7 +48,9 @@ def _sample_parameters(piece: _Piece, n: int, *, discrete: bool) -> np.ndarray:
         # Preserve coverage across decades without neglecting the region near DC.
         scale = max(min(abs(start), abs(stop)), max(abs(start), abs(stop)) * 1e-6)
         if scale > 0:
-            return scale * np.sinh(np.linspace(np.arcsinh(start / scale), np.arcsinh(stop / scale), n))
+            return scale * np.sinh(
+                np.linspace(np.arcsinh(start / scale), np.arcsinh(stop / scale), n)
+            )
     return np.linspace(start, stop, n)
 
 
@@ -75,6 +89,7 @@ def _frequency_pieces(
         # For the branch just after +π, start its datatip frequency at −π.
         piece_frequency: Callable[[np.ndarray], np.ndarray] = frequency
         if period is not None and midpoint > np.pi:
+
             def _shifted_frequency(values: np.ndarray) -> np.ndarray:
                 return frequency(np.where(values == np.pi, np.nextafter(np.pi, np.inf), values))
 
@@ -134,23 +149,35 @@ def _contour(
         for pole, radius in indents:
             angle = cursor + (float(np.angle(pole)) - cursor) % period
             half_gap = float(2 * np.arcsin(radius / 2))
-            arcs.append((
-                angle - half_gap, angle + half_gap,
-                angle - np.pi / 2 - half_gap / 2, angle + np.pi / 2 + half_gap / 2,
-                pole, radius,
-            ))
+            arcs.append(
+                (
+                    angle - half_gap,
+                    angle + half_gap,
+                    angle - np.pi / 2 - half_gap / 2,
+                    angle + np.pi / 2 + half_gap / 2,
+                    pole,
+                    radius,
+                )
+            )
 
     pieces = []
     for left, right, angle_in, angle_out, pole, radius in sorted(arcs):
-        pieces.extend(_frequency_pieces(cursor, left, period, visible_min, visible_max, domain, frequency))
+        pieces.extend(
+            _frequency_pieces(cursor, left, period, visible_min, visible_max, domain, frequency)
+        )
 
         def _indent_arc(theta: np.ndarray, p: complex = pole, r: float = radius) -> np.ndarray:
             return p + r * np.exp(1j * theta)
 
-        pieces.append(_Piece("indentation", angle_in, angle_out, _indent_arc, pole=pole, radius=radius))
+        pieces.append(
+            _Piece("indentation", angle_in, angle_out, _indent_arc, pole=pole, radius=radius)
+        )
         cursor = right
-    pieces.extend(_frequency_pieces(cursor, end, period, visible_min, visible_max, domain, frequency))
+    pieces.extend(
+        _frequency_pieces(cursor, end, period, visible_min, visible_max, domain, frequency)
+    )
     if dt is None:
+
         def _outer_arc(theta: np.ndarray) -> np.ndarray:
             return outer_radius * np.exp(1j * theta)
 
@@ -166,22 +193,42 @@ def _evaluate_response(num: np.ndarray, den: np.ndarray, points: np.ndarray) -> 
     with np.errstate(over="ignore", divide="ignore", invalid="ignore", under="ignore"):
         response[inner] = np.polyval(num, points[inner]) / np.polyval(den, points[inner])
         inverse = 1 / points[~inner]
-        response[~inner] = np.polyval(num[::-1], inverse) * inverse ** (den.size - num.size) / np.polyval(den[::-1], inverse)
+        response[~inner] = (
+            np.polyval(num[::-1], inverse)
+            * inverse ** (den.size - num.size)
+            / np.polyval(den[::-1], inverse)
+        )
     return response
 
 
 def _sample(
-    pieces: list[_Piece], num: np.ndarray, den: np.ndarray, critical: float, n: int,
-    anchors: np.ndarray, *, discrete: bool,
+    pieces: list[_Piece],
+    num: np.ndarray,
+    den: np.ndarray,
+    critical: float,
+    n: int,
+    anchors: np.ndarray,
+    *,
+    discrete: bool,
 ) -> tuple[list[dict[str, Any]], int | None, float | None]:
     return _sample_mapped(
-        pieces, lambda points: _evaluate_response(num, den, points), critical, n, anchors, discrete=discrete
+        pieces,
+        lambda points: _evaluate_response(num, den, points),
+        critical,
+        n,
+        anchors,
+        discrete=discrete,
     )
 
 
 def _sample_mapped(
-    pieces: list[_Piece], evaluate: Callable[[np.ndarray], np.ndarray], critical: float,
-    n: int, anchors: np.ndarray, *, discrete: bool,
+    pieces: list[_Piece],
+    evaluate: Callable[[np.ndarray], np.ndarray],
+    critical: float,
+    n: int,
+    anchors: np.ndarray,
+    *,
+    discrete: bool,
 ) -> tuple[list[dict[str, Any]], int | None, float | None]:
     """Map the original path before measuring winding, for SISO or a return determinant."""
     segments = []
@@ -292,7 +339,9 @@ def _dedup_boundary_poles(
 
     order = sorted(
         range(projected.size),
-        key=lambda idx: float(projected[idx].imag) if dt is None else float(np.angle(projected[idx])),
+        key=lambda idx: float(projected[idx].imag)
+        if dt is None
+        else float(np.angle(projected[idx])),
     )
     clusters: list[list[int]] = [[order[0]]]
     for idx in order[1:]:
@@ -354,7 +403,9 @@ def _frequency_anchors(roots: np.ndarray, dt: float | None) -> np.ndarray:
 
 
 def _indent_radii(
-    boundary_poles: list[complex], other_roots: np.ndarray, dt: float | None,
+    boundary_poles: list[complex],
+    other_roots: np.ndarray,
+    dt: float | None,
 ) -> list[tuple[complex, float]]:
     indents = []
     for pole in boundary_poles:
@@ -391,13 +442,21 @@ def nyquist_contour_siso(
     try:
         if feedback_sign not in ("negative", "positive"):
             raise ValidationError("Use feedback_sign='negative' ou 'positive'.")
-        if isinstance(delay, bool) or not isinstance(delay, (int, float)) or not math.isfinite(delay) or delay < 0:
+        if (
+            isinstance(delay, bool)
+            or not isinstance(delay, (int, float))
+            or not math.isfinite(delay)
+            or delay < 0
+        ):
             raise ValidationError("delay deve ser um número finito >= 0.")
         if isinstance(n_points, bool) or not isinstance(n_points, int) or n_points < 2:
             raise ValidationError("n_points deve ser inteiro >= 2.")
         for name, value in [("w_min", w_min), ("w_max", w_max)]:
             if value is not None and (
-                isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0
+                isinstance(value, bool)
+                or not isinstance(value, (int, float))
+                or not math.isfinite(value)
+                or value < 0
             ):
                 raise ValidationError(f"{name} deve ser um número finito >= 0.")
         if w_min is not None and w_max is not None and w_max < w_min:
@@ -407,55 +466,91 @@ def nyquist_contour_siso(
         dt = channel["dt"]
         num, den = channel["num"], channel["den"]
         warnings.extend(channel["warnings"])
-        provenance = build_provenance(method, model_revision=channel["revision"], domain=channel["domain"], dt=dt)
+        provenance = build_provenance(
+            method, model_revision=channel["revision"], domain=channel["domain"], dt=dt
+        )
         critical = -1.0 if feedback_sign == "negative" else 1.0
         assumptions = {
-            "domain": channel["domain"], "dt": dt, "feedback_sign": feedback_sign,
-            "winding_convention": "clockwise_positive", "stability_scope": "rational_loop",
-            "delay_representation": "pade" if delay and use_pade else ("exact" if delay else "none"),
+            "domain": channel["domain"],
+            "dt": dt,
+            "feedback_sign": feedback_sign,
+            "winding_convention": "clockwise_positive",
+            "stability_scope": "rational_loop",
+            "delay_representation": "pade"
+            if delay and use_pade
+            else ("exact" if delay else "none"),
         }
         data: dict[str, Any] = {
-            "segments": [], "critical_point": {"real": critical, "imag": 0.0},
-            "p": None, "n": None, "z": None, "conclusion": "inconclusive",
-            "reason_code": None, "reason": None, "stability_scope": "rational_loop",
+            "segments": [],
+            "critical_point": {"real": critical, "imag": 0.0},
+            "p": None,
+            "n": None,
+            "z": None,
+            "conclusion": "inconclusive",
+            "reason_code": None,
+            "reason": None,
+            "stability_scope": "rational_loop",
         }
         diagnostics: dict[str, Any] = {}
 
         def inconclusive(code: str, reason: str) -> Result:
             data.update(reason_code=code, reason=reason)
             return Result(
-                status="inconclusive", data=data, assumptions=assumptions, diagnostics=diagnostics,
-                provenance=provenance, warnings=(*warnings, WarningItem(code="NYQUIST_INCONCLUSIVE", message=reason)),
+                status="inconclusive",
+                data=data,
+                assumptions=assumptions,
+                diagnostics=diagnostics,
+                provenance=provenance,
+                warnings=(*warnings, WarningItem(code="NYQUIST_INCONCLUSIVE", message=reason)),
             )
 
         if delay > 0:
             if dt is not None or not use_pade:
-                return inconclusive("exact_delay", "A análise do contorno completo para este atraso exato está fora do domínio validado.")
+                return inconclusive(
+                    "exact_delay",
+                    "A análise do contorno completo para este atraso exato está fora do domínio validado.",
+                )
             p_num, p_den = pade_delay_tf(delay, order=pade_order)
             num, den = np.polymul(num, p_num), np.polymul(den, p_den)
-            warnings.append(WarningItem(
-                code="PADE_APPROXIMATION_APPLIED",
-                message=f"O critério refere-se à aproximação de Padé de ordem {pade_order}.",
-            ))
+            warnings.append(
+                WarningItem(
+                    code="PADE_APPROXIMATION_APPLIED",
+                    message=f"O critério refere-se à aproximação de Padé de ordem {pade_order}.",
+                )
+            )
 
         # Common scaling also keeps the characteristic sum finite.
         coefficient_scale: float = max(float(np.max(np.abs(num))), float(np.max(np.abs(den))))
         try:
             pzk = compute_poles_zeros_gain(num / coefficient_scale, den / coefficient_scale)
         except np.linalg.LinAlgError:
-            return inconclusive("unresolved_roots", "Não foi possível resolver numericamente os polos ou zeros de malha aberta.")
+            return inconclusive(
+                "unresolved_roots",
+                "Não foi possível resolver numericamente os polos ou zeros de malha aberta.",
+            )
         num, den, open_poles = pzk["num"], pzk["den"], pzk["poles"]
         if num.size > den.size:
-            return inconclusive("improper_loop", "A análise certificada do contorno exige uma malha racional própria.")
+            return inconclusive(
+                "improper_loop",
+                "A análise certificada do contorno exige uma malha racional própria.",
+            )
         characteristic = np.polysub(den, num / critical)
         if abs(characteristic[0]) <= _CRITICAL_TOL * abs(den[0]) and den.size == num.size:
-            return inconclusive("critical_at_infinity", "O ganho no infinito coincide ou está muito próximo do ponto crítico.")
+            return inconclusive(
+                "critical_at_infinity",
+                "O ganho no infinito coincide ou está muito próximo do ponto crítico.",
+            )
         try:
             closed_roots = np.roots(characteristic)
         except np.linalg.LinAlgError:
-            return inconclusive("unresolved_roots", "Não foi possível resolver numericamente os polos da malha fechada.")
+            return inconclusive(
+                "unresolved_roots",
+                "Não foi possível resolver numericamente os polos da malha fechada.",
+            )
         if not np.isfinite(open_poles).all() or not np.isfinite(closed_roots).all():
-            return inconclusive("unresolved_roots", "Não foi possível resolver numericamente os polos da malha.")
+            return inconclusive(
+                "unresolved_roots", "Não foi possível resolver numericamente os polos da malha."
+            )
 
         open_metric = _boundary_metric(open_poles, dt)
         closed_metric = _boundary_metric(closed_roots, dt)
@@ -484,9 +579,14 @@ def nyquist_contour_siso(
         expected_z = int(np.count_nonzero(closed_metric > _ROOT_TOL))
 
         nearby_roots = closed_roots[~closed_boundary_mask]
-        indents = _indent_radii(boundary_poles, np.concatenate((open_poles[~boundary_mask], nearby_roots)), dt)
+        indents = _indent_radii(
+            boundary_poles, np.concatenate((open_poles[~boundary_mask], nearby_roots)), dt
+        )
         if any(radius <= _MIN_RADIUS * max(1.0, abs(pole)) for pole, radius in indents):
-            return inconclusive("unresolved_indentation", "Polos muito próximos impedem a validação de desvios separados.")
+            return inconclusive(
+                "unresolved_indentation",
+                "Polos muito próximos impedem a validação de desvios separados.",
+            )
         # A pole projected too far relative to the available detour could be
         # a nearly marginal pole, rather than a pole on the boundary.
         indent_radius_by_center = dict(indents)
@@ -495,9 +595,16 @@ def nyquist_contour_siso(
             for pole, center in zip(open_poles[boundary_mask], assigned_centers)
         ):
             data["p"] = None
-            return inconclusive("unresolved_indentation", "Não foi possível distinguir polos na fronteira de polos muito próximos.")
+            return inconclusive(
+                "unresolved_indentation",
+                "Não foi possível distinguir polos na fronteira de polos muito próximos.",
+            )
 
-        radius = 2 * max(1.0, float(np.max(np.abs(open_poles), initial=0)), float(np.max(np.abs(closed_roots), initial=0)))
+        radius = 2 * max(
+            1.0,
+            float(np.max(np.abs(open_poles), initial=0)),
+            float(np.max(np.abs(closed_roots), initial=0)),
+        )
         default_max = radius if dt is None else np.pi / dt
         w_max = default_max if w_max is None else w_max
         w_min = min(1e-3, w_max / 10) if w_min is None else w_min
@@ -508,29 +615,60 @@ def nyquist_contour_siso(
         for refinement in range(_MAX_REFINEMENTS):
             pieces = _contour(dt, outer_radius, indents, w_min, w_max)
             segments, winding, clearance = _sample(
-                pieces, num, den, critical, (initial_n - 1) * 2 ** refinement + 1, anchors, discrete=dt is not None,
+                pieces,
+                num,
+                den,
+                critical,
+                (initial_n - 1) * 2**refinement + 1,
+                anchors,
+                discrete=dt is not None,
             )
             diagnostics.update(refinements=refinement, minimum_relative_clearance=clearance)
             if segments:
                 data["segments"] = segments
             if (boundary_closed or cancelled) and segments:
                 break
-            if winding is not None and winding == previous and data["p"] is not None and winding + data["p"] == expected_z:
-                data.update(n=winding, z=expected_z, conclusion="stable" if expected_z == 0 else "unstable")
+            if (
+                winding is not None
+                and winding == previous
+                and data["p"] is not None
+                and winding + data["p"] == expected_z
+            ):
+                data.update(
+                    n=winding, z=expected_z, conclusion="stable" if expected_z == 0 else "unstable"
+                )
                 return Result(
-                    status="warning" if warnings else "success", data=data, assumptions=assumptions,
-                    diagnostics=diagnostics, provenance=provenance, warnings=tuple(warnings),
+                    status="warning" if warnings else "success",
+                    data=data,
+                    assumptions=assumptions,
+                    diagnostics=diagnostics,
+                    provenance=provenance,
+                    warnings=tuple(warnings),
                 )
             previous = winding
             outer_radius *= 2
             indents = [(pole, radius / 2) for pole, radius in indents]
             if any(radius <= _MIN_RADIUS * max(1.0, abs(pole)) for pole, radius in indents):
-                return inconclusive("unresolved_indentation", "O refinamento atingiu o limite numérico para os desvios.")
+                return inconclusive(
+                    "unresolved_indentation",
+                    "O refinamento atingiu o limite numérico para os desvios.",
+                )
 
         if cancelled:
-            return inconclusive("near_cancellation", "Há cancelamento polo-zero no modelo da malha ou muito próximo. A curva não permite concluir a estabilidade dos modos ocultos.")
+            return inconclusive(
+                "near_cancellation",
+                "Há cancelamento polo-zero no modelo da malha ou muito próximo. A curva não permite concluir a estabilidade dos modos ocultos.",
+            )
         if boundary_closed or clearance is not None and clearance <= _CRITICAL_TOL:
-            return inconclusive("closed_loop_boundary", "A imagem passa pelo ponto crítico ou está muito próxima dele. Há possível polo de malha fechada na fronteira.")
-        return inconclusive("unresolved_winding", "A contagem de voltas não convergiu com o refinamento do contorno.")
+            return inconclusive(
+                "closed_loop_boundary",
+                "A imagem passa pelo ponto crítico ou está muito próxima dele. Há possível polo de malha fechada na fronteira.",
+            )
+        return inconclusive(
+            "unresolved_winding",
+            "A contagem de voltas não convergiu com o refinamento do contorno.",
+        )
     except ControlLabError as error:
-        return handle_failure(error, raise_on_error=raise_on_error, provenance=provenance, warnings_out=warnings)
+        return handle_failure(
+            error, raise_on_error=raise_on_error, provenance=provenance, warnings_out=warnings
+        )

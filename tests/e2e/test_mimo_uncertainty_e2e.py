@@ -266,16 +266,27 @@ def test_mimo_nyquist_integrator_domain_and_manual_band(browser_harness):
     page = mount_ui(browser_harness, "e2e-mimo-nyquist-integrator")
     page.locator("[data-tab-id='mimo_frequency']").click()
     expect(page.locator("#engine-status-badge")).to_contain_text("Motor: ready", timeout=140_000)
-    plant = StateSpace(A=np.diag([0, -2]), B=np.eye(2), C=np.eye(2), D=np.zeros((2, 2)),
-                       id="ss-mimo-nyq-integrator", revision=1)
-    page.evaluate("""async dto => app.shell.getTypedWorkspace().registerTypedObject(
-        dto, {selectRole:"frequencyPlant",source:"manual"})""", plant.to_dict())
+    plant = StateSpace(
+        A=np.diag([0, -2]),
+        B=np.eye(2),
+        C=np.eye(2),
+        D=np.zeros((2, 2)),
+        id="ss-mimo-nyq-integrator",
+        revision=1,
+    )
+    page.evaluate(
+        """async dto => app.shell.getTypedWorkspace().registerTypedObject(
+        dto, {selectRole:"frequencyPlant",source:"manual"})""",
+        plant.to_dict(),
+    )
     page.locator("#mimo-nyquist-panel > summary").click()
     svg = page.locator("#mimo-nyquist-output svg")
     for automatic in (True, False):
         page.locator("#mimo-nyquist-auto").set_checked(automatic)
         page.locator("#mimo-nyquist-run").click()
-        expect(page.locator("#mimo-nyquist-status")).to_contain_text("P = 0, N = 0, Z = 0", timeout=60_000)
+        expect(page.locator("#mimo-nyquist-status")).to_contain_text(
+            "P = 0, N = 0, Z = 0", timeout=60_000
+        )
         expect(svg).to_have_attribute("data-view", "focus")
         page.locator('[data-mimo-nyquist^="arc"]').click()
         expect(svg.locator('[data-nyquist-segment="indentation"]')).to_have_count(1)

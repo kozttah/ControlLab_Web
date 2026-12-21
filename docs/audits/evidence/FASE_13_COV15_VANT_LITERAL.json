@@ -1,0 +1,70 @@
+{
+  "profile": "VANT longitudinal 6D completo",
+  "settings": {
+    "training_points": 1536,
+    "validation_points": 96,
+    "critic_updates": 40,
+    "actor_epochs": [
+      80,
+      100
+    ],
+    "horizon": 16,
+    "seed": 0
+  },
+  "metric": "critic + actor including automatic diagnostic, seconds",
+  "offs": [
+    [
+      160.113,
+      49.58830000001192
+    ],
+    [
+      167.20640000000594,
+      51.478100000008936
+    ],
+    [
+      163.19459999999404,
+      49.848700000002985
+    ],
+    [
+      164.55590000000598,
+      47.68010000000894
+    ],
+    [
+      167.53040000000595,
+      49.248
+    ]
+  ],
+  "ons": [
+    [
+      181.333200000003,
+      51.680300000011925
+    ],
+    [
+      173.57809999999404,
+      52.25209999999404
+    ],
+    [
+      180.3185,
+      53.054500000000004
+    ],
+    [
+      179.61640000000597,
+      52.542499999985104
+    ],
+    [
+      179.59659999999403,
+      53.49460000000894
+    ]
+  ],
+  "order_per_configuration": [
+    "python-first",
+    "rust-first",
+    "python-first",
+    "rust-first",
+    "python-first"
+  ],
+  "columns": [
+    "python_seconds",
+    "rust_wasm_seconds"
+  ]
+}

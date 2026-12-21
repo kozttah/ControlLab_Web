@@ -1,0 +1,475 @@
+{
+  "source_sha": "772d565a89b91e2937e9ac4e0a292b5c5bd5b9b3",
+  "metric": "host send to response of primary operation, seconds",
+  "warm_pairs_per_profile": 5,
+  "profiles": {
+    "actor-rb": [
+      {
+        "ordinal": 1,
+        "order": [
+          "python",
+          "rust_wasm"
+        ],
+        "python_s": 2.2768554119975306,
+        "rust_s": 1.5612532769882819,
+        "ratio": 1.458351085987581
+      },
+      {
+        "ordinal": 2,
+        "order": [
+          "rust_wasm",
+          "python"
+        ],
+        "python_s": 2.1448044150019996,
+        "rust_s": 1.4868598229950294,
+        "ratio": 1.4425061339552852
+      },
+      {
+        "ordinal": 3,
+        "order": [
+          "python",
+          "rust_wasm"
+        ],
+        "python_s": 2.3263901229947805,
+        "rust_s": 1.4760758009942947,
+        "ratio": 1.5760641299232114
+      },
+      {
+        "ordinal": 4,
+        "order": [
+          "rust_wasm",
+          "python"
+        ],
+        "python_s": 2.1251745320041664,
+        "rust_s": 1.5570967009989545,
+        "ratio": 1.3648314395893086
+      },
+      {
+        "ordinal": 5,
+        "order": [
+          "python",
+          "rust_wasm"
+        ],
+        "python_s": 2.0674760889960453,
+        "rust_s": 1.4481775229942286,
+        "ratio": 1.42763995171073
+      }
+    ],
+    "adaptive-local-2d": [
+      {
+        "ordinal": 1,
+        "order": [
+          "python",
+          "rust_wasm"
+        ],
+        "python_s": 0.9722377989965025,
+        "rust_s": 1.1760700960003305,
+        "ratio": 0.8266835474373199
+      },
+      {
+        "ordinal": 2,
+        "order": [
+          "rust_wasm",
+          "python"
+        ],
+        "python_s": 1.200621867988957,
+        "rust_s": 1.1630446449999,
+        "ratio": 1.0323093555785732
+      },
+      {
+        "ordinal": 3,
+        "order": [
+          "python",
+          "rust_wasm"
+        ],
+        "python_s": 1.0159317390061915,
+        "rust_s": 1.2623873569973512,
+        "ratio": 0.8047702104864499
+      },
+      {
+        "ordinal": 4,
+        "order": [
+          "rust_wasm",
+          "python"
+        ],
+        "python_s": 1.1736030610045418,
+        "rust_s": 1.395839580000029,
+        "ratio": 0.8407864899521745
+      },
+      {
+        "ordinal": 5,
+        "order": [
+          "python",
+          "rust_wasm"
+        ],
+        "python_s": 1.2098497680126457,
+        "rust_s": 1.1991645219968632,
+        "ratio": 1.0089105755046766
+      }
+    ],
+    "critic-gn-false": [
+      {
+        "ordinal": 1,
+        "order": [
+          "python",
+          "rust_wasm"
+        ],
+        "python_s": 3.786791783000808,
+        "rust_s": 0.6145329150022008,
+        "ratio": 6.162065026227679
+      },
+      {
+        "ordinal": 2,
+        "order": [
+          "rust_wasm",
+          "python"
+        ],
+        "python_s": 3.8975404430093477,
+        "rust_s": 0.47114068998780567,
+        "ratio": 8.272561733333255
+      },
+      {
+        "ordinal": 3,
+        "order": [
+          "python",
+          "rust_wasm"
+        ],
+        "python_s": 3.846481036001933,
+        "rust_s": 0.5902925910049817,
+        "ratio": 6.516227875151276
+      },
+      {
+        "ordinal": 4,
+        "order": [
+          "rust_wasm",
+          "python"
+        ],
+        "python_s": 3.6068830949952826,
+        "rust_s": 0.6260536729969317,
+        "ratio": 5.76130010982774
+      },
+      {
+        "ordinal": 5,
+        "order": [
+          "python",
+          "rust_wasm"
+        ],
+        "python_s": 3.3805282130051637,
+        "rust_s": 0.4373121859971434,
+        "ratio": 7.730240137939458
+      }
+    ],
+    "critic-gn-true": [
+      {
+        "ordinal": 1,
+        "order": [
+          "python",
+          "rust_wasm"
+        ],
+        "python_s": 5.631690909998724,
+        "rust_s": 3.896076831006212,
+        "ratio": 1.4454773748761693
+      },
+      {
+        "ordinal": 2,
+        "order": [
+          "rust_wasm",
+          "python"
+        ],
+        "python_s": 5.705772041997989,
+        "rust_s": 3.58291176999046,
+        "ratio": 1.5924958269383176
+      },
+      {
+        "ordinal": 3,
+        "order": [
+          "python",
+          "rust_wasm"
+        ],
+        "python_s": 5.373636110001826,
+        "rust_s": 3.8004529500030912,
+        "ratio": 1.4139462271194423
+      },
+      {
+        "ordinal": 4,
+        "order": [
+          "rust_wasm",
+          "python"
+        ],
+        "python_s": 6.184313503996236,
+        "rust_s": 3.95804347799276,
+        "ratio": 1.5624672994073534
+      },
+      {
+        "ordinal": 5,
+        "order": [
+          "python",
+          "rust_wasm"
+        ],
+        "python_s": 5.602125047997106,
+        "rust_s": 3.1370150049915537,
+        "ratio": 1.7858139151655696
+      }
+    ],
+    "direct-1": [
+      {
+        "ordinal": 1,
+        "order": [
+          "python",
+          "rust_wasm"
+        ],
+        "python_s": 0.5216121699922951,
+        "rust_s": 0.3321068890072638,
+        "ratio": 1.5706153267446568
+      },
+      {
+        "ordinal": 2,
+        "order": [
+          "rust_wasm",
+          "python"
+        ],
+        "python_s": 0.5608424520032713,
+        "rust_s": 0.3315352259960491,
+        "ratio": 1.6916526752724454
+      },
+      {
+        "ordinal": 3,
+        "order": [
+          "python",
+          "rust_wasm"
+        ],
+        "python_s": 0.47985766099009197,
+        "rust_s": 0.3452816770004574,
+        "ratio": 1.3897570967527948
+      },
+      {
+        "ordinal": 4,
+        "order": [
+          "rust_wasm",
+          "python"
+        ],
+        "python_s": 0.6290253019978991,
+        "rust_s": 0.35145944300165866,
+        "ratio": 1.7897521734675101
+      },
+      {
+        "ordinal": 5,
+        "order": [
+          "python",
+          "rust_wasm"
+        ],
+        "python_s": 0.49653441199916415,
+        "rust_s": 0.35453012099605985,
+        "ratio": 1.400542246182469
+      }
+    ],
+    "direct-5": [
+      {
+        "ordinal": 1,
+        "order": [
+          "python",
+          "rust_wasm"
+        ],
+        "python_s": 1.7071986710070632,
+        "rust_s": 0.6115585229999851,
+        "ratio": 2.79155404887899
+      },
+      {
+        "ordinal": 2,
+        "order": [
+          "rust_wasm",
+          "python"
+        ],
+        "python_s": 1.838155684992671,
+        "rust_s": 0.5704589630040573,
+        "ratio": 3.222239993062564
+      },
+      {
+        "ordinal": 3,
+        "order": [
+          "python",
+          "rust_wasm"
+        ],
+        "python_s": 1.6314741690002847,
+        "rust_s": 0.5154053189908154,
+        "ratio": 3.165419736441171
+      },
+      {
+        "ordinal": 4,
+        "order": [
+          "rust_wasm",
+          "python"
+        ],
+        "python_s": 1.5350025789957726,
+        "rust_s": 0.5258238890091889,
+        "ratio": 2.919233247253527
+      },
+      {
+        "ordinal": 5,
+        "order": [
+          "python",
+          "rust_wasm"
+        ],
+        "python_s": 1.5557263390073786,
+        "rust_s": 0.5194723750028061,
+        "ratio": 2.9948201557377807
+      }
+    ],
+    "gpi-false": [
+      {
+        "ordinal": 1,
+        "order": [
+          "python",
+          "rust_wasm"
+        ],
+        "python_s": 0.5795666010089917,
+        "rust_s": 0.6387213760026498,
+        "ratio": 0.9073856344626038
+      },
+      {
+        "ordinal": 2,
+        "order": [
+          "rust_wasm",
+          "python"
+        ],
+        "python_s": 0.4966957819997333,
+        "rust_s": 0.5313495870068436,
+        "ratio": 0.9347815339382883
+      },
+      {
+        "ordinal": 3,
+        "order": [
+          "python",
+          "rust_wasm"
+        ],
+        "python_s": 0.49483811999380123,
+        "rust_s": 0.580441382000572,
+        "ratio": 0.8525204014370457
+      },
+      {
+        "ordinal": 4,
+        "order": [
+          "rust_wasm",
+          "python"
+        ],
+        "python_s": 0.4899866280029528,
+        "rust_s": 0.5566115870024078,
+        "ratio": 0.8803026013916473
+      },
+      {
+        "ordinal": 5,
+        "order": [
+          "python",
+          "rust_wasm"
+        ],
+        "python_s": 0.46477515900915023,
+        "rust_s": 0.5292484770034207,
+        "ratio": 0.878179492628273
+      }
+    ],
+    "gpi-true": [
+      {
+        "ordinal": 1,
+        "order": [
+          "python",
+          "rust_wasm"
+        ],
+        "python_s": 1.0601955769961933,
+        "rust_s": 1.1824822990020039,
+        "ratio": 0.8965847335651294
+      },
+      {
+        "ordinal": 2,
+        "order": [
+          "rust_wasm",
+          "python"
+        ],
+        "python_s": 0.938565906995791,
+        "rust_s": 1.2658651340025244,
+        "ratio": 0.7414422609367163
+      },
+      {
+        "ordinal": 3,
+        "order": [
+          "python",
+          "rust_wasm"
+        ],
+        "python_s": 1.064372757988167,
+        "rust_s": 1.2753585809987271,
+        "ratio": 0.8345674493793438
+      },
+      {
+        "ordinal": 4,
+        "order": [
+          "rust_wasm",
+          "python"
+        ],
+        "python_s": 1.1150834100117208,
+        "rust_s": 1.356398869989789,
+        "ratio": 0.8220910785778781
+      },
+      {
+        "ordinal": 5,
+        "order": [
+          "python",
+          "rust_wasm"
+        ],
+        "python_s": 1.2371428700134857,
+        "rust_s": 1.4094357050053077,
+        "ratio": 0.8777575774617026
+      }
+    ],
+    "uniform-1d": [
+      {
+        "ordinal": 1,
+        "order": [
+          "python",
+          "rust_wasm"
+        ],
+        "python_s": 0.13313002399809193,
+        "rust_s": 0.15686794399516657,
+        "ratio": 0.8486757753527638
+      },
+      {
+        "ordinal": 2,
+        "order": [
+          "rust_wasm",
+          "python"
+        ],
+        "python_s": 0.1039873709960375,
+        "rust_s": 0.12804079499619547,
+        "ratio": 0.8121424972340051
+      },
+      {
+        "ordinal": 3,
+        "order": [
+          "python",
+          "rust_wasm"
+        ],
+        "python_s": 0.102541876010946,
+        "rust_s": 0.12079330599226523,
+        "ratio": 0.8489036306160217
+      },
+      {
+        "ordinal": 4,
+        "order": [
+          "rust_wasm",
+          "python"
+        ],
+        "python_s": 0.10719290100678336,
+        "rust_s": 0.11936240299837664,
+        "ratio": 0.8980457691375501
+      },
+      {
+        "ordinal": 5,
+        "order": [
+          "python",
+          "rust_wasm"
+        ],
+        "python_s": 0.10615663799399044,
+        "rust_s": 0.21882118900248315,
+        "ratio": 0.4851296096046064
+      }
+    ]
+  }
+}

@@ -12,7 +12,9 @@ from tests.unit.f7.rust_cov_route_browser import result, send
 
 def point_gpi(quadratic=False):
     p, _ = problem(
-        "quadratic" if quadratic else "zero", quadratic, "enumeration" if quadratic else "actor"
+        "quadratic" if quadratic else "zero",
+        quadratic,
+        "enumeration" if quadratic else "actor",
     )
     dto = p.to_dict()
     if quadratic:
@@ -35,8 +37,21 @@ def composed(out, gn):
         "python_validation_completed_passes",
     ):
         assert counts[key] > 0, counts
-    assert bool(counts.get("python_gn_rk4_rows")) == gn, counts
-    assert not counts.get("rust_gn_proposal_calls")
+    assert not counts.get("python_gn_rk4_rows"), counts
+    assert not counts.get("rust_gn_proposal_calls"), counts
+    if gn:
+        rk4 = counts["gn_batched_rk4_rows"]
+        stencil = counts["gn_stencil_requests"]
+        trial = counts["gn_trial_requests"]
+        assert 0 < rk4 <= counts["rust_rk4_rows"], counts
+        assert 0 < counts["gn_batched_rk4_batches"] < rk4, counts
+        assert stencil > 0 and trial > 0 and rk4 <= stencil + trial, counts
+        assert 0 < counts["gn_accepted_rows"] <= trial, counts
+        assert 0 < counts["gn_scalar_recheck_rows"] <= counts["python_rk4_classification_rows"], (
+            counts
+        )
+    else:
+        assert not any(key.startswith("gn_") and value for key, value in counts.items()), counts
     assert out["target_lqr"]["active"] == [0, 1]
 
 

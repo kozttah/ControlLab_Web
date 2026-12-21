@@ -3,7 +3,10 @@
 import numpy as np
 import pytest
 
-from control_lab.core.optimal_kernel_dispatch import resolve_kernel_route
+from control_lab.core.optimal_kernel_dispatch import (
+    bind_conventional_gn_batches,
+    resolve_kernel_route,
+)
 from control_lab.core.rpc import dispatch
 from control_lab.diagnostics import CancelledError, ResourceLimitError, ValidationError
 from tests.unit.f1.test_rust_cov_rpc import forbidden, grid, meshless, req
@@ -203,3 +206,142 @@ def test_invalid_terminal_buffers_in_rollout_keep_validation_and_lease():
     assert response["error"]["code"] == "VALIDATION_ERROR"
     assert response["result"] is None
     assert dispatch(req("rollout", **rollout))["error"] is None
+
+
+def _max_gn_adapter(point=False):
+    callbacks = {
+        ("domain_vi_fn" if point else "vi_fn"): forbidden,
+        "network_forward": forbidden,
+        "network_vjp": forbidden,
+    }
+    trusted = {"stages_attempted": True, "rust_gpi_kernels": callbacks}
+    if point:
+        callbacks["retained_rk4"] = True
+        trusted["terminal_kernel"] = forbidden
+        trusted["point_gpi_attempted"] = True
+    return trusted
+
+
+def _max_gn_binding(
+    private,
+    *,
+    point=False,
+    engine="rust_wasm",
+    method="gpi",
+    gn=True,
+    phase=None,
+    op="optimal_control.meshless_train",
+):
+    route = resolve_kernel_route(
+        op, engine, training_method=method, point_terminal=point, adapters=private
+    )
+    return bind_conventional_gn_batches(
+        route,
+        training_method=method,
+        use_gauss_newton=gn,
+        phase=phase,
+        point_terminal=point,
+        adapters=private,
+    )
+
+
+@pytest.mark.parametrize("point", [False, True])
+def test_rust_max_gpi_gn_worker_marker_enables_copy_of_admitted_group_only(point):
+    private = _max_gn_adapter(point)
+    original = private["rust_gpi_kernels"]
+    r = _max_gn_binding(private, point=point)
+    assert "conventional_gn_batches" not in r.stage_adapter("rust_gpi_kernels")
+    private["conventional_gn_batches_attempted"] = True
+    r = _max_gn_binding(private, point=point)
+    dispatched = r.stage_adapter("rust_gpi_kernels")
+    assert dispatched["conventional_gn_batches"] is True
+    assert dispatched is not original
+    assert "conventional_gn_batches" not in original
+    assert "gpi" in r.supported_stages
+
+
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"gn": False},
+        {"phase": "critic"},
+        {"engine": "auto"},
+        {"engine": "python"},
+        {"method": "direct_gpi"},
+        {"method": "harmonic_vi"},
+        {"op": "optimal_control.meshless_prepare"},
+        {"op": "optimal_control.meshless_diagnose"},
+    ],
+)
+def test_rust_max_gpi_gn_worker_flag_cannot_steer_other_modes(override):
+    private = _max_gn_adapter()
+    private["conventional_gn_batches_attempted"] = True
+    private["rust_gpi_kernels"]["conventional_gn_batches"] = True
+    group = _max_gn_binding(private, **override).stage_adapter("rust_gpi_kernels")
+    assert group is None or "conventional_gn_batches" not in group
+
+
+def test_rust_max_gpi_gn_only_top_level_worker_marker_opts_in_and_native_test_adapter_remains_usable():
+    private = _max_gn_adapter()
+    private["rust_gpi_kernels"]["conventional_gn_batches"] = True
+    assert "conventional_gn_batches" not in _max_gn_binding(private).stage_adapter(
+        "rust_gpi_kernels"
+    )
+    private.pop("stages_attempted")
+    assert (
+        _max_gn_binding(private).stage_adapter("rust_gpi_kernels")["conventional_gn_batches"]
+        is True
+    )
+
+
+def test_rust_max_gpi_gn_missing_abi_still_honors_base_route_refusal():
+    private = {"stages_attempted": True, "conventional_gn_batches_attempted": True}
+    r = _max_gn_binding(private)
+    assert r.stage_adapter("rust_gpi_kernels") is None
+    assert r.force_unavailable and r.fallback_reason == "wasm_unavailable"
+
+
+@pytest.mark.parametrize(
+    "exc,code",
+    [
+        (ValidationError, "VALIDATION_ERROR"),
+        (CancelledError, "CANCELLED"),
+        (ResourceLimitError, "RESOURCE_LIMIT"),
+    ],
+)
+def test_rust_max_gpi_gn_active_gn_never_retries_hard_errors(monkeypatch, exc, code):
+    from control_lab.optimization.optimal_control import meshless_gpi
+
+    private = _max_gn_adapter()
+    private["conventional_gn_batches_attempted"] = True
+    p = {
+        **meshless(),
+        "use_gauss_newton": True,
+        "training": {
+            "updates": 1,
+            "points": 96,
+            "warmup": 0,
+            "batch_size": 16,
+            "validation_points": 8,
+        },
+        "actor_hidden_layers": [4],
+        "critic_hidden_layers": [4],
+    }
+    calls = []
+
+    def fail(problem, *, rust_gpi_kernels, **kwargs):
+        assert problem.training_method == "gpi" and rust_gpi_kernels["conventional_gn_batches"]
+        calls.append("one")
+        raise exc("fixture")
+
+    monkeypatch.setattr(meshless_gpi, "train_meshless_gpi", fail)
+    r = dispatch(
+        req("meshless_train", problem=p, engine="rust_wasm"), meshless_rust_kernels=private
+    )
+    assert calls == ["one"]
+    assert r["error"]["code"] == code and r["result"] is None
+    forged = dispatch(
+        req("meshless_train", problem=p, engine="rust_wasm", conventional_gn_batches_attempted=True)
+    )
+    assert forged["error"]["code"] == "VALIDATION_ERROR"
+    assert calls == ["one"]

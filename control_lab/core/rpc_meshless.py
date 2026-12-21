@@ -22,7 +22,11 @@ from .meshless import (
     parameter_count,
 )
 from .optimal_control import _invalid, _object
-from .optimal_kernel_dispatch import KernelRoute, resolve_kernel_route
+from .optimal_kernel_dispatch import (
+    KernelRoute,
+    bind_conventional_gn_batches,
+    resolve_kernel_route,
+)
 from .rpc_support import _build_rpc_response
 
 _LOCK = Lock()
@@ -331,6 +335,14 @@ def handle(
         refit=refit,
         refit_rb=bool(active_losses) and all(not (w.c or w.d or w.e) for w in active_losses),
         refit_has_b=any(w.b > 0 for w in active_losses),
+        adapters=rust_kernels,
+    )
+    route = bind_conventional_gn_batches(
+        route,
+        training_method=problem.training_method,
+        use_gauss_newton=problem.use_gauss_newton,
+        phase=phase,
+        point_terminal=problem.terminal_lqr is not None,
         adapters=rust_kernels,
     )
     result = {

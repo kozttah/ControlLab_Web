@@ -139,6 +139,58 @@ def _new_route(
     )
 
 
+def bind_conventional_gn_batches(
+    route: KernelRoute,
+    *,
+    training_method: str,
+    use_gauss_newton: bool,
+    phase: str | None,
+    point_terminal: bool,
+    adapters: Mapping[str, Any] | None,
+) -> KernelRoute:
+    """Bind optional propagation batching only to an already admitted conventional GPI."""
+    supplied = adapters or {}
+    attempted = supplied.get("conventional_gn_batches_attempted") is True
+    group = route.stage_adapter("rust_gpi_kernels")
+    eligible = (
+        route.operation == "optimal_control.meshless_train"
+        and route.requested == "rust_wasm"
+        and training_method == "gpi"
+        and use_gauss_newton
+        and phase is None
+    )
+    if group is None:
+        if attempted and eligible and route.fallback_reason is None:
+            return replace(route, fallback_reason="gpi_gn_unavailable")
+        return route
+    # CPython callers may already inject F6-only test adapters explicitly.
+    # A marked production Worker may opt in only through its separate marker.
+    embedded_flag = group.get("conventional_gn_batches") is True
+    explicit_injection = supplied.get("stages_attempted") is not True and embedded_flag
+    copied = {k: v for k, v in group.items() if k != "conventional_gn_batches"}
+    transport = "domain_vi_fn" if point_terminal else "vi_fn"
+    complete = callable(copied.get(transport)) and (
+        not point_terminal
+        or (
+            copied.get("ellipsoid_gpi") is True
+            and copied.get("retained_rk4") is True
+            and callable(copied.get("terminal_fn"))
+        )
+    )
+    if eligible and complete and (attempted or explicit_injection):
+        copied["conventional_gn_batches"] = True
+    elif not embedded_flag and not (attempted and eligible):
+        return route
+    reason = route.fallback_reason
+    if attempted and eligible and not complete:
+        reason = reason or "gpi_gn_unavailable"
+    return replace(
+        route,
+        fallback_reason=reason,
+        stage_adapters={**(route.stage_adapters or {}), "rust_gpi_kernels": copied},
+    )
+
+
 def resolve_kernel_route(
     operation: str,
     requested: str,

@@ -6348,6 +6348,97 @@
       "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && cargo test --locked --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && python -m pytest -q tests/unit/f6/test_rust_cov_gpi.py tests/unit/f6/test_ellipsoid_gpi_native.py tests/unit/f1/test_rust_cov_point_gpi.py && python -m pytest -q tests/unit/f6/test_rust_cov_gpi.py -k rust_lqr_gpi_metadata && npm --prefix web run build && python -m pytest -q tests/unit/f7/rust_point_gpi_browser.py tests/wasm/test_rust_cov_worker.py && python -m pytest -q tests/unit/f7/rust_point_gpi_absent_browser.py && python -m pytest -q tests/wasm/test_rust_cov_worker.py -k rust_lqr_gpi_metadata && python -m pytest -q tests/wasm/test_rust_cov_worker.py -k rust_lqr_gpi_metadata_corpus",
       "status": "PENDING",
       "origin_ref": "docs/architecture/FASE_13_RUST_MAX.md"
+    },
+    {
+      "wp_id": "WP-P13-MOB-01-F7-LIGHT-WORKER",
+      "front": "f7-worker-bridge",
+      "phase": "V2.0-Phase-13",
+      "title": "Criar Worker leve JS+WASM sem Pyodide para fluxos 100% Rust",
+      "allowed_paths": [
+        "web/worker/",
+        "web/bridge/",
+        "tests/unit/f7/",
+        "docs/audits/handoffs/WP-P13-MOB-01-F7-LIGHT-WORKER.md"
+      ],
+      "dependencies": [
+        "WP-P13-MAX-20-F9-CLOSE"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && npm --prefix web run typecheck && npm --prefix web run test:unit:f7",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_MOBILE_RUST.md"
+    },
+    {
+      "wp_id": "WP-P13-MOB-02-F6-F32-NET",
+      "front": "f6-optimization-lmi",
+      "phase": "V2.0-Phase-13",
+      "title": "Implementar perfil opcional f32 para redes sem malha com validação f64",
+      "allowed_paths": [
+        "control_lab/optimization/optimal_control/",
+        "tests/unit/f6/",
+        "docs/audits/handoffs/WP-P13-MOB-02-F6-F32-NET.md"
+      ],
+      "dependencies": [
+        "WP-P13-MAX-20-F9-CLOSE"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && cargo test --locked --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && python -m pytest -q tests/unit/f6/",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_MOBILE_RUST.md"
+    },
+    {
+      "wp_id": "WP-P13-MOB-03-F1-MOB-CONTRACT",
+      "front": "f1-core-io",
+      "phase": "V2.0-Phase-13",
+      "title": "Estender contrato de precisão opcional f32 e proveniência de Worker leve",
+      "allowed_paths": [
+        "control_lab/core/",
+        "control_lab/io/",
+        "tests/unit/f1/",
+        "docs/audits/handoffs/WP-P13-MOB-03-F1-MOB-CONTRACT.md"
+      ],
+      "dependencies": [
+        "WP-P13-MOB-01-F7-LIGHT-WORKER",
+        "WP-P13-MOB-02-F6-F32-NET"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f1/",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_MOBILE_RUST.md"
+    },
+    {
+      "wp_id": "WP-P13-MOB-04-F8-MOB-UI",
+      "front": "f8-ui-charts",
+      "phase": "V2.0-Phase-13",
+      "title": "Expor controle opcional f32 e diagnóstico de Worker leve na UI",
+      "allowed_paths": [
+        "web/features/optimal_control/",
+        "tests/unit/f8/",
+        "docs/audits/handoffs/WP-P13-MOB-04-F8-MOB-UI.md"
+      ],
+      "dependencies": [
+        "WP-P13-MOB-03-F1-MOB-CONTRACT"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && npm --prefix web run typecheck && npm --prefix web run test:unit:f8",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_MOBILE_RUST.md"
+    },
+    {
+      "wp_id": "WP-P13-MOB-05-F9-MOB-GATE",
+      "front": "f9-integration-qa",
+      "phase": "V2.0-Phase-13",
+      "title": "Medir PSS e latência pareados (Worker leve e f32) e fechar extensão mobile",
+      "allowed_paths": [
+        "tests/wasm/",
+        "tests/performance/",
+        "tests/e2e/",
+        "docs/",
+        "README.md",
+        "docs/audits/handoffs/WP-P13-MOB-05-F9-MOB-GATE.md"
+      ],
+      "dependencies": [
+        "WP-P13-MOB-04-F8-MOB-UI"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_MOBILE_RUST.md"
     }
   ],
   "audit_history": [

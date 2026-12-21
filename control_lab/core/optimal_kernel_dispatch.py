@@ -249,43 +249,55 @@ def resolve_kernel_route(
         raise ValueError(f"Operação sem contrato de roteamento: {operation}.")
     if point_terminal:
         supplied = adapters or {}
+        direct_gpi = training_method == "direct_gpi"
+        point_gpi_key = "rust_direct_gpi_kernels" if direct_gpi else "rust_gpi_kernels"
+        point_attempt = "point_direct_gpi_attempted" if direct_gpi else "point_gpi_attempted"
         if (
-            training_method == "gpi"
+            training_method in ("gpi", "direct_gpi")
             and requested == "rust_wasm"
-            and supplied.get("point_gpi_attempted") is True
+            and supplied.get(point_attempt) is True
         ):
-            raw_gpi = supplied.get("rust_gpi_kernels")
+            raw_gpi = supplied.get(point_gpi_key)
             gpi: Mapping[str, Any] = raw_gpi if isinstance(raw_gpi, Mapping) else {}
             terminal_fn = supplied.get("terminal_kernel")
+            gpi_required: tuple[str, ...] = ("domain_vi_fn", "network_forward", "network_vjp")
+            if direct_gpi:
+                gpi_required += ("vjp_fn",)
             gpi_ready = (
                 gpi.get("retained_rk4") is True
                 and callable(terminal_fn)
-                and all(
-                    callable(gpi.get(key))
-                    for key in ("domain_vi_fn", "network_forward", "network_vjp")
-                )
+                and all(callable(gpi.get(key)) for key in gpi_required)
             )
+            gpi_marker = "ellipsoid_direct_gpi" if direct_gpi else "ellipsoid_gpi"
+            gpi_physical = ("rust_domain_rk4_rows", "rust_terminal_rows")
             return KernelRoute(
                 operation,
                 requested,
                 gpi_ready,
-                ("gpi", "terminal_evaluation") if gpi_ready else (),
+                (
+                    ("critic_fixed", "actor_direct", "terminal_evaluation")
+                    if direct_gpi
+                    else ("gpi", "terminal_evaluation")
+                )
+                if gpi_ready
+                else (),
                 None if gpi_ready else "wasm_unavailable",
                 force_unavailable=not gpi_ready,
                 stage_adapters={
-                    "rust_gpi_kernels": {**gpi, "ellipsoid_gpi": True, "terminal_fn": terminal_fn}
+                    point_gpi_key: {**gpi, gpi_marker: True, "terminal_fn": terminal_fn}
                 }
                 if gpi_ready
                 else None,
                 required_execution_counts=(
-                    "rust_domain_rk4_rows",
-                    "rust_terminal_rows",
-                    "rust_actor_mlp_forward_rows",
-                    "rust_actor_mlp_vjp_rows",
+                    gpi_physical
+                    if direct_gpi
+                    else (*gpi_physical, "rust_actor_mlp_forward_rows", "rust_actor_mlp_vjp_rows")
                 )
                 if gpi_ready
                 else (),
-                required_execution_stage="gpi" if gpi_ready else None,
+                required_execution_stage=("critic_fixed" if direct_gpi else "gpi")
+                if gpi_ready
+                else None,
             )
         vi = supplied.get("rust_kernels")
         terminal = supplied.get("terminal_kernel")

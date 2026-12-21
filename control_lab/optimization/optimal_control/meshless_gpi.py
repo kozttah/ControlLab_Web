@@ -528,13 +528,20 @@ def train_meshless_gpi(
         and rust_gpi_kernels.get("ellipsoid_gpi") is True
         and getattr(problem, "terminal_lqr", None) is not None
     )
-    if ellipsoid and not callable(rust_gpi_kernels.get("terminal_fn")):
+    direct_ellipsoid = (
+        rust_direct_gpi_kernels is not None
+        and rust_direct_gpi_kernels.get("ellipsoid_direct_gpi") is True
+        and getattr(problem, "terminal_lqr", None) is not None
+    )
+    ellipsoid = ellipsoid or direct_ellipsoid
+    terminal_kernels = rust_direct_gpi_kernels if direct_ellipsoid else rust_gpi_kernels
+    if ellipsoid and not callable(terminal_kernels.get("terminal_fn")):
         raise ValidationError("Composição GPI LQR requer kernel terminal.")
     problem = resolve_meshless_terminal(
         problem,
         cancelled=cancelled,
         rust_report=terminal_report,
-        terminal_kernel=rust_gpi_kernels["terminal_fn"] if ellipsoid else None,
+        terminal_kernel=terminal_kernels["terminal_fn"] if ellipsoid else None,
     )
     spec = options or problem.training
     cancel = cancelled or (lambda: False)
@@ -556,7 +563,11 @@ def train_meshless_gpi(
         from .direct_gpi_batch import direct_workspace_bound
 
         gpi_batch_bytes = direct_workspace_bound(problem, spec)
-    if ellipsoid:
+    if direct_ellipsoid:
+        from .ellipsoid_direct import ellipsoid_direct_workspace_bound
+
+        gpi_batch_bytes = ellipsoid_direct_workspace_bound(problem, spec)
+    elif ellipsoid:
         from .ellipsoid_gpi import ELLIPSOID_RETAIN_BYTES
 
         gpi_batch_bytes += 3 * ELLIPSOID_RETAIN_BYTES
@@ -570,7 +581,12 @@ def train_meshless_gpi(
     if rust_direct_gpi_kernels is not None:
         from .direct_gpi_batch import DirectGPIBatch
 
-        batch = DirectGPIBatch(problem, model, rust_direct_gpi_kernels, cancel, spec)
+        if direct_ellipsoid:
+            from .ellipsoid_direct import EllipsoidDirect
+
+            batch = EllipsoidDirect(problem, model, rust_direct_gpi_kernels, cancel, spec)
+        else:
+            batch = DirectGPIBatch(problem, model, rust_direct_gpi_kernels, cancel, spec)
         actor_kernels = rust_direct_gpi_kernels
     elif rust_gpi_kernels is not None:
         if ellipsoid:
@@ -620,7 +636,7 @@ def train_meshless_gpi(
             score_action = adjoint_problem_score(problem, model, critic, cancel=cancel)
     direct_actor_updates = 0
 
-    def direct_actor_epoch():
+    def direct_actor_epoch_inner():
         nonlocal direct_actor_updates
         valid_count = 0
         total = 0.0
@@ -648,8 +664,16 @@ def train_meshless_gpi(
                         for value in result.value:
                             total += float(value)
                         gradients[segment] = result.du * action_scale / len(ids)
+                if direct_ellipsoid and cancel():
+                    return None
                 if np.any(gradients):
-                    actor.apply_output_gradient(y, activations, gradients)
+                    if direct_ellipsoid:
+                        parameter_grads = actor.parameter_gradients(y, activations, gradients)
+                        if cancel():
+                            return None
+                        actor.apply_gradients(parameter_grads)
+                    else:
+                        actor.apply_output_gradient(y, activations, gradients)
             except CancelledError:
                 return None
         direct_actor_updates += 1
@@ -658,6 +682,16 @@ def train_meshless_gpi(
             "actor_objective": total / len(x),
             "actor_invalid": len(x) - valid_count,
         }
+
+    def direct_actor_epoch():
+        if not direct_ellipsoid:
+            return direct_actor_epoch_inner()
+        counters = actor.kernels["counters"]
+        actor.kernels["counters"] = batch.actor_counters
+        try:
+            return direct_actor_epoch_inner()
+        finally:
+            actor.kernels["counters"] = counters
 
     policy = _actor(model, actor)
     nominal = np.asarray(
@@ -992,6 +1026,12 @@ def train_meshless_gpi(
             controller=problem.terminal_controller.reference,
         )
         terminal_evidence["target_lqr"] = terminal_lqr_evidence(problem.terminal_controller)
+        if direct_ellipsoid:
+            batch.actor_counters.update(batch.actor_terminal)
+            terminal_evidence["gpi_kernel_stages"] = {
+                "critic_fixed": dict(batch.counters),
+                "actor_direct": dict(batch.actor_counters),
+            }
     else:
         diagnostic_problem = problem
     battery = (
@@ -1030,7 +1070,14 @@ def train_meshless_gpi(
         resources=resources,
         **(
             {
-                "gpi_kernel_counts": batch.counters,
+                "gpi_kernel_counts": (
+                    {
+                        key: batch.counters.get(key, 0) + batch.actor_counters.get(key, 0)
+                        for key in batch.counters.keys() | batch.actor_counters.keys()
+                    }
+                    if direct_ellipsoid
+                    else batch.counters
+                ),
                 "gpi_batch_workspace_bound_bytes": gpi_batch_bytes,
             }
             if batch is not None

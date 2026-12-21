@@ -444,7 +444,8 @@ def _run(
     training_engine = "rust_wasm" if route.adapter is not None else "python"
     sim = route.new_simulation()
     composed_refit = route.required_execution_stage == "critic_teacher"
-    composed_gpi = route.required_execution_stage == "gpi"
+    composed_direct = route.required_execution_stage == "critic_fixed"
+    composed_gpi = route.required_execution_stage == "gpi" or composed_direct
     terminal_counts: dict[str, int] = {}
 
     def checked_stages(stages: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -539,7 +540,57 @@ def _run(
             for name, source, capability, python_counts in definitions
         ]
         gpi_counts = trained.get("gpi_kernel_counts")
-        if gpi_counts is not None:
+        if composed_direct:
+            scientific = trained.get("gpi_kernel_stages", {})
+            critic_counts = scientific.get("critic_fixed", {})
+            actor_counts = scientific.get("actor_direct", {})
+            missing_actor = [
+                k
+                for k in (
+                    "rust_domain_rk4_rows",
+                    "rust_saved_rk4_rows",
+                    "rust_terminal_rows",
+                    "rust_actor_mlp_forward_rows",
+                    "rust_actor_mlp_vjp_rows",
+                )
+                if actor_counts.get(k, 0) <= 0
+            ]
+            if missing_actor:
+                raise UnsupportedModelError(
+                    "Rust/WASM forçado não comprovou a etapa direta do ator.",
+                    parameters={
+                        "engine": engine_requested,
+                        "reason": "no_wasm_execution",
+                        "stage": "actor_direct",
+                        "missing_execution_counts": missing_actor,
+                    },
+                )
+            actor_epochs = max(
+                (row.get("actor_updates", 0) for row in trained.get("history", [])), default=0
+            )
+            for name, counts in (
+                (
+                    "critic_fixed",
+                    _completed_gpi_counts(
+                        {
+                            "history": trained.get("history", []),
+                            "gpi_kernel_counts": critic_counts,
+                        }
+                    ),
+                ),
+                ("actor_direct", {**actor_counts, "python_actor_completed_epochs": actor_epochs}),
+            ):
+                stages.append(
+                    build_stage_execution_provenance(
+                        stage=name,
+                        capability="direct_gpi",
+                        task_id=task_id,
+                        engine_requested=engine_requested,
+                        wasm_available=wasm_available,
+                        operation_counts=counts,
+                    )
+                )
+        elif gpi_counts is not None:
             stages.append(
                 build_stage_execution_provenance(
                     stage=problem.training_method,

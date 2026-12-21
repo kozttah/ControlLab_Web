@@ -1333,11 +1333,14 @@ export class PyodideWorkerRuntime {
             // Legacy conventional GPI payloads omit the method; F1 confirms the normalized route.
             const pointGpiAttempted = explicitPointTrain && resolvedPayload.phase === undefined &&
               (trainingMethod === undefined || trainingMethod === "gpi");
+            const pointDirectAttempted = explicitPointTrain && resolvedPayload.phase === undefined &&
+              trainingMethod === "direct_gpi";
             const allowDomain = (pointVi && resolvedPayload.phase === "critic") || pointRefitAttempted ||
-              pointGpiAttempted;
+              pointGpiAttempted || pointDirectAttempted;
             // Only constant internal names are interpolated into the trusted Python adapter.
             const meshlessIntent = pointRefitAttempted ? ", point_refit_rb_attempted=True"
-              : pointGpiAttempted ? ", point_gpi_attempted=True" : "";
+              : pointGpiAttempted ? ", point_gpi_attempted=True"
+              : pointDirectAttempted ? ", point_direct_gpi_attempted=True" : "";
             if (meshlessRust && py.globals?.delete) {
               kernelBridge = await this.optimalRust.openMeshlessBridge(task, !explicitStages, allowDomain);
               if (kernelBridge) {
@@ -1368,6 +1371,7 @@ export class PyodideWorkerRuntime {
               const marker = { stages_attempted: true,
                 ...(pointRefitAttempted ? { point_refit_rb_attempted: true } : {}),
                 ...(pointGpiAttempted ? { point_gpi_attempted: true } : {}),
+                ...(pointDirectAttempted ? { point_direct_gpi_attempted: true } : {}),
                 ...(gridRust && !gridBridge ? adaptiveGrid ? { adaptive_attempted: true } : { uniform_attempted: true } : {}) };
               if (scientificBridge && py.globals) {
                 const discard = async (source: string) => {

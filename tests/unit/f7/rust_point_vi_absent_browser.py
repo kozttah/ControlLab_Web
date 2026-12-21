@@ -22,11 +22,11 @@ def impaired_wasm(request):
             if request.param == "404":
                 return self.send_error(404)
             native = (module.DIST / "wasm/optimal_control_rust.wasm").read_bytes()
-            name = (
-                b"cl_vi_rk4_domain_retain_batch"
-                if request.param == "missing_domain"
-                else b"cl_terminal_lqr_batch"
-            )
+            name = {
+                "missing_domain": b"cl_vi_rk4_domain_retain_batch",
+                "missing_terminal": b"cl_terminal_lqr_batch",
+                "missing_retained_vjp": b"cl_vi_rk4_retained_vjp_batch",
+            }[request.param]
             assert name in native
             reduced = native.replace(name, b"x" + name[1:])
             self.send_response(200)

@@ -15,9 +15,11 @@ ELLIPSOID_RETAIN_BYTES = 2 * 1024**2
 class EllipsoidGPI(GPIBatch):
     """Reuse scalar cost and failure semantics while batching admissible holds."""
 
+    _training_method = "gpi"
+
     def __init__(self, problem, model, kernels, cancel):
         if (
-            getattr(problem, "training_method", None) != "gpi"
+            getattr(problem, "training_method", None) != self._training_method
             or getattr(problem, "terminal_lqr", None) is None
             or not hasattr(problem.terminal_controller, "boundary_many")
             or hasattr(problem, "dynamics_at")

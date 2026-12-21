@@ -450,8 +450,14 @@ def estimate_meshless_gpi_resources(problem, options=None):
     )
 
 
-def train_meshless_gpi(problem, options=None, *, progress=None, cancelled=None):
-    """Frozen-target regression. Test trajectories are never training labels."""
+def train_meshless_gpi(
+    problem, options=None, *, progress=None, cancelled=None, rust_gpi_kernels=None
+):
+    """Optionally inject the conventional GPI batch kernels without ctypes."""
+    from .gpi_batch import GPI_BATCH_ROWS, GPIBatch
+
+    if rust_gpi_kernels is not None and getattr(problem, "training_method", "gpi") != "gpi":
+        raise ValidationError("Kernels GPI em lotes são exclusivos da GPI convencional.")
     if getattr(problem, "training_method", "gpi") == "harmonic_vi":
         if options is not None:
             raise ValidationError("A VI usa os parâmetros persistidos no problema.")
@@ -465,13 +471,26 @@ def train_meshless_gpi(problem, options=None, *, progress=None, cancelled=None):
         raise ValidationError("warmup cannot exceed total critic updates")
     resources = estimate_meshless_gpi_resources(problem, spec)
     ceiling = 256_000_000 if getattr(problem, "profile", "desktop") == "mobile" else 1_400_000_000
-    if resources["estimated_peak_bytes"] > ceiling:
+    # Extra host/bridge buffers are bounded by the physical candidate block,
+    # independent of the number of collocation points.
+    gpi_batch_bytes = (
+        8
+        * 3
+        * min(spec.batch_size, GPI_BATCH_ROWS)
+        * (12 * len(problem.states) + 8 * len(problem.actions) + 32)
+        if rust_gpi_kernels is not None
+        else 0
+    )
+    if resources["estimated_peak_bytes"] + gpi_batch_bytes > ceiling:
         raise ResourceLimitError("Orçamento sem malha insuficiente para treino e bateria.")
     largest_network = max(resources["actor_parameters"], resources["critic_parameters"])
     coverage_error = "effective training sample count must exceed parameters of each network"
     if spec.points <= largest_network:
         raise ValidationError(coverage_error)
     model = MeshlessModel.from_problem(problem)
+    batch = (
+        GPIBatch(problem, model, rust_gpi_kernels, cancel) if rust_gpi_kernels is not None else None
+    )
     rng = np.random.default_rng(spec.seed)
     samples = model.sample_splits(spec.points, spec.validation_points, 1, spec.seed)
     x, val = np.asarray(samples["train"]), np.asarray(samples["validation"])
@@ -480,7 +499,17 @@ def train_meshless_gpi(problem, options=None, *, progress=None, cancelled=None):
     if len(x) <= largest_network:
         raise ValidationError(coverage_error)
     critic = Network(n, 1, rng, hidden_layers=_hidden_layers(problem, "critic"))
-    actor = Network(n, m, rng, True, hidden_layers=_hidden_layers(problem, "actor"))
+    actor_hidden = _hidden_layers(problem, "actor")
+    if batch is None:
+        actor = Network(n, m, rng, True, hidden_layers=actor_hidden)
+    else:
+        from .actor_network import AcceleratedActor
+
+        if not all(callable(rust_gpi_kernels.get(k)) for k in ("network_forward", "network_vjp")):
+            raise ValidationError("A GPI Rust requer os kernels forward/VJP do ator.")
+        actor = AcceleratedActor(
+            n, m, rng, actor_hidden, {**rust_gpi_kernels, "counters": batch.counters}, cancel
+        )
     direct = getattr(problem, "training_method", "gpi") == "direct_gpi"
     if direct and (problem.use_gauss_newton or spec.warmup):
         raise ValidationError("GPI direta exige GN desativado e aquecimento supervisionado zero.")
@@ -573,17 +602,20 @@ def train_meshless_gpi(problem, options=None, *, progress=None, cancelled=None):
     }
     teacher_no_candidate = 0
 
+    def record_transition(tr, phase):
+        if tr.status != "ok":
+            kind = tr.status if tr.status in failure_kinds else "numerical_failure"
+            phase_failures[phase][kind] += 1
+            return None
+        return tr.x_next, tr.cost, tr.terminal
+
     def step(xi, u, phase):
         try:
             tr = model.transition(xi, u)
         except FloatingPointError:
             phase_failures[phase]["numerical_failure"] += 1
             return None
-        if tr.status != "ok":
-            kind = tr.status if tr.status in failure_kinds else "numerical_failure"
-            phase_failures[phase][kind] += 1
-            return None
-        return tr.x_next, tr.cost, tr.terminal
+        return record_transition(tr, phase)
 
     def greedy_step(xi, u):
         tr = step(xi, u, "greedy")
@@ -594,48 +626,116 @@ def train_meshless_gpi(problem, options=None, *, progress=None, cancelled=None):
                 return tr[0], tr[1], False
         return tr
 
+    block = min(spec.batch_size, GPI_BATCH_ROWS)
+
+    def policy_rows(points):
+        return model.denormalize_action(actor.forward(model.normalize_state(points))[0])
+
+    def candidates_for(points, proposal):
+        # The established candidate order (actor, nominal, optional reflected)
+        # and all finitedifference/GN decisions remain in greedy_action.
+        if batch is None:
+            for xi in points:
+                if cancel():
+                    raise CancelledError("GPI cancelada.")
+                old = policy(xi)
+                candidates = [nominal]
+                if proposal:
+                    reflected = np.clip(2 * nominal - old, model.action_lower, model.action_upper)
+                    successor = step(xi, reflected, "proposal")
+                    if successor is not None and _dist(problem, successor[0]) < _dist(problem, xi):
+                        candidates.append(reflected)
+                yield xi, old, candidates, lambda u: greedy_step(xi, u)
+            return
+        for start_row in range(0, len(points), block):
+            chunk = points[start_row : start_row + block]
+            old_rows = policy_rows(chunk)
+            reflected = np.clip(2 * nominal - old_rows, model.action_lower, model.action_upper)
+            nominal_rows = np.broadcast_to(nominal, old_rows.shape)
+            size = len(chunk)
+            # Reflection propagation is also reusable on acceptance; the
+            # logical per-phase accounting still records both evaluations.
+            commands = np.concatenate(
+                (old_rows, nominal_rows, reflected) if proposal else (old_rows, nominal_rows)
+            )
+            steps = batch.transitions(np.tile(chunk, (3 if proposal else 2, 1)), commands)
+            for i, (xi, old) in enumerate(zip(chunk, old_rows, strict=True)):
+                batch.check()
+                candidates = [nominal]
+                prepared = [steps[i], steps[size + i]]
+                if proposal:
+                    tr = steps[2 * size + i]
+                    successor = record_transition(tr, "proposal")
+                    if successor is not None and _dist(problem, successor[0]) < _dist(problem, xi):
+                        candidates.append(reflected[i])
+                        prepared.append(tr)
+                pending = iter(
+                    tr
+                    for u, tr in zip((old, *candidates), prepared, strict=True)
+                    if np.all(np.isfinite(u))
+                    and np.all(model.action_lower <= u)
+                    and np.all(u <= model.action_upper)
+                )
+
+                def score_step(u, xi=xi, pending=pending):
+                    tr = next(pending, None)
+                    # GN needs its own incumbent-specific stencil and line
+                    # search; don't replace it with the VI's different search.
+                    if tr is None:
+                        batch.check()
+                        batch.record("python_gn_rk4_rows", 1)
+                        return greedy_step(xi, u)
+                    return record_transition(tr, "greedy")
+
+                yield xi, old, candidates, score_step
+
     def improve(points, proposal=True):
         nonlocal teacher_no_candidate
         actions, q, selected = [], [], []
         gn_count = 0
-        for xi in points:
-            if cancel():
-                return None
-            old = policy(xi)
-            candidates = [nominal]
-            if proposal:
-                reflected = np.clip(2 * nominal - old, model.action_lower, model.action_upper)
-                successor = step(xi, reflected, "proposal")
-                if successor is not None and _dist(problem, successor[0]) < _dist(problem, xi):
-                    candidates.append(reflected)
-            result = greedy_action(
-                model.action_lower,
-                model.action_upper,
-                old,
-                candidates,
-                lambda u: greedy_step(xi, u),
-                value,
-                use_gauss_newton=problem.use_gauss_newton,
-                logit=logit,
-                stage_residual=(
-                    None if stage_factor is None else lambda u, y, g: stage_factor(xi, u, y, g)
-                ),
-            )
-            valid = result.action is not None
-            selected.append(valid)
-            teacher_no_candidate += int(not valid)
-            actions.append(model.normalize_action(result.action if valid else old))
-            q.append(result.score if valid else 1.0)
-            gn_count += int(result.gn_gain > 0)
+        try:
+            for xi, old, candidates, score_step in candidates_for(points, proposal):
+                result = greedy_action(
+                    model.action_lower,
+                    model.action_upper,
+                    old,
+                    candidates,
+                    score_step,
+                    value,
+                    use_gauss_newton=problem.use_gauss_newton,
+                    logit=logit,
+                    stage_residual=(
+                        None if stage_factor is None else lambda u, y, g: stage_factor(xi, u, y, g)
+                    ),
+                )
+                valid = result.action is not None
+                selected.append(valid)
+                teacher_no_candidate += int(not valid)
+                actions.append(model.normalize_action(result.action if valid else old))
+                q.append(result.score if valid else 1.0)
+                gn_count += int(result.gn_gain > 0)
+        except CancelledError:
+            return None
         return np.asarray(actions), np.asarray(q)[:, None], np.asarray(selected), gn_count
 
     def evaluation(points, cache=None):
         if cache is None:
             cache = []
-            for xi in points:
-                if cancel():
+            if batch is None:
+                for xi in points:
+                    if cancel():
+                        return None
+                    cache.append(step(xi, policy(xi), "fixed"))
+            else:
+                try:
+                    for i in range(0, len(points), block):
+                        chunk = points[i : i + block]
+                        cache.extend(
+                            record_transition(tr, "fixed")
+                            for tr in batch.transitions(chunk, policy_rows(chunk))
+                        )
+                except CancelledError:
                     return None
-                cache.append(step(xi, policy(xi), "fixed"))
         targets = [
             1.0
             if tr is None
@@ -675,7 +775,10 @@ def train_meshless_gpi(problem, options=None, *, progress=None, cancelled=None):
         ua, _, valid, _ = teacher
         if valid.sum() <= resources["actor_parameters"]:
             raise ValidationError("effective actor coverage after exclusions is insufficient")
-        return actor.epoch(normx[valid], ua[valid], spec.batch_size, rng, cancel)
+        try:
+            return actor.epoch(normx[valid], ua[valid], spec.batch_size, rng, cancel)
+        except CancelledError:
+            return False
 
     stopped = False
     for i in range(spec.warmup):
@@ -756,6 +859,8 @@ def train_meshless_gpi(problem, options=None, *, progress=None, cancelled=None):
                 else None,
                 saturation_fraction=float(np.mean(abs(predictions) >= 0.99)),
             )
+    if batch is not None:
+        actor.kernels = None  # The independent diagnostic always uses the reference.
     critic_weights = critic.export()
     battery = (
         dict(
@@ -785,4 +890,12 @@ def train_meshless_gpi(problem, options=None, *, progress=None, cancelled=None):
         transition_failures=phase_failures,
         teacher_no_candidate=teacher_no_candidate,
         resources=resources,
+        **(
+            {
+                "gpi_kernel_counts": batch.counters,
+                "gpi_batch_workspace_bound_bytes": gpi_batch_bytes,
+            }
+            if batch is not None
+            else {}
+        ),
     )

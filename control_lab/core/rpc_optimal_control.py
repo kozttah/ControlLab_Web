@@ -16,6 +16,7 @@ from control_lab.diagnostics import (
     CancelledError,
     NumericalInconclusiveError,
     ResourceLimitError,
+    UnsupportedModelError,
     ValidationError,
     build_provenance,
     strict_json_dumps,
@@ -178,10 +179,16 @@ def _solve(
     progress: Callable[[dict[str, Any]], None] | None,
     cancel_check: Callable[[], bool] | None,
     *,
-    engine_requested: str = "python",
+    route: KernelRoute,
     explicit_engine: bool = False,
 ) -> dict[str, Any]:
     global _SESSION
+    engine_requested = route.requested
+    if route.force_unavailable:
+        raise UnsupportedModelError(
+            "Rust/WASM forçado indisponível para a malha uniforme.",
+            parameters={"engine": engine_requested, "reason": route.fallback_reason},
+        )
     _SESSION = None
     history: list[dict[str, Any]] = []
     adaptive_history: list[dict[str, Any]] = []
@@ -231,33 +238,65 @@ def _solve(
             )
         )
     else:
-        tr = build_transport(problem, cancel_check=cancel_check, **terminal_args)
+        transport_report: dict[str, Any] = {}
+        howard_report: dict[str, Any] = {}
+        transport_args: dict[str, Any] = {}
+        howard_args: dict[str, Any] = {}
+        if route.adapter is not None:
+            transport_args = {
+                "engine": engine_requested,
+                "transport_kernel": route.adapter["transport"],
+                "rust_report": transport_report,
+            }
+            howard_args = {
+                "engine": engine_requested,
+                "howard_kernel": route.adapter["howard"],
+                "rust_report": howard_report,
+            }
+        tr = build_transport(problem, cancel_check=cancel_check, **terminal_args, **transport_args)
         stage_provenance.append(
             build_stage_execution_provenance(
                 stage="transport",
                 capability="transport",
                 task_id=req["request_id"],
                 engine_requested=engine_requested,
-                wasm_available=False,
-                operation_counts={"python_transport_tables": 1},
+                wasm_available=route.available,
+                fallback_reason=transport_report.get("transport_fallback_reason")
+                or route.fallback_reason,
+                operation_counts={
+                    key: val
+                    for key, val in transport_report.items()
+                    if key in ("rust_transport_tables", "python_transport_tables")
+                }
+                if route.adapter is not None
+                else {"python_transport_tables": 1},
             )
         )
-        solution = solve_policy(problem, tr, progress=publish_policy, cancel_check=cancel_check)
+        solution = solve_policy(
+            problem, tr, progress=publish_policy, cancel_check=cancel_check, **howard_args
+        )
         stage_provenance.append(
             build_stage_execution_provenance(
                 stage="howard",
                 capability="howard",
                 task_id=req["request_id"],
                 engine_requested=engine_requested,
-                wasm_available=False,
-                operation_counts={"python_howard_solves": 1},
+                wasm_available=route.available,
+                fallback_reason=howard_report.get("fallback_reason") or route.fallback_reason,
+                operation_counts={
+                    key: val
+                    for key, val in howard_report.items()
+                    if key in ("rust_howard_solves", "python_howard_solves")
+                }
+                if route.adapter is not None
+                else {"python_howard_solves": 1},
             )
         )
 
     engine_provenance = build_execution_provenance(
         task_id=req["request_id"],
         engine_requested=engine_requested,
-        wasm_available=False,
+        wasm_available=route.available,
         stages=stage_provenance,
     )
 
@@ -517,7 +556,13 @@ def handle(
     engine_requested = validate_engine_selection(payload.get("engine"), default="python")
     problem = OptimalControlProblem.from_dict(payload.get("problem"))
     normalized, config_hash = _identity(problem)
-    route = resolve_kernel_route(operation, engine_requested, adapters=rust_kernels)
+    route = resolve_kernel_route(
+        operation,
+        engine_requested,
+        adapters=rust_kernels,
+        grid_kind=problem.grid_kind,
+        point_terminal=problem.terminal_lqr is not None,
+    )
     if operation == "optimal_control.prepare":
         return _response(
             req,
@@ -552,7 +597,7 @@ def handle(
             config_hash,
             progress,
             cancel_check,
-            engine_requested=engine_requested,
+            route=route,
             explicit_engine=explicit_engine,
         )
     except KeyboardInterrupt as exc:

@@ -1,3 +1,4 @@
+import { GRID_WASM_PYTHON_ADAPTER } from "./grid_wasm.ts";
 import { isMimoRobustOperation, type MimoRobustProgressEvent } from "../bridge/mimo_robustness.ts";
 import { MESHLESS_WASM_PYTHON_ADAPTER } from "./meshless_wasm.ts";
 import { OptimalRustDispatcher } from "./optimal_rust_dispatch.ts";
@@ -1304,6 +1305,8 @@ export class PyodideWorkerRuntime {
           let mod: PyRpcEntrypointModuleLike | undefined;
           let dispatch: PyRpcDispatchLike | undefined;
           let kernelMap: PyProxyLike | undefined;
+          let gridMap: PyProxyLike | undefined;
+          let gridBridge: Awaited<ReturnType<OptimalRustDispatcher["openGridBridge"]>>;
           let kernelBridge: Awaited<ReturnType<OptimalRustDispatcher["openMeshlessBridge"]>>;
           try {
             const problem = resolvedPayload.problem;
@@ -1325,6 +1328,23 @@ export class PyodideWorkerRuntime {
               if (kernelBridge) {
                 py.globals.set("_cl_meshless_bridge", kernelBridge);
                 kernelMap = (await py.runPythonAsync(MESHLESS_WASM_PYTHON_ADAPTER)) as PyProxyLike;
+              }
+            }
+            const gridRust = request.operation === OPTIMAL_CONTROL_OPERATIONS.solve &&
+              (resolvedPayload.engine === "rust_wasm" || resolvedPayload.engine === "auto") &&
+              isPlainObject(problem) && isPlainObject(problem.grid) &&
+              (problem.grid.kind === undefined || problem.grid.kind === "uniform") &&
+              !(isPlainObject(problem.target) && problem.target.kind === "point_lqr");
+            if (gridRust) {
+              const sharedSignal = { get aborted() {
+                return signal.aborted || (interrupt !== undefined && Atomics.load(interrupt, 1) !== 0);
+              } };
+              gridBridge = py.globals?.delete ? await this.optimalRust.openGridBridge({ taskId: request.request_id, signal: sharedSignal }) : undefined;
+              if (gridBridge && py.globals) {
+                py.globals.set("_cl_grid_bridge", gridBridge);
+                gridMap = (await py.runPythonAsync(GRID_WASM_PYTHON_ADAPTER)) as PyProxyLike;
+              } else {
+                gridMap = py.toPy?.({ uniform_attempted: true }) as PyProxyLike;
               }
             }
             if (installProgressCallback) {
@@ -1417,6 +1437,7 @@ export class PyodideWorkerRuntime {
               };
               return dispatch.callKwargs(proxy, { progress, cancel_check: cancelled,
                 ...(kernelMap ? { meshless_rust_kernels: kernelMap } : {}),
+                ...(gridMap ? { grid_rust_kernels: gridMap } : {}),
               });
             };
             if (interrupt && this.interruptBuffer && py.setInterruptBuffer) {
@@ -1434,6 +1455,15 @@ export class PyodideWorkerRuntime {
               outRaw = await invoke();
             }
           } finally {
+            try { gridMap?.destroy?.(); }
+            finally {
+              if (gridBridge && py.globals) {
+                try {
+                  py.globals?.delete?.("_cl_grid_kernels");
+                  py.globals?.delete?.("_cl_grid_bridge");
+                } finally { gridBridge.close(); }
+              }
+            }
             try { kernelMap?.destroy?.(); }
             finally {
               if (kernelBridge) {

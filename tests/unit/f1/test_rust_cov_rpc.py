@@ -27,7 +27,11 @@ def forbidden(*args, **kwargs):
 @pytest.mark.parametrize("engine", ["python", "auto", "rust_wasm"])
 def test_grid_preparation_does_not_advertise_unverified_stages(engine):
     r = dispatch(
-        req("prepare", problem=grid(), engine=engine),
+        req(
+            "prepare",
+            problem=grid(grid={"kind": "adaptive", "points": [17], "action_points": [2]}),
+            engine=engine,
+        ),
         grid_rust_kernels={"transport": forbidden, "howard": forbidden},
     )["result"]["engine_capabilities"]
     assert r["engine_requested"] == engine

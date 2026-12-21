@@ -25,6 +25,7 @@ class KernelRoute:
     supported_stages: tuple[str, ...]
     fallback_reason: str | None
     adapter: Mapping[str, Any] | None = None
+    force_unavailable: bool = False
 
     def capabilities(self) -> dict[str, Any]:
         report = engine_capabilities(
@@ -42,6 +43,7 @@ def resolve_kernel_route(
     requested: str,
     *,
     training_method: str | None = None,
+    grid_kind: str | None = None,
     point_terminal: bool = False,
     critic_only: bool = False,
     adapters: Mapping[str, Any] | None = None,
@@ -49,9 +51,29 @@ def resolve_kernel_route(
     """Admit only already verified production routes, independently of adapter presence."""
     wants_rust = requested in ("auto", "rust_wasm")
     if operation in _GRID:
-        # Browser transport, Howard, and rollout are intentionally not enabled by this WP.
-        reason = "wasm_unavailable" if requested == "rust_wasm" else None
-        return KernelRoute(operation, requested, False, (), reason)
+        eligible = (
+            operation != "optimal_control.rollout" and grid_kind == "uniform" and not point_terminal
+        )
+        ready = (
+            eligible
+            and adapters is not None
+            and all(callable(adapters.get(key)) for key in ("transport", "howard"))
+        )
+        attempted = eligible and adapters is not None and adapters.get("uniform_attempted") is True
+        reason = (
+            "wasm_unavailable"
+            if not ready and (requested == "rust_wasm" or (attempted and requested == "auto"))
+            else None
+        )
+        return KernelRoute(
+            operation,
+            requested,
+            ready,
+            ("transport", "howard") if ready else (),
+            reason,
+            adapters if ready and wants_rust else None,
+            force_unavailable=attempted and requested == "rust_wasm" and not ready,
+        )
     available = adapters is not None and all(
         callable(adapters.get(name)) for name in ("vi_fn", "vjp_fn")
     )

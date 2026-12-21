@@ -1,3 +1,4 @@
+import { openGridWasmBridge } from "./grid_wasm.ts";
 import { openMeshlessWasmBridge } from "./meshless_wasm.ts";
 /**
  * Production Worker dispatcher for Phase 13 Rust/WASM optimal-control RPCs
@@ -223,6 +224,18 @@ export class OptimalRustDispatcher {
       try { bridge.close(); }
       finally { runtime.endTask(ctx.taskId); }
     } };
+  }
+
+  async openGridBridge(ctx: DispatchTaskContext) {
+    const rep = await this.ensureLoaded();
+    if (!rep.wasm_available || !this.runtime.hasCapability("transport") ||
+      !this.runtime.hasCapability("howard") || ctx.signal?.aborted) return undefined;
+    const runtime = this.runtime;
+    runtime.beginTask(ctx.taskId);
+    return {
+      ...openGridWasmBridge(runtime, { taskId: ctx.taskId, signal: ctx.signal }),
+      close: () => runtime.endTask(ctx.taskId),
+    };
   }
 
   /** Restart the WASM runtime cleanly (e.g. after Worker restart or reload). */

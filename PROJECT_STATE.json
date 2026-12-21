@@ -48,7 +48,7 @@
       "2026-12-17": 39,
       "2026-12-19": 1,
       "2026-12-20": 39,
-      "2026-12-21": 16
+      "2026-12-21": 17
     }
   },
   "audit_reference": {
@@ -5655,6 +5655,49 @@
       "handoff_ref": "docs/audits/handoffs/WP-P13-ADAPT-RETAIN.md",
       "assessed_commit": "84aa5fe54377245e88409467b3dca1dd625279c3",
       "acceptance_scope": "adaptive_partial_retains_last_converged_policy_when_later_howard_inconclusive_real_chromium_regression"
+    },
+    {
+      "wp_id": "WP-P13-POINT-GRID",
+      "phase": "V2.0-Phase-13",
+      "front": "f1-core-io",
+      "title": "Compor avanço, Howard e LQR terminal em Rust na malha",
+      "allowed_paths": [
+        "control_lab/core/optimal_kernel_dispatch.py",
+        "control_lab/core/rpc_optimal_control.py",
+        "tests/unit/f1/test_rust_cov_point_grid.py",
+        "tests/unit/f7/rust_cov_uniform.test.ts",
+        "tests/unit/f7/rust_point_grid_absent_browser.py",
+        "tests/unit/f7/rust_point_grid_browser.py",
+        "web/worker/grid_wasm.ts",
+        "web/worker/pyodide_worker.ts",
+        "docs/audits/handoffs/WP-P13-POINT-GRID.md"
+      ],
+      "supporting_ownership": {
+        "f1-core-io": [
+          "control_lab/core/optimal_kernel_dispatch.py",
+          "control_lab/core/rpc_optimal_control.py",
+          "tests/unit/f1/test_rust_cov_point_grid.py"
+        ],
+        "f7-worker-bridge": [
+          "tests/unit/f7/rust_cov_uniform.test.ts",
+          "tests/unit/f7/rust_point_grid_absent_browser.py",
+          "tests/unit/f7/rust_point_grid_browser.py",
+          "web/worker/grid_wasm.ts",
+          "web/worker/pyodide_worker.ts"
+        ]
+      },
+      "dependencies": [
+        "WP-P13-COV-07-F6-LQR",
+        "WP-P13-COV-13-F1-ROUTE",
+        "WP-P13-ADAPT-RETAIN"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f1/test_rust_cov_point_grid.py && npm --prefix web run typecheck && node --test tests/unit/f7/rust_cov_uniform.test.ts && python -m pytest -q tests/unit/f7/rust_point_grid_browser.py && python -m pytest -q tests/unit/f7/rust_point_grid_absent_browser.py",
+      "origin_ref": "docs/audits/handoffs/WP-P13-POINT-GRID.md",
+      "status": "ACCEPTED_BY_F9",
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-POINT-GRID.md",
+      "assessed_commit": "58829aaf8f5a31697b0fa5c3ed119b7972a3f0b9",
+      "acceptance_scope": "forced_worker_grid_point_same_solve_rust_advance_howard_lqr_with_host_stencils_no_new_auto"
     }
   ],
   "audit_history": [

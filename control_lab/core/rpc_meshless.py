@@ -444,6 +444,7 @@ def _run(
     training_engine = "rust_wasm" if route.adapter is not None else "python"
     sim = route.new_simulation()
     composed_refit = route.required_execution_stage == "critic_teacher"
+    composed_gpi = route.required_execution_stage == "gpi"
     terminal_counts: dict[str, int] = {}
 
     def checked_stages(stages: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -516,7 +517,7 @@ def _run(
                     },
                 )
             )
-        if not critic_only:
+        if not critic_only and not composed_gpi:
             definitions.append(
                 (
                     "actor_refine",
@@ -549,7 +550,7 @@ def _run(
                     operation_counts=_completed_gpi_counts(trained),
                 )
             )
-        if sim is not None or composed_refit:
+        if sim is not None or composed_refit or composed_gpi:
             stages.append(
                 build_stage_execution_provenance(
                     stage="diagnose",
@@ -630,6 +631,8 @@ def _run(
             )
             if use_rust and trained.get("status") == "cancelled":
                 raise CancelledError("Ensaio sem malha cancelado.")
+            if composed_gpi:
+                evidence["target_lqr"] = trained["target_lqr"]
         stages = training_stages(trained, refit=weights is not None)
         provenance = build_execution_provenance(
             task_id=task_id,

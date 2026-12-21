@@ -521,7 +521,21 @@ def train_meshless_gpi(
         return train_harmonic_vi(
             problem, progress=progress, cancelled=cancelled, sim_kernels=sim_kernels
         )
-    problem = resolve_meshless_terminal(problem, cancelled=cancelled)
+    unresolved = problem
+    terminal_report = {}
+    ellipsoid = (
+        rust_gpi_kernels is not None
+        and rust_gpi_kernels.get("ellipsoid_gpi") is True
+        and getattr(problem, "terminal_lqr", None) is not None
+    )
+    if ellipsoid and not callable(rust_gpi_kernels.get("terminal_fn")):
+        raise ValidationError("Composição GPI LQR requer kernel terminal.")
+    problem = resolve_meshless_terminal(
+        problem,
+        cancelled=cancelled,
+        rust_report=terminal_report,
+        terminal_kernel=rust_gpi_kernels["terminal_fn"] if ellipsoid else None,
+    )
     spec = options or problem.training
     cancel = cancelled or (lambda: False)
     if not 0 <= spec.warmup <= spec.updates:
@@ -542,6 +556,10 @@ def train_meshless_gpi(
         from .direct_gpi_batch import direct_workspace_bound
 
         gpi_batch_bytes = direct_workspace_bound(problem, spec)
+    if ellipsoid:
+        from .ellipsoid_gpi import ELLIPSOID_RETAIN_BYTES
+
+        gpi_batch_bytes += 3 * ELLIPSOID_RETAIN_BYTES
     if resources["estimated_peak_bytes"] + gpi_batch_bytes > ceiling:
         raise ResourceLimitError("Orçamento sem malha insuficiente para treino e bateria.")
     largest_network = max(resources["actor_parameters"], resources["critic_parameters"])
@@ -555,7 +573,12 @@ def train_meshless_gpi(
         batch = DirectGPIBatch(problem, model, rust_direct_gpi_kernels, cancel, spec)
         actor_kernels = rust_direct_gpi_kernels
     elif rust_gpi_kernels is not None:
-        batch = GPIBatch(problem, model, rust_gpi_kernels, cancel)
+        if ellipsoid:
+            from .ellipsoid_gpi import EllipsoidGPI
+
+            batch = EllipsoidGPI(problem, model, rust_gpi_kernels, cancel)
+        else:
+            batch = GPIBatch(problem, model, rust_gpi_kernels, cancel)
         actor_kernels = rust_gpi_kernels
     else:
         batch = None
@@ -577,7 +600,12 @@ def train_meshless_gpi(
         if not all(callable(actor_kernels.get(k)) for k in ("network_forward", "network_vjp")):
             raise ValidationError("A GPI Rust requer os kernels forward/VJP do ator.")
         actor = AcceleratedActor(
-            n, m, rng, actor_hidden, {**actor_kernels, "counters": batch.counters}, cancel
+            n,
+            m,
+            rng,
+            actor_hidden,
+            {**actor_kernels, "counters": batch.counters, "ellipsoid_pre_adam_guard": ellipsoid},
+            cancel,
         )
     if direct and (problem.use_gauss_newton or spec.warmup):
         raise ValidationError("GPI direta exige GN desativado e aquecimento supervisionado zero.")
@@ -699,14 +727,16 @@ def train_meshless_gpi(
             return None
         return record_transition(tr, phase)
 
-    def greedy_step(xi, u):
-        tr = step(xi, u, "greedy")
+    def greedy_terminal(tr):
         if tr is not None and hasattr(problem, "terminal_controller"):
             if problem.terminal_lqr.terminal_value == "quadratic":
                 # Let the greedy implementation use the terminal extension
                 # instead of its built-in zero for a terminal flag.
                 return tr[0], tr[1], False
         return tr
+
+    def greedy_step(xi, u):
+        return greedy_terminal(step(xi, u, "greedy"))
 
     block = min(spec.batch_size, GPI_BATCH_ROWS)
 
@@ -767,7 +797,7 @@ def train_meshless_gpi(
                         batch.check()
                         batch.record("python_gn_rk4_rows", 1)
                         return greedy_step(xi, u)
-                    return record_transition(tr, "greedy")
+                    return greedy_terminal(record_transition(tr, "greedy"))
 
                 yield xi, old, candidates, score_step
 
@@ -924,8 +954,12 @@ def train_meshless_gpi(
     if not stopped and not direct:
         teaching = improve(val)
         actor_eval = evaluation(val)
+        if ellipsoid and (teaching is None or actor_eval is None):
+            stopped = True
         if teaching is not None and actor_eval is not None:
             actions, scores, valid, gn_count = teaching
+            if ellipsoid:
+                actor.kernels = None  # Pure forward also avoids late cancellation in probes.
             predictions = np.asarray([model.normalize_action(policy(xi)) for xi in val])
             residual = actor_eval[0].ravel() - np.asarray([value(xi) for xi in val])
             probes = dict(
@@ -948,6 +982,18 @@ def train_meshless_gpi(
     if batch is not None:
         actor.kernels = None  # Actor inference in diagnostics remains the Python reference.
     critic_weights = critic.export()
+    terminal_evidence = {}
+    if ellipsoid:
+        from .terminal_lqr import terminal_lqr_evidence
+
+        batch.counters.update(terminal_report)
+        diagnostic_problem = resolve_meshless_terminal(
+            unresolved,
+            controller=problem.terminal_controller.reference,
+        )
+        terminal_evidence["target_lqr"] = terminal_lqr_evidence(problem.terminal_controller)
+    else:
+        diagnostic_problem = problem
     battery = (
         dict(
             status="incomplete",
@@ -958,15 +1004,16 @@ def train_meshless_gpi(
         )
         if stopped
         else diagnose_meshless_policy(
-            problem,
+            diagnostic_problem,
             policy,
             critic_weights,
             progress=progress,
             cancelled=cancel,
-            sim_kernels=sim_kernels,
+            sim_kernels=None if ellipsoid else sim_kernels,
         )
     )
     return dict(
+        **terminal_evidence,
         status="cancelled" if stopped or battery["status"] == "incomplete" else "completed",
         use_gauss_newton=problem.use_gauss_newton,
         seed=spec.seed,

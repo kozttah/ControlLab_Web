@@ -1325,11 +1325,19 @@ export class PyodideWorkerRuntime {
               request.operation === MESHLESS_OPERATIONS.prepare) &&
               (resolvedPayload.engine === "rust_wasm" || autoCandidate);
             const explicitPointTrain = explicitStages && request.operation === MESHLESS_OPERATIONS.train &&
-              isPlainObject(problem) && problem.training_method === "harmonic_vi" &&
-              isPlainObject(problem.target) && problem.target.kind === "point_lqr";
+              isPlainObject(problem) && isPlainObject(problem.target) && problem.target.kind === "point_lqr";
+            const trainingMethod = isPlainObject(problem) ? problem.training_method : undefined;
+            const pointVi = explicitPointTrain && trainingMethod === "harmonic_vi";
             // F1 decides from validated training weights whether the refit is R/B-only.
-            const pointRefitAttempted = explicitPointTrain && resolvedPayload.phase === "actor";
-            const allowDomain = (explicitPointTrain && resolvedPayload.phase === "critic") || pointRefitAttempted;
+            const pointRefitAttempted = pointVi && resolvedPayload.phase === "actor";
+            // Legacy conventional GPI payloads omit the method; F1 confirms the normalized route.
+            const pointGpiAttempted = explicitPointTrain && resolvedPayload.phase === undefined &&
+              (trainingMethod === undefined || trainingMethod === "gpi");
+            const allowDomain = (pointVi && resolvedPayload.phase === "critic") || pointRefitAttempted ||
+              pointGpiAttempted;
+            // Only constant internal names are interpolated into the trusted Python adapter.
+            const meshlessIntent = pointRefitAttempted ? ", point_refit_rb_attempted=True"
+              : pointGpiAttempted ? ", point_gpi_attempted=True" : "";
             if (meshlessRust && py.globals?.delete) {
               kernelBridge = await this.optimalRust.openMeshlessBridge(task, !explicitStages, allowDomain);
               if (kernelBridge) {
@@ -1359,6 +1367,7 @@ export class PyodideWorkerRuntime {
               scientificBridge = py.globals?.delete ? await this.optimalRust.openScientificBridge(task) : undefined;
               const marker = { stages_attempted: true,
                 ...(pointRefitAttempted ? { point_refit_rb_attempted: true } : {}),
+                ...(pointGpiAttempted ? { point_gpi_attempted: true } : {}),
                 ...(gridRust && !gridBridge ? adaptiveGrid ? { adaptive_attempted: true } : { uniform_attempted: true } : {}) };
               if (scientificBridge && py.globals) {
                 const discard = async (source: string) => {
@@ -1374,9 +1383,8 @@ export class PyodideWorkerRuntime {
                 if (isMeshlessOperation(request.operation)) {
                   kernelMap?.destroy?.();
                   kernelMap = undefined;
-                  kernelMap = (await py.runPythonAsync(pointRefitAttempted
-                    ? "dict(_cl_meshless_kernels, **_cl_stage_kernels, stages_attempted=True, point_refit_rb_attempted=True)"
-                    : "dict(_cl_meshless_kernels, **_cl_stage_kernels, stages_attempted=True)",
+                  kernelMap = (await py.runPythonAsync(
+                    `dict(_cl_meshless_kernels, **_cl_stage_kernels, stages_attempted=True${meshlessIntent})`,
                   )) as PyProxyLike;
                 } else {
                   gridMap?.destroy?.();
@@ -1388,12 +1396,12 @@ export class PyodideWorkerRuntime {
                 }
               } else if (isMeshlessOperation(request.operation)) {
                 if (!kernelMap) kernelMap = py.toPy?.(marker) as PyProxyLike;
-                else if (pointRefitAttempted) {
+                else if (meshlessIntent) {
                   // A missing scientific bridge is a capability failure, not permission to omit intent.
                   kernelMap.destroy?.();
                   kernelMap = undefined;
                   kernelMap = (await py.runPythonAsync(
-                    "dict(_cl_meshless_kernels, stages_attempted=True, point_refit_rb_attempted=True)",
+                    `dict(_cl_meshless_kernels, stages_attempted=True${meshlessIntent})`,
                   )) as PyProxyLike;
                 }
               } else if (!gridMap || !gridBridge) {

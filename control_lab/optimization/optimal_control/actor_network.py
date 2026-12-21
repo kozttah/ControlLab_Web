@@ -98,6 +98,16 @@ class AcceleratedActor(Network):
             raise CancelledError("Lote da rede do ator cancelado.")
 
     def apply_gradients(self, grads):
+        if self.kernels is not None and self.kernels.get("ellipsoid_pre_adam_guard") is True:
+            # Hardware callbacks can signal cancellation while a VJP is in
+            # flight. Validate all rows before touching any Adam/actor slot.
+            self._cancel()
+            if len(grads) != len(self.params) or any(
+                g.shape != p.shape or not np.isfinite(g).all()
+                for g, p in zip(grads, self.params, strict=True)
+            ):
+                raise ValidationError("Gradientes do ator LQR inválidos antes de Adam.")
+            self._cancel()
         self._flat = None
         super().apply_gradients(grads)
 

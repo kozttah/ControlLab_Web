@@ -65,17 +65,24 @@ class RuntimeTerminalLQR:
             self._key = key
         return self._result
 
-    def contains_many(self, states):
+    def classify_many(self, states):
+        """Membership plus rows close enough to warrant replay of the approach."""
         x = np.asarray(states, dtype=float)
         result = np.empty(len(x), dtype=bool)
+        ambiguous = np.empty(len(x), dtype=bool)
         for start in range(0, len(x), 8192):
             rows = x[start : start + 8192]
             meta = self._batch(rows)[0]
             result[start : start + len(rows)] = meta[:, 2] == 1
-            for j in np.flatnonzero(meta[:, 2] < 0):
+            grazing = meta[:, 2] < 0
+            ambiguous[start : start + len(rows)] = grazing
+            for j in np.flatnonzero(grazing):
                 result[start + j] = self.reference.contains(rows[j])
                 self._ambiguous()
-        return result
+        return result, ambiguous
+
+    def contains_many(self, states):
+        return self.classify_many(states)[0]
 
     def boundary_many(self, states, mode):
         """Return ellipsoid membership and physical terminal value/gradient."""

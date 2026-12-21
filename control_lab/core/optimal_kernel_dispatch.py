@@ -249,6 +249,44 @@ def resolve_kernel_route(
         raise ValueError(f"Operação sem contrato de roteamento: {operation}.")
     if point_terminal:
         supplied = adapters or {}
+        if (
+            training_method == "gpi"
+            and requested == "rust_wasm"
+            and supplied.get("point_gpi_attempted") is True
+        ):
+            raw_gpi = supplied.get("rust_gpi_kernels")
+            gpi: Mapping[str, Any] = raw_gpi if isinstance(raw_gpi, Mapping) else {}
+            terminal_fn = supplied.get("terminal_kernel")
+            gpi_ready = (
+                gpi.get("retained_rk4") is True
+                and callable(terminal_fn)
+                and all(
+                    callable(gpi.get(key))
+                    for key in ("domain_vi_fn", "network_forward", "network_vjp")
+                )
+            )
+            return KernelRoute(
+                operation,
+                requested,
+                gpi_ready,
+                ("gpi", "terminal_evaluation") if gpi_ready else (),
+                None if gpi_ready else "wasm_unavailable",
+                force_unavailable=not gpi_ready,
+                stage_adapters={
+                    "rust_gpi_kernels": {**gpi, "ellipsoid_gpi": True, "terminal_fn": terminal_fn}
+                }
+                if gpi_ready
+                else None,
+                required_execution_counts=(
+                    "rust_domain_rk4_rows",
+                    "rust_terminal_rows",
+                    "rust_actor_mlp_forward_rows",
+                    "rust_actor_mlp_vjp_rows",
+                )
+                if gpi_ready
+                else (),
+                required_execution_stage="gpi" if gpi_ready else None,
+            )
         vi = supplied.get("rust_kernels")
         terminal = supplied.get("terminal_kernel")
         vi_map: Mapping[str, Any] = vi if isinstance(vi, Mapping) else {}

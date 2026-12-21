@@ -1,0 +1,17 @@
+# COV15 complemento científico F6 — crítico VI com região terminal
+
+Base exata: 6d153f5246b47fd9561429f94c5df4afa179e642. A bancada não muda nesta frente: integração pública, GPI convencional/direto, ator, diagnóstico, Auto e publicação continuam separados.
+
+## Interface e execução
+
+A ABI aditiva `cl_vi_rk4_domain_retain_batch` usa a mesma ordem de parâmetros e buffer retido do antigo `cl_vi_rk4_retain_batch`; os limites de alvo retangular não participam da propagação nem produzem contato (máscara terminal é falsa). Domínio de estados e custo base ainda são verificados pelo RK4. O binding CPython é `partial(eval_vi_rk4_batch_native, domain_only=True)`. Para cientificamente habilitar **só** `train_harmonic_vi(..., critic_only=True, engine="rust_wasm")` injetar `domain_vi_fn`, `vjp_fn`, `retained_rk4=True`, `terminal_fn=terminal_lqr_native`; a rota caixa mantém `vi_fn`. A elipse preparada (trim, P, K e raio) passa pelo kernel já validado COV07 e usa valor e adjunto em coordenadas físicas. O predicado de contato não deriva. GN e seletor da VI permanecem referência Python neste slice; não repassar gn_fn/greedy_fn à rota elipsoidal.
+
+A origem absorvente é separada antes de RK4. Após a retenção, classificar a **elipse** no endpoint; a caixa envolvente não atribui contato. A aceitação do custo de endpoint zero usa essa mesma elipse e mantém custo total trapézio positivo. Valores zero/quadrático e gradiente de Wbar são separados; coordenadas frozen preservam o teste de igualdade e derivada terminal nula. Rejeições/ambiguidades são verificadas pela referência, com máscara e números finitos validados; custo quadrático e cauda neural são host. Sem alteração de matemática de trim/DARE ou inferência de estabilidade.
+
+### Contadores, limites, verificação
+
+Em `engine_report.stages.critic_vi`, exigir tanto `rust_domain_rk4_rows` (mesmas linhas já referidas no genérico rust_vi_rows, não somar) e `rust_terminal_rows` quanto `rust_saved_rk4_rows` para provar o uso real dos componentes no mesmo crítico. `python_scalar_gn_rows` quando GN requerido; `python_ellipsoid_adjoint_rows` mostra avaliação de referência por linhas rejeitadas/absorvidas. Teto retido 2 MiB e blocos ≤128, sem alterar orçamento de busca. Em um problema real (preparação sem mock, quadrático), contadores observados: 2.112 RK4 (40 lotes), 1.872 retidos/VJPs, 6.760 verificações de terminal (544 lotes), 240 rejeitados revisados. Não são medições de velocidade.
+
+Gate: Cargo locked test/release nativo/release WASM; Ruff 0.11.13; mypy; regressões `test_ellipsoid_vi_native.py test_rust_cov_lqr.py test_rust_training_pipeline.py test_rust_cov_direct.py test_rust_cov_loss.py test_rust_grid_pipeline.py`. Oráculos explícitos da caixa envolvente fora da elipse, P cruzado, frozen, absorção, custo inválido/saída, contato no endpoint, cruzamento só intermediário, paridade de scores/adjuntos e treino/contadores com GN on/off. Último teste usa trim/DARE reais na entrada pública do solver Python sem mock da preparação. Sem garantia de processamento acelerado em navegador ou de atuação por elipse nas perdas/rollouts.
+
+Nota de integração: passe o DTO ainda sem wrapper e use `result.target_lqr` para reportar a preparação LQR existente. Assim há uma preparação e um relatório, sem contar as mesmas visitas novamente em uma etapa terminal separada. Mypy científico (quatro módulos) passou. Checagem standalone com ctypes bridge inserido apresentou oito diagnósticos preexistentes, conferidos idênticos na base (além do deslocamento de seis linhas); não os corrige este recorte.

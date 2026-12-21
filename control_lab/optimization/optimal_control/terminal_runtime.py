@@ -77,6 +77,27 @@ class RuntimeTerminalLQR:
                 self._ambiguous()
         return result
 
+    def boundary_many(self, states, mode):
+        """Return ellipsoid membership and physical terminal value/gradient."""
+        x = np.asarray(states, dtype=float)
+        meta, _, gradient = self._batch(x)
+        hit = meta[:, 2] == 1
+        values = meta[:, 1].copy()
+        for i in np.flatnonzero(meta[:, 2] < 0):
+            self._ambiguous()
+            hit[i] = self.reference.contains(x[i])
+            if hit[i] and mode == "quadratic":
+                r = self.reference
+                active = list(r.trim.active)
+                error = x[i, active] - r.trim.x[active]
+                raw = error @ r.P @ error
+                values[i] = raw / (1 + raw)
+                gradient[i, active] = 2 * (r.P @ error) / (1 + raw) ** 2
+        if mode == "zero":
+            values.fill(0.0)
+            gradient = np.zeros_like(x)
+        return hit, values, gradient
+
     def _ambiguous(self):
         if self.report is not None:
             self.report["terminal_reference_rechecks"] = (

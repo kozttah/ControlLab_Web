@@ -208,14 +208,14 @@ export class OptimalRustDispatcher {
   }
 
   /** Only expose trusted kernels if the exact batch ABI is present. */
-  async openMeshlessBridge(ctx: DispatchTaskContext, requireActor = true) {
+  async openMeshlessBridge(ctx: DispatchTaskContext, requireActor = true, allowDomain = false) {
     const rep = await this.ensureLoaded();
     if (!rep.wasm_available || !(requireActor ? this.runtime.hasMeshlessBatch() : this.runtime.hasCapability("vi")) || ctx.signal?.aborted) return undefined;
     const runtime = this.runtime;
     runtime.beginTask(ctx.taskId);
     let bridge: ReturnType<typeof openMeshlessWasmBridge>;
     try {
-      bridge = openMeshlessWasmBridge(runtime, { taskId: ctx.taskId, signal: ctx.signal }, requireActor);
+      bridge = openMeshlessWasmBridge(runtime, { taskId: ctx.taskId, signal: ctx.signal }, requireActor, allowDomain);
     } catch (error) {
       runtime.endTask(ctx.taskId);
       throw error;

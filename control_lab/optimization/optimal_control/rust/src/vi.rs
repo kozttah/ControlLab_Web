@@ -79,7 +79,7 @@ pub(crate) fn rk4_step_retained(
             terminal: false,
         };
     }
-    if in_box(&x, t_lo, t_hi) {
+    if !t_lo.is_empty() && in_box(&x, t_lo, t_hi) {
         return Rk4StepResult {
             x_next: x,
             cost: 0.0,
@@ -193,7 +193,7 @@ pub(crate) fn rk4_step_retained(
         }
     }
 
-    let terminal = in_box(&x, t_lo, t_hi);
+    let terminal = !t_lo.is_empty() && in_box(&x, t_lo, t_hi);
     let total_cost = if let Some(ct) = cost_tape {
         xu[..d].copy_from_slice(x0);
         if ct.forward_row(&xu, ws_cost, &mut c_buf).is_err() || c_buf[0] < 0.0 {

@@ -222,6 +222,7 @@ interface OptimalWasmExports {
     outTermPtr: number,
   ): number;
   cl_vi_rk4_retain_batch?(...args: number[]): number;
+  cl_vi_rk4_domain_retain_batch?(...args: number[]): number;
   cl_vi_rk4_retained_vjp_batch?(...args: number[]): number;
   cl_actor_rk4_vjp_batch?(...args: number[]): number;
   cl_actor_rk4_vjp?(
@@ -719,10 +720,11 @@ export class OptimalWasmRuntime {
   /** Hold one graph and bounded scratch arena for the lifetime of a Python training task. */
   openMeshlessBatchSession(options: WasmExecutionOptions, requireActor = true): {
     configure: (dyn: ExpressionGraphIr, cost: ExpressionGraphIr | null, d: number, m: number) => void;
-    run: (actor: boolean, dt: number, substeps: number, inputs: Float64Array[], outputs: Float64Array[], retained?: Float64Array, endpoint?: Float64Array) => void;
+    run: (actor: boolean, dt: number, substeps: number, inputs: Float64Array[], outputs: Float64Array[], retained?: Float64Array, endpoint?: Float64Array, domain?: boolean) => void;
     extras: ReturnType<typeof openMeshlessExtras>;
     trace: MeshlessTrace;
     retainedSupported: boolean;
+    domainRetainedSupported: boolean;
     actorSupported: boolean;
     close: () => void;
   } {
@@ -736,6 +738,7 @@ export class OptimalWasmRuntime {
       () => this.assertNotCancelled(options), trace);
     const retainedSupported = typeof ex.cl_vi_rk4_retain_batch === "function" &&
       typeof ex.cl_vi_rk4_retained_vjp_batch === "function";
+    const domainRetainedSupported = retainedSupported && typeof ex.cl_vi_rk4_domain_retain_batch === "function";
     let retainedArena = new WasmArena(ex), retainedPtr = 0, retainedCapacity = 0;
     let d = 0, m = 0, closed = false;
     let graphs: number[] = [], ptr: number[] = [];
@@ -754,8 +757,11 @@ export class OptimalWasmRuntime {
           d, d, d, d].map(n => arena.allocF64(n))
           .concat(arena.allocI32(chunk), arena.allocI32(chunk));
       },
-      extras, trace, retainedSupported, actorSupported,
-      run: (actor, dt, substeps, inputs, outputs, retained, endpoint) => {
+      extras, trace, retainedSupported, domainRetainedSupported, actorSupported,
+      run: (actor, dt, substeps, inputs, outputs, retained, endpoint, domain = false) => {
+        if (domain && (actor || !retained || !domainRetainedSupported)) {
+          throw new Error("WASM_DOMAIN_RETAINED_BATCH_UNAVAILABLE");
+        }
         if (actor && !actorSupported) throw new Error("WASM_ACTOR_BATCH_UNAVAILABLE");
         if (closed || !d || !Number.isFinite(dt) || dt <= 0 || !Number.isSafeInteger(substeps) || substeps < 1) {
           throw new Error("VALIDATION_ERROR");
@@ -805,7 +811,8 @@ export class OptimalWasmRuntime {
             // Existing typed signature also protects standalone callers.
             const [dn,do_,da,db,dc,dact,dout,hc,cn,co,ca,cb,cc,cact,cout]=graphs;
             rc=retained
-              ? ex.cl_vi_rk4_retain_batch!(d,m,count,dt,substeps,...graphs,xlo,xhi,tlo,thi,x,u,y,g,valid,terminal,
+              ? (domain ? ex.cl_vi_rk4_domain_retain_batch! : ex.cl_vi_rk4_retain_batch!)(
+                  d,m,count,dt,substeps,...graphs,xlo,xhi,tlo,thi,x,u,y,g,valid,terminal,
                   retainedPtr,count*retainedStride)
               : ex.cl_vi_rk4_batch!(d,m,count,dt,substeps,dn,do_,da,db,dc,dact,dout,hc,cn,co,ca,cb,cc,cact,cout,
                   xlo,xhi,tlo,thi,x,u,y,g,valid,terminal);

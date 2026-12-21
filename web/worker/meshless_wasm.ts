@@ -15,14 +15,15 @@ function borrow<T>(args: BufferProxy[], use: (arrays: Float64Array[]) => T): T {
   }
 }
 
-export function openMeshlessWasmBridge(runtime: OptimalWasmRuntime, options: WasmExecutionOptions, requireActor = true) {
+export function openMeshlessWasmBridge(runtime: OptimalWasmRuntime, options: WasmExecutionOptions, requireActor = true, allowDomain = false) {
   const session = runtime.openMeshlessBatchSession(options, requireActor);
   return {
     configure(raw: string, d: number, m: number): void {
       const [dyn, cost] = JSON.parse(raw) as [ExpressionGraphIr, ExpressionGraphIr | null];
       session.configure(dyn, cost, d, m);
     },
-    available(name: MeshlessExtraOperation | "retained" | "vjp") {
+    available(name: MeshlessExtraOperation | "retained" | "domainRetained" | "vjp") {
+      if (name === "domainRetained") return allowDomain && session.domainRetainedSupported;
       return name === "retained" ? session.retainedSupported : name === "vjp" ? session.actorSupported : session.extras.available(name);
     },
     run(actor: boolean, dt: number, substeps: number, ...args: BufferProxy[]): void {
@@ -31,6 +32,13 @@ export function openMeshlessWasmBridge(runtime: OptimalWasmRuntime, options: Was
         const outputEnd = nInputs + (actor ? 5 : 4);
         session.run(actor, dt, substeps, arrays.slice(0,nInputs), arrays.slice(nInputs,outputEnd),
           arrays[outputEnd], arrays[outputEnd+1]);
+      });
+    },
+    runDomain(dt: number, substeps: number, ...args: BufferProxy[]): void {
+      if (!allowDomain) throw new Error("WASM_DOMAIN_RETAINED_BATCH_UNAVAILABLE");
+      borrow(args, arrays => {
+        session.run(false, dt, substeps, arrays.slice(0, 6), arrays.slice(6, 10),
+          arrays[10], undefined, true);
       });
     },
     extra(name: MeshlessExtraOperation, callback: BridgeCallback | null, geometry: string, nInputs: number, ...args: BufferProxy[]) {
@@ -66,14 +74,22 @@ def _cl_make_meshless_kernels(bridge):
             ready = True
     def flat(a):
         return np.ascontiguousarray(a, dtype=np.float64).reshape(-1)
-    def vi(dyn, cost, x, u, *, dt, substeps, x_lo, x_hi, t_lo, t_hi, retained=None):
+    def vi_forward(dyn, cost, x, u, *, dt, substeps, x_lo, x_hi, t_lo, t_hi, retained=None, domain=False):
         prepare(dyn, cost, x, u)
         n = x.shape[0]
         y, g, ok, term = np.empty_like(x, dtype=np.float64, order="C"), np.empty(n), np.empty(n), np.empty(n)
         extra = () if retained is None else (retained.reshape(-1),)
-        bridge.run(False, dt, substeps, flat(x), flat(u), flat(x_lo), flat(x_hi), flat(t_lo), flat(t_hi),
-                   y.reshape(-1), g, ok, term, *extra)
+        args = (dt, substeps, flat(x), flat(u), flat(x_lo), flat(x_hi), flat(t_lo), flat(t_hi),
+                y.reshape(-1), g, ok, term, *extra)
+        if domain:
+            bridge.runDomain(*args)
+        else:
+            bridge.run(False, *args)
         return y, g, ok.astype(bool), term.astype(bool)
+    def vi(dyn, cost, x, u, **kwargs):
+        return vi_forward(dyn, cost, x, u, **kwargs)
+    def domain_vi(dyn, cost, x, u, **kwargs):
+        return vi_forward(dyn, cost, x, u, domain=True, **kwargs)
     def vjp(dyn, cost, x, u, cot_x, cot_g, *, dt, substeps, endpoint=None, retained=None):
         prepare(dyn, cost, x, u)
         n = x.shape[0]
@@ -168,6 +184,8 @@ def _cl_make_meshless_kernels(bridge):
     result = {"vi_fn": vi, "retained_rk4": bridge.available("retained")}
     if bridge.available("vjp"):
         result["vjp_fn"] = vjp
+    if bridge.available("domainRetained"):
+        result["domain_vi_fn"] = domain_vi
     for key, capability, entry in (
         ("compose_fn","compose",compose), ("greedy_fn","greedy",greedy), ("gn_fn","gn",gn),
         ("network_forward","forward",network_forward), ("network_vjp","networkVjp",network_vjp),

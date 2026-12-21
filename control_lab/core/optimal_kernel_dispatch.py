@@ -7,7 +7,7 @@ Serialized RPC input supplies the preference, not the callbacks.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from .optimal_rust_contract import engine_capabilities
@@ -28,6 +28,7 @@ class KernelRoute:
     force_unavailable: bool = False
     stage_adapters: Mapping[str, Any] | None = None
     required_execution_counts: tuple[str, ...] = ()
+    required_execution_stage: str | None = None
 
     def stage_adapter(self, name: str) -> Any:
         return None if self.stage_adapters is None else self.stage_adapters.get(name)
@@ -40,7 +41,14 @@ class KernelRoute:
         missing = [
             key
             for key in self.required_execution_counts
-            if not any(row["operation_counts"].get(key, 0) > 0 for row in stages)
+            if not any(
+                row["operation_counts"].get(key, 0) > 0
+                and (
+                    self.required_execution_stage is None
+                    or row["stage"] == self.required_execution_stage
+                )
+                for row in stages
+            )
         ]
         no_rust = self.stage_adapters is not None and not any(
             row["executed_in_rust"] for row in stages
@@ -237,7 +245,39 @@ def resolve_kernel_route(
     if operation not in _TRAIN:
         raise ValueError(f"Operação sem contrato de roteamento: {operation}.")
     if point_terminal:
-        return _new_route(operation, requested, adapters, terminal=True, simulation=not critic_only)
+        if training_method == "harmonic_vi" and critic_only and requested == "rust_wasm":
+            supplied = adapters or {}
+            vi = supplied.get("rust_kernels")
+            terminal = supplied.get("terminal_kernel")
+            vi_map: Mapping[str, Any] = vi if isinstance(vi, Mapping) else {}
+            complete = (
+                vi_map.get("retained_rk4") is True
+                and all(callable(vi_map.get(key)) for key in ("domain_vi_fn", "vjp_fn"))
+                and callable(terminal)
+            )
+            return KernelRoute(
+                operation,
+                requested,
+                complete,
+                ("vi", "terminal_evaluation") if complete else (),
+                None if complete else "wasm_unavailable",
+                adapter={**vi_map, "terminal_fn": terminal} if complete else None,
+                force_unavailable=not complete,
+                required_execution_counts=(
+                    "rust_domain_rk4_rows",
+                    "rust_saved_rk4_rows",
+                    "rust_terminal_rows",
+                )
+                if complete
+                else (),
+                required_execution_stage="critic_vi" if complete else None,
+            )
+        partial = _new_route(
+            operation, requested, adapters, terminal=True, simulation=not critic_only
+        )
+        if partial.stage_adapter("terminal_kernel") is not None:
+            return replace(partial, fallback_reason="main_method_uses_python_for_point_target")
+        return partial
     if not point_terminal and training_method in ("gpi", "direct_gpi"):
         group = "rust_gpi_kernels" if training_method == "gpi" else "rust_direct_gpi_kernels"
         if adapters is not None and (group in adapters or adapters.get("stages_attempted") is True):

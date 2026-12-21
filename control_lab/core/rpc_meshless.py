@@ -556,7 +556,7 @@ def _run(
 
     resolved: Any = problem
     evidence: dict[str, Any] = {}
-    if problem.terminal_lqr is not None:
+    if problem.terminal_lqr is not None and route.required_execution_stage != "critic_vi":
         from control_lab.optimization.optimal_control.terminal_lqr import terminal_lqr_evidence
         from control_lab.optimization.optimal_control.terminal_meshless import (
             resolve_meshless_terminal,
@@ -573,11 +573,14 @@ def _run(
         from control_lab.io.meshless import build_critic_snapshot
 
         trained = train_vi()
+        critic_stages = training_stages(trained, refit=False)
+        if route.required_execution_stage == "critic_vi":
+            evidence["target_lqr"] = trained["target_lqr"]
         provenance = build_execution_provenance(
             task_id=task_id,
             engine_requested=engine_requested,
             wasm_available=wasm_available,
-            stages=training_stages(trained, refit=False),
+            stages=critic_stages,
             fallback_reason=fallback_reason,
         )
         return {

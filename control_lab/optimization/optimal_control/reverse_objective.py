@@ -75,6 +75,23 @@ def adjoint_problem_score(
             cancel_check=cancel,
         )
 
+    if batched and local is not None and rust_context is not None and rust_context.get("ellipsoid"):
+        from .ellipsoid_vi import EllipsoidVI
+
+        width = min(128, 262144 // (4 * model.substeps * len(problem.states)))
+        score.batch = EllipsoidVI(
+            model,
+            network,
+            tape,
+            cost,
+            cost_tape,
+            cancel,
+            width,
+            rust_context=rust_context,
+            terminal=local,
+            mode=problem.terminal_lqr.terminal_value,
+        )
+
     if batched and local is None:
         from control_lab.core.meshless import harmonic_batch_size
 

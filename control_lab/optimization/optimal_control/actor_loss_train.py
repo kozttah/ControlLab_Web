@@ -28,7 +28,15 @@ def _build_training_rust_contexts(problem, engine: str, rust_kernels=None):
     actor_counters: dict[str, int] = {}
     if requested == "python":
         return requested, None, None, vi_counters, actor_counters, None
-    if getattr(problem, "terminal_controller", None) is not None:
+    ellipsoid = (
+        requested == "rust_wasm"
+        and getattr(problem, "terminal_controller", None) is not None
+        and rust_kernels is not None
+        and callable(rust_kernels.get("domain_vi_fn"))
+        and hasattr(problem.terminal_controller, "boundary_many")
+        and rust_kernels.get("retained_rk4") is True
+    )
+    if getattr(problem, "terminal_controller", None) is not None and not ellipsoid:
         return (
             requested,
             None,
@@ -53,7 +61,12 @@ def _build_training_rust_contexts(problem, engine: str, rust_kernels=None):
         network_forward = rust_kernels.get("network_forward")
         network_vjp = rust_kernels.get("network_vjp")
         trajectory_adjoint = rust_kernels.get("trajectory_adjoint")
-        vi_fn = rust_kernels["vi_fn"]
+        if ellipsoid:
+            from .ellipsoid_vi import checked_domain_hold
+
+            vi_fn = checked_domain_hold(rust_kernels["domain_vi_fn"], vi_counters)
+        else:
+            vi_fn = rust_kernels["vi_fn"]
         vjp_fn = rust_kernels["vjp_fn"]
     else:
         from .rust_bridge import (
@@ -103,16 +116,19 @@ def _build_training_rust_contexts(problem, engine: str, rust_kernels=None):
         "cost_ir": cost_ir,
         "is_quadratic_cost": is_quad,
         "vi_fn": vi_fn,
+        "ellipsoid": ellipsoid,
         "vjp_fn": vjp_fn,
         "retained_rk4": retains,
         "compose_fn": compose_fn,
-        "greedy_fn": greedy_fn,
-        "gn_fn": gn_fn,
+        "greedy_fn": None if ellipsoid else greedy_fn,
+        "gn_fn": None if ellipsoid else gn_fn,
     }
     return (
         requested,
         {**base, "counters": vi_counters},
-        {
+        None
+        if ellipsoid
+        else {
             **base,
             "counters": actor_counters,
             "network_forward": network_forward,
@@ -191,7 +207,24 @@ def train_harmonic_vi(
     )
 
     check = cancelled or (lambda: False)
-    problem = resolve_meshless_terminal(problem, cancelled=check)
+    terminal_report = {}
+    terminal_kernel = (
+        rust_kernels.get("terminal_fn")
+        if critic_only
+        and engine == "rust_wasm"
+        and rust_kernels is not None
+        and callable(rust_kernels.get("domain_vi_fn"))
+        else None
+    )
+    problem = resolve_meshless_terminal(
+        problem,
+        cancelled=check,
+        terminal_kernel=terminal_kernel,
+        rust_report=terminal_report,
+    )
+    if not critic_only and getattr(problem, "terminal_controller", None) is not None:
+        rust_kernels = None  # This slice cannot enable actor training with a terminal region.
+
     requested_engine, vi_rust_ctx, actor_rust_ctx, vi_counters, actor_counters, engine_fallback = (
         _build_training_rust_contexts(problem, engine, rust_kernels=rust_kernels)
     )
@@ -274,7 +307,8 @@ def train_harmonic_vi(
 
             from .harmonic_gn import propose
 
-            gn.propose_batch = propose
+            if vi_rust_ctx is None or not vi_rust_ctx.get("ellipsoid"):
+                gn.propose_batch = propose
 
         result = vi_targets(
             states,
@@ -330,7 +364,14 @@ def train_harmonic_vi(
             vi_history = [{"stop_reason": "reused_critic", "critic_hash": digest}]
         critic_weights = critic.export()
         if critic_only:
+            terminal_evidence = {}
+            if vi_rust_ctx is not None and vi_rust_ctx.get("ellipsoid"):
+                from .terminal_lqr import terminal_lqr_evidence
+
+                vi_counters.update(terminal_report)
+                terminal_evidence["target_lqr"] = terminal_lqr_evidence(problem.terminal_controller)
             return {
+                **terminal_evidence,
                 "critic": critic_weights,
                 "vi_history": vi_history,
                 "training_seconds": perf_counter() - start,

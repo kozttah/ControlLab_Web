@@ -1325,7 +1325,10 @@ export class PyodideWorkerRuntime {
               request.operation === MESHLESS_OPERATIONS.prepare) &&
               (resolvedPayload.engine === "rust_wasm" || autoCandidate);
             if (meshlessRust && py.globals?.delete) {
-              kernelBridge = await this.optimalRust.openMeshlessBridge(task, !explicitStages);
+              const domainCritic = explicitStages && request.operation === MESHLESS_OPERATIONS.train &&
+                resolvedPayload.phase === "critic" && isPlainObject(problem) && problem.training_method === "harmonic_vi" &&
+                isPlainObject(problem.target) && problem.target.kind === "point_lqr";
+              kernelBridge = await this.optimalRust.openMeshlessBridge(task, !explicitStages, domainCritic);
               if (kernelBridge) {
                 py.globals.set("_cl_meshless_bridge", kernelBridge);
                 kernelMap = (await py.runPythonAsync(MESHLESS_WASM_PYTHON_ADAPTER)) as PyProxyLike;

@@ -160,10 +160,16 @@ def eval_vi_rk4_batch_native(
     t_lo: np.ndarray,
     t_hi: np.ndarray,
     retained: np.ndarray | None = None,
+    domain_only: bool = False,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Evaluate batch RK4 + trapezoidal cost via native Rust cdylib."""
     lib = load_native_lib()
-    fn = lib.cl_vi_rk4_batch if retained is None else lib.cl_vi_rk4_retain_batch
+    if domain_only:
+        if retained is None:
+            raise ValidationError("RK4 domínio-only requer buffer retido.")
+        fn = lib.cl_vi_rk4_domain_retain_batch
+    else:
+        fn = lib.cl_vi_rk4_batch if retained is None else lib.cl_vi_rk4_retain_batch
     types: list[type[ctypes._SimpleCData[Any]] | type[ctypes._Pointer[Any]]] = [
         ctypes.c_size_t,
         ctypes.c_size_t,

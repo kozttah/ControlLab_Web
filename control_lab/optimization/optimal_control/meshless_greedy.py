@@ -41,13 +41,44 @@ def greedy_action(
     logit: Callable[[Array], float] | None = None,
     stage_residual: Callable[[Array, Array, float], Array] | None = None,
 ) -> GreedyResult:
-    """Keep base on ties. Only the actual repropagated Q authorizes GN adoption.
+    """Run the conventional greedy teacher against scalar transitions."""
+    run = greedy_action_requests(
+        lower,
+        upper,
+        base_action,
+        candidates,
+        step,
+        value,
+        use_gauss_newton=use_gauss_newton,
+        logit=logit,
+        stage_residual=stage_residual,
+    )
+    try:
+        _, u = next(run)
+        while True:
+            try:
+                transition = step(u)
+            except (ArithmeticError, np.linalg.LinAlgError) as exc:
+                _, u = run.throw(exc)
+            else:
+                _, u = run.send(transition)
+    except StopIteration as done:
+        return done.value
 
-    step returns the successor, integrated cost and optional terminal flag;
-    None is inadmissible. The value callback must impose zero at target when
-    no terminal flag is supplied. stage_residual optionally provides factors
-    with squared norm equal to the supplied integrated cost.
-    """
+
+def greedy_action_requests(
+    lower: Array,
+    upper: Array,
+    base_action: Array,
+    candidates: Iterable[Array],
+    step: Step,
+    value: Callable[[Array], float],
+    *,
+    use_gauss_newton: bool = False,
+    logit: Callable[[Array], float] | None = None,
+    stage_residual: Callable[[Array, Array, float], Array] | None = None,
+):
+    """Yield only GN transition requests; the original greedy math remains local."""
     lo, hi = np.asarray(lower, float), np.asarray(upper, float)
     if (
         lo.ndim != 1
@@ -64,14 +95,14 @@ def greedy_action(
     rejected: Counter[str] = Counter()
     tol = 64 * np.finfo(float).eps
 
-    def evaluate(u: Array) -> tuple[float, Array, float, bool, float] | None:
+    def evaluate(u: Array, *, phase: str | None = None):
         nonlocal count
         if u.shape != lo.shape or not np.all(np.isfinite(u)) or np.any(u < lo) or np.any(u > hi):
             rejected["invalid_action"] += 1
             return None
         count += 1
         try:
-            t = step(u)
+            t = (yield (phase, u)) if phase is not None else step(u)
             if t is None:
                 rejected["inadmissible_transition"] += 1
                 return None
@@ -83,7 +114,7 @@ def greedy_action(
             if not np.all(np.isfinite(x)):
                 rejected["nonfinite_transition"] += 1
                 return None
-            terminal = bool(t[2]) if len(t) == 3 else False
+            terminal = bool(t[-1]) if len(t) == 3 else False
             w = 0.0 if terminal else float(value(x))
             if not math.isfinite(w) or not 0 <= w <= 1:
                 rejected["invalid_critic"] += 1
@@ -99,7 +130,7 @@ def greedy_action(
     action = None
     for row in chain((base_action,), candidates):
         u = np.asarray(row, float)
-        outcome = evaluate(u)
+        outcome = yield from evaluate(u)
         if outcome is not None and (best is None or outcome[0] < best[0] - tol):
             best, action = outcome, u.copy()
     if best is None or action is None:
@@ -153,8 +184,8 @@ def greedy_action(
             h[i] = 2e-5
             va, vb = np.clip(v - h, -1, 1), np.clip(v + h, -1, 1)
             ua, ub = physical(va), physical(vb)
-            ra = best if va[i] == v[i] else evaluate(ua)
-            rb = best if vb[i] == v[i] else evaluate(ub)
+            ra = best if va[i] == v[i] else (yield from evaluate(ua, phase="stencil"))
+            rb = best if vb[i] == v[i] else (yield from evaluate(ub, phase="stencil"))
             # Prefer a central stencil; one-sided if the other side is
             # inadmissible. A crossed target without raw logits is skipped.
             if ra is not None and ra[3] != terminal and logit is None:
@@ -187,7 +218,7 @@ def greedy_action(
         u = physical(v + (0.5**k) * d)
         if np.array_equal(u, action):
             continue
-        improved = evaluate(u)
+        improved = yield from evaluate(u, phase="trial")
         if improved is not None and improved[0] < original - tol:
             return GreedyResult(
                 u, improved[0], count, True, "accepted", original - improved[0], dict(rejected)

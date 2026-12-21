@@ -571,6 +571,17 @@ def train_meshless_gpi(
         from .ellipsoid_gpi import ELLIPSOID_RETAIN_BYTES
 
         gpi_batch_bytes += 3 * ELLIPSOID_RETAIN_BYTES
+    batch_gn = (
+        rust_gpi_kernels is not None
+        and rust_gpi_kernels.get("conventional_gn_batches") is True
+        and problem.use_gauss_newton
+    )
+    if batch_gn:
+        # Live suspended stencils retain their Jacobian, residuals and inputs.
+        n, m = len(problem.states), len(problem.actions)
+        gpi_batch_bytes += min(spec.batch_size, GPI_BATCH_ROWS) * (
+            16_384 + 8 * 3 * (2 * n + m + 3) * m
+        )
     if resources["estimated_peak_bytes"] + gpi_batch_bytes > ceiling:
         raise ResourceLimitError("Orçamento sem malha insuficiente para treino e bateria.")
     largest_network = max(resources["actor_parameters"], resources["critic_parameters"])
@@ -620,7 +631,11 @@ def train_meshless_gpi(
             m,
             rng,
             actor_hidden,
-            {**actor_kernels, "counters": batch.counters, "ellipsoid_pre_adam_guard": ellipsoid},
+            {
+                **actor_kernels,
+                "counters": batch.counters,
+                "ellipsoid_pre_adam_guard": ellipsoid or batch_gn,
+            },
             cancel,
         )
     if direct and (problem.use_gauss_newton or spec.warmup):
@@ -835,25 +850,85 @@ def train_meshless_gpi(
 
                 yield xi, old, candidates, score_step
 
-    def improve(points, proposal=True):
-        nonlocal teacher_no_candidate
-        actions, q, selected = [], [], []
-        gn_count = 0
-        try:
-            for xi, old, candidates, score_step in candidates_for(points, proposal):
-                result = greedy_action(
+    def candidate_results(points, proposal):
+        rows = candidates_for(points, proposal)
+
+        def residual_for(xi):
+            if stage_factor is None:
+                return None
+            return lambda u, y, g: stage_factor(xi, u, y, g)
+
+        if not batch_gn:
+            for xi, old, candidates, score_step in rows:
+                yield (
+                    old,
+                    greedy_action(
+                        model.action_lower,
+                        model.action_upper,
+                        old,
+                        candidates,
+                        score_step,
+                        value,
+                        use_gauss_newton=problem.use_gauss_newton,
+                        logit=logit,
+                        stage_residual=residual_for(xi),
+                    ),
+                )
+            return
+        from itertools import islice
+
+        from .conventional_gn_batch import drive_gn_requests
+        from .meshless_greedy import greedy_action_requests
+
+        def transitions(x, u):
+            counts = batch.counters
+            before_rows = counts.get("rust_rk4_rows", 0)
+            before_batches = counts.get("rust_rk4_batches", 0)
+            before_rechecks = counts.get("python_rk4_classification_rows", 0)
+            results = batch.transitions(x, u)
+            rechecks = counts.get("python_rk4_classification_rows", 0) - before_rechecks
+            if rechecks:
+                batch.record("gn_scalar_recheck_rows", rechecks)
+            native_rows = counts.get("rust_rk4_rows", 0) - before_rows
+            native_batches = counts.get("rust_rk4_batches", 0) - before_batches
+            if native_rows:
+                batch.record("gn_batched_rk4_rows", native_rows)
+                batch.record("gn_batched_rk4_batches", native_batches)
+            return [greedy_terminal(record_transition(tr, "greedy")) for tr in results]
+
+        while chunk := list(islice(rows, block)):
+            sessions = [
+                greedy_action_requests(
                     model.action_lower,
                     model.action_upper,
                     old,
                     candidates,
                     score_step,
                     value,
-                    use_gauss_newton=problem.use_gauss_newton,
+                    use_gauss_newton=True,
                     logit=logit,
-                    stage_residual=(
-                        None if stage_factor is None else lambda u, y, g: stage_factor(xi, u, y, g)
-                    ),
+                    stage_residual=residual_for(xi),
                 )
+                for xi, old, candidates, score_step in chunk
+            ]
+            outcomes = drive_gn_requests(
+                np.asarray([row[0] for row in chunk]),
+                sessions,
+                transitions,
+                batch.check,
+                record=batch.record,
+            )
+            accepted = sum(result.gn_accepted for result in outcomes)
+            if accepted:
+                batch.record("gn_accepted_rows", accepted)
+            yield from zip((row[1] for row in chunk), outcomes, strict=True)
+
+    def improve(points, proposal=True):
+        nonlocal teacher_no_candidate
+        actions, q, selected = [], [], []
+        gn_count = 0
+        try:
+            for old, result in candidate_results(points, proposal):
                 valid = result.action is not None
                 selected.append(valid)
                 teacher_no_candidate += int(not valid)

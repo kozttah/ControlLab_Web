@@ -1,11 +1,15 @@
 """Conventional GPI parity with real RK4 and actor kernels (no Worker dependency)."""
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 
 from control_lab.core.meshless import MeshlessProblem
-from control_lab.diagnostics import ValidationError
+from control_lab.diagnostics import ValidationError, strict_json_dumps
 from control_lab.optimization.optimal_control import meshless_gpi as gpi
+from control_lab.optimization.optimal_control.conventional_gn_batch import drive_gn_requests
+from control_lab.optimization.optimal_control.meshless_greedy import greedy_action_requests
 from control_lab.optimization.optimal_control.actor_network import (
     actor_forward_native,
     actor_vjp_native,
@@ -164,3 +168,174 @@ def test_batch_refuses_wrong_mode_absent_invalid_and_honors_cancel():
     assert out["status"] == "cancelled"
     assert out["history"] == []
     assert out["gpi_kernel_counts"]["rust_rk4_batches"] == 1
+
+
+def test_rust_max_gpi_gn_single_stage_independent_normal_equation_and_clipped_one_sided_stencil():
+    lo, hi = np.array([-2.0]), np.array([1.0])
+    starts = [np.array([1.0]), np.array([-2.0])]
+    nominal = [(), ()]
+
+    # Minimum of g(u)=(u−.25)^2+.2; harmonic zero tail is monotone in g.
+    def step(u):
+        return np.array([0.0]), (float(u[0]) - 0.25) ** 2 + 0.2, True
+
+    recorded = []
+
+    def transitions(x, u):
+        recorded.append(u.copy())
+        return [step(cmd) for cmd in u]
+
+    sessions = [
+        greedy_action_requests(lo, hi, old, cand, step, lambda _: 0.0, use_gauss_newton=True)
+        for old, cand in zip(starts, nominal, strict=True)
+    ]
+    observed = drive_gn_requests(np.zeros((2, 1)), sessions, transitions, lambda: None)
+    assert both_accept(observed)
+    h = 2e-5 * 1.5
+    for original, inward, result in zip([1.0, -2.0], [1.0 - h, -2.0 + h], observed, strict=True):
+        r = np.sqrt((original - 0.25) ** 2 + 0.2)
+        slope = (np.sqrt((inward - 0.25) ** 2 + 0.2) - r) / ((inward - original) / 1.5)
+        expected = original + 1.5 * np.clip(
+            -slope * r / (slope * slope + max(1e-12, 1e-6 * slope * slope)), -0.5, 0.5
+        )
+        assert result.evaluations == 3 and result.action[0] == pytest.approx(expected, abs=1e-11)
+    np.testing.assert_allclose(recorded[0].ravel(), [1 - h, -2 + h], atol=1e-13)
+    assert recording_shape(recorded) == [(2, 1), (2, 1)]
+
+
+def both_accept(results):
+    return all(result.gn_accepted for result in results)
+
+
+def recording_shape(batches):
+    return [batch.shape for batch in batches]
+
+
+def large_box(dim, inputs, cost, gn=True):
+    p = fixture(gn=gn, dim=dim, cost=None if cost == "quadratic" else cost)
+    dto = p.to_dict()
+    dto["actions"] = [
+        {"name": f"u{i}", "lower": -0.9 + 0.1 * i, "upper": 1.3 + 0.1 * i} for i in range(inputs)
+    ]
+    dto["nominal_action"] = [0.0] * inputs
+    dto["dynamics"] = [f"-0.8*x{i} + 0.16*x{(i + 1) % dim} + 0.5*u{i % inputs}" for i in range(dim)]
+    if cost == "quadratic":
+        dto["cost"] = dict(
+            constant=0.3,
+            q=np.eye(dim).tolist(),
+            r=np.eye(inputs).tolist(),
+            state_reference=[0.0] * dim,
+            action_reference=[0.0] * inputs,
+        )
+    return MeshlessProblem.from_dict(dto)
+
+
+@pytest.mark.parametrize(
+    "dim,inputs,cost", [(6, 2, None), (12, 4, "1+0.1*x0^2"), (20, 4, "quadratic")]
+)
+def test_rust_max_gpi_gn_same_gpi_targets_weights_and_rollout_for_box_reference(dim, inputs, cost):
+    p = large_box(dim, inputs, cost)
+    scalar = gpi.train_meshless_gpi(p, rust_gpi_kernels=KERNELS)
+    batched = gpi.train_meshless_gpi(
+        p, rust_gpi_kernels={**KERNELS, "conventional_gn_batches": True}
+    )
+    ignored = {"gpi_kernel_counts", "gpi_batch_workspace_bound_bytes"}
+    compare(
+        {k: v for k, v in scalar.items() if k not in ignored},
+        {k: v for k, v in batched.items() if k not in ignored},
+    )
+    src, dst = scalar["gpi_kernel_counts"], batched["gpi_kernel_counts"]
+    assert not src.get("gn_batched_rk4_rows") and not dst.get("python_gn_rk4_rows")
+    assert dst["gn_batched_rk4_rows"] == src["python_gn_rk4_rows"]
+    assert 0 < dst["gn_batched_rk4_batches"] < dst["gn_batched_rk4_rows"]
+    assert dst["gn_stencil_requests"] + dst["gn_trial_requests"] == src["python_gn_rk4_rows"]
+    assert dst["gn_accepted_rows"] > 0
+
+
+@pytest.mark.parametrize("mode", ["zero", "quadratic"])
+def test_rust_max_gpi_gn_exact_ellipsoid_target_gn_and_off_negative_control(mode):
+    from tests.unit.f6.test_ellipsoid_gpi_native import NATIVE, problem
+
+    p, _ = problem(mode, gn=True)
+    old = gpi.train_meshless_gpi(p, rust_gpi_kernels=NATIVE)
+    new = gpi.train_meshless_gpi(p, rust_gpi_kernels={**NATIVE, "conventional_gn_batches": True})
+    ignored = {"gpi_kernel_counts", "gpi_batch_workspace_bound_bytes"}
+    compare(
+        {k: v for k, v in old.items() if k not in ignored},
+        {k: v for k, v in new.items() if k not in ignored},
+    )
+    assert new["gpi_kernel_counts"]["gn_batched_rk4_rows"] > 0
+    q = replace(p, use_gauss_newton=False)
+    off = gpi.train_meshless_gpi(q, rust_gpi_kernels=NATIVE)
+    disabled = gpi.train_meshless_gpi(
+        q, rust_gpi_kernels={**NATIVE, "conventional_gn_batches": True}
+    )
+    compare(off, disabled)
+    assert "gn_batched_rk4_rows" not in disabled["gpi_kernel_counts"]
+
+
+@pytest.mark.parametrize("where", ["rk4", "mlp"])
+def test_rust_max_gpi_gn_box_gn_cancel_before_adam_or_diagnostic(where):
+    p = large_box(6, 2, None)
+    stopped = False
+    calls = 0
+    kernels = {**KERNELS, "conventional_gn_batches": True}
+    key = "vi_fn" if where == "rk4" else "network_vjp"
+
+    def cancel_after_work(*a, **kw):
+        nonlocal stopped, calls
+        ret = KERNELS[key](*a, **kw)
+        calls += 1
+        stopped = calls == (2 if where == "rk4" else 1)
+        return ret
+
+    kernels[key] = cancel_after_work
+    got = gpi.train_meshless_gpi(p, rust_gpi_kernels=kernels, cancelled=lambda: stopped)
+    rng = np.random.default_rng(p.training.seed)
+    gpi.Network(6, 1, rng, hidden_layers=p.critic_hidden_layers)
+    actor = gpi.Network(6, 2, rng, True, hidden_layers=p.actor_hidden_layers)
+    assert stopped and got["status"] == "cancelled" and not got["history"]
+    assert not got["battery"]["runs"]
+    assert strict_json_dumps(got["actor"]) == strict_json_dumps(actor.export())
+
+
+def test_rust_max_gpi_gn_boundary_rechecks_and_invalid_cost_match_scalar():
+    from control_lab.optimization.optimal_control.gpi_batch import GPIBatch
+    from control_lab.optimization.optimal_control.meshless_model import MeshlessModel
+
+    p = large_box(6, 2, "1+0.1*x0^2")
+    dto = p.to_dict()
+    # Face samples along x0 remain exactly on the face through every RK
+    # stage, while u1 causes a genuine invalid-cost subset elsewhere.
+    dto["dynamics"][0] = "0"
+    dto["cost"] = "1-2*u1"
+    p = MeshlessProblem.from_dict(dto)
+    legacy = gpi.train_meshless_gpi(p, rust_gpi_kernels=KERNELS)
+    batched = gpi.train_meshless_gpi(
+        p, rust_gpi_kernels={**KERNELS, "conventional_gn_batches": True}
+    )
+    omit = {"gpi_kernel_counts", "gpi_batch_workspace_bound_bytes"}
+    compare(
+        {k: v for k, v in legacy.items() if k not in omit},
+        {k: v for k, v in batched.items() if k not in omit},
+    )
+    counts = batched["gpi_kernel_counts"]
+    assert 0 < counts["gn_scalar_recheck_rows"] <= counts["python_rk4_classification_rows"]
+    assert 0 < counts["gn_accepted_rows"] <= counts["gn_trial_requests"]
+    assert (
+        counts["gn_stencil_requests"] + counts["gn_trial_requests"]
+        == (legacy["gpi_kernel_counts"]["python_gn_rk4_rows"])
+    )
+
+    m = MeshlessModel.from_problem(p)
+    adapter = GPIBatch(p, m, KERNELS, lambda: False)
+    x = np.zeros((2, 6))
+    x[:, 0] = [np.nextafter(1.0, 0.0), np.nextafter(0.23, 1.0)]
+    u = np.zeros((2, 2))
+    for xi, ui, got in zip(x, u, adapter.transitions(x, u), strict=True):
+        ref = m.transition(xi, ui)
+        compare(
+            (ref.status, ref.terminal, ref.cost, ref.x_next),
+            (got.status, got.terminal, got.cost, got.x_next),
+        )
+    assert adapter.counters["python_rk4_classification_rows"] == 2

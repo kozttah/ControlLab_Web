@@ -48,7 +48,7 @@
       "2026-12-17": 39,
       "2026-12-19": 1,
       "2026-12-20": 39,
-      "2026-12-21": 24
+      "2026-12-21": 25
     }
   },
   "audit_reference": {
@@ -5995,14 +5995,19 @@
         "control_lab/diagnostics/",
         "control_lab/io/",
         "tests/unit/f1/",
-        "docs/audits/handoffs/WP-P13-MAX-04-F1-GPI-GN-ROUTE.md"
+        "docs/audits/handoffs/WP-P13-MAX-04-F1-GPI-GN-ROUTE.md",
+        "tests/unit/f7/rust_point_gpi_browser.py"
       ],
       "dependencies": [
         "WP-P13-MAX-03-F7-GPI-GN-WASM"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f1/test_rust_cov_route.py tests/unit/f1/test_rust_cov_point_gpi.py && python -m pytest -q tests/unit/f1/test_rust_cov_route.py -k rust_max_gpi_gn",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/FASE_13_RUST_MAX.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/FASE_13_RUST_MAX.md",
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-MAX-04-F1-GPI-GN-ROUTE.md",
+      "assessed_commit": "772d565a89b91e2937e9ac4e0a292b5c5bd5b9b3",
+      "acceptance_scope": "explicit_conventional_gpi_gn_worker_rk4_sonde_and_trial_batch_only_reference_gn_decisions_unchanged_auto"
     },
     {
       "wp_id": "WP-P13-MAX-05-F9-GPI-GN-GATE",

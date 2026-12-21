@@ -48,7 +48,7 @@
       "2026-12-17": 39,
       "2026-12-19": 1,
       "2026-12-20": 39,
-      "2026-12-21": 10
+      "2026-12-21": 11
     }
   },
   "audit_reference": {
@@ -5423,8 +5423,12 @@
         "WP-P13-COV-09-F6-DIRECT"
       ],
       "acceptance_cmd": "cargo test --locked --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && cargo build --locked --release --target wasm32-unknown-unknown --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && python -m pytest -q tests/unit/f6/test_rust_grid_pipeline.py tests/unit/f6/test_rust_training_pipeline.py tests/unit/f6/test_rust_cov_loss.py",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/FASE_13_COBERTURA_RUST.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/FASE_13_COBERTURA_RUST.md",
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-COV-10-F6-LOSS.md",
+      "assessed_commit": "467006888b6106b76f3a9f644ee99ba622566999",
+      "acceptance_scope": "internal_batched_reinforce_detached_noise_refit_cancellation_no_worker"
     },
     {
       "wp_id": "WP-P13-COV-11-F6-SIM",

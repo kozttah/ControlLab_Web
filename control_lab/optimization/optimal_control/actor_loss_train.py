@@ -159,7 +159,11 @@ def _summarize_training_engine(
                 and not vi_counters.get("python_scalar_gn_rows")
                 else ["gauss_newton_proposal"]
             ),
-            "reinforce_rollout",
+            *(
+                ["reinforce_sampling_return_and_weights"]
+                if actor_counters.get("rust_score_rk4_rows")
+                else ["reinforce_rollout"]
+            ),
             "diagnostic_battery",
         ],
     }
@@ -348,6 +352,14 @@ def train_harmonic_vi(
             problem, model, critic, cancel=check, batched=True, rust_context=actor_rust_ctx
         )
 
+        score_transitions = None
+        # Capability is internal: no existing Worker request turns this on.
+        use_batched_score = (
+            actor_rust_ctx is not None
+            and rust_kernels is not None
+            and rust_kernels.get("score_rollout_batches") is True
+        )
+
         def value(xi):
             return critic.input_gradient(model.normalize_state(xi))[0]
 
@@ -414,13 +426,19 @@ def train_harmonic_vi(
                             check,
                         )
                     if "E" in active:
-                        e = reinforce_rollout(
-                            states,
-                            mean_and_pullback,
-                            transition,
-                            value,
-                            lower=model.action_lower,
-                            upper=model.action_upper,
+                        if use_batched_score and score_transitions is None:
+                            from .harmonic_score_batch import ScoreTransitions
+
+                            if not all(
+                                callable(actor_rust_ctx.get(name))
+                                for name in ("network_forward", "network_vjp")
+                            ):
+                                raise ValidationError("Perda E em lote requer forward/VJP do ator.")
+                            score_transitions = ScoreTransitions(
+                                problem, model, actor_rust_ctx, check
+                            )
+                            score_transitions.counters = actor_counters
+                        stochastic = dict(
                             horizon=settings.horizon,
                             sigma=settings.sigma,
                             seed=spec.seed,
@@ -430,12 +448,35 @@ def train_harmonic_vi(
                             terminal_value=terminal_value,
                             cancel_check=check,
                         )
+                        if score_transitions is None:
+                            e = reinforce_rollout(
+                                states,
+                                mean_and_pullback,
+                                transition,
+                                value,
+                                lower=model.action_lower,
+                                upper=model.action_upper,
+                                **stochastic,
+                            )
+                        else:
+                            from .harmonic_score_batch import reinforce_rollout_batched
+
+                            e = reinforce_rollout_batched(
+                                states,
+                                actor,
+                                model,
+                                score_transitions,
+                                value,
+                                **stochastic,
+                            )
                         terms["E"] = ActorTerm(e.surrogate, list(e.gradients), e.violations)
                         e_returns.extend(e.returns.tolist())
                     grads, stats = combine(terms, weights, actor)
                     if any(not np.isfinite(g).all() for g in grads):
                         raise ValidationError("Gradiente não finito no ajuste do ator VI.")
                     if np.any([np.any(g) for g in grads]):
+                        if score_transitions is not None and "E" in active and check():
+                            raise CancelledError("Ajuste do ator VI cancelado antes de Adam.")
                         actor.apply_gradients(grads)
                     for key, report in stats.items():
                         dst = sums.setdefault(key, dict.fromkeys(report, 0.0))

@@ -44,29 +44,7 @@ def score_terms(
     return advantage * log_density, advantage * noise / sigma
 
 
-def reinforce_rollout(
-    states: np.ndarray,
-    actor_mean_and_pullback: Actor,
-    transition: Step,
-    critic: Callable[[np.ndarray], float],
-    *,
-    lower: np.ndarray,
-    upper: np.ndarray,
-    horizon: int,
-    sigma: float,
-    seed: int,
-    stream: tuple[int, ...] = (),
-    evaluation_budget: int,
-    is_terminal: Callable[[np.ndarray], bool] | None = None,
-    terminal_value: Callable[[np.ndarray], float] | None = None,
-    cancel_check: Callable[[], bool] | None = None,
-) -> ScoreResult:
-    """Mean over trajectories of temporal score sums; no pathwise gradient.
-
-    Actor supplies pre-tanh means and a VJP only in those means. Each VJP
-    must treat its input state as fixed, and actor parameters must be frozen
-    for the entire call. A separate deterministic RNG is derived per start.
-    """
+def score_configuration(states, lower, upper, horizon, sigma, seed, stream, evaluation_budget):
     x = np.asarray(states, dtype=float)
     lo, hi = np.asarray(lower, dtype=float), np.asarray(upper, dtype=float)
     if (
@@ -98,6 +76,35 @@ def reinforce_rollout(
     mid = hi / 2 + lo / 2
     if np.any(half <= 0):
         raise ValidationError("Escala física de comando estocástico não representável.")
+    return x, lo, hi, seed_sequence, mid, half
+
+
+def reinforce_rollout(
+    states: np.ndarray,
+    actor_mean_and_pullback: Actor,
+    transition: Step,
+    critic: Callable[[np.ndarray], float],
+    *,
+    lower: np.ndarray,
+    upper: np.ndarray,
+    horizon: int,
+    sigma: float,
+    seed: int,
+    stream: tuple[int, ...] = (),
+    evaluation_budget: int,
+    is_terminal: Callable[[np.ndarray], bool] | None = None,
+    terminal_value: Callable[[np.ndarray], float] | None = None,
+    cancel_check: Callable[[], bool] | None = None,
+) -> ScoreResult:
+    """Mean over trajectories of temporal score sums; no pathwise gradient.
+
+    Actor supplies pre-tanh means and a VJP only in those means. Each VJP
+    must treat its input state as fixed, and actor parameters must be frozen
+    for the entire call. A separate deterministic RNG is derived per start.
+    """
+    x, lo, hi, seed_sequence, mid, half = score_configuration(
+        states, lower, upper, horizon, sigma, seed, stream, evaluation_budget
+    )
     goal = terminal_value if terminal_value is not None else lambda _: 0.0
     gradients: list[np.ndarray] | None = None
     returns = []

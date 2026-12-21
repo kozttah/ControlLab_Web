@@ -6325,6 +6325,29 @@
       "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && npm --prefix web run build && python -m pytest -q tests/oracles/test_rust_cov_base.py tests/wasm/test_rust_cov_worker.py tests/e2e/test_rust_cov_ui.py tests/e2e/test_adaptive_ram.py tests/performance/test_rust_cov_profiles.py && python -m pytest -q tests/e2e/test_rust_cov_ui.py -k rust_max_public_close",
       "status": "PENDING",
       "origin_ref": "docs/architecture/FASE_13_RUST_MAX.md"
+    },
+    {
+      "wp_id": "WP-P13-MAX-06A-F6-GPI-LQR-META",
+      "front": "f6-optimization-lmi",
+      "phase": "V2.0-Phase-13",
+      "title": "Reusar avaliação terminal do GPI convencional com GN e alvo pontual",
+      "allowed_paths": [
+        "control_lab/optimization/optimal_control/ellipsoid_gpi.py",
+        "control_lab/optimization/optimal_control/meshless_gpi.py",
+        "control_lab/optimization/optimal_control/terminal_runtime.py",
+        "tests/unit/f6/test_rust_cov_gpi.py",
+        "tests/performance/rust_max_gpi_lqr_metadata.py",
+        "tests/wasm/test_rust_cov_worker.py",
+        "docs/audits/FASE_13_MAX06A_GPI_LQR_METADATA.md",
+        "docs/audits/evidence/FASE_13_MAX06A.zip",
+        "docs/audits/handoffs/WP-P13-MAX-06A-F6-GPI-LQR-META.md"
+      ],
+      "dependencies": [
+        "WP-P13-MAX-05-F9-GPI-GN-GATE"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && cargo test --locked --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && python -m pytest -q tests/unit/f6/test_rust_cov_gpi.py tests/unit/f6/test_ellipsoid_gpi_native.py tests/unit/f1/test_rust_cov_point_gpi.py && python -m pytest -q tests/unit/f6/test_rust_cov_gpi.py -k rust_lqr_gpi_metadata && npm --prefix web run build && python -m pytest -q tests/unit/f7/rust_point_gpi_browser.py tests/wasm/test_rust_cov_worker.py && python -m pytest -q tests/unit/f7/rust_point_gpi_absent_browser.py && python -m pytest -q tests/wasm/test_rust_cov_worker.py -k rust_lqr_gpi_metadata && python -m pytest -q tests/wasm/test_rust_cov_worker.py -k rust_lqr_gpi_metadata_corpus",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_RUST_MAX.md"
     }
   ],
   "audit_history": [

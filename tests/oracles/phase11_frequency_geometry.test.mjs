@@ -82,8 +82,8 @@ test("F9 plane z: unit circle is isotropic, centered and scaled even with an uns
   near(center[0], +bounds.x + +bounds.width / 2, 1e-4, "center x");
   near(center[1], +bounds.y + +bounds.height / 2, 1e-4, "center y");
   near(scale[0], scale[1], 1e-4, "isotropic geometry");
-  const branch = element(svg, "polyline", 'data-branch-index="0"').points.split(" ");
-  const [outsideX, outsideY] = remapToPlane(branch[1].split(",").map(Number), center, scale);
+  const branch = points(element(svg, "path", 'data-branch-index="0"').d);
+  const [outsideX, outsideY] = remapToPlane(branch[1], center, scale);
   near(outsideX, 1.6, 0.001, "unstable point real");
   near(outsideY, 0.73, 0.001, "unstable point imaginary");
   assert.match(svg, /Re\(z\)/);

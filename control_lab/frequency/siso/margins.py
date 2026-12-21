@@ -37,7 +37,9 @@ def _refine_root_bracket(fn: Any, a: float, b: float) -> float:
         return b
     if fa * fb < 0.0:
         try:
-            root = scipy.optimize.brentq(fn, a, b, xtol=max(1e-300, 1e-13 * b), rtol=1e-12, maxiter=100)
+            root = scipy.optimize.brentq(
+                fn, a, b, xtol=max(1e-300, 1e-13 * b), rtol=1e-12, maxiter=100
+            )
             return float(root)
         except ValueError:
             pass
@@ -83,7 +85,12 @@ def stability_margins(
     warnings_out: list[WarningItem] = []
 
     try:
-        if not (isinstance(delay, (int, float)) and not isinstance(delay, bool) and math.isfinite(delay) and delay >= 0.0):
+        if not (
+            isinstance(delay, (int, float))
+            and not isinstance(delay, bool)
+            and math.isfinite(delay)
+            and delay >= 0.0
+        ):
             raise ValidationError("delay deve ser número finito >= 0.")
         delay_val = float(delay)
 
@@ -143,11 +150,13 @@ def stability_margins(
         # Passa-tudo unitário: oscilações de arredondamento não são cruzamentos.
         unity_band = w_grid.size > 1 and bool(np.all(np.abs(mag_db) <= 1e-12))
         if unity_band:
-            warnings_out.append(WarningItem(
-                code="NON_ISOLATED_GAIN_CROSSOVERS",
-                message="O módulo é unitário em toda a grade. Sem cruzamento isolado, a margem de fase é indeterminada.",
-                details={"tolerance_db": 1e-12},
-            ))
+            warnings_out.append(
+                WarningItem(
+                    code="NON_ISOLATED_GAIN_CROSSOVERS",
+                    message="O módulo é unitário em toda a grade. Sem cruzamento isolado, a margem de fase é indeterminada.",
+                    details={"tolerance_db": 1e-12},
+                )
+            )
         for idx in range(0 if unity_band else w_grid.size - 1):
             y0 = float(mag_db[idx])
             y1 = float(mag_db[idx + 1])
@@ -156,7 +165,11 @@ def stability_margins(
             if y0 == 0.0 or y1 == 0.0 or y0 * y1 < 0.0:
                 w_a = float(w_grid[idx])
                 w_b = float(w_grid[idx + 1])
-                w_gc = w_a if y0 == 0.0 else _refine_root_bracket(lambda w: _eval_single_w(w)[1], w_a, w_b)
+                w_gc = (
+                    w_a
+                    if y0 == 0.0
+                    else _refine_root_bracket(lambda w: _eval_single_w(w)[1], w_a, w_b)
+                )
                 if gain_crossovers and abs(w_gc - gain_crossovers[-1]["omega_gc"]) <= 1e-10 * w_gc:
                     continue
                 # Interpola fase contínua no intervalo e refina
@@ -174,9 +187,7 @@ def stability_margins(
                         "phase_deg": ph_gc,
                         "phase_margin_deg": pm_deg,
                         "delay_margin_sec": dm_sec,
-                        "slope_db_per_dec": float(
-                            (y1 - y0) / (math.log10(w_b) - math.log10(w_a))
-                        )
+                        "slope_db_per_dec": float((y1 - y0) / (math.log10(w_b) - math.log10(w_a)))
                         if w_b > w_a > 0.0
                         else 0.0,
                     }
@@ -193,11 +204,13 @@ def stability_margins(
             k_start = math.ceil((p_min + 180.0) / 360.0)
             k_end = math.floor((p_max + 180.0) / 360.0)
             if len(phase_crossovers) + max(0, k_end - k_start + 1) > 2000:
-                warnings_out.append(WarningItem(
-                    code="PHASE_CROSSOVERS_TRUNCATED",
-                    message="Travessias de fase limitadas a 2000. Margem de ganho parcial. Reduza a faixa de frequência.",
-                    details={"limit": 2000},
-                ))
+                warnings_out.append(
+                    WarningItem(
+                        code="PHASE_CROSSOVERS_TRUNCATED",
+                        message="Travessias de fase limitadas a 2000. Margem de ganho parcial. Reduza a faixa de frequência.",
+                        details={"limit": 2000},
+                    )
+                )
                 break
             for k_int in range(k_start, k_end + 1):
                 target_deg = -180.0 + 360.0 * k_int
@@ -206,7 +219,14 @@ def stability_margins(
                 w_a = float(w_grid[idx])
                 w_b = float(w_grid[idx + 1])
 
-                def _phase_diff(w: float, _tgt: float = target_deg, _p0: float = p0, _wa: float = w_a, _wb: float = w_b, _p1: float = p1) -> float:
+                def _phase_diff(
+                    w: float,
+                    _tgt: float = target_deg,
+                    _p0: float = p0,
+                    _wa: float = w_a,
+                    _wb: float = w_b,
+                    _p1: float = p1,
+                ) -> float:
                     _, _, ph_mod = _eval_single_w(w)
                     alpha_loc = (w - _wa) / (_wb - _wa) if _wb > _wa else 0.0
                     ph_est = _p0 + alpha_loc * (_p1 - _p0)
@@ -214,7 +234,10 @@ def stability_margins(
                     return (ph_mod + 360.0 * n_turns) - _tgt
 
                 w_pc = _refine_root_bracket(_phase_diff, w_a, w_b)
-                if phase_crossovers and abs(w_pc - phase_crossovers[-1]["omega_pc"]) <= 1e-10 * w_pc:
+                if (
+                    phase_crossovers
+                    and abs(w_pc - phase_crossovers[-1]["omega_pc"]) <= 1e-10 * w_pc
+                ):
                     continue
                 mag_lin, mag_db_pc, _ = _eval_single_w(w_pc)
                 gm_lin = (1.0 / mag_lin) if mag_lin > 1e-15 else None
@@ -246,7 +269,9 @@ def stability_margins(
             if domain == "continuous":
                 closed_loop_stable = bool(cl_poles.size == 0 or np.max(np.real(cl_poles)) < -1e-9)
             else:
-                closed_loop_stable = bool(cl_poles.size == 0 or np.max(np.abs(cl_poles)) < 1.0 - 1e-9)
+                closed_loop_stable = bool(
+                    cl_poles.size == 0 or np.max(np.abs(cl_poles)) < 1.0 - 1e-9
+                )
             from ._utils import sort_complex_roots
 
             cl_poles_sorted = sort_complex_roots(cl_poles)
@@ -304,11 +329,19 @@ def stability_margins(
             "phase_margins_deg": [c["phase_margin_deg"] for c in gain_crossovers],
             "gain_margins_db": [c["gain_margin_db"] for c in phase_crossovers],
             "gain_margins_linear": [c["gain_margin_linear"] for c in phase_crossovers],
-            "critical_phase_margin_deg": critical_pm["phase_margin_deg"] if critical_pm is not None else None,
+            "critical_phase_margin_deg": critical_pm["phase_margin_deg"]
+            if critical_pm is not None
+            else None,
             "critical_omega_gc": critical_pm["omega_gc"] if critical_pm is not None else None,
-            "critical_delay_margin_sec": critical_pm["delay_margin_sec"] if critical_pm is not None else None,
-            "critical_gain_margin_db": critical_gm["gain_margin_db"] if critical_gm is not None else None,
-            "critical_gain_margin_linear": critical_gm["gain_margin_linear"] if critical_gm is not None else None,
+            "critical_delay_margin_sec": critical_pm["delay_margin_sec"]
+            if critical_pm is not None
+            else None,
+            "critical_gain_margin_db": critical_gm["gain_margin_db"]
+            if critical_gm is not None
+            else None,
+            "critical_gain_margin_linear": critical_gm["gain_margin_linear"]
+            if critical_gm is not None
+            else None,
             "critical_omega_pc": critical_gm["omega_pc"] if critical_gm is not None else None,
             "closed_loop_stable": closed_loop_stable,
             "closed_loop_poles": cl_poles_pair,
@@ -325,7 +358,9 @@ def stability_margins(
             data=data,
             assumptions=assumptions,
             diagnostics=diagnostics,
-            provenance=build_provenance("frequency.siso.stability_margins", model_revision=ch["revision"]),
+            provenance=build_provenance(
+                "frequency.siso.stability_margins", model_revision=ch["revision"]
+            ),
             warnings=tuple(warnings_out),
             error=None,
         )

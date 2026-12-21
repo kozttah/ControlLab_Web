@@ -22,16 +22,20 @@ def evaluate():
 
     def call(operation, num, den, dt=None, expected_warning=None, **payload):
         plant = TransferFunction(num, den, id="oracle", revision=1, dt=dt)
-        reply = dispatch_rpc({
-            "api_version": "1.0",
-            "request_id": "oracle",
-            "project_id": "f9-siso-plots",
-            "project_revision": 0,
-            "operation": "frequency." + operation,
-            "timeout_policy": {"hard_timeout_ms": 30000},
-            "payload": {"plant": plant.to_dict(), **payload},
-            "options": {"include_nyquist_contour": True} if operation == "eval_response" else {},
-        })
+        reply = dispatch_rpc(
+            {
+                "api_version": "1.0",
+                "request_id": "oracle",
+                "project_id": "f9-siso-plots",
+                "project_revision": 0,
+                "operation": "frequency." + operation,
+                "timeout_policy": {"hard_timeout_ms": 30000},
+                "payload": {"plant": plant.to_dict(), **payload},
+                "options": {"include_nyquist_contour": True}
+                if operation == "eval_response"
+                else {},
+            }
+        )
         validator.validate(reply)
         assert reply["status"] in {"success", "warning"}
         if expected_warning:
@@ -44,17 +48,17 @@ def evaluate():
 @pytest.mark.parametrize("sample_singularity", [True, False])
 def test_degree_loss_does_not_create_fake_stability_crossings(evaluate, sample_singularity):
     # (1-K)z - 1/2 = 0. The pole travels through infinity between +1 and -1.
-    finite = [0, .5, .99, 1.01, 1.5, 2]
+    finite = [0, 0.5, 0.99, 1.01, 1.5, 2]
     gains = sorted(finite + [1]) if sample_singularity else finite
-    locus = evaluate("root_locus", [-1, 0], [1, -.5], dt=.1, gains=gains)
+    locus = evaluate("root_locus", [-1, 0], [1, -0.5], dt=0.1, gains=gains)
     assert locus["gains"]["data"] == finite
     assert locus["singular_gains"] == [1]
     assert locus["break_before"] == [3]
     assert locus["roots"]["shape"] == [len(finite), 1]
-    assert locus["roots"]["real"] == pytest.approx([.5 / (1 - k) for k in finite])
+    assert locus["roots"]["real"] == pytest.approx([0.5 / (1 - k) for k in finite])
     assert locus["roots"]["imag"] == [0] * len(finite)
     crossings = locus["stability_crossings"]
-    assert [c["gain_K"] for c in crossings] == pytest.approx([.5, 1.5])
+    assert [c["gain_K"] for c in crossings] == pytest.approx([0.5, 1.5])
     assert [c["direction"] for c in crossings] == ["destabilizing", "stabilizing"]
 
 
@@ -70,19 +74,22 @@ def test_automatic_band_finds_scaled_first_order_crossover(evaluate, a):
 
 
 def test_gain_crossover_at_final_sample(evaluate):
-    margins = evaluate("stability_margins", [1], [1, 0], omega=[.1, .5, 1])
+    margins = evaluate("stability_margins", [1], [1, 0], omega=[0.1, 0.5, 1])
     assert margins["omega_gc_all"] == pytest.approx([1])
     assert margins["phase_margins_deg"] == pytest.approx([90])
 
 
-@pytest.mark.parametrize("num,den,dt,indents", [
-    ([1], [1, 1e-4], None, 0),
-    ([1, 0], [1, 1], None, 0),
-    ([-1], [1, 1], None, 0),
-    ([1], [1, 0], None, 1),
-    ([1], [1, -1], .1, 1),
-    ([1], [1, 1], .1, 1),
-])
+@pytest.mark.parametrize(
+    "num,den,dt,indents",
+    [
+        ([1], [1, 1e-4], None, 0),
+        ([1, 0], [1, 1], None, 0),
+        ([-1], [1, 1], None, 0),
+        ([1], [1, 0], None, 1),
+        ([1], [1, -1], 0.1, 1),
+        ([1], [1, 1], 0.1, 1),
+    ],
+)
 def test_nyquist_closed_domain_maps_pointwise(evaluate, num, den, dt, indents):
     contour = evaluate("eval_response", num, den, dt)["nyquist_contour"]
     segments = contour["segments"]
@@ -93,8 +100,13 @@ def test_nyquist_closed_domain_maps_pointwise(evaluate, num, den, dt, indents):
         for key in ("domain_real", "domain_imag", "real", "imag"):
             assert previous[key][-1] == pytest.approx(segment[key][0], abs=1e-8)
         previous = segment
-        for x, y, u, v in zip(segment["domain_real"], segment["domain_imag"],
-                              segment["real"], segment["imag"], strict=True):
+        for x, y, u, v in zip(
+            segment["domain_real"],
+            segment["domain_imag"],
+            segment["real"],
+            segment["imag"],
+            strict=True,
+        ):
             point = complex(x, y)
             value = complex(u, v)
             numerator = point if len(num) == 2 else num[0]
@@ -107,19 +119,20 @@ def test_nyquist_closed_domain_maps_pointwise(evaluate, num, den, dt, indents):
 
 def test_discrete_large_gain_keeps_real_unit_circle_crossing(evaluate):
     # z(K) = 0.8 - K enters the left exterior of the disk at z = -1.
-    locus = evaluate("root_locus", [1], [1, -.8], dt=.1, k_max=10000)
+    locus = evaluate("root_locus", [1], [1, -0.8], dt=0.1, k_max=10000)
     assert locus["stability_boundary"] == "unit_circle"
     assert locus["gains"]["data"][-1] == pytest.approx(10000)
     assert locus["roots"]["real"][-1] == pytest.approx(-9999.2)
-    crossing, = locus["stability_crossings"]
+    (crossing,) = locus["stability_crossings"]
     assert crossing["gain_K"] == pytest.approx(1.8)
     assert crossing["pole_real"] == pytest.approx(-1)
     assert crossing["direction"] == "destabilizing"
 
 
-@pytest.mark.parametrize("num,den,dt", [([1], [1, 0], .1), ([1, -1], [1, 1], None)])
+@pytest.mark.parametrize("num,den,dt", [([1], [1, 0], 0.1), ([1, -1], [1, 1], None)])
 def test_allpass_roundoff_does_not_invent_isolated_crossings(evaluate, num, den, dt):
-    margins = evaluate("stability_margins", num, den, dt,
-                       expected_warning="NON_ISOLATED_GAIN_CROSSOVERS")
+    margins = evaluate(
+        "stability_margins", num, den, dt, expected_warning="NON_ISOLATED_GAIN_CROSSOVERS"
+    )
     assert margins["omega_gc_all"] == []
     assert margins["gain_crossovers"] == []

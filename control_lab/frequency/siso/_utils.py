@@ -165,7 +165,11 @@ def compute_poles_zeros_gain(
     if num_clean.size == 0:
         num_clean = np.array([0.0], dtype=np.float64)
 
-    poles = sort_complex_roots(np.roots(den_clean)) if den_clean.size > 1 else np.array([], dtype=np.complex128)
+    poles = (
+        sort_complex_roots(np.roots(den_clean))
+        if den_clean.size > 1
+        else np.array([], dtype=np.complex128)
+    )
     if num_clean.size > 1 and float(num_clean[0]) != 0.0:
         zeros = sort_complex_roots(np.roots(num_clean))
     else:
@@ -361,9 +365,11 @@ def resolve_omega_grid(
     if auto:
         # Reserva no máximo um terço da grade, preservando extremos e tamanho.
         unique = sorted({w for w in anchors if w_low < w < w_high})
-        selected = unique if len(unique) <= n_points // 3 else [
-            unique[i] for i in np.linspace(0, len(unique) - 1, n_points // 3, dtype=int)
-        ]
+        selected = (
+            unique
+            if len(unique) <= n_points // 3
+            else [unique[i] for i in np.linspace(0, len(unique) - 1, n_points // 3, dtype=int)]
+        )
         w_grid = np.geomspace(w_low, w_high, n_points - len(selected))
         for point in selected:
             if np.any(np.isclose(point, w_grid, rtol=1e-13, atol=0.0)):
@@ -391,7 +397,12 @@ def pade_delay_tf(delay: float, order: int = 1) -> tuple[np.ndarray, np.ndarray]
             message=f"Ordem de Padé inválida: {order!r}. Use inteiro entre 1 e 10.",
             parameters={"pade_order": order},
         )
-    if not (isinstance(delay, (int, float)) and not isinstance(delay, bool) and math.isfinite(delay) and delay >= 0.0):
+    if not (
+        isinstance(delay, (int, float))
+        and not isinstance(delay, bool)
+        and math.isfinite(delay)
+        and delay >= 0.0
+    ):
         raise ValidationError(
             message=f"Atraso de transporte delay deve ser finito >= 0, recebido {delay!r}.",
             parameters={"delay": delay},
@@ -452,7 +463,9 @@ def eval_siso_Clean_phase_and_mag(
     num_vals = np.polyval(num_clean, s_pts)
     den_vals = np.polyval(den_clean, s_pts)
 
-    singular_indices = np.where(np.abs(den_vals) <= 1e-14 * max(1.0, float(np.max(np.abs(den_clean)))))[0]
+    singular_indices = np.where(
+        np.abs(den_vals) <= 1e-14 * max(1.0, float(np.max(np.abs(den_clean))))
+    )[0]
     singular_freqs = [float(omega[idx]) for idx in singular_indices.tolist()]
 
     # Evitar divisão por zero (NaN/Inf proibidos em JSON): regularização local controlada
@@ -460,7 +473,11 @@ def eval_siso_Clean_phase_and_mag(
     if singular_indices.size > 0:
         den_safe[singular_indices] = 1e-15 + 0j
 
-    delay_factor = np.exp(-1j * omega * delay) if (dt is None and delay > 0.0) else np.ones(N, dtype=np.complex128)
+    delay_factor = (
+        np.exp(-1j * omega * delay)
+        if (dt is None and delay > 0.0)
+        else np.ones(N, dtype=np.complex128)
+    )
     H = (num_vals / den_safe) * delay_factor
 
     mag = np.abs(H)

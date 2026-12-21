@@ -911,10 +911,20 @@ def test_ux_phase1_workspace_csv_legend_siso_comp_and_fuzzy_reset(browser_harnes
     assert "dt=0.05" in discrete_loop_text or "dt = 0.05" in discrete_loop_text, (
         f"Expected 'dt=0.05' in #siso-loop-diagram-bar, got: {discrete_loop_text}"
     )
-    w_max_input = page.locator("#siso-w-max").input_value()
-    assert "," in w_max_input
-    w_max_discrete = float(w_max_input.replace(",", "."))
-    assert w_max_discrete <= 62.84, f"Expected #siso-w-max clamped to Nyquist (<= 62.84), got {w_max_discrete}"
+    w_max_locator = page.locator("#siso-w-max")
+    assert w_max_locator.input_value() == ""
+    assert w_max_locator.get_attribute("placeholder") == "Auto"
+    page.locator("#siso-n-points").fill("40")
+    page.locator("#btn-siso-eval-all").click()
+    page.wait_for_function(
+        "() => (app.shell.getSisoWorkspace().getBodeChartModel()?.omega?.length ?? 0) > 0",
+        timeout=30000,
+    )
+    discrete_omega = page.evaluate("() => app.shell.getSisoWorkspace().getBodeChartModel().omega")
+    w_max_discrete = max(discrete_omega)
+    assert w_max_discrete <= 62.84, (
+        f"Expected discrete omega clamped to Nyquist (<= 62.84), got {w_max_discrete}"
+    )
 
     page.locator("#btn-siso-edit-compensator").click()
     discrete_comp_modal = page.locator("#siso-compensator-modal")

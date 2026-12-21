@@ -1,4 +1,5 @@
 """Faixa automática para Bode e margens de estabilidade."""
+
 import math
 
 import numpy as np
@@ -10,9 +11,9 @@ from control_lab.frequency import bode, stability_margins
 
 @pytest.mark.parametrize("a", [1e-7, 1e-4, 1e3, 1e6])
 def test_first_order_scale(a):
-    plant = TransferFunction([2*a], [1, a])
+    plant = TransferFunction([2 * a], [1, a])
     data = stability_margins(plant).data
-    assert data["omega_gc_all"] == pytest.approx([math.sqrt(3)*a], rel=1e-10)
+    assert data["omega_gc_all"] == pytest.approx([math.sqrt(3) * a], rel=1e-10)
     assert data["phase_margins_deg"] == pytest.approx([120])
 
 
@@ -55,10 +56,13 @@ def test_partial_limits():
     assert bode(plant, omega_max=0.001).data["omega"]["data"][-1] == pytest.approx(0.001)
 
 
-@pytest.mark.parametrize("plant", [
-    TransferFunction([1], [1, 0], dt=0.1),
-    TransferFunction([1, -1], [1, 1]),
-])
+@pytest.mark.parametrize(
+    "plant",
+    [
+        TransferFunction([1], [1, 0], dt=0.1),
+        TransferFunction([1, -1], [1, 1]),
+    ],
+)
 def test_unity_allpass_has_no_isolated_gain_crossings(plant):
     result = stability_margins(plant)
     assert result.data["gain_crossovers"] == []

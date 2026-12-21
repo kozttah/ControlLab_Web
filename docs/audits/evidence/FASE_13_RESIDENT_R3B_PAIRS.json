@@ -1,0 +1,586 @@
+{
+  "metadata": {
+    "ledger_sha256": "b71f6b1f9612210869d720c8203afa97ac9c971984226085504b51faa5a9077f",
+    "browser": "158.0.8127.0",
+    "wasm_sha256": "2ebb19ca8bd803a193b7d9225d868d7615b0a6acbafbb58458510915b932784b",
+    "wheel_sha256": "13478b1c5729b11c869fb6874cee02c06534daea880305ac1dce8a9c9d5094f0",
+    "manifest_sha256": "f9b17fe4eda152e7845274015c7f9b989b728e47bf8108b50d755ba8bf43bd77",
+    "harness_sha256": "305d274f698592157107b7f84abe2eccf937605db0cd0c4bf06565d96fa8f4ae",
+    "dto_sha256": "78bd5617654ccd2017ec3a39dc4eef3e99b4c142a5ddd1f0a6e20059eed925d5",
+    "worker_sha256": {
+      "A1": "cc76b2c6c89e499b61b680aaea2cd33da6e3549a5b7224c4fb4f020773825cca",
+      "C0": "557e3120f97e4e95eb231636c04ec5643f56e86ca132235d93775eeada98f3a2",
+      "C1": "f7a7a0fdae22be6cebb963868bb47593ec8908236657569c9185816e83ebe071"
+    },
+    "two_solves_reference_sha256": "94df12299c6f57aa299c5573a450493ce334d4406164f93957ea84709514c1a2",
+    "control_witness_sha256": {
+      "browser-recovery.jsonl": "cdc27927816a2b51a6f4bc50947524cf4a4a51bf97d7cc5ae153ec2fc5a93165",
+      "browser-cancel.jsonl": "4d32470c9de59aed0def3b09f1713552f0943c84a360f8a47ab4db8fb50d777b",
+      "browser-cancel-sab.jsonl": "8fc3637ecc6bb43d05f0b4f05d61b8f16f944bbe064cbd288a6e8bc4127227a9",
+      "browser-faults.jsonl": "71ab260a6c08380d50c7a006e59d782b3878a24d5e2669d064244a6cac91ec70",
+      "browser-faults-r2.jsonl": "d86871509054a0cc47d9c535f1c8bca59d95b2a443199e388c9e00298c2eee27"
+    }
+  },
+  "pairs": [
+    {
+      "pair": 1,
+      "round": 1,
+      "contrast": [
+        "A1",
+        "C0"
+      ],
+      "observations_in_order": [
+        {
+          "arm": "A1",
+          "solve_ms": 61.5,
+          "replay_ms": 37.70000000298023,
+          "advance_boundary_output_bytes": 128352,
+          "howard_native_solves": 3,
+          "resident_counts": null,
+          "physical_native_pairs": 4584
+        },
+        {
+          "arm": "C0",
+          "solve_ms": 64.3999999910593,
+          "replay_ms": 45,
+          "advance_boundary_output_bytes": 128352,
+          "howard_native_solves": 3,
+          "resident_counts": {
+            "inputBytes": 24592,
+            "outputBytes": 128352,
+            "acknowledgments": 6,
+            "nativeRows": 4584,
+            "hits": 0,
+            "commits": 3
+          },
+          "physical_native_pairs": 4584
+        }
+      ]
+    },
+    {
+      "pair": 2,
+      "round": 1,
+      "contrast": [
+        "A1",
+        "C1"
+      ],
+      "observations_in_order": [
+        {
+          "arm": "C1",
+          "solve_ms": 62,
+          "replay_ms": 37.79999999701977,
+          "advance_boundary_output_bytes": 128352,
+          "howard_native_solves": 3,
+          "resident_counts": {
+            "inputBytes": 24592,
+            "outputBytes": 128352,
+            "acknowledgments": 6,
+            "nativeRows": 3351,
+            "hits": 1233,
+            "commits": 3
+          },
+          "physical_native_pairs": 3351
+        },
+        {
+          "arm": "A1",
+          "solve_ms": 56,
+          "replay_ms": 37.5,
+          "advance_boundary_output_bytes": 128352,
+          "howard_native_solves": 3,
+          "resident_counts": null,
+          "physical_native_pairs": 4584
+        }
+      ]
+    },
+    {
+      "pair": 3,
+      "round": 1,
+      "contrast": [
+        "C0",
+        "C1"
+      ],
+      "observations_in_order": [
+        {
+          "arm": "C0",
+          "solve_ms": 70.30000001192093,
+          "replay_ms": 44.599999994039536,
+          "advance_boundary_output_bytes": 128352,
+          "howard_native_solves": 3,
+          "resident_counts": {
+            "inputBytes": 24592,
+            "outputBytes": 128352,
+            "acknowledgments": 6,
+            "nativeRows": 4584,
+            "hits": 0,
+            "commits": 3
+          },
+          "physical_native_pairs": 4584
+        },
+        {
+          "arm": "C1",
+          "solve_ms": 65.59999999403954,
+          "replay_ms": 38.8999999910593,
+          "advance_boundary_output_bytes": 128352,
+          "howard_native_solves": 3,
+          "resident_counts": {
+            "inputBytes": 24592,
+            "outputBytes": 128352,
+            "acknowledgments": 6,
+            "nativeRows": 3351,
+            "hits": 1233,
+            "commits": 3
+          },
+          "physical_native_pairs": 3351
+        }
+      ]
+    },
+    {
+      "pair": 4,
+      "round": 2,
+      "contrast": [
+        "A1",
+        "C0"
+      ],
+      "observations_in_order": [
+        {
+          "arm": "C0",
+          "solve_ms": 57.70000000298023,
+          "replay_ms": 37.8999999910593,
+          "advance_boundary_output_bytes": 128352,
+          "howard_native_solves": 3,
+          "resident_counts": {
+            "inputBytes": 24592,
+            "outputBytes": 128352,
+            "acknowledgments": 6,
+            "nativeRows": 4584,
+            "hits": 0,
+            "commits": 3
+          },
+          "physical_native_pairs": 4584
+        },
+        {
+          "arm": "A1",
+          "solve_ms": 70.79999999701977,
+          "replay_ms": 38.30000001192093,
+          "advance_boundary_output_bytes": 128352,
+          "howard_native_solves": 3,
+          "resident_counts": null,
+          "physical_native_pairs": 4584
+        }
+      ]
+    },
+    {
+      "pair": 5,
+      "round": 2,
+      "contrast": [
+        "A1",
+        "C1"
+      ],
+      "observations_in_order": [
+        {
+          "arm": "A1",
+          "solve_ms": 63.80000001192093,
+          "replay_ms": 39.8999999910593,
+          "advance_boundary_output_bytes": 128352,
+          "howard_native_solves": 3,
+          "resident_counts": null,
+          "physical_native_pairs": 4584
+        },
+        {
+          "arm": "C1",
+          "solve_ms": 59.3999999910593,
+          "replay_ms": 41.20000000298023,
+          "advance_boundary_output_bytes": 128352,
+          "howard_native_solves": 3,
+          "resident_counts": {
+            "inputBytes": 24592,
+            "outputBytes": 128352,
+            "acknowledgments": 6,
+            "nativeRows": 3351,
+            "hits": 1233,
+            "commits": 3
+          },
+          "physical_native_pairs": 3351
+        }
+      ]
+    },
+    {
+      "pair": 6,
+      "round": 2,
+      "contrast": [
+        "C0",
+        "C1"
+      ],
+      "observations_in_order": [
+        {
+          "arm": "C1",
+          "solve_ms": 66.29999999701977,
+          "replay_ms": 39.29999999701977,
+          "advance_boundary_output_bytes": 128352,
+          "howard_native_solves": 3,
+          "resident_counts": {
+            "inputBytes": 24592,
+            "outputBytes": 128352,
+            "acknowledgments": 6,
+            "nativeRows": 3351,
+            "hits": 1233,
+            "commits": 3
+          },
+          "physical_native_pairs": 3351
+        },
+        {
+          "arm": "C0",
+          "solve_ms": 65.6000000089407,
+          "replay_ms": 38.3999999910593,
+          "advance_boundary_output_bytes": 128352,
+          "howard_native_solves": 3,
+          "resident_counts": {
+            "inputBytes": 24592,
+            "outputBytes": 128352,
+            "acknowledgments": 6,
+            "nativeRows": 4584,
+            "hits": 0,
+            "commits": 3
+          },
+          "physical_native_pairs": 4584
+        }
+      ]
+    },
+    {
+      "pair": 7,
+      "round": 3,
+      "contrast": [
+        "A1",
+        "C0"
+      ],
+      "observations_in_order": [
+        {
+          "arm": "A1",
+          "solve_ms": 61.1000000089407,
+          "replay_ms": 40.20000000298023,
+          "advance_boundary_output_bytes": 128352,
+          "howard_native_solves": 3,
+          "resident_counts": null,
+          "physical_native_pairs": 4584
+        },
+        {
+          "arm": "C0",
+          "solve_ms": 58.79999999701977,
+          "replay_ms": 37.599999994039536,
+          "advance_boundary_output_bytes": 128352,
+          "howard_native_solves": 3,
+          "resident_counts": {
+            "inputBytes": 24592,
+            "outputBytes": 128352,
+            "acknowledgments": 6,
+            "nativeRows": 4584,
+            "hits": 0,
+            "commits": 3
+          },
+          "physical_native_pairs": 4584
+        }
+      ]
+    },
+    {
+      "pair": 8,
+      "round": 3,
+      "contrast": [
+        "A1",
+        "C1"
+      ],
+      "observations_in_order": [
+        {
+          "arm": "C1",
+          "solve_ms": 57.5,
+          "replay_ms": 40.70000000298023,
+          "advance_boundary_output_bytes": 128352,
+          "howard_native_solves": 3,
+          "resident_counts": {
+            "inputBytes": 24592,
+            "outputBytes": 128352,
+            "acknowledgments": 6,
+            "nativeRows": 3351,
+            "hits": 1233,
+            "commits": 3
+          },
+          "physical_native_pairs": 3351
+        },
+        {
+          "arm": "A1",
+          "solve_ms": 57,
+          "replay_ms": 40.20000000298023,
+          "advance_boundary_output_bytes": 128352,
+          "howard_native_solves": 3,
+          "resident_counts": null,
+          "physical_native_pairs": 4584
+        }
+      ]
+    },
+    {
+      "pair": 9,
+      "round": 3,
+      "contrast": [
+        "C0",
+        "C1"
+      ],
+      "observations_in_order": [
+        {
+          "arm": "C0",
+          "solve_ms": 61.900000005960464,
+          "replay_ms": 39.1000000089407,
+          "advance_boundary_output_bytes": 128352,
+          "howard_native_solves": 3,
+          "resident_counts": {
+            "inputBytes": 24592,
+            "outputBytes": 128352,
+            "acknowledgments": 6,
+            "nativeRows": 4584,
+            "hits": 0,
+            "commits": 3
+          },
+          "physical_native_pairs": 4584
+        },
+        {
+          "arm": "C1",
+          "solve_ms": 62.900000005960464,
+          "replay_ms": 38.1000000089407,
+          "advance_boundary_output_bytes": 128352,
+          "howard_native_solves": 3,
+          "resident_counts": {
+            "inputBytes": 24592,
+            "outputBytes": 128352,
+            "acknowledgments": 6,
+            "nativeRows": 3351,
+            "hits": 1233,
+            "commits": 3
+          },
+          "physical_native_pairs": 3351
+        }
+      ]
+    },
+    {
+      "pair": 10,
+      "round": 4,
+      "contrast": [
+        "A1",
+        "C0"
+      ],
+      "observations_in_order": [
+        {
+          "arm": "C0",
+          "solve_ms": 60,
+          "replay_ms": 39.79999999701977,
+          "advance_boundary_output_bytes": 128352,
+          "howard_native_solves": 3,
+          "resident_counts": {
+            "inputBytes": 24592,
+            "outputBytes": 128352,
+            "acknowledgments": 6,
+            "nativeRows": 4584,
+            "hits": 0,
+            "commits": 3
+          },
+          "physical_native_pairs": 4584
+        },
+        {
+          "arm": "A1",
+          "solve_ms": 71.69999998807907,
+          "replay_ms": 40.79999999701977,
+          "advance_boundary_output_bytes": 128352,
+          "howard_native_solves": 3,
+          "resident_counts": null,
+          "physical_native_pairs": 4584
+        }
+      ]
+    },
+    {
+      "pair": 11,
+      "round": 4,
+      "contrast": [
+        "A1",
+        "C1"
+      ],
+      "observations_in_order": [
+        {
+          "arm": "A1",
+          "solve_ms": 80.1000000089407,
+          "replay_ms": 39.3999999910593,
+          "advance_boundary_output_bytes": 128352,
+          "howard_native_solves": 3,
+          "resident_counts": null,
+          "physical_native_pairs": 4584
+        },
+        {
+          "arm": "C1",
+          "solve_ms": 60.20000000298023,
+          "replay_ms": 44.099999994039536,
+          "advance_boundary_output_bytes": 128352,
+          "howard_native_solves": 3,
+          "resident_counts": {
+            "inputBytes": 24592,
+            "outputBytes": 128352,
+            "acknowledgments": 6,
+            "nativeRows": 3351,
+            "hits": 1233,
+            "commits": 3
+          },
+          "physical_native_pairs": 3351
+        }
+      ]
+    },
+    {
+      "pair": 12,
+      "round": 4,
+      "contrast": [
+        "C0",
+        "C1"
+      ],
+      "observations_in_order": [
+        {
+          "arm": "C1",
+          "solve_ms": 55.6000000089407,
+          "replay_ms": 37.69999998807907,
+          "advance_boundary_output_bytes": 128352,
+          "howard_native_solves": 3,
+          "resident_counts": {
+            "inputBytes": 24592,
+            "outputBytes": 128352,
+            "acknowledgments": 6,
+            "nativeRows": 3351,
+            "hits": 1233,
+            "commits": 3
+          },
+          "physical_native_pairs": 3351
+        },
+        {
+          "arm": "C0",
+          "solve_ms": 60.79999999701977,
+          "replay_ms": 41.29999999701977,
+          "advance_boundary_output_bytes": 128352,
+          "howard_native_solves": 3,
+          "resident_counts": {
+            "inputBytes": 24592,
+            "outputBytes": 128352,
+            "acknowledgments": 6,
+            "nativeRows": 4584,
+            "hits": 0,
+            "commits": 3
+          },
+          "physical_native_pairs": 4584
+        }
+      ]
+    },
+    {
+      "pair": 13,
+      "round": 5,
+      "contrast": [
+        "A1",
+        "C0"
+      ],
+      "observations_in_order": [
+        {
+          "arm": "A1",
+          "solve_ms": 71.40000000596046,
+          "replay_ms": 50,
+          "advance_boundary_output_bytes": 128352,
+          "howard_native_solves": 3,
+          "resident_counts": null,
+          "physical_native_pairs": 4584
+        },
+        {
+          "arm": "C0",
+          "solve_ms": 57.29999999701977,
+          "replay_ms": 38.29999999701977,
+          "advance_boundary_output_bytes": 128352,
+          "howard_native_solves": 3,
+          "resident_counts": {
+            "inputBytes": 24592,
+            "outputBytes": 128352,
+            "acknowledgments": 6,
+            "nativeRows": 4584,
+            "hits": 0,
+            "commits": 3
+          },
+          "physical_native_pairs": 4584
+        }
+      ]
+    },
+    {
+      "pair": 14,
+      "round": 5,
+      "contrast": [
+        "A1",
+        "C1"
+      ],
+      "observations_in_order": [
+        {
+          "arm": "C1",
+          "solve_ms": 57.70000000298023,
+          "replay_ms": 40.099999994039536,
+          "advance_boundary_output_bytes": 128352,
+          "howard_native_solves": 3,
+          "resident_counts": {
+            "inputBytes": 24592,
+            "outputBytes": 128352,
+            "acknowledgments": 6,
+            "nativeRows": 3351,
+            "hits": 1233,
+            "commits": 3
+          },
+          "physical_native_pairs": 3351
+        },
+        {
+          "arm": "A1",
+          "solve_ms": 60.3999999910593,
+          "replay_ms": 44.900000005960464,
+          "advance_boundary_output_bytes": 128352,
+          "howard_native_solves": 3,
+          "resident_counts": null,
+          "physical_native_pairs": 4584
+        }
+      ]
+    },
+    {
+      "pair": 15,
+      "round": 5,
+      "contrast": [
+        "C0",
+        "C1"
+      ],
+      "observations_in_order": [
+        {
+          "arm": "C0",
+          "solve_ms": 57,
+          "replay_ms": 38.1000000089407,
+          "advance_boundary_output_bytes": 128352,
+          "howard_native_solves": 3,
+          "resident_counts": {
+            "inputBytes": 24592,
+            "outputBytes": 128352,
+            "acknowledgments": 6,
+            "nativeRows": 4584,
+            "hits": 0,
+            "commits": 3
+          },
+          "physical_native_pairs": 4584
+        },
+        {
+          "arm": "C1",
+          "solve_ms": 56.79999999701977,
+          "replay_ms": 37.29999999701977,
+          "advance_boundary_output_bytes": 128352,
+          "howard_native_solves": 3,
+          "resident_counts": {
+            "inputBytes": 24592,
+            "outputBytes": 128352,
+            "acknowledgments": 6,
+            "nativeRows": 3351,
+            "hits": 1233,
+            "commits": 3
+          },
+          "physical_native_pairs": 3351
+        }
+      ]
+    }
+  ]
+}

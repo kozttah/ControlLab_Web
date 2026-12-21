@@ -48,7 +48,7 @@
       "2026-12-17": 39,
       "2026-12-19": 1,
       "2026-12-20": 39,
-      "2026-12-21": 6
+      "2026-12-21": 7
     }
   },
   "audit_reference": {
@@ -5360,8 +5360,12 @@
         "WP-P13-COV-06-F7-LEVELS"
       ],
       "acceptance_cmd": "cargo test --locked --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && cargo build --locked --release --target wasm32-unknown-unknown --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && python -m pytest -q tests/unit/f6/test_rust_grid_pipeline.py tests/unit/f6/test_rust_training_pipeline.py tests/unit/f6/test_rust_cov_lqr.py",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/FASE_13_COBERTURA_RUST.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/FASE_13_COBERTURA_RUST.md",
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-COV-07-F6-LQR.md",
+      "assessed_commit": "32e541c8eaf5a495916429629242807845f934fe",
+      "acceptance_scope": "host_prepared_runtime_lqr_region_boundary_gradient_physical_action_grid_meshless_injected_only"
     },
     {
       "wp_id": "WP-P13-COV-08-F6-GPI",

@@ -1,0 +1,13 @@
+# Perda C isolada no alvo pontual: verificação funcional privada em Chromium
+
+O ensaio confirmou em Chromium real a execução do ator pela composição privada C-only, em um único alvo pontual com valor terminal zero e custo unitário. Trata-se do refinamento do ator com crítico assinado congelado, não de habilitação da rota no produto. A referência sem o marcador privado executou o método principal em Python, embora já tenha executado 1.724 linhas da avaliação terminal em Rust. Essa evidência terminal não valida C.
+
+Na composição privada, a requisição aceita e o estágio ator registraram 143 linhas RK4 de visita, 131 linhas retidas de um passo e 450 linhas terminais de C. A MLP registrou 366 linhas forward em 149 lotes e 143 linhas VJP em três lotes. São totais associados ao estágio, não uma atribuição browser por call site, nem uma medida de velocidade. A divisão por call site pertence a um oráculo CPU separado. A fase da ponte é ND.
+
+A comparação com Python verificou o crítico congelado exatamente e a ciência do ator dentro do envelope numérico do comparador: para reais comparados, |a−b| ≤ 10⁻⁸ + 10⁻⁸|a|; inteiros e booleanos comparados exatamente. Campos de relógio e digests opacos dependentes do resultado não são usados como equivalência científica; o campo de latência média do ator continua presente e finito/não negativo, mas não se comparam seus valores. Não há alegação de igualdade bit a bit para a ciência do ator.
+
+Uma única RPC forçada do ator realizou duas tentativas HTTP de carregar o WASM inteiro, ambas com 404, e retornou UNSUPPORTED_MODEL, sem resultado; isso não testa remoção de export isolado. O cancelamento sem SAB retornou CANCELLED sem resultado e uma nova execução no Worker substituto passou; não prova que o kernel original foi interrompido. O ensaio usou commitOnSuccess:false; não verifica commitOnSuccess:true.
+
+[Projeção numérica e hashes dos recibos](evidence/FASE_13_C_ONLY_CHROMIUM.json). Preservam-se os dois stops independentes iniciais do fluxo positivo (R1 e R2, AssertionError; R1 parou na comparação de latência diagnóstica no braço legado; R2 parou por uma expectativa incorreta de contadores MLP zerados, não por falha de paridade numérica), e o R1 de cancelamento (AttributeError). Não foram convertidos em passes: os registros com aprovação são o principal R3, o 404 R3 e o cancelamento R2, separados dos stops. Os recibos, executáveis privados e artefatos brutos não são distribuídos; a projeção não contém IDs de requisição, leases, caminhos ou envelopes.
+
+Tempo, frio, RSS/PSS e SAB não foram medidos nesta verificação. Não extrapolar para outros custos, regimes terminais, perdas combinadas ou D/E. Sem mudança de código, Automático, publicação da bancada ou estado de WorkPackage.

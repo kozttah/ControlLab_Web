@@ -1,0 +1,32 @@
+{
+  "manifest_sha256": "51478bf968dc1f07c275c2582cab8f7715215cbd2b41b54d063031a858e88f71",
+  "fixture_sha256": "277155d0ae8e8d2dede469f6df983bcc00c876a609d5a6677157d697635049aa",
+  "receipts_sha256": {
+    "main_pass": "39ed5d9b98ab71d16b78d01be6673c5f9529a161abe626922851a48365dd012e",
+    "unavailable_pass": "e8a0f82504cba9b88ead8f94755afeab9122e1a1867a61bcff95e9dfaa4b21d9",
+    "cancel_pass": "1b9535fcfc0fc6a5e4f02c459c3451a44cc647220785d7105034e004289bfc11",
+    "main_stop_r1": "42d347549e99fdacafa46804a01ffac1e23ae8d477024bb2542912bc585e3237",
+    "main_stop_r2": "7346cadfbc5d8869558bb28bcfbf9181a5e7f4a941b302e7abadcdded2928519",
+    "cancel_stop_r1": "13d5f2c21712b515f7a2d6af0ab9b918cf376d1693515081abb5497b8f4a49dc"
+  },
+  "actor_refine": {
+    "c_native_visit_rk4_rows": 143,
+    "c_native_one_step_retained_rows": 131,
+    "c_native_terminal_rows": 450,
+    "rust_actor_mlp_forward_batches": 149,
+    "rust_actor_mlp_forward_rows": 366,
+    "rust_actor_mlp_vjp_batches": 3,
+    "rust_actor_mlp_vjp_rows": 143
+  },
+  "baseline_terminal_rows": 1724,
+  "denial_whole_wasm_http_404": {
+    "attempts": 2,
+    "code": "UNSUPPORTED_MODEL",
+    "no_result": true
+  },
+  "no_sab_cancel": {
+    "code": "CANCELLED",
+    "no_result": true,
+    "recovery_pass": true
+  }
+}

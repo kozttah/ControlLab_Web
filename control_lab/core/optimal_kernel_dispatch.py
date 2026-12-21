@@ -27,6 +27,7 @@ class KernelRoute:
     adapter: Mapping[str, Any] | None = None
     force_unavailable: bool = False
     stage_adapters: Mapping[str, Any] | None = None
+    required_execution_counts: tuple[str, ...] = ()
 
     def stage_adapter(self, name: str) -> Any:
         return None if self.stage_adapters is None else self.stage_adapters.get(name)
@@ -36,12 +37,24 @@ class KernelRoute:
         return None if sim is None else {"sim_fn": sim["sim_fn"], "counters": {}}
 
     def require_execution(self, stages: list[dict[str, Any]]) -> None:
-        if self.stage_adapters is not None and not any(row["executed_in_rust"] for row in stages):
+        missing = [
+            key
+            for key in self.required_execution_counts
+            if not any(row["operation_counts"].get(key, 0) > 0 for row in stages)
+        ]
+        no_rust = self.stage_adapters is not None and not any(
+            row["executed_in_rust"] for row in stages
+        )
+        if missing or no_rust:
             from control_lab.diagnostics import UnsupportedModelError
 
             raise UnsupportedModelError(
-                "Rust/WASM forçado não executou nenhuma operação neste perfil.",
-                parameters={"engine": self.requested, "reason": "no_wasm_execution"},
+                "Rust/WASM forçado não executou todas as operações exigidas neste perfil.",
+                parameters={
+                    "engine": self.requested,
+                    "reason": "no_wasm_execution",
+                    **({"missing_execution_counts": missing} if missing else {}),
+                },
             )
 
     def capabilities(self) -> dict[str, Any]:
@@ -151,12 +164,39 @@ def resolve_kernel_route(
                     (),
                     "terminal_setup_uses_python_reference" if wants_rust else None,
                 )
-            return _new_route(
+            # The uniform box transport kernel is not the interface for a
+            # resolved LQR terminal. Use the same arbitrary-mesh advance as
+            # adaptive grids, then assemble host stencils and use native Howard.
+            supplied = adapters or {}
+            point_keys = ("advance", "howard", "terminal_kernel")
+            complete = grid_kind in ("uniform", "adaptive") and all(
+                callable(supplied.get(key)) for key in point_keys
+            )
+            forced = requested == "rust_wasm"
+            point_selected = forced and complete
+            return KernelRoute(
                 operation,
                 requested,
-                adapters,
-                terminal=True,
-                strict=adapters is not None and adapters.get("stages_attempted") is True,
+                complete,
+                ("advance", "howard", "terminal_evaluation") if complete else (),
+                "auto_profile_not_promoted"
+                if requested == "auto"
+                else ("wasm_unavailable" if forced and not complete else None),
+                adapter=supplied if point_selected else None,
+                force_unavailable=forced
+                and not complete
+                and supplied.get("stages_attempted") is True,
+                stage_adapters={"terminal_kernel": supplied["terminal_kernel"]}
+                if point_selected
+                else None,
+                required_execution_counts=(
+                    "rust_advance_calls",
+                    "python_stencil_transport_tables",
+                    "rust_howard_solves",
+                    "rust_terminal_rows",
+                )
+                if point_selected
+                else (),
             )
         eligible = (
             operation != "optimal_control.rollout"

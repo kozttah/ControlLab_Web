@@ -1332,13 +1332,16 @@ export class PyodideWorkerRuntime {
               }
             }
             const adaptiveGrid = isPlainObject(problem) && isPlainObject(problem.grid) && problem.grid.kind === "adaptive";
+            const pointGrid = isPlainObject(problem) && isPlainObject(problem.target) && problem.target.kind === "point_lqr";
             const gridRust = request.operation === OPTIMAL_CONTROL_OPERATIONS.solve &&
-              (resolvedPayload.engine === "rust_wasm" || resolvedPayload.engine === "auto") &&
+              (resolvedPayload.engine === "rust_wasm" || (resolvedPayload.engine === "auto" && !pointGrid)) &&
               isPlainObject(problem) && isPlainObject(problem.grid) &&
-              (problem.grid.kind === undefined || problem.grid.kind === "uniform" || adaptiveGrid) &&
-              !(isPlainObject(problem.target) && problem.target.kind === "point_lqr");
+              (problem.grid.kind === undefined || problem.grid.kind === "uniform" || adaptiveGrid);
             if (gridRust) {
-              gridBridge = py.globals?.delete ? await this.optimalRust.openGridBridge(task, adaptiveGrid) : undefined;
+              // Point targets use the advance ABI; Python reassembles stencils for their terminal geometry.
+              gridBridge = py.globals?.delete
+                ? await this.optimalRust.openGridBridge(task, adaptiveGrid || pointGrid)
+                : undefined;
               if (gridBridge && py.globals) {
                 py.globals.set("_cl_grid_bridge", gridBridge);
                 gridMap = (await py.runPythonAsync(GRID_WASM_PYTHON_ADAPTER)) as PyProxyLike;

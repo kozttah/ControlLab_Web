@@ -57,16 +57,20 @@ export function openGridWasmBridge(runtime: OptimalWasmRuntime, options: WasmExe
     },
     howard(n: number, a: number, k: number, tol: number, maxPi: number, maxVi: number,
       warm: boolean, ...args: ArrayProxy[]): string {
-      return borrow(args, ["i32","f64","i32","f64","i32","f64","f64","f64","i32"], views => {
+      const formats: ("i32" | "f64")[] = ["i32","f64","i32","f64","i32","f64","f64","f64","i32"];
+      const hasDirect = args.length === 10;
+      if (hasDirect) formats.push("f64");
+      return borrow(args, formats, views => {
         const { values, policy, ...meta } = runtime.solveHoward({
           n, a, k, tol, maxPi, maxVi, targetMask: views[0] as Int32Array, boundaryValues: views[1] as Float64Array,
           admissible: views[2] as Int32Array, costs: views[3] as Float64Array, indices: views[4] as Int32Array,
           weights: views[5] as Float64Array, initialValues: warm ? views[6] as Float64Array : null,
+          terminalSuccessors: hasDirect ? views[9] as Float64Array : null,
         }, options);
         views[7].set(values);
         views[8].set(policy);
-        copies.howardInputBytes += bytes(views.slice(0, warm ? 7 : 6));
-        copies.howardOutputBytes += bytes(views.slice(7));
+        copies.howardInputBytes += bytes(views.slice(0, warm ? 7 : 6)) + (hasDirect ? views[9].byteLength : 0);
+        copies.howardOutputBytes += bytes(views.slice(7, 9));
         if (warm) adaptiveCopies.howard_warm_starts++;
         return JSON.stringify(meta);
       });
@@ -133,10 +137,11 @@ def _cl_make_grid_kernels(bridge):
         k = tr.indices.shape[-1]
         values = np.empty(n)
         policy = np.empty(n, dtype=np.int32)
+        direct = () if tr.terminal_successors is None else (f(tr.terminal_successors),)
         meta = invoke(bridge.howard, n, a, k, tol, max_pi, max_vi, initial_values is not None,
             i(tr.mesh.target_mask), f(tr.boundary_values()), i(tr.admissible), f(tr.costs),
             i(tr.indices), f(tr.weights), f(initial_values if initial_values is not None else [0.]),
-            values, policy)
+            values, policy, *direct)
         return dict(json.loads(meta), values=values, policy=policy)
     return {"transport":transport, "advance":advance, "howard":howard, "copy_counts":copy_counts}
 _cl_grid_kernels = _cl_make_grid_kernels(_cl_grid_bridge)

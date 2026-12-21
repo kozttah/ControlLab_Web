@@ -63,3 +63,30 @@ test("WP04 active-only uniform transport and Howard call real ABI with global st
   rt.endTask("uniform");
   rt.dispose();
 });
+
+test("Howard receives quadratic LQR successor values, including NaN sentinels", async () => {
+  const rt = new OptimalWasmRuntime();
+  assert.ok((await rt.load({ wasmBytes: new Uint8Array(readFileSync(fileURLToPath(path))) })).wasm_available);
+  rt.beginTask("point-successor");
+  const bridge = openGridWasmBridge(rt, { taskId: "point-successor" });
+  const p = (data: Int32Array | Float64Array) => ({
+    getBuffer: () => ({ data, offset: 0, release() {} }),
+  });
+  try {
+    const value = new Float64Array(2), policy = new Int32Array(2);
+    const meta = JSON.parse(bridge.howard(2, 1, 1, 1e-8, 64, 2000, false, ...[
+      new Int32Array([1, 0]), new Float64Array([0, 0]), new Int32Array([0, 1]),
+      new Float64Array([0, .25]), new Int32Array([0, 0]), new Float64Array([0, 0]),
+      new Float64Array(1), value, policy, new Float64Array([NaN, .2]),
+    ].map(p)));
+    assert.equal(meta.status, "converged");
+    assert.deepEqual([...policy], [-1, 0]);
+    assert.ok(Math.abs(value[1] - 1/3) < 1e-8);
+    assert.deepEqual(bridge.copyCounts(), {
+      transportInputBytes: 0, transportOutputBytes: 0, howardInputBytes: 88, howardOutputBytes: 24,
+    });
+  } finally {
+    rt.endTask("point-successor");
+    rt.dispose();
+  }
+});

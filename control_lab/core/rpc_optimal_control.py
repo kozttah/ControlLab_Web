@@ -34,10 +34,15 @@ from control_lab.optimization.optimal_control.policy import (
     solve_policy,
 )
 from control_lab.optimization.optimal_control.rollout import rollout_policy
-from control_lab.optimization.optimal_control.transport import Transport, build_transport
+from control_lab.optimization.optimal_control.transport import (
+    Transport,
+    build_transport,
+    make_adaptive_advance,
+)
 
 from .optimal_control import (
     CONTRACT_VERSION,
+    GRID_LIMITS,
     OptimalControlProblem,
     _invalid,
     _list,
@@ -221,6 +226,21 @@ def _solve(
             "Rust/WASM forçado indisponível para esta malha.",
             parameters={"engine": engine_requested, "reason": route.fallback_reason},
         )
+    if problem.grid_kind == "uniform" and route.required_execution_counts:
+        # Reserve the mixed route's host, bridge and Wasm advance buffers.
+        budget = problem.grid_budget()
+        peak = budget["estimated_bytes"] + budget["pairs"] * (80 + 24 * len(problem.states))
+        limit = GRID_LIMITS[problem.profile][3]
+        if peak > limit:
+            raise ResourceLimitError(
+                "Pico estimado não comporta o transporte LQR em Rust/WASM.",
+                parameters={
+                    "field": "grid",
+                    "estimated_peak_bytes": peak,
+                    "memory_budget_bytes": limit,
+                    "resource_reason": "point_grid_peak_memory",
+                },
+            )
     _SESSION = None
     history = _BoundedHistory(boundaries=True)
     adaptive_history = _BoundedHistory()
@@ -264,6 +284,8 @@ def _solve(
             report.pop("policy_stop_reason", None)
         if route.adapter is not None:
             now = adaptive_counts()
+            if route.stage_adapter("terminal_kernel") is not None:
+                now.update({k: v for k, v in terminal_counts.items() if k.startswith("rust_")})
             report["operation_counts"] = {
                 name: count - completed_counts.get(name, 0)
                 for name, count in now.items()
@@ -367,9 +389,20 @@ def _solve(
         if route.adapter is not None:
             transport_args = {
                 "engine": engine_requested,
-                "transport_kernel": route.adapter["transport"],
                 "rust_report": transport_report,
             }
+            if route.stage_adapter("terminal_kernel") is None:
+                transport_args["transport_kernel"] = route.adapter["transport"]
+            else:
+                transport_args["adaptive_advance"] = make_adaptive_advance(
+                    problem,
+                    np.asarray([x.lower for x in problem.states]),
+                    np.asarray([x.upper for x in problem.states]),
+                    terminal_args["terminal"],
+                    route.adapter["advance"],
+                    cancel_check,
+                    transport_report,
+                )
             howard_args = {
                 "engine": engine_requested,
                 "howard_kernel": route.adapter["howard"],
@@ -386,9 +419,19 @@ def _solve(
                 fallback_reason=transport_report.get("transport_fallback_reason")
                 or route.fallback_reason,
                 operation_counts={
-                    key: val
+                    (
+                        "python_stencil_transport_tables"
+                        if key == "hybrid_advance_transport_tables"
+                        else key
+                    ): val
                     for key, val in transport_report.items()
-                    if key in ("rust_transport_tables", "python_transport_tables")
+                    if key
+                    in (
+                        "rust_transport_tables",
+                        "python_transport_tables",
+                        "rust_advance_calls",
+                        "hybrid_advance_transport_tables",
+                    )
                 }
                 if route.adapter is not None
                 else {"python_transport_tables": 1},

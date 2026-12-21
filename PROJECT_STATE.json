@@ -48,7 +48,7 @@
       "2026-12-17": 39,
       "2026-12-19": 1,
       "2026-12-20": 39,
-      "2026-12-21": 21
+      "2026-12-21": 22
     }
   },
   "audit_reference": {
@@ -5934,8 +5934,12 @@
         "WP-P13-POINT-GPI-DIRECT"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/oracles/test_rust_cov_base.py tests/oracles/test_reverse_gpi_oracles.py && python -m pytest -q tests/oracles/test_rust_cov_base.py -k rust_max_gpi_gn_oracle && python -m pytest -q tests/performance/test_rust_cov_profiles.py -k rust_max_gpi_gn_baseline_artifacts",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/FASE_13_RUST_MAX.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/FASE_13_RUST_MAX.md",
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-MAX-01-F9-BASE.md",
+      "assessed_commit": "e0aa294e7de3857d4e44dd773e2f6a5aa8bc927c",
+      "acceptance_scope": "baseline_r5_paired_50_warm_20_cold_10_profiles_host_gn_no_auto"
     },
     {
       "wp_id": "WP-P13-MAX-02-F6-GPI-GN",
@@ -5969,7 +5973,7 @@
       "dependencies": [
         "WP-P13-MAX-02-F6-GPI-GN"
       ],
-      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && npm --prefix web run typecheck && npm --prefix web run test:unit:f7 && npm --prefix web run build && (out=$(node --test --test-name-pattern=03-f7-gpi-gn-wasm tests/unit/f7/rust_cov_bridge.test.ts) && printf '%s\\n' \"$out\" | grep -E '^# pass [1-9][0-9]*$')",
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && npm --prefix web run typecheck && npm --prefix web run test:unit:f7 && npm --prefix web run build && bash -o pipefail -c 'out=$(node --test --test-reporter=tap --test-name-pattern=03-f7-gpi-gn-wasm tests/unit/f7/rust_cov_bridge.test.ts) && printf '\"'\"'%s\\n'\"'\"' \"$out\" | grep -Eq '\"'\"'^# pass [1-9][0-9]*$'\"'\"' && printf '\"'\"'%s\\n'\"'\"' \"$out\" | grep -E '\"'\"'^ok [[:digit:]]+ - 03-f7-gpi-gn-wasm([[:space:]:]|$)'\"'\"' | grep -Eiv '\"'\"' #[[:space:]]*(skip|todo)([[:space:]]|$)'\"'\"''",
       "status": "PENDING",
       "origin_ref": "docs/architecture/FASE_13_RUST_MAX.md"
     },
@@ -6045,7 +6049,7 @@
       "dependencies": [
         "WP-P13-MAX-06-F6-TRACE"
       ],
-      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && npm --prefix web run typecheck && npm --prefix web run test:unit:f7 && npm --prefix web run build && (out=$(node --test --test-name-pattern=07-f7-trace tests/unit/f7/rust_cov_bridge.test.ts) && printf '%s\\n' \"$out\" | grep -E '^# pass [1-9][0-9]*$') && (out=$(node --test --test-name-pattern=07-f7-gpi-gn-full tests/unit/f7/rust_cov_bridge.test.ts) && printf '%s\\n' \"$out\" | grep -E '^# pass [1-9][0-9]*$')",
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && npm --prefix web run typecheck && npm --prefix web run test:unit:f7 && npm --prefix web run build && bash -o pipefail -c 'out=$(node --test --test-reporter=tap --test-name-pattern=07-f7-trace tests/unit/f7/rust_cov_bridge.test.ts) && printf '\"'\"'%s\\n'\"'\"' \"$out\" | grep -Eq '\"'\"'^# pass [1-9][0-9]*$'\"'\"' && printf '\"'\"'%s\\n'\"'\"' \"$out\" | grep -E '\"'\"'^ok [[:digit:]]+ - 07-f7-trace([[:space:]:]|$)'\"'\"' | grep -Eiv '\"'\"' #[[:space:]]*(skip|todo)([[:space:]]|$)'\"'\"'' && bash -o pipefail -c 'out=$(node --test --test-reporter=tap --test-name-pattern=07-f7-gpi-gn-full tests/unit/f7/rust_cov_bridge.test.ts) && printf '\"'\"'%s\\n'\"'\"' \"$out\" | grep -Eq '\"'\"'^# pass [1-9][0-9]*$'\"'\"' && printf '\"'\"'%s\\n'\"'\"' \"$out\" | grep -E '\"'\"'^ok [[:digit:]]+ - 07-f7-gpi-gn-full([[:space:]:]|$)'\"'\"' | grep -Eiv '\"'\"' #[[:space:]]*(skip|todo)([[:space:]]|$)'\"'\"''",
       "status": "PENDING",
       "origin_ref": "docs/architecture/FASE_13_RUST_MAX.md"
     },
@@ -6081,7 +6085,7 @@
       "dependencies": [
         "WP-P13-MAX-08-F6-RESIDENT"
       ],
-      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && npm --prefix web run typecheck && npm --prefix web run test:unit:f7 && npm --prefix web run build && (out=$(node --test --test-name-pattern=09-f7-resident tests/unit/f7/rust_cov_bridge.test.ts) && printf '%s\\n' \"$out\" | grep -E '^# pass [1-9][0-9]*$')",
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && npm --prefix web run typecheck && npm --prefix web run test:unit:f7 && npm --prefix web run build && bash -o pipefail -c 'out=$(node --test --test-reporter=tap --test-name-pattern=09-f7-resident tests/unit/f7/rust_cov_bridge.test.ts) && printf '\"'\"'%s\\n'\"'\"' \"$out\" | grep -Eq '\"'\"'^# pass [1-9][0-9]*$'\"'\"' && printf '\"'\"'%s\\n'\"'\"' \"$out\" | grep -E '\"'\"'^ok [[:digit:]]+ - 09-f7-resident([[:space:]:]|$)'\"'\"' | grep -Eiv '\"'\"' #[[:space:]]*(skip|todo)([[:space:]]|$)'\"'\"''",
       "status": "PENDING",
       "origin_ref": "docs/architecture/FASE_13_RUST_MAX.md"
     },
@@ -6138,7 +6142,7 @@
       "dependencies": [
         "WP-P13-MAX-11-F6-POINT-LOSS"
       ],
-      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && npm --prefix web run typecheck && npm --prefix web run test:unit:f7 && npm --prefix web run build && python -m pytest -q tests/unit/f7/rust_point_rb_browser.py tests/unit/f7/rust_point_vi_browser.py && (out=$(node --test --test-name-pattern=12-f7-point-loss tests/unit/f7/rust_cov_bridge.test.ts) && printf '%s\\n' \"$out\" | grep -E '^# pass [1-9][0-9]*$') && python -m pytest -q tests/unit/f7/rust_point_rb_absent_browser.py",
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && npm --prefix web run typecheck && npm --prefix web run test:unit:f7 && npm --prefix web run build && python -m pytest -q tests/unit/f7/rust_point_rb_browser.py tests/unit/f7/rust_point_vi_browser.py && bash -o pipefail -c 'out=$(node --test --test-reporter=tap --test-name-pattern=12-f7-point-loss tests/unit/f7/rust_cov_bridge.test.ts) && printf '\"'\"'%s\\n'\"'\"' \"$out\" | grep -Eq '\"'\"'^# pass [1-9][0-9]*$'\"'\"' && printf '\"'\"'%s\\n'\"'\"' \"$out\" | grep -E '\"'\"'^ok [[:digit:]]+ - 12-f7-point-loss([[:space:]:]|$)'\"'\"' | grep -Eiv '\"'\"' #[[:space:]]*(skip|todo)([[:space:]]|$)'\"'\"'' && python -m pytest -q tests/unit/f7/rust_point_rb_absent_browser.py",
       "status": "PENDING",
       "origin_ref": "docs/architecture/FASE_13_RUST_MAX.md"
     },
@@ -6212,7 +6216,7 @@
       "dependencies": [
         "WP-P13-MAX-15-F6-SPECIALIZE"
       ],
-      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && npm --prefix web run typecheck && npm --prefix web run test:unit:f7 && npm --prefix web run build && (out=$(node --test --test-name-pattern=16-f7-specialize tests/unit/f7/rust_cov_bridge.test.ts) && printf '%s\\n' \"$out\" | grep -E '^# pass [1-9][0-9]*$')",
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && npm --prefix web run typecheck && npm --prefix web run test:unit:f7 && npm --prefix web run build && bash -o pipefail -c 'out=$(node --test --test-reporter=tap --test-name-pattern=16-f7-specialize tests/unit/f7/rust_cov_bridge.test.ts) && printf '\"'\"'%s\\n'\"'\"' \"$out\" | grep -Eq '\"'\"'^# pass [1-9][0-9]*$'\"'\"' && printf '\"'\"'%s\\n'\"'\"' \"$out\" | grep -E '\"'\"'^ok [[:digit:]]+ - 16-f7-specialize([[:space:]:]|$)'\"'\"' | grep -Eiv '\"'\"' #[[:space:]]*(skip|todo)([[:space:]]|$)'\"'\"''",
       "status": "PENDING",
       "origin_ref": "docs/architecture/FASE_13_RUST_MAX.md"
     },
@@ -6274,7 +6278,7 @@
       "dependencies": [
         "WP-P13-MAX-18-F1-AUTO-DECISION"
       ],
-      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && npm --prefix web run typecheck && node --test tests/unit/f8/rust_cov_ui.test.ts && (out=$(node --test --test-name-pattern=19-f8-ui tests/unit/f8/rust_cov_ui.test.ts) && printf '%s\\n' \"$out\" | grep -E '^# pass [1-9][0-9]*$')",
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && npm --prefix web run typecheck && node --test tests/unit/f8/rust_cov_ui.test.ts && bash -o pipefail -c 'out=$(node --test --test-reporter=tap --test-name-pattern=19-f8-ui tests/unit/f8/rust_cov_ui.test.ts) && printf '\"'\"'%s\\n'\"'\"' \"$out\" | grep -Eq '\"'\"'^# pass [1-9][0-9]*$'\"'\"' && printf '\"'\"'%s\\n'\"'\"' \"$out\" | grep -E '\"'\"'^ok [[:digit:]]+ - 19-f8-ui([[:space:]:]|$)'\"'\"' | grep -Eiv '\"'\"' #[[:space:]]*(skip|todo)([[:space:]]|$)'\"'\"''",
       "status": "PENDING",
       "origin_ref": "docs/architecture/FASE_13_RUST_MAX.md"
     },

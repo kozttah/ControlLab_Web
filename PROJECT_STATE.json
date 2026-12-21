@@ -48,7 +48,7 @@
       "2026-12-17": 39,
       "2026-12-19": 1,
       "2026-12-20": 39,
-      "2026-12-21": 25
+      "2026-12-21": 26
     }
   },
   "audit_reference": {
@@ -6027,8 +6027,12 @@
         "WP-P13-MAX-04-F1-GPI-GN-ROUTE"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && npm --prefix web run build && python -m pytest -q tests/wasm/test_rust_cov_worker.py tests/unit/f7/rust_point_gpi_browser.py && python -m pytest -q tests/unit/f7/rust_point_gpi_absent_browser.py && python -m pytest -q tests/wasm/test_rust_cov_worker.py -k rust_max_gpi_gn",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/FASE_13_RUST_MAX.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/FASE_13_RUST_MAX.md",
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-MAX-05-F9-GPI-GN-GATE.md",
+      "assessed_commit": "f894056c6d4fb7f89c3b199ba02e41c6c900ee31",
+      "acceptance_scope": "measured_worker_abba_rk4_gpi_gn_batch_only_exact_candidate_gate_no_automatic_promotion"
     },
     {
       "wp_id": "WP-P13-MAX-06-F6-TRACE",

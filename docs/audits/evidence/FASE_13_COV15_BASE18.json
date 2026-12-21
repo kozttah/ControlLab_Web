@@ -1,0 +1,1102 @@
+{
+  "metadata": {
+    "stock_source": "772d565a89b91e2937e9ac4e0a292b5c5bd5b9b3",
+    "product_equivalent_tip": "ecca727ab7e03f44d4df536932d5054e90c5fbb8",
+    "browser": "158.0.8127.0",
+    "manifest_sha256": "5925cfaaa7cd2b3bb981785777613c7cdaa9841c1f3d4138155cc0b6938c404d",
+    "assets_verified": 48,
+    "wasm_http_200_source": "service_worker",
+    "launcher_sha256": "35740b1eea3300829617f911002f5b285408a02c9ca0bee662aac09a6d57b776",
+    "postchecker_sha256": "5b8b55817b32654a2ea76c869a869bab922cd29c7018a739f64b32fd60d03ba7",
+    "receipts_sha256": {
+      "stock-session": "2d3386a8b1da807f37ae8f9a156274d4a1331f9562d5bd6d2f14034f3aa22cd3",
+      "run-binding": "0f29b9e4e2b7cbb84b5336d07c6d9aa491c64bf7a6257b8413f326b38f55ef03",
+      "supervisor": "2ee2be2bca13538556d8df57fadb84cd20d93011fed08db48a4d2436b1f7637f"
+    },
+    "warm_pairs": 90,
+    "verified_total_arms": 234,
+    "verified_rpc_stages": 416
+  },
+  "profiles": [
+    {
+      "profile": "12d-direct_gpi",
+      "raw_sha256": "7f2c8aae4aa92a6c0c8a481e18705938393c7dec177efa36b9e9cc3a83468921",
+      "warm_pairs": [
+        {
+          "ordinal": 1,
+          "order": [
+            "python",
+            "rust_wasm"
+          ],
+          "python_seconds": 8.417929057002766,
+          "rust_seconds": 0.4792285559960874,
+          "python_over_rust": 17.565583168360888
+        },
+        {
+          "ordinal": 2,
+          "order": [
+            "rust_wasm",
+            "python"
+          ],
+          "python_seconds": 8.264276176007115,
+          "rust_seconds": 0.48885183001402766,
+          "python_over_rust": 16.90548274263384
+        },
+        {
+          "ordinal": 3,
+          "order": [
+            "python",
+            "rust_wasm"
+          ],
+          "python_seconds": 8.431302735989448,
+          "rust_seconds": 0.5029683309985558,
+          "python_over_rust": 16.763088680455425
+        },
+        {
+          "ordinal": 4,
+          "order": [
+            "rust_wasm",
+            "python"
+          ],
+          "python_seconds": 8.259134354011621,
+          "rust_seconds": 0.4988216779893264,
+          "python_over_rust": 16.557288342605567
+        },
+        {
+          "ordinal": 5,
+          "order": [
+            "python",
+            "rust_wasm"
+          ],
+          "python_seconds": 8.433740442997077,
+          "rust_seconds": 0.6582577369990759,
+          "python_over_rust": 12.81221620188707
+        }
+      ],
+      "median": 16.763088680455425,
+      "iqr": 0.34819440002827307,
+      "minimum": 12.81221620188707,
+      "rust_faster_pairs": 5
+    },
+    {
+      "profile": "12d-gpi",
+      "raw_sha256": "b65366ede7f8ecc193f916dec86cb939fc55a76029d428e470d1413c5d15e8ab",
+      "warm_pairs": [
+        {
+          "ordinal": 1,
+          "order": [
+            "python",
+            "rust_wasm"
+          ],
+          "python_seconds": 0.9304711979930289,
+          "rust_seconds": 0.28073505200154614,
+          "python_over_rust": 3.314410478346339
+        },
+        {
+          "ordinal": 2,
+          "order": [
+            "rust_wasm",
+            "python"
+          ],
+          "python_seconds": 1.0282132920110598,
+          "rust_seconds": 0.3103161659819307,
+          "python_over_rust": 3.3134377281231666
+        },
+        {
+          "ordinal": 3,
+          "order": [
+            "python",
+            "rust_wasm"
+          ],
+          "python_seconds": 0.9781975709920516,
+          "rust_seconds": 0.35806689299352,
+          "python_over_rust": 2.731884991695544
+        },
+        {
+          "ordinal": 4,
+          "order": [
+            "rust_wasm",
+            "python"
+          ],
+          "python_seconds": 1.0279118500038749,
+          "rust_seconds": 0.30237643799046054,
+          "python_over_rust": 3.399444271634365
+        },
+        {
+          "ordinal": 5,
+          "order": [
+            "python",
+            "rust_wasm"
+          ],
+          "python_seconds": 0.9222480840107892,
+          "rust_seconds": 0.2811272949911654,
+          "python_over_rust": 3.280535545435997
+        }
+      ],
+      "median": 3.3134377281231666,
+      "iqr": 0.03387493291034227,
+      "minimum": 2.731884991695544,
+      "rust_faster_pairs": 5
+    },
+    {
+      "profile": "12d-harmonic_vi",
+      "raw_sha256": "76dffe0ff41fb8ff94a0273b1316bc9b9e29b8ccd739c6060aace11dcb49466e",
+      "warm_pairs": [
+        {
+          "ordinal": 1,
+          "order": [
+            "python",
+            "rust_wasm"
+          ],
+          "python_seconds": 4.287313981971238,
+          "rust_seconds": 0.597386714987806,
+          "python_over_rust": 7.176781596254197
+        },
+        {
+          "ordinal": 2,
+          "order": [
+            "rust_wasm",
+            "python"
+          ],
+          "python_seconds": 4.07457194699964,
+          "rust_seconds": 0.5827305150014581,
+          "python_over_rust": 6.992206246466164
+        },
+        {
+          "ordinal": 3,
+          "order": [
+            "python",
+            "rust_wasm"
+          ],
+          "python_seconds": 4.1951498450071085,
+          "rust_seconds": 0.6064152930048294,
+          "python_over_rust": 6.9179486292633765
+        },
+        {
+          "ordinal": 4,
+          "order": [
+            "rust_wasm",
+            "python"
+          ],
+          "python_seconds": 4.136471487014205,
+          "rust_seconds": 0.5614645029709209,
+          "python_over_rust": 7.367289410330611
+        },
+        {
+          "ordinal": 5,
+          "order": [
+            "python",
+            "rust_wasm"
+          ],
+          "python_seconds": 4.110581909015309,
+          "rust_seconds": 0.5461734789860202,
+          "python_over_rust": 7.5261470341743255
+        }
+      ],
+      "median": 7.176781596254197,
+      "iqr": 0.3750831638644465,
+      "minimum": 6.9179486292633765,
+      "rust_faster_pairs": 5
+    },
+    {
+      "profile": "12d-new-quadratic-vi-gn",
+      "raw_sha256": "098cdb3eb8a77976281b80f937a5dc57788f70d0ce61af0c763c9b15ed50e6e5",
+      "warm_pairs": [
+        {
+          "ordinal": 1,
+          "order": [
+            "python",
+            "rust_wasm"
+          ],
+          "python_seconds": 4.026249856993672,
+          "rust_seconds": 0.8548512849956751,
+          "python_over_rust": 4.709883376982983
+        },
+        {
+          "ordinal": 2,
+          "order": [
+            "rust_wasm",
+            "python"
+          ],
+          "python_seconds": 3.9543091719970107,
+          "rust_seconds": 0.8838522040168755,
+          "python_over_rust": 4.4739484203645326
+        },
+        {
+          "ordinal": 3,
+          "order": [
+            "python",
+            "rust_wasm"
+          ],
+          "python_seconds": 3.94382692000363,
+          "rust_seconds": 0.8922969050036045,
+          "python_over_rust": 4.419859463692412
+        },
+        {
+          "ordinal": 4,
+          "order": [
+            "rust_wasm",
+            "python"
+          ],
+          "python_seconds": 3.777358039995306,
+          "rust_seconds": 0.7640545640024357,
+          "python_over_rust": 4.94383283336197
+        },
+        {
+          "ordinal": 5,
+          "order": [
+            "python",
+            "rust_wasm"
+          ],
+          "python_seconds": 3.948585884005297,
+          "rust_seconds": 0.8022740049782442,
+          "python_over_rust": 4.921742271971499
+        }
+      ],
+      "median": 4.709883376982983,
+      "iqr": 0.44779385160696616,
+      "minimum": 4.419859463692412,
+      "rust_faster_pairs": 5
+    },
+    {
+      "profile": "20d-direct_gpi",
+      "raw_sha256": "c779da11d79f044d84878552d3bd12a2f44d5df56b4e5f7c159b8d1679d1d574",
+      "warm_pairs": [
+        {
+          "ordinal": 1,
+          "order": [
+            "python",
+            "rust_wasm"
+          ],
+          "python_seconds": 13.221446139999898,
+          "rust_seconds": 0.8051126480131643,
+          "python_over_rust": 16.421858695956935
+        },
+        {
+          "ordinal": 2,
+          "order": [
+            "rust_wasm",
+            "python"
+          ],
+          "python_seconds": 13.37003827400622,
+          "rust_seconds": 0.811302763002459,
+          "python_over_rust": 16.479714951945375
+        },
+        {
+          "ordinal": 3,
+          "order": [
+            "python",
+            "rust_wasm"
+          ],
+          "python_seconds": 13.022147294002934,
+          "rust_seconds": 0.8173244339996018,
+          "python_over_rust": 15.93265385482074
+        },
+        {
+          "ordinal": 4,
+          "order": [
+            "rust_wasm",
+            "python"
+          ],
+          "python_seconds": 13.084787721993052,
+          "rust_seconds": 0.8268241460027639,
+          "python_over_rust": 15.825357526447121
+        },
+        {
+          "ordinal": 5,
+          "order": [
+            "python",
+            "rust_wasm"
+          ],
+          "python_seconds": 12.965012585991644,
+          "rust_seconds": 0.7546130120172165,
+          "python_over_rust": 17.1810085163173
+        }
+      ],
+      "median": 16.421858695956935,
+      "iqr": 0.5470610971246348,
+      "minimum": 15.825357526447121,
+      "rust_faster_pairs": 5
+    },
+    {
+      "profile": "20d-gpi",
+      "raw_sha256": "a7718972e72be9219b8555a6cb50176b0db20c869aeed089291452dab0cc3bed",
+      "warm_pairs": [
+        {
+          "ordinal": 1,
+          "order": [
+            "python",
+            "rust_wasm"
+          ],
+          "python_seconds": 1.3877459450013703,
+          "rust_seconds": 0.43199890898540616,
+          "python_over_rust": 3.2123829855511308
+        },
+        {
+          "ordinal": 2,
+          "order": [
+            "rust_wasm",
+            "python"
+          ],
+          "python_seconds": 1.3467598150018603,
+          "rust_seconds": 0.3857398529944476,
+          "python_over_rust": 3.4913680931517486
+        },
+        {
+          "ordinal": 3,
+          "order": [
+            "python",
+            "rust_wasm"
+          ],
+          "python_seconds": 1.3231525839946698,
+          "rust_seconds": 0.4269995940121589,
+          "python_over_rust": 3.0987209415402694
+        },
+        {
+          "ordinal": 4,
+          "order": [
+            "rust_wasm",
+            "python"
+          ],
+          "python_seconds": 1.3334375169943087,
+          "rust_seconds": 0.3947225079900818,
+          "python_over_rust": 3.378164381312185
+        },
+        {
+          "ordinal": 5,
+          "order": [
+            "python",
+            "rust_wasm"
+          ],
+          "python_seconds": 1.435221427003853,
+          "rust_seconds": 0.4548025760013843,
+          "python_over_rust": 3.1557020622492793
+        }
+      ],
+      "median": 3.2123829855511308,
+      "iqr": 0.2224623190629056,
+      "minimum": 3.0987209415402694,
+      "rust_faster_pairs": 5
+    },
+    {
+      "profile": "20d-harmonic_vi",
+      "raw_sha256": "56ca6cce3776ef4ea8309926e08325fada30b1bf4378f8cff8b56836418f94a0",
+      "warm_pairs": [
+        {
+          "ordinal": 1,
+          "order": [
+            "python",
+            "rust_wasm"
+          ],
+          "python_seconds": 15.171457539006951,
+          "rust_seconds": 1.0814257979945978,
+          "python_over_rust": 14.029124852709256
+        },
+        {
+          "ordinal": 2,
+          "order": [
+            "rust_wasm",
+            "python"
+          ],
+          "python_seconds": 14.866446922009345,
+          "rust_seconds": 1.0683663259842433,
+          "python_over_rust": 13.915121209303821
+        },
+        {
+          "ordinal": 3,
+          "order": [
+            "python",
+            "rust_wasm"
+          ],
+          "python_seconds": 14.984598188995733,
+          "rust_seconds": 1.104259978979826,
+          "python_over_rust": 13.569810075738959
+        },
+        {
+          "ordinal": 4,
+          "order": [
+            "rust_wasm",
+            "python"
+          ],
+          "python_seconds": 14.516806553016067,
+          "rust_seconds": 1.1315292049985146,
+          "python_over_rust": 12.829369749263453
+        },
+        {
+          "ordinal": 5,
+          "order": [
+            "python",
+            "rust_wasm"
+          ],
+          "python_seconds": 14.663172202999704,
+          "rust_seconds": 1.0428770080034155,
+          "python_over_rust": 14.060308253484557
+        }
+      ],
+      "median": 13.915121209303821,
+      "iqr": 0.459314776970297,
+      "minimum": 12.829369749263453,
+      "rust_faster_pairs": 5
+    },
+    {
+      "profile": "6d-direct_gpi",
+      "raw_sha256": "966e32d511e4eb4cdac66ecc1ca89f2af290713b08a6622578403c44f5dbe4fb",
+      "warm_pairs": [
+        {
+          "ordinal": 1,
+          "order": [
+            "python",
+            "rust_wasm"
+          ],
+          "python_seconds": 2.166889464002452,
+          "rust_seconds": 0.4873260559979826,
+          "python_over_rust": 4.4464880080440885
+        },
+        {
+          "ordinal": 2,
+          "order": [
+            "rust_wasm",
+            "python"
+          ],
+          "python_seconds": 2.08658575998561,
+          "rust_seconds": 0.5032941319950623,
+          "python_over_rust": 4.145857516189123
+        },
+        {
+          "ordinal": 3,
+          "order": [
+            "python",
+            "rust_wasm"
+          ],
+          "python_seconds": 2.1615539569902467,
+          "rust_seconds": 0.4722521490039071,
+          "python_over_rust": 4.57711830755981
+        },
+        {
+          "ordinal": 4,
+          "order": [
+            "rust_wasm",
+            "python"
+          ],
+          "python_seconds": 2.0414495180011727,
+          "rust_seconds": 0.5299343779915944,
+          "python_over_rust": 3.852268512448825
+        },
+        {
+          "ordinal": 5,
+          "order": [
+            "python",
+            "rust_wasm"
+          ],
+          "python_seconds": 2.16237287200056,
+          "rust_seconds": 0.5036487269971985,
+          "python_over_rust": 4.29341474740308
+        }
+      ],
+      "median": 4.29341474740308,
+      "iqr": 0.3006304918549656,
+      "minimum": 3.852268512448825,
+      "rust_faster_pairs": 5
+    },
+    {
+      "profile": "6d-gpi",
+      "raw_sha256": "8a96a96b07ec9d0d02bcb2d22a0b0a13e9bbdb02ec589ee862eb4450cc271bf1",
+      "warm_pairs": [
+        {
+          "ordinal": 1,
+          "order": [
+            "python",
+            "rust_wasm"
+          ],
+          "python_seconds": 0.4392953289934667,
+          "rust_seconds": 0.3732085319934413,
+          "python_over_rust": 1.177077401331186
+        },
+        {
+          "ordinal": 2,
+          "order": [
+            "rust_wasm",
+            "python"
+          ],
+          "python_seconds": 0.4008776269911323,
+          "rust_seconds": 0.2638354850059841,
+          "python_over_rust": 1.5194227076090236
+        },
+        {
+          "ordinal": 3,
+          "order": [
+            "python",
+            "rust_wasm"
+          ],
+          "python_seconds": 0.42928697998286225,
+          "rust_seconds": 0.28956315500545315,
+          "python_over_rust": 1.4825331626697387
+        },
+        {
+          "ordinal": 4,
+          "order": [
+            "rust_wasm",
+            "python"
+          ],
+          "python_seconds": 0.5095427250053035,
+          "rust_seconds": 0.266367486998206,
+          "python_over_rust": 1.9129313819322675
+        },
+        {
+          "ordinal": 5,
+          "order": [
+            "python",
+            "rust_wasm"
+          ],
+          "python_seconds": 0.41699784599768464,
+          "rust_seconds": 0.2525066819944186,
+          "python_over_rust": 1.6514329153748966
+        }
+      ],
+      "median": 1.5194227076090236,
+      "iqr": 0.1688997527051579,
+      "minimum": 1.177077401331186,
+      "rust_faster_pairs": 5
+    },
+    {
+      "profile": "6d-harmonic_vi",
+      "raw_sha256": "376190565730e83629fa737e298901531ccd78295eab28feffc00634be5eafc1",
+      "warm_pairs": [
+        {
+          "ordinal": 1,
+          "order": [
+            "python",
+            "rust_wasm"
+          ],
+          "python_seconds": 0.7654694569937419,
+          "rust_seconds": 0.30834343199967407,
+          "python_over_rust": 2.4825223356615913
+        },
+        {
+          "ordinal": 2,
+          "order": [
+            "rust_wasm",
+            "python"
+          ],
+          "python_seconds": 0.765014628006611,
+          "rust_seconds": 0.2940291349950712,
+          "python_over_rust": 2.601832733410704
+        },
+        {
+          "ordinal": 3,
+          "order": [
+            "python",
+            "rust_wasm"
+          ],
+          "python_seconds": 0.7539759750070516,
+          "rust_seconds": 0.3572445440222509,
+          "python_over_rust": 2.1105318125168915
+        },
+        {
+          "ordinal": 4,
+          "order": [
+            "rust_wasm",
+            "python"
+          ],
+          "python_seconds": 0.7659670949942665,
+          "rust_seconds": 0.29392118100076914,
+          "python_over_rust": 2.606028910152828
+        },
+        {
+          "ordinal": 5,
+          "order": [
+            "python",
+            "rust_wasm"
+          ],
+          "python_seconds": 0.7550872570136562,
+          "rust_seconds": 0.29199562800931744,
+          "python_over_rust": 2.5859539821245603
+        }
+      ],
+      "median": 2.5859539821245603,
+      "iqr": 0.11931039774911278,
+      "minimum": 2.1105318125168915,
+      "rust_faster_pairs": 5
+    },
+    {
+      "profile": "adaptive-local-2d",
+      "raw_sha256": "f382e9920df21496375da05e307db0a21206dc32b5c0d0c7f23b6f2dea69ec21",
+      "warm_pairs": [
+        {
+          "ordinal": 1,
+          "order": [
+            "python",
+            "rust_wasm"
+          ],
+          "python_seconds": 0.1663175520079676,
+          "rust_seconds": 0.08096574898809195,
+          "python_over_rust": 2.0541717218280633
+        },
+        {
+          "ordinal": 2,
+          "order": [
+            "rust_wasm",
+            "python"
+          ],
+          "python_seconds": 0.1807218850008212,
+          "rust_seconds": 0.07940214200061746,
+          "python_over_rust": 2.276032868224334
+        },
+        {
+          "ordinal": 3,
+          "order": [
+            "python",
+            "rust_wasm"
+          ],
+          "python_seconds": 0.13551352500508074,
+          "rust_seconds": 0.072430551997968,
+          "python_over_rust": 1.870944253039553
+        },
+        {
+          "ordinal": 4,
+          "order": [
+            "rust_wasm",
+            "python"
+          ],
+          "python_seconds": 0.13865525199798867,
+          "rust_seconds": 0.07212743400305044,
+          "python_over_rust": 1.9223649629920927
+        },
+        {
+          "ordinal": 5,
+          "order": [
+            "python",
+            "rust_wasm"
+          ],
+          "python_seconds": 0.14494954400288407,
+          "rust_seconds": 0.07308750999800395,
+          "python_over_rust": 1.9832327576468634
+        }
+      ],
+      "median": 1.9832327576468634,
+      "iqr": 0.1318067588359706,
+      "minimum": 1.870944253039553,
+      "rust_faster_pairs": 5
+    },
+    {
+      "profile": "adaptive-tensor-1d",
+      "raw_sha256": "92411fcf75e04ef7bb6b30c02c9b622f3aa866705fef018ea6516fd6e264d24e",
+      "warm_pairs": [
+        {
+          "ordinal": 1,
+          "order": [
+            "python",
+            "rust_wasm"
+          ],
+          "python_seconds": 0.16105165999033488,
+          "rust_seconds": 0.06876239700068254,
+          "python_over_rust": 2.342147263841548
+        },
+        {
+          "ordinal": 2,
+          "order": [
+            "rust_wasm",
+            "python"
+          ],
+          "python_seconds": 0.17730459000449628,
+          "rust_seconds": 0.07045122899580747,
+          "python_over_rust": 2.516699744372772
+        },
+        {
+          "ordinal": 3,
+          "order": [
+            "python",
+            "rust_wasm"
+          ],
+          "python_seconds": 0.18013090200838633,
+          "rust_seconds": 0.07394701900193468,
+          "python_over_rust": 2.435945416591757
+        },
+        {
+          "ordinal": 4,
+          "order": [
+            "rust_wasm",
+            "python"
+          ],
+          "python_seconds": 0.17756754900619853,
+          "rust_seconds": 0.06910906900884584,
+          "python_over_rust": 2.5693812918167107
+        },
+        {
+          "ordinal": 5,
+          "order": [
+            "python",
+            "rust_wasm"
+          ],
+          "python_seconds": 0.17816889099776745,
+          "rust_seconds": 0.07385973598866258,
+          "python_over_rust": 2.41226005770067
+        }
+      ],
+      "median": 2.435945416591757,
+      "iqr": 0.10443968667210202,
+      "minimum": 2.342147263841548,
+      "rust_faster_pairs": 5
+    },
+    {
+      "profile": "adaptive-tensor-3d",
+      "raw_sha256": "d92bb4b904d4475243fcfefdb20a83dd3171a593c27d50b4d0b1789d038c3ec4",
+      "warm_pairs": [
+        {
+          "ordinal": 1,
+          "order": [
+            "python",
+            "rust_wasm"
+          ],
+          "python_seconds": 0.6192425990011543,
+          "rust_seconds": 0.17900761800410692,
+          "python_over_rust": 3.459308636724875
+        },
+        {
+          "ordinal": 2,
+          "order": [
+            "rust_wasm",
+            "python"
+          ],
+          "python_seconds": 0.6756727860047249,
+          "rust_seconds": 0.19780837999132928,
+          "python_over_rust": 3.4157945484126726
+        },
+        {
+          "ordinal": 3,
+          "order": [
+            "python",
+            "rust_wasm"
+          ],
+          "python_seconds": 0.7209579229966039,
+          "rust_seconds": 0.20500345999607816,
+          "python_over_rust": 3.5168085602574526
+        },
+        {
+          "ordinal": 4,
+          "order": [
+            "rust_wasm",
+            "python"
+          ],
+          "python_seconds": 0.662234980991343,
+          "rust_seconds": 0.18611334600427654,
+          "python_over_rust": 3.558234781164625
+        },
+        {
+          "ordinal": 5,
+          "order": [
+            "python",
+            "rust_wasm"
+          ],
+          "python_seconds": 0.6133056349935941,
+          "rust_seconds": 0.17941550999239553,
+          "python_over_rust": 3.4183534913987588
+        }
+      ],
+      "median": 3.459308636724875,
+      "iqr": 0.09845506885869382,
+      "minimum": 3.4157945484126726,
+      "rust_faster_pairs": 5
+    },
+    {
+      "profile": "uniform-1d",
+      "raw_sha256": "3d878a71c020f5564aa2a37eeae8187248772fa4ea4272b50a9ee4845cf09094",
+      "warm_pairs": [
+        {
+          "ordinal": 1,
+          "order": [
+            "python",
+            "rust_wasm"
+          ],
+          "python_seconds": 0.05172943499928806,
+          "rust_seconds": 0.03627452300861478,
+          "python_over_rust": 1.4260541754609128
+        },
+        {
+          "ordinal": 2,
+          "order": [
+            "rust_wasm",
+            "python"
+          ],
+          "python_seconds": 0.05031009900267236,
+          "rust_seconds": 0.02631196699803695,
+          "python_over_rust": 1.9120614968248413
+        },
+        {
+          "ordinal": 3,
+          "order": [
+            "python",
+            "rust_wasm"
+          ],
+          "python_seconds": 0.048015553009463474,
+          "rust_seconds": 0.02400955899793189,
+          "python_over_rust": 1.999851518039102
+        },
+        {
+          "ordinal": 4,
+          "order": [
+            "rust_wasm",
+            "python"
+          ],
+          "python_seconds": 0.052125841000815853,
+          "rust_seconds": 0.025929662995622493,
+          "python_over_rust": 2.0102783830864235
+        },
+        {
+          "ordinal": 5,
+          "order": [
+            "python",
+            "rust_wasm"
+          ],
+          "python_seconds": 0.048615698993671685,
+          "rust_seconds": 0.02705080898886081,
+          "python_over_rust": 1.7971994484043354
+        }
+      ],
+      "median": 1.9120614968248413,
+      "iqr": 0.20265206963476667,
+      "minimum": 1.4260541754609128,
+      "rust_faster_pairs": 5
+    },
+    {
+      "profile": "uniform-2d",
+      "raw_sha256": "6b1ece34eb43145a4aeb71d0fd0407a6f08982be81508a5acb9bf08eddf20183",
+      "warm_pairs": [
+        {
+          "ordinal": 1,
+          "order": [
+            "python",
+            "rust_wasm"
+          ],
+          "python_seconds": 0.0670630969980266,
+          "rust_seconds": 0.026929004001431167,
+          "python_over_rust": 2.4903667805338237
+        },
+        {
+          "ordinal": 2,
+          "order": [
+            "rust_wasm",
+            "python"
+          ],
+          "python_seconds": 0.07311252799991053,
+          "rust_seconds": 0.02918030599539634,
+          "python_over_rust": 2.505543568029931
+        },
+        {
+          "ordinal": 3,
+          "order": [
+            "python",
+            "rust_wasm"
+          ],
+          "python_seconds": 0.0753061300056288,
+          "rust_seconds": 0.02832506901177112,
+          "python_over_rust": 2.658638888905571
+        },
+        {
+          "ordinal": 4,
+          "order": [
+            "rust_wasm",
+            "python"
+          ],
+          "python_seconds": 0.08180193300358951,
+          "rust_seconds": 0.027124706990434788,
+          "python_over_rust": 3.0157720425306715
+        },
+        {
+          "ordinal": 5,
+          "order": [
+            "python",
+            "rust_wasm"
+          ],
+          "python_seconds": 0.06079472599958535,
+          "rust_seconds": 0.024736382998526096,
+          "python_over_rust": 2.4577047502542215
+        }
+      ],
+      "median": 2.505543568029931,
+      "iqr": 0.16827210837174755,
+      "minimum": 2.4577047502542215,
+      "rust_faster_pairs": 5
+    },
+    {
+      "profile": "uniform-3d",
+      "raw_sha256": "d445bffb848744f861e533dc35a8f69d57f482ee581361fb0588942bd1c37a4f",
+      "warm_pairs": [
+        {
+          "ordinal": 1,
+          "order": [
+            "python",
+            "rust_wasm"
+          ],
+          "python_seconds": 0.11709525701007806,
+          "rust_seconds": 0.03571962298883591,
+          "python_over_rust": 3.2781772933794944
+        },
+        {
+          "ordinal": 2,
+          "order": [
+            "rust_wasm",
+            "python"
+          ],
+          "python_seconds": 0.1007305829989491,
+          "rust_seconds": 0.02891447900037747,
+          "python_over_rust": 3.4837419341926963
+        },
+        {
+          "ordinal": 3,
+          "order": [
+            "python",
+            "rust_wasm"
+          ],
+          "python_seconds": 0.09852570800285321,
+          "rust_seconds": 0.028319702003500424,
+          "python_over_rust": 3.479051721330791
+        },
+        {
+          "ordinal": 4,
+          "order": [
+            "rust_wasm",
+            "python"
+          ],
+          "python_seconds": 0.09888050200243015,
+          "rust_seconds": 0.02839370099536609,
+          "python_over_rust": 3.482480216952614
+        },
+        {
+          "ordinal": 5,
+          "order": [
+            "python",
+            "rust_wasm"
+          ],
+          "python_seconds": 0.10146403500402812,
+          "rust_seconds": 0.03393050299200695,
+          "python_over_rust": 2.9903486850144874
+        }
+      ],
+      "median": 3.479051721330791,
+      "iqr": 0.20430292357311952,
+      "minimum": 2.9903486850144874,
+      "rust_faster_pairs": 5
+    },
+    {
+      "profile": "uniform-4d",
+      "raw_sha256": "b7ae3c7e1e34f3cf6d0a5f9e847bcb5bd791ceb6e0ef97d90175ee102c207e33",
+      "warm_pairs": [
+        {
+          "ordinal": 1,
+          "order": [
+            "python",
+            "rust_wasm"
+          ],
+          "python_seconds": 0.21121351000329014,
+          "rust_seconds": 0.044264046009629965,
+          "python_over_rust": 4.771672023776116
+        },
+        {
+          "ordinal": 2,
+          "order": [
+            "rust_wasm",
+            "python"
+          ],
+          "python_seconds": 0.24161398199794348,
+          "rust_seconds": 0.04643212699738797,
+          "python_over_rust": 5.203594959402472
+        },
+        {
+          "ordinal": 3,
+          "order": [
+            "python",
+            "rust_wasm"
+          ],
+          "python_seconds": 0.19909053599985782,
+          "rust_seconds": 0.04701889200077858,
+          "python_over_rust": 4.23426685589616
+        },
+        {
+          "ordinal": 4,
+          "order": [
+            "rust_wasm",
+            "python"
+          ],
+          "python_seconds": 0.21433159300067928,
+          "rust_seconds": 0.04159293200063985,
+          "python_over_rust": 5.153077282394569
+        },
+        {
+          "ordinal": 5,
+          "order": [
+            "python",
+            "rust_wasm"
+          ],
+          "python_seconds": 0.20879894601239357,
+          "rust_seconds": 0.044848898993222974,
+          "python_over_rust": 4.655609183269911
+        }
+      ],
+      "median": 4.771672023776116,
+      "iqr": 0.4974680991246574,
+      "minimum": 4.23426685589616,
+      "rust_faster_pairs": 5
+    },
+    {
+      "profile": "uniform-5d",
+      "raw_sha256": "426c6b8b1279e244a4127fa8f769b919c5e791c550f8787d41ea66ee9e61d46c",
+      "warm_pairs": [
+        {
+          "ordinal": 1,
+          "order": [
+            "python",
+            "rust_wasm"
+          ],
+          "python_seconds": 0.6602807529998245,
+          "rust_seconds": 0.15170001600927208,
+          "python_over_rust": 4.352542408166044
+        },
+        {
+          "ordinal": 2,
+          "order": [
+            "rust_wasm",
+            "python"
+          ],
+          "python_seconds": 0.6690820000076201,
+          "rust_seconds": 0.1387939370033564,
+          "python_over_rust": 4.820686079330972
+        },
+        {
+          "ordinal": 3,
+          "order": [
+            "python",
+            "rust_wasm"
+          ],
+          "python_seconds": 0.6802843539917376,
+          "rust_seconds": 0.14011061099881772,
+          "python_over_rust": 4.855337858725617
+        },
+        {
+          "ordinal": 4,
+          "order": [
+            "rust_wasm",
+            "python"
+          ],
+          "python_seconds": 0.7512997919984628,
+          "rust_seconds": 0.25906899900292046,
+          "python_over_rust": 2.8999988222828366
+        },
+        {
+          "ordinal": 5,
+          "order": [
+            "python",
+            "rust_wasm"
+          ],
+          "python_seconds": 0.681294624999282,
+          "rust_seconds": 0.14622201200108975,
+          "python_over_rust": 4.659316444053611
+        }
+      ],
+      "median": 4.659316444053611,
+      "iqr": 0.4681436711649285,
+      "minimum": 2.8999988222828366,
+      "rust_faster_pairs": 5
+    }
+  ]
+}

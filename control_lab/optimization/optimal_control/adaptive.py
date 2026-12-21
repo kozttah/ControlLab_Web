@@ -28,6 +28,7 @@ from .transport import (
     _positive_rates,
     _readonly,
     _target,
+    make_adaptive_advance,
     GridTerminal,
     build_transport,
     check_transport_budget,
@@ -189,12 +190,22 @@ def _sampled_residuals(
     sample: np.ndarray,
     cell_count: int,
     cancel_check: Callable[[], bool] | None,
+    advance=None,
+    stats=None,
 ) -> np.ndarray:
     mesh = transport.mesh
     if not isinstance(mesh, AdaptiveMesh | AdaptiveTensorMesh):
         raise ValidationError("A malha deve ser adaptativa.", parameters={"field": "grid"})
+
+    def measure(name, since):
+        if stats is not None:
+            stats[name] = stats.get(name, 0.0) + perf_counter() - since
+
     _check_cancel(cancel_check)
+    tick = perf_counter()
     interpolated = mesh.interpolate(sample, values)
+    measure("python_initial_interpolation_seconds", tick)
+    tick = perf_counter()
     target = _target(problem, sample, transport.terminal)
     optimal = np.where(target, 0.0, 1.0)
     if transport.terminal is not None:
@@ -205,28 +216,51 @@ def _sampled_residuals(
         interpolated[target] = boundary
     active = np.flatnonzero(~target)
     x = sample[active]
+    measure("python_target_mask_seconds", tick)
     if len(active):
-        for u in transport.actions:
+        # Batch actions without changing their ordering or Python scoring.
+        # Bound extra output to at most 8192 pairs (or one action, if larger).
+        width = max(1, 8192 // len(x)) if advance is not None else 1
+        for begin in range(0, len(transport.actions), width):
+            commands = transport.actions[begin : begin + width]
             _check_cancel(cancel_check)
-            rates = _positive_rates(problem, x, u)
-            y = _advance(problem, x, u, cancel_check)
-            inside = np.all((y >= mesh.lower) & (y <= mesh.upper), axis=1)
-            if not np.any(inside):
-                continue
-            g = _costs(problem, x[inside], y[inside], u, rates[inside])
-            ids, weights, valid = mesh.stencils(y[inside])
-            if not np.all(valid):
-                raise _coverage_error()
-            rows = active[inside]
-            direct = None
-            if transport.terminal is not None:
-                yy = y[inside]
-                hit = _target(problem, yy, transport.terminal)
-                direct = np.full(len(yy), np.nan)
-                direct[hit] = [
-                    transport.terminal.harmonic_value(x, transport.terminal_mode) for x in yy[hit]
-                ]
-            optimal[rows] = np.minimum(optimal[rows], _scores(values, ids, weights, g, direct))
+            tick = perf_counter()
+            accelerated = advance(x, commands) if advance is not None else None
+            if advance is not None:
+                measure("advance_bridge_and_validation_seconds", tick)
+            for j, u in enumerate(commands):
+                _check_cancel(cancel_check)
+                if accelerated is None:
+                    rates = _positive_rates(problem, x, u)
+                    y = _advance(problem, x, u, cancel_check)
+                    inside = np.all((y >= mesh.lower) & (y <= mesh.upper), axis=1)
+                    if not np.any(inside):
+                        continue
+                    g = _costs(problem, x[inside], y[inside], u, rates[inside])
+                else:
+                    inside = accelerated["admissible"][:, j]
+                    if not np.any(inside):
+                        continue
+                    y = accelerated["next_states"][:, j, :]
+                    g = accelerated["costs"][inside, j]
+                tick = perf_counter()
+                ids, weights, valid = mesh.stencils(y[inside])
+                measure("python_successor_stencil_seconds", tick)
+                tick = perf_counter()
+                if not np.all(valid):
+                    raise _coverage_error()
+                rows = active[inside]
+                direct = None
+                if transport.terminal is not None:
+                    yy = y[inside]
+                    hit = _target(problem, yy, transport.terminal)
+                    direct = np.full(len(yy), np.nan)
+                    direct[hit] = [
+                        transport.terminal.harmonic_value(x, transport.terminal_mode)
+                        for x in yy[hit]
+                    ]
+                optimal[rows] = np.minimum(optimal[rows], _scores(values, ids, weights, g, direct))
+                measure("python_bellman_score_and_min_seconds", tick)
     return (interpolated - optimal).reshape(cell_count, -1)
 
 
@@ -236,12 +270,16 @@ def _tensor_indicators(
     mesh: AdaptiveTensorMesh,
     values: np.ndarray,
     cancel_check: Callable[[], bool] | None,
+    advance=None,
+    stats=None,
 ) -> tuple[np.ndarray, np.ndarray]:
     defects = np.empty(mesh.cell_count)
     preferred = np.empty(mesh.cell_count, dtype=np.intp)
     for rows, points in mesh.samples():
         length = rows.stop - rows.start
-        residuals = _sampled_residuals(problem, transport, values, points, length, cancel_check)
+        residuals = _sampled_residuals(
+            problem, transport, values, points, length, cancel_check, advance, stats
+        )
         defects[rows] = np.max(np.abs(residuals), axis=1)
         centre, left, right = residuals[:, :1], residuals[:, 1::2], residuals[:, 2::2]
         contrast = np.maximum(np.abs(left - centre), np.abs(right - centre))
@@ -261,11 +299,15 @@ def sampled_bellman_defects(
     values: np.ndarray,
     *,
     cancel_check: Callable[[], bool] | None = None,
+    adaptive_advance=None,
+    stats=None,
 ) -> np.ndarray:
     """Max empirical defect at deterministic interior samples in each cell."""
     mesh = transport.mesh
     if isinstance(mesh, AdaptiveTensorMesh):
-        return _tensor_indicators(problem, transport, mesh, values, cancel_check)[0]
+        return _tensor_indicators(
+            problem, transport, mesh, values, cancel_check, adaptive_advance, stats
+        )[0]
     if not isinstance(mesh, AdaptiveMesh):
         raise ValidationError("A malha deve ser adaptativa.", parameters={"field": "grid"})
     out = np.empty(mesh.cell_count)
@@ -277,7 +319,9 @@ def sampled_bellman_defects(
             pts[:, None, 0]
             + np.einsum("ij,njk->nik", _SAMPLE_WEIGHTS[:, 1:], pts[:, 1:] - pts[:, :1])
         ).reshape(-1, 2)
-        residuals = _sampled_residuals(problem, transport, values, sample, len(tri), cancel_check)
+        residuals = _sampled_residuals(
+            problem, transport, values, sample, len(tri), cancel_check, adaptive_advance, stats
+        )
         out[start : start + len(tri)] = np.max(np.abs(residuals), axis=1)
     return _readonly(out)
 
@@ -331,6 +375,8 @@ def solve_adaptive(
     terminal: GridTerminal | None = None,
     engine: str = "python",
     rust_report: dict[str, Any] | None = None,
+    advance_kernel: Callable[..., dict[str, Any]] | None = None,
+    howard_kernel: Callable[..., dict[str, Any]] | None = None,
 ) -> AdaptiveSolution:
     """Solve successive local grids; the sampled defect is not an error bound."""
     _check_cancel(cancel_check)
@@ -346,17 +392,54 @@ def solve_adaptive(
             "A malha adaptativa está disponível para 1 a 3 estados.",
             parameters={"field": "grid.kind"},
         )
+    reporter: dict[str, Any] = rust_report if rust_report is not None else {}
+    advance = None
+    if engine in ("auto", "rust_wasm") and advance_kernel is not None:
+        advance = make_adaptive_advance(
+            problem, mesh.lower, mesh.upper, terminal, advance_kernel, cancel_check, reporter
+        )
+
+    def sample_advance(x, u):
+        assert advance is not None
+        result = advance(x, u)
+        if result["picard_failures"]:
+            if engine == "rust_wasm":
+                raise NumericalInconclusiveError("Picard Rust falhou nos indicadores adaptativos.")
+            reporter["python_indicator_fallback_attempts"] = (
+                reporter.get("python_indicator_fallback_attempts", 0) + 1
+            )
+            return None
+        reporter["rust_indicator_advance_batches"] = (
+            reporter.get("rust_indicator_advance_batches", 0) + 1
+        )
+        return result
+
+    def profile_stage(record, name, began, prefix_calls, prefix_time):
+        record[name] = {
+            "seconds": perf_counter() - began,
+            "rust_advance_calls": reporter.get("rust_advance_calls", 0) - prefix_calls,
+            "rust_advance_seconds": reporter.get("rust_advance_seconds", 0.0) - prefix_time,
+        }
+
     history: list[AdaptiveStage] = []
     warm = None
     for level in range(problem.max_refinements + 1):
+        stages: dict[str, Any] = {}
+        prefix_calls = reporter.get("rust_advance_calls", 0)
+        prefix_time = reporter.get("rust_advance_seconds", 0.0)
+        began = perf_counter()
         transport = build_transport(
             problem,
             mesh,
             cancel_check=cancel_check,
             terminal=terminal,
             engine=engine,
-            rust_report=rust_report,
+            rust_report=reporter,
+            adaptive_advance=advance,
         )
+        profile_stage(stages, "transport", began, prefix_calls, prefix_time)
+        t_howard = perf_counter()
+        howard_before = reporter.get("rust_howard_solves", 0)
         solution = solve_policy(
             problem,
             transport,
@@ -364,18 +447,43 @@ def solve_adaptive(
             progress=policy_progress,
             cancel_check=cancel_check,
             engine=engine,
-            rust_report=rust_report,
+            rust_report=reporter,
+            howard_kernel=howard_kernel,
         )
+        stages["howard"] = {
+            "seconds": perf_counter() - t_howard,
+            "rust_solves": reporter.get("rust_howard_solves", 0) - howard_before,
+        }
+        prefix_calls = reporter.get("rust_advance_calls", 0)
+        prefix_time = reporter.get("rust_advance_seconds", 0.0)
+        began = perf_counter()
+        sampler = sample_advance if advance is not None else None
         defects = preferred = None
+        indicator_details: dict[str, float] = {}
         if solution.converged:
             if isinstance(mesh, AdaptiveTensorMesh):
                 defects, preferred = _tensor_indicators(
-                    problem, transport, mesh, solution.values, cancel_check
+                    problem,
+                    transport,
+                    mesh,
+                    solution.values,
+                    cancel_check,
+                    sampler,
+                    indicator_details,
                 )
             else:
                 defects = sampled_bellman_defects(
-                    problem, transport, solution.values, cancel_check=cancel_check
+                    problem,
+                    transport,
+                    solution.values,
+                    cancel_check=cancel_check,
+                    adaptive_advance=sampler,
+                    stats=indicator_details,
                 )
+        profile_stage(stages, "indicators", began, prefix_calls, prefix_time)
+        stages["indicators"]["details"] = indicator_details
+        if rust_report is not None:
+            rust_report.setdefault("adaptive_levels", []).append({"level": level, "stages": stages})
         stage = AdaptiveStage(
             level,
             len(mesh.nodes),
@@ -395,6 +503,7 @@ def solve_adaptive(
         if level == problem.max_refinements:
             return AdaptiveSolution(transport, solution, tuple(history), "refinement_limit")
         refined: AdaptiveMesh | AdaptiveTensorMesh
+        began = perf_counter()
         try:
             if isinstance(mesh, AdaptiveTensorMesh):
                 refined = mesh.refine(problem, defects, problem.adaptive_tolerance, preferred)
@@ -403,10 +512,13 @@ def solve_adaptive(
                 refined = mesh.refine(problem, marks)
         except ResourceLimitError:
             return AdaptiveSolution(transport, solution, tuple(history), "resource_limit")
+        stages["python_mark_refine_seconds"] = perf_counter() - began
         if len(refined.nodes) == len(mesh.nodes):
             return AdaptiveSolution(transport, solution, tuple(history), "mesh_resolution")
+        began = perf_counter()
         warm = mesh.interpolate(refined.nodes, solution.values)
         warm[refined.target_mask] = 0
+        stages["python_prolongation_seconds"] = perf_counter() - began
         mesh = refined
         del transport
     raise AssertionError("adaptive iteration bounds")

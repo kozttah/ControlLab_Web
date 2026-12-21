@@ -10,6 +10,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable
 from dataclasses import dataclass
+from time import perf_counter
 from typing import Any, Protocol, Self
 
 import numpy as np
@@ -446,36 +447,8 @@ def _expand_uniform_rows(rs, rows, n, actions, d, has_terminal):
     return out
 
 
-def _build_transport_rust(
-    problem: OptimalControlProblem,
-    mesh: TransportMesh,
-    actions: np.ndarray,
-    lower: np.ndarray,
-    upper: np.ndarray,
-    terminal: GridTerminal | None,
-    mode: str,
-    nodes_terminal: np.ndarray | None,
-    rust_report: dict[str, Any] | None,
-    kernel: Callable[..., dict[str, Any]] | None = None,
-    cancel_check: Callable[[], bool] | None = None,
-) -> Transport | None:
+def _transport_ir(problem):
     from control_lab.core.optimal_rust_contract import compile_expression_graph
-
-    def _record_fallback(reason: str) -> None:
-        if rust_report is not None:
-            rust_report["transport_fallback_reason"] = reason
-            rust_report.setdefault("fallback_reason", reason)
-
-    if kernel is None:
-        from .rust_bridge import (
-            advance_transport_native,
-            build_transport_uniform_native,
-            native_lib_available,
-        )
-
-        if not native_lib_available():
-            _record_fallback("rust_native_unavailable")
-            return None
 
     symbols = [v.name for v in (*problem.states, *problem.actions)]
     dyn_ir = compile_expression_graph(problem.dynamics, symbols)
@@ -497,10 +470,98 @@ def _build_transport_rust(
         cost_ir = compile_expression_graph([parse_expression(" + ".join(terms))], symbols)
     else:
         cost_ir = compile_expression_graph([problem.cost], symbols)
+    return dyn_ir, cost_ir
+
+
+def make_adaptive_advance(problem, lower, upper, terminal, kernel, cancel_check, report):
+    """Compile once; validate each batch from the trusted advance adapter."""
+    dyn_ir, cost_ir = _transport_ir(problem)
+
+    def run(nodes, actions):
+        _check_cancel(cancel_check)
+        started = perf_counter()
+        raw = kernel(
+            dyn_ir, cost_ir, x_lo=lower, x_hi=upper, nodes=nodes, actions=actions, dt=problem.dt
+        )
+        elapsed = perf_counter() - started
+        _check_cancel(cancel_check)
+        fails = raw.get("picard_failures")
+        if type(fails) is not int or not 0 <= fails <= len(nodes) * len(actions):
+            raise ValidationError("Contagem Picard inválida no avanço Rust.")
+        if report is not None:
+            report["rust_advance_calls"] = report.get("rust_advance_calls", 0) + 1
+            report["rust_advance_seconds"] = report.get("rust_advance_seconds", 0.0) + elapsed
+        if fails:
+            return {"picard_failures": fails}
+        mask = np.asarray(raw.get("admissible"))
+        y, g = np.asarray(raw.get("next_states")), np.asarray(raw.get("costs"))
+        shape = (len(nodes), len(actions))
+        if (
+            mask.shape != shape
+            or mask.dtype.kind not in "biu"
+            or np.any((mask != 0) & (mask != 1))
+            or y.shape != (*shape, len(lower))
+            or g.shape != shape
+            or y.dtype.kind != "f"
+            or g.dtype.kind != "f"
+        ):
+            raise ValidationError("Forma inválida no retorno do avanço Rust.")
+        ok = mask.astype(bool)
+        endpoints = y[ok]
+        if not np.all(
+            np.isfinite(endpoints) & (endpoints >= lower) & (endpoints <= upper)
+        ) or not np.all(np.isfinite(g[ok]) & (g[ok] > 0)):
+            raise ValidationError("Sucessor ou custo inválido no avanço Rust.")
+        # ABI advance does not receive the target geometry. Verify both rates
+        # for nonunit costs with the host, allowing zero only on the target.
+        if cost_ir is not None:
+            for j, u in enumerate(actions):
+                if np.any(ok[:, j]):
+                    ids = np.flatnonzero(ok[:, j])
+                    c0 = _positive_rates(problem, nodes[ids], u)
+                    verified = _costs(problem, nodes[ids], y[ids, j], u, c0)
+                    if not np.allclose(verified, g[ids, j], rtol=1e-12, atol=0):
+                        raise ValidationError("Custo trapezoidal Rust não confirmado.")
+        return {"picard_failures": 0, "admissible": ok, "costs": g, "next_states": y}
+
+    return run
+
+
+def _build_transport_rust(
+    problem: OptimalControlProblem,
+    mesh: TransportMesh,
+    actions: np.ndarray,
+    lower: np.ndarray,
+    upper: np.ndarray,
+    terminal: GridTerminal | None,
+    mode: str,
+    nodes_terminal: np.ndarray | None,
+    rust_report: dict[str, Any] | None,
+    kernel: Callable[..., dict[str, Any]] | None = None,
+    advance: Callable[..., dict[str, Any]] | None = None,
+    cancel_check: Callable[[], bool] | None = None,
+) -> Transport | None:
+    def _record_fallback(reason: str) -> None:
+        if rust_report is not None:
+            rust_report["transport_fallback_reason"] = reason
+            rust_report.setdefault("fallback_reason", reason)
+
+    if kernel is None and advance is None:
+        from .rust_bridge import (
+            advance_transport_native,
+            build_transport_uniform_native,
+            native_lib_available,
+        )
+
+        if not native_lib_available():
+            _record_fallback("rust_native_unavailable")
+            return None
+
+    dyn_ir, cost_ir = _transport_ir(problem)
     n, d = mesh.nodes.shape
     a = len(actions)
 
-    if isinstance(mesh, CartesianMesh):
+    if advance is None and isinstance(mesh, CartesianMesh) and problem.grid_kind != "adaptive":
         lqr_arg = None
         if terminal is not None:
             trim = getattr(terminal, "trim", None)
@@ -594,14 +655,18 @@ def _build_transport_rust(
     admissible = np.zeros(shape, dtype=bool)
     direct = np.full(shape, np.nan) if terminal is not None else None
     if len(active):
-        rs = advance_transport_native(
-            dyn_ir,
-            cost_ir,
-            x_lo=lower,
-            x_hi=upper,
-            nodes=mesh.nodes[active],
-            actions=actions,
-            dt=problem.dt,
+        rs = (
+            advance(mesh.nodes[active], actions)
+            if advance is not None
+            else advance_transport_native(
+                dyn_ir,
+                cost_ir,
+                x_lo=lower,
+                x_hi=upper,
+                nodes=mesh.nodes[active],
+                actions=actions,
+                dt=problem.dt,
+            )
         )
         if rs["picard_failures"] > 0:
             _record_fallback(f"picard_failures_{rs['picard_failures']}")
@@ -624,8 +689,11 @@ def _build_transport_rust(
                 weights[good[hit], j] = 0.0
             costs[good, j] = rs["costs"][inside, j]
             admissible[good, j] = True
-    if rust_report is not None:
-        rust_report["rust_transport_tables"] = int(rust_report.get("rust_transport_tables", 0)) + 1
+    if rust_report is not None and len(active):
+        field = (
+            "hybrid_advance_transport_tables" if advance is not None else "rust_transport_tables"
+        )
+        rust_report[field] = int(rust_report.get(field, 0)) + 1
     return Transport(
         mesh,
         _readonly(actions),
@@ -649,6 +717,7 @@ def build_transport(
     engine: str = "python",
     rust_report: dict[str, Any] | None = None,
     transport_kernel: Callable[..., dict[str, Any]] | None = None,
+    adaptive_advance: Callable[..., dict[str, Any]] | None = None,
 ) -> Transport:
     """Precompute shape (nodes, actions, d+1) and (nodes, actions) tables."""
     _check_cancel(cancel_check)
@@ -697,11 +766,12 @@ def build_transport(
             nodes_terminal,
             rust_report,
             transport_kernel,
+            adaptive_advance,
             cancel_check,
         )
         if accelerated is not None:
             return accelerated
-        if transport_kernel is not None and engine == "rust_wasm":
+        if (transport_kernel is not None or adaptive_advance is not None) and engine == "rust_wasm":
             raise NumericalInconclusiveError("Transporte uniforme Rust não concluiu sem fallback.")
         if rust_report is not None:
             rust_report["python_transport_fallback_attempts"] = (

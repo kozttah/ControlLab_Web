@@ -839,7 +839,10 @@ pub unsafe extern "C" fn cl_transport_advance(
         slice::from_raw_parts_mut(out_costs_ptr, n_nodes * n_actions),
         slice::from_raw_parts_mut(out_next_ptr, n_nodes * n_actions * d),
     );
-    fails as i32
+    match fails {
+        Ok(count) => count as i32,
+        Err(_) => -2,
+    }
 }
 
 /// Compose one candidate per lane with the frozen critic's external tail.

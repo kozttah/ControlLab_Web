@@ -290,7 +290,7 @@ pub fn advance_nodes_actions(
     out_adm: &mut [i32],
     out_costs: &mut [f64],
     out_next_flat: &mut [f64],
-) -> usize {
+) -> Result<usize, StepOutcome> {
     let n = nodes_flat.len() / d;
     let a = actions_flat.len() / m;
     let mut ws_dyn = TapeWorkspace::default();
@@ -329,7 +329,8 @@ pub fn advance_nodes_actions(
                     out_costs[pa] = f64::INFINITY;
                     out_next_flat[pa * d..(pa + 1) * d].copy_from_slice(x);
                 }
-                StepOutcome::DomainExit | StepOutcome::EvalError => {
+                StepOutcome::EvalError => return Err(outcome),
+                StepOutcome::DomainExit => {
                     out_adm[pa] = 0;
                     out_costs[pa] = f64::INFINITY;
                     out_next_flat[pa * d..(pa + 1) * d].copy_from_slice(x);
@@ -337,7 +338,7 @@ pub fn advance_nodes_actions(
             }
         }
     }
-    picard_failures
+    Ok(picard_failures)
 }
 
 #[cfg(test)]

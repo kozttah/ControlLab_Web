@@ -14,8 +14,8 @@ jobs:
     env:
       PRODUCT_SOURCE: f02379ac42d0a307f1af5e3aec3dd82d18bd584b
       PRODUCT_TREE: 5fa45d9057955023f6e003ad261313a080992def
-      CANDIDATE_SOURCE: 1502f07a7d575414681b5ca0b67ba6c36344388b
-      CANDIDATE_TREE: f8c9e898847cb2deb0acc9e2d45464f175e104cb
+      CANDIDATE_SOURCE: 4167882309ca1632aebd7038d77a56fb9c6b1972
+      CANDIDATE_TREE: de29df97eab44baf43b3a186c1c5027a863bbc09
       EXPECTED_MANIFEST: e27db1a6338e5fe2ac121426c78f63571bb2134f9ad90b9e238ef23655635cb1
       RUSTUP_TOOLCHAIN: '1.100.1'
       CONTROLLAB_BROWSER: chromium
@@ -74,33 +74,82 @@ jobs:
           with open(e["CONTROLLAB_COV15_ADAPT_PIN"],"x") as f:json.dump(pin,f,sort_keys=True)
           with open(e["RUNNER_TEMP"]+"/adapt02-public/pin.json","x") as f:json.dump({**pin,"product_source":e["PRODUCT_SOURCE"],"product_tree":e["PRODUCT_TREE"]},f,sort_keys=True)
           PY
-          cmd=$(python -c 'import json;print(next(x["acceptance_cmd"] for x in json.load(open("PROJECT_STATE.json"))["work_packages"] if x["wp_id"]=="WP-P13-COV15-ADAPT-02-F9-WORKER"))')
-          printf %s "$cmd" | sha256sum | grep -q '^d157014f0adb0a17c380b728a06fdd10b023724193336d4e70e2283f74c6b770 '
-          rc=0
-          # Raw logs and corpus are never uploaded; preserve only classification.
-          bash -c "$cmd" > "$RUNNER_TEMP/adapt02-gate.private.log" 2>&1 || rc=$?
-          for label in WORKER CORPUS; do
-            file="reports/COV15-ADAPT-$label.xml"
-            if [ -f "$file" ]; then
-              python -m tests.performance.test_rust_max_point_e_evidence --junit "$file" "$public/$label.xml" > "$RUNNER_TEMP/adapt02-$label.sanitize.log" 2>&1 || { echo "sanitization failed"; exit 1; }
-            elif [ "$rc" = 0 ]; then rc=1
-            fi
-          done
-          if [ "$rc" = 0 ]; then
-            python -m tests.performance.test_rust_cov15_adapt_evidence --receipt "$public/receipt.json" > "$RUNNER_TEMP/adapt02-replay.private.log" 2>&1 || rc=$?
-          fi
-          if [ "$rc" = 0 ]; then
-            python scripts/build_release.py --verify > "$RUNNER_TEMP/adapt02-final.private.log" 2>&1 || rc=$?
-            git diff --exit-code HEAD > "$RUNNER_TEMP/adapt02-git.private.log" 2>&1 || rc=$?
-            test "$(git write-tree)" = "$CANDIDATE_TREE" || rc=1
-            test -s "$public/receipt.json" || rc=1
-          fi
-          if [ "$rc" = 0 ]; then
-            test "$(sha256sum web/dist/release-manifest.json | cut -d' ' -f1)" = "$EXPECTED_MANIFEST"
-            cp web/dist/release-manifest.json "$public/release-manifest.json"
-          fi
-          printf '{"gate_returncode":%d,"performance_evidence":false,"auto_changed":false}\n' "$rc" > "$public/status.json"
-          if [ "$rc" -ne 0 ]; then echo "ADAPT02 gate failed (raw withheld)"; exit "$rc"; fi
+          python - <<'PY'
+          import hashlib,json,os,subprocess,sys
+          from pathlib import Path
+          root=Path(os.environ["RUNNER_TEMP"])
+          public=root/"adapt02-public"
+          labels=("governance","format","reports","pin_env","evidence_env","native_tests","native_build","web_build","build_verify","adaptive_tensor_native","adaptive_ram_browser","worker","worker_junit","corpus","corpus_junit")
+          post=("manifest_pin","sanitize_worker","sanitize_corpus","scientific_replay","final_verify","source_verify","receipt_verify")
+          status={"gate_returncode":1,"performance_evidence":False,"auto_changed":False,"stages":{x:None for x in labels+post},"failed_stage":None}
+          def save():
+              (public/"status.json").write_text(json.dumps(status,sort_keys=True))
+          save()
+          def record(label,rc):
+              assert label in status["stages"] and type(rc) is int
+              status["stages"][label]=rc
+              if rc and status["failed_stage"] is None:status["failed_stage"]=label
+              save()
+              return rc
+          def execute(label,args):
+              try:
+                  with (root/("adapt02-"+label+".private.log")).open("xb") as f:
+                      rc=subprocess.run(args,stdout=f,stderr=subprocess.STDOUT).returncode
+              except Exception:rc=1
+              return record(label,rc)
+          def manifest_pin():
+              try:
+                  raw=Path("web/dist/release-manifest.json").read_bytes()
+                  assert hashlib.sha256(raw).hexdigest()==os.environ["EXPECTED_MANIFEST"]
+                  data=json.loads(raw)["assets"];assert len(data)==len({a["path"] for a in data})==48
+                  dist=Path("web/dist")
+                  for a in data:
+                      p=Path(a["path"]);f=dist/p
+                      assert not p.is_absolute() and ".." not in p.parts and f.is_file() and not f.is_symlink() and f.resolve().is_relative_to(dist.resolve())
+                      b=f.read_bytes();assert len(b)==a["size"] and hashlib.sha256(b).hexdigest()==a["sha256"]
+                  (public/"release-manifest.json").write_bytes(raw)
+                  rc=0
+              except Exception:rc=1
+              return record("manifest_pin",rc)
+          try:
+              literal=next(x["acceptance_cmd"] for x in json.load(open("PROJECT_STATE.json"))["work_packages"] if x["wp_id"]=="WP-P13-COV15-ADAPT-02-F9-WORKER")
+              assert hashlib.sha256(literal.encode()).hexdigest()=="d157014f0adb0a17c380b728a06fdd10b023724193336d4e70e2283f74c6b770"
+              steps=literal.split(" && ");assert len(steps)==len(labels)
+              # Same commands, unchanged arguments, same exported environment, same
+              # fail-fast semantics as the exact checked literal chain. Logs remain private.
+              rc=0
+              for label,command in zip(labels,steps,strict=True):
+                  rc=execute(label,["bash","-c",command])
+                  if rc:break
+                  if label=="build_verify":
+                      rc=manifest_pin()
+                      if rc:break
+              for name in ("WORKER","CORPUS"):
+                  stage="sanitize_"+name.lower()
+                  file=Path("reports/COV15-ADAPT-"+name+".xml")
+                  if file.is_file():
+                      result=execute(stage,[sys.executable,"-m","tests.performance.test_rust_max_point_e_evidence","--junit",str(file),str(public/(name+".xml"))])
+                      rc=rc or result
+                  elif not rc:
+                      rc=record(stage,1)
+              if not rc:
+                  rc=execute("scientific_replay",[sys.executable,"-m","tests.performance.test_rust_cov15_adapt_evidence","--receipt",str(public/"receipt.json")])
+              if not rc:
+                  rc=execute("final_verify",[sys.executable,"scripts/build_release.py","--verify"])
+              if not rc:
+                  rc=execute("source_verify",["bash","-c",'git diff --exit-code HEAD && test "$(git write-tree)" = "$CANDIDATE_TREE" && test "$(sha256sum web/dist/release-manifest.json | cut -d\' \' -f1)" = "$EXPECTED_MANIFEST"'])
+              if not rc:
+                  rc=record("receipt_verify",0 if (public/"receipt.json").is_file() and (public/"receipt.json").stat().st_size>0 else 1)
+              status["gate_returncode"]=rc
+              save()
+              if rc:
+                  print("ADAPT02 gate failed (raw withheld)")
+                  raise SystemExit(1)
+          except Exception:
+              save()
+              print("ADAPT02 gate failed before a complete receipt (raw withheld)")
+              raise SystemExit(1)
+          PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:

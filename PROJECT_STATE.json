@@ -6321,7 +6321,8 @@
         "WP-P13-MAX-17-F9-MATRIX",
         "WP-P13-MAX-19-F8-UI",
         "WP-P13-COV-15-F9-CLOSE",
-        "WP-P13-MAX-11D-F9-POINT-C-GATE"
+        "WP-P13-MAX-11D-F9-POINT-C-GATE",
+        "WP-P13-MAX-11L-F9-POINT-E"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && npm --prefix web run build && python -m pytest -q tests/oracles/test_rust_cov_base.py tests/wasm/test_rust_cov_worker.py tests/e2e/test_rust_cov_ui.py tests/e2e/test_adaptive_ram.py tests/performance/test_rust_cov_profiles.py && python -m pytest -q tests/e2e/test_rust_cov_ui.py -k rust_max_public_close",
       "status": "PENDING",
@@ -6548,6 +6549,219 @@
       "handoff_ref": "docs/audits/handoffs/WP-P13-MAX-11D-F9-POINT-C-GATE.md",
       "assessed_commit": "a3512813ef43fd46dde7b71eb107f0d63042484b",
       "acceptance_scope": "worker_point_lqr_c_rbc_frozen_critic_scientific_corpus_standard_D_G_only_general_E_release_blocked_no_auto_or_performance"
+    },
+    {
+      "wp_id": "WP-P13-MAX-11E-F6-POINT-D",
+      "front": "f6-optimization-lmi",
+      "phase": "V2.0-Phase-13",
+      "title": "Compor refit D point e gradientes em VI com crítico congelado",
+      "allowed_paths": [
+        "control_lab/optimization/optimal_control/actor_loss_train.py",
+        "control_lab/optimization/optimal_control/actor_network.py",
+        "control_lab/optimization/optimal_control/actor_loss_terms.py",
+        "control_lab/optimization/optimal_control/actor_loss_bptt.py",
+        "control_lab/optimization/optimal_control/harmonic_batch.py",
+        "control_lab/optimization/optimal_control/ellipsoid_vi.py",
+        "control_lab/optimization/optimal_control/reverse_objective.py",
+        "control_lab/optimization/optimal_control/reverse_gpi_rk4.py",
+        "control_lab/optimization/optimal_control/terminal_meshless.py",
+        "control_lab/optimization/optimal_control/terminal_runtime.py",
+        "control_lab/optimization/optimal_control/terminal_lqr.py",
+        "control_lab/optimization/optimal_control/rust_bridge.py",
+        "control_lab/optimization/optimal_control/rust/",
+        "tests/unit/f6/test_ellipsoid_vi_d_native.py",
+        "tests/unit/f6/test_rust_cov_loss.py",
+        "tests/unit/f6/test_rust_cov_lqr.py",
+        "tests/unit/f6/test_rust_cov_direct.py",
+        "tests/unit/f6/test_ellipsoid_vi_rb_native.py",
+        "tests/unit/f6/test_ellipsoid_vi_c_native.py",
+        "tests/unit/f6/test_actor_loss_bptt.py",
+        "tests/unit/f6/test_actor_loss_score.py",
+        "docs/audits/handoffs/WP-P13-MAX-11E-F6-POINT-D.md"
+      ],
+      "dependencies": [
+        "WP-P13-MAX-11D-F9-POINT-C-GATE"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && mkdir -p reports && cargo test --locked --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && cargo build --locked --release --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && python -m pytest -q tests/unit/f6/test_rust_cov_loss.py tests/unit/f6/test_rust_cov_lqr.py tests/unit/f6/test_rust_cov_direct.py tests/unit/f6/test_ellipsoid_vi_rb_native.py tests/unit/f6/test_ellipsoid_vi_c_native.py tests/unit/f6/test_actor_loss_bptt.py tests/unit/f6/test_actor_loss_score.py && python -m pytest -q tests/unit/f6/test_ellipsoid_vi_d_native.py -k rust_max_point_d --junitxml=reports/MAX-11E-D.xml && python -c \"import xml.etree.ElementTree as E; r=E.parse('reports/MAX-11E-D.xml').getroot(); ts=r.findall('.//testcase'); assert len(ts)>=12 and not r.findall('.//skipped') and not r.findall('.//failure') and not r.findall('.//error')\"",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_MAX_POINT_DE.md"
+    },
+    {
+      "wp_id": "WP-P13-MAX-11F-F1-POINT-D",
+      "front": "f1-core-io",
+      "phase": "V2.0-Phase-13",
+      "title": "Despacho interno versionado do refit D point explícito",
+      "allowed_paths": [
+        "control_lab/core/optimal_kernel_dispatch.py",
+        "control_lab/core/rpc_meshless.py",
+        "tests/unit/f1/test_rust_cov_point_vi_d_refit.py",
+        "tests/unit/f1/test_rust_cov_point_vi_refit.py",
+        "tests/unit/f1/test_rust_cov_point_vi_c_refit.py",
+        "docs/audits/handoffs/WP-P13-MAX-11F-F1-POINT-D.md"
+      ],
+      "dependencies": [
+        "WP-P13-MAX-11E-F6-POINT-D"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && mkdir -p reports && cargo test --locked --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && cargo build --locked --release --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && python -m pytest -q tests/unit/f1/test_rust_cov_point_vi_refit.py tests/unit/f1/test_rust_cov_point_vi_c_refit.py && python -m pytest -q tests/unit/f1/test_rust_cov_point_vi_d_refit.py -k rust_max_point_d --junitxml=reports/MAX-11F-D.xml && python -c \"import xml.etree.ElementTree as E; r=E.parse('reports/MAX-11F-D.xml').getroot(); ts=r.findall('.//testcase'); assert len(ts)>=12 and not r.findall('.//skipped') and not r.findall('.//failure') and not r.findall('.//error')\"",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_MAX_POINT_DE.md"
+    },
+    {
+      "wp_id": "WP-P13-MAX-11G-F7-POINT-D",
+      "front": "f7-worker-bridge",
+      "phase": "V2.0-Phase-13",
+      "title": "Compor D point real no Worker sem crédito fictício",
+      "allowed_paths": [
+        "web/worker/",
+        "web/bridge/",
+        "tests/unit/f7/rust_cov_bridge.test.ts",
+        "tests/unit/f7/rust_point_rb_browser.py",
+        "tests/unit/f7/rust_point_rb_absent_browser.py",
+        "tests/unit/f7/rust_point_c_browser.py",
+        "tests/unit/f7/rust_point_c_absent_browser.py",
+        "tests/unit/f7/rust_point_d_browser.py",
+        "tests/unit/f7/rust_point_d_absent_browser.py",
+        "docs/audits/handoffs/WP-P13-MAX-11G-F7-POINT-D.md"
+      ],
+      "dependencies": [
+        "WP-P13-MAX-11F-F1-POINT-D"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && mkdir -p reports && npm --prefix web run build && npm --prefix web run typecheck && npm --prefix web run test:unit:f7 && python -m pytest -q tests/unit/f7/rust_point_rb_browser.py tests/unit/f7/rust_point_rb_absent_browser.py tests/unit/f7/rust_point_c_browser.py tests/unit/f7/rust_point_c_absent_browser.py && python -m pytest -q tests/unit/f7/rust_point_d_browser.py tests/unit/f7/rust_point_d_absent_browser.py -k rust_max_point_d --junitxml=reports/MAX-11G-D.xml && python -c \"import xml.etree.ElementTree as E; r=E.parse('reports/MAX-11G-D.xml').getroot(); ts=r.findall('.//testcase'); assert len(ts)>=13 and not r.findall('.//skipped') and not r.findall('.//failure') and not r.findall('.//error')\"",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_MAX_POINT_DE.md"
+    },
+    {
+      "wp_id": "WP-P13-MAX-11H-F9-POINT-D",
+      "front": "f9-integration-qa",
+      "phase": "V2.0-Phase-13",
+      "title": "Auditar composição D point em Worker real com corpus independente",
+      "allowed_paths": [
+        "tests/wasm/test_rust_cov_worker.py",
+        "tests/wasm/test_rust_max_point_d.py",
+        "tests/performance/test_rust_max_point_d_evidence.py",
+        "tests/oracles/test_rust_max_point_d_oracle.py",
+        ".github/workflows/ci.yml",
+        "docs/audits/FASE_13_MAX_POINT_D.md",
+        "docs/audits/evidence/MAX_POINT_D/",
+        "docs/audits/handoffs/WP-P13-MAX-11H-F9-POINT-D.md"
+      ],
+      "dependencies": [
+        "WP-P13-MAX-11G-F7-POINT-D"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && mkdir -p reports && test -n \"${CONTROLLAB_MAX11D_PIN:-}\" && test -n \"${CONTROLLAB_MAX11D_EVIDENCE:-}\" && test -n \"${CONTROLLAB_MAX11H_PIN:-}\" && test -n \"${CONTROLLAB_MAX11H_EVIDENCE:-}\" && npm --prefix web run build && python scripts/build_release.py --verify && python -m pytest -q tests/oracles/test_actor_loss_oracles.py tests/oracles/test_actor_loss_integration.py tests/oracles/test_rust_max_point_d_oracle.py && python -m pytest -q tests/wasm/test_rust_cov_worker.py tests/wasm/test_rust_max_point_c.py && python -m pytest -q tests/wasm/test_rust_max_point_d.py -k rust_max_point_d --junitxml=reports/MAX-11H-D-WORKER.xml && python -c \"import xml.etree.ElementTree as E; r=E.parse('reports/MAX-11H-D-WORKER.xml').getroot(); ts=r.findall('.//testcase'); assert len(ts)>=14 and not r.findall('.//skipped') and not r.findall('.//failure') and not r.findall('.//error')\" && python -m pytest -q tests/performance/test_rust_max_point_c_evidence.py && python -m pytest -q tests/performance/test_rust_max_point_d_evidence.py -k rust_max_point_d_corpus --junitxml=reports/MAX-11H-D-CORPUS.xml && python -c \"import xml.etree.ElementTree as E; r=E.parse('reports/MAX-11H-D-CORPUS.xml').getroot(); ts=r.findall('.//testcase'); assert len(ts)>=1 and not r.findall('.//skipped') and not r.findall('.//failure') and not r.findall('.//error')\" && python -m pytest -q tests/performance/test_rust_max_point_d_evidence.py -k 'not rust_max_point_d_corpus'",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_MAX_POINT_DE.md"
+    },
+    {
+      "wp_id": "WP-P13-MAX-11I-F6-POINT-E",
+      "front": "f6-optimization-lmi",
+      "phase": "V2.0-Phase-13",
+      "title": "Compor refit E point e gradientes em VI com crítico congelado",
+      "allowed_paths": [
+        "control_lab/optimization/optimal_control/actor_loss_train.py",
+        "control_lab/optimization/optimal_control/actor_network.py",
+        "control_lab/optimization/optimal_control/actor_loss_terms.py",
+        "control_lab/optimization/optimal_control/actor_loss_bptt.py",
+        "control_lab/optimization/optimal_control/harmonic_batch.py",
+        "control_lab/optimization/optimal_control/ellipsoid_vi.py",
+        "control_lab/optimization/optimal_control/reverse_objective.py",
+        "control_lab/optimization/optimal_control/reverse_gpi_rk4.py",
+        "control_lab/optimization/optimal_control/terminal_meshless.py",
+        "control_lab/optimization/optimal_control/terminal_runtime.py",
+        "control_lab/optimization/optimal_control/terminal_lqr.py",
+        "control_lab/optimization/optimal_control/rust_bridge.py",
+        "control_lab/optimization/optimal_control/rust/",
+        "control_lab/optimization/optimal_control/harmonic_score.py",
+        "control_lab/optimization/optimal_control/harmonic_score_batch.py",
+        "control_lab/optimization/optimal_control/ellipsoid_gpi.py",
+        "control_lab/optimization/optimal_control/gpi_batch.py",
+        "tests/unit/f6/test_ellipsoid_vi_e_native.py",
+        "tests/unit/f6/test_rust_cov_loss.py",
+        "tests/unit/f6/test_rust_cov_lqr.py",
+        "tests/unit/f6/test_rust_cov_direct.py",
+        "tests/unit/f6/test_ellipsoid_vi_rb_native.py",
+        "tests/unit/f6/test_ellipsoid_vi_c_native.py",
+        "tests/unit/f6/test_actor_loss_bptt.py",
+        "tests/unit/f6/test_actor_loss_score.py",
+        "tests/unit/f6/test_ellipsoid_vi_d_native.py",
+        "tests/unit/f6/test_ellipsoid_gpi_native.py",
+        "docs/audits/handoffs/WP-P13-MAX-11I-F6-POINT-E.md"
+      ],
+      "dependencies": [
+        "WP-P13-MAX-11H-F9-POINT-D"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && mkdir -p reports && cargo test --locked --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && cargo build --locked --release --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && python -m pytest -q tests/unit/f6/test_rust_cov_loss.py tests/unit/f6/test_rust_cov_lqr.py tests/unit/f6/test_rust_cov_direct.py tests/unit/f6/test_ellipsoid_vi_rb_native.py tests/unit/f6/test_ellipsoid_vi_c_native.py tests/unit/f6/test_actor_loss_bptt.py tests/unit/f6/test_actor_loss_score.py tests/unit/f6/test_ellipsoid_vi_d_native.py tests/unit/f6/test_ellipsoid_gpi_native.py && python -m pytest -q tests/unit/f6/test_ellipsoid_vi_e_native.py -k rust_max_point_e --junitxml=reports/MAX-11I-E.xml && python -c \"import xml.etree.ElementTree as E; r=E.parse('reports/MAX-11I-E.xml').getroot(); ts=r.findall('.//testcase'); assert len(ts)>=12 and not r.findall('.//skipped') and not r.findall('.//failure') and not r.findall('.//error')\"",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_MAX_POINT_DE.md"
+    },
+    {
+      "wp_id": "WP-P13-MAX-11J-F1-POINT-E",
+      "front": "f1-core-io",
+      "phase": "V2.0-Phase-13",
+      "title": "Despacho interno versionado do refit E point explícito",
+      "allowed_paths": [
+        "control_lab/core/optimal_kernel_dispatch.py",
+        "control_lab/core/rpc_meshless.py",
+        "tests/unit/f1/test_rust_cov_point_vi_e_refit.py",
+        "tests/unit/f1/test_rust_cov_point_vi_refit.py",
+        "tests/unit/f1/test_rust_cov_point_vi_c_refit.py",
+        "tests/unit/f1/test_rust_cov_point_vi_d_refit.py",
+        "docs/audits/handoffs/WP-P13-MAX-11J-F1-POINT-E.md"
+      ],
+      "dependencies": [
+        "WP-P13-MAX-11I-F6-POINT-E"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && mkdir -p reports && cargo test --locked --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && cargo build --locked --release --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && python -m pytest -q tests/unit/f1/test_rust_cov_point_vi_refit.py tests/unit/f1/test_rust_cov_point_vi_c_refit.py tests/unit/f1/test_rust_cov_point_vi_d_refit.py && python -m pytest -q tests/unit/f1/test_rust_cov_point_vi_e_refit.py -k rust_max_point_e --junitxml=reports/MAX-11J-E.xml && python -c \"import xml.etree.ElementTree as E; r=E.parse('reports/MAX-11J-E.xml').getroot(); ts=r.findall('.//testcase'); assert len(ts)>=12 and not r.findall('.//skipped') and not r.findall('.//failure') and not r.findall('.//error')\"",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_MAX_POINT_DE.md"
+    },
+    {
+      "wp_id": "WP-P13-MAX-11K-F7-POINT-E",
+      "front": "f7-worker-bridge",
+      "phase": "V2.0-Phase-13",
+      "title": "Compor E point real no Worker sem crédito fictício",
+      "allowed_paths": [
+        "web/worker/",
+        "web/bridge/",
+        "tests/unit/f7/rust_cov_bridge.test.ts",
+        "tests/unit/f7/rust_point_rb_browser.py",
+        "tests/unit/f7/rust_point_rb_absent_browser.py",
+        "tests/unit/f7/rust_point_c_browser.py",
+        "tests/unit/f7/rust_point_c_absent_browser.py",
+        "tests/unit/f7/rust_point_d_browser.py",
+        "tests/unit/f7/rust_point_d_absent_browser.py",
+        "tests/unit/f7/rust_point_e_browser.py",
+        "tests/unit/f7/rust_point_e_absent_browser.py",
+        "docs/audits/handoffs/WP-P13-MAX-11K-F7-POINT-E.md"
+      ],
+      "dependencies": [
+        "WP-P13-MAX-11J-F1-POINT-E"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && mkdir -p reports && npm --prefix web run build && npm --prefix web run typecheck && npm --prefix web run test:unit:f7 && python -m pytest -q tests/unit/f7/rust_point_rb_browser.py tests/unit/f7/rust_point_rb_absent_browser.py tests/unit/f7/rust_point_c_browser.py tests/unit/f7/rust_point_c_absent_browser.py tests/unit/f7/rust_point_d_browser.py tests/unit/f7/rust_point_d_absent_browser.py && python -m pytest -q tests/unit/f7/rust_point_e_browser.py tests/unit/f7/rust_point_e_absent_browser.py -k rust_max_point_e --junitxml=reports/MAX-11K-E.xml && python -c \"import xml.etree.ElementTree as E; r=E.parse('reports/MAX-11K-E.xml').getroot(); ts=r.findall('.//testcase'); assert len(ts)>=13 and not r.findall('.//skipped') and not r.findall('.//failure') and not r.findall('.//error')\"",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_MAX_POINT_DE.md"
+    },
+    {
+      "wp_id": "WP-P13-MAX-11L-F9-POINT-E",
+      "front": "f9-integration-qa",
+      "phase": "V2.0-Phase-13",
+      "title": "Auditar composição E point em Worker real com corpus independente",
+      "allowed_paths": [
+        "tests/wasm/test_rust_cov_worker.py",
+        "tests/wasm/test_rust_max_point_e.py",
+        "tests/performance/test_rust_max_point_e_evidence.py",
+        "tests/oracles/test_rust_max_point_e_oracle.py",
+        ".github/workflows/ci.yml",
+        "docs/audits/FASE_13_MAX_POINT_E.md",
+        "docs/audits/evidence/MAX_POINT_E/",
+        "docs/audits/handoffs/WP-P13-MAX-11L-F9-POINT-E.md"
+      ],
+      "dependencies": [
+        "WP-P13-MAX-11K-F7-POINT-E"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && mkdir -p reports && test -n \"${CONTROLLAB_MAX11D_PIN:-}\" && test -n \"${CONTROLLAB_MAX11D_EVIDENCE:-}\" && test -n \"${CONTROLLAB_MAX11L_PIN:-}\" && test -n \"${CONTROLLAB_MAX11L_EVIDENCE:-}\" && test -n \"${CONTROLLAB_MAX11H_PIN:-}\" && test -n \"${CONTROLLAB_MAX11H_EVIDENCE:-}\" && npm --prefix web run build && python scripts/build_release.py --verify && python -m pytest -q tests/oracles/test_actor_loss_oracles.py tests/oracles/test_actor_loss_integration.py tests/oracles/test_rust_max_point_e_oracle.py && python -m pytest -q tests/wasm/test_rust_cov_worker.py tests/wasm/test_rust_max_point_c.py tests/wasm/test_rust_max_point_d.py && python -m pytest -q tests/wasm/test_rust_max_point_e.py -k rust_max_point_e --junitxml=reports/MAX-11L-E-WORKER.xml && python -c \"import xml.etree.ElementTree as E; r=E.parse('reports/MAX-11L-E-WORKER.xml').getroot(); ts=r.findall('.//testcase'); assert len(ts)>=14 and not r.findall('.//skipped') and not r.findall('.//failure') and not r.findall('.//error')\" && python -m pytest -q tests/performance/test_rust_max_point_c_evidence.py tests/performance/test_rust_max_point_d_evidence.py && python -m pytest -q tests/performance/test_rust_max_point_e_evidence.py -k rust_max_point_e_corpus --junitxml=reports/MAX-11L-E-CORPUS.xml && python -c \"import xml.etree.ElementTree as E; r=E.parse('reports/MAX-11L-E-CORPUS.xml').getroot(); ts=r.findall('.//testcase'); assert len(ts)>=1 and not r.findall('.//skipped') and not r.findall('.//failure') and not r.findall('.//error')\" && python -m pytest -q tests/performance/test_rust_max_point_e_evidence.py -k 'not rust_max_point_e_corpus'",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_MAX_POINT_DE.md"
     }
   ],
   "audit_history": [

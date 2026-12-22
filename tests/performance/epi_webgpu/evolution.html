@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="pt-BR"><meta charset="utf-8">
+<title>EPI-05 · Evolução</title>
+<h1>EPI-05 · Evolução</h1>
+<pre>Verificando WebGPU…</pre>
+<script type="module">
+import {evolve} from "./evolution.mjs";
+function assert(ok,label) {if(!ok) throw Error(label);}
+async function run() {
+  const adapter=await navigator.gpu?.requestAdapter();
+  if(!adapter) throw Error("WebGPU indisponível");
+  const device=await adapter.requestDevice(),U=GPUBufferUsage;
+  const opt={nx:4,ny:2,policies:3,steps:4,seed:52,generations:1,
+    bounds:[[-2,1],[-1,1]],rate:0,budgetBytes:4096};
+  const input=new Float32Array(48);
+  for(let i=0;i<8;i++) {
+    const x=i%4;
+    input.set([-1,0,...(x===2?[-2,i<4?1:-1]:x===3?[0,0]:[-1,0]),1,0],6*i);
+  }
+  const b=device.createBuffer({size:input.byteLength,usage:U.STORAGE|U.COPY_DST});
+  device.queue.writeBuffer(b,0,input);
+  async function test(change) {
+    const r=await evolve(device,b,{...opt,...change});
+    let read;
+    try {
+      read=device.createBuffer({size:b.size,usage:U.MAP_READ|U.COPY_DST});
+      const enc=device.createCommandEncoder();
+      enc.copyBufferToBuffer(r.actions,0,read,0,b.size);
+      device.queue.submit([enc.finish()]);
+      await read.mapAsync(GPUMapMode.READ);
+      const a=new Float32Array(read.getMappedRange()).slice();
+      read.unmap();
+      assert(a.every((v,i)=>v>=opt.bounds[i%2][0] && v<=opt.bounds[i%2][1]),"Caixa");
+      return {a,history:r.history};
+    } finally {read?.destroy();r.destroy();}
+  }
+  try {
+    const single=await test({});
+    assert(single.history[0].accepted,"Composição");
+    // Seed 52: tournaments [1,0] [2,1] and [0,0] [1,1].
+    // Mean costs 23/48, 1/2 and 3/4. Winners 0 and 1 in both crosses.
+    const alpha=.1518154740333557;
+    for(let i=0;i<8;i++) for(let k=0;k<2;k++) {
+      const j=6*i+k;
+      const winner=input[j+(i%4===2?2:0)];
+      assert(single.a[j]===winner && single.a[j+2]===winner,"Elite e comutação");
+      assert(Math.abs(single.a[j+4]-((1-alpha)*input[j]+alpha*input[j+2]))<2e-6,"Convexo");
+    }
+    const mutation={generations:3,rate:1,sigma:.6};
+    const a=await test(mutation), b2=await test(mutation), c=await test({...mutation,seed:53});
+    assert(a.history.length===3 && a.a.every((v,i)=>v===b2.a[i])
+      && JSON.stringify(a.history)===JSON.stringify(b2.history),"Reprodução");
+    assert(a.a.some((v,i)=>i%6>=2 && v!==c.a[i]),"Semente");
+    assert(a.a.some((v,i)=>i%6>=2 && v===opt.bounds[i%2][1]),"Limitação");
+    const first=await test({...mutation,generations:1});
+    assert(first.a.every((v,i)=>i%6>=2 || v===single.a[i]),"Mutação da elite");
+    const rejected=await test({...mutation,steps:1});
+    assert(rejected.history.every(h=>!h.accepted) &&
+      rejected.a.every((v,i)=>i%6>=2 || v===input[i]),"Titular");
+    for(const change of [{budgetBytes:10},{rate:2},{bounds:[[-1,1],[-1,1]]},{maxSweeps:1}]) {
+      let failed=false;
+      try {await test(change);} catch(e) {
+        if(!(e instanceof RangeError) && !e.message.includes("truncada")) throw e;
+        failed=true;
+      }
+      assert(failed,"Entrada aceita");
+    }
+    return "PASS EPI-05 · 3 gerações · 2 cruzamentos · 4 rejeições";
+  } finally {b.destroy();device.destroy();}
+}
+try {document.querySelector("pre").textContent=await run();}
+catch(e) {document.querySelector("pre").textContent="FAIL "+e.message;}
+</script></html>

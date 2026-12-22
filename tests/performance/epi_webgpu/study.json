@@ -10,12 +10,7 @@
     "Rust MAX",
     "EXT-WEBGPU-OPTIMAL"
   ],
-  "reservation": {
-    "package": "EPI-05",
-    "agent": "Codex EPI",
-    "date": "2026-12-22",
-    "base": "67656ed4a68ddf758f7397862cc45a70f3c39521"
-  },
+  "reservation": null,
   "packages": [
     {
       "id": "EPI-01",
@@ -58,11 +53,14 @@
     },
     {
       "id": "EPI-05",
-      "status": "IN_PROGRESS",
+      "status": "ACCEPTED_BY_F9",
       "depends": [
         "EPI-04"
       ],
-      "acceptance": "Completar torneio, dois cruzamentos e mutação limitada. Validar limites, preservação da elite e reprodução multigeração."
+      "acceptance": "Completar torneio, dois cruzamentos e mutação limitada. Validar limites, preservação da elite e reprodução multigeração.",
+      "base": "122f3c24d953c66d1149787a5738e730244c8734",
+      "harness": "evolution.html",
+      "evidence": "2026-12-22 F9 accepted. Chromium/SwiftShader PASS EPI-05, 3 gerações, 2 cruzamentos, sementes 52 e 53, proteção da elite, 4 rejeições. EPI-01 a 04 PASS. Piloto 2D com entradas finitas. Última prole ainda não avaliada."
     },
     {
       "id": "EPI-06",

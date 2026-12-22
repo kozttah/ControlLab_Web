@@ -82,7 +82,7 @@ export async function buildElite(device,actions,options) {
   }
   const owned=[];
   let elite;
-  const destroy=()=>{ owned.forEach(b=>b.destroy()); elite?.destroy(); };
+  const destroy=()=>{ parents.destroy(); owned.forEach(b=>b.destroy()); elite?.destroy(); };
   function make(size,usage) {
     const buffer=device.createBuffer({size,usage});
     owned.push(buffer);
@@ -131,19 +131,18 @@ export async function buildElite(device,actions,options) {
       return result;
     }
     const [missing]=await run("pick");
-    if(missing) return {accepted:false,reason:"missing",missing,owners,destroy};
+    if(missing) return {accepted:false,reason:"missing",missing,owners,parentValues:parents.values,destroy};
     elite=await evaluate(device,candidate,{...options,policies:1,budgetBytes:8*n+24});
-    if(!elite.converged) return {accepted:false,reason:"elite-truncated",owners,destroy};
+    if(!elite.converged) return {accepted:false,reason:"elite-truncated",owners,parentValues:parents.values,destroy};
     begin();
     const [,regressions,exits,timeouts]=await run("audit");
     const accepted=regressions+exits+timeouts===0;
     return {accepted,reason:accepted?"ok":"audit",regressions,exits,timeouts,owners,
-      actions:accepted?candidate:null,values:accepted?elite.values:null,required,destroy};
+      parentValues:parents.values,actions:accepted?candidate:null,values:accepted?elite.values:null,required,destroy};
   } catch(err) {
     destroy();
     throw err;
   } finally {
-    parents.destroy();
     if(scoped) await finish();
   }
 }

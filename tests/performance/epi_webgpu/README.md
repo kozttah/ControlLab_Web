@@ -91,3 +91,29 @@ Como verificação distinta, simular na GPU a partir de cada nó com interpolaç
 Usar actions e values do resultado somente quando accepted for verdadeiro. Em falha preservar a titular e consultar reason. Após submeter as operações consumidoras chamar destroy() no resultado, inclusive em rejeição. Os pais continuam sob responsabilidade do chamador. Para EPI-05 prever inicialização viável. A exigência de cobertura integral pode rejeitar toda uma população aleatória.
 
 Ensaio determinístico sem RNG, malha 4 × 2, P em {1,2,5}. A política constante (−1,0) leva três passos de x=3. As demais ficam paradas em 3 mas saltam de 2 para o alvo trocando de linha. A composição chega em dois passos e reduz o custo harmônico de 3/4 para 2/3. Verificam-se também empates, vetores, ausência de ação, ciclo estacionário, limite de passos, truncamento, chegada com custo saturado e saída pelo controle interpolado mesmo com valores tabulares viáveis. Os pais devem permanecer inalterados em todos os cenários.
+
+## EPI-05 · Reprodução multigeração
+
+Abrir http://127.0.0.1:8080/evolution.html no servidor acima e exigir PASS EPI-05. Repetir elite.html, evaluation.html, population.html e switching.html. Importar evolve de evolution.mjs. O chamador fornece uma população residente finita na ordem do EPI-02 com pelo menos três políticas e duas componentes por ação. Inicializar a coluna zero com uma política viável conhecida quando disponível. A rotina não certifica a titular inicial.
+
+```js
+const result = await evolve(device, population.actions, {
+  nx: 4, ny: 2, policies: 3, bounds: [[-2,1],[-1,1]],
+  seed: 52, generations: 3, rate: 0.1, sigma: 0.05,
+  steps: 4, budgetBytes: 4096
+});
+try {
+  // result.history registra a decisão sobre a elite em cada geração.
+  // result.actions é a nova população. A coluna zero está protegida.
+} finally {
+  result.destroy();
+}
+```
+
+Cada geração avalia a população e testa a elite EPI-04. A seleção reutiliza parentValues até destroy(), sem repetir a avaliação. Se a avaliação dos pais truncar, a rotina falha. Se a composição falhar, mantém a titular e segue reproduzindo. Uma titular preservada pode continuar inviável. A última prole ainda não foi avaliada. Para EPI-06 avaliar a coluna protegida separadamente e distinguir preservação de aprovação.
+
+A aptidão é a média sobre os nós, substituindo inviabilidade por 1. Cada filho recebe dois pais por torneios binários com reposição, desempate pelo menor índice. Colunas ímpares usam comutação local entre os dois pais (primeiro em empate ou ambos inválidos). Pares positivas usam interpolação convexa com coeficiente constante por filho. Mutação por vetor de controle com probabilidade rate, normal de Box–Muller, desvio sigma vezes a largura de cada intervalo e recorte na caixa. Ambos os parâmetros em [0,1]. Fluxos separados por geração, operação e índice, com semente u32. A coluna zero é copiada sem mutação. Não se promete igualdade bit a bit entre dispositivos.
+
+Além dos buffers EPI-04, reservar 16NP + 4P + 48 bytes para duas populações alternadas, aptidões, parâmetros e validação. O orçamento exclui a entrada, driver, histórico JS e leitura integral de teste. O gerador lê apenas diagnósticos, inclusive quatro bytes por geração para detectar pais fora da caixa.
+
+Teste determinístico 4 × 2, três pais com médias 23/48, 1/2 e 3/4. Semente 52, sem mutação, verifica ambos os cruzamentos componente a componente. Três gerações com rate=1 e sigma=0,6, sementes 52 (duas execuções) e 53, verificam caixa, repetição e variação. Com horizonte de um passo, todas as candidatas falham e a titular permanece intacta. Rejeições de orçamento insuficiente, taxa inválida, pai fora da caixa e avaliação truncada. Sem estimativa de desempenho físico.

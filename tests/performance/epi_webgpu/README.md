@@ -265,3 +265,27 @@ Base `6ef7de40e54ad497e12d23904df38e30802faee4`. Implementação em [adaptive.mj
 - **Assimetria multinível:** a vantagem de custo da malha adaptativa combina refino anisotrópico e aquecimento multinível (24–30 gerações acumuladas em 4–5 níveis vs. 8 gerações a frio na uniforme fina), refletido no tempo total maior (~2,2–2,4 s vs. ~1,2–1,6 s em SwiftShader).
 - **Limitações registradas para EPI-09/EPI-10:** (i) acumulador `u32` em `counts[5]` (escala `1e4`) exigirá redução em float/64-bit acima de ~429k nós; (ii) pico transitório de VRAM na cópia de `finalPop` antes do `finally`; (iii) em `double_integrator`, a fronteira da região fisicamente incontrolável mantém `finalMaxDefect ≈ 0,885`, levando o refino ao orçamento de nós/memória.
 
+## EPI-09 · Métodos sem malha (6D–20D) com bases compartilhadas
+
+Base `a0af161b9e46d95732a72fb6e1cabbc6d285b638`. Implementação em [meshfree.mjs](meshfree.mjs), harness em [meshfree.html](meshfree.html) e resultados em [meshfree-results.json](meshfree-results.json). Reprodução: servir `tests/performance/epi_webgpu` localmente e abrir `meshfree.html` (exigir `PASS EPI-09`, `reproducibilityMaxDiff = 0` e 0 avisos WebGPU).
+
+### Arquitetura e efeito da projeção da elite
+- **Bases compartilhadas em lote na GPU:** toda a população de $P$ políticas compartilha a mesma matriz de características $\Phi(X) \in \mathbb{R}^{N \times B}$ ($B = 1 + d + H < N$), com duas famílias implementadas e validadas em `f64` e `WGSL`: **ELM** (`[1, x, tanh(W_in x + b_in)]`) e **Takagi-Sugeno com antecedentes fixos (TS-RBF)** (`[1, x, RBF_gaussiana_normalizada]`). O operador de projeção Ridge $M_{\text{proj}} = (\Phi^T\Phi + \lambda I)^{-1}\Phi^T$ é fatorado uma única vez via Cholesky `f64`, convertendo a avaliação semi-lagrangiana de toda a população ($W_{\text{new}} = M_{\text{proj}} Y$) e a projeção da elite ($\Theta_{\text{cand}} = M_{\text{proj}} U^*$) em multiplicações matriciais em lote na GPU.
+- **Não presunção de monotonicidade após projeção:** cada elite projetada é reavaliada na GPU e auditada em malha fechada sobre conjunto de validação disjunto (`Xval`). Medem-se `actionProjRMSE` nos pontos de colocação e a perda fora do treino `meanOutOfSampleProjLoss` em `Xval`. Quando a projeção pura ($\alpha = 1$) degrada a titular, testa-se um recuo amortecido ($\alpha = 0{,}35$) com nova auditoria GPU; se ambos degradarem, a titular anterior é preservada integralmente.
+
+### Resultados em teste inédito (`RK4 f64`, 64 estados disjuntos, Chromium/SwiftShader)
+
+| Caso (semente) | Base (`B`) | Memória | Chegadas (vs `u=0`) | Custo real (vs `u=0`) | Validação `valH` (ini → fim) | Aceites (`raw`/`damp`/`rej`) | `projRMSE` / `projLoss` |
+| --- | --- | ---: | ---: | ---: | --- | --- | ---: |
+| `coupled_6x2` (12345) | ELM (31) | 161 KB | 64/64 (64/64) | 0,569 (0,905) | 0,3437 → 0,3420 | 0 / 1 / 7 | 0,176 / 0,0075 |
+| `coupled_6x2` (12346) | ELM (31) | 161 KB | 64/64 (64/64) | 0,597 (0,953) | 0,3376 → 0,3359 | 0 / 1 / 7 | 0,155 / 0,0063 |
+| `coupled_6x2` (12345) | TS-RBF (31) | 161 KB | 64/64 (64/64) | 0,570 (0,905) | 0,3437 → 0,3430 | 1 / 0 / 7 | 0,141 / 0,0065 |
+| `undamped_6x3` (12345) | ELM (31) | 166 KB | 64/64 (6/64) | 0,509 (—) | 0,3510 → 0,3510 | 0 / 0 / 8 | 0,140 / 0,0101 |
+| `coupled_12x4` (12345) | ELM (41) | 224 KB | 64/64 (64/64) | 0,621 (0,975) | 0,3617 → 0,3612 | 0 / 1 / 5 | 0,196 / 0,0067 |
+| `coupled_20x4` (12345) | ELM (53) | 362 KB | 64/64 (64/64) | 0,813 (1,064) | 0,4234 → 0,4203 | 1 / 0 / 5 | 0,211 / 0,0049 |
+
+### Parecer F9 e limitações registradas para EPI-10
+- **Parecer F9:** `accepted` (22/12/2026, escopo `research_only`). Reprodutibilidade bit a bit (`reproMaxDiff = 0`), 4 rejeições contratuais (`d=5`, `d=21`, `B>=N`, `budgetBytes`).
+- **Observações técnicas para EPI-10:** (i) explicitar guardas `m <= 8`, `H <= 96` (TS-RBF) e divisibilidade `d % m === 0` em qualquer interface de produção; (ii) em `undamped_6x3`, as 8 projeções foram rejeitadas (`0/0/8`), logo o desempenho `64/64` vem do estabilizador linear inicial — separar baseline da titular inicial no relatório final; (iii) passar `d` ao `BreedMFCfg` para alinhar a escala de mutação `b <= cfg.d`; (iv) refinar contabilidade exata de VRAM em `estimateMeshfreeBytes`; (v) zerar estados dentro do alvo ao calcular `meanOutOfSampleProjLoss`.
+
+

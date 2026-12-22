@@ -122,11 +122,14 @@
     },
     {
       "id": "EPI-09",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "depends": [
         "EPI-08"
       ],
-      "acceptance": "Estudar versão sem malha com bases compartilhadas. Medir perda da elite após projeção em pontos fora do treino."
+      "acceptance": "Estudar versão sem malha com bases compartilhadas. Medir perda da elite após projeção em pontos fora do treino.",
+      "base": "a0af161b9e46d95732a72fb6e1cabbc6d285b638",
+      "harness": "meshfree.html",
+      "evidence": "2026-12-22 F9 accepted. Chromium/SwiftShader PASS EPI-09 (console_warns=0), 4 rejeições contratuais, reproMaxDiff=0. Bases compartilhadas ELM e TS-RBF em lote na GPU para 6D (6x2, 6x3), 12D (12x4) e 20D (20x4), 161-362 KB. 64/64 chegadas em teste inédito RK4 f64 nos 6 casos; perda de projeção medida fora do treino (projRMSE 0.140-0.211, projLoss 0.0049-0.0101) e recuo amortecido alpha=0.35 com proteção estrita da titular. Ver meshfree-results.json e README."
     },
     {
       "id": "EPI-10",

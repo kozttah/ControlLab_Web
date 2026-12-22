@@ -1,0 +1,331 @@
+{
+  "schema": "EPI-09-meshfree/1",
+  "rejectionsPassed": 4,
+  "reproducibilityMaxDiff": 0,
+  "cases": [
+    {
+      "problem": "coupled_6x2",
+      "d": 6,
+      "m": 2,
+      "basisType": "elm",
+      "B": 31,
+      "seed": 12345,
+      "collocationPoints": 384,
+      "estimatedBytes": 164884,
+      "totalMs": 2045.9,
+      "acceptedGenerations": 1,
+      "rawAcceptedGenerations": 0,
+      "dampedAcceptedGenerations": 1,
+      "rejectedGenerations": 7,
+      "projectionMetrics": {
+        "meanActionRMSE": 0.17561,
+        "meanOutOfSampleProjLoss": 0.00748,
+        "maxOutOfSampleProjLoss": 0.071
+      },
+      "validationIncumbent": {
+        "initial": {
+          "arrivals": 96,
+          "exits": 0,
+          "timeouts": 0,
+          "meanHarmonic": 0.34365416666666665
+        },
+        "final": {
+          "arrivals": 96,
+          "exits": 0,
+          "timeouts": 0,
+          "meanHarmonic": 0.3419875
+        }
+      },
+      "unseenTestF64": {
+        "zeroControl": {
+          "total": 64,
+          "arrivals": 64,
+          "arrivalRate": 1,
+          "exits": 0,
+          "timeouts": 0,
+          "meanRealCost": 0.9049946034862718,
+          "meanHarmonicAll": 0.3963703795008131
+        },
+        "learnedPolicy": {
+          "total": 64,
+          "arrivals": 64,
+          "arrivalRate": 1,
+          "exits": 0,
+          "timeouts": 0,
+          "meanRealCost": 0.5687947955986256,
+          "meanHarmonicAll": 0.31639489759637035
+        }
+      }
+    },
+    {
+      "problem": "coupled_6x2",
+      "d": 6,
+      "m": 2,
+      "basisType": "elm",
+      "B": 31,
+      "seed": 12346,
+      "collocationPoints": 384,
+      "estimatedBytes": 164884,
+      "totalMs": 2038.5,
+      "acceptedGenerations": 1,
+      "rawAcceptedGenerations": 0,
+      "dampedAcceptedGenerations": 1,
+      "rejectedGenerations": 7,
+      "projectionMetrics": {
+        "meanActionRMSE": 0.15458,
+        "meanOutOfSampleProjLoss": 0.0063,
+        "maxOutOfSampleProjLoss": 0.03955
+      },
+      "validationIncumbent": {
+        "initial": {
+          "arrivals": 96,
+          "exits": 0,
+          "timeouts": 0,
+          "meanHarmonic": 0.337621875
+        },
+        "final": {
+          "arrivals": 96,
+          "exits": 0,
+          "timeouts": 0,
+          "meanHarmonic": 0.3358583333333333
+        }
+      },
+      "unseenTestF64": {
+        "zeroControl": {
+          "total": 64,
+          "arrivals": 64,
+          "arrivalRate": 1,
+          "exits": 0,
+          "timeouts": 0,
+          "meanRealCost": 0.9532625711181696,
+          "meanHarmonicAll": 0.40415300932036324
+        },
+        "learnedPolicy": {
+          "total": 64,
+          "arrivals": 64,
+          "arrivalRate": 1,
+          "exits": 0,
+          "timeouts": 0,
+          "meanRealCost": 0.5965483214481402,
+          "meanHarmonicAll": 0.3235935646571799
+        }
+      }
+    },
+    {
+      "problem": "coupled_6x2",
+      "d": 6,
+      "m": 2,
+      "basisType": "ts",
+      "B": 31,
+      "seed": 12345,
+      "collocationPoints": 384,
+      "estimatedBytes": 164884,
+      "totalMs": 2024.4,
+      "acceptedGenerations": 1,
+      "rawAcceptedGenerations": 1,
+      "dampedAcceptedGenerations": 0,
+      "rejectedGenerations": 7,
+      "projectionMetrics": {
+        "meanActionRMSE": 0.14116,
+        "meanOutOfSampleProjLoss": 0.0065,
+        "maxOutOfSampleProjLoss": 0.06751
+      },
+      "validationIncumbent": {
+        "initial": {
+          "arrivals": 96,
+          "exits": 0,
+          "timeouts": 0,
+          "meanHarmonic": 0.34365416666666665
+        },
+        "final": {
+          "arrivals": 96,
+          "exits": 0,
+          "timeouts": 0,
+          "meanHarmonic": 0.3430270833333333
+        }
+      },
+      "unseenTestF64": {
+        "zeroControl": {
+          "total": 64,
+          "arrivals": 64,
+          "arrivalRate": 1,
+          "exits": 0,
+          "timeouts": 0,
+          "meanRealCost": 0.9049946034862718,
+          "meanHarmonicAll": 0.3963703795008131
+        },
+        "learnedPolicy": {
+          "total": 64,
+          "arrivals": 64,
+          "arrivalRate": 1,
+          "exits": 0,
+          "timeouts": 0,
+          "meanRealCost": 0.5699957139573865,
+          "meanHarmonicAll": 0.315659810582431
+        }
+      }
+    },
+    {
+      "problem": "undamped_6x3",
+      "d": 6,
+      "m": 3,
+      "basisType": "elm",
+      "B": 31,
+      "seed": 12345,
+      "collocationPoints": 384,
+      "estimatedBytes": 170512,
+      "totalMs": 2246.6,
+      "acceptedGenerations": 0,
+      "rawAcceptedGenerations": 0,
+      "dampedAcceptedGenerations": 0,
+      "rejectedGenerations": 8,
+      "projectionMetrics": {
+        "meanActionRMSE": 0.14038,
+        "meanOutOfSampleProjLoss": 0.01014,
+        "maxOutOfSampleProjLoss": 0.12929
+      },
+      "validationIncumbent": {
+        "initial": {
+          "arrivals": 94,
+          "exits": 2,
+          "timeouts": 0,
+          "meanHarmonic": 0.351046875
+        },
+        "final": {
+          "arrivals": 94,
+          "exits": 2,
+          "timeouts": 0,
+          "meanHarmonic": 0.351046875
+        }
+      },
+      "unseenTestF64": {
+        "zeroControl": {
+          "total": 64,
+          "arrivals": 6,
+          "arrivalRate": 0.09375,
+          "exits": 58,
+          "timeouts": 0,
+          "meanRealCost": 0.01059953905668313,
+          "meanHarmonicAll": 0.9071842886146
+        },
+        "learnedPolicy": {
+          "total": 64,
+          "arrivals": 64,
+          "arrivalRate": 1,
+          "exits": 0,
+          "timeouts": 0,
+          "meanRealCost": 0.5087802949028226,
+          "meanHarmonicAll": 0.301649821648156
+        }
+      }
+    },
+    {
+      "problem": "coupled_12x4",
+      "d": 12,
+      "m": 4,
+      "basisType": "elm",
+      "B": 41,
+      "seed": 12345,
+      "collocationPoints": 384,
+      "estimatedBytes": 229604,
+      "totalMs": 2416.8,
+      "acceptedGenerations": 1,
+      "rawAcceptedGenerations": 0,
+      "dampedAcceptedGenerations": 1,
+      "rejectedGenerations": 5,
+      "projectionMetrics": {
+        "meanActionRMSE": 0.19621,
+        "meanOutOfSampleProjLoss": 0.00675,
+        "maxOutOfSampleProjLoss": 0.08696
+      },
+      "validationIncumbent": {
+        "initial": {
+          "arrivals": 96,
+          "exits": 0,
+          "timeouts": 0,
+          "meanHarmonic": 0.36174270833333333
+        },
+        "final": {
+          "arrivals": 96,
+          "exits": 0,
+          "timeouts": 0,
+          "meanHarmonic": 0.36120104166666667
+        }
+      },
+      "unseenTestF64": {
+        "zeroControl": {
+          "total": 64,
+          "arrivals": 64,
+          "arrivalRate": 1,
+          "exits": 0,
+          "timeouts": 0,
+          "meanRealCost": 0.9746923257813341,
+          "meanHarmonicAll": 0.4258973414324168
+        },
+        "learnedPolicy": {
+          "total": 64,
+          "arrivals": 64,
+          "arrivalRate": 1,
+          "exits": 0,
+          "timeouts": 0,
+          "meanRealCost": 0.6213351061927008,
+          "meanHarmonicAll": 0.346307332748716
+        }
+      }
+    },
+    {
+      "problem": "coupled_20x4",
+      "d": 20,
+      "m": 4,
+      "basisType": "elm",
+      "B": 53,
+      "seed": 12345,
+      "collocationPoints": 512,
+      "estimatedBytes": 370852,
+      "totalMs": 4344.2,
+      "acceptedGenerations": 1,
+      "rawAcceptedGenerations": 1,
+      "dampedAcceptedGenerations": 0,
+      "rejectedGenerations": 5,
+      "projectionMetrics": {
+        "meanActionRMSE": 0.21081,
+        "meanOutOfSampleProjLoss": 0.00485,
+        "maxOutOfSampleProjLoss": 0.07198
+      },
+      "validationIncumbent": {
+        "initial": {
+          "arrivals": 96,
+          "exits": 0,
+          "timeouts": 0,
+          "meanHarmonic": 0.4234395833333333
+        },
+        "final": {
+          "arrivals": 96,
+          "exits": 0,
+          "timeouts": 0,
+          "meanHarmonic": 0.42030625
+        }
+      },
+      "unseenTestF64": {
+        "zeroControl": {
+          "total": 64,
+          "arrivals": 64,
+          "arrivalRate": 1,
+          "exits": 0,
+          "timeouts": 0,
+          "meanRealCost": 1.064126943580852,
+          "meanHarmonicAll": 0.44324498973810467
+        },
+        "learnedPolicy": {
+          "total": 64,
+          "arrivals": 64,
+          "arrivalRate": 1,
+          "exits": 0,
+          "timeouts": 0,
+          "meanRealCost": 0.8127422615382198,
+          "meanHarmonicAll": 0.39489266229217024
+        }
+      }
+    }
+  ]
+}

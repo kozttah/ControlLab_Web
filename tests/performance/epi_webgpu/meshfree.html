@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="pt-BR"><meta charset="utf-8">
+<title>EPI-09 · EPI Sem Malha (6D–20D) com Bases Compartilhadas</title>
+<h1>EPI-09 · EPI Sem Malha (ELM e Takagi-Sugeno) em WebGPU</h1>
+<pre>Executando EPI-09…</pre>
+<script type="module">
+import {
+  MESHFREE_PROBLEMS,
+  sampleStates,
+  solveMeshfreeEPI,
+  evalPolicyF64,
+  evaluateTestSetF64,
+} from "./meshfree.mjs";
+
+function assert(cond, msg) {
+  if (!cond) throw new Error(msg);
+}
+
+async function expectReject(fn, label) {
+  let failed = false;
+  try { await fn(); } catch { failed = true; }
+  assert(failed, "Deveria rejeitar: " + label);
+}
+
+async function runCase(device, problemName, basisType, opts = {}) {
+  const spec = MESHFREE_PROBLEMS[problemName];
+  const seed = opts.seed ?? 12345;
+  const testCount = 64;
+  // Unseen test set (independent seed, never seen during collocation or validation)
+  const testStates = sampleStates(spec.d, testCount, (seed ^ 0x99887766) >>> 0, 0.80, spec.targetRadius);
+
+  const res = await solveMeshfreeEPI(device, {
+    problem: problemName,
+    basisType,
+    hiddenUnits: opts.hiddenUnits ?? 24,
+    collocationPoints: opts.collocationPoints ?? 384,
+    validationPoints: opts.validationPoints ?? 96,
+    policies: opts.policies ?? 16,
+    generations: opts.generations ?? 8,
+    evalSweeps: opts.evalSweeps ?? 12,
+    seed,
+    rate: opts.rate ?? 0.2,
+    sigma: opts.sigma ?? 0.25,
+    ridge: opts.ridge ?? 1e-3,
+  });
+
+  // Zero-control baseline on unseen test set
+  const zeroU = new Float64Array(spec.m);
+  const zeroEval = evaluateTestSetF64(spec, testStates, testCount, () => zeroU);
+
+  // Final learned policy on unseen test set (RK4 f64, 4 substeps)
+  const learnedEval = evaluateTestSetF64(spec, testStates, testCount,
+    x => evalPolicyF64(x, res.finalTheta, res.basis, spec.m));
+
+  const meanActionRMSE = res.history.reduce((s, h) => s + h.actionProjRMSE, 0) / res.history.length;
+  const meanOutProjLoss = res.history.reduce((s, h) => s + h.meanOutOfSampleProjLoss, 0) / res.history.length;
+  const maxOutProjLoss = Math.max(...res.history.map(h => h.maxOutOfSampleProjLoss));
+
+  return {
+    problem: problemName,
+    d: spec.d,
+    m: spec.m,
+    basisType,
+    B: res.B,
+    seed,
+    collocationPoints: res.collocationPoints,
+    estimatedBytes: res.estimatedBytes,
+    totalMs: Number(res.totalMs.toFixed(1)),
+    acceptedGenerations: res.acceptedGenerations,
+    rawAcceptedGenerations: res.history.filter(h => h.rawProjectionAccepted).length,
+    dampedAcceptedGenerations: res.history.filter(h => h.acceptMode === "damped_projection").length,
+    rejectedGenerations: res.rejectedGenerations,
+    projectionMetrics: {
+      meanActionRMSE: Number(meanActionRMSE.toFixed(5)),
+      meanOutOfSampleProjLoss: Number(meanOutProjLoss.toFixed(5)),
+      maxOutOfSampleProjLoss: Number(maxOutProjLoss.toFixed(5)),
+    },
+    validationIncumbent: {
+      initial: res.initialIncumbentAudit,
+      final: res.finalIncumbentAudit,
+    },
+    unseenTestF64: {
+      zeroControl: zeroEval,
+      learnedPolicy: learnedEval,
+    },
+    finalTheta: res.finalTheta,
+  };
+}
+
+async function run() {
+  const adapter = await navigator.gpu?.requestAdapter();
+  if (!adapter) throw new Error("WebGPU indisponível");
+  const device = await adapter.requestDevice();
+  try {
+    // 1. Contract rejections
+    await expectReject(() => solveMeshfreeEPI(device, {
+      problem: { ...MESHFREE_PROBLEMS.coupled_6x2, d: 5 },
+    }), "d=5 (<6)");
+    await expectReject(() => solveMeshfreeEPI(device, {
+      problem: { ...MESHFREE_PROBLEMS.coupled_6x2, d: 21 },
+    }), "d=21 (>20)");
+    await expectReject(() => solveMeshfreeEPI(device, {
+      problem: "coupled_6x2", hiddenUnits: 120, collocationPoints: 100,
+    }), "B >= N");
+    await expectReject(() => solveMeshfreeEPI(device, {
+      problem: "coupled_20x4", budgetBytes: 4096,
+    }), "budgetBytes insuficiente");
+
+    // 2. Reproducibility test (same seed -> identical final weights)
+    const repA = await runCase(device, "coupled_6x2", "elm", { seed: 12345, generations: 4, collocationPoints: 256 });
+    const repB = await runCase(device, "coupled_6x2", "elm", { seed: 12345, generations: 4, collocationPoints: 256 });
+    let repMaxDiff = 0;
+    for (let i = 0; i < repA.finalTheta.length; i++) {
+      repMaxDiff = Math.max(repMaxDiff, Math.abs(repA.finalTheta[i] - repB.finalTheta[i]));
+    }
+    assert(repMaxDiff === 0, "Reprodutibilidade falhou: maxDiff=" + repMaxDiff);
+
+    // 3. Basis comparison in 6D: ELM vs Takagi-Sugeno RBF + alternate seed
+    const c6Elm = await runCase(device, "coupled_6x2", "elm", { seed: 12345, hiddenUnits: 24, collocationPoints: 384, generations: 8 });
+    const c6ElmSeed2 = await runCase(device, "coupled_6x2", "elm", { seed: 12346, hiddenUnits: 24, collocationPoints: 384, generations: 8 });
+    const c6Ts = await runCase(device, "coupled_6x2", "ts", { seed: 12345, hiddenUnits: 24, collocationPoints: 384, generations: 8 });
+
+    // 4. Undamped 6x3 active stabilization (where u=0 fails!)
+    const u6Elm = await runCase(device, "undamped_6x3", "elm", { seed: 12345, hiddenUnits: 24, collocationPoints: 384, generations: 8 });
+
+    // 5. High-dimensional scaling: 12x4 and 20x4
+    const c12Elm = await runCase(device, "coupled_12x4", "elm", { seed: 12345, hiddenUnits: 28, collocationPoints: 384, generations: 6 });
+    const c20Elm = await runCase(device, "coupled_20x4", "elm", { seed: 12345, hiddenUnits: 32, collocationPoints: 512, generations: 6 });
+
+    const cases = [c6Elm, c6ElmSeed2, c6Ts, u6Elm, c12Elm, c20Elm];
+    for (const c of cases) {
+      // Incumbent protection invariant: validation performance must NEVER degrade vs initial incumbent
+      const initV = c.validationIncumbent.initial;
+      const finV = c.validationIncumbent.final;
+      assert(finV.arrivals >= initV.arrivals, "Degradação de chegadas em validação em " + c.problem);
+      assert(finV.meanHarmonic <= initV.meanHarmonic + 1e-4, "Degradação de valor em validação em " + c.problem);
+      // Unseen test arrivals must be strong
+      assert(c.unseenTestF64.learnedPolicy.arrivalRate >= 0.80,
+        "Taxa de chegada baixa em teste inédito para " + c.problem + " (" + c.basisType + "): " + c.unseenTestF64.learnedPolicy.arrivalRate);
+    }
+    // Undamped 6x3 must strictly beat zero control (zero control fails to stabilize)
+    assert(u6Elm.unseenTestF64.learnedPolicy.arrivalRate > u6Elm.unseenTestF64.zeroControl.arrivalRate + 0.5,
+      "undamped_6x3 não superou controle nulo de forma significativa");
+
+    // Strip raw finalTheta before serializing summary
+    const clean = cases.map(({ finalTheta, ...rest }) => rest);
+    const summary = {
+      schema: "EPI-09-meshfree/1",
+      rejectionsPassed: 4,
+      reproducibilityMaxDiff: repMaxDiff,
+      cases: clean,
+    };
+    return "PASS EPI-09\n" + JSON.stringify(summary, null, 2);
+  } finally {
+    device.destroy();
+  }
+}
+
+try {
+  document.querySelector("pre").textContent = await run();
+} catch (e) {
+  document.querySelector("pre").textContent = "FAIL " + (e.stack || e.message);
+}
+</script></html>

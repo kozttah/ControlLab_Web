@@ -185,6 +185,17 @@ jobs:
           export CONTROLLAB_MAX11D_PIN="$PWD/reports/MAX-11D-pin.json"
           export CONTROLLAB_MAX11D_EVIDENCE="$PWD/reports/max11d-point-c"
           python -c 'import hashlib,json,os,subprocess; from pathlib import Path; pin={"source_sha":os.environ["GITHUB_SHA"],"source_tree":subprocess.check_output(["git","write-tree"],text=True).strip(),"manifest_sha256":hashlib.sha256(Path("web/dist/release-manifest.json").read_bytes()).hexdigest()}; Path(os.environ["CONTROLLAB_MAX11D_PIN"]).write_text(json.dumps(pin,sort_keys=True)+"\n")'
+          # MAX11H reuses the externally verified source/build pin but not the C corpus.
+          test ! -e reports/max11h-point-d
+          test ! -e reports/MAX-11H-pin.json
+          export CONTROLLAB_MAX11H_PIN="$PWD/reports/MAX-11H-pin.json"
+          export CONTROLLAB_MAX11H_EVIDENCE="$PWD/reports/max11h-point-d"
+          python -c 'import os; from pathlib import Path; src=Path(os.environ["CONTROLLAB_MAX11D_PIN"]); dst=Path(os.environ["CONTROLLAB_MAX11H_PIN"]); dst.open("xb").write(src.read_bytes())'
+          cmp "$CONTROLLAB_MAX11D_PIN" "$CONTROLLAB_MAX11H_PIN"
+          # D/G now collect the native CPython structural mutants too.
+          cargo build --locked --release --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml
+          python -c 'from control_lab.optimization.optimal_control.rust_bridge import native_lib_available; assert native_lib_available()'
+          git diff --exit-code HEAD
           python scripts/ci_gate.py D 2>&1 | tee reports/D-2.log
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4; GitHub ref verified 2026-11-14
         if: always()
@@ -361,6 +372,17 @@ jobs:
           export CONTROLLAB_MAX11D_PIN="$PWD/reports/MAX-11D-pin.json"
           export CONTROLLAB_MAX11D_EVIDENCE="$PWD/reports/max11d-point-c"
           python -c 'import hashlib,json,os,subprocess; from pathlib import Path; pin={"source_sha":os.environ["GITHUB_SHA"],"source_tree":subprocess.check_output(["git","write-tree"],text=True).strip(),"manifest_sha256":hashlib.sha256(Path("web/dist/release-manifest.json").read_bytes()).hexdigest()}; Path(os.environ["CONTROLLAB_MAX11D_PIN"]).write_text(json.dumps(pin,sort_keys=True)+"\n")'
+          # MAX11H reuses the externally verified source/build pin but not the C corpus.
+          test ! -e reports/max11h-point-d
+          test ! -e reports/MAX-11H-pin.json
+          export CONTROLLAB_MAX11H_PIN="$PWD/reports/MAX-11H-pin.json"
+          export CONTROLLAB_MAX11H_EVIDENCE="$PWD/reports/max11h-point-d"
+          python -c 'import os; from pathlib import Path; src=Path(os.environ["CONTROLLAB_MAX11D_PIN"]); dst=Path(os.environ["CONTROLLAB_MAX11H_PIN"]); dst.open("xb").write(src.read_bytes())'
+          cmp "$CONTROLLAB_MAX11D_PIN" "$CONTROLLAB_MAX11H_PIN"
+          # D/G now collect the native CPython structural mutants too.
+          cargo build --locked --release --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml
+          python -c 'from control_lab.optimization.optimal_control.rust_bridge import native_lib_available; assert native_lib_available()'
+          git diff --exit-code HEAD
           python scripts/ci_gate.py G 2>&1 | tee reports/G-5.log
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4; GitHub ref verified 2026-11-14
         if: always()

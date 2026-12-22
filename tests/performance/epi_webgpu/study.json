@@ -168,12 +168,15 @@
     },
     {
       "id": "EPI-13",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "depends": [
         "EPI-12"
       ],
       "acceptance": "Auditar projeção e aceitação da elite por custo físico e harmônico. Comprovar rejeição de regressão e preservação da titular.",
-      "plan": "REABERTURA_EPI_11_15.md#epi-13"
+      "plan": "REABERTURA_EPI_11_15.md#epi-13",
+      "base": "470a3e3d77dc0b477a9091af1f896025c9f0a63b",
+      "harness": "epi13_projection_audit.html",
+      "evidence": "2026-12-22 F9 accepted. Chromium/SwiftShader PASS EPI-13 (console_warns=0) e regressões limpas epi11_guards.html e meshfree.html. Teste determinístico de Jensen [2,2] vs [0,6] confirmado (phys 2<3, harm 2/3>3/7); piora proposital (+4x) rejeitada 4/4 com incumbentMaxWeightDiff=0; inversão reproduzida em 6x2_elm_harmonic_projOnly (dJ=+0.0045, dH=-0.0007) e bloqueada em acceptanceMetric=both; candidato direto em espaço da base gerou melhoria simultânea em 512 estados inéditos (ELM dJ=-0.0150/dH=-0.0066; TS dJ=-0.0123/dH=-0.0065). Resultado negativo registrado em undamped_6x3 (0/8) para EPI-14. Ver epi13-results.json e README."
     },
     {
       "id": "EPI-14",

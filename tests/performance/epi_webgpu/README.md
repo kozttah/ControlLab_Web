@@ -335,6 +335,22 @@ Base `b9d721b3797e8ba1ad007dbe9e4295cf86924a53`. Harness em [epi12_fair_mesh.htm
 - **Notas metodológicas e limitações:** `workSummary` soma `jacobiWork + auditWork + defectWork + prolongWork`, com `auditWork` usando a cota superior `n × steps`; o arredondamento inteiro de `matchedWorkGens` dá `+4%` a `+11%` de trabalho extra à uniforme fina (conservador a favor da uniforme). Todos os 4 casos adaptativos pararam por `memory_or_node_budget` (`maxNodes = 320`), sem atingir `defectTolerance = 0,025`.
 - **Parecer F9:** `accepted` (22/12/2026).
 
+## EPI-13 · Auditoria de projeção e critérios de aceitação (físico vs. harmônico)
+
+Base `470a3e3d77dc0b477a9091af1f896025c9f0a63b`. Harness em [epi13_projection_audit.html](epi13_projection_audit.html), resultados em [epi13-results.json](epi13-results.json). Reprodução: servir `tests/performance/epi_webgpu` localmente e abrir `epi13_projection_audit.html` (exigir `PASS EPI-13`, `console_warns = 0`).
+
+- **Inversão de Jensen (determinística e empírica):** a transformação harmônica $H(J)=J/(1+J)$ é preservada na avaliação semi-lagrangiana e preserva a ordem pontual ($0 < 2 < 6 \Rightarrow H(0) < H(2) < H(6)$), mas é estritamente côncava, invertendo a ordem das médias em `[2, 2]` vs `[0, 6]` (médias físicas `2 < 3`, médias harmônicas `2/3 > 3/7`). Em `coupled_6x2` (`ELM`, 512 estados inéditos `7771313`), o critério antigo `"harmonic"` reproduziu a inversão (`dH = −0,0007`, mas **`dJ = +0,0045`**), explicando o achado da auditoria de reabertura.
+- **Critério `"both"`, viabilidade, empates e preservação da titular:** `AUDIT_MF_SHADER` acumula simultaneamente `counts[3]` (harmônico) e `counts[4]` (custo físico $J$ entre chegadas). `isBetter` impõe prioridade lexicográfica de viabilidade (`arrivals`, `exits`), margem estrita `1e−4` (rejeitando empates/quase empates) e não piora simultânea (`1e−5`) em `"both"`. Sob regressão proposital (`corruptCandidateForTest: true`, 51 saídas na 1ª geração), `acceptedGenerations = 0/4` e `incumbentMaxWeightDiff = 0` (preservação bit a bit). Escala de mutação corrigida para `b <= cfg.d` e `meanOutOfSampleProjLoss` zerada nos estados dentro de `targetRadius` (`valOutsideTargetCount = 90/96`).
+- **Ablação (512 estados inéditos `RK4 f64`, `seed = 12345`):**
+  - `6x2_elm_harmonic_projOnly`: `2/8` aceites (amortecidas) · `J: 0,5861 → 0,5906 (+0,0045)` · `H: 0,3267 → 0,3261 (−0,0007)`.
+  - `6x2_elm_both_projOnly`: `0/8` aceites · bloqueia regressão física (`dJ = 0`).
+  - `6x2_elm_both_withDirect`: `1/8` aceite (`direct_population`, erro de projeção zero) · **`J: 0,5861 → 0,5711 (−0,0150)` · `H: 0,3267 → 0,3202 (−0,0066)`** (`512/512`).
+  - `6x2_ts_both_withDirect`: `3/8` aceites (`direct_population`) · **`J: 0,5861 → 0,5739 (−0,0123)` · `H: 0,3267 → 0,3203 (−0,0065)`** (`512/512`).
+  - `undamped_6x3_elm_*`: `0/8` aceites em ambos os braços (resultado negativo registrado honestamente para investigação aprofundada no `EPI-14`).
+- **Notas F9:** a perda da comutação antes da projeção é medida em valor aproximado fora do treino (`vProj − minParentV`) e em `actionProjRMSE` (sem rollout fechado da política comutada não projetada); alinhar `maxValidationPoints` ao teto de `counts[4]` (`42.949` com `clamp(J, 0, 100)*1000`) no `EPI-14`.
+- **Parecer F9:** `accepted` (22/12/2026), com regressões limpas em `epi11_guards.html` e `meshfree.html`.
+
+
 
 
 

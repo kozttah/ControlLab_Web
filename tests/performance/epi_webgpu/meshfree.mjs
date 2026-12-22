@@ -61,9 +61,24 @@ export function estimateMeshfreeBytes({ d, m, N, B, P, Nval }) {
   const fitness = 4 * P;
   // Temporary readback staging peak during generation diagnostics (popW + candW + targetU + candTheta)
   const staging = 4 * P * B + 4 * B + 4 * N * m + 4 * B * m;
-  const uniformsAndCounters = 328; // 64*3 + 16*3 + 48 + 4 + 4 + 16 + 16
+  const uniformsAndCounters = 336; // 64*3 + 16*3 + 48 + 4 + 4 + 20 + 20
   return X + Xval + Phi + Mproj + basisParams + Theta + W + Y
     + candTheta + incTheta + candW + candY + targetU + bestV + fitness + staging + uniformsAndCounters;
+}
+
+// Deterministic comparison of physical mean vs harmonic mean (Jensen inversion check).
+export function compareMeanCriteria(costsA, costsB) {
+  const meanPhys = arr => arr.reduce((s, v) => s + v, 0) / arr.length;
+  const meanHarm = arr => arr.reduce((s, v) => s + (Number.isFinite(v) ? v / (1 + v) : 1), 0) / arr.length;
+  const physA = meanPhys(costsA), physB = meanPhys(costsB);
+  const harmA = meanHarm(costsA), harmB = meanHarm(costsB);
+  const physicalWinner = physA < physB ? "A" : (physB < physA ? "B" : "tie");
+  const harmonicWinner = harmA < harmB ? "A" : (harmB < harmA ? "B" : "tie");
+  return {
+    physA, physB, harmA, harmB,
+    physicalWinner, harmonicWinner,
+    inverted: physicalWinner !== "tie" && harmonicWinner !== "tie" && physicalWinner !== harmonicWinner,
+  };
 }
 
 // Deterministic LCG PRNG for CPU setup (collocation points, fixed basis weights, validation/test sets).
@@ -562,6 +577,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   } else if (arrived) {
     atomicAdd(&counts[0], 1u);
     hVal = J / (1.0 + J);
+    atomicAdd(&counts[4], u32(round(clamp(J, 0.0, 100.0) * 1000.0)));
   } else {
     atomicAdd(&counts[2], 1u);
   }
@@ -573,7 +589,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 const BREED_MF_SHADER = `
 struct BreedMFCfg {
   P: u32, B: u32, m: u32, seed: u32,
-  generation: u32, accepted: u32, constCount: u32, _p0: u32,
+  generation: u32, accepted: u32, constCount: u32, d: u32,
   rate: f32, sigma: f32, weightClip: f32, _p1: f32,
 };
 @group(0) @binding(0) var<uniform> cfg: BreedMFCfg;
@@ -635,8 +651,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     let u1 = rnd(idx, 6u);
     let u2 = rnd(idx, 7u);
     let z = sqrt(-2.0 * log(u1)) * cos(6.28318530718 * u2);
-    // Smaller mutation on nonlinear features than linear feedback terms
-    let scale = select(cfg.sigma * 0.5, cfg.sigma, b <= cfg.m * 3u);
+    // Smaller mutation on nonlinear features (b > d) than linear feedback terms (b <= d)
+    let scale = select(cfg.sigma * 0.5, cfg.sigma, b <= cfg.d);
     w += scale * z;
   }
   children[idx] = clamp(w, -cfg.weightClip, cfg.weightClip);
@@ -678,7 +694,7 @@ async function readF32(device, buf) {
 }
 
 // Initial stabilizing linear feedback + random perturbations for population diversity.
-export function buildInitialTheta(spec, B, P, seed) {
+export function buildInitialTheta(spec, B, P, seed, incumbentScale = 1.0) {
   const { d, m, chainMode } = spec;
   const L = d / m;
   const rng = makeRng(seed ^ 0xabcdef1);
@@ -688,13 +704,13 @@ export function buildInitialTheta(spec, B, P, seed) {
     for (let c = 0; c < m; c++) {
       const base = c * L;
       if (p === 0) {
-        // Conservative stabilizing linear incumbent
+        // Conservative stabilizing linear incumbent (scalable for alternative-init ablations)
         if (chainMode === 1) {
-          Theta[pOff + (1 + base) * m + c] = -0.8;
-          Theta[pOff + (1 + base + 1) * m + c] = -1.2;
+          Theta[pOff + (1 + base) * m + c] = -0.8 * incumbentScale;
+          Theta[pOff + (1 + base + 1) * m + c] = -1.2 * incumbentScale;
         } else {
           for (let j = 0; j < L; j++) {
-            Theta[pOff + (1 + base + j) * m + c] = -0.45 - 0.15 * j;
+            Theta[pOff + (1 + base + j) * m + c] = (-0.45 - 0.15 * j) * incumbentScale;
           }
         }
       } else {
@@ -727,6 +743,10 @@ export async function solveMeshfreeEPI(device, {
   sigma = 0.25,
   ridge = 1e-3,
   budgetBytes = 32 * 1024 * 1024,
+  acceptanceMetric = "both", // "harmonic" | "physical" | "both"
+  allowDirectCandidate = true,
+  initialIncumbentScale = 1.0,
+  corruptCandidateForTest = false,
 }) {
   const spec = typeof problem === "string" ? MESHFREE_PROBLEMS[problem] : problem;
   if (!spec) throw RangeError("Problema sem malha desconhecido: " + problem);
@@ -744,6 +764,9 @@ export async function solveMeshfreeEPI(device, {
   }
   if (basisType !== "elm" && basisType !== "ts") {
     throw RangeError("Base inválida (esperado elm ou ts): " + basisType);
+  }
+  if (!["harmonic", "physical", "both"].includes(acceptanceMetric)) {
+    throw RangeError("acceptanceMetric inválido: " + acceptanceMetric);
   }
   if (![hiddenUnits, collocationPoints, validationPoints, policies, generations, evalSweeps, budgetBytes].every(
     v => Number.isSafeInteger(v) && v > 0
@@ -775,11 +798,19 @@ export async function solveMeshfreeEPI(device, {
   const basis = createSharedBasis(spec.d, hiddenUnits, basisType, seed ^ 0x333333);
   const { PhiF32, MprojF32 } = buildProjectionMatrix(X, collocationPoints, basis, ridge);
 
-  // Also precompute Phi(Xval) in CPU for out-of-sample projection loss measurement
+  // Precompute Phi(Xval) and explicit in_target mask in CPU for out-of-sample projection loss measurement
   const PhiValF64 = new Float64Array(validationPoints * B);
+  const inTargetVal = new Uint8Array(validationPoints);
   const tmpX = new Float64Array(spec.d);
+  let valOutsideTargetCount = 0;
   for (let i = 0; i < validationPoints; i++) {
-    for (let k = 0; k < spec.d; k++) tmpX[k] = Xval[i * spec.d + k];
+    let inside = true;
+    for (let k = 0; k < spec.d; k++) {
+      tmpX[k] = Xval[i * spec.d + k];
+      if (Math.abs(tmpX[k]) > spec.targetRadius) inside = false;
+    }
+    inTargetVal[i] = inside ? 1 : 0;
+    if (!inside) valOutsideTargetCount++;
     PhiValF64.set(evalBasisF64(tmpX, basis), i * B);
   }
 
@@ -828,7 +859,7 @@ export async function solveMeshfreeEPI(device, {
     device.queue.writeBuffer(MprojBuf, 0, MprojF32);
     device.queue.writeBuffer(basisBuf, 0, basis.params);
 
-    const initTheta = buildInitialTheta(spec, B, policies, seed);
+    const initTheta = buildInitialTheta(spec, B, policies, seed, initialIncumbentScale);
     const thetaBufs = [0, 1].map(() => make(initTheta.byteLength, U.STORAGE | U.COPY_SRC | U.COPY_DST));
     device.queue.writeBuffer(thetaBufs[0], 0, initTheta);
 
@@ -844,14 +875,13 @@ export async function solveMeshfreeEPI(device, {
     const candWBufs = [0, 1].map(() => make(4 * B, U.STORAGE | U.COPY_SRC | U.COPY_DST));
     const candYBuf = make(4 * collocationPoints, U.STORAGE | U.COPY_SRC);
     const fitnessBuf = make(4 * policies, U.STORAGE | U.COPY_SRC);
-    const auditCounts = make(16, U.STORAGE | U.COPY_SRC | U.COPY_DST);
-    const auditRead = make(16, U.MAP_READ | U.COPY_DST);
+    const auditCounts = make(20, U.STORAGE | U.COPY_SRC | U.COPY_DST);
+    const auditRead = make(20, U.MAP_READ | U.COPY_DST);
 
     // Initialize incumbent = col 0 of initial population
     device.queue.writeBuffer(incThetaBuf, 0, initTheta.subarray(0, B * spec.m));
 
     async function evalBatchW(thetaBuf, pCount, cfgBuf, pWCfgBuf, wPair, yOutBuf) {
-      // Initialize W to 0.5 on bias feature b=0
       const wInit = new Float32Array(pCount * B);
       for (let p = 0; p < pCount; p++) wInit[p * B] = 0.5;
       device.queue.writeBuffer(wPair[0], 0, wInit);
@@ -896,7 +926,6 @@ export async function solveMeshfreeEPI(device, {
         device.queue.submit([enc.finish()]);
         src = 1 - src;
       }
-      // Read final residual once per evaluation
       const enc = device.createCommandEncoder();
       enc.copyBufferToBuffer(resBuf, 0, resRead, 0, 4);
       device.queue.submit([enc.finish()]);
@@ -924,7 +953,7 @@ export async function solveMeshfreeEPI(device, {
       pass.setBindGroup(0, g);
       pass.dispatchWorkgroups(Math.ceil(validationPoints / 64));
       pass.end();
-      enc.copyBufferToBuffer(auditCounts, 0, auditRead, 0, 16);
+      enc.copyBufferToBuffer(auditCounts, 0, auditRead, 0, 20);
       device.queue.submit([enc.finish()]);
       await auditRead.mapAsync(GPUMapMode.READ);
       const c = Array.from(new Uint32Array(auditRead.getMappedRange()));
@@ -934,8 +963,23 @@ export async function solveMeshfreeEPI(device, {
         exits: c[1],
         timeouts: c[2],
         meanHarmonic: c[3] / (10000 * validationPoints),
+        meanPhysical: c[0] > 0 ? c[4] / (1000 * c[0]) : Infinity,
       };
     }
+
+    const isBetter = (cand, inc) => {
+      if (cand.arrivals < inc.arrivals || cand.exits > inc.exits) return false;
+      if (cand.arrivals > inc.arrivals) return true;
+      if (acceptanceMetric === "harmonic") {
+        return cand.meanHarmonic < inc.meanHarmonic - 1e-4;
+      }
+      if (acceptanceMetric === "physical") {
+        return cand.meanPhysical < inc.meanPhysical - 1e-4;
+      }
+      // "both": strict improvement in physical cost without worsening harmonic cost (or vice versa without worsening physical)
+      return (cand.meanPhysical < inc.meanPhysical - 1e-4 && cand.meanHarmonic <= inc.meanHarmonic + 1e-5)
+        || (cand.meanHarmonic < inc.meanHarmonic - 1e-4 && cand.meanPhysical <= inc.meanPhysical + 1e-5);
+    };
 
     // Baseline incumbent audit on validation set before generation 0
     let incAudit = await auditValidationGPU(incThetaBuf);
@@ -1000,20 +1044,27 @@ export async function solveMeshfreeEPI(device, {
       sp3.end();
       device.queue.submit([swEnc.finish()]);
 
-      // 3. Re-evaluate projected elite candidate on GPU (never assume Policy Switching survives projection!)
+      // Optional intentional regression test mode (EPI-13: destabilizing positive-feedback candidate)
+      if (corruptCandidateForTest) {
+        const bad = new Float32Array(B * spec.m);
+        for (let c = 0; c < spec.m; c++) bad[(1 + c * (spec.d / spec.m)) * spec.m + c] = 4.0;
+        device.queue.writeBuffer(candThetaBuf, 0, bad);
+      }
+
+      // 3. Re-evaluate projected elite candidate on GPU
       const { wBuf: candWBuf, residual: candRes } = await evalBatchW(
         candThetaBuf, 1, mfCfg1Buf, projW1CfgBuf, candWBufs, candYBuf,
       );
       const candAudit = await auditValidationGPU(candThetaBuf);
 
-      // Measure explicit projection loss on out-of-training validation states
-      const [popWData, candWData, targetUData, candThetaData] = await Promise.all([
+      // Measure explicit projection loss on out-of-training validation states (zeroing in_target states!)
+      const [popWData, candWData, targetUData, candThetaData, fitnessData] = await Promise.all([
         readF32(device, popWBuf),
         readF32(device, candWBuf),
         readF32(device, targetUBuf),
         readF32(device, candThetaBuf),
+        readF32(device, fitnessBuf),
       ]);
-      // Action projection RMSE on collocation points
       let sqErr = 0;
       for (let i = 0; i < collocationPoints; i++) {
         const pOff = i * B;
@@ -1027,9 +1078,9 @@ export async function solveMeshfreeEPI(device, {
       }
       const actionProjRMSE = Math.sqrt(sqErr / (collocationPoints * spec.m));
 
-      // Out-of-sample projection loss: mean(V_proj(x_val) - min_p V_p(x_val))
       let sumProjLoss = 0, maxProjLoss = 0;
       for (let i = 0; i < validationPoints; i++) {
+        if (inTargetVal[i]) continue; // Exact target value is 0 for both parent and projected elite
         const pOff = i * B;
         let minParentV = 1.0;
         for (let p = 0; p < policies; p++) {
@@ -1045,48 +1096,69 @@ export async function solveMeshfreeEPI(device, {
         sumProjLoss += loss;
         if (loss > maxProjLoss) maxProjLoss = loss;
       }
-      const meanOutOfSampleProjLoss = sumProjLoss / validationPoints;
+      const meanOutOfSampleProjLoss = valOutsideTargetCount > 0 ? sumProjLoss / valOutsideTargetCount : 0;
 
-      // 4. Acceptance decision on independent validation rollout (protect incumbent on degradation!)
-      const isBetter = (cand, inc) => (cand.arrivals > inc.arrivals)
-        || (cand.arrivals === inc.arrivals && cand.exits <= inc.exits
-            && cand.meanHarmonic < inc.meanHarmonic - 1e-4);
-
+      // 4. Acceptance decision on independent validation rollout (never assume monotonicity after projection!)
       const rawProjectionAccepted = isBetter(candAudit, incAudit);
       let accepted = rawProjectionAccepted;
       let acceptMode = rawProjectionAccepted ? "raw_projection" : "rejected";
       let chosenAudit = candAudit;
+      let bestThetaToInstall = rawProjectionAccepted ? candThetaData : null;
+      let dampedAuditBest = null;
+      let directAudit = null;
 
-      // When raw projection (alpha=1) degrades the incumbent, test a damped trust-region step (alpha=0.35).
-      if (!accepted) {
+      if (!corruptCandidateForTest) {
         const incThetaData = await readF32(device, incThetaBuf);
-        const damped = new Float32Array(candThetaData.length);
-        const alpha = 0.35;
-        for (let k = 0; k < damped.length; k++) {
-          damped[k] = (1 - alpha) * incThetaData[k] + alpha * candThetaData[k];
+        // Test damped trust-region projections (alpha = 0.5, 0.25)
+        for (const alpha of [0.5, 0.25]) {
+          const damped = new Float32Array(candThetaData.length);
+          for (let k = 0; k < damped.length; k++) {
+            damped[k] = (1 - alpha) * incThetaData[k] + alpha * candThetaData[k];
+          }
+          device.queue.writeBuffer(candThetaBuf, 0, damped);
+          const dAudit = await auditValidationGPU(candThetaBuf);
+          if (!dampedAuditBest || isBetter(dAudit, dampedAuditBest)) dampedAuditBest = dAudit;
+          const refAudit = accepted ? chosenAudit : incAudit;
+          if (isBetter(dAudit, refAudit)) {
+            accepted = true;
+            acceptMode = "damped_projection";
+            chosenAudit = dAudit;
+            bestThetaToInstall = damped;
+          }
         }
-        device.queue.writeBuffer(candThetaBuf, 0, damped);
-        const dampedAudit = await auditValidationGPU(candThetaBuf);
-        if (isBetter(dampedAudit, incAudit)) {
-          accepted = true;
-          acceptMode = "damped_projection";
-          chosenAudit = dampedAudit;
+
+        // Test best non-incumbent individual directly in basis space (zero projection error!)
+        if (allowDirectCandidate) {
+          let bestP = 1;
+          for (let p = 2; p < policies - 2; p++) {
+            if (fitnessData[p] < fitnessData[bestP]) bestP = p;
+          }
+          const popAll = await readF32(device, thetaBufs[curIdx]);
+          const perPol = B * spec.m;
+          const directTheta = popAll.subarray(bestP * perPol, (bestP + 1) * perPol).slice();
+          device.queue.writeBuffer(candThetaBuf, 0, directTheta);
+          directAudit = await auditValidationGPU(candThetaBuf);
+          const refAudit = accepted ? chosenAudit : incAudit;
+          if (isBetter(directAudit, refAudit)) {
+            accepted = true;
+            acceptMode = "direct_population";
+            chosenAudit = directAudit;
+            bestThetaToInstall = directTheta;
+          }
         }
       }
 
-      if (accepted) {
+      if (accepted && bestThetaToInstall) {
         incAudit = chosenAudit;
-        const cEnc = device.createCommandEncoder();
-        cEnc.copyBufferToBuffer(candThetaBuf, 0, incThetaBuf, 0, 4 * B * spec.m);
-        device.queue.submit([cEnc.finish()]);
+        device.queue.writeBuffer(incThetaBuf, 0, bestThetaToInstall);
       }
 
-      // 5. Breed next generation in weight space on GPU
+      // 5. Breed next generation in weight space on GPU (pass spec.d in slot 7!)
       const bAb = new ArrayBuffer(48);
       const bu = new Uint32Array(bAb);
       const bf = new Float32Array(bAb);
       bu[0] = policies; bu[1] = B; bu[2] = spec.m; bu[3] = seed >>> 0;
-      bu[4] = g; bu[5] = accepted ? 1 : 0; bu[6] = 2; // 2 constant control policies
+      bu[4] = g; bu[5] = accepted ? 1 : 0; bu[6] = 2; bu[7] = spec.d;
       bf[8] = rate; bf[9] = sigma; bf[10] = 4.0;
       device.queue.writeBuffer(breedCfgBuf, 0, bAb);
 
@@ -1125,9 +1197,16 @@ export async function solveMeshfreeEPI(device, {
         meanOutOfSampleProjLoss,
         maxOutOfSampleProjLoss: maxProjLoss,
         candArrivals: candAudit.arrivals,
+        candExits: candAudit.exits,
+        candTimeouts: candAudit.timeouts,
         candMeanHarmonic: candAudit.meanHarmonic,
+        candMeanPhysical: candAudit.meanPhysical,
+        dampedMeanPhysical: dampedAuditBest?.meanPhysical ?? null,
+        directMeanPhysical: directAudit?.meanPhysical ?? null,
         incArrivals: incAudit.arrivals,
+        incExits: incAudit.exits,
         incMeanHarmonic: incAudit.meanHarmonic,
+        incMeanPhysical: incAudit.meanPhysical,
       });
     }
 
@@ -1139,9 +1218,13 @@ export async function solveMeshfreeEPI(device, {
       d: spec.d,
       m: spec.m,
       basisType,
+      acceptanceMetric,
+      allowDirectCandidate,
+      initialIncumbentScale,
       B,
       collocationPoints,
       validationPoints,
+      valOutsideTargetCount,
       policies,
       generations,
       evalSweeps,

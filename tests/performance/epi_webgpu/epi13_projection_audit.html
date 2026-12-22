@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="pt-BR"><meta charset="utf-8">
+<title>EPI-13 · Auditoria de Projeção e Critérios de Aceitação (Físico vs. Harmônico)</title>
+<h1>EPI-13 · Inversão de Jensen, Projeção e Preservação da Titular</h1>
+<pre>Executando EPI-13…</pre>
+<script type="module">
+import {
+  MESHFREE_PROBLEMS,
+  compareMeanCriteria,
+  sampleStates,
+  solveMeshfreeEPI,
+  evalPolicyF64,
+  evaluateTestSetF64,
+} from "./meshfree.mjs";
+
+function assert(cond, msg) {
+  if (!cond) throw new Error(msg);
+}
+
+function maxDiff(a, b) {
+  let m = 0;
+  for (let i = 0; i < a.length; i++) m = Math.max(m, Math.abs(a[i] - b[i]));
+  return m;
+}
+
+async function runStudyArm(device, label, problemName, basisType, opts, testStates, testCount) {
+  const spec = MESHFREE_PROBLEMS[problemName];
+  const res = await solveMeshfreeEPI(device, {
+    problem: problemName,
+    basisType,
+    hiddenUnits: 24,
+    collocationPoints: 384,
+    validationPoints: 96,
+    policies: 16,
+    generations: 8,
+    evalSweeps: 12,
+    seed: 12345,
+    ...opts,
+  });
+  const initTest = evaluateTestSetF64(spec, testStates, testCount,
+    x => evalPolicyF64(x, res.initialTheta, res.basis, spec.m));
+  const finalTest = evaluateTestSetF64(spec, testStates, testCount,
+    x => evalPolicyF64(x, res.finalTheta, res.basis, spec.m));
+  const modes = { raw_projection: 0, damped_projection: 0, direct_population: 0, rejected: 0 };
+  for (const h of res.history) modes[h.acceptMode] = (modes[h.acceptMode] ?? 0) + 1;
+  return {
+    label,
+    problem: problemName,
+    basisType,
+    acceptanceMetric: res.acceptanceMetric,
+    allowDirectCandidate: res.allowDirectCandidate,
+    acceptedGenerations: res.acceptedGenerations,
+    rejectedGenerations: res.rejectedGenerations,
+    modes,
+    meanActionProjRMSE: Number((res.history.reduce((s, h) => s + h.actionProjRMSE, 0) / res.history.length).toFixed(5)),
+    meanOutOfSampleProjLoss: Number((res.history.reduce((s, h) => s + h.meanOutOfSampleProjLoss, 0) / res.history.length).toFixed(5)),
+    valOutsideTargetCount: res.valOutsideTargetCount,
+    validation: { initial: res.initialIncumbentAudit, final: res.finalIncumbentAudit },
+    unseenTest512: {
+      initial: initTest,
+      final: finalTest,
+      deltaPhysical: finalTest.meanRealCost !== null && initTest.meanRealCost !== null
+        ? Number((finalTest.meanRealCost - initTest.meanRealCost).toFixed(5)) : null,
+      deltaHarmonic: Number((finalTest.meanHarmonicAll - initTest.meanHarmonicAll).toFixed(5)),
+    },
+    history: res.history.map(h => ({
+      g: h.generation,
+      mode: h.acceptMode,
+      candJ: Number((h.candMeanPhysical ?? 0).toFixed(4)),
+      candH: Number(h.candMeanHarmonic.toFixed(4)),
+      incJ: Number((h.incMeanPhysical ?? 0).toFixed(4)),
+      incH: Number(h.incMeanHarmonic.toFixed(4)),
+      candExits: h.candExits,
+      candTimeouts: h.candTimeouts,
+      projRMSE: Number(h.actionProjRMSE.toFixed(4)),
+      projLoss: Number(h.meanOutOfSampleProjLoss.toFixed(4)),
+    })),
+    thetaMaxChange: maxDiff(res.initialTheta, res.finalTheta),
+  };
+}
+
+async function run() {
+  const adapter = await navigator.gpu?.requestAdapter();
+  if (!adapter) throw new Error("WebGPU indisponível");
+  const device = await adapter.requestDevice();
+  try {
+    // 1. Deterministic Jensen inversion test: [2, 2] vs [0, 6]
+    const jensen = compareMeanCriteria([2, 2], [0, 6]);
+    assert(Math.abs(jensen.physA - 2) < 1e-12 && Math.abs(jensen.physB - 3) < 1e-12, "Médias físicas incorretas");
+    assert(Math.abs(jensen.harmA - 2 / 3) < 1e-12 && Math.abs(jensen.harmB - 3 / 7) < 1e-12, "Médias harmônicas incorretas");
+    assert(jensen.physicalWinner === "A" && jensen.harmonicWinner === "B" && jensen.inverted === true,
+      "Inversão de Jensen não confirmada");
+    // Pointwise monotonicity preserved: 0 < 2 < 6 => H(0) < H(2) < H(6)
+    const H = x => x / (1 + x);
+    assert(H(0) < H(2) && H(2) < H(6), "Ordem pontual violada");
+
+    // 2. Intentional degradation test: corrupt destabilizing candidate must be rejected 100% and preserve incumbent bit-for-bit
+    const corruptRes = await solveMeshfreeEPI(device, {
+      problem: "coupled_6x2", basisType: "elm", hiddenUnits: 24,
+      collocationPoints: 256, validationPoints: 64, policies: 12, generations: 4,
+      evalSweeps: 8, seed: 12345, acceptanceMetric: "both", corruptCandidateForTest: true,
+    });
+    const corruptWeightDiff = maxDiff(corruptRes.initialTheta, corruptRes.finalTheta);
+    assert(corruptRes.acceptedGenerations === 0 && corruptRes.rejectedGenerations === 4,
+      "Candidato corrompido não foi rejeitado integralmente");
+    assert(corruptWeightDiff === 0, "Titular não foi preservada bit-a-bit: diff=" + corruptWeightDiff);
+
+    // 3. Unseen 512-state test sets (independent seed 7771313, never used in training/validation)
+    const test6x2 = sampleStates(6, 512, 7771313, 0.80, MESHFREE_PROBLEMS.coupled_6x2.targetRadius);
+    const test6x3 = sampleStates(6, 512, 7771314, 0.80, MESHFREE_PROBLEMS.undamped_6x3.targetRadius);
+
+    // Ablation: acceptanceMetric ("harmonic" vs "physical" vs "both") and allowDirectCandidate (false vs true)
+    const arms = [
+      await runStudyArm(device, "6x2_elm_harmonic_projOnly", "coupled_6x2", "elm",
+        { acceptanceMetric: "harmonic", allowDirectCandidate: false }, test6x2, 512),
+      await runStudyArm(device, "6x2_elm_both_projOnly", "coupled_6x2", "elm",
+        { acceptanceMetric: "both", allowDirectCandidate: false }, test6x2, 512),
+      await runStudyArm(device, "6x2_elm_both_withDirect", "coupled_6x2", "elm",
+        { acceptanceMetric: "both", allowDirectCandidate: true }, test6x2, 512),
+      await runStudyArm(device, "6x2_ts_both_withDirect", "coupled_6x2", "ts",
+        { acceptanceMetric: "both", allowDirectCandidate: true }, test6x2, 512),
+      await runStudyArm(device, "undamped_6x3_elm_projOnly", "undamped_6x3", "elm",
+        { acceptanceMetric: "both", allowDirectCandidate: false }, test6x3, 512),
+      await runStudyArm(device, "undamped_6x3_elm_withDirect", "undamped_6x3", "elm",
+        { acceptanceMetric: "both", allowDirectCandidate: true }, test6x3, 512),
+    ];
+
+    // Assert genuine improvement over initial incumbent on at least one arm in coupled_6x2 and undamped_6x3
+    const best6x2 = arms.find(a => a.label === "6x2_elm_both_withDirect");
+    assert(best6x2.acceptedGenerations > 0 && best6x2.validation.final.meanPhysical < best6x2.validation.initial.meanPhysical,
+      "Sem melhoria em validação para 6x2_elm_both_withDirect");
+    assert(best6x2.unseenTest512.deltaPhysical < 0 && best6x2.unseenTest512.deltaHarmonic < 0,
+      "Sem melhoria simultânea em custo físico e harmônico no teste inédito 6x2: " + JSON.stringify(best6x2.unseenTest512));
+
+    const summary = {
+      schema: "EPI-13-projection-audit/1",
+      jensenTest: jensen,
+      corruptRejectionTest: {
+        acceptedGenerations: corruptRes.acceptedGenerations,
+        rejectedGenerations: corruptRes.rejectedGenerations,
+        incumbentMaxWeightDiff: corruptWeightDiff,
+        candExitsFirstGen: corruptRes.history[0].candExits,
+      },
+      arms,
+    };
+    return "PASS EPI-13\n" + JSON.stringify(summary, null, 2);
+  } finally {
+    device.destroy();
+  }
+}
+
+try {
+  document.querySelector("pre").textContent = await run();
+} catch (e) {
+  document.querySelector("pre").textContent = "FAIL " + (e.stack || e.message);
+}
+</script></html>

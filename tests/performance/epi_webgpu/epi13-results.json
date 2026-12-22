@@ -1,0 +1,950 @@
+{
+  "schema": "EPI-13-projection-audit/1",
+  "jensenTest": {
+    "physA": 2,
+    "physB": 3,
+    "harmA": 0.6666666666666666,
+    "harmB": 0.42857142857142855,
+    "physicalWinner": "A",
+    "harmonicWinner": "B",
+    "inverted": true
+  },
+  "corruptRejectionTest": {
+    "acceptedGenerations": 0,
+    "rejectedGenerations": 4,
+    "incumbentMaxWeightDiff": 0,
+    "candExitsFirstGen": 51
+  },
+  "arms": [
+    {
+      "label": "6x2_elm_harmonic_projOnly",
+      "problem": "coupled_6x2",
+      "basisType": "elm",
+      "acceptanceMetric": "harmonic",
+      "allowDirectCandidate": false,
+      "acceptedGenerations": 2,
+      "rejectedGenerations": 6,
+      "modes": {
+        "raw_projection": 0,
+        "damped_projection": 2,
+        "direct_population": 0,
+        "rejected": 6
+      },
+      "meanActionProjRMSE": 0.17398,
+      "meanOutOfSampleProjLoss": 0.00789,
+      "valOutsideTargetCount": 90,
+      "validation": {
+        "initial": {
+          "arrivals": 96,
+          "exits": 0,
+          "timeouts": 0,
+          "meanHarmonic": 0.34365416666666665,
+          "meanPhysical": 0.6345625
+        },
+        "final": {
+          "arrivals": 96,
+          "exits": 0,
+          "timeouts": 0,
+          "meanHarmonic": 0.341909375,
+          "meanPhysical": 0.6395104166666666
+        }
+      },
+      "unseenTest512": {
+        "initial": {
+          "total": 512,
+          "arrivals": 512,
+          "arrivalRate": 1,
+          "exits": 0,
+          "timeouts": 0,
+          "meanRealCost": 0.5861173489709375,
+          "meanHarmonicAll": 0.3267352048698765
+        },
+        "final": {
+          "total": 512,
+          "arrivals": 512,
+          "arrivalRate": 1,
+          "exits": 0,
+          "timeouts": 0,
+          "meanRealCost": 0.5905772021492284,
+          "meanHarmonicAll": 0.3260747252087607
+        },
+        "deltaPhysical": 0.00446,
+        "deltaHarmonic": -0.00066
+      },
+      "history": [
+        {
+          "g": 0,
+          "mode": "damped_projection",
+          "candJ": 0.6624,
+          "candH": 0.347,
+          "incJ": 0.635,
+          "incH": 0.3421,
+          "candExits": 0,
+          "candTimeouts": 0,
+          "projRMSE": 0.1503,
+          "projLoss": 0.0089
+        },
+        {
+          "g": 1,
+          "mode": "rejected",
+          "candJ": 0.6709,
+          "candH": 0.3484,
+          "incJ": 0.635,
+          "incH": 0.3421,
+          "candExits": 0,
+          "candTimeouts": 0,
+          "projRMSE": 0.165,
+          "projLoss": 0.0074
+        },
+        {
+          "g": 2,
+          "mode": "damped_projection",
+          "candJ": 0.662,
+          "candH": 0.3457,
+          "incJ": 0.6395,
+          "incH": 0.3419,
+          "candExits": 0,
+          "candTimeouts": 0,
+          "projRMSE": 0.1783,
+          "projLoss": 0.007
+        },
+        {
+          "g": 3,
+          "mode": "rejected",
+          "candJ": 0.6859,
+          "candH": 0.3524,
+          "incJ": 0.6395,
+          "incH": 0.3419,
+          "candExits": 0,
+          "candTimeouts": 0,
+          "projRMSE": 0.1944,
+          "projLoss": 0.006
+        },
+        {
+          "g": 4,
+          "mode": "rejected",
+          "candJ": 0.6799,
+          "candH": 0.3511,
+          "incJ": 0.6395,
+          "incH": 0.3419,
+          "candExits": 0,
+          "candTimeouts": 0,
+          "projRMSE": 0.1805,
+          "projLoss": 0.0089
+        },
+        {
+          "g": 5,
+          "mode": "rejected",
+          "candJ": 0.6794,
+          "candH": 0.3498,
+          "incJ": 0.6395,
+          "incH": 0.3419,
+          "candExits": 0,
+          "candTimeouts": 0,
+          "projRMSE": 0.1713,
+          "projLoss": 0.0083
+        },
+        {
+          "g": 6,
+          "mode": "rejected",
+          "candJ": 0.6827,
+          "candH": 0.35,
+          "incJ": 0.6395,
+          "incH": 0.3419,
+          "candExits": 0,
+          "candTimeouts": 0,
+          "projRMSE": 0.1834,
+          "projLoss": 0.0104
+        },
+        {
+          "g": 7,
+          "mode": "rejected",
+          "candJ": 0.6789,
+          "candH": 0.3497,
+          "incJ": 0.6395,
+          "incH": 0.3419,
+          "candExits": 0,
+          "candTimeouts": 0,
+          "projRMSE": 0.1685,
+          "projLoss": 0.0063
+        }
+      ],
+      "thetaMaxChange": 3.0683112144470215
+    },
+    {
+      "label": "6x2_elm_both_projOnly",
+      "problem": "coupled_6x2",
+      "basisType": "elm",
+      "acceptanceMetric": "both",
+      "allowDirectCandidate": false,
+      "acceptedGenerations": 0,
+      "rejectedGenerations": 8,
+      "modes": {
+        "raw_projection": 0,
+        "damped_projection": 0,
+        "direct_population": 0,
+        "rejected": 8
+      },
+      "meanActionProjRMSE": 0.17694,
+      "meanOutOfSampleProjLoss": 0.00768,
+      "valOutsideTargetCount": 90,
+      "validation": {
+        "initial": {
+          "arrivals": 96,
+          "exits": 0,
+          "timeouts": 0,
+          "meanHarmonic": 0.34365416666666665,
+          "meanPhysical": 0.6345625
+        },
+        "final": {
+          "arrivals": 96,
+          "exits": 0,
+          "timeouts": 0,
+          "meanHarmonic": 0.34365416666666665,
+          "meanPhysical": 0.6345625
+        }
+      },
+      "unseenTest512": {
+        "initial": {
+          "total": 512,
+          "arrivals": 512,
+          "arrivalRate": 1,
+          "exits": 0,
+          "timeouts": 0,
+          "meanRealCost": 0.5861173489709375,
+          "meanHarmonicAll": 0.3267352048698765
+        },
+        "final": {
+          "total": 512,
+          "arrivals": 512,
+          "arrivalRate": 1,
+          "exits": 0,
+          "timeouts": 0,
+          "meanRealCost": 0.5861173489709375,
+          "meanHarmonicAll": 0.3267352048698765
+        },
+        "deltaPhysical": 0,
+        "deltaHarmonic": 0
+      },
+      "history": [
+        {
+          "g": 0,
+          "mode": "rejected",
+          "candJ": 0.6624,
+          "candH": 0.347,
+          "incJ": 0.6346,
+          "incH": 0.3437,
+          "candExits": 0,
+          "candTimeouts": 0,
+          "projRMSE": 0.1503,
+          "projLoss": 0.0089
+        },
+        {
+          "g": 1,
+          "mode": "rejected",
+          "candJ": 0.6699,
+          "candH": 0.3481,
+          "incJ": 0.6346,
+          "incH": 0.3437,
+          "candExits": 0,
+          "candTimeouts": 0,
+          "projRMSE": 0.1655,
+          "projLoss": 0.0073
+        },
+        {
+          "g": 2,
+          "mode": "rejected",
+          "candJ": 0.6622,
+          "candH": 0.3459,
+          "incJ": 0.6346,
+          "incH": 0.3437,
+          "candExits": 0,
+          "candTimeouts": 0,
+          "projRMSE": 0.1809,
+          "projLoss": 0.0068
+        },
+        {
+          "g": 3,
+          "mode": "rejected",
+          "candJ": 0.6884,
+          "candH": 0.3528,
+          "incJ": 0.6346,
+          "incH": 0.3437,
+          "candExits": 0,
+          "candTimeouts": 0,
+          "projRMSE": 0.1943,
+          "projLoss": 0.0064
+        },
+        {
+          "g": 4,
+          "mode": "rejected",
+          "candJ": 0.6769,
+          "candH": 0.3501,
+          "incJ": 0.6346,
+          "incH": 0.3437,
+          "candExits": 0,
+          "candTimeouts": 0,
+          "projRMSE": 0.1799,
+          "projLoss": 0.0091
+        },
+        {
+          "g": 5,
+          "mode": "rejected",
+          "candJ": 0.6762,
+          "candH": 0.3492,
+          "incJ": 0.6346,
+          "incH": 0.3437,
+          "candExits": 0,
+          "candTimeouts": 0,
+          "projRMSE": 0.1784,
+          "projLoss": 0.0092
+        },
+        {
+          "g": 6,
+          "mode": "rejected",
+          "candJ": 0.6838,
+          "candH": 0.3506,
+          "incJ": 0.6346,
+          "incH": 0.3437,
+          "candExits": 0,
+          "candTimeouts": 0,
+          "projRMSE": 0.197,
+          "projLoss": 0.0089
+        },
+        {
+          "g": 7,
+          "mode": "rejected",
+          "candJ": 0.679,
+          "candH": 0.3495,
+          "incJ": 0.6346,
+          "incH": 0.3437,
+          "candExits": 0,
+          "candTimeouts": 0,
+          "projRMSE": 0.1691,
+          "projLoss": 0.0049
+        }
+      ],
+      "thetaMaxChange": 0
+    },
+    {
+      "label": "6x2_elm_both_withDirect",
+      "problem": "coupled_6x2",
+      "basisType": "elm",
+      "acceptanceMetric": "both",
+      "allowDirectCandidate": true,
+      "acceptedGenerations": 1,
+      "rejectedGenerations": 7,
+      "modes": {
+        "raw_projection": 0,
+        "damped_projection": 0,
+        "direct_population": 1,
+        "rejected": 7
+      },
+      "meanActionProjRMSE": 0.17915,
+      "meanOutOfSampleProjLoss": 0.00857,
+      "valOutsideTargetCount": 90,
+      "validation": {
+        "initial": {
+          "arrivals": 96,
+          "exits": 0,
+          "timeouts": 0,
+          "meanHarmonic": 0.34365416666666665,
+          "meanPhysical": 0.6345625
+        },
+        "final": {
+          "arrivals": 96,
+          "exits": 0,
+          "timeouts": 0,
+          "meanHarmonic": 0.33621666666666666,
+          "meanPhysical": 0.6223645833333333
+        }
+      },
+      "unseenTest512": {
+        "initial": {
+          "total": 512,
+          "arrivals": 512,
+          "arrivalRate": 1,
+          "exits": 0,
+          "timeouts": 0,
+          "meanRealCost": 0.5861173489709375,
+          "meanHarmonicAll": 0.3267352048698765
+        },
+        "final": {
+          "total": 512,
+          "arrivals": 512,
+          "arrivalRate": 1,
+          "exits": 0,
+          "timeouts": 0,
+          "meanRealCost": 0.5711171290945405,
+          "meanHarmonicAll": 0.3201514693536307
+        },
+        "deltaPhysical": -0.015,
+        "deltaHarmonic": -0.00658
+      },
+      "history": [
+        {
+          "g": 0,
+          "mode": "direct_population",
+          "candJ": 0.6624,
+          "candH": 0.347,
+          "incJ": 0.6224,
+          "incH": 0.3362,
+          "candExits": 0,
+          "candTimeouts": 0,
+          "projRMSE": 0.1503,
+          "projLoss": 0.0089
+        },
+        {
+          "g": 1,
+          "mode": "rejected",
+          "candJ": 0.6685,
+          "candH": 0.348,
+          "incJ": 0.6224,
+          "incH": 0.3362,
+          "candExits": 0,
+          "candTimeouts": 0,
+          "projRMSE": 0.1649,
+          "projLoss": 0.0075
+        },
+        {
+          "g": 2,
+          "mode": "rejected",
+          "candJ": 0.658,
+          "candH": 0.3448,
+          "incJ": 0.6224,
+          "incH": 0.3362,
+          "candExits": 0,
+          "candTimeouts": 0,
+          "projRMSE": 0.1793,
+          "projLoss": 0.0064
+        },
+        {
+          "g": 3,
+          "mode": "rejected",
+          "candJ": 0.6975,
+          "candH": 0.3543,
+          "incJ": 0.6224,
+          "incH": 0.3362,
+          "candExits": 0,
+          "candTimeouts": 0,
+          "projRMSE": 0.1941,
+          "projLoss": 0.007
+        },
+        {
+          "g": 4,
+          "mode": "rejected",
+          "candJ": 0.6802,
+          "candH": 0.3508,
+          "incJ": 0.6224,
+          "incH": 0.3362,
+          "candExits": 0,
+          "candTimeouts": 0,
+          "projRMSE": 0.1789,
+          "projLoss": 0.0101
+        },
+        {
+          "g": 5,
+          "mode": "rejected",
+          "candJ": 0.6612,
+          "candH": 0.3449,
+          "incJ": 0.6224,
+          "incH": 0.3362,
+          "candExits": 0,
+          "candTimeouts": 0,
+          "projRMSE": 0.1815,
+          "projLoss": 0.0103
+        },
+        {
+          "g": 6,
+          "mode": "rejected",
+          "candJ": 0.6758,
+          "candH": 0.3489,
+          "incJ": 0.6224,
+          "incH": 0.3362,
+          "candExits": 0,
+          "candTimeouts": 0,
+          "projRMSE": 0.1959,
+          "projLoss": 0.0109
+        },
+        {
+          "g": 7,
+          "mode": "rejected",
+          "candJ": 0.6735,
+          "candH": 0.3478,
+          "incJ": 0.6224,
+          "incH": 0.3362,
+          "candExits": 0,
+          "candTimeouts": 0,
+          "projRMSE": 0.1882,
+          "projLoss": 0.0074
+        }
+      ],
+      "thetaMaxChange": 1.156214714050293
+    },
+    {
+      "label": "6x2_ts_both_withDirect",
+      "problem": "coupled_6x2",
+      "basisType": "ts",
+      "acceptanceMetric": "both",
+      "allowDirectCandidate": true,
+      "acceptedGenerations": 3,
+      "rejectedGenerations": 5,
+      "modes": {
+        "raw_projection": 0,
+        "damped_projection": 0,
+        "direct_population": 3,
+        "rejected": 5
+      },
+      "meanActionProjRMSE": 0.16685,
+      "meanOutOfSampleProjLoss": 0.0077,
+      "valOutsideTargetCount": 90,
+      "validation": {
+        "initial": {
+          "arrivals": 96,
+          "exits": 0,
+          "timeouts": 0,
+          "meanHarmonic": 0.34365416666666665,
+          "meanPhysical": 0.6345625
+        },
+        "final": {
+          "arrivals": 96,
+          "exits": 0,
+          "timeouts": 0,
+          "meanHarmonic": 0.33471979166666666,
+          "meanPhysical": 0.6206979166666666
+        }
+      },
+      "unseenTest512": {
+        "initial": {
+          "total": 512,
+          "arrivals": 512,
+          "arrivalRate": 1,
+          "exits": 0,
+          "timeouts": 0,
+          "meanRealCost": 0.5861173489709375,
+          "meanHarmonicAll": 0.3267352048698765
+        },
+        "final": {
+          "total": 512,
+          "arrivals": 512,
+          "arrivalRate": 1,
+          "exits": 0,
+          "timeouts": 0,
+          "meanRealCost": 0.5738557918132168,
+          "meanHarmonicAll": 0.32027948449222127
+        },
+        "deltaPhysical": -0.01226,
+        "deltaHarmonic": -0.00646
+      },
+      "history": [
+        {
+          "g": 0,
+          "mode": "rejected",
+          "candJ": 0.645,
+          "candH": 0.343,
+          "incJ": 0.6346,
+          "incH": 0.3437,
+          "candExits": 0,
+          "candTimeouts": 0,
+          "projRMSE": 0.1077,
+          "projLoss": 0.0046
+        },
+        {
+          "g": 1,
+          "mode": "rejected",
+          "candJ": 0.6438,
+          "candH": 0.3431,
+          "incJ": 0.6346,
+          "incH": 0.3437,
+          "candExits": 0,
+          "candTimeouts": 0,
+          "projRMSE": 0.1758,
+          "projLoss": 0.0091
+        },
+        {
+          "g": 2,
+          "mode": "direct_population",
+          "candJ": 0.6379,
+          "candH": 0.3413,
+          "incJ": 0.6332,
+          "incH": 0.3393,
+          "candExits": 0,
+          "candTimeouts": 0,
+          "projRMSE": 0.1527,
+          "projLoss": 0.01
+        },
+        {
+          "g": 3,
+          "mode": "direct_population",
+          "candJ": 0.6465,
+          "candH": 0.3444,
+          "incJ": 0.6221,
+          "incH": 0.335,
+          "candExits": 0,
+          "candTimeouts": 0,
+          "projRMSE": 0.1712,
+          "projLoss": 0.0082
+        },
+        {
+          "g": 4,
+          "mode": "rejected",
+          "candJ": 0.6436,
+          "candH": 0.3423,
+          "incJ": 0.6221,
+          "incH": 0.335,
+          "candExits": 0,
+          "candTimeouts": 0,
+          "projRMSE": 0.1801,
+          "projLoss": 0.0112
+        },
+        {
+          "g": 5,
+          "mode": "rejected",
+          "candJ": 0.6468,
+          "candH": 0.3432,
+          "incJ": 0.6221,
+          "incH": 0.335,
+          "candExits": 0,
+          "candTimeouts": 0,
+          "projRMSE": 0.1772,
+          "projLoss": 0.0074
+        },
+        {
+          "g": 6,
+          "mode": "direct_population",
+          "candJ": 0.6836,
+          "candH": 0.3508,
+          "incJ": 0.6207,
+          "incH": 0.3347,
+          "candExits": 0,
+          "candTimeouts": 0,
+          "projRMSE": 0.1924,
+          "projLoss": 0.0012
+        },
+        {
+          "g": 7,
+          "mode": "rejected",
+          "candJ": 0.6709,
+          "candH": 0.3483,
+          "incJ": 0.6207,
+          "incH": 0.3347,
+          "candExits": 0,
+          "candTimeouts": 0,
+          "projRMSE": 0.1778,
+          "projLoss": 0.0099
+        }
+      ],
+      "thetaMaxChange": 0.9738399982452393
+    },
+    {
+      "label": "undamped_6x3_elm_projOnly",
+      "problem": "undamped_6x3",
+      "basisType": "elm",
+      "acceptanceMetric": "both",
+      "allowDirectCandidate": false,
+      "acceptedGenerations": 0,
+      "rejectedGenerations": 8,
+      "modes": {
+        "raw_projection": 0,
+        "damped_projection": 0,
+        "direct_population": 0,
+        "rejected": 8
+      },
+      "meanActionProjRMSE": 0.1379,
+      "meanOutOfSampleProjLoss": 0.01022,
+      "valOutsideTargetCount": 90,
+      "validation": {
+        "initial": {
+          "arrivals": 94,
+          "exits": 2,
+          "timeouts": 0,
+          "meanHarmonic": 0.351046875,
+          "meanPhysical": 0.5934148936170213
+        },
+        "final": {
+          "arrivals": 94,
+          "exits": 2,
+          "timeouts": 0,
+          "meanHarmonic": 0.351046875,
+          "meanPhysical": 0.5934148936170213
+        }
+      },
+      "unseenTest512": {
+        "initial": {
+          "total": 512,
+          "arrivals": 508,
+          "arrivalRate": 0.9921875,
+          "exits": 4,
+          "timeouts": 0,
+          "meanRealCost": 0.526695177287759,
+          "meanHarmonicAll": 0.31600303690765774
+        },
+        "final": {
+          "total": 512,
+          "arrivals": 508,
+          "arrivalRate": 0.9921875,
+          "exits": 4,
+          "timeouts": 0,
+          "meanRealCost": 0.526695177287759,
+          "meanHarmonicAll": 0.31600303690765774
+        },
+        "deltaPhysical": 0,
+        "deltaHarmonic": 0
+      },
+      "history": [
+        {
+          "g": 0,
+          "mode": "rejected",
+          "candJ": 0.8242,
+          "candH": 0.411,
+          "incJ": 0.5934,
+          "incH": 0.351,
+          "candExits": 3,
+          "candTimeouts": 0,
+          "projRMSE": 0.1112,
+          "projLoss": 0.0092
+        },
+        {
+          "g": 1,
+          "mode": "rejected",
+          "candJ": 0.8474,
+          "candH": 0.4194,
+          "incJ": 0.5934,
+          "incH": 0.351,
+          "candExits": 4,
+          "candTimeouts": 0,
+          "projRMSE": 0.1214,
+          "projLoss": 0.0095
+        },
+        {
+          "g": 2,
+          "mode": "rejected",
+          "candJ": 0.9548,
+          "candH": 0.5035,
+          "incJ": 0.5934,
+          "incH": 0.351,
+          "candExits": 4,
+          "candTimeouts": 13,
+          "projRMSE": 0.1456,
+          "projLoss": 0.0097
+        },
+        {
+          "g": 3,
+          "mode": "rejected",
+          "candJ": 0.9358,
+          "candH": 0.4761,
+          "incJ": 0.5934,
+          "incH": 0.351,
+          "candExits": 3,
+          "candTimeouts": 9,
+          "projRMSE": 0.1377,
+          "projLoss": 0.0101
+        },
+        {
+          "g": 4,
+          "mode": "rejected",
+          "candJ": 0.8171,
+          "candH": 0.5457,
+          "incJ": 0.5934,
+          "incH": 0.351,
+          "candExits": 5,
+          "candTimeouts": 22,
+          "projRMSE": 0.1538,
+          "projLoss": 0.0101
+        },
+        {
+          "g": 5,
+          "mode": "rejected",
+          "candJ": 0.6808,
+          "candH": 0.5414,
+          "incJ": 0.5934,
+          "incH": 0.351,
+          "candExits": 5,
+          "candTimeouts": 24,
+          "projRMSE": 0.1467,
+          "projLoss": 0.0107
+        },
+        {
+          "g": 6,
+          "mode": "rejected",
+          "candJ": 0.8736,
+          "candH": 0.4656,
+          "incJ": 0.5934,
+          "incH": 0.351,
+          "candExits": 3,
+          "candTimeouts": 9,
+          "projRMSE": 0.1375,
+          "projLoss": 0.0092
+        },
+        {
+          "g": 7,
+          "mode": "rejected",
+          "candJ": 0.7935,
+          "candH": 0.493,
+          "incJ": 0.5934,
+          "incH": 0.351,
+          "candExits": 2,
+          "candTimeouts": 17,
+          "projRMSE": 0.1493,
+          "projLoss": 0.0134
+        }
+      ],
+      "thetaMaxChange": 0
+    },
+    {
+      "label": "undamped_6x3_elm_withDirect",
+      "problem": "undamped_6x3",
+      "basisType": "elm",
+      "acceptanceMetric": "both",
+      "allowDirectCandidate": true,
+      "acceptedGenerations": 0,
+      "rejectedGenerations": 8,
+      "modes": {
+        "raw_projection": 0,
+        "damped_projection": 0,
+        "direct_population": 0,
+        "rejected": 8
+      },
+      "meanActionProjRMSE": 0.1379,
+      "meanOutOfSampleProjLoss": 0.01022,
+      "valOutsideTargetCount": 90,
+      "validation": {
+        "initial": {
+          "arrivals": 94,
+          "exits": 2,
+          "timeouts": 0,
+          "meanHarmonic": 0.351046875,
+          "meanPhysical": 0.5934148936170213
+        },
+        "final": {
+          "arrivals": 94,
+          "exits": 2,
+          "timeouts": 0,
+          "meanHarmonic": 0.351046875,
+          "meanPhysical": 0.5934148936170213
+        }
+      },
+      "unseenTest512": {
+        "initial": {
+          "total": 512,
+          "arrivals": 508,
+          "arrivalRate": 0.9921875,
+          "exits": 4,
+          "timeouts": 0,
+          "meanRealCost": 0.526695177287759,
+          "meanHarmonicAll": 0.31600303690765774
+        },
+        "final": {
+          "total": 512,
+          "arrivals": 508,
+          "arrivalRate": 0.9921875,
+          "exits": 4,
+          "timeouts": 0,
+          "meanRealCost": 0.526695177287759,
+          "meanHarmonicAll": 0.31600303690765774
+        },
+        "deltaPhysical": 0,
+        "deltaHarmonic": 0
+      },
+      "history": [
+        {
+          "g": 0,
+          "mode": "rejected",
+          "candJ": 0.8242,
+          "candH": 0.411,
+          "incJ": 0.5934,
+          "incH": 0.351,
+          "candExits": 3,
+          "candTimeouts": 0,
+          "projRMSE": 0.1112,
+          "projLoss": 0.0092
+        },
+        {
+          "g": 1,
+          "mode": "rejected",
+          "candJ": 0.8474,
+          "candH": 0.4194,
+          "incJ": 0.5934,
+          "incH": 0.351,
+          "candExits": 4,
+          "candTimeouts": 0,
+          "projRMSE": 0.1214,
+          "projLoss": 0.0095
+        },
+        {
+          "g": 2,
+          "mode": "rejected",
+          "candJ": 0.9548,
+          "candH": 0.5035,
+          "incJ": 0.5934,
+          "incH": 0.351,
+          "candExits": 4,
+          "candTimeouts": 13,
+          "projRMSE": 0.1456,
+          "projLoss": 0.0097
+        },
+        {
+          "g": 3,
+          "mode": "rejected",
+          "candJ": 0.9358,
+          "candH": 0.4761,
+          "incJ": 0.5934,
+          "incH": 0.351,
+          "candExits": 3,
+          "candTimeouts": 9,
+          "projRMSE": 0.1377,
+          "projLoss": 0.0101
+        },
+        {
+          "g": 4,
+          "mode": "rejected",
+          "candJ": 0.8171,
+          "candH": 0.5457,
+          "incJ": 0.5934,
+          "incH": 0.351,
+          "candExits": 5,
+          "candTimeouts": 22,
+          "projRMSE": 0.1538,
+          "projLoss": 0.0101
+        },
+        {
+          "g": 5,
+          "mode": "rejected",
+          "candJ": 0.6808,
+          "candH": 0.5414,
+          "incJ": 0.5934,
+          "incH": 0.351,
+          "candExits": 5,
+          "candTimeouts": 24,
+          "projRMSE": 0.1467,
+          "projLoss": 0.0107
+        },
+        {
+          "g": 6,
+          "mode": "rejected",
+          "candJ": 0.8736,
+          "candH": 0.4656,
+          "incJ": 0.5934,
+          "incH": 0.351,
+          "candExits": 3,
+          "candTimeouts": 9,
+          "projRMSE": 0.1375,
+          "projLoss": 0.0092
+        },
+        {
+          "g": 7,
+          "mode": "rejected",
+          "candJ": 0.7935,
+          "candH": 0.493,
+          "incJ": 0.5934,
+          "incH": 0.351,
+          "candExits": 2,
+          "candTimeouts": 17,
+          "projRMSE": 0.1493,
+          "projLoss": 0.0134
+        }
+      ],
+      "thetaMaxChange": 0
+    }
+  ]
+}

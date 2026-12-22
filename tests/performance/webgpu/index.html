@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ControlLab · Piloto WebGPU</title>
+<style>
+body{font:17px/1.55 system-ui;max-width:46rem;margin:4vh auto;padding:1rem;background:#10202e;color:#edf7ff}
+small{color:#7ddacd}button,select{font:inherit;background:#a0ecdb;color:#10202e;padding:.6rem;border:0;border-radius:.4rem;margin:.3rem}
+pre{padding:1rem;background:#172f42;white-space:pre-wrap;overflow-wrap:anywhere;font-size:.86rem}
+</style>
+<small>CONTROLLAB / ESTUDO EXPERIMENTAL 01</small>
+<h1>VI harmônica em lote</h1>
+<p>Dois integradores triplos, nove ações, RK4 e crítico fixo. Compare os candidatos WebGPU em precisão simples com a referência JavaScript em precisão dupla.</p>
+<label>Estados <select id="size"><option>256</option><option>4096</option><option>16384</option></select></label>
+<label><input type="checkbox" id="stress"> Forçar quase empates</label>
+<button id="run">Executar ensaio</button>
+<pre aria-live="polite" id="report">Aguardando execução local.</pre>
+<p>O tempo inclui envio dos estados e leitura das nove avaliações por estado. A comparação numérica é experimental. Este ensaio não mede ganho sobre Rust nem treina uma política.</p>
+<script src="pilot.js"></script>
+</html>

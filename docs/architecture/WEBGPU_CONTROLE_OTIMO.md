@@ -1,0 +1,34 @@
+# WebGPU para Controle Ótimo · estudo paralelo
+
+Aberto em 21/12/2026 por solicitação do coordenador. Base `65794c0` na main. Acompanhamento em [fila própria](../../tests/performance/webgpu/study.json). A extensão Rust MAX mantém sua ordem, autoria e critérios originais. Este estudo não habilita outro motor na bancada.
+
+## Coordenação com Fuzzy
+
+- Fuzzy continua responsável por Rust/WASM, SIMD, modo móvel, proposta Gauss–Newton, roteamento e fila da fase 13. Não há dependência deste piloto para avançar.
+- A equipe do estudo WebGPU trabalha apenas em `tests/performance/webgpu/` e neste documento. O piloto não entra na distribuição. Não editar Worker, ABI, controle ótimo, CI, PROJECT_STATE, orçamento, dados ou relatórios MAX.
+- Antes de cada pacote, conferir a ponta da main, decisões F9 e mudanças de perfil. Registrar abaixo a base, a conclusão e eventuais interfaces desejadas. Se for necessário compartilhar código, combinar a mudança antes da integração. Usar commits com a última main como pai e nunca forçar a atualização.
+- Para Fuzzy, ao avaliar alterações de precisão ou ordem das reduções, compare índice da ação, viabilidade, decisões de aceitar ou rejeitar e trajetória. Um erro de valor pequeno pode trocar o comando. O caso de quase empate abaixo é um teste útil para SIMD/f32, sem inferir que SIMD altere necessariamente a precisão.
+- Para quem conduz WebGPU, aguardar uma referência Rust publicada e estável para cada comparação. Não usar os tempos de GN do MAX como referência de VI. Se os perfis mudarem, manter a série anterior separada.
+
+## Registro de 21/12 · WG-01
+
+Em [pilot.js](../../tests/performance/webgpu/pilot.js), cada invocação avalia uma ação para um estado. Duas cadeias de três integradores, h = 0,1, ações em {-1,0,1}², custo unitário e crítico sintético fixo com ReLU e transformação harmônica. Um passo da busca gulosa sem restrições, sem parada terminal e sem treinamento. A CPU seleciona o primeiro mínimo. A referência independente usa a solução exata sob retenção de ordem zero em f64 e compõe custo e valor antes da transformação.
+
+Para reproduzir, execute `python -m http.server 8080 --bind 127.0.0.1 --directory tests/performance/webgpu` na raiz e abra http://127.0.0.1:8080/ em navegador com WebGPU. Selecione o lote e clique em Executar ensaio. Repita com Forçar quase empates. Sem adaptador, o piloto exibe a indisponibilidade. Nenhum resultado é enviado a um servidor.
+
+Chromium 131 Linux, adaptador Google SwiftShader por software explicitamente habilitado em ambiente isolado. Uma primeira execução e cinco repetições por caso. Os lotes uniformes são prefixos da mesma sequência de seed 12345, arredondada a f32 antes das duas avaliações. O teste de estresse repete 33 perturbações distintas. Números por execução, sem acumular repetições.
+
+| Lote | Candidatos | Erro absoluto máximo | Ações divergentes f32 | Linhas revistas | Divergências híbridas |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 256 | 2.304 | 1,41e-7 ou menos | 0 | 0 | 0 |
+| 4.096 | 36.864 | 1,41e-7 ou menos | 0 | 0 | 0 |
+| 16.384 | 147.456 | 1,45e-7 ou menos | 0 | 1 | 0 |
+| 256 quase empates | 2.304 | 5,12e-8 ou menos | 96 | 256 | 0 |
+
+A diferença máxima no custo transformado entre a ação escolhida e a ótima no estresse foi 1,65e-8 ou menos. A regra experimental reavalia as nove ações por RK4 em JS f64 quando a vantagem em f32 é ≤ 2e-6. O limiar não é uma garantia numérica. O campo pass exige erro ≤ 1e-6 e nenhuma troca em f32 puro. Falha intencional no estresse. A coluna híbrida é diagnóstico separado.
+
+O relógio começa no envio de estados e termina após leitura e cópia dos nove valores por estado. Compilação separada. Seleção, oráculo e rechecagem ficam fora desse relógio. SwiftShader não mede rapidez de uma GPU física. F9 independente aceitou o ensaio isolado e reproduziu 1.488 trocas em 4.096 linhas de estresse, nenhuma após rechecagem.
+
+## Critérios da continuação
+
+Medir em GPU física com identificação do adaptador e navegador, versão de código, aquecimento separado, mediana, intervalo interquartil, memória e bytes transferidos. Comparar com Rust escalar e SIMD na mesma máquina e com a mesma carga. Incluir preparação, compilação a frio, transferências, sincronização, decisão e rechecagem nos tempos de ponta a ponta. Em caso de falta de suporte, perda de dispositivo, dados não finitos ou ambiguidade não resolvida, preservar a rota de referência. Qualquer promoção requer decisão separada e revisão independente de paridade, tempo e memória.

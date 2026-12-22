@@ -2,6 +2,12 @@
 name: MAX06A compact Worker pilot (diagnostic)
 on:
   workflow_dispatch:
+    inputs:
+      mode:
+        description: Diagnostic collection (warm or process-cold)
+        type: choice
+        options: [warm, cold]
+        default: warm
 permissions:
   contents: read
 jobs:
@@ -13,6 +19,7 @@ jobs:
       group: max06a-compact-worker-pilot
       cancel-in-progress: false
     env:
+      DIAGNOSTIC_MODE: ${{ inputs.mode }}
       RUSTUP_TOOLCHAIN: '1.100.1'
       STOCK_WASM_SHA: e14ac9a5e92bd35c1765c6b2aada70d9052bcd2cebf26e06f3561568f2acb76d
       PATCH_SHA: 22fe3ececa2498218a9436204d8fc67c10f5c1bf676b2c432e69758090254d53
@@ -27,9 +34,11 @@ jobs:
           set -euo pipefail
           mkdir -p reports/max06a-compact
           {
+            case "$DIAGNOSTIC_MODE" in warm|cold) ;; *) exit 2 ;; esac
             test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
             git diff --exit-code HEAD
             test -f tests/performance/rust_max_gpi_lqr_metadata.py
+            test -f tests/performance/rust_max_gpi_lqr_cold.py
             printf '%s  %s\n' "$PATCH_SHA" docs/audits/evidence/MAX06A_COMPACT_DIAGNOSTIC/candidate.patch | sha256sum -c -
             printf 'baseline_source=%s\n' "$GITHUB_SHA"
           } 2>&1 | tee reports/max06a-compact/source.log
@@ -124,16 +133,21 @@ jobs:
           PY
           )"
           test -x "$chromium"
-          CONTROLLAB_CHROMIUM="$chromium" python tests/performance/rust_max_gpi_lqr_metadata.py \
+          case "$DIAGNOSTIC_MODE" in
+            warm) producer=tests/performance/rust_max_gpi_lqr_metadata.py; raw=raw-warm ;;
+            cold) producer=tests/performance/rust_max_gpi_lqr_cold.py; raw=raw-cold ;;
+            *) exit 2 ;;
+          esac
+          CONTROLLAB_CHROMIUM="$chromium" python "$producer" \
             --baseline-root "$GITHUB_WORKSPACE" --baseline-source "$GITHUB_SHA" \
             --baseline-manifest "$stock_manifest" \
             --candidate-root "$candidate" --candidate-source "$candidate_sha" \
-            --candidate-manifest "$candidate_manifest" --output reports/max06a-compact/raw \
+            --candidate-manifest "$candidate_manifest" --output "reports/max06a-compact/$raw" \
             2>&1 | tee reports/max06a-compact/worker.log
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: max06a-compact-diagnostic-${{ github.run_id }}-${{ github.run_attempt }}
+          name: max06a-compact-diagnostic-${{ inputs.mode }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: reports/max06a-compact/
           if-no-files-found: error
           retention-days: 14

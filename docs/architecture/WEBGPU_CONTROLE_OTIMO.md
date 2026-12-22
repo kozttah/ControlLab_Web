@@ -122,3 +122,21 @@ Ensaio de `3f9decf9` com os mesmos hashes de binário, entradas e shaders do cor
 Erro máximo WebGPU inferior a 7,38e-8. De 9.792 a 15.593.472 bytes de entrada e saída por lote, as medianas WebGPU ficaram entre 81 e 100 ms. Em 12×4 com 256 estados, o WebGPU leva 98 ms de mediana quando abre a rodada e 55 ms quando vem depois do Rust. A ordem alternada também muda o intervalo entre submissões. Hipótese de latência de sincronização a investigar. Não há isolamento do custo de cópia ou evidência suficiente para atribuir a diferença ao navegador. Rust também apresentou dispersão elevada nos maiores lotes.
 
 Próximo controle sugerido para WG-02: repetir no mesmo computador em Chrome, separar lotes consecutivos de alternados, medir cópia sem RK4 e várias submissões com uma única leitura final. Manter a comparação Rust/SIMD separada e não mudar o roteamento.
+
+## WG-02 · 22/12 UTC · Tablet, Chrome e Adreno
+
+Ensaio de `3f9decf9`, Chrome 158, Qualcomm Adreno 7xx, fallback falso. Hashes do WASM, entradas e shaders iguais aos do corpus congelado. Medianas e dispersão (Q3 − Q1) em ms para nove repetições após a primeira, com transferências. Uma sessão por lote.
+
+| Lote | Perfil | Rust/WASM | WebGPU | Rust / WebGPU |
+| ---: | ---: | ---: | ---: | ---: |
+| 16 | 6×2 | 0,2 (0,1) | 2,9 (0,3) | 0,07× |
+| 16 | 12×4 | 1,5 (0,2) | 3,2 (0,3) | 0,47× |
+| 16 | 20×4 | 2,0 (0,2) | 2,9 (0,1) | 0,69× |
+| 256 | 6×2 | 1,6 (0,2) | 2,9 (0,3) | 0,55× |
+| 256 | 12×4 | 15,9 (0,5) | 4,5 (0,4) | 3,53× |
+| 256 | 20×4 | 24,0 (0,6) | 5,3 (0,3) | 4,53× |
+| 1024 | 6×2 | 5,7 (1,5) | 3,5 (0,1) | 1,63× |
+| 1024 | 12×4 | 56,9 (4,2) | 13,7 (3,2) | 4,15× |
+| 1024 | 20×4 | 86,1 (4,1) | 17,9 (7,2) | 4,81× |
+
+Erro absoluto máximo WebGPU inferior a 7,47e-8. Em 20×4, lote 1024, as nove leituras WebGPU (13,3 a 38,9 ms) ficaram abaixo de todas as Rust (81,0 a 102,8 ms). Incluindo preparação do perfil e primeira execução, foram 92,9 ms WebGPU e 102,6 ms Rust, sem inicialização do dispositivo. Mesmo padrão de vencedores do celular nos nove casos. O patamar de 100 ms do notebook Firefox não apareceu aqui. Controle no Edge do mesmo notebook ainda é necessário para distinguir o efeito do navegador. Não extrapolar a razão para treino ou SIMD.

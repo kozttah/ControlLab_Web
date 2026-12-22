@@ -131,3 +131,99 @@ def test_bounded_monitor_failure_retained(tmp_path, monkeypatch):
     assert failure["bounded_group_cleanup"]["returncode"] == -15
     assert result["isolation_stop"] and result["failure"]
     assert (out / "samples.json").is_file()
+
+
+def test_vanished_member_during_read(tmp_path, monkeypatch):
+    import shutil
+
+    proc_row(tmp_path, 100, 1, "python", 100, 10)
+    proc_row(tmp_path, 101, 100, "chrome", 200, 80)
+    actual = resource.read_memory_member
+
+    def vanish(proc, pid, identity):
+        shutil.rmtree(proc / str(pid))
+        return actual(proc, pid, identity)
+
+    monkeypatch.setattr(resource, "read_memory_member", vanish)
+    row = resource.sample(100, "0", tmp_path)
+    assert not row["valid"] and row["rss_kib"] is None
+    assert row["member_reads"][0]["error"]
+    assert any("membership/identity changed" in error for error in row["errors"])
+
+
+def test_changed_membership_during_read(tmp_path, monkeypatch):
+    proc_row(tmp_path, 100, 1, "python", 100, 10)
+    proc_row(tmp_path, 101, 100, "chrome", 200, 80)
+    actual = resource.read_memory_member
+
+    def add(proc, pid, identity):
+        read = actual(proc, pid, identity)
+        proc_row(proc, 102, 101, "chrome", 300, 120)
+        return read
+
+    monkeypatch.setattr(resource, "read_memory_member", add)
+    row = resource.sample(100, "0", tmp_path)
+    assert not row["valid"] and row["pss_kib"] is None
+    assert row["owned_after_pid_starttimes"][102] == "0"
+    assert any("membership/identity changed" in error for error in row["errors"])
+
+
+def test_bounded_concurrent_reads_and_raw_times(tmp_path, monkeypatch):
+    from threading import Barrier, Lock
+    from time import sleep
+
+    proc_row(tmp_path, 100, 1, "python", 100, 10)
+    for pid in range(101, 109):
+        proc_row(tmp_path, pid, 100, "chrome", 200, 80)
+    actual = resource.read_memory_member
+    barrier = Barrier(resource.SMAPS_READ_WORKERS, timeout=3)
+    lock = Lock()
+    active = peak = 0
+
+    def delay(proc, pid, identity):
+        nonlocal active, peak
+        with lock:
+            active += 1
+            peak = max(peak, active)
+        try:
+            # Two waves of four have to arrive concurrently, without relying on wall-speed assertions.
+            barrier.wait()
+            sleep(0.005)
+            return actual(proc, pid, identity)
+        finally:
+            with lock:
+                active -= 1
+
+    monkeypatch.setattr(resource, "read_memory_member", delay)
+    row = resource.sample(100, "0", tmp_path)
+    assert peak == resource.SMAPS_READ_WORKERS == 4
+    assert row["valid"] and row["rss_kib"] == 1600 and row["pss_kib"] == 640
+    assert len(row["member_reads"]) == 8
+    assert all(
+        read["smaps_completed_monotonic"]
+        >= read["smaps_started_monotonic"]
+        >= read["started_monotonic"]
+        for read in row["member_reads"]
+    )
+    assert row["parallel_reads_wall_seconds"] > 0
+
+
+def test_pid_identity_change_with_valid_smaps(tmp_path, monkeypatch):
+    proc_row(tmp_path, 100, 1, "python", 100, 10)
+    proc_row(tmp_path, 101, 100, "chrome", 200, 80)
+    real = resource.read_identity
+    calls = 0
+
+    def switched(path):
+        nonlocal calls
+        ppid, identity = real(path)
+        if path.name == "101":
+            calls += 1
+            if calls == 3:  # pre-scan, member pre-read, member post-read
+                return ppid, "changed"
+        return ppid, identity
+
+    monkeypatch.setattr(resource, "read_identity", switched)
+    row = resource.sample(100, "0", tmp_path)
+    assert not row["valid"] and row["pss_kib"] is None
+    assert "identity or parent changed" in row["member_reads"][0]["error"]

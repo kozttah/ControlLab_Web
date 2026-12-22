@@ -99,6 +99,25 @@ def run_arm(dist, key, payload, mode):
     return result
 
 
+def check_operation_counts(a, b):
+    """All work counters match; measured bridge latency is not work volume."""
+
+    def check_group(left, right, path):
+        assert left.keys() == right.keys(), path
+        for key in left:
+            if key != "bridge_measured_us":
+                assert left[key] == right[key], (path, key, left[key], right[key])
+
+    check_group(a["operation_counts"], b["operation_counts"], "aggregate")
+    assert a["stages"].keys() == b["stages"].keys(), "stage keys"
+    for stage in a["stages"]:
+        check_group(
+            a["stages"][stage]["operation_counts"],
+            b["stages"][stage]["operation_counts"],
+            stage,
+        )
+
+
 def check_pair(key, oracle, stock, candidate):
     for arm in (oracle, stock, candidate):
         assert not arm.get("error"), arm.get("error")
@@ -112,9 +131,7 @@ def check_pair(key, oracle, stock, candidate):
         a = cov.live.result(stock["measured"][stage]["rpc"])
         b = cov.live.result(candidate["measured"][stage]["rpc"])
         cov.compare(a, b, stage)
-        assert (
-            a["engine_provenance"]["operation_counts"] == b["engine_provenance"]["operation_counts"]
-        )
+        check_operation_counts(a["engine_provenance"], b["engine_provenance"])
 
     def elapsed(arm):
         return sum(arm["measured"][stage]["seconds"] for stage in ("critic", "actor", "diagnose"))

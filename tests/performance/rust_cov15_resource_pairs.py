@@ -12,6 +12,7 @@ import platform
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from scripts.browser_harness import browser_harness
@@ -19,6 +20,8 @@ from tests.performance.test_rust_cov_profiles import ORDER, first_difference, ma
 
 CACHE_POLICY = "fresh Playwright browser/context and unique localhost origin; HTTP no-store; OS cache uncontrolled"
 INTERVAL = 0.025
+SMAPS_READ_WORKERS = 4
+MEMORY_OBSERVER = "up to four concurrent smaps_rollup reads; full pre/post ancestry and per-process identity checks; non-atomic sampled memory, observer contention possible"
 
 
 def save(path, value):
@@ -90,31 +93,71 @@ def observed_survivors(seen, proc=Path("/proc")):
     return survivors
 
 
-def sample(session, root_start, proc=Path("/proc")):
+def read_memory_member(proc, pid, identity):
+    """Only a preverified Chromium member is eligible for a read."""
+    start = time.monotonic()
+    row = {"pid": pid, "starttime": identity, "started_monotonic": start}
+    try:
+        path = proc / str(pid)
+        before = read_identity(path)
+        if before[1] != identity:
+            raise ValueError("member identity changed before read")
+        read_start = time.monotonic()
+        row["smaps_started_monotonic"] = read_start
+        try:
+            lines = (path / "smaps_rollup").read_text().splitlines()
+        finally:
+            row["smaps_completed_monotonic"] = time.monotonic()
+        values = {
+            line.split(":")[0]: int(line.split()[1])
+            for line in lines
+            if line.startswith(("Rss:", "Pss:")) and line.split()[-1] == "kB"
+        }
+        if set(values) != {"Rss", "Pss"}:
+            raise ValueError("missing kB RSS/PSS")
+        if read_identity(path) != before:
+            raise ValueError("member identity or parent changed during read")
+        row["values_kib"] = values
+    except (OSError, ValueError, IndexError) as exc:
+        row["error"] = f"{type(exc).__name__}: {exc}"
+    finally:
+        row["completed_monotonic"] = time.monotonic()
+    return row
+
+
+def sample(session, root_start, proc=Path("/proc"), executor=None):
+    # Standalone calls use the same bounded worker count; collect() keeps one pool per arm.
+    if executor is None:
+        with ThreadPoolExecutor(max_workers=SMAPS_READ_WORKERS) as pool:
+            return sample(session, root_start, proc, pool)
     start = time.monotonic()
     owned, members, errors = ownership(session, root_start, proc)
+    pre_done = time.monotonic()
+    futures = {
+        pid: executor.submit(read_memory_member, proc, pid, identity)
+        for pid, identity in members.items()
+    }
+    reads = [futures[pid].result() for pid in sorted(futures)]
+    reads_done = time.monotonic()
     rows = {}
-    for pid in members:
-        try:
-            lines = (proc / str(pid) / "smaps_rollup").read_text().splitlines()
-            values = {
-                line.split(":")[0]: int(line.split()[1])
-                for line in lines
-                if line.startswith(("Rss:", "Pss:")) and line.split()[-1] == "kB"
-            }
-            if set(values) != {"Rss", "Pss"}:
-                raise ValueError("missing kB RSS/PSS")
-            rows[str(pid)] = values
-        except (OSError, ValueError, IndexError) as exc:
-            errors.append(f"{pid}: {exc}")
+    for read in reads:
+        if "error" in read:
+            errors.append(f"{read['pid']}: {read['error']}")
+        else:
+            rows[str(read["pid"])] = read["values_kib"]
     after_owned, after, trailing = ownership(session, root_start, proc)
     errors.extend(trailing)
     if members != after or owned != after_owned:
         errors.append("browser membership/identity changed during non-atomic snapshot")
     valid = bool(rows) and len(rows) == len(members) and not errors
+    completed = time.monotonic()
     return {
         "started_monotonic": start,
-        "completed_monotonic": time.monotonic(),
+        "completed_monotonic": completed,
+        "pre_ownership_seconds": pre_done - start,
+        "parallel_reads_wall_seconds": reads_done - pre_done,
+        "post_ownership_and_validation_seconds": completed - reads_done,
+        "member_reads": reads,
         "rows_kib": rows,
         "browser_pid_starttimes": members,
         "owned_pid_starttimes": owned,
@@ -227,6 +270,7 @@ def collect(args, profile, engine, directory):
     browser_seen = set()
     observed_scans_with_ownership_errors = 0
     history = []
+    pool = None
     with (directory / "child.log").open("wb") as log:
         worker = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
         deadline = time.monotonic() + args.timeout
@@ -237,11 +281,13 @@ def collect(args, profile, engine, directory):
         try:
             if root_start is None:
                 raise RuntimeError("supervisor identity unavailable")
+            if args.mode == "memory":
+                pool = ThreadPoolExecutor(max_workers=SMAPS_READ_WORKERS)
             while worker.poll() is None:
                 if time.monotonic() > deadline:
                     raise TimeoutError("arm deadline")
                 if args.mode == "memory":
-                    snapshot = sample(worker.pid, root_start)
+                    snapshot = sample(worker.pid, root_start, executor=pool)
                     ticks.append(snapshot)
                     seen.update(snapshot["owned_pid_starttimes"].items())
                     seen.update(snapshot["owned_after_pid_starttimes"].items())
@@ -250,7 +296,7 @@ def collect(args, profile, engine, directory):
                         observed_scans_with_ownership_errors += 1
                     if baseline is None and (directory / "baseline.json").exists():
                         # Baseline sample begins after the child's request, before acknowledgment.
-                        baseline = sample(worker.pid, root_start)
+                        baseline = sample(worker.pid, root_start, executor=pool)
                         seen.update(baseline["owned_pid_starttimes"].items())
                         seen.update(baseline["owned_after_pid_starttimes"].items())
                         browser_seen.update(baseline["browser_pid_starttimes"].items())
@@ -286,9 +332,17 @@ def collect(args, profile, engine, directory):
             )
         finally:
             if args.mode == "memory":
+                if pool is not None:
+                    pool.shutdown(wait=True)
                 save(
                     directory / "samples.json",
-                    {"interval_target_s": INTERVAL, "baseline": baseline, "samples": ticks},
+                    {
+                        "interval_target_s": INTERVAL,
+                        "baseline": baseline,
+                        "samples": ticks,
+                        "observer": MEMORY_OBSERVER,
+                        "smaps_max_workers": SMAPS_READ_WORKERS,
+                    },
                 )
     path = directory / "result.json"
     result = json.loads(path.read_text()) if path.exists() else {"failure": "missing child result"}

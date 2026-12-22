@@ -22,8 +22,8 @@ jobs:
     env:
       PRODUCT_SOURCE: 5223f290a2a78944405c8a00132de406ae41ac83
       PRODUCT_TREE: 08183de5b8ed93a47098e9102446f4fdb9db4c3f
-      CANDIDATE_SOURCE: c5048c6827f0199fd2db18bd2e5fb9b6430386f7
-      CANDIDATE_TREE: 0a62e1ec4e65e35d49f2b2c251b5043114356562
+      CANDIDATE_SOURCE: b924dfb9cde494d597084d3faf3453b68893af2e
+      CANDIDATE_TREE: 172f0874e309bff4de3ab5427480848572cfaea8
       EXPECTED_MANIFEST: 712680b0ab47127e40e25a6241c4d44e8bcc6414a7816374b238280e6ee14361
       APPROVED_FUNCTIONAL_RUN: "51132373958"
       APPROVED_FUNCTIONAL_RECEIPT: 175da0a93c60cfb2e7f24531aea34c73299c723c5d4b793c7a62f51415dd3e48
@@ -61,7 +61,7 @@ jobs:
           test -z "$(git ls-files --others --exclude-standard)"
           # Exact source-tree already pins all bytes; independently restrict delta.
           test "$(git diff --name-only "$PRODUCT_SOURCE" HEAD)" = tests/performance/cov15_close_receipt.py
-          printf "%s  %s\n" 8189fcb5766b8fa32092a9c44d049e088c848998f6467126a4f81728f4d43956 tests/performance/cov15_close_receipt.py | sha256sum -c -
+          printf "%s  %s\n" 67db7c1f87af31759ce1763ffa9a1962ac400272fbad2050d0e448a0510a8c02 tests/performance/cov15_close_receipt.py | sha256sum -c -
       - name: Independently verify reviewed successful functional artifact
         env:
           GH_READ_TOKEN: ${{github.token}}

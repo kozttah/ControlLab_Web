@@ -205,6 +205,12 @@ jobs:
           export CONTROLLAB_COV15_ADAPT_EVIDENCE="$PWD/reports/cov15-adapt"
           python -c 'import os; from pathlib import Path; src=Path(os.environ["CONTROLLAB_MAX11D_PIN"]); dst=Path(os.environ["CONTROLLAB_COV15_ADAPT_PIN"]); dst.open("xb").write(src.read_bytes())'
           cmp "$CONTROLLAB_MAX11D_PIN" "$CONTROLLAB_COV15_ADAPT_PIN"
+          test ! -e reports/cov15-joint
+          test ! -e reports/COV15-JOINT-pin.json
+          export CONTROLLAB_COV15_JOINT_PIN="$PWD/reports/COV15-JOINT-pin.json"
+          export CONTROLLAB_COV15_JOINT_EVIDENCE="$PWD/reports/cov15-joint"
+          python -c 'import os; from pathlib import Path; src=Path(os.environ["CONTROLLAB_MAX11D_PIN"]); dst=Path(os.environ["CONTROLLAB_COV15_JOINT_PIN"]); dst.open("xb").write(src.read_bytes())'
+          cmp "$CONTROLLAB_MAX11D_PIN" "$CONTROLLAB_COV15_JOINT_PIN"
           # D/G now collect the native CPython structural mutants too.
           cargo build --locked --release --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml
           python -c 'from control_lab.optimization.optimal_control.rust_bridge import native_lib_available; assert native_lib_available()'
@@ -221,6 +227,7 @@ jobs:
           if [ "$rc" -ne 0 ]; then echo "D gate failed; raw inputs withheld"; exit "$rc"; fi
           python -m tests.performance.test_rust_max_point_e_evidence --receipt reports/public-D/corpus-receipt.json > "$RUNNER_TEMP/D-receipt.raw.log" 2>&1 || { echo "Independent corpus receipt failed"; exit 1; }
           python -m tests.performance.test_rust_cov15_adapt_evidence --receipt reports/public-D/adapt-receipt.json > "$RUNNER_TEMP/D-adapt-receipt.raw.log" 2>&1 || { echo "Independent ADAPT corpus receipt failed"; exit 1; }
+          python -m tests.performance.test_rust_cov15_joint_evidence --receipt reports/public-D/joint-receipt.json > "$RUNNER_TEMP/D-joint-receipt.raw.log" 2>&1 || { echo "Independent JOINT corpus receipt failed"; exit 1; }
           python scripts/build_release.py --verify
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4; GitHub ref verified 2026-11-14
         if: always()
@@ -231,6 +238,7 @@ jobs:
             reports/public-D/gate-status.json
             reports/public-D/corpus-receipt.json
             reports/public-D/adapt-receipt.json
+            reports/public-D/joint-receipt.json
           if-no-files-found: error
   E:
     name: E - Browser integration and external gate
@@ -421,6 +429,12 @@ jobs:
           export CONTROLLAB_COV15_ADAPT_EVIDENCE="$PWD/reports/cov15-adapt"
           python -c 'import os; from pathlib import Path; src=Path(os.environ["CONTROLLAB_MAX11D_PIN"]); dst=Path(os.environ["CONTROLLAB_COV15_ADAPT_PIN"]); dst.open("xb").write(src.read_bytes())'
           cmp "$CONTROLLAB_MAX11D_PIN" "$CONTROLLAB_COV15_ADAPT_PIN"
+          test ! -e reports/cov15-joint
+          test ! -e reports/COV15-JOINT-pin.json
+          export CONTROLLAB_COV15_JOINT_PIN="$PWD/reports/COV15-JOINT-pin.json"
+          export CONTROLLAB_COV15_JOINT_EVIDENCE="$PWD/reports/cov15-joint"
+          python -c 'import os; from pathlib import Path; src=Path(os.environ["CONTROLLAB_MAX11D_PIN"]); dst=Path(os.environ["CONTROLLAB_COV15_JOINT_PIN"]); dst.open("xb").write(src.read_bytes())'
+          cmp "$CONTROLLAB_MAX11D_PIN" "$CONTROLLAB_COV15_JOINT_PIN"
           # D/G now collect the native CPython structural mutants too.
           cargo build --locked --release --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml
           python -c 'from control_lab.optimization.optimal_control.rust_bridge import native_lib_available; assert native_lib_available()'
@@ -437,6 +451,7 @@ jobs:
           if [ "$rc" -ne 0 ]; then echo "G gate failed; raw inputs withheld"; exit "$rc"; fi
           python -m tests.performance.test_rust_max_point_e_evidence --receipt reports/public-G/corpus-receipt.json > "$RUNNER_TEMP/G-receipt.raw.log" 2>&1 || { echo "Independent corpus receipt failed"; exit 1; }
           python -m tests.performance.test_rust_cov15_adapt_evidence --receipt reports/public-G/adapt-receipt.json > "$RUNNER_TEMP/G-adapt-receipt.raw.log" 2>&1 || { echo "Independent ADAPT corpus receipt failed"; exit 1; }
+          python -m tests.performance.test_rust_cov15_joint_evidence --receipt reports/public-G/joint-receipt.json > "$RUNNER_TEMP/G-joint-receipt.raw.log" 2>&1 || { echo "Independent JOINT corpus receipt failed"; exit 1; }
           python scripts/build_release.py --verify
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4; GitHub ref verified 2026-11-14
         if: always()
@@ -447,4 +462,5 @@ jobs:
             reports/public-G/gate-status.json
             reports/public-G/corpus-receipt.json
             reports/public-G/adapt-receipt.json
+            reports/public-G/joint-receipt.json
           if-no-files-found: error

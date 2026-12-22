@@ -12,10 +12,10 @@ jobs:
       group: max11d-point-c-diagnostic
       cancel-in-progress: false
     env:
-      BASE_SHA: 2828a704703f66830aa6372bb90346c77b010470
-      PATCH_SHA: c187c06b8f8abe130b3a0259abea676359d3998aca531fe78f3ac147bdc91382
-      EXPECTED_TREE: 57f68eb42e443c7d5c2b90b56b906da57ecf051e
-      EXPECTED_CANDIDATE_SHA: 2e7b8774cb90dfdd085cd6f2dbbb858a71fa9e62
+      BASE_SHA: 083ba5f5b21236650917205ff6d514c5105dccb3
+      PATCH_SHA: 654789bffa5a1ab3526827b5e652bb6296d67f7292623dcb72020965b079b5c1
+      EXPECTED_TREE: a54f11488060b62f5a148c94b840ae25921b9f74
+      EXPECTED_CANDIDATE_SHA: f5064dfcb02f76d960504cb2ae41219ba976c288
       RUSTUP_TOOLCHAIN: '1.100.1'
       CONTROLLAB_BROWSER: chromium
     steps:
@@ -53,8 +53,8 @@ jobs:
           import subprocess
 
           reviewed = {
-              "tests/wasm/test_rust_max_point_c.py": "cbaa13e6354fa2037135bf2d114843f39e402dc3ed058885d82353f2b3bcdc69",
-              "tests/performance/test_rust_max_point_c_evidence.py": "bac4f4111650ac5dbbb1575e89375e15c573b65a41f60b8f0bbe42d9241c9b57",
+              "tests/wasm/test_rust_max_point_c.py": "ab17dbecc32228d477d565446f91b9bb54aa66b0130169a9175310d47da478ca",
+              "tests/performance/test_rust_max_point_c_evidence.py": "02ad01dad196b332d963f6c599489643aba18e20bd3581aa44129ff5b821f75f",
           }
           statuses = subprocess.check_output(
               ["git", "diff", "--cached", "--no-renames", "--name-status", "-z"]

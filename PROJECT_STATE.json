@@ -6492,8 +6492,12 @@
         "WP-P13-MAX-11A-F6-POINT-C"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f1/test_rust_cov_point_vi_refit.py && python -m pytest -q tests/unit/f1/test_rust_cov_point_vi_c_refit.py -k rust_max_point_c --junitxml=reports/MAX-11B-C.xml && python -c \"import xml.etree.ElementTree as E; r=E.parse('reports/MAX-11B-C.xml').getroot(); ts=r.findall('.//testcase'); assert len(ts)>=4 and not r.findall('.//skipped') and not r.findall('.//failure') and not r.findall('.//error')\"",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/FASE_13_MAX_POINT_C.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/FASE_13_MAX_POINT_C.md",
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-MAX-11B-F1-POINT-C-ROUTE.md",
+      "assessed_commit": "91c6e21ef5405ddea91ab67f7f7c923254c979c3",
+      "acceptance_scope": "cpython_rpc_only_point_c_rbc_frozen_critic_strict_trusted_capability_and_same_stage_native_proof_no_worker_auto"
     },
     {
       "wp_id": "WP-P13-MAX-11C-F7-POINT-C-WASM",

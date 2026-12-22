@@ -10,7 +10,12 @@
     "Rust MAX",
     "EXT-WEBGPU-OPTIMAL"
   ],
-  "reservation": null,
+  "reservation": {
+    "package": "EPI-06",
+    "agent": "Codex EPI",
+    "date": "2026-12-22",
+    "base": "5abe1d73f35d24447bf4959f3a51643ca5f33b13"
+  },
   "packages": [
     {
       "id": "EPI-01",
@@ -64,7 +69,7 @@
     },
     {
       "id": "EPI-06",
-      "status": "PENDING",
+      "status": "IN_PROGRESS",
       "depends": [
         "EPI-05"
       ],

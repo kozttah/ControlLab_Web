@@ -191,3 +191,20 @@ Abrir diagnostic.html no servidor local descrito acima. O teste não cronometra 
 [Resultados locais](diagnostic-results.json), Chromium/SwiftShader. Todas as cinco coletas físicas v1 usaram 12345, mas não exportaram tabelas. Localmente 12345 repetiu todos os hashes e as trajetórias chegaram ao alvo. Com 12346, o replay FP32 da GPU e o JS f64 da mesma tabela divergiram em quatro nós 2D e seis 3D. A contagem compara desfecho e duração. Os registros guardam a primeira diferença de estado e o último passo dos casos divergentes. Saídas chegaram a −4,17e−17 e a distância ao alvo nas paradas por horizonte ficou abaixo de 4,30e−17.
 
 No integrador de passo unitário, a interpolação bilinear reproduz as coordenadas. Portanto x + Σ wᵢ uᵢ = Σ wᵢ (xᵢ + uᵢ) em aritmética exata. A segunda forma em f64 (affine) evitou as dez divergências sem alterar a caixa. A sonda de controle negativo no nó 2 segue detectando a saída real de −2⁻²⁸ que FP32 arredondou para zero. Não generalizar a identidade a dinâmica não linear. A versão alternativa é um diagnóstico e não substitui a auditoria. A causa nos aparelhos permanece a confirmar com a nova coleta.
+
+### EPI-07C · Varreduras agrupadas e coleta ControlLab-suite/2
+
+Gerar com o comando de pack-suite.mjs acima, usando como destino novo ControlLab_EPI_07BC.html. SHA-256 da página testada c7573cdc6a67dc4ca296f7009536b9bbbfd7a989d4e678b994af67c0601a5d6f. Usar Automática e Só EPI para repetir 07B e 07C em um único JSON por aparelho. Ambos inclui a busca anterior. O relatório contém as tabelas de controle finais das rodadas de diagnóstico e hashes por geração. A contagem Direta ou Sucessores soma divergências de desfecho ou duração com a GPU nas três rodadas. Os diagnósticos com leitura de cada geração ficam fora dos tempos de evolução.
+
+O avaliador aceita block em {1,8,16,32}, padrão 1. Cada despacho vê uma posição adicional na tabela de resíduos, limpa antes do bloco. Se o passo anterior convergiu, os despachos restantes deixam as duas tabelas intactas. A CPU recupera a primeira parada, com corte arredondado para baixo em f32. O último bloco respeita o limite de varreduras. Orçamento adicional por avaliador em relação ao bloco 1 igual a 8(block−1) bytes. submitted conta despachos programados, sweeps conta atualizações efetivas e reads conta leituras de resíduos. As demais sincronizações de auditoria e reprodução continuam.
+
+Abrir blocks.html no servidor de teste. [Resultados locais](block-results.json) em Chromium/SwiftShader, sem inferência de desempenho físico. Os quatro tamanhos de bloco coincidiram para tolerâncias não nulas e truncamento. Nas malhas 64², 128² e 256² foram avaliadas duas políticas fixas com velocidade escalada para controlar o número de varreduras. Em cada malha os hashes coincidiram, 17 varreduras e erro máximo inferior a 5,97e−8 contra a solução analítica. Uma rodada de aquecimento e três cronometradas, ordem rotativa. A medição inclui a preparação do avaliador e exclui leitura integral de conferência.
+
+Na página portátil com busca e EPI, os oito ciclos mantiveram população final e decisões iguais entre blocos para a mesma geometria. Contagens de leituras de resíduos em seis gerações:
+
+| Nós | Varreduras efetivas | B1 | B8 | B16 | B32 |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 221 | 165 | 165 | 29 | 17 | 12 |
+| 1105 | 174 | 174 | 29 | 17 | 12 |
+
+Os ciclos usam ordem fixa crescente de bloco e descartam a primeira geração na mediana. Considerar efeito de aquecimento e comparar também a ordem rotativa nas malhas maiores. Não converter redução de leituras em ganho de tempo. Aguardar medições físicas antes de recomendar bloco ou alterar o padrão. Conferir erros, visibilidade, adaptador, hashes, trajetórias e motivos de rejeição na retomada.

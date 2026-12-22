@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>ControlLab · Ensaios WebGPU</title>
+<title>ControlLab · WebGPU · EPI 07B e 07C</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f0f5f7;color:#112f43;font:16px/1.48 system-ui}main{max-width:760px;margin:auto;padding:24px 14px}
 section{background:white;border:1px solid #d2dfe5;border-radius:16px;padding:16px;margin:14px 0}
@@ -13,22 +13,28 @@ table{width:100%;border-collapse:collapse;font-size:.85rem;font-variant-numeric:
 th,td{text-align:right;padding:6px 2px;border-bottom:1px solid #dae4ea}td:first-child,th:first-child{text-align:left}#status,#adapter{overflow-wrap:anywhere}
 </style>
 <main>
-<b>ControlLab Web · Controle ótimo</b><h1>Ensaios WebGPU</h1>
-<p>Uma rodada para as duas frentes. Mantenha esta página em primeiro plano até terminar.</p>
+<b>ControlLab Web · Controle ótimo</b><h1>WebGPU · EPI 07B e 07C</h1>
+<p>Compare sementes e blocos de varreduras em uma rodada. Mantenha esta página em primeiro plano até terminar.</p>
 <section>
 <label>Preferência de GPU<select id="power"><option value="default">Automática</option><option value="low-power">Economia</option><option value="high-performance">Alto desempenho</option></select></label>
-<label>Ensaios<select id="mode"><option value="both">Ambos · busca e EPI</option><option value="search">Só busca</option><option value="epi">Só EPI</option></select></label>
+<label>Ensaios<select id="mode"><option value="both">Ambos · busca e EPI</option><option value="search">Só busca</option><option value="epi" selected>Só EPI · diagnóstico e desempenho</option></select></label>
 <div class="row"><button id="go">Executar testes</button><button id="stop" disabled>Cancelar</button></div>
 <progress id="progress" value="0" max="11"></progress>
 <p id="status" role="status">Pronto para começar.</p><small id="adapter"></small>
 <button id="save" disabled>Salvar JSON único</button>
 </section>
-<section><h2>Busca · mediana em ms</h2>
+<section id="searchPanel" hidden><h2>Busca · mediana em ms</h2>
 <small>Lotes de 16, 256 e 1.024 estados. Tempos menores são melhores.</small>
 <table><thead><tr><th>Lote</th><th>Perfil</th><th>Rust + JS</th><th>GPU híbrida</th></tr></thead><tbody id="wg"></tbody></table></section>
 <section><h2>EPI · tempo por geração em ms</h2>
-<small>Seis gerações por caso. A mediana exclui a primeira.</small>
+<small>Seis gerações por caso. B indica o tamanho do bloco. A mediana exclui a primeira geração.</small>
 <table><thead><tr><th>Malha</th><th>1ª</th><th>Mediana</th><th>Chegadas</th></tr></thead><tbody id="epi"></tbody></table></section>
+<section><h2>Diagnóstico de precisão</h2>
+<small>Divergências da simulação em precisão dupla com a GPU. Cada malha usa três rodadas.</small>
+<table><thead><tr><th>Malha</th><th>Repetição</th><th>Direta</th><th>Sucessores</th></tr></thead><tbody id="diag"></tbody></table></section>
+<section><h2>Malhas maiores · mediana em ms</h2>
+<small>Avaliação de duas políticas fixas. Três medições após aquecimento.</small>
+<table><thead><tr><th>Nós</th><th>B1</th><th>B8</th><th>B16</th><th>B32</th></tr></thead><tbody id="large"></tbody></table></section>
 <small>O arquivo inclui navegador, adaptador informado, tempos e diagnósticos. Nenhum dado é enviado. Se interromper, salve os resultados parciais.</small>
 </main>
 <!--bundle-->

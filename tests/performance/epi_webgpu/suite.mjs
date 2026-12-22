@@ -27,7 +27,7 @@ function quality(table,nx,ny,nz,p,limit) {
   }
   return {success,violations,timeouts,totalSteps};
 }
-async function runEpi(device,nz,check) {
+async function runEpi(device,nz,check,block) {
   const nx=17,ny=13,n=nx*ny*nz,p=16,steps=32;
   const input=new Float32Array(n*p*2);
   let state=12345;
@@ -43,16 +43,16 @@ async function runEpi(device,nz,check) {
   let result,read;
   const samples=[];
   let current,t;
-  function trace(event,value) {
+  function trace(event,value,stats) {
     check();
     if(event==="start") {
-      $("#status").textContent="EPI "+(nz===1?"2D":"3D")+" · geração "+(value+1)+" de 6";
-      current={sweeps:[],uploadBytes:16,readbackBytes:4};
+      $("#status").textContent="EPI "+(nz===1?"2D":"3D")+" · B"+block+" · geração "+(value+1)+" de 6";
+      current={reads:0,sweeps:[],uploadBytes:16,readbackBytes:4};
       t=performance.now();
     } else if(event==="evaluation") {
       current.sweeps.push(value);
       current.uploadBytes+=20;
-      current.readbackBytes+=4*value;
+      current.readbackBytes+=4*stats.submitted; current.reads+=stats.reads;
     } else if(event==="pick" || event==="audit") {
       if(event==="pick") current.uploadBytes+=20;
       current.readbackBytes+=16;
@@ -61,7 +61,7 @@ async function runEpi(device,nz,check) {
       samples.push(current);
     }
   }
-  const opts={nx,ny,nz,origin:true,policies:p,seed:12345,generations:6,steps,
+  const opts={block,nx,ny,nz,origin:true,policies:p,seed:12345,generations:6,steps,
     rate:.15,sigma:.15,bounds:[[-2,0],[-2,0]],budgetBytes:64*1024*1024};
   try {
     const start=performance.now();
@@ -82,7 +82,7 @@ async function runEpi(device,nz,check) {
     const downloadMs=performance.now()-stamp;
     if(!table.every(x=>x>=-2 && x<=0)) throw Error("Controle inválido na EPI");
     const warm=samples.slice(1).map(s=>s.ms).sort((a,b)=>a-b);
-    return {schema:"EPI-hardware/1",opts,n,samples,wallMs,firstMs:samples[0].ms,
+    return {schema:"EPI-hardware/2",initialHash:await digest(input),finalHash:await digest(table),opts,n,samples,wallMs,firstMs:samples[0].ms,
       warmMedianMs:warm[2],solverBufferBudgetBytes:result.required+size,
       uploadMs,downloadMs,initialBytes:size,configBytes:24,finalBytes:size,
       history:result.history,quality:quality(table,nx,ny,nz,p,steps)};
@@ -117,11 +117,13 @@ $("#go").onclick=async()=>{
     if(task.lost) throw Error("Dispositivo perdido");
   };
   report={...build,power,mode,started:new Date().toISOString(),browser:navigator.userAgent,
-    backgrounded:document.hidden,search:[],epi:[],errors:[],status:"running"};
+    backgrounded:document.hidden,search:[],epi:[],diagnostics:[],grids:[],errors:[],status:"running"};
   for(const id of ["#go","#power","#mode","#save"]) $(id).disabled=true;
   $("#stop").disabled=false;
-  $("#progress").max=mode==="both"?11:mode==="epi"?2:9;
+  $("#progress").max=mode==="both"?22:mode==="epi"?13:9;
   $("#progress").value=0;
+  $("#searchPanel").hidden=mode==="epi";
+  $("#diag").replaceChildren();$("#large").replaceChildren();
   $("#wg").replaceChildren();$("#epi").replaceChildren();
   $("#adapter").textContent="";
   statusLine.textContent="Identificando a GPU…";
@@ -164,15 +166,48 @@ $("#go").onclick=async()=>{
         }
       }
     }
-    if(mode!=="search") for(const nz of [1,5]) {
+    if(mode!=="search") {
+      stage="Sonda";
       check();
-      stage=nz===1?"EPI 2D":"EPI 3D";
-      try {
-        const r=await runEpi(device,nz,check);
-        check();
-        report.epi.push(r);
-        append("#epi",[stage,fmt(r.firstMs),fmt(r.warmMedianMs),r.quality.success+"/"+r.n]);
-      } catch(e) {check();report.errors.push({stage,message:String(e)});}
+      report.probe=await probe(device);
+      for(const nz of [1,5]) {
+        const label=nz===1?"2D":"3D";
+        stage="Diagnóstico "+label;
+        try {
+          const a=await diagnose(device,nz,(i,g)=>{
+            check();
+            statusLine.textContent=stage+" · rodada "+(i+1)+"/3 · geração "+g+"/6";
+          });
+          report.diagnostics.push(a);
+          const sum=key=>a.runs.reduce((s,r)=>s+r.diagnosis[key],0);
+          append("#diag",[label,a.repeatDifference<0?"Igual":"Difere",sum("mismatches"),sum("affineMismatches")]);
+        } catch(e) {check();report.errors.push({stage,message:String(e)});}
+        for(const block of [1,8,16,32]) {
+          stage=label+" B"+block;
+          check();
+          try {
+            const r=await runEpi(device,nz,check,block);
+            check();
+            const base=report.epi.find(p=>p.opts.nz===nz);
+            r.sameResult=base?base.finalHash===r.finalHash &&
+              JSON.stringify(base.history)===JSON.stringify(r.history):block===1;
+            if(!r.sameResult) report.errors.push({stage,message:"População ou seleção divergente"});
+            report.epi.push(r);
+            append("#epi",[stage,fmt(r.firstMs),fmt(r.warmMedianMs),r.quality.success+"/"+r.n]);
+          } catch(e) {check();report.errors.push({stage,message:String(e)});}
+        }
+      }
+      for(const side of [64,128,256]) {
+        stage="Malha "+side+"×"+side;
+        try {
+          const r=await blocks(device,side,(rep,b)=>{
+            check();statusLine.textContent=stage+" · B"+b+(rep?" · rodada "+rep+"/3":" · aquecimento");
+          });
+          report.grids.push(r);
+          if(!r.identical) report.errors.push({stage,message:"Divergência entre blocos"});
+          append("#large",[r.count,...[1,8,16,32].map(b=>fmt(r.medians[b]))]);
+        } catch(e) {check();report.errors.push({stage,message:String(e)});}
+      }
     }
     await device.queue.onSubmittedWorkDone();
     check();

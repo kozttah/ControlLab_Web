@@ -10,12 +10,7 @@
     "Rust MAX",
     "EXT-WEBGPU-OPTIMAL"
   ],
-  "reservation": {
-    "package": "EPI-07C",
-    "agent": "Codex EPI",
-    "date": "2026-12-22",
-    "base": "9967c0c1e009b4f1d8013defef844982d20be85b"
-  },
+  "reservation": null,
   "packages": [
     {
       "id": "EPI-01",
@@ -108,7 +103,15 @@
       "depends": [
         "EPI-07B"
       ],
-      "acceptance": "Comparar blocos 1/8/16/32 preservando a parada, verificar paridade e sincronizações em 4096, 16384 e 65536 nós. Medir hardware físico antes de recomendar configuração."
+      "acceptance": "Comparar blocos 1/8/16/32 preservando a parada, verificar paridade e sincronizações em 4096, 16384 e 65536 nós. Medir hardware físico antes de recomendar configuração.",
+      "base": "3839d293a4feb94db94eea12b14c219cc1f3d346",
+      "harness": "pack-suite.mjs",
+      "pending": [
+        "physical_mobile",
+        "physical_desktop",
+        "F9 hardware review"
+      ],
+      "evidence": "F9 aceitou implementação local em SwiftShader. Ver README e block-results.json. Pacote em andamento até a medição física de ControlLab-suite/2."
     },
     {
       "id": "EPI-08",

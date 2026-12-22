@@ -1,0 +1,40 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>EPI-07C</title>
+<pre>Rodando…</pre><script type="module">
+import {blocks} from "./blocks.mjs";
+import {evaluate} from "./evaluation.mjs";
+const out=document.querySelector("pre");
+let d;
+try {
+  d=await (await navigator.gpu.requestAdapter()).requestDevice();
+  const data=new Float32Array(16);
+  for(let i=0;i<8;i++) data[i*2]=-.5;
+  const a=d.createBuffer({size:data.byteLength,usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST});
+  d.queue.writeBuffer(a,0,data);
+  const tests=[];
+  for(const [maxSweeps,tolerance] of [[3,0],[19,.07],[32,.0001],[31,.499999999]]) {
+    let ref;
+    for(const block of [1,8,16,32]) {
+      const r=await evaluate(d,a,{nx:4,ny:2,policies:1,block,maxSweeps,tolerance,budgetBytes:4096});
+      const b=d.createBuffer({size:32,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ});
+      const enc=d.createCommandEncoder();
+      enc.copyBufferToBuffer(r.values,0,b,0,32);
+      d.queue.submit([enc.finish()]);
+      await b.mapAsync(GPUMapMode.READ);
+      const current=JSON.stringify([r.sweeps,r.residual,r.converged,...new Float32Array(b.getMappedRange())]);
+      b.unmap();b.destroy();r.destroy();
+      ref??=current;
+      if(current!==ref) throw Error("Parada "+block);
+    }
+    tests.push(JSON.parse(ref));
+  }
+  a.destroy();
+  const grids=[];
+  for(const side of [64,128,256]) {
+    const r=await blocks(d,side);
+    if(!r.identical) throw Error("Paridade");
+    grids.push(r);
+  }
+  out.textContent="PASS EPI-07C\n"+JSON.stringify({tests,grids});
+} catch(e) {out.textContent="FAIL "+e.message;}
+finally {d?.destroy();}
+</script></html>

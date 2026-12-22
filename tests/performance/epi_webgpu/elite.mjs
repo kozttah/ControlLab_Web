@@ -74,7 +74,7 @@ export async function buildElite(device,actions,options) {
   const {nx,ny,policies,budgetBytes,steps=128,slack=2e-6}=options;
   const n=nx*ny*(options.nz??1);
   const fixed=12*n+52;
-  const required=fixed+8*n*(policies+1)+48;
+  const required=fixed+8*n*(policies+1)+32+16*(options.block??1);
   if (!Number.isSafeInteger(required) || !Number.isSafeInteger(budgetBytes)
       || required>budgetBytes || !Number.isInteger(steps) || steps<1 || steps>4096
       || !Number.isFinite(slack) || slack<0 || slack>=1) throw RangeError("Orçamento ou auditoria");
@@ -136,7 +136,7 @@ export async function buildElite(device,actions,options) {
     }
     const [missing]=await run("pick");
     if(missing) return {accepted:false,reason:"missing",missing,owners,parentValues:parents.values,destroy};
-    elite=await evaluate(device,candidate,{...options,policies:1,budgetBytes:8*n+24});
+    elite=await evaluate(device,candidate,{...options,policies:1,budgetBytes:8*n+16+8*(options.block??1)});
     if(!elite.converged) return {accepted:false,reason:"elite-truncated",owners,parentValues:parents.values,destroy};
     begin();
     const [,regressions,exits,timeouts]=await run("audit");

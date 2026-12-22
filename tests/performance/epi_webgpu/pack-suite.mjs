@@ -15,9 +15,10 @@ const bare=s=>s.replace(/^import .*;\n/m,"").replaceAll("export async function",
 const parts=[prefix(rk,"export {wasmHash"),bare(prefix(search,"async function start(){"))];
 for(const [file,fn] of [["evaluation","evaluate"],["elite","buildElite"],["evolution","evolve"]])
   parts.push("const "+fn+"=(()=>{\n"+bare(src(file+".mjs"))+"\nreturn "+fn+";})();");
-parts.push(src("suite.mjs"));
+parts.push("const {diagnose,probe}=(()=>{"+bare(src("diagnose.mjs"))+"\nreturn {diagnose,probe};})();");
+parts.push(bare(src("blocks.mjs")),src("suite.mjs"));
 const script=parts.join("\n");
-const meta={schema:"ControlLab-suite/1",wasmHash:hash(bytes),weightHash:hash(frozen),
+const meta={schema:"ControlLab-suite/2",wasmHash:hash(bytes),weightHash:hash(frozen),
   searchSources:[hash(rk),hash(search)],scriptHash:hash(script)};
 const header="const build="+JSON.stringify(meta)+",binary='"+bytes.toString("base64")+"',frozen='"+frozen.toString("base64")+"';\n";
 const html=src("suite.html").replace("<!--bundle-->",()=>'<script type="module">'+header+script+'</script>\n<!--\n'+src("../../../LICENSE")+'\n-->');

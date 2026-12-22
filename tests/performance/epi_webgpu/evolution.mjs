@@ -83,7 +83,7 @@ export async function evolve(device,initial,opts) {
   const {nx,ny,policies:p,seed,generations,bounds,budgetBytes,rate=.1,sigma=.05}=opts;
   const n=nx*ny*(opts.nz??1), bytes=8*n*p;
   const overhead=2*bytes+4*p+48;
-  const required=overhead+12*n+52+8*n*(p+1)+48;
+  const required=overhead+12*n+52+8*n*(p+1)+32+16*(opts.block??1);
   if (![nx,ny,p,generations,budgetBytes].every(x=>Number.isSafeInteger(x)&&x>0)
       || p<3 || p>device.limits.maxComputeWorkgroupsPerDimension
       || !Number.isSafeInteger(required) || required>budgetBytes || initial.size!==bytes

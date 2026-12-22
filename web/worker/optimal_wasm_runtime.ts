@@ -1,5 +1,5 @@
 import { openScientificWasmBridge } from "./scientific_wasm.ts";
-import { openMeshlessExtras } from "./meshless_extra_wasm.ts";
+import { ACTOR_RESIDENT_DEFAULT_BUDGET, openMeshlessExtras } from "./meshless_extra_wasm.ts";
 import { MeshlessTrace } from "./meshless_trace.ts";
 /**
  * On-demand WebAssembly runtime adapter for the Phase 13 Rust optimal-control kernel.
@@ -11,6 +11,13 @@ import { MeshlessTrace } from "./meshless_trace.ts";
  */
 
 export const OPTIMAL_WASM_ABI_VERSION = 1;
+// Private build-time experiment. The released Worker constructs the runtime
+// without arguments; only a separately pinned F9 test build may flip this.
+const ACTOR_RESIDENCY_EXPERIMENT = false;
+interface ActorResidencyExperiment {
+  enabled: boolean;
+  budgetBytes?: number;
+}
 
 export type OptimalEngineChoice = "python" | "rust_wasm" | "auto";
 export type WasmCapability = "tape" | "vi" | "actor" | "howard" | "transport";
@@ -472,6 +479,23 @@ export class OptimalWasmRuntime {
   private loadGeneration = 0;
   private activeTaskId: string | null = null;
   private cancelledTasks = new Set<string>();
+  private readonly residentExperiment: boolean;
+  private readonly residentBudget: number;
+  private readonly residentSessions = new Set<() => void>();
+
+  constructor(experiment: ActorResidencyExperiment = { enabled: ACTOR_RESIDENCY_EXPERIMENT }) {
+    this.residentExperiment = experiment.enabled === true;
+    const budget = experiment.budgetBytes ?? ACTOR_RESIDENT_DEFAULT_BUDGET;
+    if (!Number.isSafeInteger(budget) || budget < 0 || budget > ACTOR_RESIDENT_DEFAULT_BUDGET) {
+      throw new Error("WASM_EXTRA_RESIDENT_BUDGET");
+    }
+    this.residentBudget = budget;
+  }
+
+  private retireResidentSessions(): void {
+    for (const retire of this.residentSessions) retire();
+    this.residentSessions.clear();
+  }
 
   get available(): boolean {
     return this.exports !== null && !this.disposed;
@@ -490,6 +514,7 @@ export class OptimalWasmRuntime {
   }
 
   beginTask(taskId: string): void {
+    if (this.residentExperiment && this.activeTaskId !== taskId) this.retireResidentSessions();
     if (this.activeTaskId !== null && this.activeTaskId !== taskId) {
       this.cancelledTasks.add(this.activeTaskId);
     }
@@ -498,13 +523,17 @@ export class OptimalWasmRuntime {
   }
 
   endTask(taskId: string): void {
-    if (this.activeTaskId === taskId) this.activeTaskId = null;
+    if (this.activeTaskId === taskId) {
+      if (this.residentExperiment) this.retireResidentSessions();
+      this.activeTaskId = null;
+    }
     this.cancelledTasks.delete(taskId);
   }
 
   cancelTask(taskId: string): void {
     this.cancelledTasks.add(taskId);
     if (this.activeTaskId === taskId) {
+      if (this.residentExperiment) this.retireResidentSessions();
       this.activeTaskId = null;
     }
   }
@@ -531,6 +560,7 @@ export class OptimalWasmRuntime {
   }
 
   private invalidateLoadedState(reason: string, abi: number | null = null): void {
+    if (this.residentExperiment) this.retireResidentSessions();
     this.exports = null;
     this.abiVersion = abi;
     this.capabilities = emptyCapabilities();
@@ -558,6 +588,7 @@ export class OptimalWasmRuntime {
 
   async load(options: OptimalWasmLoaderOptions): Promise<OptimalEngineReport> {
     const gen = ++this.loadGeneration;
+    if (this.residentExperiment) this.retireResidentSessions();
     if (this.disposed) {
       this.invalidateLoadedState("runtime_disposed");
       return this.report("rust_wasm");
@@ -734,8 +765,26 @@ export class OptimalWasmRuntime {
     const arena = new WasmArena(ex);
     const chunk = 256;
     const trace = new MeshlessTrace();
-    const extras = openMeshlessExtras(ex as unknown as Parameters<typeof openMeshlessExtras>[0],
-      () => this.assertNotCancelled(options), trace);
+    const owner = options.taskId, loadGeneration = this.loadGeneration;
+    // A session never receives resident capability without a live task lease.
+    // Runtime retirement proactively releases the cache (or poisons a busy
+    // synchronous call until it unwinds); task IDs cannot resurrect a lease.
+    const allowResident = this.residentExperiment && owner !== undefined && this.activeTaskId === owner;
+    const checkSession = () => {
+      if (allowResident && this.isTaskCancelled(options.taskId,options.signal)) extras.invalidateResident("cancelled");
+      this.assertNotCancelled(options);
+    };
+    const extras: ReturnType<typeof openMeshlessExtras> = openMeshlessExtras(ex as unknown as Parameters<typeof openMeshlessExtras>[0],
+      checkSession, trace, allowResident ? {
+        budgetBytes: this.residentBudget,
+        check: () => {
+          this.assertNotCancelled(options);
+          if (this.activeTaskId !== owner || this.loadGeneration !== loadGeneration || this.exports !== ex || this.disposed) {
+            throw new Error("WASM_EXTRA_RESIDENT_UNAVAILABLE");
+          }
+        },
+      } : undefined);
+    if (allowResident) this.residentSessions.add(extras.retireResident);
     const retainedSupported = typeof ex.cl_vi_rk4_retain_batch === "function" &&
       typeof ex.cl_vi_rk4_retained_vjp_batch === "function";
     const domainRetainedSupported = retainedSupported && typeof ex.cl_vi_rk4_domain_retain_batch === "function";
@@ -785,7 +834,7 @@ export class OptimalWasmRuntime {
         }
         const [x,u,cx,cg,y,g,dx,du,xlo,xhi,tlo,thi,valid,terminal] = ptr;
         for (let start=0; start<n; start+=chunk) {
-          this.assertNotCancelled(options);
+          checkSession();
           const end=Math.min(start+chunk,n), count=end-start;
           const block=(i: number)=>inputs[i].subarray(start*inStride[i],end*inStride[i]);
           const scalarInputs = count*(d+m+(actor ? d+1 : 0)) + (!actor && !start ? 4*d : 0);
@@ -819,7 +868,7 @@ export class OptimalWasmRuntime {
           }
           if (rc !== 0) throw new Error(`WASM_MESHLESS_ERROR_${rc}`);
           if (actor) this.counts.wasm_actor_vjp_calls++; else this.counts.wasm_vi_batches++;
-          this.assertNotCancelled(options);
+          checkSession();
           const result = actor ? [y,g,dx,du,valid] : [y,g,valid,terminal];
           result.forEach((p,i) => {
             if (actor && retained && i === 1) outputs[i].fill(NaN,start,end);
@@ -830,7 +879,13 @@ export class OptimalWasmRuntime {
           });
         }
       },
-      close() { if (!closed) { closed = true; extras.close(); retainedArena.freeAll(); arena.freeAll(); } },
+      close: () => {
+        if (!closed) {
+          closed = true;
+          if (allowResident) this.residentSessions.delete(extras.retireResident);
+          extras.close(); retainedArena.freeAll(); arena.freeAll();
+        }
+      },
     };
   }
 

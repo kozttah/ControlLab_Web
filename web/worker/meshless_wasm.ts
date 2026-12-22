@@ -1,9 +1,51 @@
 import type { ExpressionGraphIr, OptimalWasmRuntime, WasmExecutionOptions } from "./optimal_wasm_runtime.ts";
-import type { MeshlessExtraOperation } from "./meshless_extra_wasm.ts";
+import type { ActorResidentMetrics, MeshlessExtraOperation, ResidentActorOperation } from "./meshless_extra_wasm.ts";
 
 interface BufferView { data: Float64Array; offset: number; release(): void }
 interface BufferProxy { getBuffer(format: "f64"): BufferView }
 type BridgeCallback = (op: number, ids: Int32Array, actions: Float64Array, emit: (...rows: BufferProxy[]) => void) => void;
+
+interface I32Proxy { getBuffer(format: "i32"): { data: Int32Array; offset: number; release(): void } }
+const count = (metrics: ActorResidentMetrics, key: string, value: number) => {
+  metrics[key] = (metrics[key] ?? 0) + value;
+};
+const us = (at: number) => Math.max(0,Math.round((performance.now()-at)*1000));
+
+// Buffer proxies are borrowed, not copied into a JS-owned array. In
+// particular a resident hit does not call getBuffer on widths/parameters.
+function actorBorrow<T extends Int32Array | Float64Array, R>(
+  get: () => { data: T; offset: number; release(): void },
+  type: typeof Int32Array | typeof Float64Array, category: string, metrics: ActorResidentMetrics,
+  action: (view: T) => R,
+): R {
+  const at = performance.now();
+  const view = get();
+  count(metrics,"borrow_us",us(at));
+  try {
+    if (!(view.data instanceof type) || !Number.isSafeInteger(view.offset) ||
+        view.offset < 0 || view.offset > view.data.length) {
+      throw new Error("WASM_EXTRA_RESIDENT_BUFFER");
+    }
+    const data = view.data.subarray(view.offset) as T;
+    count(metrics,`${category}_borrowed_bytes`,data.byteLength);
+    count(metrics,`${category}_borrow_calls`,1);
+    return action(data);
+  } finally {
+    const releaseAt = performance.now();
+    try { view.release(); }
+    finally { count(metrics,"borrow_us",us(releaseAt)); }
+  }
+}
+
+function actorBorrowAll<R>(args: BufferProxy[], category: string, metrics: ActorResidentMetrics,
+    action: (views: Float64Array[]) => R, views: Float64Array[] = []): R {
+  if (views.length === args.length) return action(views);
+  return actorBorrow(() => args[views.length].getBuffer("f64"),Float64Array,category,metrics,view=>{
+    views.push(view);
+    try { return actorBorrowAll(args,category,metrics,action,views); }
+    finally { views.pop(); }
+  });
+}
 
 function borrow<T>(args: BufferProxy[], use: (arrays: Float64Array[]) => T): T {
   const views: BufferView[] = [];
@@ -52,6 +94,54 @@ export function openMeshlessWasmBridge(runtime: OptimalWasmRuntime, options: Was
       // probing after Adam. Its nested forward, VJP, composition and GN work
       // belong to that teacher; return to the actor after synchronous reentry.
       return name === "greedy" ? session.trace.withStage("critic", invoke) : invoke();
+    },
+    actorResidentAvailable: session.extras.residentAvailable,
+    invalidateActorResident: session.extras.invalidateResident,
+    actorResident(name: ResidentActorOperation, identity: number, generation: number, handle: number,
+        geometryRaw: string, nInputs: number, pythonPrepareUs: number, pythonConversionBytes: number,
+        widths: I32Proxy, params: BufferProxy, ...args: BufferProxy[]): number {
+      if ((name !== "forward" && name !== "networkVjp") || typeof geometryRaw !== "string" ||
+          geometryRaw.length > 128) {
+        session.extras.invalidateResident();
+        throw new Error("WASM_EXTRA_RESIDENT_GEOMETRY");
+      }
+      let geometry: number[];
+      try { geometry = JSON.parse(geometryRaw); }
+      catch {
+        session.extras.invalidateResident();
+        throw new Error("WASM_EXTRA_RESIDENT_GEOMETRY");
+      }
+      if (!Array.isArray(geometry) || !Number.isSafeInteger(geometry[0]) || geometry[0] < 1 || geometry[0] > 512 ||
+          nInputs !== (name === "forward" ? 1 : 2) || args.length !== nInputs + 2 ||
+          ![pythonPrepareUs,pythonConversionBytes].every(v=>Number.isSafeInteger(v) && v >= 0)) {
+        session.extras.invalidateResident();
+        throw new Error("WASM_EXTRA_RESIDENT_GEOMETRY");
+      }
+      return session.extras.residentCall(name,geometry[0],pythonPrepareUs,pythonConversionBytes,metrics=>{
+        try {
+          actorBorrowAll(args.slice(0,nInputs),"input",metrics,inputs=>
+            actorBorrowAll(args.slice(nInputs),"output",metrics,outputs=>{
+              session.extras.invokeResident(name,identity,generation,handle,geometry,inputs,outputs.map(a=>a.length),
+                load=>actorBorrow(()=>widths.getBuffer("i32"),Int32Array,"width",metrics,ws=>
+                  actorBorrow(()=>params.getBuffer("f64"),Float64Array,"parameter",metrics,p=>load(ws,p))),
+                (src,fields)=>{
+                  const at=performance.now();
+                  try {
+                    outputs.forEach((output,i)=>{
+                      output.set(src[i]);
+                      count(fields,"wasm_to_host_bytes",src[i].byteLength);
+                    });
+                  } finally { count(fields,"copy_us",us(at)); }
+                });
+            }));
+        } catch (error) {
+          // Unknown buffer/proxy exceptions are cache failures, not evidence
+          // of native completion. Preserve cancellation/error classification.
+          const message=String(error);
+          if (message.includes("WASM_EXTRA_") || message.includes("CANCELLED")) throw error;
+          throw new Error("WASM_EXTRA_RESIDENT_BUFFER");
+        }
+      });
     },
     counts: (stage: "critic" | "actor") => session.trace.counts(stage),
     close: session.close,
@@ -193,6 +283,111 @@ def _cl_make_meshless_kernels(bridge):
     ):
         if bridge.available(capability):
             result[key] = entry
+    resident_available = getattr(bridge,"actorResidentAvailable",None)
+    if ("network_forward" in result and "network_vjp" in result
+            and callable(resident_available) and resident_available()):
+        import weakref
+        from time import perf_counter_ns
+        # One last accepted transport lease per session, not one per network.
+        # Weak references prove the *same* immutable snapshot across both
+        # callbacks without retaining weights after actor release.
+        resident_state = None
+
+        def invalidate():
+            nonlocal resident_state
+            resident_state = None
+            bridge.invalidateActorResident()
+
+        def resident_call(name, identity, generation, widths, params, rows, delta=None, flags=0):
+            nonlocal resident_state
+            started = perf_counter_ns()
+            if (type(identity) is not int or type(generation) is not int or not 0 < identity <= 2**53-1
+                    or not 0 < generation <= 2**53-1
+                    or not isinstance(widths,np.ndarray) or widths.dtype != np.int32
+                    or widths.ndim != 1 or not 2 <= len(widths) <= 10
+                    or not widths.flags.c_contiguous or widths.flags.writeable or not isinstance(widths.base,bytes)
+                    or not isinstance(params,np.ndarray) or params.dtype != np.float64
+                    or params.ndim != 1 or not 2 <= len(params) <= 262144
+                    or not params.flags.c_contiguous or params.flags.writeable or not isinstance(params.base,bytes)):
+                invalidate()
+                raise ValueError("Descritor MLP residente inválido.")
+            handle = 0
+            same = resident_state is not None and resident_state[:2] == (identity,generation)
+            if same:
+                if resident_state[2]() is not widths or resident_state[3]() is not params:
+                    invalidate()
+                    raise ValueError("Identidade da geração MLP residente inválida.")
+                handle = resident_state[4]
+                if resident_state[5]:
+                    # The fixed per-session budget refused this generation.
+                    # Keep the previous nonresident copy path unchanged.
+                    if name == "forward":
+                        return network_forward(widths,params,rows)
+                    return network_vjp(widths,params,rows,delta,flags)
+            elif resident_state is not None and resident_state[0] == identity and generation < resident_state[1]:
+                invalidate()
+                raise ValueError("Geração MLP residente antiga.")
+            converted_bytes = 0
+
+            def resident_flat(a):
+                nonlocal converted_bytes
+                flat = np.ascontiguousarray(a,dtype=np.float64)
+                if not np.shares_memory(flat,a):
+                    converted_bytes += flat.nbytes
+                return flat.reshape(-1)
+
+            n = len(rows)
+            dims = (n,len(widths),len(params),sum(widths))
+            if name == "forward":
+                outs = (np.empty((n,sum(widths))), np.empty((n,widths[-1])))
+                ins = (resident_flat(rows),)
+            else:
+                dims = (*dims,flags)
+                outs = (np.empty(len(params) if flags & 2 else 0),
+                        np.empty((n,widths[0]) if flags & 4 else (0,0)))
+                ins = (resident_flat(rows),resident_flat(delta))
+            shape = json.dumps([int(v) for v in dims],allow_nan=False)
+            targets = tuple(a.reshape(-1) for a in outs)
+            try:
+                next_handle = bridge.actorResident(name,identity,generation,handle,shape,len(ins),
+                    (perf_counter_ns()-started)//1000,converted_bytes,widths,params,*ins,*targets)
+            except BaseException as exc:
+                invalidate()
+                if isinstance(exc,KeyboardInterrupt):
+                    raise
+                if "CANCELLED" in str(exc):
+                    raise CancelledError("Operação Wasm cancelada.") from exc
+                if "WASM_EXTRA_RESIDENT_BUDGET" in str(exc):
+                    resident_state = (identity,generation,weakref.ref(widths),weakref.ref(params),0,True)
+                    if name == "forward":
+                        return network_forward(widths,params,rows)
+                    return network_vjp(widths,params,rows,delta,flags)
+                if "WASM_EXTRA_" in str(exc):
+                    raise ValueError(str(exc)) from exc
+                raise
+            resident_state = (identity,generation,weakref.ref(widths),weakref.ref(params),next_handle,False)
+            if name == "forward":
+                return outs
+            return (outs[0] if flags & 2 else None), (outs[1] if flags & 4 else None)
+
+        def resident_forward(identity,generation,widths,params,inputs):
+            try:
+                return resident_call("forward",identity,generation,widths,params,inputs)
+            except BaseException:
+                invalidate()
+                raise
+
+        def resident_vjp(identity,generation,widths,params,saved,delta,flags):
+            try:
+                return resident_call("networkVjp",identity,generation,widths,params,saved,delta,flags)
+            except BaseException:
+                invalidate()
+                raise
+
+        # VI and point refit rebuild a restricted callback map. Attributes
+        # on both original closures survive that remapping (MAX08A).
+        network_forward._cl_resident = resident_forward
+        network_vjp._cl_resident = resident_vjp
     return result
 _cl_meshless_kernels = _cl_make_meshless_kernels(_cl_meshless_bridge)
 del _cl_make_meshless_kernels

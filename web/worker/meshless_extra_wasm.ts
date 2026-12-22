@@ -23,6 +23,27 @@ const names = {
   gn: "cl_vi_gn_propose_batch",
 } as const;
 export type MeshlessExtraOperation = keyof typeof names;
+export type ResidentActorOperation = "forward" | "networkVjp";
+export const ACTOR_RESIDENT_MAX_USEFUL_BYTES = 4 * 10 + 8 * 262_144;
+// Account for the two allocator reservations and small session metadata
+// separately from their useful payload. This is a conservative admission
+// allowance, not a measurement of the JS or Rust allocator's internal RSS.
+export const ACTOR_RESIDENT_OVERHEAD_ALLOWANCE = 256;
+export const ACTOR_RESIDENT_DEFAULT_BUDGET = ACTOR_RESIDENT_MAX_USEFUL_BYTES + ACTOR_RESIDENT_OVERHEAD_ALLOWANCE;
+export interface ActorResidencyOptions { budgetBytes: number; check: () => void }
+export type ActorResidentMetrics = Record<string, number>;
+type ActorDescriptor = {
+  identity: number; generation: number; handle: number; layers: number; params: number; saved: number;
+  inputWidth: number; outputWidth: number; widthsPtr: number; paramsPtr: number; buffer: ArrayBufferLike;
+};
+type DescriptorLoader = (load: (widths: Int32Array, params: Float64Array) => void) => void;
+const add = (fields: ActorResidentMetrics, key: string, value: number) => {
+  fields[key] = (fields[key] ?? 0) + value;
+};
+const microseconds = (started: number) => Math.max(0, Math.round((performance.now() - started) * 1000));
+// Only a monotonic mint counter is module-wide. No handle, generation,
+// pointer or parameter is stored here; each live lease belongs to its session.
+let nextActorResidentHandle = 1;
 
 function trampoline(arity: number, fn: Kernel): CallableFunction {
   const section = (id: number, bytes: number[]) => [id, bytes.length, ...bytes];
@@ -33,22 +54,88 @@ function trampoline(arity: number, fn: Kernel): CallableFunction {
   return new WebAssembly.Instance(module, { m: { f: fn } }).exports.f as CallableFunction;
 }
 
-export function openMeshlessExtras(ex: Exports, check: () => void, trace: MeshlessTrace) {
+export function openMeshlessExtras(ex: Exports, check: () => void, trace: MeshlessTrace, residency?: ActorResidencyOptions) {
+  if (residency && (!Number.isSafeInteger(residency.budgetBytes) || residency.budgetBytes < 0 ||
+      residency.budgetBytes > ACTOR_RESIDENT_DEFAULT_BUDGET)) throw new Error("WASM_EXTRA_RESIDENT_BUDGET");
   const slots = new Map<string, Slot>();
   const table = ex.__indirect_function_table;
   const registry = (table && tableSlots.get(table)) ?? new Map<MeshlessExtraOperation, CallbackSlot>();
   if (table) tableSlots.set(table, registry);
-  const allocate = (key: string, n: number, int = false): number => {
+  const widthSlot = "resident:widths", paramSlot = "resident:params";
+  let resident: ActorDescriptor | undefined;
+  let pending: ActorDescriptor | undefined;
+  let residentBusy = false, poisoned = false, retired = false, closed = false;
+  let poisonReason: string | undefined;
+  let residentMetrics: ActorResidentMetrics | undefined;
+  const validPointer = (ptr: number, n: number, int: boolean) => {
+    const size = int ? 4 : 8;
+    return Number.isSafeInteger(ptr) && ptr > 0 && ptr % size === 0 && ptr + size * n <= ex.memory.buffer.byteLength;
+  };
+  const free = (key: string) => {
+    const slot = slots.get(key);
+    if (!slot) return 0;
+    slots.delete(key);
+    (slot.int ? ex.cl_free_i32 : ex.cl_free_f64)(slot.ptr, slot.length);
+    const bytes = slot.length * (slot.int ? 4 : 8);
+    if (residency && (key === widthSlot || key === paramSlot)) trace.resident("", {cache_release_bytes: bytes});
+    return bytes;
+  };
+  const capacity = (residentOnly: boolean) => [...slots].reduce((sum, [key, slot]) =>
+    sum + (!residentOnly || key === widthSlot || key === paramSlot ? slot.length * (slot.int ? 4 : 8) : 0), 0);
+  const reserveObservation = () => {
+    const cacheBytes = capacity(true);
+    const fields = {cache_peak_capacity_bytes: cacheBytes, extra_peak_capacity_bytes: capacity(false),
+      cache_peak_budgeted_bytes: cacheBytes ? cacheBytes + ACTOR_RESIDENT_OVERHEAD_ALLOWANCE : 0};
+    trace.resident("", fields, Object.keys(fields));
+  };
+  const clearResident = (reason: string, release = true) => {
+    const had = !!resident || !!pending || slots.has(widthSlot) || slots.has(paramSlot);
+    resident = pending = undefined;
+    if (had) trace.resident("", {[`invalidations_${reason}`]: 1});
+    if (release) {
+      let failed: unknown;
+      try { free(widthSlot); } catch (error) { failed = error; }
+      try { free(paramSlot); } catch (error) { failed ??= error; }
+      if (failed) throw failed;
+    }
+  };
+  const retireResident = () => {
+    retired = true;
+    if (residentBusy) { poisoned = true; poisonReason = "session"; }
+    else clearResident("session");
+  };
+  const invalidateResident = (reason: "invalidated" | "cancelled" = "invalidated") => {
+    const safeReason = reason === "cancelled" ? "cancelled" : "invalidated";
+    if (residentBusy) { poisoned = true; poisonReason = safeReason; }
+    else clearResident(safeReason);
+  };
+  const checkResident = () => {
+    check();
+    if (!residency || retired || closed) throw new Error("WASM_EXTRA_RESIDENT_UNAVAILABLE");
+    residency.check();
+    if (poisoned) throw new Error("WASM_EXTRA_RESIDENT_REENTRY");
+  };
+  const residentAvailable = () => !!residency && !retired && !closed &&
+    typeof ex[names.forward] === "function" && typeof ex[names.networkVjp] === "function";
+  const allocate = (key: string, n: number, int = false, strict = false): number => {
     n = Math.max(1, n);
     if (!Number.isSafeInteger(n) || n > 4_194_304) throw new Error("WASM_EXTRA_RESOURCE_LIMIT");
     const old = slots.get(key);
-    if (old && old.length >= n && old.int === int) return old.ptr;
-    if (old) {
-      (old.int ? ex.cl_free_i32 : ex.cl_free_f64)(old.ptr, old.length);
-      slots.delete(key);
+    if (old && old.length >= n && old.int === int) {
+      if (strict && !validPointer(old.ptr, old.length, int)) throw new Error("WASM_EXTRA_RESIDENT_ALLOCATION");
+      return old.ptr;
     }
+    if (old) free(key);
     const ptr = (int ? ex.cl_alloc_i32 : ex.cl_alloc_f64)(n);
+    if (strict && !validPointer(ptr,n,int)) throw new Error("WASM_EXTRA_RESIDENT_ALLOCATION");
     slots.set(key, { ptr, length: n, int });
+    if (strict) {
+      const bytes = n * (int ? 4 : 8);
+      const isCache = key === widthSlot || key === paramSlot;
+      trace.resident("", {allocations: 1, allocation_bytes: bytes,
+        ...(isCache ? {cache_allocations: 1, cache_allocation_bytes: bytes} : {})});
+      reserveObservation();
+    }
     return ptr;
   };
   const f64 = (ptr: number, n: number) => new Float64Array(ex.memory.buffer, ptr, n);
@@ -69,12 +156,249 @@ export function openMeshlessExtras(ex: Exports, check: () => void, trace: Meshle
     return entry;
   };
 
+  // The lock covers every Python borrow, kernel, write-back and release. A
+  // reentrant request poisons the active call even if the inner error is caught.
+  // Native MLP calls are synchronous, and no resident buffer is freed mid-call.
+  function residentCall(
+    name: ResidentActorOperation, rows: number, pythonPrepareUs: number, pythonConversionBytes: number,
+    action: (metrics: ActorResidentMetrics) => void,
+  ): number {
+    if (residentBusy) {
+      poisoned = true;
+      poisonReason = "reentry";
+      throw new Error("WASM_EXTRA_RESIDENT_REENTRY");
+    }
+    if (!residentAvailable()) {
+      check();  // A cancelled task remains CANCELLED, not a cache miss.
+      throw new Error("WASM_EXTRA_RESIDENT_UNAVAILABLE");
+    }
+    trace.markActor();
+    residentBusy = true;
+    poisoned = false;
+    poisonReason = undefined;
+    pending = undefined;
+    const metrics: ActorResidentMetrics = {
+      python_prepare_us: pythonPrepareUs, python_conversion_bytes: pythonConversionBytes,
+      // Pyodide getBuffer borrows; explicit Python contiguity copies are
+      // measured above, not attributed as physical transfer into JS.
+      py_to_js_copy_bytes: 0,
+    };
+    residentMetrics = metrics;
+    let successful = false;
+    const start = performance.now();
+    try {
+      return trace.track(name, rows, () => (metrics.js_to_wasm_bytes ?? 0) + (metrics.wasm_to_host_bytes ?? 0), () => {
+        checkResident();
+        action(metrics);
+        checkResident();
+        if (!pending) throw new Error("WASM_EXTRA_RESIDENT_NOT_COMPLETED");
+        // Re-acquire views on growth, and discard the reusable capability
+        // if memory changed while the native call was executing.
+        let handle = pending.handle;
+        if (pending.buffer !== ex.memory.buffer) {
+          clearResident("growth");
+          handle = 0;
+        } else {
+          resident = pending;
+          pending = undefined;
+        }
+        successful = true;
+        return handle;
+      });
+    } finally {
+      residentBusy = false;
+      residentMetrics = undefined;
+      if (!successful) clearResident(retired ? "session" : poisonReason ?? "failure");
+      if (closed) {
+        for (const key of [...slots.keys()]) free(key);
+        for (const v of registry.values()) v.fn = undefined;
+      }
+      const totals: Record<string, number> = {
+        attempts: 1, attempted_rows: rows, attempted_total_us: microseconds(start),
+      };
+      for (const [key, value] of Object.entries(metrics)) totals[`attempted_${key}`] = value;
+      if (successful) {
+        totals.calls = 1;
+        totals.rows = rows;
+        totals[metrics.reused_slot ? "hits" : "misses"] = 1;
+        for (const [key, value] of Object.entries(metrics)) totals[`completed_${key}`] = value;
+      } else totals.failures = 1;
+      trace.resident(`${name}_`, totals);
+    }
+  }
+
+  function invokeResident(
+    name: ResidentActorOperation, identity: number, generation: number, handle: number, geometry: number[],
+    inputs: Float64Array[], outputLengths: number[], load: DescriptorLoader,
+    writeOutputs: (outputs: Float64Array[], metrics: ActorResidentMetrics) => void,
+  ): void {
+    if (!residentBusy || !residentMetrics) throw new Error("WASM_EXTRA_RESIDENT_NO_LEASE");
+    const metrics = residentMetrics;
+    checkResident();
+    const [n, layers, params, saved, flags] = geometry;
+    const start = performance.now();
+    if (![identity,generation].every(v => Number.isSafeInteger(v) && v > 0) ||
+        !Number.isSafeInteger(handle) || handle < 0 || !Number.isSafeInteger(n) || n < 1 || n > 512 ||
+        geometry.length !== (name === "forward" ? 4 : 5) ||
+        geometry.some(v => !Number.isSafeInteger(v) || v < 0) || layers < 2 || layers > 10 ||
+        params < 2 || params > 262_144 || saved < 2 || saved > 2_560 ||
+        (name === "networkVjp" && (flags < 2 || flags > 7))) {
+      throw new Error("WASM_EXTRA_RESIDENT_GEOMETRY");
+    }
+    if (resident && resident.identity === identity && generation < resident.generation) {
+      throw new Error("WASM_EXTRA_RESIDENT_STALE_GENERATION");
+    }
+    if (resident && resident.buffer !== ex.memory.buffer) clearResident("growth");
+    const sameGeneration = resident?.identity === identity && resident.generation === generation;
+    if (sameGeneration && (resident!.layers !== layers || resident!.params !== params || resident!.saved !== saved)) {
+      throw new Error("WASM_EXTRA_RESIDENT_SHAPE");
+    }
+    let reused = !!sameGeneration && !!handle && resident!.handle === handle;
+    const validateRows = (inputWidth: number, outputWidth: number) => {
+      const at = performance.now();
+      try {
+        const expectedIn = name === "forward" ? [n*inputWidth] : [n*saved,n*outputWidth];
+        const expectedOut = name === "forward" ? [n*saved,n*outputWidth] :
+          [flags&2 ? params : 0, flags&4 ? n*inputWidth : 0];
+        if (inputs.length !== expectedIn.length || inputs.some((a,i)=>!(a instanceof Float64Array) ||
+            a.length !== expectedIn[i] || !a.every(Number.isFinite)) ||
+            outputLengths.length !== expectedOut.length || outputLengths.some((v,i)=>v !== expectedOut[i])) {
+          throw new Error("WASM_EXTRA_RESIDENT_BUFFER_SHAPE");
+        }
+      } finally { add(metrics,"validation_us",microseconds(at)); }
+    };
+    const inputPtrs: number[] = [], outputPtrs: number[] = [];
+    const allocateScratch = () => {
+      inputs.forEach((a,i) => inputPtrs.push(allocate(`${name}:in:${i+2}`,a.length,false,true)));
+      outputLengths.forEach((len,i) => outputPtrs.push(len ? allocate(`${name}:out:${i}`,len,false,true) : 0));
+    };
+    const loadNew = () => {
+      const useful = 4*layers + 8*params;
+      if (useful > ACTOR_RESIDENT_MAX_USEFUL_BYTES || useful + ACTOR_RESIDENT_OVERHEAD_ALLOWANCE > residency!.budgetBytes) {
+        throw new Error("WASM_EXTRA_RESIDENT_BUDGET");
+      }
+      // Same session, one cache only. A generation change never inherits
+      // content. Reserve old slots if possible, but release incompatible
+      // capacities before allocating either new slot (bounded peak).
+      if (resident || pending || slots.has(widthSlot) || slots.has(paramSlot)) {
+        clearResident(sameGeneration ? "handle" : "generation", false);
+      }
+      let loaded = false;
+      load((widths, flat) => {
+        checkResident();
+        if (loaded) throw new Error("WASM_EXTRA_RESIDENT_DESCRIPTOR");
+        const at = performance.now();
+        let nParams = 0, nSaved = 0;
+        for (let i=0; i<widths.length; i++) {
+          nSaved += widths[i];
+          if (i) nParams += (widths[i-1]+1)*widths[i];
+        }
+        if (!(widths instanceof Int32Array) || !(flat instanceof Float64Array) ||
+            widths.length !== layers || flat.length !== params ||
+            widths.some(w => w < 1 || w > 256) || nParams !== params || nSaved !== saved ||
+            !flat.every(Number.isFinite)) {
+          throw new Error("WASM_EXTRA_RESIDENT_DESCRIPTOR");
+        }
+        const inputWidth = widths[0], outputWidth = widths[layers-1];
+        add(metrics,"validation_us",microseconds(at));
+        validateRows(inputWidth,outputWidth);
+        // Avoid retaining a duplicate parameter array in the legacy slots.
+        for (const op of ["forward","networkVjp"]) for (const i of [0,1]) free(`${op}:in:${i}`);
+        if (!inputPtrs.length) allocateScratch();
+        const oldWidth = slots.get(widthSlot), oldParams = slots.get(paramSlot);
+        const reserved = 4 * Math.max(layers, oldWidth?.length ?? 0) + 8 * Math.max(params, oldParams?.length ?? 0);
+        if (reserved + ACTOR_RESIDENT_OVERHEAD_ALLOWANCE > residency!.budgetBytes) {
+          free(widthSlot); free(paramSlot);
+        }
+        const widthsPtr = allocate(widthSlot,layers,true,true), paramsPtr = allocate(paramSlot,params,false,true);
+        checkResident();
+        const before = performance.now();
+        try {
+          i32(widthsPtr,layers).set(widths);
+          add(metrics,"width_copy_bytes",4*layers); add(metrics,"js_to_wasm_bytes",4*layers);
+          checkResident();
+          f64(paramsPtr,params).set(flat);
+          add(metrics,"parameter_copy_bytes",8*params); add(metrics,"js_to_wasm_bytes",8*params);
+        } finally { add(metrics,"copy_us",microseconds(before)); }
+        checkResident();
+        if (!Number.isSafeInteger(nextActorResidentHandle)) throw new Error("WASM_EXTRA_RESIDENT_HANDLE_EXHAUSTED");
+        pending = {identity,generation,handle:nextActorResidentHandle++,layers,params,saved,inputWidth,outputWidth,widthsPtr,paramsPtr,
+          buffer:ex.memory.buffer};
+        loaded = true;
+      });
+      if (!loaded || !pending) throw new Error("WASM_EXTRA_RESIDENT_DESCRIPTOR");
+    };
+    add(metrics,"validation_us",microseconds(start));
+    const prepAt = performance.now();
+    const measured = () => (metrics.validation_us ?? 0) + (metrics.copy_us ?? 0) + (metrics.borrow_us ?? 0);
+    const beforePrep = measured();
+    try {
+      if (reused) {
+        metrics.reuse_requested = 1;
+        validateRows(resident!.inputWidth,resident!.outputWidth);
+        allocateScratch();
+        if (resident!.buffer !== ex.memory.buffer) {
+          clearResident("growth");
+          reused = false;
+          metrics.load_requested = 1;
+          loadNew();
+        } else pending = resident;
+      } else {
+        metrics.load_requested = 1;
+        loadNew();
+      }
+      if (!pending) throw new Error("WASM_EXTRA_RESIDENT_DESCRIPTOR");
+    } finally {
+      // Exclusive residual preparation time (allocation, bookkeeping and
+      // geometry setup), not overlapping measured validation/copy/borrows.
+      add(metrics,"preparation_us",Math.max(0,microseconds(prepAt)-(measured()-beforePrep)));
+    }
+    if (reused) metrics.reused_slot = 1;
+    else metrics.loaded_descriptor = 1;
+    checkResident();
+    const copyAt = performance.now();
+    try {
+      inputs.forEach((a,i)=>{
+        f64(inputPtrs[i],a.length).set(a);
+        add(metrics,"js_to_wasm_bytes",a.byteLength);
+      });
+    } finally { add(metrics,"copy_us",microseconds(copyAt)); }
+    checkResident();
+    const fn = ex[names[name]];
+    if (typeof fn !== "function") throw new Error("WASM_EXTRA_UNAVAILABLE");
+    const kernelAt = performance.now();
+    let rc: number;
+    try {
+      rc = (fn as Kernel)(n,layers,pending.widthsPtr,params,saved,
+        ...(name === "networkVjp" ? [flags] : []),pending.paramsPtr,...inputPtrs,...outputPtrs);
+    } finally { add(metrics,"kernel_us",microseconds(kernelAt)); }
+    if (rc !== 0) throw new Error(`WASM_EXTRA_${name}_${rc}`);
+    checkResident();
+    const out = outputLengths.map((len,i)=>len ? f64(outputPtrs[i],len) : new Float64Array(0));
+    const validateAt = performance.now();
+    if (out.some(a=>!a.every(Number.isFinite))) throw new Error("WASM_EXTRA_RESIDENT_RESULT");
+    add(metrics,"validation_us",microseconds(validateAt));
+    // Output copying is accounted in the writer, after each actual set.
+    writeOutputs(out,metrics);
+    checkResident();
+  }
+
   return {
+    residentAvailable, invalidateResident, retireResident, residentCall, invokeResident,
     available: (name: MeshlessExtraOperation) =>
       typeof ex[names[name]] === "function" && (!(name === "greedy" || name === "gn") || !!table),
 
     invoke(name: MeshlessExtraOperation, geometry: number[], inputs: Float64Array[], outputLengths: number[], writeOutputs: (arrays: ArrayLike<number>[]) => void, callback?: Callback): number {
       check();
+      if (residency && (name === "forward" || name === "networkVjp")) {
+        if (closed || retired) throw new Error("WASM_EXTRA_RESIDENT_UNAVAILABLE");
+        if (residentBusy) {
+          poisoned = true;
+          poisonReason = "reentry";
+          throw new Error("WASM_EXTRA_RESIDENT_REENTRY");
+        }
+        clearResident("legacy");
+      }
       const fn = ex[names[name]];
       if (typeof fn !== "function") throw new Error("WASM_EXTRA_UNAVAILABLE");
       const [n, d, m] = geometry;
@@ -187,8 +511,17 @@ export function openMeshlessExtras(ex: Exports, check: () => void, trace: Meshle
       });
     },
     close() {
-      for (const slot of slots.values()) (slot.int ? ex.cl_free_i32 : ex.cl_free_f64)(slot.ptr,slot.length);
-      slots.clear();
+      if (closed) return;
+      closed = true;
+      if (residentBusy) {
+        // The active synchronous call must unwind before memory is freed.
+        poisoned = true;
+        poisonReason = "session";
+        retired = true;
+        return;
+      }
+      clearResident("close");
+      for (const key of [...slots.keys()]) free(key);
       for (const v of registry.values()) v.fn = undefined;
     },
   };

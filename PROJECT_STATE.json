@@ -6518,8 +6518,12 @@
         "WP-P13-MAX-11B-F1-POINT-C-ROUTE"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && npm --prefix web run typecheck && npm --prefix web run test:unit:f7 && npm --prefix web run build && python -m pytest -q tests/unit/f7/rust_point_rb_browser.py tests/unit/f7/rust_point_rb_absent_browser.py && python -m pytest -q tests/unit/f7/rust_point_c_browser.py tests/unit/f7/rust_point_c_absent_browser.py -k rust_max_point_c --junitxml=reports/MAX-11C-C.xml && python -c \"import xml.etree.ElementTree as E; r=E.parse('reports/MAX-11C-C.xml').getroot(); ts=r.findall('.//testcase'); assert len(ts)>=6 and not r.findall('.//skipped') and not r.findall('.//failure') and not r.findall('.//error')\"",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/FASE_13_MAX_POINT_C.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/FASE_13_MAX_POINT_C.md",
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-MAX-11C-F7-POINT-C-WASM.md",
+      "assessed_commit": "68b2dc3d141f03ef2e10dbbf11591602b7387420",
+      "acceptance_scope": "real_chromium_worker_point_c_rbc_frozen_critic_trusted_kernel_marker_same_stage_c_lqr_negative_cancel_no_auto_benchmark"
     },
     {
       "wp_id": "WP-P13-MAX-11D-F9-POINT-C-GATE",

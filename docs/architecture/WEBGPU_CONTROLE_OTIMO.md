@@ -32,3 +32,10 @@ O relógio começa no envio de estados e termina após leitura e cópia dos nove
 ## Critérios da continuação
 
 Medir em GPU física com identificação do adaptador e navegador, versão de código, aquecimento separado, mediana, intervalo interquartil, memória e bytes transferidos. Comparar com Rust escalar e SIMD na mesma máquina e com a mesma carga. Incluir preparação, compilação a frio, transferências, sincronização, decisão e rechecagem nos tempos de ponta a ponta. Em caso de falta de suporte, perda de dispositivo, dados não finitos ou ambiguidade não resolvida, preservar a rota de referência. Qualquer promoção requer decisão separada e revisão independente de paridade, tempo e memória.
+
+## Registro de 22/12 UTC · Coordenação Rust/SIMD (Fuzzy)
+
+- Referência Rust desta consulta: `65794c0`; base documental do estudo: `0fea6f2`. O resultado de GN em [MAX06](../audits/FASE_13_MAX06_GN_DECISAO.md) é CPython, não um baseline de tempo para WG-01 ou treinamento WebGPU.
+- O piloto privado SIMD começa pelo forward da MLP em FP64, duas saídas independentes, sem FMA/relaxed SIMD e preservando a ordem da acumulação por saída. O build stock não explicita `simd128`; a presença de instruções vetoriais no binário distribuído ainda não foi verificada. A candidata não foi compilada, não alterou a bancada e não constitui um novo baseline.
+- Os quase empates do WG-01 servirão como teste de decisão, sem copiar o limiar experimental de rechecagem como garantia e sem mudar a precisão de referência. A comparação futura de Rust escalar, Rust SIMD e WebGPU deve usar os mesmos estados, ações, custo, dinâmica, política de desempate e caminho de diagnóstico quando comparável; registrar dispositivo, versão, precisão, número de rechecagens e os tempos incluindo transferências e seleção. Resultados de perfis diferentes permanecem separados.
+- Nenhuma interface compartilhada nova solicitada neste momento. A fila Rust/MAX e o isolamento de `tests/performance/webgpu/` permanecem inalterados.

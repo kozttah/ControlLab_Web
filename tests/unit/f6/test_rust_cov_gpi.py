@@ -349,14 +349,16 @@ def test_rust_max_trace_labels_only_gn_batches_without_changing_training(
 
     if legacy_batch:
 
-        class NoMarkerBatch(gpi_batch.GPIBatch):
+        class FactoryBatch(gpi_batch.GPIBatch):
+            def __new__(cls, *_args):
+                return object.__new__(NoMarkerBatch)
+
+        class NoMarkerBatch(FactoryBatch):
             def transitions(self, x, u):
                 return super().transitions(x, u)
 
-        def new_batch(cls, *_args):
-            return object.__new__(NoMarkerBatch)
-
-        monkeypatch.setattr(gpi_batch.GPIBatch, "__new__", new_batch)
+        # Rebinding the module symbol leaves the original __new__ slot intact.
+        monkeypatch.setattr(gpi_batch, "GPIBatch", FactoryBatch)
 
     driver = conventional_gn_batch.drive_gn_requests
     driving_transition = False

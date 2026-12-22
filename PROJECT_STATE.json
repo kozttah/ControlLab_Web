@@ -5548,7 +5548,9 @@
         "docs/audits/handoffs/"
       ],
       "dependencies": [
-        "WP-P13-COV-14-F8-UI"
+        "WP-P13-COV-14-F8-UI",
+        "WP-P13-COV15-JOINT-04-F9-REVIEW",
+        "WP-P13-COV15-ADAPT-02-F9-WORKER"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python -m pytest -q tests/oracles/test_rust_cov_base.py tests/wasm/test_rust_cov_worker.py tests/e2e/test_rust_cov_ui.py tests/performance/test_rust_cov_profiles.py",
       "status": "PENDING",
@@ -6886,6 +6888,120 @@
       "handoff_ref": "docs/audits/handoffs/WP-P13-MAX-08D-F6-EXCEPTION-CLEANUP.md",
       "assessed_commit": "103d1b2bd8a893ec3d4e13732d07e44476d93fc4",
       "acceptance_scope": "native_cpython_f6_resident_actor_exception_cleanup_narrow_finally_original_audit_no_worker_auto_performance"
+    },
+    {
+      "wp_id": "WP-P13-COV15-ADAPT-01-F6-TIE",
+      "front": "f6-optimization-lmi",
+      "phase": "V2.0-Phase-13",
+      "title": "Estabilizar desempates numéricos de marcação adaptativa",
+      "allowed_paths": [
+        "control_lab/optimization/optimal_control/adaptive_tensor.py",
+        "tests/unit/f6/test_optimal_control_adaptive_tensor.py",
+        "docs/audits/handoffs/WP-P13-COV15-ADAPT-01-F6-TIE.md"
+      ],
+      "dependencies": [
+        "WP-P13-COV-14-F8-UI"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && mkdir -p reports && cargo test --locked --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && cargo build --locked --release --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && python -m pytest -q --strict-markers tests/unit/f6/test_optimal_control_adaptive_tensor.py tests/unit/f6/test_optimal_control_adaptive.py tests/unit/f6/test_rust_cov_adapt.py --junitxml=reports/COV15-ADAPT-01.xml && python -c 'import xml.etree.ElementTree as E; r=E.parse(\"reports/COV15-ADAPT-01.xml\").getroot(); actual=[(t.attrib[\"classname\"],t.attrib[\"name\"]) for t in r.findall(\".//testcase\")]; want=[(\"tests.unit.f6.test_optimal_control_adaptive\", \"test_actual_mobile_pair_budget_rejects_before_new_geometry\"), (\"tests.unit.f6.test_optimal_control_adaptive\", \"test_distinct_limits_and_cancellation\"), (\"tests.unit.f6.test_optimal_control_adaptive\", \"test_frozen_probes_improve_locally_over_coarse_and_compare_fine_reference\"), (\"tests.unit.f6.test_optimal_control_adaptive\", \"test_late_partial_retains_last_stationary_policy_for_contour\"), (\"tests.unit.f6.test_optimal_control_adaptive\", \"test_refine_one_cell_is_conforming_local_and_prolongs_affine_data\"), (\"tests.unit.f6.test_optimal_control_adaptive\", \"test_sampled_defect_matches_independent_optimal_scores_and_strict_strip\"), (\"tests.unit.f6.test_optimal_control_adaptive_tensor\", \"test_adaptive_solve_refines_and_matches_minimum_time_at_grid_aligned_node[1]\"), (\"tests.unit.f6.test_optimal_control_adaptive_tensor\", \"test_adaptive_solve_refines_and_matches_minimum_time_at_grid_aligned_node[3]\"), (\"tests.unit.f6.test_optimal_control_adaptive_tensor\", \"test_cancel_after_coarse_stage\"), (\"tests.unit.f6.test_optimal_control_adaptive_tensor\", \"test_mobile_budget_symmetry_retains_same_geometry_and_policy_across_engines\"), (\"tests.unit.f6.test_optimal_control_adaptive_tensor\", \"test_refined_knots_keep_bounds_support_and_positive_stencils[1]\"), (\"tests.unit.f6.test_optimal_control_adaptive_tensor\", \"test_refined_knots_keep_bounds_support_and_positive_stencils[3]\"), (\"tests.unit.f6.test_optimal_control_adaptive_tensor\", \"test_stop_on_next_mesh_budget_without_allocating_it\"), (\"tests.unit.f6.test_optimal_control_adaptive_tensor\", \"test_tensor_rank_roundoff_ties_are_anchored_and_do_not_change_scores\"), (\"tests.unit.f6.test_optimal_control_adaptive_tensor\", \"test_unbounded_can_make_ninth_refinement_with_real_profile_budget\"), (\"tests.unit.f6.test_optimal_control_adaptive_tensor\", \"test_unbounded_ninth_refinement_returns_before_estimated_peak\"), (\"tests.unit.f6.test_rust_cov_adapt\", \"test_adaptive_advance_stiff_refuses_forced_and_recovers_auto\"), (\"tests.unit.f6.test_rust_cov_adapt\", \"test_adaptive_full_cycle_matches_cold_python_baseline[1-counts0]\"), (\"tests.unit.f6.test_rust_cov_adapt\", \"test_adaptive_full_cycle_matches_cold_python_baseline[2-counts1]\"), (\"tests.unit.f6.test_rust_cov_adapt\", \"test_adaptive_full_cycle_matches_cold_python_baseline[3-counts2]\"), (\"tests.unit.f6.test_rust_cov_adapt\", \"test_advance_rejects_malformed_result_and_observes_cancellation\"), (\"tests.unit.f6.test_rust_cov_adapt\", \"test_indicator_batches_reach_pair_limit_and_keep_action_order\"), (\"tests.unit.f6.test_rust_cov_adapt\", \"test_native_advance_distinguishes_eval_error_and_domain_exit\")]; assert sorted(actual)==want and not any(r.findall(\".//\"+x) for x in (\"skipped\",\"failure\",\"error\"))'",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_COV15_ADAPT.md"
+    },
+    {
+      "wp_id": "WP-P13-COV15-ADAPT-02-F9-WORKER",
+      "front": "f9-integration-qa",
+      "phase": "V2.0-Phase-13",
+      "title": "Auditar desempates adaptativos e retenção de política no Worker real",
+      "allowed_paths": [
+        "tests/wasm/test_rust_cov15_adapt.py",
+        "tests/performance/test_rust_cov15_adapt_evidence.py",
+        ".github/workflows/ci.yml",
+        "docs/audits/FASE_13_COV15_ADAPT.md",
+        "docs/audits/evidence/COV15_ADAPT/",
+        "docs/audits/handoffs/WP-P13-COV15-ADAPT-02-F9-WORKER.md"
+      ],
+      "dependencies": [
+        "WP-P13-COV15-ADAPT-01-F6-TIE"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && mkdir -p reports && test -n \"${CONTROLLAB_COV15_ADAPT_PIN:-}\" && test -n \"${CONTROLLAB_COV15_ADAPT_EVIDENCE:-}\" && cargo test --locked --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && cargo build --locked --release --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && npm --prefix web run build && python scripts/build_release.py --verify && python -m pytest -q tests/unit/f6/test_optimal_control_adaptive_tensor.py && python -m pytest -q tests/e2e/test_adaptive_ram.py && python -m pytest -q tests/wasm/test_rust_cov15_adapt.py --junitxml=reports/COV15-ADAPT-WORKER.xml && python -c \"import xml.etree.ElementTree as E; r=E.parse('reports/COV15-ADAPT-WORKER.xml').getroot(); actual=[(t.attrib['classname'],t.attrib['name']) for t in r.findall('.//testcase')]; names={'test_rust_cov15_adapt_mobile_null_budget','test_rust_cov15_adapt_point_tensor3'}|{'test_rust_cov15_adapt_coarse_refined['+g+'-level'+n+']' for g in ('local2','tensor1','tensor3') for n in ('0','2')}; want={('tests.wasm.test_rust_cov15_adapt',n) for n in names}; assert len(actual)==len(want) and set(actual)==want and not any(r.findall('.//'+x) for x in ('skipped','failure','error'))\" && python -m pytest -q tests/performance/test_rust_cov15_adapt_evidence.py --junitxml=reports/COV15-ADAPT-CORPUS.xml && python -c \"import xml.etree.ElementTree as E; r=E.parse('reports/COV15-ADAPT-CORPUS.xml').getroot(); actual=[(t.attrib['classname'],t.attrib['name']) for t in r.findall('.//testcase')]; want={('tests.performance.test_rust_cov15_adapt_evidence','test_rust_cov15_adapt_corpus'+s) for s in ('','_missing','_duplicate','_tampered','_pin_mismatch')}; assert len(actual)==len(want) and set(actual)==want and not any(r.findall('.//'+x) for x in ('skipped','failure','error'))\"",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_COV15_ADAPT.md"
+    },
+    {
+      "wp_id": "WP-P13-COV15-JOINT-01-F6-COMPOSE",
+      "front": "f6-optimization-lmi",
+      "phase": "V2.0-Phase-13",
+      "title": "Compor VI harmônica conjunta e enumeração diagnóstica no núcleo",
+      "allowed_paths": [
+        "control_lab/optimization/optimal_control/actor_loss_train.py",
+        "tests/unit/f6/test_ellipsoid_vi_joint_native.py",
+        "docs/audits/handoffs/WP-P13-COV15-JOINT-01-F6-COMPOSE.md"
+      ],
+      "dependencies": [
+        "WP-P13-MAX-11L-F9-POINT-E"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && mkdir -p reports && cargo test --locked --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && cargo build --locked --release --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && python -m pytest -q tests/unit/f6/test_ellipsoid_vi_native.py tests/unit/f6/test_ellipsoid_vi_rb_native.py tests/unit/f6/test_ellipsoid_vi_c_native.py tests/unit/f6/test_ellipsoid_vi_d_native.py tests/unit/f6/test_ellipsoid_vi_e_native.py && python -m pytest -q --strict-markers -o xfail_strict=true tests/unit/f6/test_ellipsoid_vi_joint_native.py --junitxml=reports/COV15-JOINT-F6.xml && python -c \"import xml.etree.ElementTree as E, itertools as I; r=E.parse('reports/COV15-JOINT-F6.xml').getroot(); actual=[(t.attrib['classname'],t.attrib['name']) for t in r.findall('.//testcase')]; modes=('joint-actor','joint-enum','refit-enum'); costs=('unit-zero','quadratic-zero','quadratic-quadratic','symbolic-zero','unit-quadratic','symbolic-quadratic'); terms=('R','B','RB','C','RBC','D','RBCD','E','RBCDE'); want={'test_rust_cov15_joint_matrix['+'-'.join(p)+']' for p in I.product(modes,costs,terms)}|set(['test_rust_cov15_joint_critic_only', 'test_rust_cov15_joint_joint_cancel_vi', 'test_rust_cov15_joint_joint_cancel_actor', 'test_rust_cov15_joint_missing_marker', 'test_rust_cov15_joint_wrong_phase', 'test_rust_cov15_joint_native_partial', 'test_rust_cov15_joint_original_teacher_oracle', 'test_rust_cov15_joint_state_action_rng_adam', 'test_rust_cov15_joint_refit_snapshot', 'test_rust_cov15_joint_enum_diagnostic']); want={('tests.unit.f6.test_ellipsoid_vi_joint_native',n) for n in want}; assert len(actual)==len(want) and set(actual)==want and not any(r.findall('.//'+x) for x in ('skipped','failure','error'))\"",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_COV15_JOINT_ENUM.md"
+    },
+    {
+      "wp_id": "WP-P13-COV15-JOINT-02-F1-ROUTE",
+      "front": "f1-core-io",
+      "phase": "V2.0-Phase-13",
+      "title": "Encaminhar VI conjunta e refit enumerativo com proveniência estrita",
+      "allowed_paths": [
+        "control_lab/core/optimal_kernel_dispatch.py",
+        "control_lab/core/rpc_meshless.py",
+        "tests/unit/f1/test_rust_cov15_joint_route.py",
+        "docs/audits/handoffs/WP-P13-COV15-JOINT-02-F1-ROUTE.md"
+      ],
+      "dependencies": [
+        "WP-P13-COV15-JOINT-01-F6-COMPOSE"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && mkdir -p reports && cargo test --locked --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && cargo build --locked --release --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && python -m pytest -q tests/unit/f1/test_rust_cov_point_vi_refit.py tests/unit/f1/test_rust_cov_point_vi_c_refit.py tests/unit/f1/test_rust_cov_point_vi_d_refit.py tests/unit/f1/test_rust_cov_point_vi_e_refit.py && python -m pytest -q --strict-markers -o xfail_strict=true tests/unit/f1/test_rust_cov15_joint_route.py --junitxml=reports/COV15-JOINT-F1.xml && python -c \"import xml.etree.ElementTree as E, itertools as I; r=E.parse('reports/COV15-JOINT-F1.xml').getroot(); actual=[(t.attrib['classname'],t.attrib['name']) for t in r.findall('.//testcase')]; modes=('joint-actor','joint-enum','refit-enum'); costs=('unit-zero','quadratic-zero','quadratic-quadratic','symbolic-zero','unit-quadratic','symbolic-quadratic'); terms=('R','B','RB','C','RBC','D','RBCD','E','RBCDE'); want={'test_rust_cov15_joint_matrix['+'-'.join(p)+']' for p in I.product(modes,costs,terms)}|set(['test_rust_cov15_joint_critic_only', 'test_rust_cov15_joint_legacy_with_weights', 'test_rust_cov15_joint_auto_python', 'test_rust_cov15_joint_unsupported_de', 'test_rust_cov15_joint_unsupported_cde', 'test_rust_cov15_joint_missing_marker', 'test_rust_cov15_joint_wrong_versions', 'test_rust_cov15_joint_partial_kernels', 'test_rust_cov15_joint_malformed_stage_flags', 'test_rust_cov15_joint_misplaced_counts', 'test_rust_cov15_joint_duplicate_stage', 'test_rust_cov15_joint_counter_aggregates', 'test_rust_cov15_joint_global_stage_sums', 'test_rust_cov15_joint_e_fallback_no_credit', 'test_rust_cov15_joint_invalid_snapshot', 'test_rust_cov15_joint_joint_cancel_vi', 'test_rust_cov15_joint_joint_cancel_actor', 'test_rust_cov15_joint_refit_cancel', 'test_rust_cov15_joint_retry_preserves_snapshot']); want={('tests.unit.f1.test_rust_cov15_joint_route',n) for n in want}; assert len(actual)==len(want) and set(actual)==want and not any(r.findall('.//'+x) for x in ('skipped','failure','error'))\"",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_COV15_JOINT_ENUM.md"
+    },
+    {
+      "wp_id": "WP-P13-COV15-JOINT-03-F7-BRIDGE",
+      "front": "f7-worker-bridge",
+      "phase": "V2.0-Phase-13",
+      "title": "Integrar VI conjunta e refit enumerativo no Worker real",
+      "allowed_paths": [
+        "web/worker/",
+        "web/bridge/",
+        "tests/unit/f7/rust_cov_bridge.test.ts",
+        "tests/unit/f7/rust_point_joint_browser.py",
+        "tests/unit/f7/rust_point_joint_absent_browser.py",
+        "docs/audits/handoffs/WP-P13-COV15-JOINT-03-F7-BRIDGE.md"
+      ],
+      "dependencies": [
+        "WP-P13-COV15-JOINT-02-F1-ROUTE"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && mkdir -p reports && npm --prefix web run build && npm --prefix web run typecheck && npm --prefix web run test:unit:f7 && python -m pytest -q tests/unit/f7/rust_point_rb_browser.py tests/unit/f7/rust_point_rb_absent_browser.py tests/unit/f7/rust_point_c_browser.py tests/unit/f7/rust_point_c_absent_browser.py tests/unit/f7/rust_point_d_browser.py tests/unit/f7/rust_point_d_absent_browser.py tests/unit/f7/rust_point_e_browser.py tests/unit/f7/rust_point_e_absent_browser.py && python -m pytest -q --strict-markers -o xfail_strict=true tests/unit/f7/rust_point_joint_browser.py tests/unit/f7/rust_point_joint_absent_browser.py --junitxml=reports/COV15-JOINT-F7.xml && python -c \"import xml.etree.ElementTree as E, itertools as I; r=E.parse('reports/COV15-JOINT-F7.xml').getroot(); actual=[(t.attrib['classname'],t.attrib['name']) for t in r.findall('.//testcase')]; modes=('joint-actor','joint-enum','refit-enum'); costs=('unit-zero','quadratic-zero','quadratic-quadratic','symbolic-zero','unit-quadratic','symbolic-quadratic'); terms=('R','B','RB','C','RBC','D','RBCD','E','RBCDE'); want={'test_rust_cov15_joint_matrix['+'-'.join(p)+']' for p in I.product(modes,costs,terms)}|set(['test_rust_cov15_joint_critic_only', 'test_rust_cov15_joint_legacy_with_weights', 'test_rust_cov15_joint_auto_python', 'test_rust_cov15_joint_unsupported_de', 'test_rust_cov15_joint_unsupported_cde', 'test_rust_cov15_joint_missing_marker', 'test_rust_cov15_joint_missing_domain', 'test_rust_cov15_joint_missing_terminal', 'test_rust_cov15_joint_missing_retained', 'test_rust_cov15_joint_missing_mlp_vjp', 'test_rust_cov15_joint_absent_wasm_http404', 'test_rust_cov15_joint_joint_cancel_vi_retry', 'test_rust_cov15_joint_joint_cancel_actor_retry', 'test_rust_cov15_joint_refit_cancel_retry', 'test_rust_cov15_joint_enum_diagnostic']); absent={'test_rust_cov15_joint_'+n for n in ('missing_marker', 'missing_domain', 'missing_terminal', 'missing_retained', 'missing_mlp_vjp', 'absent_wasm_http404', 'joint_cancel_vi_retry', 'joint_cancel_actor_retry', 'refit_cancel_retry')}; want={('tests.unit.f7.rust_point_joint_absent_browser' if n in absent else 'tests.unit.f7.rust_point_joint_browser',n) for n in want}; assert len(actual)==len(want) and set(actual)==want and not any(r.findall('.//'+x) for x in ('skipped','failure','error'))\"",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_COV15_JOINT_ENUM.md"
+    },
+    {
+      "wp_id": "WP-P13-COV15-JOINT-04-F9-REVIEW",
+      "front": "f9-integration-qa",
+      "phase": "V2.0-Phase-13",
+      "title": "Auditar VI conjunta e refit enumerativo no Worker real",
+      "allowed_paths": [
+        "tests/wasm/test_rust_cov15_joint.py",
+        "tests/wasm/test_rust_cov_worker.py",
+        "tests/oracles/test_rust_cov15_joint_oracle.py",
+        "tests/performance/test_rust_cov15_joint_evidence.py",
+        ".github/workflows/ci.yml",
+        "docs/audits/FASE_13_COV15_JOINT_ENUM.md",
+        "docs/audits/evidence/COV15_JOINT_ENUM/",
+        "docs/audits/handoffs/WP-P13-COV15-JOINT-04-F9-REVIEW.md"
+      ],
+      "dependencies": [
+        "WP-P13-COV15-JOINT-03-F7-BRIDGE"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && mkdir -p reports && test -n \"${CONTROLLAB_MAX11D_PIN:-}\" && test -n \"${CONTROLLAB_MAX11D_EVIDENCE:-}\" && test -n \"${CONTROLLAB_MAX11H_PIN:-}\" && test -n \"${CONTROLLAB_MAX11H_EVIDENCE:-}\" && test -n \"${CONTROLLAB_MAX11L_PIN:-}\" && test -n \"${CONTROLLAB_MAX11L_EVIDENCE:-}\" && test -n \"${CONTROLLAB_COV15_JOINT_PIN:-}\" && test -n \"${CONTROLLAB_COV15_JOINT_EVIDENCE:-}\" && npm --prefix web run build && python scripts/build_release.py --verify && python -m pytest -q tests/oracles/test_actor_loss_oracles.py tests/oracles/test_actor_loss_integration.py && python -m pytest -q --strict-markers -o xfail_strict=true tests/oracles/test_rust_cov15_joint_oracle.py --junitxml=reports/COV15-JOINT-F9-ORACLE.xml && python -c \"import xml.etree.ElementTree as E; r=E.parse('reports/COV15-JOINT-F9-ORACLE.xml').getroot(); actual=[(t.attrib['classname'],t.attrib['name']) for t in r.findall('.//testcase')]; want={('tests.oracles.test_rust_cov15_joint_oracle',n) for n in ['test_rust_cov15_joint_oracle_vi_final_teacher', 'test_rust_cov15_joint_oracle_actor_enum_replay', 'test_rust_cov15_joint_oracle_terminal_symbolic_cost', 'test_rust_cov15_joint_oracle_stage_global_counts', 'test_rust_cov15_joint_oracle_frozen_snapshot', 'test_rust_cov15_joint_oracle_cancellation_no_policy']}; assert len(actual)==len(want) and set(actual)==want and not any(r.findall('.//'+x) for x in ('skipped','failure','error'))\" && python -m pytest -q tests/wasm/test_rust_cov_worker.py tests/wasm/test_rust_max_point_c.py tests/wasm/test_rust_max_point_d.py tests/wasm/test_rust_max_point_e.py && python -m pytest -q --strict-markers -o xfail_strict=true tests/wasm/test_rust_cov15_joint.py --junitxml=reports/COV15-JOINT-F9-WORKER.xml && python -c \"import xml.etree.ElementTree as E, itertools as I; r=E.parse('reports/COV15-JOINT-F9-WORKER.xml').getroot(); actual=[(t.attrib['classname'],t.attrib['name']) for t in r.findall('.//testcase')]; modes=('joint-actor','joint-enum','refit-enum'); costs=('unit-zero','quadratic-zero','quadratic-quadratic','symbolic-zero','unit-quadratic','symbolic-quadratic'); terms=('R','B','RB','C','RBC','D','RBCD','E','RBCDE'); want={'test_rust_cov15_joint_matrix['+'-'.join(p)+']' for p in I.product(modes,costs,terms)}|set(['test_rust_cov15_joint_critic_only', 'test_rust_cov15_joint_legacy_with_weights', 'test_rust_cov15_joint_auto_python', 'test_rust_cov15_joint_unsupported_de', 'test_rust_cov15_joint_unsupported_cde', 'test_rust_cov15_joint_missing_marker', 'test_rust_cov15_joint_missing_domain', 'test_rust_cov15_joint_missing_terminal', 'test_rust_cov15_joint_missing_retained', 'test_rust_cov15_joint_missing_mlp_vjp', 'test_rust_cov15_joint_absent_wasm_http404', 'test_rust_cov15_joint_joint_cancel_vi_retry', 'test_rust_cov15_joint_joint_cancel_actor_retry', 'test_rust_cov15_joint_refit_cancel_retry', 'test_rust_cov15_joint_enum_diagnostic', 'test_rust_cov15_joint_wrong_stage_credit', 'test_rust_cov15_joint_global_stage_sums']); want={('tests.wasm.test_rust_cov15_joint',n) for n in want}; assert len(actual)==len(want) and set(actual)==want and not any(r.findall('.//'+x) for x in ('skipped','failure','error'))\" && python -m pytest -q tests/performance/test_rust_max_point_c_evidence.py tests/performance/test_rust_max_point_d_evidence.py tests/performance/test_rust_max_point_e_evidence.py && python -m pytest -q --strict-markers -o xfail_strict=true tests/performance/test_rust_cov15_joint_evidence.py --junitxml=reports/COV15-JOINT-F9-CORPUS.xml && python -c \"import xml.etree.ElementTree as E; r=E.parse('reports/COV15-JOINT-F9-CORPUS.xml').getroot(); actual=[(t.attrib['classname'],t.attrib['name']) for t in r.findall('.//testcase')]; want={'test_rust_cov15_joint_corpus','test_rust_cov15_joint_corpus_missing','test_rust_cov15_joint_corpus_duplicate','test_rust_cov15_joint_corpus_tampered','test_rust_cov15_joint_corpus_pin_mismatch'}; want={('tests.performance.test_rust_cov15_joint_evidence',n) for n in want}; assert len(actual)==len(want) and set(actual)==want and not any(r.findall('.//'+x) for x in ('skipped','failure','error'))\"",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_COV15_JOINT_ENUM.md"
     }
   ],
   "audit_history": [

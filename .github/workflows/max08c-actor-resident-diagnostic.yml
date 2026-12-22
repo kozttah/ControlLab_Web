@@ -15,8 +15,8 @@ jobs:
     env:
       B_SOURCE: 7433b3c6ae017715fc0913ac8b3feaf091bf15d8
       B_TREE: 904269530847c21ffbfcf1e703ea7186fc5bf67b
-      GATE_SOURCE: 7011649a13559b9c2e64bd8f0b9f661c12a5b9a7
-      GATE_TREE: f4039a66e68165f8465dc68722db6a5a88bfcc0e
+      GATE_SOURCE: bce51d13cdbe9cefd01cc43ae647ff7795fa4711
+      GATE_TREE: 600736c56caefc21787fd37180b681767efbfd0d
       OFF_SOURCE: 383c74e2c6be7100e0475069eb765c6ded395f00
       OFF_TREE: c783ea5c9677eb3601ed11335ebc9391c5e69433
       OFF_MANIFEST: b42bc9b983d5b5e44649f4701abc26c58949ee866dd1c1bbe3ad4516c057b388
@@ -165,11 +165,35 @@ jobs:
           # Exact reviewed command; compare script hash before evaluating.
           printf %s "$cmd" | sha256sum | grep -q "^4b00270f6517d41c3e693ef12b178ade091e5a48be4cf40c6508e9887c191b53 "
           rc=0
-          bash -c "$cmd" > "$RUNNER_TEMP/max08c-gate.raw.log" 2>&1 || rc=$?
+          # Classify only reviewed shell stages; never export BASH_COMMAND or exception text.
+          export MAX08C_STAGE_FILE="$RUNNER_TEMP/max08c-stage.txt"
+          cat > "$RUNNER_TEMP/max08c-stage.sh" <<'SH'
+          record_stage() {
+            local stage
+            case "$1" in
+              "python scripts/project_governance.py") stage=governance ;;
+              "python scripts/check_python_format.py") stage=format ;;
+              "mkdir -p reports") stage=setup ;;
+              "test -n "*) stage=pin_presence ;;
+              "npm --prefix web run build") stage=build ;;
+              "python scripts/build_release.py --verify") stage=release_verify ;;
+              "python -m pytest -q tests/oracles/test_rust_max_actor_resident_oracle.py") stage=oracle ;;
+              "python -m pytest -q tests/wasm/test_rust_max_actor_resident.py "*) stage=worker ;;
+              "python tests/performance/rust_max_actor_resident_bench.py") stage=benchmark ;;
+              "python -m pytest -q tests/performance/test_rust_max_actor_resident_evidence.py "*) stage=evidence ;;
+              "python -c "*) stage=strict_junit ;;
+              *) stage=other ;;
+            esac
+            printf "%s\n" "$stage" > "$MAX08C_STAGE_FILE"
+          }
+          trap 'record_stage "$BASH_COMMAND"' DEBUG
+          eval "$1"
+          SH
+          bash "$RUNNER_TEMP/max08c-stage.sh" "$cmd" > "$RUNNER_TEMP/max08c-gate.raw.log" 2>&1 || rc=$?
           printf '{"gate_returncode":%d,"diagnostic_only":true,"promotion_evidence":false}\n' "$rc" > "$RUNNER_TEMP/max08c-public/gate-status.json"
           if [ "$rc" -ne 0 ]; then
             python - <<'PY'
-          import hashlib,json,os
+          import hashlib,json,os,xml.etree.ElementTree as E
           from pathlib import Path
           expected={"6D-harmonic_vi-GN0","6D-harmonic_vi-GN1","6D-gpi-GN0","6D-gpi-GN1","6D-direct_gpi-GN0","12D-harmonic_vi-GN0","20D-harmonic_vi-GN0","6D-point-RBCDE-GN0","6D-point-RBCDE-GN1"}
           root=Path(os.environ["CONTROLLAB_MAX08C_EVIDENCE"])
@@ -187,7 +211,26 @@ jobs:
               except (AssertionError, KeyError, ValueError, OSError, TypeError):
                   rows.append({"profile":name,"status":"invalid_receipt"})
           out=Path(os.environ["RUNNER_TEMP"])/"max08c-public"/"failure-summary.json"
-          with out.open("x") as f:json.dump({"profiles":rows,"decision":"OFF"},f,sort_keys=True)
+          allowed_stages={"governance","format","setup","pin_presence","build","release_verify","oracle","worker","benchmark","evidence","strict_junit","other"}
+          stagefile=Path(os.environ["MAX08C_STAGE_FILE"])
+          observed=stagefile.read_text().strip() if stagefile.is_file() else "other"
+          stage=observed if observed in allowed_stages else "other"
+          with out.open("x") as f:json.dump({"profiles":rows,"failed_stage":stage,"decision":"OFF"},f,sort_keys=True)
+          for name in ("MAX-08C-WORKER","MAX-08C-EVIDENCE"):
+              p=Path("reports")/(name+".xml")
+              if not p.is_file():continue
+              try:r=E.parse(p).getroot()
+              except E.ParseError:continue
+              suite=E.Element("testsuite")
+              counts={"tests":0,"failures":0,"errors":0,"skipped":0}
+              for t in r.findall(".//testcase"):
+                  key=json.dumps([t.get("classname"),t.get("name")],separators=(",",":")).encode()
+                  out=E.SubElement(suite,"testcase",name=hashlib.sha256(key).hexdigest(),classname="case")
+                  counts["tests"]+=1
+                  for kind,plural in (("failure","failures"),("error","errors"),("skipped","skipped")):
+                      if t.find(kind) is not None:E.SubElement(out,kind);counts[plural]+=1
+              suite.attrib.update({k:str(v) for k,v in counts.items()})
+              E.ElementTree(suite).write(Path(os.environ["RUNNER_TEMP"])/"max08c-public"/(name+".xml"),encoding="utf-8",xml_declaration=True)
           PY
             echo "MAX08C gate failed; raw data withheld"; exit "$rc"
           fi
@@ -213,7 +256,7 @@ jobs:
               assert len(rows)==count
               # Exact producer and independent validator reviewed before dispatch.
               with (dest/(label+"-receipt.json")).open("x") as f:json.dump(rows,f,sort_keys=True,allow_nan=False)
-          for name,count in (("MAX-08C-ORACLE",10),("MAX-08C-WORKER",13),("MAX-08C-EVIDENCE",29)):
+          for name,count in (("MAX-08C-ORACLE",11),("MAX-08C-WORKER",13),("MAX-08C-EVIDENCE",29)):
               r=E.parse("reports/"+name+".xml").getroot();ts=r.findall(".//testcase")
               assert len(ts)==count and len({(t.get("classname"),t.get("name")) for t in ts})==count and not any(r.findall(".//"+k) for k in ("failure","error","skipped"))
               suite=E.Element("testsuite",tests=str(count),failures="0",errors="0",skipped="0")

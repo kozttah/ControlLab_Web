@@ -15,6 +15,30 @@ from .policy import _scores
 from .transport import CartesianMesh, _cartesian, _readonly, _target, check_transport_budget
 
 _BATCH = 1024
+# Same binary64 roundoff factor used for the tensor probe contrast tie
+# (adaptive._STENCIL_TOL), scaled here by the candidate score rather than by
+# unit-scale values. This is a rank tie only, not an indicator tolerance.
+_RANK_RTOL = 128 * np.finfo(float).eps
+
+
+def _rank_candidates(candidates: list[tuple[float, int, float]]) -> float:
+    """Use axis/knot order for scores indistinguishable at binary64 precision."""
+    candidates.sort(key=lambda item: (-item[0], item[1], item[2]))
+    total = sum(item[0] for item in candidates)
+    # Numerically indistinguishable scores can straddle a hard resource
+    # boundary. Rank anchored groups by the existing axis/knot tie-break;
+    # retain the original scores for the covered-mass stopping criterion.
+    # An anchor (instead of a pairwise tolerant comparator) makes the
+    # ordering transitive and does not chain neighboring near-ties.
+    begin = 0
+    while begin < len(candidates):
+        anchor = candidates[begin][0]
+        end = begin + 1
+        while end < len(candidates) and anchor - candidates[end][0] <= _RANK_RTOL * anchor:
+            end += 1
+        candidates[begin:end] = sorted(candidates[begin:end], key=lambda item: (item[1], item[2]))
+        begin = end
+    return total
 
 
 @dataclass(frozen=True)
@@ -91,10 +115,9 @@ class AdaptiveTensorMesh(CartesianMesh):
                     candidates.append((float(axis_scores[k]) / marginal_nodes, j, float(middle)))
         if not candidates:
             return self
-        candidates.sort(key=lambda item: (-item[0], item[1], item[2]))
+        total = _rank_candidates(candidates)
         pending: list[list[float]] = [[] for _ in self.axes]
         shape = list(current_shape)
-        total = sum(item[0] for item in candidates)
         covered = 0.0
         refusal = None
         for score, j, middle in candidates:

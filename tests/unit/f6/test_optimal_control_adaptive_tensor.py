@@ -134,3 +134,74 @@ def test_unbounded_can_make_ninth_refinement_with_real_profile_budget():
         solve_adaptive(base, progress=progress.append, cancel_check=lambda: len(progress) >= 10)
     assert [stage.level for stage in progress] == list(range(10))
     assert progress[-1].nodes > progress[-2].nodes
+
+
+def test_tensor_rank_roundoff_ties_are_anchored_and_do_not_change_scores():
+    rank = adaptive_tensor._rank_candidates
+    eps = np.finfo(float).eps
+    # Anchor and intermediate are tied; the bottom score cannot chain into
+    # the top group through the intermediate even though it is pairwise close.
+    top = (1.0, 2, 0.5)
+    middle = (1.0 - 100 * eps, 1, 0.5)
+    bottom = (1.0 - 200 * eps, 0, -0.5)
+    items = [bottom, middle, top]
+    assert rank(items) == sum(x[0] for x in (top, middle, bottom))
+    assert items == [middle, top, bottom]
+    # Same axis, reversed exact ordering at the observed ~15 ULP scale.
+    left = (1.7721318132634322e-6, 2, -0.5)
+    right = (1.7721318132634353e-6, 2, 0.5)
+    items = [right, left]
+    rank(items)
+    assert items == [left, right]
+    # Genuine differences take precedence over axis/knot.
+    higher = (1.0, 2, 0.5)
+    lower = (1.0 - 512 * eps, 0, -0.5)
+    items = [lower, higher]
+    rank(items)
+    assert items == [higher, lower]
+
+
+def test_mobile_budget_symmetry_retains_same_geometry_and_policy_across_engines():
+    from control_lab.core.optimal_control import OptimalControlProblem
+    from control_lab.optimization.optimal_control.rust_bridge import (
+        advance_transport_native,
+        solve_howard_native,
+    )
+    from tests.performance.rust_cov_python_baseline import uniform_case
+
+    raw = uniform_case(3)
+    raw["grid"].update(kind="adaptive", points=[11] * 3, action_points=[7, 7], profile="mobile")
+    raw["options"] = {"max_refinements": None, "adaptive_tolerance": 1e-8}
+    p = OptimalControlProblem.from_dict(raw)
+    outputs = []
+    for engine in ("python", "rust_wasm"):
+        opts = (
+            dict(advance_kernel=advance_transport_native, howard_kernel=solve_howard_native)
+            if engine == "rust_wasm"
+            else {}
+        )
+        result = solve_adaptive(p, engine=engine, **opts)
+        assert result.status == "resource_limit" and result.solution.converged
+        assert [row.nodes for row in result.history] == [1331, 2535, 4080]
+        assert tuple(map(len, result.transport.mesh.axes)) == (17, 15, 16)
+        assert np.any(np.isclose(result.transport.mesh.axes[2], -0.5, rtol=0, atol=1e-15))
+        explicit = solve_adaptive(replace(p, max_refinements=2), engine=engine, **opts)
+        assert explicit.status == "refinement_limit" and explicit.solution.converged
+        # Arrays and knot ordering are exact within the same engine.
+        for aa, bb in zip(result.transport.mesh.axes, explicit.transport.mesh.axes, strict=True):
+            np.testing.assert_array_equal(aa, bb)
+        np.testing.assert_array_equal(result.transport.mesh.nodes, explicit.transport.mesh.nodes)
+        np.testing.assert_array_equal(result.solution.values, explicit.solution.values)
+        np.testing.assert_array_equal(result.solution.policy, explicit.solution.policy)
+        outputs.append(result)
+    py, rust = outputs
+    np.testing.assert_array_equal(py.transport.mesh.nodes, rust.transport.mesh.nodes)
+    np.testing.assert_array_equal(py.solution.policy, rust.solution.policy)
+    np.testing.assert_allclose(py.solution.values, rust.solution.values, atol=1e-8, rtol=0)
+    probes = np.array([[0.71, 0.63, 0.52], [-0.71, -0.63, -0.52]])
+    np.testing.assert_allclose(
+        py.transport.mesh.interpolate(probes, py.solution.values),
+        rust.transport.mesh.interpolate(probes, rust.solution.values),
+        atol=1e-8,
+        rtol=0,
+    )

@@ -11,10 +11,10 @@
     "EXT-WEBGPU-OPTIMAL"
   ],
   "reservation": {
-    "package": "EPI-07B",
+    "package": "EPI-07C",
     "agent": "Codex EPI",
     "date": "2026-12-22",
-    "base": "5cc9738ac201decae13fcd180b3835ba7e85fb6f"
+    "base": "9967c0c1e009b4f1d8013defef844982d20be85b"
   },
   "packages": [
     {
@@ -93,15 +93,18 @@
     },
     {
       "id": "EPI-07B",
-      "status": "IN_PROGRESS",
+      "status": "ACCEPTED_BY_F9",
       "depends": [
         "EPI-07"
       ],
-      "acceptance": "Identificar população por geração, comparar trajetórias da mesma tabela em FP32 e f64, testar repetição e semente alternativa. Registrar divergências por nó e passo."
+      "acceptance": "Identificar população por geração, comparar trajetórias da mesma tabela em FP32 e f64, testar repetição e semente alternativa. Registrar divergências por nó e passo.",
+      "base": "9967c0c1e009b4f1d8013defef844982d20be85b",
+      "harness": "diagnostic.html",
+      "evidence": "F9 aceitou diagnóstico FP32/f64. Ver diagnostic-results.json e README para ensaio adicional de interpolação dos sucessores."
     },
     {
       "id": "EPI-07C",
-      "status": "PENDING",
+      "status": "IN_PROGRESS",
       "depends": [
         "EPI-07B"
       ],

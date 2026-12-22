@@ -154,7 +154,9 @@ export async function evolve(device,initial,opts) {
         const bad=new Uint32Array(read.getMappedRange())[0];
         read.unmap();
         if(bad) throw RangeError("Ações fora da caixa");
-        history.push({generation:g,accepted:r.accepted,reason:r.reason});
+        history.push({generation:g,accepted:r.accepted,reason:r.reason,missing:r.missing,
+          regressions:r.regressions,exits:r.exits,timeouts:r.timeouts});
+        if(opts.snapshot) await opts.snapshot(next,g);
         opts.trace?.("end",g);
         parents=next;
       } finally {r.destroy();}

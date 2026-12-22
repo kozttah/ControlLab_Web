@@ -1,0 +1,1891 @@
+{
+  "probe": {
+    "gpu": {
+      "ok": 6,
+      "exit": 0,
+      "timeout": 0
+    },
+    "js": {
+      "ok": 4,
+      "exit": 2,
+      "timeout": 0
+    },
+    "affine": {
+      "ok": 4,
+      "exit": 2,
+      "timeout": 0
+    },
+    "affineMismatches": 2,
+    "mismatches": 2,
+    "failures": [
+      {
+        "node": 2,
+        "gpu": "ok",
+        "js": "exit",
+        "affine": "exit",
+        "lastAffine": {
+          "step": 2,
+          "state": [
+            0.75,
+            0,
+            0
+          ],
+          "action": [
+            -0.7500000037252903,
+            0
+          ],
+          "next": [
+            -3.725290298461914e-09,
+            0,
+            0
+          ],
+          "margin": -3.725290298461914e-09,
+          "distance": 3.725290298461914e-09
+        },
+        "firstGPU": {
+          "step": 2,
+          "state": [
+            0.75,
+            0,
+            0
+          ],
+          "action": [
+            -0.75,
+            0
+          ],
+          "next": [
+            0,
+            0,
+            0
+          ],
+          "margin": 0,
+          "distance": 0
+        },
+        "firstJS": {
+          "step": 2,
+          "state": [
+            0.75,
+            0,
+            0
+          ],
+          "action": [
+            -0.7500000037252903,
+            0
+          ],
+          "next": [
+            -3.725290298461914e-09,
+            0,
+            0
+          ],
+          "margin": -3.725290298461914e-09,
+          "distance": 3.725290298461914e-09
+        },
+        "lastGPU": {
+          "step": 2,
+          "state": [
+            0.75,
+            0,
+            0
+          ],
+          "action": [
+            -0.75,
+            0
+          ],
+          "next": [
+            0,
+            0,
+            0
+          ],
+          "margin": 0,
+          "distance": 0
+        },
+        "lastJS": {
+          "step": 2,
+          "state": [
+            0.75,
+            0,
+            0
+          ],
+          "action": [
+            -0.7500000037252903,
+            0
+          ],
+          "next": [
+            -3.725290298461914e-09,
+            0,
+            0
+          ],
+          "margin": -3.725290298461914e-09,
+          "distance": 3.725290298461914e-09
+        }
+      },
+      {
+        "node": 5,
+        "gpu": "ok",
+        "js": "exit",
+        "affine": "exit",
+        "lastAffine": {
+          "step": 2,
+          "state": [
+            0.75,
+            0,
+            0
+          ],
+          "action": [
+            -0.7500000037252903,
+            0
+          ],
+          "next": [
+            -3.725290298461914e-09,
+            0,
+            0
+          ],
+          "margin": -3.725290298461914e-09,
+          "distance": 3.725290298461914e-09
+        },
+        "firstGPU": {
+          "step": 2,
+          "state": [
+            0.75,
+            0,
+            0
+          ],
+          "action": [
+            -0.75,
+            0
+          ],
+          "next": [
+            0,
+            0,
+            0
+          ],
+          "margin": 0,
+          "distance": 0
+        },
+        "firstJS": {
+          "step": 2,
+          "state": [
+            0.75,
+            0,
+            0
+          ],
+          "action": [
+            -0.7500000037252903,
+            0
+          ],
+          "next": [
+            -3.725290298461914e-09,
+            0,
+            0
+          ],
+          "margin": -3.725290298461914e-09,
+          "distance": 3.725290298461914e-09
+        },
+        "lastGPU": {
+          "step": 2,
+          "state": [
+            0.75,
+            0,
+            0
+          ],
+          "action": [
+            -0.75,
+            0
+          ],
+          "next": [
+            0,
+            0,
+            0
+          ],
+          "margin": 0,
+          "distance": 0
+        },
+        "lastJS": {
+          "step": 2,
+          "state": [
+            0.75,
+            0,
+            0
+          ],
+          "action": [
+            -0.7500000037252903,
+            0
+          ],
+          "next": [
+            -3.725290298461914e-09,
+            0,
+            0
+          ],
+          "margin": -3.725290298461914e-09,
+          "distance": 3.725290298461914e-09
+        }
+      }
+    ],
+    "hash": "d6edc5474f65a38a1626775d14ae55d47b272d981cf5fb859c4143a763b19ce3",
+    "policyLE": "AACAsgAAAAAAAIC/AAAAAAAAoL8AAAAAAAAAAAAAgL8AAIC/AACAvwAAoL8AAIC/"
+  },
+  "cases": [
+    {
+      "nz": 1,
+      "runs": [
+        {
+          "opts": {
+            "nx": 17,
+            "ny": 13,
+            "nz": 1,
+            "seed": 12345,
+            "origin": true,
+            "policies": 16,
+            "steps": 32,
+            "generations": 6,
+            "bounds": [
+              [
+                -2,
+                0
+              ],
+              [
+                -2,
+                0
+              ]
+            ],
+            "rate": 0.15,
+            "sigma": 0.15,
+            "budgetBytes": 67108864
+          },
+          "populations": [
+            "e087fb7ec6f4c40a7500f3119ef5eca90090bc45f0c7466a44539787814a720d",
+            "ff752840c57d0a810230f93e42ce10f05f4b7d5e5b44536479aba797bee6a5f0",
+            "972eee1a9a57f77e3c8562f135e808d90e82410d514f1398df3602e4524c2c83",
+            "afedbc82b84da818628c17b0e06414cbd46d7b33fdfb50cfa58ded192694fc82",
+            "1ecb09c30ab5f23b36123f2d3c0043d0d6a93644bc3c3e1d3287c41b4f7a2c77",
+            "e8d0de8e78979032a2d15ac3f1dcb86393274f45791272fc7221c06b0c6e41c9",
+            "b4a1cb6d4477955746af57e11193363271a53fa6293c7d893a33dc5cf2b56009"
+          ],
+          "history": [
+            {
+              "generation": 0,
+              "accepted": true,
+              "reason": "ok",
+              "regressions": 0,
+              "exits": 0,
+              "timeouts": 0
+            },
+            {
+              "generation": 1,
+              "accepted": true,
+              "reason": "ok",
+              "regressions": 0,
+              "exits": 0,
+              "timeouts": 0
+            },
+            {
+              "generation": 2,
+              "accepted": true,
+              "reason": "ok",
+              "regressions": 0,
+              "exits": 0,
+              "timeouts": 0
+            },
+            {
+              "generation": 3,
+              "accepted": true,
+              "reason": "ok",
+              "regressions": 0,
+              "exits": 0,
+              "timeouts": 0
+            },
+            {
+              "generation": 4,
+              "accepted": true,
+              "reason": "ok",
+              "regressions": 0,
+              "exits": 0,
+              "timeouts": 0
+            },
+            {
+              "generation": 5,
+              "accepted": false,
+              "reason": "audit",
+              "regressions": 0,
+              "exits": 1,
+              "timeouts": 0
+            }
+          ],
+          "diagnosis": {
+            "gpu": {
+              "ok": 221,
+              "exit": 0,
+              "timeout": 0
+            },
+            "js": {
+              "ok": 221,
+              "exit": 0,
+              "timeout": 0
+            },
+            "affine": {
+              "ok": 221,
+              "exit": 0,
+              "timeout": 0
+            },
+            "affineMismatches": 0,
+            "mismatches": 0,
+            "failures": [],
+            "hash": "eb849f7799baa7058a99c024feb829c356d30ffd0778dd187ebb9d9fcd937cb5",
+            "policyLE": "AAAAgAAAAIAAAIC/AAAAgAAAAMAAAACAAAAAwAAAAIAAAADAAAAAgAAAAMAAAACAAAAAwAAAAIAAAIC/AAAAgAAAAMAAAACAAAAAwAAAAIAAAADAAAAAgAAAAMAAAACAAAAAwAAAAIAAAIC/AAAAgAAAAMAAAACAAAAAwAAAAIAAAADAAAAAgAAAAIAAAIC/AACAvwAAgL8AAADAAACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAgL8AAIC/AAAAwAAAgL8AAADAAACAvwAAAMAAAIC/AACAvwAAgL8AAADAAACAvwAAgL8AAIC/AACAvwAAgL8AAACAAAAAwAAAgL8AAADAZPPiv113lb8AAADAAACAvwAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAIC/AACAv//T0L9tWvG/AAAAwAAAAMAAAADAAAAAwAAAgL8AAIC/AAAAwAAAAMAAAIC/AACAvwAAAMAAAIC/AAAAgAAAAMAAAIC/AACAvwAAgL8AAADAAAAAwAAAgL8AAADAAAAAwAAAgL8AAIC/AAAAwAAAgL8AAADAAACAv7DM7r8L1sa/AAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAgL8AAIC/AAAAwAAAgL8AAADAAAAAwAAAAIAAAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAADAAAAAwJD43L8AAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAgL8AAADAHdqmv99Dhr8AAADAAACAvwAAAMAAAADAAACAvwAAgL8AAADAAACAvwAAAMAAAIC/AAAAwAAAAMAAAACAAACAvwAAgL8AAADAAACAvwAAgL8AAIC/AAAAwAAAgL8AAADAAAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAIC/AACAvwAAAMAAAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAIC/AAAAgAAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAIC/AACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAAMAAAIC/AAAAwAAAgL8AAADAAAAAwAAAAIAAAADAAACAvwAAAMAAAIC/AAAAwAAAAMAAAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMACYaa/ppLcvwAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAAAAAAAAwAAAgL8AAADAAAAAwAAAAMAAAIC/AAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAADAOEikv9TE378AAADAAAAAwAAAgL8AAADAAAAAgAAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAgL8AAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAIC/AACAvwAAAMAAAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAAAAAADAAACAvwAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAAMAAAIC/AAAAwAAAgL8AAACAAAAAwAAAgL8AAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAIC/AAAAwAAAAMAAAADAAACAvwAAAMAAAIC/AACAvwAAgL8AAADAAAAAwAAAAMAAAADAAAAAwO6wur/usLq/AACAvwAAAMAAAADAAACAvwAAAMAAAADAAAAAgAAAAMAAAIC/AAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAgL8AAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwA=="
+          }
+        },
+        {
+          "opts": {
+            "nx": 17,
+            "ny": 13,
+            "nz": 1,
+            "seed": 12345,
+            "origin": true,
+            "policies": 16,
+            "steps": 32,
+            "generations": 6,
+            "bounds": [
+              [
+                -2,
+                0
+              ],
+              [
+                -2,
+                0
+              ]
+            ],
+            "rate": 0.15,
+            "sigma": 0.15,
+            "budgetBytes": 67108864
+          },
+          "populations": [
+            "e087fb7ec6f4c40a7500f3119ef5eca90090bc45f0c7466a44539787814a720d",
+            "ff752840c57d0a810230f93e42ce10f05f4b7d5e5b44536479aba797bee6a5f0",
+            "972eee1a9a57f77e3c8562f135e808d90e82410d514f1398df3602e4524c2c83",
+            "afedbc82b84da818628c17b0e06414cbd46d7b33fdfb50cfa58ded192694fc82",
+            "1ecb09c30ab5f23b36123f2d3c0043d0d6a93644bc3c3e1d3287c41b4f7a2c77",
+            "e8d0de8e78979032a2d15ac3f1dcb86393274f45791272fc7221c06b0c6e41c9",
+            "b4a1cb6d4477955746af57e11193363271a53fa6293c7d893a33dc5cf2b56009"
+          ],
+          "history": [
+            {
+              "generation": 0,
+              "accepted": true,
+              "reason": "ok",
+              "regressions": 0,
+              "exits": 0,
+              "timeouts": 0
+            },
+            {
+              "generation": 1,
+              "accepted": true,
+              "reason": "ok",
+              "regressions": 0,
+              "exits": 0,
+              "timeouts": 0
+            },
+            {
+              "generation": 2,
+              "accepted": true,
+              "reason": "ok",
+              "regressions": 0,
+              "exits": 0,
+              "timeouts": 0
+            },
+            {
+              "generation": 3,
+              "accepted": true,
+              "reason": "ok",
+              "regressions": 0,
+              "exits": 0,
+              "timeouts": 0
+            },
+            {
+              "generation": 4,
+              "accepted": true,
+              "reason": "ok",
+              "regressions": 0,
+              "exits": 0,
+              "timeouts": 0
+            },
+            {
+              "generation": 5,
+              "accepted": false,
+              "reason": "audit",
+              "regressions": 0,
+              "exits": 1,
+              "timeouts": 0
+            }
+          ],
+          "diagnosis": {
+            "gpu": {
+              "ok": 221,
+              "exit": 0,
+              "timeout": 0
+            },
+            "js": {
+              "ok": 221,
+              "exit": 0,
+              "timeout": 0
+            },
+            "affine": {
+              "ok": 221,
+              "exit": 0,
+              "timeout": 0
+            },
+            "affineMismatches": 0,
+            "mismatches": 0,
+            "failures": [],
+            "hash": "eb849f7799baa7058a99c024feb829c356d30ffd0778dd187ebb9d9fcd937cb5",
+            "policyLE": "AAAAgAAAAIAAAIC/AAAAgAAAAMAAAACAAAAAwAAAAIAAAADAAAAAgAAAAMAAAACAAAAAwAAAAIAAAIC/AAAAgAAAAMAAAACAAAAAwAAAAIAAAADAAAAAgAAAAMAAAACAAAAAwAAAAIAAAIC/AAAAgAAAAMAAAACAAAAAwAAAAIAAAADAAAAAgAAAAIAAAIC/AACAvwAAgL8AAADAAACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAgL8AAIC/AAAAwAAAgL8AAADAAACAvwAAAMAAAIC/AACAvwAAgL8AAADAAACAvwAAgL8AAIC/AACAvwAAgL8AAACAAAAAwAAAgL8AAADAZPPiv113lb8AAADAAACAvwAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAIC/AACAv//T0L9tWvG/AAAAwAAAAMAAAADAAAAAwAAAgL8AAIC/AAAAwAAAAMAAAIC/AACAvwAAAMAAAIC/AAAAgAAAAMAAAIC/AACAvwAAgL8AAADAAAAAwAAAgL8AAADAAAAAwAAAgL8AAIC/AAAAwAAAgL8AAADAAACAv7DM7r8L1sa/AAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAgL8AAIC/AAAAwAAAgL8AAADAAAAAwAAAAIAAAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAADAAAAAwJD43L8AAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAgL8AAADAHdqmv99Dhr8AAADAAACAvwAAAMAAAADAAACAvwAAgL8AAADAAACAvwAAAMAAAIC/AAAAwAAAAMAAAACAAACAvwAAgL8AAADAAACAvwAAgL8AAIC/AAAAwAAAgL8AAADAAAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAIC/AACAvwAAAMAAAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAIC/AAAAgAAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAIC/AACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAAMAAAIC/AAAAwAAAgL8AAADAAAAAwAAAAIAAAADAAACAvwAAAMAAAIC/AAAAwAAAAMAAAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMACYaa/ppLcvwAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAAAAAAAAwAAAgL8AAADAAAAAwAAAAMAAAIC/AAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAADAOEikv9TE378AAADAAAAAwAAAgL8AAADAAAAAgAAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAgL8AAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAIC/AACAvwAAAMAAAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAAAAAADAAACAvwAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAAMAAAIC/AAAAwAAAgL8AAACAAAAAwAAAgL8AAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAIC/AAAAwAAAAMAAAADAAACAvwAAAMAAAIC/AACAvwAAgL8AAADAAAAAwAAAAMAAAADAAAAAwO6wur/usLq/AACAvwAAAMAAAADAAACAvwAAAMAAAADAAAAAgAAAAMAAAIC/AAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAgL8AAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwA=="
+          }
+        },
+        {
+          "opts": {
+            "nx": 17,
+            "ny": 13,
+            "nz": 1,
+            "seed": 12346,
+            "origin": true,
+            "policies": 16,
+            "steps": 32,
+            "generations": 6,
+            "bounds": [
+              [
+                -2,
+                0
+              ],
+              [
+                -2,
+                0
+              ]
+            ],
+            "rate": 0.15,
+            "sigma": 0.15,
+            "budgetBytes": 67108864
+          },
+          "populations": [
+            "464e107380e2dae16f1db7df93d462348a7d750ecadb2a3b2b758622d07b8a66",
+            "511553863e4b5ebc3f88e3fc37715641f0d64a015ae8a3b3be79854f022a1a41",
+            "130ee70cc2db4484ddfdb5aa1f118ee12a9397c6ffd7ce96a6c732c34484dab5",
+            "5a7e710e6e653b69ca301ef71835e0c2569a3a73a5508c782da29f9d3e4b5808",
+            "95a82b218792c9329c7f7511ee7c123b28b98fc57388f5435124b5171f804422",
+            "1841d5c31b9956e772dcabdbd33ecf5166eb5a7da965fac03c956b5f9e4dd47e",
+            "02e4fba058b628ac7a87a4fcafde3355eef2f430e59d207c49c4937934972a26"
+          ],
+          "history": [
+            {
+              "generation": 0,
+              "accepted": true,
+              "reason": "ok",
+              "regressions": 0,
+              "exits": 0,
+              "timeouts": 0
+            },
+            {
+              "generation": 1,
+              "accepted": true,
+              "reason": "ok",
+              "regressions": 0,
+              "exits": 0,
+              "timeouts": 0
+            },
+            {
+              "generation": 2,
+              "accepted": true,
+              "reason": "ok",
+              "regressions": 0,
+              "exits": 0,
+              "timeouts": 0
+            },
+            {
+              "generation": 3,
+              "accepted": true,
+              "reason": "ok",
+              "regressions": 0,
+              "exits": 0,
+              "timeouts": 0
+            },
+            {
+              "generation": 4,
+              "accepted": true,
+              "reason": "ok",
+              "regressions": 0,
+              "exits": 0,
+              "timeouts": 0
+            },
+            {
+              "generation": 5,
+              "accepted": true,
+              "reason": "ok",
+              "regressions": 0,
+              "exits": 0,
+              "timeouts": 0
+            }
+          ],
+          "diagnosis": {
+            "gpu": {
+              "ok": 221,
+              "exit": 0,
+              "timeout": 0
+            },
+            "js": {
+              "ok": 217,
+              "exit": 1,
+              "timeout": 3
+            },
+            "affine": {
+              "ok": 221,
+              "exit": 0,
+              "timeout": 0
+            },
+            "affineMismatches": 0,
+            "mismatches": 4,
+            "failures": [
+              {
+                "node": 31,
+                "gpu": "ok",
+                "js": "timeout",
+                "affine": "ok",
+                "lastAffine": {
+                  "step": 8,
+                  "state": [
+                    1.6730402368008583,
+                    0,
+                    0
+                  ],
+                  "action": [
+                    -1.6730402368008583,
+                    0
+                  ],
+                  "next": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "margin": 0,
+                  "distance": 0
+                },
+                "firstGPU": {
+                  "step": 1,
+                  "state": [
+                    14,
+                    1,
+                    0
+                  ],
+                  "action": [
+                    -1.2215157747268677,
+                    -0.5908825397491455
+                  ],
+                  "next": [
+                    12.778484344482422,
+                    0.4091174602508545,
+                    0
+                  ],
+                  "margin": 0.4091174602508545,
+                  "distance": 12.785031843466971
+                },
+                "firstJS": {
+                  "step": 1,
+                  "state": [
+                    14,
+                    1,
+                    0
+                  ],
+                  "action": [
+                    -1.2215157747268677,
+                    -0.5908825397491455
+                  ],
+                  "next": [
+                    12.778484225273132,
+                    0.4091174602508545,
+                    0
+                  ],
+                  "margin": 0.4091174602508545,
+                  "distance": 12.78503172431873
+                },
+                "lastGPU": {
+                  "step": 8,
+                  "state": [
+                    1.6730403900146484,
+                    0,
+                    0
+                  ],
+                  "action": [
+                    -1.6730403900146484,
+                    0
+                  ],
+                  "next": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "margin": 0,
+                  "distance": 0
+                },
+                "lastJS": {
+                  "step": 32,
+                  "state": [
+                    0,
+                    2.7755575615628914e-17,
+                    0
+                  ],
+                  "action": [
+                    0,
+                    0
+                  ],
+                  "next": [
+                    0,
+                    2.7755575615628914e-17,
+                    0
+                  ],
+                  "margin": 0,
+                  "distance": 2.7755575615628914e-17
+                }
+              },
+              {
+                "node": 48,
+                "gpu": "ok",
+                "js": "exit",
+                "affine": "ok",
+                "lastAffine": {
+                  "step": 8,
+                  "state": [
+                    0.14792390696157653,
+                    0,
+                    0
+                  ],
+                  "action": [
+                    -0.14792390696157653,
+                    0
+                  ],
+                  "next": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "margin": 0,
+                  "distance": 0
+                },
+                "firstGPU": {
+                  "step": 1,
+                  "state": [
+                    14,
+                    2,
+                    0
+                  ],
+                  "action": [
+                    -1.927008867263794,
+                    -1.927008867263794
+                  ],
+                  "next": [
+                    12.072991371154785,
+                    0.07299113273620605,
+                    0
+                  ],
+                  "margin": 0.07299113273620605,
+                  "distance": 12.07321201476376
+                },
+                "firstJS": {
+                  "step": 1,
+                  "state": [
+                    14,
+                    2,
+                    0
+                  ],
+                  "action": [
+                    -1.927008867263794,
+                    -1.927008867263794
+                  ],
+                  "next": [
+                    12.072991132736206,
+                    0.07299113273620605,
+                    0
+                  ],
+                  "margin": 0.07299113273620605,
+                  "distance": 12.073211776349538
+                },
+                "lastGPU": {
+                  "step": 8,
+                  "state": [
+                    0.14792442321777344,
+                    0,
+                    0
+                  ],
+                  "action": [
+                    -0.14792442321777344,
+                    0
+                  ],
+                  "next": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "margin": 0,
+                  "distance": 0
+                },
+                "lastJS": {
+                  "step": 3,
+                  "state": [
+                    10.07396195348079,
+                    0.002943745627120034,
+                    0
+                  ],
+                  "action": [
+                    -2,
+                    -0.0029437456271200757
+                  ],
+                  "next": [
+                    8.07396195348079,
+                    -4.163336342344337e-17,
+                    0
+                  ],
+                  "margin": -4.163336342344337e-17,
+                  "distance": 8.07396195348079
+                }
+              },
+              {
+                "node": 50,
+                "gpu": "ok",
+                "js": "timeout",
+                "affine": "ok",
+                "lastAffine": {
+                  "step": 9,
+                  "state": [
+                    0.9765039339608066,
+                    0,
+                    0
+                  ],
+                  "action": [
+                    -0.9765039339608066,
+                    0
+                  ],
+                  "next": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "margin": 0,
+                  "distance": 0
+                },
+                "firstGPU": {
+                  "step": 2,
+                  "state": [
+                    14,
+                    0.5608363151550293,
+                    0
+                  ],
+                  "action": [
+                    -1.5313427448272705,
+                    -0.331388384103775
+                  ],
+                  "next": [
+                    12.468657493591309,
+                    0.22944793105125427,
+                    0
+                  ],
+                  "margin": 0.22944793105125427,
+                  "distance": 12.470768462510817
+                },
+                "firstJS": {
+                  "step": 2,
+                  "state": [
+                    14,
+                    0.5608363151550293,
+                    0
+                  ],
+                  "action": [
+                    -1.5313427208780581,
+                    -0.3313883862823559
+                  ],
+                  "next": [
+                    12.468657279121942,
+                    0.2294479288726734,
+                    0
+                  ],
+                  "margin": 0.2294479288726734,
+                  "distance": 12.470768248037672
+                },
+                "lastGPU": {
+                  "step": 9,
+                  "state": [
+                    0.9765052795410156,
+                    0,
+                    0
+                  ],
+                  "action": [
+                    -0.9765052795410156,
+                    0
+                  ],
+                  "next": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "margin": 0,
+                  "distance": 0
+                },
+                "lastJS": {
+                  "step": 32,
+                  "state": [
+                    0,
+                    2.7755575615628914e-17,
+                    0
+                  ],
+                  "action": [
+                    0,
+                    0
+                  ],
+                  "next": [
+                    0,
+                    2.7755575615628914e-17,
+                    0
+                  ],
+                  "margin": 0,
+                  "distance": 2.7755575615628914e-17
+                }
+              },
+              {
+                "node": 67,
+                "gpu": "ok",
+                "js": "timeout",
+                "affine": "ok",
+                "lastAffine": {
+                  "step": 9,
+                  "state": [
+                    0.21557864059553822,
+                    0,
+                    0
+                  ],
+                  "action": [
+                    -0.21557864059553822,
+                    0
+                  ],
+                  "next": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "margin": 0,
+                  "distance": 0
+                },
+                "firstGPU": {
+                  "step": 2,
+                  "state": [
+                    14,
+                    1.9531069993972778,
+                    0
+                  ],
+                  "action": [
+                    -1.8939261436462402,
+                    -1.864353895187378
+                  ],
+                  "next": [
+                    12.106073379516602,
+                    0.0887531042098999,
+                    0
+                  ],
+                  "margin": 0.0887531042098999,
+                  "distance": 12.106398712406072
+                },
+                "firstJS": {
+                  "step": 2,
+                  "state": [
+                    14,
+                    1.9531069993972778,
+                    0
+                  ],
+                  "action": [
+                    -1.8939261792502435,
+                    -1.8643538945823366
+                  ],
+                  "next": [
+                    12.106073820749756,
+                    0.08875310481494125,
+                    0
+                  ],
+                  "margin": 0.08875310481494125,
+                  "distance": 12.106399153631806
+                },
+                "lastGPU": {
+                  "step": 9,
+                  "state": [
+                    0.2155780792236328,
+                    0,
+                    0
+                  ],
+                  "action": [
+                    -0.2155780792236328,
+                    0
+                  ],
+                  "next": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "margin": 0,
+                  "distance": 0
+                },
+                "lastJS": {
+                  "step": 32,
+                  "state": [
+                    0,
+                    2.7755575615628914e-17,
+                    0
+                  ],
+                  "action": [
+                    0,
+                    0
+                  ],
+                  "next": [
+                    0,
+                    2.7755575615628914e-17,
+                    0
+                  ],
+                  "margin": 0,
+                  "distance": 2.7755575615628914e-17
+                }
+              }
+            ],
+            "hash": "245fbe1da6bc21f56d5c6d6979354f7dff768b3a6ee451aca5dfaff5cbb79cf5",
+            "policyLE": "AAAAgAAAAIAAAIC/AAAAgAAAAMAAAACAAACAvwAAAIAAAADAAAAAgAAAAMAAAACAAAAAwAAAAIAAAADAAAAAgAAAAMAAAAAAAAAAwAAAAIAAAADAAAAAAAAAAMAAAACAAAAAwAAAAAAAAADAAAAAgDqo9r8AAAAAAAAAwAAAAIAAAADAAAAAAAAAAIAAAIC/AACAvwAAgL8AAADAAACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAAMAAAIC/+qzovxYa5b6hWpy/FEQXvwAAAMAAAIC/xleJvwAAgL8AAACAAAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAAACAvwAAAMCy+zS/AAAAwAAAAMAAAADAKW50vwAAAMAAAADAOqj2vzqo9r8AAADAAACAvwAAAMCENri/AAAAgAAAAMAAAIC/AACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAAAAwN44978hd+G/AAAAwAAAgL8AAIC/AACAvwAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAADAAAAAwAAAgL8AAADAlwCGvwAAAIAAAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAAMAAAIC/AAAAwAAAAMDMiKq/AAAAwAAAAMAAAIC/AAAAwAAAgL8AAACAAAAAwAAAgL8AAADAAACAvwAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAIC/AAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAIC/AAAAwAAAgL8AAADAmKXPvwAAgL8AAIC/AAAAgAAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAAMAAAIC/AAAAwCv0Sb9RiIy/AAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAAACAvwAAgL8AAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAIC/AACAvwAAgL8AAIC/AAAAwAAAAIAAAADAAACAvwAAAMAAAADAAAAAwAAAgL8AAADAAACAvwAAAMAAAADAAAAAwAAAgL8AAADAAACAvwAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAADAAACAvwAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAgL8AAACAAAAAwAAAgL8AAADAVIhuv+w9ur8AAIC/AAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwCJe2L9zIvW/AAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAIC/AAAAgAAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAAMAAAADAYiL+vgAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAAMAAAIC/AACAvwAAAMAAAADAAAAAwAAAAIAAAADAAACAvwAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAIC/AAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAACAAAAAwAAAgL8AAADAAACAvwAAAMAAAADAAACAvwAAAMAAAADAAAAAwAAAAMD4ALG/zomMvwAAgL8AAADAAACAvwAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAgL8AAADAAAAAwBxD9b9weLi/AAAAwAAAgL8AAADAAACAvwAAAMAAAADAAAAAgAAAAMAAAIC/AAAAwAAAgL8AAADAAAAAwAAAAMAJFd2/AAAAwAAAAMAAAADAF2jjv2TE6r8AAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAADA2+jUvwAAAMAAAADAAACAvw=="
+          }
+        }
+      ],
+      "repeatDifference": -1,
+      "alternateDifference": 0
+    },
+    {
+      "nz": 5,
+      "runs": [
+        {
+          "opts": {
+            "nx": 17,
+            "ny": 13,
+            "nz": 5,
+            "seed": 12345,
+            "origin": true,
+            "policies": 16,
+            "steps": 32,
+            "generations": 6,
+            "bounds": [
+              [
+                -2,
+                0
+              ],
+              [
+                -2,
+                0
+              ]
+            ],
+            "rate": 0.15,
+            "sigma": 0.15,
+            "budgetBytes": 67108864
+          },
+          "populations": [
+            "46df09b1680eaf36a727dd499ac9e0f596068bc700a1a0a89d85bda76a7a8f52",
+            "e809fb173a543976857c0536654ad42d82c09c5beffac4d288e48d83e5e87f3a",
+            "47325899cf43b796112c2a19875666282b5e60ea4ec759db52c11aee2affe00f",
+            "e35d58366a099aecfe3cbe3bb268af845f97642055138db66d45ae71b70381ad",
+            "cd86475499c3632121ab083263a849f5b4d2e81225a685fb7793169d56c425c9",
+            "b631e9b325b899314e3140d71b401711d5d19da211d53606ef1a54ea17b8f4ef",
+            "cefe5489806f46dcefa879a4aacad9bdc8a5c99bb530f871cdd28adcb1837e7c"
+          ],
+          "history": [
+            {
+              "generation": 0,
+              "accepted": true,
+              "reason": "ok",
+              "regressions": 0,
+              "exits": 0,
+              "timeouts": 0
+            },
+            {
+              "generation": 1,
+              "accepted": true,
+              "reason": "ok",
+              "regressions": 0,
+              "exits": 0,
+              "timeouts": 0
+            },
+            {
+              "generation": 2,
+              "accepted": true,
+              "reason": "ok",
+              "regressions": 0,
+              "exits": 0,
+              "timeouts": 0
+            },
+            {
+              "generation": 3,
+              "accepted": true,
+              "reason": "ok",
+              "regressions": 0,
+              "exits": 0,
+              "timeouts": 0
+            },
+            {
+              "generation": 4,
+              "accepted": true,
+              "reason": "ok",
+              "regressions": 0,
+              "exits": 0,
+              "timeouts": 0
+            },
+            {
+              "generation": 5,
+              "accepted": true,
+              "reason": "ok",
+              "regressions": 0,
+              "exits": 0,
+              "timeouts": 0
+            }
+          ],
+          "diagnosis": {
+            "gpu": {
+              "ok": 1105,
+              "exit": 0,
+              "timeout": 0
+            },
+            "js": {
+              "ok": 1105,
+              "exit": 0,
+              "timeout": 0
+            },
+            "affine": {
+              "ok": 1105,
+              "exit": 0,
+              "timeout": 0
+            },
+            "affineMismatches": 0,
+            "mismatches": 0,
+            "failures": [],
+            "hash": "d36c833b1a97002d48ca88671dbbc64952b83d5025beb1a99c96ad17864bacf5",
+            "policyLE": "AAAAgAAAAIAAAIC/AAAAgAAAAMAAAACAAAAAwAAAAIAAAADAAAAAgAAAAMAAAACAAAAAwAAAAIAAAIC/AAAAgAAAAMAAAACAAAAAwAAAAIAAAADAAAAAgAAAAMAAAACAAAAAwAAAAIAAAIC/AAAAgAAAAMAAAACAAAAAwAAAAIAAAADAAAAAgAAAAIAAAIC/AACAvwAAgL8AAADAAACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAgL8AAIC/AAAAwAAAgL8AAADAAACAvwAAAMAAAIC/AACAvwAAgL8AAADAAACAvwAAgL8AAIC/AAAAwAAAgL8AAACAAAAAwAAAgL8AAADAZPPiv113lb8AAADAAACAvwAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAIC/AACAvwAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAIC/AAAAwAAAAMAAAIC/AACAvwAAAMAAAIC/AAAAgAAAAMAAAIC/AACAvwAAgL8AAADAAAAAwAAAgL8AAADAAAAAwAAAgL8AAIC/AAAAwAAAgL8AAADAAACAv7DM7r8L1sa/AAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAgL8AAIC/AAAAwAAAgL8AAADAAAAAwAAAAIAAAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAADAAAAAwJD43L8AAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAgL8AAADAHdqmv99Dhr8AAADAAACAvwAAAMCBJvi/AACAvwAAgL8AAADAAACAvwAAAMAAAIC/AAAAwAAAAMAAAACAAACAvwAAgL8AAADAAACAvwAAgL8AAIC/AAAAwAAAgL8AAADAAAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAIC/AACAvwAAAMAAAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAIC/AAAAgAAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAZiqWvwAAAMAAAIC/AACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAAMAAAIC/AAAAwAAAgL8AAADAAAAAwAAAAIAAAADAAACAvwAAAMAAAIC/AAAAwAAAAMAAAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMACYaa/ppLcvwAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAAAAAAAAwAAAgL8AAADAAAAAwAAAAMAAAIC/AAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAADAAACAvwAAAMAAAADA9Fe2v7OBg791GdK/AAAAgAAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAgL8AAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAAAAAADAAACAvwAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAAMAAAIC/AAAAwAAAgL8AAACAAAAAwAAAgL8AAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAIC/AAAAwAAAAMAAAADAAACAvwAAAMAAAIC/AACAvwAAgL8AAADAAAAAwAAAAMAAAADAAAAAwO6wur/usLq/Ek/FvxJPxb8AAADAAACAvwAAAMAAAADAAAAAgAAAAMAAAIC/AAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAgL8AAADAAAAAwAAAAMDiLvO+AAAAwAAAAMAAAADAAAAAwAAAAIAAAACAAACAvwAAAIAAAADAAAAAgAAAAMAAAACAAAAAwAAAAIAAAADAAAAAgAAAAMAAAACAAAAAwAAAAIAAAADAAAAAgAAAgL8AAACAAAAAwAAAAIAAAADAAAAAgAAAAMAAAACAAACAvwAAAIAAAADAAAAAAAAAAMAAAACAAAAAwAAAAIAAAACAAACAvwAAgL8AAIC/AAAAwAAAgL8AAADAAACAvwAAAMAAAIC/AACAvwAAgL8AAADAAACAvwAAAMAAAIC/AAAAwAAAgL8AAIC/AACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAgL8AAIC/AAAAwAAAgL8AAADAAACAvwAAAMAAAIC/AAAAgAAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAIC/AACAvwAAAMAAAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAAIAAAADAAACAvwAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAADAAACAvwAAAMAAAADAAAAAwAAAgL8AAACAAAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwCoGxb/L7/q/AAAAwAAAAMAAAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAIC/AAAAwAAAAMAAAADAAACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAAAAwAAAAMAc2tm+AAAAgAAAgL8AAIC/AAAAwAAAAMAAAIC/AACAvwAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAACAv5Bm+78AAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAAIAAAADAAACAvwAAAMAAAIC/AAAAwJ6Hpb8Km4u/AAAAwAAAAMCqffO/qn3zv4gGkr/Hp7u/AAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAIC/AAAAwAAAAMAAAADAAACAvwAAAMAi/a2/AAAAwAAAAMAAAACAAAAAwAAAgL8AAADAAACAvwAAgL8AAIC/AAAAwAAAgL8AAADAAACAvwAAAMAAAIC/AACAvwAAgL8AAADAAAAAwNJ6tL8AAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAgAAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwORq8L8AAADAAACAvzpcqL+haKq/AAAAwAAAAMAAAADAAACAvwAAAIAAAADAAACAvwAAAMAAAADAAAAAwAAAgL8AAADAAACAvwAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAIC/AACAvwAAgL8AAADAAACAvwAAgL8AAADAAACAvwAAgL8AAAAAAAAAwAAAgL8AAADAAAAAwAAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAIC/AAAAwAAAgL8AAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAAACAvwAAAMA2Hpy/AAAAgAAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAAACAvwAAgL8AAADAAACAv3D5h7+Nd+2/AAAAwAAAAMAAAADAAAAAwAAAAAAAAADAAACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAAMAAAIC/AACAvwAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAACAAAAAgAAAgL8AAACAAACAvwAAAIAAAADAAAAAgAAAAMAAAACAAACAvwAAAIAAAADAAAAAgAAAAMAAAACAAAAAwAAAAIAAAADAAAAAgAAAAMAAAACAAAAAwAAAAIAAAADAAAAAgAAAAMAAAACAAAAAwAAAAIAAAADAAAAAgAAAAMAAAAAAAAAAgAAAgL8AAIC/AACAvwAAgL8AAIC/AAAAwAAAgL8AAADAAACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAgL8AAIC/AAAAwAAAgL8AAIC/AACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAAIAAAIC/AACAvwAAgL8AAIC/AACAvwAAAMAAAIC/AAAAwAAAgL8ST8W/7rC6vwAAAMAAAADAAACAvwAAAMAAAADAAACAvwAAgL8AAIC/AAAAwAAAAMAAAIC/AAAAwAAAAMAAAIC/AACAvwAAAMAAAADAAAAAwAAAAMAAAIC/AAAAwP6TVb8AAACAAAAAwAAAgL8AAADAAACAvwAAgL8AAIC/AAAAwAAAAMAAAADAAAAAwAAAgL8AAADAAACAvwAAgL8AAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAAMAAAADAAAAAwAAAgL8AAADAofMbvwAAAMCJMCK/AAAAgAAAAMAAAIC/AAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAAACAvwAAAMAAAADAAAAAwAAAgL8AAADAAACAvwAAAIAAAIC/AACAvwAAgL8AAADAAACAvwAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwLb2l78AAADAAACAvwAAgL8AAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAADAAAAAwAAAgL8AAACAAAAAwAAAgL8AAADAAACAvwAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAIC/AAAAwAAAgL8AAADAAAAAgAAAAMAAAIC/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AACAvwAAAIAAAACAAACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AAAAwAAAgL8AAADAAACAvwAAgL8AAIC/AAAAwAAAgL8AAADAAACAvwAAAMA1jC2/AAAAwAAAgL8AAADAAACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAgL8AAIC/AAAAgAAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAAMAAAADAAACAvwAAgL8AAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAIC/AACAvwAAAMBBhVO/AACAvwAAgL8AAIC/AACAvwAAAIAAAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAADAAAAAwAAAgL8AAIC/AAAAwAAAAMAAAADAAACAvwAAgL8AAIC/AAAAwAAAgL8AAADAAACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAACAAACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAADAAAAAwAAAgL8AAADAAAAAwAAAgL8AAIC/AAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwPRK5b+AHei/AACAvwAAgL8AAIC/AACAvwAAAMAAAIC/AAAAgAAAgL8AAIC/AAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAACAvwAAgL8AAADAAACAvwAAgL8AAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAAACAvwAAgL8AAIC/AAAAwAAAgL8AAADAAACAvwAAAMAAAIC/kgbPvwAAAMAAAADAAAAAwAAAAIAAAIC/AACAvwAAAMAAAADAAACAvwAAAMAAAIC/AACAvwAAAMAAAADAAAAAwAAAgL8AAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAADAAAAAwAAAgL8AAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAACAAAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwLQg3r8AAADAAAAAwAAAAMAAAIC/AACAvwAAgL8AAADApufqvwAAAMAAAIC/AAAAwAAAgL8AAADAoSKvvwAAAMAAAIC/AAAAgAAAAMAAAIC/AAAAwAAAgL8AAADAAAAAwAAAAMAKrYS/oCqQvwAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAgL8AAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAIC/AAAAwOg7274AAADAAACAvwAAAIAAAIC/AACAvwAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAIC/AAAAwAAAAMAAAACAAAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAADAAACAvwAAAMALr2O/uLfEvwAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAIC/AAAAgAAAAMAAAIC/AACAvwAAgL8AAIC/AACAvwAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAADAdIqMvwAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAAAAAADAAACAvwAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAADAAACAvwAAgL8AAIC/AAAAwAAAAMA="
+          }
+        },
+        {
+          "opts": {
+            "nx": 17,
+            "ny": 13,
+            "nz": 5,
+            "seed": 12345,
+            "origin": true,
+            "policies": 16,
+            "steps": 32,
+            "generations": 6,
+            "bounds": [
+              [
+                -2,
+                0
+              ],
+              [
+                -2,
+                0
+              ]
+            ],
+            "rate": 0.15,
+            "sigma": 0.15,
+            "budgetBytes": 67108864
+          },
+          "populations": [
+            "46df09b1680eaf36a727dd499ac9e0f596068bc700a1a0a89d85bda76a7a8f52",
+            "e809fb173a543976857c0536654ad42d82c09c5beffac4d288e48d83e5e87f3a",
+            "47325899cf43b796112c2a19875666282b5e60ea4ec759db52c11aee2affe00f",
+            "e35d58366a099aecfe3cbe3bb268af845f97642055138db66d45ae71b70381ad",
+            "cd86475499c3632121ab083263a849f5b4d2e81225a685fb7793169d56c425c9",
+            "b631e9b325b899314e3140d71b401711d5d19da211d53606ef1a54ea17b8f4ef",
+            "cefe5489806f46dcefa879a4aacad9bdc8a5c99bb530f871cdd28adcb1837e7c"
+          ],
+          "history": [
+            {
+              "generation": 0,
+              "accepted": true,
+              "reason": "ok",
+              "regressions": 0,
+              "exits": 0,
+              "timeouts": 0
+            },
+            {
+              "generation": 1,
+              "accepted": true,
+              "reason": "ok",
+              "regressions": 0,
+              "exits": 0,
+              "timeouts": 0
+            },
+            {
+              "generation": 2,
+              "accepted": true,
+              "reason": "ok",
+              "regressions": 0,
+              "exits": 0,
+              "timeouts": 0
+            },
+            {
+              "generation": 3,
+              "accepted": true,
+              "reason": "ok",
+              "regressions": 0,
+              "exits": 0,
+              "timeouts": 0
+            },
+            {
+              "generation": 4,
+              "accepted": true,
+              "reason": "ok",
+              "regressions": 0,
+              "exits": 0,
+              "timeouts": 0
+            },
+            {
+              "generation": 5,
+              "accepted": true,
+              "reason": "ok",
+              "regressions": 0,
+              "exits": 0,
+              "timeouts": 0
+            }
+          ],
+          "diagnosis": {
+            "gpu": {
+              "ok": 1105,
+              "exit": 0,
+              "timeout": 0
+            },
+            "js": {
+              "ok": 1105,
+              "exit": 0,
+              "timeout": 0
+            },
+            "affine": {
+              "ok": 1105,
+              "exit": 0,
+              "timeout": 0
+            },
+            "affineMismatches": 0,
+            "mismatches": 0,
+            "failures": [],
+            "hash": "d36c833b1a97002d48ca88671dbbc64952b83d5025beb1a99c96ad17864bacf5",
+            "policyLE": "AAAAgAAAAIAAAIC/AAAAgAAAAMAAAACAAAAAwAAAAIAAAADAAAAAgAAAAMAAAACAAAAAwAAAAIAAAIC/AAAAgAAAAMAAAACAAAAAwAAAAIAAAADAAAAAgAAAAMAAAACAAAAAwAAAAIAAAIC/AAAAgAAAAMAAAACAAAAAwAAAAIAAAADAAAAAgAAAAIAAAIC/AACAvwAAgL8AAADAAACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAgL8AAIC/AAAAwAAAgL8AAADAAACAvwAAAMAAAIC/AACAvwAAgL8AAADAAACAvwAAgL8AAIC/AAAAwAAAgL8AAACAAAAAwAAAgL8AAADAZPPiv113lb8AAADAAACAvwAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAIC/AACAvwAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAIC/AAAAwAAAAMAAAIC/AACAvwAAAMAAAIC/AAAAgAAAAMAAAIC/AACAvwAAgL8AAADAAAAAwAAAgL8AAADAAAAAwAAAgL8AAIC/AAAAwAAAgL8AAADAAACAv7DM7r8L1sa/AAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAgL8AAIC/AAAAwAAAgL8AAADAAAAAwAAAAIAAAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAADAAAAAwJD43L8AAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAgL8AAADAHdqmv99Dhr8AAADAAACAvwAAAMCBJvi/AACAvwAAgL8AAADAAACAvwAAAMAAAIC/AAAAwAAAAMAAAACAAACAvwAAgL8AAADAAACAvwAAgL8AAIC/AAAAwAAAgL8AAADAAAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAIC/AACAvwAAAMAAAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAIC/AAAAgAAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAZiqWvwAAAMAAAIC/AACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAAMAAAIC/AAAAwAAAgL8AAADAAAAAwAAAAIAAAADAAACAvwAAAMAAAIC/AAAAwAAAAMAAAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMACYaa/ppLcvwAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAAAAAAAAwAAAgL8AAADAAAAAwAAAAMAAAIC/AAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAADAAACAvwAAAMAAAADA9Fe2v7OBg791GdK/AAAAgAAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAgL8AAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAAAAAADAAACAvwAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAAMAAAIC/AAAAwAAAgL8AAACAAAAAwAAAgL8AAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAIC/AAAAwAAAAMAAAADAAACAvwAAAMAAAIC/AACAvwAAgL8AAADAAAAAwAAAAMAAAADAAAAAwO6wur/usLq/Ek/FvxJPxb8AAADAAACAvwAAAMAAAADAAAAAgAAAAMAAAIC/AAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAgL8AAADAAAAAwAAAAMDiLvO+AAAAwAAAAMAAAADAAAAAwAAAAIAAAACAAACAvwAAAIAAAADAAAAAgAAAAMAAAACAAAAAwAAAAIAAAADAAAAAgAAAAMAAAACAAAAAwAAAAIAAAADAAAAAgAAAgL8AAACAAAAAwAAAAIAAAADAAAAAgAAAAMAAAACAAACAvwAAAIAAAADAAAAAAAAAAMAAAACAAAAAwAAAAIAAAACAAACAvwAAgL8AAIC/AAAAwAAAgL8AAADAAACAvwAAAMAAAIC/AACAvwAAgL8AAADAAACAvwAAAMAAAIC/AAAAwAAAgL8AAIC/AACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAgL8AAIC/AAAAwAAAgL8AAADAAACAvwAAAMAAAIC/AAAAgAAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAIC/AACAvwAAAMAAAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAAIAAAADAAACAvwAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAADAAACAvwAAAMAAAADAAAAAwAAAgL8AAACAAAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwCoGxb/L7/q/AAAAwAAAAMAAAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAIC/AAAAwAAAAMAAAADAAACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAAAAwAAAAMAc2tm+AAAAgAAAgL8AAIC/AAAAwAAAAMAAAIC/AACAvwAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAACAv5Bm+78AAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAAIAAAADAAACAvwAAAMAAAIC/AAAAwJ6Hpb8Km4u/AAAAwAAAAMCqffO/qn3zv4gGkr/Hp7u/AAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAIC/AAAAwAAAAMAAAADAAACAvwAAAMAi/a2/AAAAwAAAAMAAAACAAAAAwAAAgL8AAADAAACAvwAAgL8AAIC/AAAAwAAAgL8AAADAAACAvwAAAMAAAIC/AACAvwAAgL8AAADAAAAAwNJ6tL8AAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAgAAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwORq8L8AAADAAACAvzpcqL+haKq/AAAAwAAAAMAAAADAAACAvwAAAIAAAADAAACAvwAAAMAAAADAAAAAwAAAgL8AAADAAACAvwAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAIC/AACAvwAAgL8AAADAAACAvwAAgL8AAADAAACAvwAAgL8AAAAAAAAAwAAAgL8AAADAAAAAwAAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAIC/AAAAwAAAgL8AAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAAACAvwAAAMA2Hpy/AAAAgAAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAAACAvwAAgL8AAADAAACAv3D5h7+Nd+2/AAAAwAAAAMAAAADAAAAAwAAAAAAAAADAAACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAAMAAAIC/AACAvwAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAACAAAAAgAAAgL8AAACAAACAvwAAAIAAAADAAAAAgAAAAMAAAACAAACAvwAAAIAAAADAAAAAgAAAAMAAAACAAAAAwAAAAIAAAADAAAAAgAAAAMAAAACAAAAAwAAAAIAAAADAAAAAgAAAAMAAAACAAAAAwAAAAIAAAADAAAAAgAAAAMAAAAAAAAAAgAAAgL8AAIC/AACAvwAAgL8AAIC/AAAAwAAAgL8AAADAAACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAgL8AAIC/AAAAwAAAgL8AAIC/AACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAAIAAAIC/AACAvwAAgL8AAIC/AACAvwAAAMAAAIC/AAAAwAAAgL8ST8W/7rC6vwAAAMAAAADAAACAvwAAAMAAAADAAACAvwAAgL8AAIC/AAAAwAAAAMAAAIC/AAAAwAAAAMAAAIC/AACAvwAAAMAAAADAAAAAwAAAAMAAAIC/AAAAwP6TVb8AAACAAAAAwAAAgL8AAADAAACAvwAAgL8AAIC/AAAAwAAAAMAAAADAAAAAwAAAgL8AAADAAACAvwAAgL8AAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAAMAAAADAAAAAwAAAgL8AAADAofMbvwAAAMCJMCK/AAAAgAAAAMAAAIC/AAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAAACAvwAAAMAAAADAAAAAwAAAgL8AAADAAACAvwAAAIAAAIC/AACAvwAAgL8AAADAAACAvwAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwLb2l78AAADAAACAvwAAgL8AAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAADAAAAAwAAAgL8AAACAAAAAwAAAgL8AAADAAACAvwAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAIC/AAAAwAAAgL8AAADAAAAAgAAAAMAAAIC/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AACAvwAAAIAAAACAAACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AAAAwAAAgL8AAADAAACAvwAAgL8AAIC/AAAAwAAAgL8AAADAAACAvwAAAMA1jC2/AAAAwAAAgL8AAADAAACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAgL8AAIC/AAAAgAAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAAMAAAADAAACAvwAAgL8AAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAIC/AACAvwAAAMBBhVO/AACAvwAAgL8AAIC/AACAvwAAAIAAAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAADAAAAAwAAAgL8AAIC/AAAAwAAAAMAAAADAAACAvwAAgL8AAIC/AAAAwAAAgL8AAADAAACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAACAAACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAADAAAAAwAAAgL8AAADAAAAAwAAAgL8AAIC/AAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwPRK5b+AHei/AACAvwAAgL8AAIC/AACAvwAAAMAAAIC/AAAAgAAAgL8AAIC/AAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAACAvwAAgL8AAADAAACAvwAAgL8AAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAAACAvwAAgL8AAIC/AAAAwAAAgL8AAADAAACAvwAAAMAAAIC/kgbPvwAAAMAAAADAAAAAwAAAAIAAAIC/AACAvwAAAMAAAADAAACAvwAAAMAAAIC/AACAvwAAAMAAAADAAAAAwAAAgL8AAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAADAAAAAwAAAgL8AAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAACAAAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwLQg3r8AAADAAAAAwAAAAMAAAIC/AACAvwAAgL8AAADApufqvwAAAMAAAIC/AAAAwAAAgL8AAADAoSKvvwAAAMAAAIC/AAAAgAAAAMAAAIC/AAAAwAAAgL8AAADAAAAAwAAAAMAKrYS/oCqQvwAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAgL8AAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAIC/AAAAwOg7274AAADAAACAvwAAAIAAAIC/AACAvwAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAIC/AAAAwAAAAMAAAACAAAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAADAAACAvwAAAMALr2O/uLfEvwAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAIC/AAAAgAAAAMAAAIC/AACAvwAAgL8AAIC/AACAvwAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAADAdIqMvwAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAAAAAADAAACAvwAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAADAAACAvwAAgL8AAIC/AAAAwAAAAMA="
+          }
+        },
+        {
+          "opts": {
+            "nx": 17,
+            "ny": 13,
+            "nz": 5,
+            "seed": 12346,
+            "origin": true,
+            "policies": 16,
+            "steps": 32,
+            "generations": 6,
+            "bounds": [
+              [
+                -2,
+                0
+              ],
+              [
+                -2,
+                0
+              ]
+            ],
+            "rate": 0.15,
+            "sigma": 0.15,
+            "budgetBytes": 67108864
+          },
+          "populations": [
+            "060a808bb72af78f3956bb5c4a997441ebfb1d8da075b9752ca65baa7f015af5",
+            "22a4588cb5fcf058423050c269211930eb4cf8df40194f1ca385a4a3c3b2c6c5",
+            "b9339333ed136fa13e2d5c51c36e9b69bda600d11007226e4147b0e2a46e75ce",
+            "e7d6fbaf8cc0367521e6d3d149ba666bc9aef11c06b74c9b7e6a30e42edd13d3",
+            "b8a4bf539a7b5df23d0ebbc7a87beb7c343f32053f8950c348697b23284f5df5",
+            "1952f217825d06ec5f3e89e4437931b109c0ce0af013047fadb2a203b7fbd542",
+            "3f8eb6b8ff7c2e312e3cf31cabf76eb7afe9511714543ad3ab35663ab25166dc"
+          ],
+          "history": [
+            {
+              "generation": 0,
+              "accepted": true,
+              "reason": "ok",
+              "regressions": 0,
+              "exits": 0,
+              "timeouts": 0
+            },
+            {
+              "generation": 1,
+              "accepted": true,
+              "reason": "ok",
+              "regressions": 0,
+              "exits": 0,
+              "timeouts": 0
+            },
+            {
+              "generation": 2,
+              "accepted": true,
+              "reason": "ok",
+              "regressions": 0,
+              "exits": 0,
+              "timeouts": 0
+            },
+            {
+              "generation": 3,
+              "accepted": true,
+              "reason": "ok",
+              "regressions": 0,
+              "exits": 0,
+              "timeouts": 0
+            },
+            {
+              "generation": 4,
+              "accepted": false,
+              "reason": "audit",
+              "regressions": 0,
+              "exits": 2,
+              "timeouts": 0
+            },
+            {
+              "generation": 5,
+              "accepted": false,
+              "reason": "audit",
+              "regressions": 0,
+              "exits": 1,
+              "timeouts": 0
+            }
+          ],
+          "diagnosis": {
+            "gpu": {
+              "ok": 1105,
+              "exit": 0,
+              "timeout": 0
+            },
+            "js": {
+              "ok": 1099,
+              "exit": 3,
+              "timeout": 3
+            },
+            "affine": {
+              "ok": 1105,
+              "exit": 0,
+              "timeout": 0
+            },
+            "affineMismatches": 0,
+            "mismatches": 6,
+            "failures": [
+              {
+                "node": 48,
+                "gpu": "ok",
+                "js": "exit",
+                "affine": "ok",
+                "lastAffine": {
+                  "step": 8,
+                  "state": [
+                    0.15025220781435067,
+                    0,
+                    0
+                  ],
+                  "action": [
+                    -0.15025220781435067,
+                    0
+                  ],
+                  "next": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "margin": 0,
+                  "distance": 0
+                },
+                "firstGPU": {
+                  "step": 1,
+                  "state": [
+                    14,
+                    2,
+                    0
+                  ],
+                  "action": [
+                    -1.927008867263794,
+                    -1.927008867263794
+                  ],
+                  "next": [
+                    12.072991371154785,
+                    0.07299113273620605,
+                    0
+                  ],
+                  "margin": 0.07299113273620605,
+                  "distance": 12.07321201476376
+                },
+                "firstJS": {
+                  "step": 1,
+                  "state": [
+                    14,
+                    2,
+                    0
+                  ],
+                  "action": [
+                    -1.927008867263794,
+                    -1.927008867263794
+                  ],
+                  "next": [
+                    12.072991132736206,
+                    0.07299113273620605,
+                    0
+                  ],
+                  "margin": 0.07299113273620605,
+                  "distance": 12.073211776349538
+                },
+                "lastGPU": {
+                  "step": 8,
+                  "state": [
+                    0.1502532958984375,
+                    0,
+                    0
+                  ],
+                  "action": [
+                    -0.1502532958984375,
+                    0
+                  ],
+                  "next": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "margin": 0,
+                  "distance": 0
+                },
+                "lastJS": {
+                  "step": 3,
+                  "state": [
+                    10.075126103907177,
+                    0.002943745627120034,
+                    0
+                  ],
+                  "action": [
+                    -2,
+                    -0.0029437456271200757
+                  ],
+                  "next": [
+                    8.075126103907177,
+                    -4.163336342344337e-17,
+                    0
+                  ],
+                  "margin": -4.163336342344337e-17,
+                  "distance": 8.075126103907177
+                }
+              },
+              {
+                "node": 252,
+                "gpu": "ok",
+                "js": "timeout",
+                "affine": "ok",
+                "lastAffine": {
+                  "step": 8,
+                  "state": [
+                    0.4966766255423458,
+                    0,
+                    0
+                  ],
+                  "action": [
+                    -0.4966766255423458,
+                    0
+                  ],
+                  "next": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "margin": 0,
+                  "distance": 0
+                },
+                "firstGPU": {
+                  "step": 1,
+                  "state": [
+                    14,
+                    1,
+                    1
+                  ],
+                  "action": [
+                    -1.7597726583480835,
+                    -0.8343275189399719
+                  ],
+                  "next": [
+                    12.240227699279785,
+                    0.16567248106002808,
+                    0
+                  ],
+                  "margin": 0.16567248106002808,
+                  "distance": 12.241348843211547
+                },
+                "firstJS": {
+                  "step": 1,
+                  "state": [
+                    14,
+                    1,
+                    1
+                  ],
+                  "action": [
+                    -1.7597726583480835,
+                    -0.8343275189399719
+                  ],
+                  "next": [
+                    12.240227341651917,
+                    0.16567248106002808,
+                    0
+                  ],
+                  "margin": 0.16567248106002808,
+                  "distance": 12.241348485616435
+                },
+                "lastGPU": {
+                  "step": 8,
+                  "state": [
+                    0.4966773986816406,
+                    0,
+                    0
+                  ],
+                  "action": [
+                    -0.4966773986816406,
+                    0
+                  ],
+                  "next": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "margin": 0,
+                  "distance": 0
+                },
+                "lastJS": {
+                  "step": 32,
+                  "state": [
+                    0,
+                    2.7755575615628914e-17,
+                    0
+                  ],
+                  "action": [
+                    0,
+                    0
+                  ],
+                  "next": [
+                    0,
+                    2.7755575615628914e-17,
+                    0
+                  ],
+                  "margin": 0,
+                  "distance": 2.7755575615628914e-17
+                }
+              },
+              {
+                "node": 288,
+                "gpu": "ok",
+                "js": "exit",
+                "affine": "ok",
+                "lastAffine": {
+                  "step": 9,
+                  "state": [
+                    0.15025220781435067,
+                    0,
+                    0
+                  ],
+                  "action": [
+                    -0.15025220781435067,
+                    0
+                  ],
+                  "next": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "margin": 0,
+                  "distance": 0
+                },
+                "firstGPU": {
+                  "step": 2,
+                  "state": [
+                    14,
+                    2,
+                    0
+                  ],
+                  "action": [
+                    -1.927008867263794,
+                    -1.927008867263794
+                  ],
+                  "next": [
+                    12.072991371154785,
+                    0.07299113273620605,
+                    0
+                  ],
+                  "margin": 0.07299113273620605,
+                  "distance": 12.07321201476376
+                },
+                "firstJS": {
+                  "step": 2,
+                  "state": [
+                    14,
+                    2,
+                    0
+                  ],
+                  "action": [
+                    -1.927008867263794,
+                    -1.927008867263794
+                  ],
+                  "next": [
+                    12.072991132736206,
+                    0.07299113273620605,
+                    0
+                  ],
+                  "margin": 0.07299113273620605,
+                  "distance": 12.073211776349538
+                },
+                "lastGPU": {
+                  "step": 9,
+                  "state": [
+                    0.1502532958984375,
+                    0,
+                    0
+                  ],
+                  "action": [
+                    -0.1502532958984375,
+                    0
+                  ],
+                  "next": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "margin": 0,
+                  "distance": 0
+                },
+                "lastJS": {
+                  "step": 4,
+                  "state": [
+                    10.075126103907177,
+                    0.002943745627120034,
+                    0
+                  ],
+                  "action": [
+                    -2,
+                    -0.0029437456271200757
+                  ],
+                  "next": [
+                    8.075126103907177,
+                    -4.163336342344337e-17,
+                    0
+                  ],
+                  "margin": -4.163336342344337e-17,
+                  "distance": 8.075126103907177
+                }
+              },
+              {
+                "node": 305,
+                "gpu": "ok",
+                "js": "exit",
+                "affine": "ok",
+                "lastAffine": {
+                  "step": 9,
+                  "state": [
+                    0.15025220781435067,
+                    0,
+                    0
+                  ],
+                  "action": [
+                    -0.15025220781435067,
+                    0
+                  ],
+                  "next": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "margin": 0,
+                  "distance": 0
+                },
+                "firstGPU": {
+                  "step": 2,
+                  "state": [
+                    14,
+                    2,
+                    0
+                  ],
+                  "action": [
+                    -1.927008867263794,
+                    -1.927008867263794
+                  ],
+                  "next": [
+                    12.072991371154785,
+                    0.07299113273620605,
+                    0
+                  ],
+                  "margin": 0.07299113273620605,
+                  "distance": 12.07321201476376
+                },
+                "firstJS": {
+                  "step": 2,
+                  "state": [
+                    14,
+                    2,
+                    0
+                  ],
+                  "action": [
+                    -1.927008867263794,
+                    -1.927008867263794
+                  ],
+                  "next": [
+                    12.072991132736206,
+                    0.07299113273620605,
+                    0
+                  ],
+                  "margin": 0.07299113273620605,
+                  "distance": 12.073211776349538
+                },
+                "lastGPU": {
+                  "step": 9,
+                  "state": [
+                    0.1502532958984375,
+                    0,
+                    0
+                  ],
+                  "action": [
+                    -0.1502532958984375,
+                    0
+                  ],
+                  "next": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "margin": 0,
+                  "distance": 0
+                },
+                "lastJS": {
+                  "step": 4,
+                  "state": [
+                    10.075126103907177,
+                    0.002943745627120034,
+                    0
+                  ],
+                  "action": [
+                    -2,
+                    -0.0029437456271200757
+                  ],
+                  "next": [
+                    8.075126103907177,
+                    -4.163336342344337e-17,
+                    0
+                  ],
+                  "margin": -4.163336342344337e-17,
+                  "distance": 8.075126103907177
+                }
+              },
+              {
+                "node": 492,
+                "gpu": "ok",
+                "js": "timeout",
+                "affine": "ok",
+                "lastAffine": {
+                  "step": 9,
+                  "state": [
+                    1.8570701865122885,
+                    0,
+                    0
+                  ],
+                  "action": [
+                    -1.8570701865122885,
+                    0
+                  ],
+                  "next": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "margin": 0,
+                  "distance": 0
+                },
+                "firstGPU": {
+                  "step": 1,
+                  "state": [
+                    16,
+                    2,
+                    2
+                  ],
+                  "action": [
+                    -1.072991132736206,
+                    -1.927008867263794
+                  ],
+                  "next": [
+                    14.927008628845215,
+                    0.07299113273620605,
+                    1
+                  ],
+                  "margin": 0.07299113273620605,
+                  "distance": 14.960645517860439
+                },
+                "firstJS": {
+                  "step": 1,
+                  "state": [
+                    16,
+                    2,
+                    2
+                  ],
+                  "action": [
+                    -1.072991132736206,
+                    -1.927008867263794
+                  ],
+                  "next": [
+                    14.927008867263794,
+                    0.07299113273620605,
+                    1
+                  ],
+                  "margin": 0.07299113273620605,
+                  "distance": 14.960645755742965
+                },
+                "lastGPU": {
+                  "step": 9,
+                  "state": [
+                    1.8570690155029297,
+                    0,
+                    0
+                  ],
+                  "action": [
+                    -1.8570690155029297,
+                    0
+                  ],
+                  "next": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "margin": 0,
+                  "distance": 0
+                },
+                "lastJS": {
+                  "step": 32,
+                  "state": [
+                    0,
+                    4.2934406030425976e-17,
+                    0
+                  ],
+                  "action": [
+                    0,
+                    0
+                  ],
+                  "next": [
+                    0,
+                    4.2934406030425976e-17,
+                    0
+                  ],
+                  "margin": 0,
+                  "distance": 4.2934406030425976e-17
+                }
+              },
+              {
+                "node": 509,
+                "gpu": "ok",
+                "js": "timeout",
+                "affine": "ok",
+                "lastAffine": {
+                  "step": 9,
+                  "state": [
+                    0.4966766255423458,
+                    0,
+                    0
+                  ],
+                  "action": [
+                    -0.4966766255423458,
+                    0
+                  ],
+                  "next": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "margin": 0,
+                  "distance": 0
+                },
+                "firstGPU": {
+                  "step": 2,
+                  "state": [
+                    14,
+                    1,
+                    1
+                  ],
+                  "action": [
+                    -1.7597726583480835,
+                    -0.8343275189399719
+                  ],
+                  "next": [
+                    12.240227699279785,
+                    0.16567248106002808,
+                    0
+                  ],
+                  "margin": 0.16567248106002808,
+                  "distance": 12.241348843211547
+                },
+                "firstJS": {
+                  "step": 2,
+                  "state": [
+                    14,
+                    1,
+                    1
+                  ],
+                  "action": [
+                    -1.7597726583480835,
+                    -0.8343275189399719
+                  ],
+                  "next": [
+                    12.240227341651917,
+                    0.16567248106002808,
+                    0
+                  ],
+                  "margin": 0.16567248106002808,
+                  "distance": 12.241348485616435
+                },
+                "lastGPU": {
+                  "step": 9,
+                  "state": [
+                    0.4966773986816406,
+                    0,
+                    0
+                  ],
+                  "action": [
+                    -0.4966773986816406,
+                    0
+                  ],
+                  "next": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "margin": 0,
+                  "distance": 0
+                },
+                "lastJS": {
+                  "step": 32,
+                  "state": [
+                    0,
+                    2.7755575615628914e-17,
+                    0
+                  ],
+                  "action": [
+                    0,
+                    0
+                  ],
+                  "next": [
+                    0,
+                    2.7755575615628914e-17,
+                    0
+                  ],
+                  "margin": 0,
+                  "distance": 2.7755575615628914e-17
+                }
+              }
+            ],
+            "hash": "2d48535e0858554a4a75af1b9c545c3b42a568ac3da4e53beefe02208f330323",
+            "policyLE": "AAAAgAAAAIAAAIC/AAAAgAAAAMAAAACAAACAvwAAAIAAAADAAAAAgAAAAMAAAACAAAAAwAAAAIAAAADAAAAAgAAAAMAAAAAAAAAAwAAAAIAAAADAAAAAAAAAAMAAAACAnNP/vwAAAAAAAADAAAAAgDqo9r8AAAAAAAAAwAAAAIAAAADAAAAAAAAAAIAAAIC/AACAvwAAgL8AAADAAACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAAMAAAIC/+qzovxYa5b7GV4m/AACAvwAAAMAAAIC/xleJvwAAgL8AAACAAAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAAACAv+nNtr9AP1K/AAAAwAAAAMA6qPa/xleJvwAAAMAAAADAOqj2vzqo9r8AAADAAACAvwAAAMAAAIC/AAAAgAAAAMAAAIC/AACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAIC/AACAvwAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAgL8AAIC/AAAAwAAAgL8AAADAAAAAwAAAAIAAAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAAMAAAIC/AAAAwAAAAMAAAIC/AAAAwAAAAMAAAIC/AAAAwAAAgL8AAACAAAAAwAAAgL8AAADAAACAvwAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAIC/AAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAgL8AAIC/AAAAgAAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAAMAAAIC/AAAAwCv0Sb9RiIy/AAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAAACAvwAAgL8AAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAIC/AACAvwAAgL8AAIC/AAAAwAAAAIAAAADAAACAvwAAAMAAAADAAAAAwAAAgL8AAADAAACAvwAAAMAAAADAAAAAwAAAgL8AAADAAACAvwAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAADAAACAvwAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAgL8AAACAAAAAwAAAgL8AAADAyNrHvzgluL8AAIC/AAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAIC/AAAAgAAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAAMAAAIC/AACAvwAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAAMAAAIC/AACAvwAAAMAAAADAAAAAwAAAAIAAAADAAACAvwAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAIC/AAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAACAAAAAwAAAgL8AAADAAACAvwAAAMAAAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAgL8AAADAAACAvwAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAADAAACAvwAAAMAAAADAAAAAgAAAAMAAAIC/AAAAwAAAgL8AAADAAAAAwAAAAMAJFd2/AAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAADA2+jUvwAAAMAAAADAAACAvwAAAIAAAACAAACAvwAAAIAAAADAAAAAgAAAAMAAAACAAAAAwAAAAIAAAADAAAAAgAAAAMAAAACAAAAAwAAAAIAAAADAAAAAgAAAAMAAAACAAAAAwAAAAAAAAADAAAAAgAAAAMAAAAAAAAAAwAAAAIAAAADAAAAAAAAAAMAAAACAAAAAwAAAAAAAAACAAACAvwAAgL8AAIC/AAAAwAAAgL8AAIC/AACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAAMAAAIC/AAAAwAAAgL8AAADA1Ol+vwAAAMAAAIC/O0Dhv32WVb8AAADAAACAvwAAgL8AAIC/AAAAgAAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAAMAAAIC/Q9+tvzschb8AAADAAACAvwAAAMAAAIC/AAAAwAAAgL9S+pG/Xw3cvwAAAMAAAIC/JxL1vwAAAMAAAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAIC/AAAAwAAAAIAAAADAAACAvwAAgL8AAADAAACAvwAAAMAAAIC/AAAAwAAAAMBUM62/MuumvwAAAMAAAIC/AAAAwAAAAMAAAADAAACAvwAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAgL8AAIC/AAAAwAAAgL8AAADAAAAAwAAAAMAAAIC/AAAAwAAAgL8AAACAAAAAwAAAgL8AAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMD7Iq2/AAAAwAAAAMAAAADAAACAvwAAgL8AAADAAAAAwAAAAMAAAADAAAAAgAAAAMAAAIC/AAAAwAAAAMAAAADAAACAvwAAgL8AAADAAACAvwAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAADAAACAvwAAAMAAAADAAAAAwAAAgL8AAADAAACAvwAAAMAAAIC/AAAAwAAAAMAAAIC/AACAvwAAAIAAAADAAACAvwAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAAMAAAIC/AAAAwIfUnb8AAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAIC/AAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAACAAAAAwAAAgL8AAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAIC/AACAvwAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAACAvwAAgL8AAADAAACAvwAAAMAAAIC/AAAAwAAAAMAAAIC/AACAvwAAAMAAAIC/AAAAgAAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADA/t3BvwAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAADAAACAvwAAAIAAAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAADAAACAvwAAgL8AAADAAACAvwAAgL8AAADAAAAAwAAAAMAAAACAAAAAwAAAgL8AAADAAACAvwAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAAACAvwAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAIC/AAAAgAAAAMAAAIC/AAAAwAAAAMAAAADAAACAvwAAAMAAAIC/AAAAwAAAAMAAAADALKw9v+guhb8AAADAAAAAwAAAgL8AAIC/AAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAgL8AAIC/AACAvwAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAIAAAADAAACAvwAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAAACAvwAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAACAAAAAgAAAgL8AAACAAACAvwAAAIAAAADAAAAAgAAAAMAAAACAAAAAwAAAAIAAAADAAAAAgAAAAMAAAACAAAAAwAAAAAAAAADAAAAAgAAAAMAAAACAAAAAwAAAAIAAAADAAAAAAAAAAMAAAACAAAAAwAAAAAAAAADAAAAAgAAAAMAAAAAAAAAAgAAAgL8AAIC/AACAvwAAgL8AAIC/AAAAwAAAgL8AAADAAACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAAMAAAIC/AACAvwAAgL8AAADAAACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAAIAAAIC/AACAvwAAgL8AAIC/AACAvwAAAMAAAIC/AAAAwAAAgL8AAIC/AACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAAMAAAADAAAAAwAAAgL8AAADAAACAvzNl57+B9JG/AAAAwAAAAMAAAADAAAAAwAAAAMAAAIC/xleJvzqo9r8AAACAAACAvwAAgL8AAADAAACAvwAAgL8AAADAAACAvwAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMBaIs2/AAAAwAAAgL8AAIC/AACAvwAAAMAAAADAxleJvwAAAMAAAADAAAAAwAAAAMAAAADAAAAAgAAAAMAAAIC/AAAAwAAAAMAAAADAAACAvwAAAMAAAADAAAAAwNSupL8cZ76/AAAAwAAAgL8AAADAAACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAAMDGV4m/AAAAwAAAgL8AAADAOqj2vwAAAIAAAADAAACAvwAAAMAAAADAAAAAwAAAgL8AAIC/AAAAwAAAgL8AAADAAAAAwAAAAMAAAIC/AACAvwAAgL8AAADAAACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAAAAwAAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAAMAAAIC/QX35vwAAAMAAAACAAAAAwAAAgL8AAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAAACAvwAAAMAAAIC/AACAvwAAAMAAAADAAACAvwAAAMAAAIC/AAAAgAAAAMAAAIC/AAAAwAAAgL8AAIC/AAAAwAAAAMAAAIC/AACAvwAAgL8AAIC/AAAAwAAAAMAAAADAAACAvwAAAMAAAADAAAAAwAAAgL8AAADAAACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAIAAAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAIC/AAAAwAAAgL8AAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAACAAAAAwAAAgL8AAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAIC/AACAvwAAAMAAAADAAAAAwAAAgL8AAADAAACAvwAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAAMAAAIC/AAAAAAAAAMAAAIC/AAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAAIAAAADAAACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAAAAwAAAAMAAAIC/AAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAIC/AACAvwAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAADAAAAAwAAAgL8AAACAAAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAADAAACAvwAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAAMDIHO2+u9b2vwAAAMAAAADAAAAAwAAAgL8AAADAAACAvwAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAIC/AAAAgAAAAIAAAIC/AAAAgAAAgL8AAACAAACAvwAAAIAAAADAAAAAgAAAAMAAAACAAAAAwAAAAIAAAADAAAAAgAAAAMAAAACAAAAAwAAAAIAAAADAAAAAAAAAAMAAAACAAAAAwAAAAIAAAADAAAAAgAAAAMAAAAAAAAAAwAAAAIAAAADAAAAAgAAAAIAAAIC/AACAvwAAgL+iOY2/LmYuvwAAgL8AAIC/AACAvwAAgL8AAADAAACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAAMAAAIC/AAAAwEv5Z78AAADA48tfvwAAAMAAAIC/AAAAwAAAgL8AAACAAACAv041/77COtW/8xmTvzbm3L8c9la/WWhnv4pu+r92kYW/AAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAAMAAAIC/AAAAwAAAAMAAAADAAACAvwAAAMAAAADAAAAAgAAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAIAAAADA6gtMv2R7zb8AAIC/AACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAAMAAAADAAAAAwAAAAMCwLfa/dnncvwAAAMAAAIC/AAAAwAAAgL8AAIC/AAAAwAAAAMAAAADAAAAAwAAAAMBLe/a/AAAAwAAAAMAAAADAAAAAwAAAAMAAAACAAAAAwAAAgL8AAADAAAAAwAAAAMAAAIC/AACAv21geb/U1u2/AAAAwAAAAMAAAADAAACAvwAAAMAAAADAAAAAwAAAgL8AAADAAACAvwAAAMAAAIC/AAAAwAAAAMAAAADAAACAvwAAAMAAAIC/AAAAwL86l78AAADAAACAvwAAgL8AAADAAAAAgAAAAMAAAIC/AAAAwAAAAMAAAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAIC/AAAAwAAAgL8AAADAAAAAwAAAAMAAAIC/AAAAwAAAgL8AAIC/AACAvwAAAIAAAADAAACAvwAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAIC/AACAvwAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAADAAACAvwAAAMAAAAAAim76vwAAgL8AAIC/AACAvwAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAgL8AAADAAACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAAMCre/a/AAAAgAAAAMAAAIC/AAAAwAAAAMAAAADAAACAvwAAgL8AAIC/AAAAwAAAAMAAAADAAACAvwAAAMAAAIC/AAAAwAAAAMAAAIC/AAAAwAAAAMAAAIC/AAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAAACAvwAAAMAAAIC/AACAvwAAgL8AAADAAAAAwAAAAIAAAADAAACAvwAAAMAAAIC/AAAAwAAAAMAAAADAAACAvwAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAAMAAAADAAACAvwAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAACAAAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAIC/AACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAAMAAAIC/AAAAwAAAgL8AAADAAAAAwAAAAMAAAIC/AAAAAAAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwDUWj78AAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAgL8AAADAAAAAwAAAAIAAAACAAACAvwAAAIAAAIC/AAAAgAAAgL8AAACAAACAvwAAAIAAAADAAAAAgAAAAMAAAACAAAAAwAAAAIAAAADAAAAAgAAAAMAAAACAAAAAwAAAAAAAAADAAAAAgAAAAMAAAAAAAAAAwAAAAIAAAADAAAAAgAAAAMAAAACAAACAvwAAAIAAAACAAACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAADAAACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAAMAAAIC/AAAAwAAAgL8AAIC/AACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAAMAAAIC/AAAAgAAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAAMAAAADAAAAAwAAAgL8AAIC/AACAvwAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAgL8AAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAIAAAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AAAAwAAAgL8AAIC/AAAAwAAAgL8AAADAAAAAwAAAAMAAAIC/AAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAgL8AAIC/AAAAwAAAAMAAAACAAACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AACAvwAAgL8AAIC/AAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAgL8AAIC/AAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAADAAACAvwAAAMAAAIC/AAAAgAAAgL8AAIC/AAAAwAAAAMAAAADAAACAvwAAgL8AAADAAACAvwAAAMAAAIC/AAAAwAAAgL8AAIC/AACAvwAAAMAAAIC/AAAAwAAAAMAAAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAIC/AACAvwAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAIAAAADAAACAvwAAgL8AAADAAACAvwAAgL8AAIC/AAAAwAAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMAOAZq/AAAAwAAAAMAAAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAACAAAAAwAAAgL8AAIC/AAAAwAAAAMAAAIC/AAAAwAAAgL8AAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAIC/AAAAwAAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAIC/AAAAgAAAgL9ySPu+AAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAADAAACAvwAAAMAAAADAAAAAwAAAAMAAAADAAACAvwAAAMAAAIC/AAAAwAAAAMAAAADAAACAvwAAAIAAAADAAACAvwAAAMAAAADAAAAAwAAAgL8AAADAAACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAIC/AACAvwAAAMAAAADAAAAAwAAAgL8AAADAAACAvwAAAMAAAADAAAAAwAAAgL8AAACAAACAvwAAgL8AAADAAAAAwAAAAMCWnEa/AAAAwAAAgL8AAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAJ6f5vwAAAMCOrq2/RI+DvwAAgL8AAADAAACAvwAAAMAAAADAQoOnvwAAgL8AAADAAAAAwAAAAMAAAIC/AACAvwAAAMAAAIC/AAAAgAAAAMAAAIC/AAAAwAAAAMAAAADAAACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAAAAwAAAAMAAAIC/AACAvwAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAAMAAAIC/AACAvwAAgL8AAADAAAAAwAAAAIAAAADAAACAvwAAAMAAAIC/AAAAwAAAgL8AAADAAACAvwAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAAMAAAIC/AAAAwAAAAMAAAADAAAAAwAAAAMAAAADAAAAAwAAAgL8AAADAAAAAwAAAgL8="
+          }
+        }
+      ],
+      "repeatDifference": -1,
+      "alternateDifference": 0
+    }
+  ]
+}

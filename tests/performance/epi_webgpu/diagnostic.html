@@ -1,0 +1,17 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>EPI-07B</title>
+<pre>Rodando…</pre><script type="module">
+import {diagnose,probe} from "./diagnose.mjs";
+const out=document.querySelector("pre");
+let d;
+try {
+  d=await (await navigator.gpu.requestAdapter()).requestDevice();
+  const r={probe:await probe(d),cases:[]};
+  for(const nz of [1,5]) {
+    const a=await diagnose(d,nz);
+    if(a.repeatDifference!==-1 || a.alternateDifference!==0) throw Error("Sementes");
+    r.cases.push(a);
+  }
+  out.textContent="PASS EPI-07B\n"+JSON.stringify(r);
+} catch(e) {out.textContent="FAIL "+e.message;}
+finally {d?.destroy();}
+</script></html>

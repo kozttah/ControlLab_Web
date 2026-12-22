@@ -6795,6 +6795,67 @@
       "handoff_ref": "docs/audits/handoffs/WP-P13-MAX-11L-F9-POINT-E.md",
       "assessed_commit": "5321a74797765f0427175da2563cba72e8fa25b7",
       "acceptance_scope": "real_chromium_worker_point_lqr_e_rbcde_frozen_critic_independent_score_oracles_C_H_E_corpora_sanitized_standard_A_G_preview_verified_no_auto_or_performance"
+    },
+    {
+      "wp_id": "WP-P13-MAX-08A-F6-ACTOR-GENERATION",
+      "front": "f6-optimization-lmi",
+      "phase": "V2.0-Phase-13",
+      "title": "Identidade privada e geração imutável dos parâmetros MLP do ator",
+      "allowed_paths": [
+        "control_lab/optimization/optimal_control/actor_network.py",
+        "tests/unit/f6/test_rust_max_actor_generation.py",
+        "docs/audits/handoffs/WP-P13-MAX-08A-F6-ACTOR-GENERATION.md"
+      ],
+      "dependencies": [
+        "WP-P13-MAX-05-F9-GPI-GN-GATE"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && mkdir -p reports && cargo test --locked --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && cargo build --locked --release --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && python -m pytest -q tests/unit/f6/test_rust_cov_gpi.py tests/unit/f6/test_rust_cov_direct.py tests/unit/f6/test_rust_cov_loss.py tests/unit/f6/test_actor_loss_train.py && python -m pytest -q tests/unit/f6/test_rust_max_actor_generation.py --junitxml=reports/MAX-08A.xml && python -c \"import xml.etree.ElementTree as E; r=E.parse('reports/MAX-08A.xml').getroot(); ts=r.findall('.//testcase'); assert len(ts)>=8 and len({(t.get('classname'), t.get('name')) for t in ts})==len(ts) and not r.findall('.//skipped') and not r.findall('.//failure') and not r.findall('.//error')\"",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_MAX_ACTOR_RESIDENT.md"
+    },
+    {
+      "wp_id": "WP-P13-MAX-08B-F7-ACTOR-RESIDENT",
+      "front": "f7-worker-bridge",
+      "phase": "V2.0-Phase-13",
+      "title": "Residência privada de pesos/larguras MLP na arena Worker",
+      "allowed_paths": [
+        "web/worker/meshless_wasm.ts",
+        "web/worker/meshless_extra_wasm.ts",
+        "web/worker/meshless_trace.ts",
+        "web/worker/optimal_wasm_runtime.ts",
+        "tests/unit/f7/rust_actor_resident.test.ts",
+        "tests/unit/f7/rust_cov_bridge.test.ts",
+        "docs/audits/handoffs/WP-P13-MAX-08B-F7-ACTOR-RESIDENT.md"
+      ],
+      "dependencies": [
+        "WP-P13-MAX-08A-F6-ACTOR-GENERATION"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && mkdir -p reports && npm --prefix web run typecheck && npm --prefix web run test:unit:f7 && npm --prefix web run build && python scripts/build_release.py --verify && node --test --test-reporter=tap tests/unit/f7/rust_actor_resident.test.ts > reports/MAX-08B.tap && python -c \"import pathlib,re; s=pathlib.Path('reports/MAX-08B.tap').read_text(); fields={k:int(v) for k,v in re.findall(r'^# (tests|pass|fail|cancelled|skipped|todo) ([0-9]+)$',s,re.M)}; assert fields.keys()=={'tests','pass','fail','cancelled','skipped','todo'} and fields['tests']==fields['pass']>=12 and not any(fields[k] for k in ('fail','cancelled','skipped','todo'))\"",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_MAX_ACTOR_RESIDENT.md"
+    },
+    {
+      "wp_id": "WP-P13-MAX-08C-F9-ACTOR-RESIDENT-GATE",
+      "front": "f9-integration-qa",
+      "phase": "V2.0-Phase-13",
+      "title": "Auditoria independente A/B da residência do ator no Worker real",
+      "allowed_paths": [
+        "tests/oracles/test_rust_max_actor_resident_oracle.py",
+        "tests/wasm/test_rust_max_actor_resident.py",
+        "tests/performance/test_rust_max_actor_resident_evidence.py",
+        "tests/performance/rust_max_actor_resident_bench.py",
+        ".github/workflows/max08c-actor-resident-diagnostic.yml",
+        "docs/audits/FASE_13_MAX_ACTOR_RESIDENT.md",
+        "docs/audits/evidence/MAX_ACTOR_RESIDENT/",
+        "docs/audits/handoffs/WP-P13-MAX-08C-F9-ACTOR-RESIDENT-GATE.md"
+      ],
+      "dependencies": [
+        "WP-P13-MAX-08B-F7-ACTOR-RESIDENT",
+        "WP-P13-MAX-11L-F9-POINT-E"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && mkdir -p reports && test -n \"${CONTROLLAB_MAX08C_BASE_PIN:-}\" && test -n \"${CONTROLLAB_MAX08C_CANDIDATE_PIN:-}\" && test -n \"${CONTROLLAB_MAX08C_EVIDENCE:-}\" && npm --prefix web run build && python scripts/build_release.py --verify && python -m pytest -q tests/oracles/test_rust_max_actor_resident_oracle.py && python -m pytest -q tests/wasm/test_rust_max_actor_resident.py --junitxml=reports/MAX-08C-WORKER.xml && python -c \"import xml.etree.ElementTree as E; r=E.parse('reports/MAX-08C-WORKER.xml').getroot(); ts=r.findall('.//testcase'); assert len(ts)>=12 and len({(t.get('classname'), t.get('name')) for t in ts})==len(ts) and not r.findall('.//skipped') and not r.findall('.//failure') and not r.findall('.//error')\" && python tests/performance/rust_max_actor_resident_bench.py && python -m pytest -q tests/performance/test_rust_max_actor_resident_evidence.py --junitxml=reports/MAX-08C-EVIDENCE.xml && python -c \"import xml.etree.ElementTree as E; r=E.parse('reports/MAX-08C-EVIDENCE.xml').getroot(); ts=r.findall('.//testcase'); assert len(ts)>=5 and len({(t.get('classname'), t.get('name')) for t in ts})==len(ts) and not r.findall('.//skipped') and not r.findall('.//failure') and not r.findall('.//error')\"",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_MAX_ACTOR_RESIDENT.md"
     }
   ],
   "audit_history": [

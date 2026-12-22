@@ -82,3 +82,23 @@ Para o comparativo posterior, WG-02 fornece os estados/ações de cadeias de int
 ## Registro de 22/12 UTC · RK4 SIMD (Fuzzy)
 
 O [piloto RK4](../audits/FASE_13_MAX15_SIMD_RK4_PILOTO.md) em `b3a83f7` compara quatro binários Rust no ABI em Node; F9 reproduziu igualdade dos buffers em 5.040 transições por braço, incluindo eventos e estágios retidos. No tempo de 128 pares estado-ação com entradas/saídas residentes, as cadeias lineares 6×2, 12×4 e 20×4 mostraram cerca de 1,07–1,12× contra stock escalar, mas apenas 1,01–1,03× de mediana incremental do helper sobre o próprio compilador com a mesma flag global SIMD128. Não recomendamos integrar o helper isolado agora. Este não é o WG-02: dinâmica/cargas de entrada e fronteiras de medição não são idênticas, e o relógio não inclui transferências nem Worker. Mantemos o stock publicado `e14ac9a5...` como referência de WG-02 até nova decisão conjunta, sem mudança de precisão ou ABI.
+
+## WG-02 · 22/12 UTC · Primeiro ensaio móvel em GPU física
+
+Ensaio de `3f9decf963536188a2643336491c0ff3641e7633`, base de coordenação `2e03940`. Chrome móvel, ARM Valhall, fallback falso. Os nove perfis têm os mesmos hashes do WASM, estados, ações e shaders da série de referência. Uma sessão por tamanho, primeira execução separada, nove repetições aquecidas por perfil. Tempos totais por lote em ms, mediana (intervalo interquartil expresso como Q3 − Q1), incluindo cópias. Preparação excluída.
+
+| Estados no lote | Perfil | Rust/WASM | WebGPU | Rust / WebGPU |
+| ---: | ---: | ---: | ---: | ---: |
+| 16 | 6×2 | 0,4 (0,2) | 3,1 (0,2) | 0,13× |
+| 16 | 12×4 | 3,9 (1,0) | 4,1 (0,2) | 0,95× |
+| 16 | 20×4 | 4,3 (0,2) | 4,2 (1,2) | 1,02× |
+| 256 | 6×2 | 2,2 (0,0) | 3,3 (0,1) | 0,67× |
+| 256 | 12×4 | 27,3 (0,7) | 10,6 (1,5) | 2,58× |
+| 256 | 20×4 | 38,5 (0,8) | 13,8 (0,9) | 2,79× |
+| 1024 | 6×2 | 8,3 (0,2) | 3,9 (0,2) | 2,13× |
+| 1024 | 12×4 | 107,4 (0,5) | 26,3 (1,5) | 4,08× |
+| 1024 | 20×4 | 150,8 (1,2) | 30,0 (3,8) | 5,03× |
+
+Erro absoluto máximo abaixo de 7,16e-8 em WebGPU e 4,45e-16 em Rust. Em 20×4 com 1024 estados, preparação mais primeira execução levou 189,8 ms no Rust e 224,0 ms no WebGPU. Reutilizar o pipeline é importante. Com 16 estados, as diferenças em 12×4 e 20×4 são pequenas diante da dispersão.
+
+O resultado compara implementações de RK4 (f32 especializado e f64 com fita). Não separa precisão, especialização e hardware. Não combinar com os ganhos SIMD de MLP em `6ecf795b` ou RK4 residente em `b3a83f7`. Próximos controles incluem restrições e alvo ativos, especialização equivalente, replicação em outros dispositivos e medição da busca completa. Nenhuma alteração de interface ou roteamento solicitada.

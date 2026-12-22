@@ -6,7 +6,7 @@
   "coordination": "docs/architecture/WEBGPU_CONTROLE_OTIMO.md",
   "packages": [
     {"id":"WG-01","status":"ACCEPTED_BY_F9","depends":[],"goal":"Validar despacho WebGPU, RK4 e uma busca 6×2 sintética contra solução exata, incluindo quase empates."},
-    {"id":"WG-02","status":"IN_PROGRESS","harness":"rk4.html","pending":["physical_gpu","active_constraints","active_target"],"depends":["WG-01"],"goal":"Congelar corpus comum 6×2, 12×4 e 20×4 com ações e custos físicos. Medir RK4 isolado e transferências em GPU física versus Rust."},
+    {"id":"WG-02","status":"IN_PROGRESS","harness":"rk4.html","pending":["matched_specialization","active_constraints","active_target"],"depends":["WG-01"],"goal":"Congelar corpus comum 6×2, 12×4 e 20×4 com ações e custos físicos. Medir RK4 isolado e transferências em GPU física versus Rust."},
     {"id":"WG-03","status":"PENDING","depends":["WG-02"],"goal":"Inferência do crítico MLP com pesos reais congelados, limites de memória e paridade por camada."},
     {"id":"WG-04","status":"PENDING","depends":["WG-03"],"goal":"Fundir transporte, custo, terminal e busca. Reduzir na GPU, medir retenção de dados e rechecagem em f64."},
     {"id":"WG-05","status":"PENDING","depends":["WG-04"],"goal":"VI harmônica sem malha completa, treino, convergência e trajetórias de malha fechada nos perfis comuns."},

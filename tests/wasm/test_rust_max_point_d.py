@@ -381,9 +381,9 @@ def validate(row):
         assert_d(rs, "D", fused=False)
         outputs_equal(row["payload"], frozen, py, rs)
     elif case == "unsupported":
-        assert row["order"] == ["E-python", "E-rust_wasm", "RBCDE-python", "RBCDE-rust_wasm"]
+        assert row["order"] == ["DE-python", "DE-rust_wasm", "CDE-python", "CDE-rust_wasm"]
         assert row["payload"] == problem_for("quadratic", "quadratic", "D")
-        assert set(row["unsupported"]) == {"E", "RBCDE"}
+        assert set(row["unsupported"]) == {"DE", "CDE"}
         for terms, witness in row["unsupported"].items():
             p = problem_for("quadratic", "quadratic", terms)
             assert witness["payload"] == p and witness["payload_sha256"] == digest(p)
@@ -568,7 +568,7 @@ def test_rust_max_point_d_other_losses_auxiliary_only(browser_harness):  # noqa:
     frozen = copy.deepcopy(accepted(critic)["critic_snapshot"])
     initial = digest(frozen)
     unsupported = {}
-    for terms in ("E", "RBCDE"):
+    for terms in ("DE", "CDE"):
         q = problem_for("quadratic", "quadratic", terms)
         unsupported[terms] = {
             "payload": q,
@@ -590,7 +590,7 @@ def test_rust_max_point_d_other_losses_auxiliary_only(browser_harness):  # noqa:
                 "frozen_snapshot_sha256": initial,
                 "frozen_after": frozen,
                 "unsupported": unsupported,
-                "order": ["E-python", "E-rust_wasm", "RBCDE-python", "RBCDE-rust_wasm"],
+                "order": ["DE-python", "DE-rust_wasm", "CDE-python", "CDE-rust_wasm"],
             },
         )
     )

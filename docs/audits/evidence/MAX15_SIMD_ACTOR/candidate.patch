@@ -1,0 +1,147 @@
+--- a/control_lab/optimization/optimal_control/rust/Cargo.toml
++++ b/control_lab/optimization/optimal_control/rust/Cargo.toml
+@@ -9,6 +9,9 @@
+ name = "optimal_control_rust"
+ crate-type = ["cdylib", "rlib"]
+ 
++[features]
++pilot-actor-simd = []
++
+ [profile.release]
+ opt-level = 3
+ lto = true
+--- a/control_lab/optimization/optimal_control/rust/src/network.rs
++++ b/control_lab/optimization/optimal_control/rust/src/network.rs
+@@ -49,6 +49,32 @@
+             count,
+         })
+     }
++}
++
++#[inline]
++fn accumulate_scalar(sums: &mut [f64], weights: &[f64], input: f64) {
++    for (sum, &weight) in sums.iter_mut().zip(weights) {
++        *sum += input * weight;
++    }
++}
++
++#[cfg(all(target_arch = "wasm32", feature = "pilot-actor-simd"))]
++#[target_feature(enable = "simd128")]
++unsafe fn accumulate_simd(sums: &mut [f64], weights: &[f64], input: f64) {
++    use core::arch::wasm32::{f64x2_add, f64x2_mul, f64x2_splat, v128, v128_load, v128_store};
++
++    let broadcast = f64x2_splat(input);
++    let mut pairs = sums.chunks_exact_mut(2);
++    let mut weights_pairs = weights.chunks_exact(2);
++    for (pair, weights) in pairs.by_ref().zip(weights_pairs.by_ref()) {
++        // Unaligned Wasm loads/stores; each pointer covers exactly two f64s.
++        let dst = pair.as_mut_ptr().cast::<v128>();
++        let acc = unsafe { v128_load(dst) };
++        let w = unsafe { v128_load(weights.as_ptr().cast::<v128>()) };
++        let product = f64x2_mul(broadcast, w);
++        unsafe { v128_store(dst, f64x2_add(acc, product)) };
++    }
++    accumulate_scalar(pairs.into_remainder(), weights_pairs.remainder(), input);
+ }
+ 
+ /// Actor F64 forward. Widths include input/output. Saved layout per row:
+@@ -80,6 +106,29 @@
+     let a = slice::from_raw_parts_mut(activations, rows * l.saved);
+     let last = l.widths[layers - 1];
+     let y = slice::from_raw_parts_mut(raw, rows * last);
++    #[cfg(all(target_arch = "wasm32", feature = "pilot-actor-simd"))]
++    {
++        forward_dense(&l, p, x, a, y, |sums, weights, input| unsafe {
++            accumulate_simd(sums, weights, input)
++        })
++    }
++    #[cfg(not(all(target_arch = "wasm32", feature = "pilot-actor-simd")))]
++    {
++        forward_dense(&l, p, x, a, y, accumulate_scalar)
++    }
++}
++
++fn forward_dense(
++    l: &Layout,
++    p: &[f64],
++    x: &[f64],
++    a: &mut [f64],
++    y: &mut [f64],
++    accumulate: impl Fn(&mut [f64], &[f64], f64),
++) -> i32 {
++    let layers = l.widths.len();
++    let rows = x.len() / l.widths[0];
++    let last = l.widths[layers - 1];
+     let mut sums = [0.0; 256];
+     for r in 0..rows {
+         let a = &mut a[r * l.saved..(r + 1) * l.saved];
+@@ -94,9 +143,7 @@
+             for k in 0..ins {
+                 let input = a[l.offsets[i] + k];
+                 let weights = &p[w + k * outs..w + (k + 1) * outs];
+-                for (sum, &weight) in sums[..outs].iter_mut().zip(weights) {
+-                    *sum += input * weight;
+-                }
++                accumulate(&mut sums[..outs], weights, input);
+             }
+             for j in 0..outs {
+                 let sum = sums[j] + p[w + ins * outs + j];
+@@ -276,3 +323,58 @@
+         0
+     }
+ }
++
++#[cfg(all(test, target_arch = "wasm32", feature = "pilot-actor-simd"))]
++mod pilot_tests {
++    use super::*;
++
++    #[test]
++    fn dense_simd_matches_scalar_bits_and_status() {
++        let tiny = f64::from_bits(1);
++        for (hidden, out) in [(1, 1), (3, 2), (2, 3), (4, 4)] {
++            let widths = [2, hidden, out];
++            let l = unsafe {
++                Layout::from_abi(
++                    3,
++                    widths.len(),
++                    widths.as_ptr(),
++                    (3 * hidden + (hidden + 1) * out) as usize,
++                    (2 + hidden + out) as usize,
++                )
++            }
++            .unwrap();
++            let params: Vec<f64> = (0..l.count).map(|i| match i % 5 {
++                0 => -0.0,
++                1 => tiny,
++                2 => -0.25,
++                3 => 0.5,
++                _ => 0.75,
++            }).collect();
++            let input = [-0.0, tiny, -3.0, 0.25, 2.0, -0.5];
++            for kind in 0..3 {
++                let mut p = params.clone();
++                let mut x = input;
++                if kind == 1 {
++                    x[2] = f64::MAX;
++                    p[0] = f64::MAX;
++                }
++                if kind == 2 {
++                    x[2] = f64::from_bits(0x7ff8_0000_0000_0011);
++                }
++                let mut scalar_a = vec![17.0; 3 * l.saved];
++                let mut scalar_y = vec![-19.0; 3 * out as usize];
++                let mut simd_a = scalar_a.clone();
++                let mut simd_y = scalar_y.clone();
++                let scalar = forward_dense(&l, &p, &x, &mut scalar_a, &mut scalar_y, accumulate_scalar);
++                let simd = forward_dense(&l, &p, &x, &mut simd_a, &mut simd_y, |s, w, v| unsafe {
++                    accumulate_simd(s, w, v)
++                });
++                let bits = |xs: &[f64]| xs.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
++                assert_eq!(scalar, if kind == 0 { 0 } else { 2 });
++                assert_eq!(scalar, simd);
++                assert_eq!(bits(&scalar_a), bits(&simd_a));
++                assert_eq!(bits(&scalar_y), bits(&simd_y));
++            }
++        }
++    }
++}

@@ -91,12 +91,8 @@ def cg_name(pid):
 
 
 def assert_identity(fd, cg, uid):
-    require(
-        group_fd(fd) == "/" + str(cg.relative_to("/sys/fs/cgroup")), "wrong membership"
-    )
-    rows = dict(
-        line.split(":", 1) for line in read_at(fd, "status").splitlines() if ":" in line
-    )
+    require(group_fd(fd) == "/" + str(cg.relative_to("/sys/fs/cgroup")), "wrong membership")
+    rows = dict(line.split(":", 1) for line in read_at(fd, "status").splitlines() if ":" in line)
     require(all(int(x) == uid for x in rows["Uid"].split()), "unexpected member UID")
     gid = pwd.getpwuid(uid).pw_gid
     require(all(int(x) == gid for x in rows["Gid"].split()), "unexpected member GID")
@@ -106,9 +102,7 @@ def assert_identity(fd, cg, uid):
 
 def mark_at(fd, name):
     require(name in {"stop", "release"}, "invalid marker name")
-    f = os.open(
-        name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644, dir_fd=fd
-    )
+    f = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644, dir_fd=fd)
     try:
         os.write(f, b"ready")
     finally:
@@ -121,9 +115,7 @@ def members(cg):
 
 def populated(cg):
     return (
-        dict(line.split() for line in (cg / "cgroup.events").read_text().splitlines())[
-            "populated"
-        ]
+        dict(line.split() for line in (cg / "cgroup.events").read_text().splitlines())["populated"]
         == "1"
     )
 
@@ -285,10 +277,7 @@ def memory(cg, uid, pid, identity):
         require(set(result) == {"Rss:", "Pss:"}, "incomplete smaps")
         after = assert_identity(fd, cg, uid)
         require(
-            before[0] != "Z"
-            and after[0] != "Z"
-            and after[1:] == before[1:]
-            and pid in members(cg),
+            before[0] != "Z" and after[0] != "Z" and after[1:] == before[1:] and pid in members(cg),
             "identity changed after smaps",
         )
         return result
@@ -333,8 +322,7 @@ def run_case(root, uid, script, mode, chromium, summary):
         "leaf not root-owned",
     )
     require(
-        (cg.stat().st_mode & 0o022) == 0
-        and ((cg / "cgroup.procs").stat().st_mode & 0o022) == 0,
+        (cg.stat().st_mode & 0o022) == 0 and ((cg / "cgroup.procs").stat().st_mode & 0o022) == 0,
         "leaf permits migration",
     )
     require(empty(cg), "leaf not initially empty")
@@ -347,9 +335,7 @@ def run_case(root, uid, script, mode, chromium, summary):
     directory.mkdir(mode=0o700)
     os.chown(directory, uid, pwd.getpwuid(uid).pw_gid)
     parent_fd = os.open(parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-    child_fd = os.open(
-        "markers", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent_fd
-    )
+    child_fd = os.open("markers", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent_fd)
 
     def check_dirs():
         for fd, path, owner in ((parent_fd, parent, 0), (child_fd, directory, uid)):
@@ -404,9 +390,7 @@ def run_case(root, uid, script, mode, chromium, summary):
                 observed_rss_kib=max(r[3] for r in rows),
                 observed_pss_kib=max(r[4] for r in rows),
             )
-            require(
-                gap <= 2 * INTERVAL and duration <= INTERVAL, "resource cadence failed"
-            )
+            require(gap <= 2 * INTERVAL and duration <= INTERVAL, "resource cadence failed")
             mark_at(child_fd, "stop")
         else:
             z, detached = json.loads(ready_text)
@@ -508,8 +492,7 @@ def main():
     )
     scope = cg_name("self")
     require(
-        scope.startswith("/system.slice/cl-max06a-preflight-")
-        and scope.endswith(".service"),
+        scope.startswith("/system.slice/cl-max06a-preflight-") and scope.endswith(".service"),
         "unexpected unit",
     )
     root = Path("/sys/fs/cgroup") / scope.lstrip("/")
@@ -526,9 +509,7 @@ def main():
     }
     try:
         for mode in ("natural", "survivor", "browser"):
-            run_case(
-                root, args.uid, Path(__file__).resolve(), mode, args.chromium, summary
-            )
+            run_case(root, args.uid, Path(__file__).resolve(), mode, args.chromium, summary)
     except Exception as exc:
         # Safe summary only: no exception strings with paths/PIDs.
         summary["failure_type"] = (

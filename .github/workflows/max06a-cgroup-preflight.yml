@@ -37,7 +37,7 @@ jobs:
           PY
           )"
           script="$PWD/tests/performance/max06a_cgroup_preflight.py"
-          printf '%s  %s\n' 'b62542c3626a6bcee499316bafb9b80406dbf27c317a6d97fcf297c8a035801d' "$script" | sha256sum -c -
+          printf '%s  %s\n' 'aae63f3ca4d181fbde96322f1c00cc09489dd071895305f4179159272b17f585' "$script" | sha256sum -c -
           test -x "$chromium"
           # Only root supervisor in a unique delegated transient unit.
           # Browser executable and all application children run under runner UID.

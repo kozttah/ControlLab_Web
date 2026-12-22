@@ -102,3 +102,23 @@ Ensaio de `3f9decf963536188a2643336491c0ff3641e7633`, base de coordenação `2e0
 Erro absoluto máximo abaixo de 7,16e-8 em WebGPU e 4,45e-16 em Rust. Em 20×4 com 1024 estados, preparação mais primeira execução levou 189,8 ms no Rust e 224,0 ms no WebGPU. Reutilizar o pipeline é importante. Com 16 estados, as diferenças em 12×4 e 20×4 são pequenas diante da dispersão.
 
 O resultado compara implementações de RK4 (f32 especializado e f64 com fita). Não separa precisão, especialização e hardware. Não combinar com os ganhos SIMD de MLP em `6ecf795b` ou RK4 residente em `b3a83f7`. Próximos controles incluem restrições e alvo ativos, especialização equivalente, replicação em outros dispositivos e medição da busca completa. Nenhuma alteração de interface ou roteamento solicitada.
+
+## WG-02 · 22/12 UTC · Notebook, Firefox no Windows
+
+Ensaio de `3f9decf9` com os mesmos hashes de binário, entradas e shaders do corpus congelado. Firefox 162, fallback falso, fabricante e arquitetura não informados. Mesmo procedimento do celular, navegador diferente. Tempos de lote em ms, mediana (Q3 − Q1) de nove amostras após a primeira. Tempos registrados em milissegundos inteiros, zero não permite estimar uma razão.
+
+| Lote | Perfil | Rust/WASM | WebGPU | Rust / WebGPU |
+| ---: | ---: | ---: | ---: | ---: |
+| 16 | 6×2 | 0 (1) | 100 (2) | — |
+| 16 | 12×4 | 4 (1) | 99 (8) | 0,040× |
+| 16 | 20×4 | 5 (2) | 99 (8) | 0,051× |
+| 256 | 6×2 | 2 (0) | 100 (3) | 0,020× |
+| 256 | 12×4 | 20 (1) | 97 (43) | 0,206× |
+| 256 | 20×4 | 35 (6) | 85 (71) | 0,412× |
+| 1024 | 6×2 | 16 (1) | 99 (35) | 0,162× |
+| 1024 | 12×4 | 217 (115) | 86 (7) | 2,523× |
+| 1024 | 20×4 | 150 (68) | 81 (12) | 1,852× |
+
+Erro máximo WebGPU inferior a 7,38e-8. De 9.792 a 15.593.472 bytes de entrada e saída por lote, as medianas WebGPU ficaram entre 81 e 100 ms. Em 12×4 com 256 estados, o WebGPU leva 98 ms de mediana quando abre a rodada e 55 ms quando vem depois do Rust. A ordem alternada também muda o intervalo entre submissões. Hipótese de latência de sincronização a investigar. Não há isolamento do custo de cópia ou evidência suficiente para atribuir a diferença ao navegador. Rust também apresentou dispersão elevada nos maiores lotes.
+
+Próximo controle sugerido para WG-02: repetir no mesmo computador em Chrome, separar lotes consecutivos de alternados, medir cópia sem RK4 e várias submissões com uma única leitura final. Manter a comparação Rust/SIMD separada e não mudar o roteamento.

@@ -192,12 +192,15 @@
     },
     {
       "id": "EPI-15",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "depends": [
         "EPI-14"
       ],
       "acceptance": "Reproduzir exemplos do artigo, executar regressões e entregar auditoria independente e proposta de integração revisada.",
-      "plan": "REABERTURA_EPI_11_15.md#epi-15"
+      "plan": "REABERTURA_EPI_11_15.md#epi-15",
+      "base": "742ea97f174c9e0e3b7b7aaa34e5eda8f1a5b423",
+      "harness": "epi15_paper_cases.html",
+      "evidence": "2026-12-22 F9 accepted. Chromium/SwiftShader PASS EPI-15 (console_warns=0) e regressões limpas nos 12 harnesses (EPI-01..15) + coletor ControlLab-suite/3 (pack-suite.mjs --epi-only, SHA-256 e7fcdd5dae468359fbf56f22d806cd3fa6a55b680f15e97527857aed95bdec6a, export JSON status=complete errors=0). Casos Campos et al. (Alg. 2 mono-objetivo, RK4 f64 4 subpassos + permanência, N=48): flow2d_obstacle_time EPI J=1.2375 vs VI 9-ações J=1.0542 (ambos 48/48, 0 colisões, fp32/f64=6.53e-6); flow2d_obstacle_energy EPI J=1.0421 (48/48) vs VI J=1.0573 (44/48, fp32/f64=4.53e-5); coupled3d_flow_energy 3D acoplado trilinear (729 nós) EPI J=0.4205 (48/48) vs VI 27-ações J=0.7727 (23/48, fp32/f64=1.46e-5); maskMismatches=0 nos 3 casos. INTEGRATION_PROPOSAL.md revisada com production_enabled=false. Ver epi15-results.json e README."
     }
   ],
   "reopening": {

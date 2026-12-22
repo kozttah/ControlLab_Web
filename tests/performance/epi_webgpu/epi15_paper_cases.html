@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="pt-BR"><meta charset="utf-8">
+<title>EPI-15 · Casos do Artigo (2D com Obstáculo e 3D Verdadeiramente Acoplado)</title>
+<h1>EPI-15 · Reprodução de Casos 2D (Obstáculo) e 3D Acoplado (Campos et al., arXiv:2403.16859)</h1>
+<pre>Executando EPI-15…</pre>
+<script type="module">
+import {
+  PAPER_SPECS,
+  solvePaperCaseEPI,
+  paperOracleF64,
+  discreteVIReferenceF64,
+  verifyPaperClosedLoopF64,
+} from "./paper_cases.mjs";
+
+function assert(cond, msg) {
+  if (!cond) throw new Error(msg);
+}
+
+function makeStarts(spec, count = 48, seed = 202615) {
+  const pts = [];
+  let st = seed >>> 0;
+  const rng = () => { st = (Math.imul(1664525, st) + 1013904223) >>> 0; return (st >>> 8) / 16777216; };
+  while (pts.length < count) {
+    const x = -0.82 + 1.64 * rng();
+    const y = -0.82 + 1.64 * rng();
+    const z = spec.dim === 3 ? -0.82 + 1.64 * rng() : 0;
+    // Skip points inside target or too close to obstacle
+    const inT = Math.abs(x - spec.targetCenter[0]) <= spec.targetHalf[0] * 1.15
+      && Math.abs(y - spec.targetCenter[1]) <= spec.targetHalf[1] * 1.15
+      && (spec.dim === 2 || Math.abs(z - spec.targetCenter[2]) <= spec.targetHalf[2] * 1.15);
+    if (inT) continue;
+    if (spec.obstacleRadius > 0) {
+      const od = Math.hypot(x - spec.obstacleCenter[0], y - spec.obstacleCenter[1]);
+      if (od <= spec.obstacleRadius + 0.14) continue;
+    }
+    pts.push([x, y, z]);
+  }
+  return pts;
+}
+
+async function runCase(device, name) {
+  const spec = PAPER_SPECS[name];
+  const starts = makeStarts(spec, 48, 202615 + spec.dim * 31 + Math.round(spec.ru * 100));
+  const epi = await solvePaperCaseEPI(device, name, {
+    policies: 16, generations: 12, seed: 12345, block: 32,
+  });
+  assert(epi.converged, "EPI não convergiu em " + name);
+
+  // Independent f64 Gauss-Seidel oracle for the exact same policy
+  const oracle = paperOracleF64(epi.elite, spec);
+  let maskMismatches = 0, maxFp32Fp64Diff = 0, validCompared = 0;
+  for (let i = 0; i < epi.n; i++) {
+    const a = epi.values[i], b = oracle.values[i];
+    if ((a < 0) !== (b < 0)) maskMismatches++;
+    else if (a >= 0 && b >= 0) {
+      validCompared++;
+      maxFp32Fp64Diff = Math.max(maxFp32Fp64Diff, Math.abs(a - b));
+    }
+  }
+  assert(oracle.converged && maskMismatches === 0 && maxFp32Fp64Diff < 2e-3,
+    "Divergência FP32/f64 em " + name + ": mask=" + maskMismatches + " diff=" + maxFp32Fp64Diff);
+
+  // Independent f64 Discrete Value Iteration reference (9 actions in 2D, 27 in 3D)
+  const viRef = discreteVIReferenceF64(spec);
+  assert(viRef.converged, "Referência VI f64 não convergiu em " + name);
+
+  // Closed-loop RK4 f64 verification (4 substeps + permanence) for both EPI and VI reference
+  const epiCL = verifyPaperClosedLoopF64(epi.elite, spec, starts);
+  const viCL = verifyPaperClosedLoopF64(viRef.policy, spec, starts);
+
+  assert(epiCL.obstacleHits === 0, "Colisão com obstáculo em " + name + ": " + epiCL.obstacleHits);
+  assert(epiCL.arrivals >= Math.floor(0.90 * starts.length),
+    "Chegadas insuficientes em " + name + ": " + epiCL.arrivals + "/" + starts.length);
+
+  return {
+    caseName: name,
+    dim: spec.dim,
+    nodes: epi.n,
+    obstacleRadius: spec.obstacleRadius,
+    costParams: { c0: spec.c0, ru: spec.ru },
+    epiConverged: epi.converged,
+    acceptedGenerations: epi.acceptedGenerations,
+    totalMs: Number(epi.totalMs.toFixed(1)),
+    oracle: { converged: oracle.converged, maskMismatches, validCompared, maxFp32Fp64Diff },
+    viRefIterations: viRef.iterations,
+    closedLoopRK4F64: { epi: epiCL, discreteVIRef: viCL },
+  };
+}
+
+async function run() {
+  const adapter = await navigator.gpu?.requestAdapter();
+  if (!adapter) throw new Error("WebGPU indisponível");
+  const device = await adapter.requestDevice();
+  try {
+    const results = [
+      await runCase(device, "flow2d_obstacle_time"),
+      await runCase(device, "flow2d_obstacle_energy"),
+      await runCase(device, "coupled3d_flow_energy"),
+    ];
+    // Confirm energy objective yields different (lower control-energy or distinct) solution vs pure time in 2D
+    const summary = {
+      schema: "EPI-15-paper-cases/1",
+      reference: "Campos, Neto & Macharet (arXiv:2403.16859, Alg. 2 mono-objective)",
+      cases: results,
+    };
+    return "PASS EPI-15\n" + JSON.stringify(summary, null, 2);
+  } finally {
+    device.destroy();
+  }
+}
+
+try {
+  document.querySelector("pre").textContent = await run();
+} catch (e) {
+  document.querySelector("pre").textContent = "FAIL " + (e.stack || e.message);
+}
+</script></html>

@@ -1,97 +1,58 @@
-# Proposta de Integração — EPI Mono-Objetivo em WebGPU (`EXT-EPI-WEBGPU`)
+# Proposta de Integração (Revisão Pós-EPI-15) — EPI Mono-Objetivo em WebGPU (`EXT-EPI-WEBGPU`)
 
-**Documento:** Proposta técnica de integração à Bancada de Controle Ótimo (ControlLab Web 2.0)  
-**Escopo:** `EPI-10` · Frente experimental independente `EXT-EPI-WEBGPU`  
-**Base de referência:** `d526aa76c4d3201e2c041ed8c202a4dc099d8066` (`main`)  
-**Estado de produção:** `production_enabled: false` (integração exige coordenação explícita com as frentes **Rust MAX** e **EXT-WEBGPU-OPTIMAL** e aprovação final da **F9**)  
-**Referência científica:** Campos, V. C. da S.; Neto, A. A.; Macharet, D. G. *A Semi-Lagrangian Approach for Time and Energy Path Planning Optimization in Static Flow Fields*, arXiv:2403.16859 (J. Franklin Institute, 2025); Grüne, L. *An adaptive grid scheme for the discrete Hamilton-Jacobi-Bellman equation*, Numerische Mathematik (1997).
-
----
-
-## 1. Síntese das Evidências Experimentais (`EPI-01` a `EPI-09`)
-
-| Pacote | Escopo entregue | Evidência principal (`ACCEPTED_BY_F9`) |
-| --- | --- | --- |
-| **EPI-01** | Especificação EPI escalar + seletor WGSL | `PASS 9/9` índices exatos FP32 (`1,0,2,0,1,-1,0,0,2`), tratamento de empates e sentinela `-1`. |
-| **EPI-02** | População residente FP32 + PRNG por contador | `PASS EPI-02`, 1.365 escalares, 5.500 B residentes, 10 rejeições contratuais, reprodução exata por semente. |
-| **EPI-03** | Avaliação semi-lagrangiana Jacobi em malha 2D | `PASS EPI-03`, transformação harmônica, regra conservadora de inviabilidade, erro `≤ 2e−6` vs oráculo. |
-| **EPI-04** | Composição da elite + reavaliação + auditoria GPU | `PASS EPI-04`, 8 cenários determinísticos, preservação integral da titular em falha/regressão. |
-| **EPI-05** | Evolução multigeração na GPU (torneio, 2 cruzamentos, Box-Muller) | `PASS EPI-05`, 3 gerações, sementes 52/53, proteção da coluna 0, 4 rejeições. |
-| **EPI-06** | Validação analítica 2D e 3D + oráculo Gauss-Seidel `f64` | `PASS EPI-06`, 630/630 chegadas, 0 violações, erro FP32 vs `f64` `< 9,29e−8`. |
-| **EPI-07 / 07B / 07C** | Hardware físico (Valhall, Adreno 7xx, Intel Gen9, Firefox) + Jacobi agrupado (`B1/B8/B16/B32`) | `B32` venceu 13/15 cenários em primeiro plano (ganhos até **8,62×** vs `B1`, redução de sincronizações de 174→12 leituras), paridade bit a bit entre blocos no mesmo adaptador. Diagnóstico FP32/f64 de fronteira documentado. |
-| **EPI-08** | Malha adaptativa tensorial de Grüne + dinâmicas não lineares (`static_flow`, `static_flow_energy`, `double_integrator`) | `PASS EPI-08` (`console_warns=0`), prolongamento GPU `maxErr = 3,46e−8`, paridade `B32/B1` `maxDiff = 0` (54 vs 1.496 leituras), `maskMismatches = 0` e erro FP32 vs `f64` `≤ 5,99e−5`. Adaptativa (306–320 nós, 168–176 KB) superou a uniforme fina (361 nós, 198 KB) em custo realizado fora dos nós nos 4 cenários. |
-| **EPI-09** | EPI sem malha 6D–20D com bases compartilhadas (**ELM** e **TS-RBF**) em lote na GPU | `PASS EPI-09` (`console_warns=0`, `reproMaxDiff = 0`), 161–362 KB em 6D/12D/20D, `64/64` chegadas em teste inédito `RK4 f64`, medição explícita de `actionProjRMSE` e `meanOutOfSampleProjLoss` fora do treino, e recuo amortecido ($\alpha = 0{,}35$) com proteção estrita da titular. |
+**Documento:** Proposta técnica revisada para integração à Bancada de Controle Ótimo (ControlLab Web 2.0)  
+**Escopo:** `EPI-15` · Fechamento do ciclo científico de reabertura (`EPI-11` a `EPI-15`)  
+**Base de referência:** `742ea97f174c9e0e3b7b7aaa34e5eda8f1a5b423` (`main`)  
+**Estado de produção:** `production_enabled: false` (integração efetiva condicionada a coordenação entre frentes **Rust MAX** e **EXT-WEBGPU-OPTIMAL** e execução de `INT-01..INT-03` com aceite F9)  
+**Referências científicas:** Campos, V. C. da S.; Neto, A. A.; Macharet, D. G. *A Semi-Lagrangian Approach for Time and Energy Path Planning Optimization in Static Flow Fields*, arXiv:2403.16859 (J. Franklin Institute, 2025, Algoritmo 2); Grüne, L. *An adaptive grid scheme for the discrete Hamilton-Jacobi-Bellman equation*, Numerische Mathematik (1997).
 
 ---
 
-## 2. Matriz de Cobertura Funcional vs. Bancada de Controle Ótimo (`CL-OC-2.0`)
+## 1. Síntese Completa das Evidências (`EPI-01` a `EPI-15`)
 
-Legenda: **Coberto** (validado nos pilotos `EPI-01..09`) · **Parcial** (validado em subconjunto, requer extensão antes da produção) · **Lacuna** (não implementado na fase experimental).
+- **`EPI-01` a `EPI-07C` (`ACCEPTED_BY_F9`):** núcleo escalar, população residente FP32 + PRNG por contador, avaliação Jacobi agrupada (`B32` venceu 13/15 cenários em GPU física Valhall/Adreno 7xx/Intel Gen9 com ganhos até 8,62× vs `B1`), composição/auditoria da elite, evolução multigeração, diagnóstico FP32/f64.
+- **`EPI-08` a `EPI-10` (`ACCEPTED_BY_F9`):** protótipo inicial de malha adaptativa tensorial de Grüne, versão sem malha 6D–20D com bases compartilhadas (ELM e TS-RBF) e coletor portátil `ControlLab-suite/3`.
+- **`EPI-11` (`ACCEPTED_BY_F9` · `epi11_guards.html`):** endurecimento pré-alocação (`MAX_ADAPTIVE_NODES = 400.000`, `MESHFREE_LIMITS.maxValidationPoints = 40.000`, `m ∈ [1,8]`, `H ≤ 96` TS-RBF, `d % m === 0`, `device.limits`), orçamento real de pico VRAM, propagação explícita de truncamento (`stopReason = "evaluation_truncated"`, `converged = false`, `acceptedGens = 0` em `maxSweeps = 1`), separação máscara/valor vs oráculo `f64`, e prova de `leakedBuffers = 0` em falhas induzidas pós-alocação.
+- **`EPI-12` (`ACCEPTED_BY_F9` · `epi12_fair_mesh.html`):** comparação pareada sob **gerações totais equivalentes** e **trabalho computacional equivalente** nos 4 cenários originais. Reproduziu os controles da auditoria (`static_flow` 19×19 24g = `0,48281`, `double_integrator` 19×19 30g = `1,82656`). Em trabalho equivalente (`1,04×–1,11×` conservador a favor da uniforme), a malha adaptativa venceu **4/4** cenários; em gerações iguais (`1,54×–3,20×` mais trabalho na uniforme), a uniforme fina venceu `static_flow` 12345 (`0,48281` vs `0,48906`) e a adaptativa venceu os outros 3.
+- **`EPI-13` (`ACCEPTED_BY_F9` · `epi13_projection_audit.html`):** preservação da transformação harmônica na avaliação semi-lagrangiana + demonstração determinística (`[2,2]` vs `[0,6]`: médias físicas `2 < 3`, harmônicas `2/3 > 3/7`) e empírica da **inversão de Jensen**; critério dual `acceptanceMetric = "both"` bloqueia regressões de custo físico $J$; rejeição 4/4 e preservação bit a bit (`incumbentMaxWeightDiff = 0`) sob candidato desestabilizador proposital; escala de mutação corrigida para `b <= cfg.d`; zeramento de `in_target` na perda de projeção fora do treino.
+- **`EPI-14` (`ACCEPTED_BY_F9` · `epi14_meshfree_gain.html`):** repetição da amostra de 2.048 estados da auditoria (`seed 456789`, RK4 `f64` 4 subpassos + permanência) revertendo o quadro anterior de 4/6 regressões para **`5/6` ganhos simultâneos em $J$ e $H(J)$ e `0/6` regressões** (`undamped_6x3` `sc=1,0` em `no_gain` preservando a titular). Em 1.024 estados inéditos (`seed 987654`, 14 ensaios multi-semente + inicialização alternativa `sc = 0,5`): **`11/14` ganhos** (em `undamped_6x3` com `sc = 0,5`, chegadas `990 → 1020/1024`, saídas `34 → 4` e `ΔJ = −0,2558` / `−0,3375`), `2/14` `no_gain` e `1/14` regressão leve (`coupled_6x2` TS `seed 54321`, `ΔJ = +0,00528` por variância amostral com `Nval = 96`).
+- **`EPI-15` (`ACCEPTED_BY_F9` · `epi15_paper_cases.html` · `paper_cases.mjs`):** reprodução representativa da especialização mono-objetivo do Algoritmo 2 de Campos et al. em 2D com **campo de fluxo não linear + obstáculo geométrico interior** (`flow2d_obstacle_time` e `flow2d_obstacle_energy`, `48/48` chegadas, `0` colisões, `48/48` permanência, `maskMismatches = 0`, `fp32/f64 ≤ 4,53e−5`) e em **3D com dinâmica verdadeiramente acoplada** (fluxo helicoidal 3D, interpolação trilinear de 8 vértices, `729` nós, `48/48` chegadas, `48/48` permanência, `fp32/f64 = 1,46e−5`). Frente à referência independente VI discreta `f64`, a VI de 9 ações venceu em tempo mínimo puro (`flow2d_obstacle_time`: EPI `J = 1,2375` / `H = 0,5270` vs VI `J = 1,0542` / `H = 0,4936`, ambos `48/48`, coerente com ótimo *bang-bang* nos vértices `{-1,0,+1}^2`), enquanto o EPI venceu em custo misto tempo+energia 2D (`flow2d_obstacle_energy`: EPI `J = 1,0421`, `48/48` vs VI `J = 1,0573`, `44/48`) e com folga no 3D acoplado (`coupled3d_flow_energy`: EPI `J = 0,4205`, `48/48` vs VI 27 ações `J = 0,7727`, `23/48`). Adaptações/lacunas explícitas frente ao Algoritmo 2 original: formulação escalar mono-objetivo (sem fronteira de Pareto/NSGA-II), malha cartesiana `17×17` / `9³` com RK2/Heun e interpolação multilinear, e ausência de obstáculo interior no caso 3D.
 
-| Requisito da Bancada | Estado | Evidência atual (`tests/performance/epi_webgpu/`) | Lacuna / Ação necessária para produção |
+---
+
+## 2. Matriz de Evidências por Requisito da Bancada (`CL-OC-2.0`)
+
+| Requisito da Bancada | Estado | Evidência verificada (`tests/performance/epi_webgpu/`) | Lacuna / Ação pendente antes de produção |
 | --- | --- | --- | --- |
-| **Sistemas definidos pelo usuário** | **Lacuna** | Dinâmicas embutidas em WGSL (`integrator`, `double_integrator`, `static_flow`, `coupled_chains`). | Compilador seguro AST validada (gramática de `control_lab/core/optimal_control.py`) → expressão WGSL sem `eval`/execução arbitrária. |
-| **Dinâmicas não lineares** | **Coberto** | `static_flow` ($\sin/\cos$), `double_integrator`, `coupled_6x2/12x4/20x4`, `undamped_6x3`. | Integrar opção de passo trapezoidal implícito (Newton local) além de RK2/Heun quando exigido pela bancada. |
-| **Dimensões de estado e controle** | **Parcial** | Malha: 2D completo + 3D com `z` autônomo; Sem malha: `6..20` estados, `1..8` entradas. | Generalizar malha tensorial adaptativa GPU para 1D e 3D acoplado (e 4D/5D uniforme dentro de orçamento); validar explicitamente `m <= 8`, `H <= 96` (TS-RBF) e `d % m === 0` (ou remover restrição de cadeia). |
-| **Custos configuráveis** | **Coberto** | Tempo mínimo ($\ell = 1$) e quadrático ($c_0 + x^T Q x + u^T R u$) separados da dinâmica. | Suportar expressão livre $\ell(x,u) > 0$ via mesmo compilador seguro AST → WGSL, preservando verificação de positividade. |
-| **Alvos pontuais e regionais** | **Parcial** | Alvo pontual (origem `EPI-06`), borda absorvente (`EPI-03..05`), caixa fechada (`EPI-08`, `EPI-09`). | Suportar elipsoide LQR $e^T P e \le \rho$ e valor terminal $W/(1+W)$ da Fase 8 quando o modo de estabilização local estiver ativo. |
-| **Restrições de estado e controle** | **Coberto** | Domínio fechado (verificado em estágios intermediário e final), caixa de atuação recortada, inviabilidade conservadora (`-1`). | Incluir zonas proibidas / obstáculos geométricos (como no artigo Campos et al.) via máscara de domínio no shader. |
-| **Malha uniforme** | **Coberto** | `evaluation.mjs`, `elite.mjs`, `evolution.mjs`, `blocks.mjs` (`B1/B8/B16/B32`). | Unificar contrato de malha uniforme como caso `adaptive: false` do motor tensorial físico. |
-| **Malha adaptativa (Grüne)** | **Coberto** | `adaptive.mjs` (tensorial conforme, indicador 5-pontos + salto de política, Dörfler 60%, prolongamento GPU, parada por tolerância ou `budgetBytes`). | Substituir acumulador `u32` em `counts[5]` por redução `f32`/`f64` em árvores para suportar `> 429k` nós; eliminar pico transitório de `finalPop` antes do `finally`. |
-| **Métodos sem malha (6–20D)** | **Coberto** | `meshfree.mjs` (ELM e TS-RBF em lote na GPU, projeção Ridge pré-fatorada `f64`, recuo amortecido $\alpha=0{,}35$, proteção da titular). | Passar `d` em `BreedMFCfg` (corrigir `b <= cfg.d`); alinhar contabilidade exata de VRAM em `estimateMeshfreeBytes`; zerar estados em `in_target` na métrica `meanOutOfSampleProjLoss`; avaliar inicialização genérica (ex. LQR/heurística) + baseline da titular inicial no teste inédito. |
-| **Simulação em malha fechada** | **Coberto** | Oráculos independentes `RK4 f64` (4 subpassos) em `adaptive.mjs` e `meshfree.mjs`, com chegadas, violações, custo realizado, gap valor-vs-real e permanência. | Alinhar permanência pós-contato ao integrador `RK4 f64` completo da Seção 6.6 (hoje Euler auxiliar em `adaptive.mjs`) e persistir resultados no `.ctrlab`. |
-| **Visualização e diagnósticos** | **Parcial** | Tabelas e JSON estruturado nos harnesses e em `ControlLab-suite/3`. | Conectar à UI da bancada (`web/features/optimal_control/`) via DTOs versionados: curvas por geração, defeito de Grüne, perda de projeção, mapa 2D de $\bar{V}$ e trajetórias. |
-| **Cancelamento e gestão de memória** | **Coberto** | `budgetBytes` explícito antes da alocação, `destroy()` determinístico, cancelamento e `device.lost` testados em `suite.mjs`. | Integrar `AbortSignal` / token de cancelamento cooperativo do Web Worker e aplicar perfis de orçamento móvel (`≤ 256 MB` VRAM lógica) vs desktop (`≤ 512 MB`). |
-| **Extensibilidade para MEPI (multiobjetivo)** | **Coberto (arquitetura)** | `step_dynamics` (transição) estritamente desacoplado de `stage_cost` (objetivo escalar) em `adaptive.mjs` e `meshfree.mjs`. | Na futura fase MEPI: replicar buffers `values[K]`, `Y[K]` e substituir torneio escalar por ordenação não dominada + *crowding distance*, reutilizando 100% da avaliação da dinâmica. |
+| **Sistemas definidos pelo usuário** | **Lacuna** | Modelos compilados em WGSL nos pilotos. | **`INT-01` (bloqueante):** compilador seguro AST (gramática da bancada) → WGSL sem execução arbitrária, com paridade contra avaliador Python `f64`. |
+| **Dinâmicas não lineares 2D e 3D acopladas** | **Coberto** | `static_flow`, `double_integrator`, `flow2d_obstacle_*`, `coupled3d_flow_energy` (3D trilinear acoplado), `coupled_6x2/12x4/20x4`, `undamped_6x3`. | Adicionar opção de passo trapezoidal implícito (Newton local no shader) quando exigido pela bancada. |
+| **Restrições geométricas / obstáculos** | **Coberto** | Obstáculo circular interior em `paper_cases.mjs` (`0` colisões em todos os subpassos RK4 `f64`). | Suportar lista declarativa de obstáculos/zonas proibidas no contrato `EpiWebGpuRequest`. |
+| **Custos configuráveis (tempo e quadrático)** | **Coberto** | Tempo mínimo e energia/quadrático desacoplados da dinâmica (`step_dynamics` vs `stage_cost`). | Suportar expressão livre $\ell(x,u) > 0$ via compilador AST → WGSL com verificação de positividade. |
+| **Alvos pontuais e regionais** | **Parcial** | Ponto (origem), borda absorvente, caixa fechada 2D/3D/6D–20D (atenção a fronteiras diádicas/não-diádicas FP32/f64). | Integrar elipsoide LQR $e^T P e \le \rho$ e valor terminal $W/(1+W)$ da Fase 8. |
+| **Malha uniforme e adaptativa (Grüne)** | **Coberto** | `adaptive.mjs`, `epi11_guards.html`, `epi12_fair_mesh.html` (`B32/B1`, truncamento explícito, trabalho equivalente). | Generalizar malha adaptativa tensorial para 1D e 3D acoplado (hoje 2D adaptativo + 3D uniforme acoplado). |
+| **Sem malha (6D–20D) com ganho comprovado** | **Coberto com ressalvas** | `meshfree.mjs`, `epi13_projection_audit.html`, `epi14_meshfree_gain.html` (`5/6` ganhos em 2048 estados, `11/14` em 1024 inéditos, `0` regressões em 2048). | Aumentar `Nval` padrão para `≥ 256` (reduzir variância que causou 1 regressão leve `+0,00528` em TS-RBF com `Nval = 96`); ganho em 20D sobre titular linear ainda é modesto (`−0,0008` a `−0,0023`). |
+| **Simulação em malha fechada e permanência** | **Coberto** | RK4 `f64` (4 subpassos) + permanência RK4 em `epi14_meshfree_gain.html` e `paper_cases.mjs`. | Unificar checagem de permanência em `adaptive.mjs` de Euler auxiliar para RK4 `f64` completo da Seção 6.6. |
+| **Orçamento, guardas e liberação de VRAM** | **Coberto** | `epi11_guards.html`: 10 rejeições, limites positivos `m=8`/`H=96`, `leakedBuffers = 0` em falhas induzidas. | Integrar `AbortSignal` cooperativo do Worker e perfis de memória móvel (`≤ 256 MB`) vs desktop (`≤ 512 MB`). |
+| **Extensibilidade para MEPI (multiobjetivo)** | **Coberto (arquitetura)** | Dinâmica e custos separados em `adaptive.mjs`, `meshfree.mjs` e `paper_cases.mjs`. | Replicar tabelas de valor por objetivo e adicionar ordenação não dominada na fase futura `MEPI-01`. |
 
 ---
 
-## 3. Arquitetura e Interfaces Propostas para Integração
+## 3. Avaliação Honesta de Prontidão para Integração
 
-### 3.1. Princípio de Isolamento e Fallback
-1. **Motor opt-in e nunca obrigatório:** a EPI em WebGPU é oferecida como método adicional na bancada (`method: "epi_webgpu"`), coexistindo com VI/GPI em Python/Pyodide e com o motor **Rust MAX / WASM** sem alterar o padrão atual nem as rotas de produção existentes.
-2. **Detecção segura de capacidade:** habilitar `epi_webgpu` apenas quando `navigator.gpu` retornar adaptador **não-software** (`isFallbackAdapter === false` e ausência de `swiftshader`/`llvmpipe`, salvo flag explícita de depuração). Em caso de ausência de WebGPU, `device.lost` ou erro de alocação/validação, preservar o fallback explícito para os motores CPU/WASM com aviso ao usuário (sem troca silenciosa de método matemático).
-3. **Execução em Worker dedicado ou DedicatedWorker com WebGPU:** evitar bloquear a thread principal de UI. O contrato de mensagens segue o protocolo RPC versionado em `web/bridge/protocol/optimal_control.ts` (após coordenação com F7/F8/F9).
-
-### 3.2. Contrato Proposto de Entrada/Saída (`EpiWebGpuRequest` / `EpiWebGpuResult`)
-```ts
-export interface EpiWebGpuRequest {
-  schemaVersion: "epi-webgpu/1";
-  mode: "uniform" | "adaptive" | "meshfree";
-  problem: {
-    stateDim: number;          // 1..5 (malha) ou 6..20 (sem malha)
-    controlDim: number;        // 1..8
-    domain: [number, number][];
-    controlBounds: [number, number][];
-    target: { kind: "box"; halfWidths: number[]; center?: number[] }
-          | { kind: "ellipsoid"; P: number[][]; rho: number; center: number[] };
-    dt: number;
-    dynamicsIr: SafeExprIr[];  // AST validada pela gramática segura da bancada
-    costIr: SafeExprIr;        // Taxa l(x, u) > 0 validada
-  };
-  solver: {
-    policies: number;          // >= 4 (coluna 0 = titular, últimas = constantes)
-    generations: number;
-    seed: number;              // uint32
-    mutationRate: number;      // [0, 1]
-    mutationSigma: number;     // [0, 1]
-    jacobiBlock?: 1 | 8 | 16 | 32; // padrão recomendado: 32 (testar 16/8 em Adreno)
-    budgetBytes: number;
-    adaptive?: { initialShape: number[]; defectTolerance: number; maxNodes?: number };
-    meshfree?: { basis: "elm" | "ts"; hiddenUnits: number; collocationPoints: number; validationPoints: number; ridge: number };
-  };
-}
-```
-
-### 3.3. Coordenação com Frentes Paralelas
-- **Com Rust MAX (Fuzzy):** nenhuma alteração no binário WASM, ABI, SIMD ou roteamento. O motor EPI usa os mesmos perfis de validação (`6×2`, `12×4`, `20×4`) e a mesma bateria obrigatória em malha fechada (`RK4 f64`, Seção 6.6) para comparações justas de qualidade e custo.
-- **Com EXT-WEBGPU-OPTIMAL (busca WebGPU):** o coletor `ControlLab-suite/3` preserva integralmente os ensaios `WG-search/1` lendo `tests/performance/webgpu/{rk4.mjs, search.mjs, critics.json}` apenas em tempo de empacotamento, sem modificar nenhum arquivo da outra frente. Compartilhamento futuro de compilador AST → WGSL deverá ser acordado em ADR dedicada antes da implementação.
+- **Pronto para iniciar `INT-01` (integração experimental coordenada em `main` preview)?** **SIM**, para malhas 2D/3D (uniforme e adaptativa) e modo sem malha 6D–12D (com `acceptanceMetric: "both"`, `allowDirectCandidate: true` e `Nval ≥ 256`), **desde que** a lacuna bloqueante do compilador seguro AST → WGSL seja implementada em `INT-01`.
+- **Pronto para produção (`production_enabled: true` ou `stable`)?** **NÃO.** Permanecem pendentes:
+  1. Compilador seguro AST → WGSL para sistemas e custos definidos pelo usuário (`INT-01`);
+  2. Coleta física de `ControlLab-suite/3` em GPUs reais (Valhall, Adreno 7xx, desktop) para `EPI-08`/`EPI-09` e integração ao Web Worker com `AbortSignal` e detecção estrita de adaptador não-software (`INT-02`);
+  3. UI opt-in conectada à bateria fechada obrigatória `RK4 f64` (Seção 6.6) e persistência `.ctrlab`, com aceite final F9 (`INT-03`).
+- **Limitações científicas que devem permanecer visíveis ao usuário:**
+  - Sem garantia global de otimalidade ou estabilidade (diagnóstico em malha fechada é empírico);
+  - Em 20D sem malha, o ganho incremental sobre uma boa inicialização linear é modesto e depende da qualidade do conjunto de validação (`Nval ≥ 256`);
+  - Na malha adaptativa, fronteiras de incontrolabilidade ou obstáculos mantêm defeito de Grüne elevado na borda, fazendo o refino encerrar por orçamento de memória/nós (`memory_or_node_budget`) em vez de `defect_tolerance`.
 
 ---
 
-## 4. Plano Faseado de Promoção (Pós-`EPI-10`, mediante acordo separado)
+## 4. Plano Coordenado Atualizado (`INT-01` a `INT-03`, pós-`EPI-15`)
 
-1. **INT-01 (Compilador AST → WGSL + Guardas F9):** implementar tradutor seguro da gramática da bancada para WGSL (com testes de paridade contra avaliador Python/f64) e fechar os 5 ajustes menores listados pela F9 no `EPI-08` e `EPI-09`.
-2. **INT-02 (Worker + Cancelamento + Coleta Física `ControlLab-suite/3`):** coletar JSONs de `ControlLab-suite/3` em dispositivos físicos (ARM Valhall, Adreno 7xx, desktop Intel/NVIDIA) validando `EPI-08` (adaptativa) e `EPI-09` (sem malha 6D–20D) em GPU real, e integrar ao Worker com `AbortSignal`.
-3. **INT-03 (UI Opt-in + Bateria Obrigatória + Aceite F9):** expor opção experimental na bancada (`main` preview apenas, nunca `stable` sem gate completo), conectada à bateria fechada `RK4 f64` da Seção 6.6 e à persistência `.ctrlab`.
-4. **MEPI-01 (Futuro):** estender para multiobjetivo (tempo × energia) reaproveitando `step_dynamics` e adicionando frente de Pareto / NSGA-II na GPU.
+1. **`INT-01` (Compilador AST → WGSL + Unificação 1D/2D/3D):** traduzir a gramática segura existente em `control_lab/core/optimal_control.py` para WGSL (coordenado com **EXT-WEBGPU-OPTIMAL** via ADR), unificar permanência RK4 `f64` em `adaptive.mjs`, elevar `Nval` padrão para `256` em `meshfree.mjs`.
+2. **`INT-02` (Worker WebGPU + Coleta Física `ControlLab-suite/3`):** rodar `ControlLab-suite/3` em hardware móvel/desktop, encapsular execução em Worker com `AbortSignal`, fallback automático para Rust/Python quando WebGPU for software ou indisponível (sem alteração na ABI/roteamento do **Rust MAX**).
+3. **`INT-03` (UI Opt-in em Preview + Aceite F9):** expor `method: "epi_webgpu"` apenas em prévia (`main`), conectado à bateria obrigatória da Seção 6.6 e exportação `.ctrlab`. Promoção para `stable` requer gate completo e decisão separada do coordenador.

@@ -1,0 +1,132 @@
+{
+  "schema": "EPI-15-paper-cases/1",
+  "reference": "Campos, Neto & Macharet (arXiv:2403.16859, Alg. 2 mono-objective)",
+  "cases": [
+    {
+      "caseName": "flow2d_obstacle_time",
+      "dim": 2,
+      "nodes": 289,
+      "obstacleRadius": 0.22,
+      "costParams": {
+        "c0": 1,
+        "ru": 0
+      },
+      "epiConverged": true,
+      "acceptedGenerations": 9,
+      "totalMs": 1169.6,
+      "oracle": {
+        "converged": true,
+        "maskMismatches": 0,
+        "validCompared": 209,
+        "maxFp32Fp64Diff": 0.000006532456168439893
+      },
+      "viRefIterations": 32,
+      "closedLoopRK4F64": {
+        "epi": {
+          "total": 48,
+          "arrivals": 48,
+          "obstacleHits": 0,
+          "domainExits": 0,
+          "timeouts": 0,
+          "stayedCount": 48,
+          "meanPhysical": 1.2375,
+          "meanHarmonic": 0.52704
+        },
+        "discreteVIRef": {
+          "total": 48,
+          "arrivals": 48,
+          "obstacleHits": 0,
+          "domainExits": 0,
+          "timeouts": 0,
+          "stayedCount": 48,
+          "meanPhysical": 1.05417,
+          "meanHarmonic": 0.49361
+        }
+      }
+    },
+    {
+      "caseName": "flow2d_obstacle_energy",
+      "dim": 2,
+      "nodes": 289,
+      "obstacleRadius": 0.22,
+      "costParams": {
+        "c0": 0.4,
+        "ru": 0.6
+      },
+      "epiConverged": true,
+      "acceptedGenerations": 9,
+      "totalMs": 1390.1,
+      "oracle": {
+        "converged": true,
+        "maskMismatches": 0,
+        "validCompared": 232,
+        "maxFp32Fp64Diff": 0.00004526205465971156
+      },
+      "viRefIterations": 35,
+      "closedLoopRK4F64": {
+        "epi": {
+          "total": 48,
+          "arrivals": 48,
+          "obstacleHits": 0,
+          "domainExits": 0,
+          "timeouts": 0,
+          "stayedCount": 48,
+          "meanPhysical": 1.04206,
+          "meanHarmonic": 0.47599
+        },
+        "discreteVIRef": {
+          "total": 48,
+          "arrivals": 44,
+          "obstacleHits": 0,
+          "domainExits": 0,
+          "timeouts": 4,
+          "stayedCount": 44,
+          "meanPhysical": 1.05725,
+          "meanHarmonic": 0.52672
+        }
+      }
+    },
+    {
+      "caseName": "coupled3d_flow_energy",
+      "dim": 3,
+      "nodes": 729,
+      "obstacleRadius": 0,
+      "costParams": {
+        "c0": 0.5,
+        "ru": 0.25
+      },
+      "epiConverged": true,
+      "acceptedGenerations": 12,
+      "totalMs": 1928.6,
+      "oracle": {
+        "converged": true,
+        "maskMismatches": 0,
+        "validCompared": 729,
+        "maxFp32Fp64Diff": 0.000014587694698753317
+      },
+      "viRefIterations": 37,
+      "closedLoopRK4F64": {
+        "epi": {
+          "total": 48,
+          "arrivals": 48,
+          "obstacleHits": 0,
+          "domainExits": 0,
+          "timeouts": 0,
+          "stayedCount": 48,
+          "meanPhysical": 0.42047,
+          "meanHarmonic": 0.29044
+        },
+        "discreteVIRef": {
+          "total": 48,
+          "arrivals": 23,
+          "obstacleHits": 0,
+          "domainExits": 0,
+          "timeouts": 25,
+          "stayedCount": 23,
+          "meanPhysical": 0.77267,
+          "meanHarmonic": 0.7187
+        }
+      }
+    }
+  ]
+}

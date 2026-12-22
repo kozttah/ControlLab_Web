@@ -370,6 +370,29 @@ Base `55761198a0b6e7deb5e1d0f69e0db4c256eccbdf`. Harness em [epi14_meshfree_gain
 - **Limitações registradas:** (i) variância amostral com `Nval = 96` permitiu 1 regressão leve em TS-RBF (`+0,00528`) — recomendar `Nval ≥ 256` em produção; (ii) em `coupled_12x4`, ganhos médios convivem com distribuição assimétrica (`worsenedCount > improvedCount`, ganhos concentrados em estados mais custosos); (iii) em `coupled_20x4`, o ganho médio sobre a titular linear é modesto (`−0,0008` a `−0,0023`).
 - **Parecer F9:** `accepted` (22/12/2026).
 
+## EPI-15 · Reprodução representativa do artigo, regressão completa e proposta revisada
+
+Base `742ea97f174c9e0e3b7b7aaa34e5eda8f1a5b423`. Núcleo em [paper_cases.mjs](paper_cases.mjs), harness em [epi15_paper_cases.html](epi15_paper_cases.html), resultados em [epi15-results.json](epi15-results.json) e proposta revisada em [INTEGRATION_PROPOSAL.md](INTEGRATION_PROPOSAL.md). Reprodução: servir `tests/performance/epi_webgpu` localmente e abrir `epi15_paper_cases.html` (exigir `PASS EPI-15`, `console_warns = 0`).
+
+### Especificação matemática, discretização e adaptações (Campos et al., arXiv:2403.16859, Alg. 2 mono-objetivo)
+- **Caso 2D com escoamento não linear e obstáculo interior (`flow2d_obstacle_time` / `flow2d_obstacle_energy`):** domínio $[-1, 1]^2$, malha cartesiana `17×17` (`289` nós), $\Delta t = 0,10$, horizonte `80` passos, obstáculo circular interior em $(0,05, 0,05)$ com $r = 0,22$, alvo diádico $[0,75 \pm 0,15625]^2 = [19/32, 29/32]^2$, dinâmica $\dot{x} = u_x + 0,40 \sin(\pi y)$, $\dot{y} = u_y + 0,30 \cos(\pi x)$, $\|u\|_\infty \le 1$. Custo por estágio $\ell(x,u) = \Delta t (c_0 + r_u \|u\|_2^2)$ com $(c_0, r_u) = (1,0;\ 0,0)$ em tempo mínimo e $(0,4;\ 0,6)$ em tempo+energia.
+- **Caso 3D genuinamente acoplado (`coupled3d_flow_energy`):** domínio $[-1, 1]^3$, malha `9×9×9` (`729` nós), $\Delta t = 0,12$, horizonte `64` passos, alvo diádico $[-0,25, 0,25]^3$, sem obstáculo interior (`r = 0`), $(c_0, r_u) = (0,5;\ 0,25)$, dinâmica acoplada nos três eixos (sem estado countdown autônomo): $\dot{x} = u_x + 0,35 \sin(\pi y)\cos(0,5\pi z)$, $\dot{y} = u_y + 0,30 \cos(\pi x) - 0,20 z$, $\dot{z} = u_z + 0,25 \sin(\pi x)\sin(\pi y) + 0,20 x$, com interpolação trilinear completa de 8 vértices.
+- **Avaliação e verificação independente:** avaliação semi-lagrangiana na GPU (FP32, RK2/Heun com checagem de domínio e obstáculo no ponto médio e final), paridade contra oráculo Gauss-Seidel `f64`, referência independente por **Iteração de Valor (VI) discreta `f64`** (grade de 9 ações em 2D e 27 ações em 3D em `{-1, 0, +1}^d`) e simulação em malha fechada **RK4 `f64` com 4 subpassos** (`48` condições iniciais reprodutíveis via `makeStarts`) + checagem de permanência (`staySteps = 6` dentro de `1,4 * targetHalf`).
+- **Adaptações/lacunas frente ao Algoritmo 2 original:** especialização mono-objetivo escalar (sem fronteira de Pareto/NSGA-II), malha cartesiana fixa (`17×17` e `9³`) com interpolação multilinear em vez de triangulação/malha adaptativa em 3D, e ausência de obstáculo interior no caso 3D.
+
+### Resultados EPI WebGPU vs. VI discreta `f64` (malha fechada RK4 `f64`, `N = 48`)
+
+| Cenário (`dim`, nós) | Aceites EPI | EPI `J` / `H` | VI discreta `J` / `H` | Chegadas EPI / VI (permanência) | Colisões / Saídas EPI | Paridade `fp32/f64` (`mask`) |
+| --- | ---: | --- | --- | --- | ---: | --- |
+| `flow2d_obstacle_time` (`2D`, 289) | 9/12 | 1,2375 / 0,5270 | **1,0542 / 0,4936** | 48/48 (48) / 48/48 (48) | 0 / 0 | `6,53e−6` (`0`) |
+| `flow2d_obstacle_energy` (`2D`, 289) | 9/12 | **1,0421 / 0,4760** | 1,0573 / 0,5267 | **48/48 (48)** / 44/48 (44) | 0 / 0 | `4,53e−5` (`0`) |
+| `coupled3d_flow_energy` (`3D`, 729) | 12/12 | **0,4205 / 0,2904** | 0,7727 / 0,7187 | **48/48 (48)** / 23/48 (23) | 0 / 0 | `1,46e−5` (`0`) |
+
+- **Análise honesta:** em `flow2d_obstacle_time` (tempo mínimo puro), a VI discreta de 9 ações vence (`1,0542` vs `1,2375`), resultado fisicamente coerente porque o ótimo em tempo mínimo é *bang-bang* nos vértices `{-1, 0, +1}^2` pertencentes à grade da VI. Em `flow2d_obstacle_energy` (custo misto com energia quadrática) e no 3D acoplado (`coupled3d_flow_energy`), o controle contínuo do EPI supera a VI discreta tanto em custo quanto em taxa de chegada (`48/48` vs `44/48` e `23/48`).
+- **Regressão completa e `ControlLab-suite/3`:** os 12 harnesses (`switching`, `population`, `evaluation`, `elite`, `evolution`, `validation`, `blocks`, `adaptive`, `meshfree`, `epi11_guards`, `epi13_projection_audit`, `epi15_paper_cases`) passaram em Chromium/SwiftShader com `0` avisos/erros. Coletor portátil `node tests/performance/epi_webgpu/pack-suite.mjs --epi-only` verificado (SHA-256 `e7fcdd5dae468359fbf56f22d806cd3fa6a55b680f15e97527857aed95bdec6a`; export JSON `schema=ControlLab-suite/3`, `status=complete`, `errors=0`, `adaptive=2`, `meshfree=4`, `warns=0`).
+- **Estado de produção:** `production_enabled: false` mantido; integração efetiva condicionada a `INT-01..INT-03`, coordenação entre frentes e coleta em GPU física.
+- **Parecer F9:** `accepted` (22/12/2026), encerrando o ciclo `EPI-11..15`.
+
 
 
 

@@ -1,5 +1,7 @@
 # EPI mono-objetivo em WebGPU
 
+**Frente reaberta em 22/12/2026 para EPI-11 a EPI-15.** Consulte o [plano e os critérios de aceite](REABERTURA_EPI_11_15.md) e siga a [fila atual](study.json). O encerramento do EPI-10 vale para o primeiro ciclo. A integração continua pendente.
+
 Estudo independente iniciado em 22/12/2026 a partir de 5074f0caa45572e1e501f9745cee93f17014bc26. A fila local em [study.json](study.json) é a referência de progresso. Não habilita produção.
 
 | Frente paralela | Responsabilidade | Registro |
@@ -303,7 +305,7 @@ Base `d526aa76c4d3201e2c041ed8c202a4dc099d8066`. Proposta técnica completa em [
   ```
 - Exporta um único JSON por dispositivo contendo `search`, `epi`, `diagnostics`, `grids`, `adaptive` (EPI-08 `static_flow` e `double_integrator` em `B32`) e `meshfree` (EPI-09 `coupled_6x2` ELM/TS, `coupled_12x4` ELM, `coupled_20x4` ELM), com suporte a cancelamento, detecção de perda de dispositivo (`device.lost`) e execução em segundo plano.
 
-### Encerramento da frente experimental `EXT-EPI-WEBGPU`
+### Encerramento do primeiro ciclo da frente experimental `EXT-EPI-WEBGPU`
 - **Parecer F9 final:** `accepted` (22/12/2026). Todos os pacotes `EPI-01` a `EPI-10` concluídos e auditados pela F9 dentro de `tests/performance/epi_webgpu/`, sem alterações em arquivos de produção, workers, ABI, Rust, Python, CI, `PROJECT_STATE.json` ou `tests/performance/webgpu/`.
 - **Estado de produção:** `production_enabled: false`. A integração efetiva na bancada de Controle Ótimo segue o plano coordenado `INT-01` (compilador seguro AST → WGSL + fechamento dos ajustes menores da F9) → `INT-02` (Worker + coleta física `ControlLab-suite/3`) → `INT-03` (UI opt-in + bateria obrigatória RK4 `f64`) → `MEPI-01` (extensão multiobjetivo futura), mediante acordo explícito entre frentes.
 

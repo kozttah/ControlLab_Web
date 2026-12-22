@@ -1,0 +1,111 @@
+{
+  "base": "b8cc26b7fcbcb6afe753d7c29c79194dc3706c5d",
+  "environment": "Chromium SwiftShader",
+  "testSeed": 456789,
+  "meshfree": [
+    {
+      "problem": "coupled_6x2",
+      "basis": "elm",
+      "trainSeed": 12345,
+      "n": 2048,
+      "initialArrivals": 2048,
+      "finalArrivals": 2048,
+      "initialCost": 0.5665907051919941,
+      "finalCost": 0.5679646997001717,
+      "initialHarmonic": 0.321203869579075,
+      "finalHarmonic": 0.320248513070954
+    },
+    {
+      "problem": "coupled_6x2",
+      "basis": "elm",
+      "trainSeed": 12346,
+      "n": 2048,
+      "initialArrivals": 2048,
+      "finalArrivals": 2048,
+      "initialCost": 0.5665907051919941,
+      "finalCost": 0.5663597062601105,
+      "initialHarmonic": 0.321203869579075,
+      "finalHarmonic": 0.319590488804081
+    },
+    {
+      "problem": "coupled_6x2",
+      "basis": "ts",
+      "trainSeed": 12345,
+      "n": 2048,
+      "initialArrivals": 2048,
+      "finalArrivals": 2048,
+      "initialCost": 0.5665907051919941,
+      "finalCost": 0.5696719446915959,
+      "initialHarmonic": 0.321203869579075,
+      "finalHarmonic": 0.32009090553390884
+    },
+    {
+      "problem": "undamped_6x3",
+      "basis": "elm",
+      "trainSeed": 12345,
+      "n": 2048,
+      "initialArrivals": 2030,
+      "finalArrivals": 2030,
+      "initialCost": 0.5337485859321778,
+      "finalCost": 0.5337485859321778,
+      "initialHarmonic": 0.32007183612083107,
+      "finalHarmonic": 0.32007183612083107
+    },
+    {
+      "problem": "coupled_12x4",
+      "basis": "elm",
+      "trainSeed": 12345,
+      "n": 2048,
+      "initialArrivals": 2048,
+      "finalArrivals": 2048,
+      "initialCost": 0.6231519955479653,
+      "finalCost": 0.6250246954999867,
+      "initialHarmonic": 0.3486827990739934,
+      "finalHarmonic": 0.34839731953591024
+    },
+    {
+      "problem": "coupled_20x4",
+      "basis": "elm",
+      "trainSeed": 12345,
+      "n": 2048,
+      "initialArrivals": 2048,
+      "finalArrivals": 2048,
+      "initialCost": 0.8749222978225739,
+      "finalCost": 0.8808462169393249,
+      "initialHarmonic": 0.41568101184191886,
+      "finalHarmonic": 0.4142379644264567
+    }
+  ],
+  "uniform19x19": [
+    {
+      "problem": "static_flow",
+      "generations": 1,
+      "stopReason": "uniform_single_level",
+      "acceptedGenerations": 0,
+      "arrivals": 64,
+      "cost": 0.5906250000000001,
+      "oracleConverged": true,
+      "maxAbsVectorDiff": 0.8322834968566895
+    },
+    {
+      "problem": "static_flow",
+      "generations": 24,
+      "stopReason": "uniform_single_level",
+      "acceptedGenerations": 23,
+      "arrivals": 64,
+      "cost": 0.4828125000000001,
+      "oracleConverged": true,
+      "maxAbsVectorDiff": 1.0515735084482003e-05
+    },
+    {
+      "problem": "double_integrator",
+      "generations": 30,
+      "stopReason": "uniform_single_level",
+      "acceptedGenerations": 20,
+      "arrivals": 64,
+      "cost": 1.826562500000001,
+      "oracleConverged": true,
+      "maxAbsVectorDiff": 3.6720713978866115e-05
+    }
+  ]
+}

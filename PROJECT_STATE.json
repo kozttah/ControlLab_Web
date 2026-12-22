@@ -6835,8 +6835,12 @@
         "WP-P13-MAX-08A-F6-ACTOR-GENERATION"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && mkdir -p reports && npm --prefix web run typecheck && npm --prefix web run test:unit:f7 && npm --prefix web run build && python scripts/build_release.py --verify && node --test --test-reporter=tap tests/unit/f7/rust_actor_resident.test.ts > reports/MAX-08B.tap && python -c \"import pathlib,re; s=pathlib.Path('reports/MAX-08B.tap').read_text(); fields={k:int(v) for k,v in re.findall(r'^# (tests|pass|fail|cancelled|skipped|todo) ([0-9]+)$',s,re.M)}; assert fields.keys()=={'tests','pass','fail','cancelled','skipped','todo'} and fields['tests']==fields['pass']>=12 and not any(fields[k] for k in ('fail','cancelled','skipped','todo'))\"",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/FASE_13_MAX_ACTOR_RESIDENT.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/FASE_13_MAX_ACTOR_RESIDENT.md",
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-MAX-08B-F7-ACTOR-RESIDENT.md",
+      "assessed_commit": "39a2e1442030889f6e8e616ed10a54b672f85c8c",
+      "acceptance_scope": "private_off_f7_wasm_actor_parameter_residency_exact_abi_node_pyodide_bitwise_transfer_witness_no_worker_auto_performance"
     },
     {
       "wp_id": "WP-P13-MAX-08C-F9-ACTOR-RESIDENT-GATE",

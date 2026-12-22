@@ -2,6 +2,9 @@
 
 import ctypes
 import hashlib
+import weakref
+from itertools import count
+from time import perf_counter_ns
 
 import numpy as np
 
@@ -11,6 +14,8 @@ from .meshless_gpi import Network
 from .rust_bridge import load_native_lib
 
 _BLOCK = 512
+_ACTOR_IDENTITIES = count(1)
+_MAX_SAFE_ID = (1 << 53) - 1
 
 
 def _checked_inputs(widths, params, x, cols):
@@ -73,17 +78,293 @@ def actor_vjp_native(widths, params, saved, delta, flags):
     return gp, gx
 
 
+class ActorGenerationMismatch(RuntimeError):
+    """A VJP cannot combine old activations and changed actor parameters."""
+
+
 class AcceleratedActor(Network):
     """Preserve the Network DTO and Adam; use bounded kernels for actor algebra only."""
 
     def __init__(self, n, m, rng, hidden_layers, kernels, check):
         super().__init__(n, m, rng, True, hidden_layers=hidden_layers)
         self.widths = np.asarray((n, *hidden_layers, m), dtype=np.int32)
+        self._actor_identity = next(_ACTOR_IDENTITIES)
+        self._expected_widths = tuple(int(w) for w in self.widths)
+        self._generation = 0
+        self._resident = None
+        self._forward_generations = {}
+        self._parameter_epoch = 0
+        self._parameter_snapshot = None
+        self._parameter_sources = None
+        self._parameter_width_source = None
+        self._resident_stats = {
+            "validations": 0,
+            "validation_ns": 0,
+            "packing_ns": 0,
+            "validation_elements": 0,
+            "generations": 0,
+        }
         self.kernels = kernels
         self.check = check
         self.offsets = np.cumsum(self.widths[:-1])
         self.parameter_offsets = np.cumsum([a.size for a in self.params])[:-1]
         self._flat = None
+
+    def __copy__(self):
+        raise TypeError("O adaptador MLP privado não pode ser clonado; crie uma nova rede.")
+
+    def __deepcopy__(self, memo):
+        raise TypeError("O adaptador MLP privado não pode ser clonado; crie uma nova rede.")
+
+    def _remember_forward_generation(self, y, generation):
+        # Keep provenance only while the caller owns the returned activation.
+        # The address is a local lookup key, never the exported private token.
+        key = id(y)
+        owner = weakref.ref(self)
+
+        def forget(ref):
+            actor = owner()
+            if actor is not None:
+                current = actor._forward_generations.get(key)
+                if current is not None and current[0] is ref:
+                    actor._forward_generations.pop(key, None)
+
+        self._forward_generations[key] = weakref.ref(y, forget), self._parameter_epoch
+
+    def _checked_activation_generation(self, y, generation):
+        record = self._forward_generations.get(id(y))
+        if record is None or record[0]() is not y:
+            # A copied/manually supplied activation is not a residency proof.
+            return None
+        if self._ensure_parameter_snapshot() is None or record[1] != self._parameter_epoch:
+            self._invalidate_resident()
+            raise ActorGenerationMismatch(
+                "Ativações de uma geração MLP anterior; refaça o forward."
+            )
+        return generation
+
+    @property
+    def kernels(self):
+        return self._kernels
+
+    @kernels.setter
+    def kernels(self, value):
+        if getattr(self, "_kernels", None) is not value:
+            self._invalidate_resident()
+        self._kernels = value
+
+    def _invalidate_resident(self):
+        if getattr(self, "_resident", None) is not None:
+            self._flat = None
+        self._resident = None
+        self._resident_callback_sources = None
+
+    def _invalidate_parameters(self):
+        self._invalidate_resident()
+        self._parameter_epoch += 1
+        self._parameter_snapshot = None
+        self._parameter_sources = None
+        self._parameter_width_source = None
+        self._flat = None
+
+    def _resident_callback(self, name):
+        if self.kernels is None:
+            return None
+        # VI/refit builds a restricted map of its existing callbacks, so the
+        # private adapter may attach capability to those callable objects.
+        # An explicit-but-partial mapping is not completed from attributes.
+        if "network_forward_resident" in self.kernels or "network_vjp_resident" in self.kernels:
+            return self.kernels.get(name + "_resident")
+        return getattr(self.kernels.get(name), "_cl_resident", None)
+
+    def _resident_enabled(self):
+        return all(
+            callable(self._resident_callback(name)) for name in ("network_forward", "network_vjp")
+        )
+
+    def _matches_parameters(self):
+        if self._parameter_snapshot is None or self._parameter_width_source is not self.widths:
+            return False
+        source_list, sources = self._parameter_sources
+        if source_list is not self.params or len(sources) != len(self.params):
+            return False
+        if any(a is not b for a, b in zip(sources, self.params, strict=True)):
+            return False
+        widths, flat = self._parameter_snapshot
+        if (
+            widths.flags.writeable
+            or flat.flags.writeable
+            or not isinstance(widths.base, bytes)
+            or not isinstance(flat.base, bytes)
+        ):
+            return False
+        if (
+            self.widths.dtype != np.int32
+            or self.widths.shape != widths.shape
+            or not np.array_equal(self.widths, widths)
+        ):
+            return False
+        offset = 0
+        for p, shape in zip(self.params, self._parameter_shapes, strict=True):
+            if p.shape != shape or p.dtype != np.float64 or not p.flags.c_contiguous:
+                return False
+            self._resident_stats["validation_elements"] += p.size
+            if not np.array_equal(
+                p.reshape(-1).view(np.uint64), flat[offset : offset + p.size].view(np.uint64)
+            ):
+                return False
+            offset += p.size
+        return offset == flat.size
+
+    def _ensure_parameter_snapshot(self):
+        """Exact parameter epoch; independent of disposable transport generations."""
+        started = perf_counter_ns()
+        self._resident_stats["validations"] += 1
+        pack_elapsed = 0
+        try:
+            if self._matches_parameters():
+                return self._parameter_snapshot
+            if self._parameter_snapshot is not None:
+                self._invalidate_parameters()
+            widths = self.widths
+            if (
+                not isinstance(widths, np.ndarray)
+                or widths.dtype != np.int32
+                or widths.ndim != 1
+                or not 2 <= len(widths) <= 10
+                or not widths.flags.c_contiguous
+                or tuple(int(w) for w in widths) != self._expected_widths
+                or np.any(widths < 1)
+                or np.any(widths > 256)
+            ):
+                return None
+            shapes = tuple(
+                shape
+                for a, b in zip(widths[:-1], widths[1:], strict=True)
+                for shape in ((int(a), int(b)), (int(b),))
+            )
+            if len(self.params) != len(shapes) or any(
+                not isinstance(p, np.ndarray)
+                or p.shape != shape
+                or p.dtype != np.float64
+                or not p.flags.c_contiguous
+                or not np.isfinite(p).all()
+                for p, shape in zip(self.params, shapes, strict=True)
+            ):
+                return None
+            if sum(p.size for p in self.params) > 262_144:
+                return None
+            packed_at = perf_counter_ns()
+            flat = np.frombuffer(
+                b"".join(p.tobytes(order="C") for p in self.params), dtype=np.float64
+            )
+            desc = np.frombuffer(widths.tobytes(order="C"), dtype=np.int32)
+            pack_elapsed = perf_counter_ns() - packed_at
+            self._flat = None
+            self._parameter_snapshot = desc, flat
+            self._parameter_sources = self.params, tuple(self.params)
+            self._parameter_width_source = self.widths
+            self._parameter_shapes = shapes
+            return self._parameter_snapshot
+        finally:
+            self._resident_stats["packing_ns"] += pack_elapsed
+            self._resident_stats["validation_ns"] += perf_counter_ns() - started - pack_elapsed
+
+    def _resident_generation(self):
+        """Mint transport generation without changing the mathematical epoch."""
+        if not self._resident_enabled():
+            self._invalidate_resident()
+            return None
+        snapshot = self._ensure_parameter_snapshot()
+        if (
+            snapshot is None
+            or self._actor_identity > _MAX_SAFE_ID
+            or self._generation >= _MAX_SAFE_ID
+        ):
+            self._invalidate_resident()
+            return None
+        callbacks = tuple(
+            self._resident_callback(name) for name in ("network_forward", "network_vjp")
+        )
+        if (
+            self._resident is not snapshot
+            or self._resident_callback_sources is None
+            or any(
+                a is not b for a, b in zip(callbacks, self._resident_callback_sources, strict=True)
+            )
+        ):
+            self._invalidate_resident()
+            self._resident = snapshot
+            self._resident_callback_sources = callbacks
+            self._generation += 1
+            self._resident_stats["generations"] += 1
+        return self._actor_identity, self._generation, *self._resident
+
+    @staticmethod
+    def _validate_resident_result(name, generation, args, result):
+        """Check a trusted resident callback's entire output before publishing it."""
+        if not isinstance(result, tuple) or len(result) != 2:
+            raise ValidationError("Descritor de saída MLP residente inválido.")
+        widths, flat = generation[2:]
+        n, saved, inputs, outputs = len(args[0]), int(widths.sum()), int(widths[0]), int(widths[-1])
+        if name == "network_forward":
+            shapes = ((n, saved), (n, outputs))
+        else:
+            flags = args[2]
+            shapes = ((flat.size,) if flags & 2 else None, (n, inputs) if flags & 4 else None)
+        for array, shape in zip(result, shapes, strict=True):
+            if shape is None:
+                # Disabled outputs have no consumer and both old native ABIs
+                # return either None or an empty FP64 array.
+                if array is not None and (
+                    not isinstance(array, np.ndarray)
+                    or array.dtype != np.float64
+                    or array.size != 0
+                ):
+                    raise ValidationError("Saída desabilitada do VJP MLP residente inválida.")
+            elif (
+                not isinstance(array, np.ndarray)
+                or array.shape != shape
+                or array.dtype != np.float64
+                or not np.isfinite(array).all()
+            ):
+                raise ValidationError("Saída MLP residente inválida.")
+        return result
+
+    def _resident_call(self, name, generation, *args):
+        if generation is None:
+            return self.kernels[name](self.widths, self._parameters(), *args)
+        # One native algebra operation cannot silently mix generations across
+        # batches or callbacks, including synchronous re-entry/reset/Adam.
+        epoch = self._parameter_epoch
+        try:
+            current = self._resident_generation()
+            if current is None or current[:2] != generation[:2]:
+                if name == "network_vjp" and epoch != self._parameter_epoch:
+                    raise ActorGenerationMismatch("Geração MLP alterada durante VJP.")
+                raise ValidationError("Geração MLP alterada durante operação.")
+            result = self._resident_callback(name)(*generation, *args)
+            self._cancel()
+            current = self._resident_generation()
+            if current is None or current[:2] != generation[:2]:
+                if name == "network_vjp" and epoch != self._parameter_epoch:
+                    raise ActorGenerationMismatch("Geração MLP alterada durante callback VJP.")
+                raise ValidationError("Geração MLP alterada durante callback.")
+            return self._validate_resident_result(name, generation, args, result)
+        except (ValidationError, ArithmeticError, ValueError) as exc:
+            changed = name == "network_vjp" and (
+                epoch != self._parameter_epoch or not self._matches_parameters()
+            )
+            self._invalidate_resident()
+            if changed:
+                self._invalidate_parameters()
+                raise ActorGenerationMismatch(
+                    "Parâmetros alterados durante VJP; sem fallback."
+                ) from exc
+            raise
+        except BaseException:
+            self._invalidate_resident()
+            raise
 
     def _parameters(self):
         if self._flat is None:
@@ -96,9 +377,11 @@ class AcceleratedActor(Network):
 
     def _cancel(self):
         if self.check():
+            self._invalidate_resident()
             raise CancelledError("Lote da rede do ator cancelado.")
 
     def apply_gradients(self, grads):
+        self._invalidate_resident()
         if self.kernels is not None and self.kernels.get("ellipsoid_pre_adam_guard") is True:
             # Hardware callbacks can signal cancellation while a VJP is in
             # flight. Validate all rows before touching any Adam/actor slot.
@@ -109,7 +392,7 @@ class AcceleratedActor(Network):
             ):
                 raise ValidationError("Gradientes do ator LQR inválidos antes de Adam.")
             self._cancel()
-        self._flat = None
+        self._invalidate_parameters()
         super().apply_gradients(grads)
 
     def forward(self, x):
@@ -119,11 +402,20 @@ class AcceleratedActor(Network):
         packed = None
         raw_all = None
         try:
-            flat = self._parameters()
+            if self._resident is not None and not self._resident_enabled():
+                self._invalidate_resident()
+            generation = self._resident_generation() if self._resident_enabled() else None
+            if self._resident_enabled() and generation is None:
+                self._flat = None  # no stale legacy flat for an unidentified generation
+            flat = generation[3] if generation is not None else self._parameters()
             for start in range(0, len(x), _BLOCK):
                 self._cancel()
                 rows = x[start : start + _BLOCK]
-                saved, raw = self.kernels["network_forward"](self.widths, flat, rows)
+                saved, raw = (
+                    self._resident_call("network_forward", generation, rows)
+                    if generation is not None
+                    else self.kernels["network_forward"](self.widths, flat, rows)
+                )
                 if saved.shape != (len(rows), int(self.widths.sum())) or raw.shape != (
                     len(rows),
                     self.widths[-1],
@@ -140,20 +432,36 @@ class AcceleratedActor(Network):
                     packed[start : start + len(rows)] = saved
                     raw_all[start : start + len(rows)] = raw
         except (ValidationError, ArithmeticError, ValueError):
+            self._invalidate_resident()
             self._record("python_actor_mlp_forward_fallback_rows", len(x))
             return super().forward(x)
+        except BaseException:
+            self._invalidate_resident()
+            raise
         *activations, output = np.split(packed, self.offsets, axis=1)
+        if generation is not None:
+            self._remember_forward_generation(output, generation)
         return output, activations, raw_all
 
     def _vjp(self, y, activations, delta, flags):
-        flat = self._parameters()
+        if self._resident is not None and not self._resident_enabled():
+            self._invalidate_resident()
+        generation = self._resident_generation() if self._resident_enabled() else None
+        generation = self._checked_activation_generation(y, generation)
+        if self._resident_enabled() and generation is None:
+            self._flat = None
+        flat = generation[3] if generation is not None else self._parameters()
         gradients = np.zeros_like(flat) if flags & 2 else None
         inputs = []
         for start in range(0, len(y), _BLOCK):
             self._cancel()
             rows = slice(start, start + _BLOCK)
             data = np.column_stack([a[rows] for a in (*activations, y)])
-            g, dx = self.kernels["network_vjp"](self.widths, flat, data, delta[rows], flags)
+            g, dx = (
+                self._resident_call("network_vjp", generation, data, delta[rows], flags)
+                if generation is not None
+                else self.kernels["network_vjp"](self.widths, flat, data, delta[rows], flags)
+            )
             if (flags & 2 and g.shape != flat.shape) or (
                 flags & 4 and dx.shape != (len(data), self.widths[0])
             ):
@@ -174,6 +482,8 @@ class AcceleratedActor(Network):
         return gradients, np.concatenate(inputs) if inputs else None
 
     def parameter_gradients(self, y, activations, delta, *, raw=False):
+        if self.kernels is None:
+            self._checked_activation_generation(y, None)
         if self.kernels is not None and len(y):
             try:
                 g, _ = self._vjp(y, activations, delta, 2 | int(raw))
@@ -182,15 +492,25 @@ class AcceleratedActor(Network):
                     for a, p in zip(np.split(g, self.parameter_offsets), self.params, strict=True)
                 ]
             except (ValidationError, ArithmeticError, ValueError):
+                self._invalidate_resident()
                 self._record("python_actor_mlp_vjp_fallback_rows", len(y))
+            except BaseException:
+                self._invalidate_resident()
+                raise
         return super().parameter_gradients(y, activations, delta, raw=raw)
 
     def input_pullback(self, y, activations, delta):
+        if self.kernels is None:
+            self._checked_activation_generation(y, None)
         if self.kernels is not None and len(y):
             try:
                 return self._vjp(y, activations, delta, 4)[1]
             except (ValidationError, ArithmeticError, ValueError):
+                self._invalidate_resident()
                 self._record("python_actor_mlp_vjp_fallback_rows", len(y))
+            except BaseException:
+                self._invalidate_resident()
+                raise
         return None
 
     def trajectory_pullback(self, y, activations, delta, stage, tail, model_dx, scale):

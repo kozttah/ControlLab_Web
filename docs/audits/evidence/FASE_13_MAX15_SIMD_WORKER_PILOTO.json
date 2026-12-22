@@ -1,0 +1,1391 @@
+{
+  "schema_version": 1,
+  "kind": "diagnostic_only_no_promotion",
+  "source_sha": "4ff7cd5dd37688f821935e431ec34b478b50222b",
+  "run_id": 50965707177,
+  "job_id": 157338715108,
+  "artifact_id": 17508053181,
+  "artifact_sha256": "d905b0fd47f3018023704d2c88cec673318e48e09bed6ff63d84e71f73835356",
+  "raw_json_sha256": "eea0a9f41cfe0e3198d77533b03a472f07e3228aabfc5f6ec6e53e7dfd5cf881",
+  "host": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43",
+  "profile": "6d-harmonic_vi",
+  "payload_sha256_canonical_utf8": "187f45a7a689a9ace4dad698d45608e604fc3a95d722e7dd285e544049020b17",
+  "profile_settings": {
+    "training": {
+      "points": 3072,
+      "validation_points": 14,
+      "updates": 3,
+      "warmup": 0,
+      "block_size": 1,
+      "batch_size": 32,
+      "seed": 9
+    },
+    "actor_hidden_layers": [
+      32,
+      32
+    ],
+    "critic_hidden_layers": [
+      4
+    ],
+    "training_method": "harmonic_vi",
+    "use_gauss_newton": false,
+    "actor_loss": {
+      "pretrain": {
+        "epochs": 1,
+        "weights": {
+          "b": 1
+        }
+      },
+      "refinement": {
+        "epochs": 1,
+        "weights": {
+          "b": 1,
+          "d": 0.5,
+          "e": 0.2
+        }
+      },
+      "horizon": 2
+    },
+    "dt": 0.18,
+    "substeps": 1
+  },
+  "dimension": 6,
+  "action_dimension": 2,
+  "battery_starts": 4,
+  "battery_timing": {
+    "arrival_timeout": 1,
+    "post_contact_window": 0.25,
+    "substeps": 3
+  },
+  "stock_manifest_sha256": "c6129d6e5ce6552c3366e0c7f55878dedb121d5f763086cb8785e5f688143019",
+  "experimental_manifest_sha256": "56c03aa64cc7b3dd622ad76860a4bb031ab4b4aef3f8a639cac468c58058a3af",
+  "stock_wasm_sha256": "e14ac9a5e92bd35c1765c6b2aada70d9052bcd2cebf26e06f3561568f2acb76d",
+  "experimental_wasm_sha256": "de950019055194badbd01a645e8e0543873723d7a314443e95103601aa1e2b91",
+  "python_oracle": {
+    "browser": "151.0.7922.34",
+    "manifest_sha256": "c6129d6e5ce6552c3366e0c7f55878dedb121d5f763086cb8785e5f688143019",
+    "wasm_sha256": "e14ac9a5e92bd35c1765c6b2aada70d9052bcd2cebf26e06f3561568f2acb76d",
+    "wasm_http": [
+      200
+    ],
+    "worker_init_ms": 6840.400000000023,
+    "warmup": {
+      "critic": {
+        "rpc_status": "warning",
+        "seconds": 6.722699949999992,
+        "engine_requested": "python",
+        "engine_effective": "python",
+        "execution_verified": true,
+        "executed_in_rust": false,
+        "work_counts_sha256": "293eab268f10211f942f387fe222ded1ab05af7d7e06b88060da591903293a94",
+        "bridge_measured_us": null,
+        "stage_bridge_measured_us": {
+          "critic_vi": null
+        }
+      },
+      "actor": {
+        "rpc_status": "warning",
+        "seconds": 5.315731629000084,
+        "engine_requested": "python",
+        "engine_effective": "python",
+        "execution_verified": true,
+        "executed_in_rust": false,
+        "work_counts_sha256": "481f32933ea2a6d7743791178f4396a7f86fe4d2994938c0053d490825c55cdc",
+        "bridge_measured_us": null,
+        "stage_bridge_measured_us": {
+          "critic_teacher": null,
+          "actor_refine": null
+        }
+      },
+      "diagnose": {
+        "rpc_status": "warning",
+        "seconds": 0.12857150599995748,
+        "engine_requested": "python",
+        "engine_effective": "python",
+        "execution_verified": true,
+        "executed_in_rust": false,
+        "work_counts_sha256": "af1f0b4f01401bd3e094df320d84fecc04cc9bfdc75ef167bc6c1bdf00295901",
+        "bridge_measured_us": null,
+        "stage_bridge_measured_us": {
+          "diagnose": null
+        }
+      }
+    },
+    "measured": {
+      "critic": {
+        "rpc_status": "warning",
+        "seconds": 5.698970803000066,
+        "engine_requested": "python",
+        "engine_effective": "python",
+        "execution_verified": true,
+        "executed_in_rust": false,
+        "work_counts_sha256": "293eab268f10211f942f387fe222ded1ab05af7d7e06b88060da591903293a94",
+        "bridge_measured_us": null,
+        "stage_bridge_measured_us": {
+          "critic_vi": null
+        }
+      },
+      "actor": {
+        "rpc_status": "warning",
+        "seconds": 5.2422995130000345,
+        "engine_requested": "python",
+        "engine_effective": "python",
+        "execution_verified": true,
+        "executed_in_rust": false,
+        "work_counts_sha256": "481f32933ea2a6d7743791178f4396a7f86fe4d2994938c0053d490825c55cdc",
+        "bridge_measured_us": null,
+        "stage_bridge_measured_us": {
+          "critic_teacher": null,
+          "actor_refine": null
+        }
+      },
+      "diagnose": {
+        "rpc_status": "warning",
+        "seconds": 0.12895857599994542,
+        "engine_requested": "python",
+        "engine_effective": "python",
+        "execution_verified": true,
+        "executed_in_rust": false,
+        "work_counts_sha256": "af1f0b4f01401bd3e094df320d84fecc04cc9bfdc75ef167bc6c1bdf00295901",
+        "bridge_measured_us": null,
+        "stage_bridge_measured_us": {
+          "diagnose": null
+        }
+      }
+    }
+  },
+  "pairs": [
+    {
+      "ordinal": 1,
+      "order": [
+        "stock",
+        "simd"
+      ],
+      "stock_s": 2.8574499979999928,
+      "simd_s": 2.9758576549999134,
+      "ratio": 0.9602105776796894,
+      "actor_ratio": 0.9635852677178866,
+      "parity_error": null,
+      "arms": {
+        "stock": {
+          "browser": "151.0.7922.34",
+          "manifest_sha256": "c6129d6e5ce6552c3366e0c7f55878dedb121d5f763086cb8785e5f688143019",
+          "wasm_sha256": "e14ac9a5e92bd35c1765c6b2aada70d9052bcd2cebf26e06f3561568f2acb76d",
+          "wasm_http": [
+            200
+          ],
+          "worker_init_ms": 7040.899999999907,
+          "warmup": {
+            "critic": {
+              "rpc_status": "warning",
+              "seconds": 2.067079671999977,
+              "engine_requested": "rust_wasm",
+              "engine_effective": "hybrid",
+              "execution_verified": true,
+              "executed_in_rust": true,
+              "work_counts_sha256": "2047c2e06104b1dd211909a191b678e81cba3f1dc2363e856ba05f0a58b18d8c",
+              "bridge_measured_us": 1051900,
+              "stage_bridge_measured_us": {
+                "critic_vi": 1051900
+              }
+            },
+            "actor": {
+              "rpc_status": "warning",
+              "seconds": 1.702955152999948,
+              "engine_requested": "rust_wasm",
+              "engine_effective": "hybrid",
+              "execution_verified": true,
+              "executed_in_rust": true,
+              "work_counts_sha256": "50c104c07fd2db8fb2e5739828019b59653dbd2b7e4874319ec2c265355d6db7",
+              "bridge_measured_us": 350800,
+              "stage_bridge_measured_us": {
+                "critic_teacher": 238700,
+                "actor_refine": 112100,
+                "diagnose": null
+              }
+            },
+            "diagnose": {
+              "rpc_status": "warning",
+              "seconds": 0.1380554200000006,
+              "engine_requested": "rust_wasm",
+              "engine_effective": "hybrid",
+              "execution_verified": true,
+              "executed_in_rust": true,
+              "work_counts_sha256": "a8b4d1a6bcc0dc4b8bd80f0ba482b65323d4a81afa829a63417e74fa2ca573c1",
+              "bridge_measured_us": null,
+              "stage_bridge_measured_us": {
+                "diagnose": null
+              }
+            }
+          },
+          "measured": {
+            "critic": {
+              "rpc_status": "warning",
+              "seconds": 1.171190448999937,
+              "engine_requested": "rust_wasm",
+              "engine_effective": "hybrid",
+              "execution_verified": true,
+              "executed_in_rust": true,
+              "work_counts_sha256": "2047c2e06104b1dd211909a191b678e81cba3f1dc2363e856ba05f0a58b18d8c",
+              "bridge_measured_us": 931700,
+              "stage_bridge_measured_us": {
+                "critic_vi": 931700
+              }
+            },
+            "actor": {
+              "rpc_status": "warning",
+              "seconds": 1.5622557550000238,
+              "engine_requested": "rust_wasm",
+              "engine_effective": "hybrid",
+              "execution_verified": true,
+              "executed_in_rust": true,
+              "work_counts_sha256": "50c104c07fd2db8fb2e5739828019b59653dbd2b7e4874319ec2c265355d6db7",
+              "bridge_measured_us": 334200,
+              "stage_bridge_measured_us": {
+                "critic_teacher": 230400,
+                "actor_refine": 103800,
+                "diagnose": null
+              }
+            },
+            "diagnose": {
+              "rpc_status": "warning",
+              "seconds": 0.12400379400003203,
+              "engine_requested": "rust_wasm",
+              "engine_effective": "hybrid",
+              "execution_verified": true,
+              "executed_in_rust": true,
+              "work_counts_sha256": "a8b4d1a6bcc0dc4b8bd80f0ba482b65323d4a81afa829a63417e74fa2ca573c1",
+              "bridge_measured_us": null,
+              "stage_bridge_measured_us": {
+                "diagnose": null
+              }
+            }
+          }
+        },
+        "simd": {
+          "browser": "151.0.7922.34",
+          "manifest_sha256": "56c03aa64cc7b3dd622ad76860a4bb031ab4b4aef3f8a639cac468c58058a3af",
+          "wasm_sha256": "de950019055194badbd01a645e8e0543873723d7a314443e95103601aa1e2b91",
+          "wasm_http": [
+            200
+          ],
+          "worker_init_ms": 7027.400000000023,
+          "warmup": {
+            "critic": {
+              "rpc_status": "warning",
+              "seconds": 2.0598854280000296,
+              "engine_requested": "rust_wasm",
+              "engine_effective": "hybrid",
+              "execution_verified": true,
+              "executed_in_rust": true,
+              "work_counts_sha256": "2047c2e06104b1dd211909a191b678e81cba3f1dc2363e856ba05f0a58b18d8c",
+              "bridge_measured_us": 1029100,
+              "stage_bridge_measured_us": {
+                "critic_vi": 1029100
+              }
+            },
+            "actor": {
+              "rpc_status": "warning",
+              "seconds": 1.6883828830000311,
+              "engine_requested": "rust_wasm",
+              "engine_effective": "hybrid",
+              "execution_verified": true,
+              "executed_in_rust": true,
+              "work_counts_sha256": "50c104c07fd2db8fb2e5739828019b59653dbd2b7e4874319ec2c265355d6db7",
+              "bridge_measured_us": 353700,
+              "stage_bridge_measured_us": {
+                "critic_teacher": 239500,
+                "actor_refine": 114200,
+                "diagnose": null
+              }
+            },
+            "diagnose": {
+              "rpc_status": "warning",
+              "seconds": 0.13715073599996686,
+              "engine_requested": "rust_wasm",
+              "engine_effective": "hybrid",
+              "execution_verified": true,
+              "executed_in_rust": true,
+              "work_counts_sha256": "a8b4d1a6bcc0dc4b8bd80f0ba482b65323d4a81afa829a63417e74fa2ca573c1",
+              "bridge_measured_us": null,
+              "stage_bridge_measured_us": {
+                "diagnose": null
+              }
+            }
+          },
+          "measured": {
+            "critic": {
+              "rpc_status": "warning",
+              "seconds": 1.2316552219999721,
+              "engine_requested": "rust_wasm",
+              "engine_effective": "hybrid",
+              "execution_verified": true,
+              "executed_in_rust": true,
+              "work_counts_sha256": "2047c2e06104b1dd211909a191b678e81cba3f1dc2363e856ba05f0a58b18d8c",
+              "bridge_measured_us": 974600,
+              "stage_bridge_measured_us": {
+                "critic_vi": 974600
+              }
+            },
+            "actor": {
+              "rpc_status": "warning",
+              "seconds": 1.6212947699999631,
+              "engine_requested": "rust_wasm",
+              "engine_effective": "hybrid",
+              "execution_verified": true,
+              "executed_in_rust": true,
+              "work_counts_sha256": "50c104c07fd2db8fb2e5739828019b59653dbd2b7e4874319ec2c265355d6db7",
+              "bridge_measured_us": 353900,
+              "stage_bridge_measured_us": {
+                "critic_teacher": 244200,
+                "actor_refine": 109700,
+                "diagnose": null
+              }
+            },
+            "diagnose": {
+              "rpc_status": "warning",
+              "seconds": 0.12290766299997813,
+              "engine_requested": "rust_wasm",
+              "engine_effective": "hybrid",
+              "execution_verified": true,
+              "executed_in_rust": true,
+              "work_counts_sha256": "a8b4d1a6bcc0dc4b8bd80f0ba482b65323d4a81afa829a63417e74fa2ca573c1",
+              "bridge_measured_us": null,
+              "stage_bridge_measured_us": {
+                "diagnose": null
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "ordinal": 2,
+      "order": [
+        "simd",
+        "stock"
+      ],
+      "stock_s": 2.8450450679999904,
+      "simd_s": 2.8216097699998954,
+      "ratio": 1.008305648162005,
+      "actor_ratio": 1.0093718459533503,
+      "parity_error": null,
+      "arms": {
+        "simd": {
+          "browser": "151.0.7922.34",
+          "manifest_sha256": "56c03aa64cc7b3dd622ad76860a4bb031ab4b4aef3f8a639cac468c58058a3af",
+          "wasm_sha256": "de950019055194badbd01a645e8e0543873723d7a314443e95103601aa1e2b91",
+          "wasm_http": [
+            200
+          ],
+          "worker_init_ms": 6964,
+          "warmup": {
+            "critic": {
+              "rpc_status": "warning",
+              "seconds": 2.060176740000088,
+              "engine_requested": "rust_wasm",
+              "engine_effective": "hybrid",
+              "execution_verified": true,
+              "executed_in_rust": true,
+              "work_counts_sha256": "2047c2e06104b1dd211909a191b678e81cba3f1dc2363e856ba05f0a58b18d8c",
+              "bridge_measured_us": 1017400,
+              "stage_bridge_measured_us": {
+                "critic_vi": 1017400
+              }
+            },
+            "actor": {
+              "rpc_status": "warning",
+              "seconds": 1.7216250299999274,
+              "engine_requested": "rust_wasm",
+              "engine_effective": "hybrid",
+              "execution_verified": true,
+              "executed_in_rust": true,
+              "work_counts_sha256": "50c104c07fd2db8fb2e5739828019b59653dbd2b7e4874319ec2c265355d6db7",
+              "bridge_measured_us": 351800,
+              "stage_bridge_measured_us": {
+                "critic_teacher": 235500,
+                "actor_refine": 116300,
+                "diagnose": null
+              }
+            },
+            "diagnose": {
+              "rpc_status": "warning",
+              "seconds": 0.13576852000005601,
+              "engine_requested": "rust_wasm",
+              "engine_effective": "hybrid",
+              "execution_verified": true,
+              "executed_in_rust": true,
+              "work_counts_sha256": "a8b4d1a6bcc0dc4b8bd80f0ba482b65323d4a81afa829a63417e74fa2ca573c1",
+              "bridge_measured_us": null,
+              "stage_bridge_measured_us": {
+                "diagnose": null
+              }
+            }
+          },
+          "measured": {
+            "critic": {
+              "rpc_status": "warning",
+              "seconds": 1.1383383289999074,
+              "engine_requested": "rust_wasm",
+              "engine_effective": "hybrid",
+              "execution_verified": true,
+              "executed_in_rust": true,
+              "work_counts_sha256": "2047c2e06104b1dd211909a191b678e81cba3f1dc2363e856ba05f0a58b18d8c",
+              "bridge_measured_us": 914400,
+              "stage_bridge_measured_us": {
+                "critic_vi": 914400
+              }
+            },
+            "actor": {
+              "rpc_status": "warning",
+              "seconds": 1.560055411999997,
+              "engine_requested": "rust_wasm",
+              "engine_effective": "hybrid",
+              "execution_verified": true,
+              "executed_in_rust": true,
+              "work_counts_sha256": "50c104c07fd2db8fb2e5739828019b59653dbd2b7e4874319ec2c265355d6db7",
+              "bridge_measured_us": 335200,
+              "stage_bridge_measured_us": {
+                "critic_teacher": 229100,
+                "actor_refine": 106100,
+                "diagnose": null
+              }
+            },
+            "diagnose": {
+              "rpc_status": "warning",
+              "seconds": 0.12321602899999107,
+              "engine_requested": "rust_wasm",
+              "engine_effective": "hybrid",
+              "execution_verified": true,
+              "executed_in_rust": true,
+              "work_counts_sha256": "a8b4d1a6bcc0dc4b8bd80f0ba482b65323d4a81afa829a63417e74fa2ca573c1",
+              "bridge_measured_us": null,
+              "stage_bridge_measured_us": {
+                "diagnose": null
+              }
+            }
+          }
+        },
+        "stock": {
+          "browser": "151.0.7922.34",
+          "manifest_sha256": "c6129d6e5ce6552c3366e0c7f55878dedb121d5f763086cb8785e5f688143019",
+          "wasm_sha256": "e14ac9a5e92bd35c1765c6b2aada70d9052bcd2cebf26e06f3561568f2acb76d",
+          "wasm_http": [
+            200
+          ],
+          "worker_init_ms": 6930.400000000023,
+          "warmup": {
+            "critic": {
+              "rpc_status": "warning",
+              "seconds": 2.0330761610000536,
+              "engine_requested": "rust_wasm",
+              "engine_effective": "hybrid",
+              "execution_verified": true,
+              "executed_in_rust": true,
+              "work_counts_sha256": "2047c2e06104b1dd211909a191b678e81cba3f1dc2363e856ba05f0a58b18d8c",
+              "bridge_measured_us": 1010700,
+              "stage_bridge_measured_us": {
+                "critic_vi": 1010700
+              }
+            },
+            "actor": {
+              "rpc_status": "warning",
+              "seconds": 1.657756317999997,
+              "engine_requested": "rust_wasm",
+              "engine_effective": "hybrid",
+              "execution_verified": true,
+              "executed_in_rust": true,
+              "work_counts_sha256": "50c104c07fd2db8fb2e5739828019b59653dbd2b7e4874319ec2c265355d6db7",
+              "bridge_measured_us": 342900,
+              "stage_bridge_measured_us": {
+                "critic_teacher": 234000,
+                "actor_refine": 108900,
+                "diagnose": null
+              }
+            },
+            "diagnose": {
+              "rpc_status": "warning",
+              "seconds": 0.1373783239999966,
+              "engine_requested": "rust_wasm",
+              "engine_effective": "hybrid",
+              "execution_verified": true,
+              "executed_in_rust": true,
+              "work_counts_sha256": "a8b4d1a6bcc0dc4b8bd80f0ba482b65323d4a81afa829a63417e74fa2ca573c1",
+              "bridge_measured_us": null,
+              "stage_bridge_measured_us": {
+                "diagnose": null
+              }
+            }
+          },
+          "measured": {
+            "critic": {
+              "rpc_status": "warning",
+              "seconds": 1.1459152310000036,
+              "engine_requested": "rust_wasm",
+              "engine_effective": "hybrid",
+              "execution_verified": true,
+              "executed_in_rust": true,
+              "work_counts_sha256": "2047c2e06104b1dd211909a191b678e81cba3f1dc2363e856ba05f0a58b18d8c",
+              "bridge_measured_us": 914300,
+              "stage_bridge_measured_us": {
+                "critic_vi": 914300
+              }
+            },
+            "actor": {
+              "rpc_status": "warning",
+              "seconds": 1.5746760109999514,
+              "engine_requested": "rust_wasm",
+              "engine_effective": "hybrid",
+              "execution_verified": true,
+              "executed_in_rust": true,
+              "work_counts_sha256": "50c104c07fd2db8fb2e5739828019b59653dbd2b7e4874319ec2c265355d6db7",
+              "bridge_measured_us": 334900,
+              "stage_bridge_measured_us": {
+                "critic_teacher": 228200,
+                "actor_refine": 106700,
+                "diagnose": null
+              }
+            },
+            "diagnose": {
+              "rpc_status": "warning",
+              "seconds": 0.1244538260000354,
+              "engine_requested": "rust_wasm",
+              "engine_effective": "hybrid",
+              "execution_verified": true,
+              "executed_in_rust": true,
+              "work_counts_sha256": "a8b4d1a6bcc0dc4b8bd80f0ba482b65323d4a81afa829a63417e74fa2ca573c1",
+              "bridge_measured_us": null,
+              "stage_bridge_measured_us": {
+                "diagnose": null
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "ordinal": 3,
+      "order": [
+        "stock",
+        "simd"
+      ],
+      "stock_s": 2.858200287999921,
+      "simd_s": 2.943221863999952,
+      "ratio": 0.9711127533265591,
+      "actor_ratio": 0.9865792964721137,
+      "parity_error": null,
+      "arms": {
+        "stock": {
+          "browser": "151.0.7922.34",
+          "manifest_sha256": "c6129d6e5ce6552c3366e0c7f55878dedb121d5f763086cb8785e5f688143019",
+          "wasm_sha256": "e14ac9a5e92bd35c1765c6b2aada70d9052bcd2cebf26e06f3561568f2acb76d",
+          "wasm_http": [
+            200
+          ],
+          "worker_init_ms": 6918.5,
+          "warmup": {
+            "critic": {
+              "rpc_status": "warning",
+              "seconds": 2.017112406000024,
+              "engine_requested": "rust_wasm",
+              "engine_effective": "hybrid",
+              "execution_verified": true,
+              "executed_in_rust": true,
+              "work_counts_sha256": "2047c2e06104b1dd211909a191b678e81cba3f1dc2363e856ba05f0a58b18d8c",
+              "bridge_measured_us": 995800,
+              "stage_bridge_measured_us": {
+                "critic_vi": 995800
+              }
+            },
+            "actor": {
+              "rpc_status": "warning",
+              "seconds": 1.6666671280000855,
+              "engine_requested": "rust_wasm",
+              "engine_effective": "hybrid",
+              "execution_verified": true,
+              "executed_in_rust": true,
+              "work_counts_sha256": "50c104c07fd2db8fb2e5739828019b59653dbd2b7e4874319ec2c265355d6db7",
+              "bridge_measured_us": 346000,
+              "stage_bridge_measured_us": {
+                "critic_teacher": 235100,
+                "actor_refine": 110900,
+                "diagnose": null
+              }
+            },
+            "diagnose": {
+              "rpc_status": "warning",
+              "seconds": 0.13849557399998957,
+              "engine_requested": "rust_wasm",
+              "engine_effective": "hybrid",
+              "execution_verified": true,
+              "executed_in_rust": true,
+              "work_counts_sha256": "a8b4d1a6bcc0dc4b8bd80f0ba482b65323d4a81afa829a63417e74fa2ca573c1",
+              "bridge_measured_us": null,
+              "stage_bridge_measured_us": {
+                "diagnose": null
+              }
+            }
+          },
+          "measured": {
+            "critic": {
+              "rpc_status": "warning",
+              "seconds": 1.1377003459999742,
+              "engine_requested": "rust_wasm",
+              "engine_effective": "hybrid",
+              "execution_verified": true,
+              "executed_in_rust": true,
+              "work_counts_sha256": "2047c2e06104b1dd211909a191b678e81cba3f1dc2363e856ba05f0a58b18d8c",
+              "bridge_measured_us": 906400,
+              "stage_bridge_measured_us": {
+                "critic_vi": 906400
+              }
+            },
+            "actor": {
+              "rpc_status": "warning",
+              "seconds": 1.556596362999926,
+              "engine_requested": "rust_wasm",
+              "engine_effective": "hybrid",
+              "execution_verified": true,
+              "executed_in_rust": true,
+              "work_counts_sha256": "50c104c07fd2db8fb2e5739828019b59653dbd2b7e4874319ec2c265355d6db7",
+              "bridge_measured_us": 329800,
+              "stage_bridge_measured_us": {
+                "critic_teacher": 225700,
+                "actor_refine": 104100,
+                "diagnose": null
+              }
+            },
+            "diagnose": {
+              "rpc_status": "warning",
+              "seconds": 0.16390357900002073,
+              "engine_requested": "rust_wasm",
+              "engine_effective": "hybrid",
+              "execution_verified": true,
+              "executed_in_rust": true,
+              "work_counts_sha256": "a8b4d1a6bcc0dc4b8bd80f0ba482b65323d4a81afa829a63417e74fa2ca573c1",
+              "bridge_measured_us": null,
+              "stage_bridge_measured_us": {
+                "diagnose": null
+              }
+            }
+          }
+        },
+        "simd": {
+          "browser": "151.0.7922.34",
+          "manifest_sha256": "56c03aa64cc7b3dd622ad76860a4bb031ab4b4aef3f8a639cac468c58058a3af",
+          "wasm_sha256": "de950019055194badbd01a645e8e0543873723d7a314443e95103601aa1e2b91",
+          "wasm_http": [
+            200
+          ],
+          "worker_init_ms": 6938,
+          "warmup": {
+            "critic": {
+              "rpc_status": "warning",
+              "seconds": 2.02915425599997,
+              "engine_requested": "rust_wasm",
+              "engine_effective": "hybrid",
+              "execution_verified": true,
+              "executed_in_rust": true,
+              "work_counts_sha256": "2047c2e06104b1dd211909a191b678e81cba3f1dc2363e856ba05f0a58b18d8c",
+              "bridge_measured_us": 1015300,
+              "stage_bridge_measured_us": {
+                "critic_vi": 1015300
+              }
+            },
+            "actor": {
+              "rpc_status": "warning",
+              "seconds": 1.6772693719999552,
+              "engine_requested": "rust_wasm",
+              "engine_effective": "hybrid",
+              "execution_verified": true,
+              "executed_in_rust": true,
+              "work_counts_sha256": "50c104c07fd2db8fb2e5739828019b59653dbd2b7e4874319ec2c265355d6db7",
+              "bridge_measured_us": 351700,
+              "stage_bridge_measured_us": {
+                "critic_teacher": 239500,
+                "actor_refine": 112200,
+                "diagnose": null
+              }
+            },
+            "diagnose": {
+              "rpc_status": "warning",
+              "seconds": 0.13511310999990656,
+              "engine_requested": "rust_wasm",
+              "engine_effective": "hybrid",
+              "execution_verified": true,
+              "executed_in_rust": true,
+              "work_counts_sha256": "a8b4d1a6bcc0dc4b8bd80f0ba482b65323d4a81afa829a63417e74fa2ca573c1",
+              "bridge_measured_us": null,
+              "stage_bridge_measured_us": {
+                "diagnose": null
+              }
+            }
+          },
+          "measured": {
+            "critic": {
+              "rpc_status": "warning",
+              "seconds": 1.220704512999987,
+              "engine_requested": "rust_wasm",
+              "engine_effective": "hybrid",
+              "execution_verified": true,
+              "executed_in_rust": true,
+              "work_counts_sha256": "2047c2e06104b1dd211909a191b678e81cba3f1dc2363e856ba05f0a58b18d8c",
+              "bridge_measured_us": 978400,
+              "stage_bridge_measured_us": {
+                "critic_vi": 978400
+              }
+            },
+            "actor": {
+              "rpc_status": "warning",
+              "seconds": 1.5777711619999764,
+              "engine_requested": "rust_wasm",
+              "engine_effective": "hybrid",
+              "execution_verified": true,
+              "executed_in_rust": true,
+              "work_counts_sha256": "50c104c07fd2db8fb2e5739828019b59653dbd2b7e4874319ec2c265355d6db7",
+              "bridge_measured_us": 333000,
+              "stage_bridge_measured_us": {
+                "critic_teacher": 234100,
+                "actor_refine": 98900,
+                "diagnose": null
+              }
+            },
+            "diagnose": {
+              "rpc_status": "warning",
+              "seconds": 0.1447461889999886,
+              "engine_requested": "rust_wasm",
+              "engine_effective": "hybrid",
+              "execution_verified": true,
+              "executed_in_rust": true,
+              "work_counts_sha256": "a8b4d1a6bcc0dc4b8bd80f0ba482b65323d4a81afa829a63417e74fa2ca573c1",
+              "bridge_measured_us": null,
+              "stage_bridge_measured_us": {
+                "diagnose": null
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "ordinal": 4,
+      "order": [
+        "simd",
+        "stock"
+      ],
+      "stock_s": 2.862675144999912,
+      "simd_s": 2.9273709789999884,
+      "ratio": 0.9778996804763784,
+      "actor_ratio": 0.9648910700696959,
+      "parity_error": null,
+      "arms": {
+        "simd": {
+          "browser": "151.0.7922.34",
+          "manifest_sha256": "56c03aa64cc7b3dd622ad76860a4bb031ab4b4aef3f8a639cac468c58058a3af",
+          "wasm_sha256": "de950019055194badbd01a645e8e0543873723d7a314443e95103601aa1e2b91",
+          "wasm_http": [
+            200
+          ],
+          "worker_init_ms": 7081.5,
+          "warmup": {
+            "critic": {
+              "rpc_status": "warning",
+              "seconds": 2.100981460000071,
+              "engine_requested": "rust_wasm",
+              "engine_effective": "hybrid",
+              "execution_verified": true,
+              "executed_in_rust": true,
+              "work_counts_sha256": "2047c2e06104b1dd211909a191b678e81cba3f1dc2363e856ba05f0a58b18d8c",
+              "bridge_measured_us": 1038400,
+              "stage_bridge_measured_us": {
+                "critic_vi": 1038400
+              }
+            },
+            "actor": {
+              "rpc_status": "warning",
+              "seconds": 1.6847060050000664,
+              "engine_requested": "rust_wasm",
+              "engine_effective": "hybrid",
+              "execution_verified": true,
+              "executed_in_rust": true,
+              "work_counts_sha256": "50c104c07fd2db8fb2e5739828019b59653dbd2b7e4874319ec2c265355d6db7",
+              "bridge_measured_us": 345100,
+              "stage_bridge_measured_us": {
+                "critic_teacher": 236500,
+                "actor_refine": 108600,
+                "diagnose": null
+              }
+            },
+            "diagnose": {
+              "rpc_status": "warning",
+              "seconds": 0.1336792910000213,
+              "engine_requested": "rust_wasm",
+              "engine_effective": "hybrid",
+              "execution_verified": true,
+              "executed_in_rust": true,
+              "work_counts_sha256": "a8b4d1a6bcc0dc4b8bd80f0ba482b65323d4a81afa829a63417e74fa2ca573c1",
+              "bridge_measured_us": null,
+              "stage_bridge_measured_us": {
+                "diagnose": null
+              }
+            }
+          },
+          "measured": {
+            "critic": {
+              "rpc_status": "warning",
+              "seconds": 1.1792336539999724,
+              "engine_requested": "rust_wasm",
+              "engine_effective": "hybrid",
+              "execution_verified": true,
+              "executed_in_rust": true,
+              "work_counts_sha256": "2047c2e06104b1dd211909a191b678e81cba3f1dc2363e856ba05f0a58b18d8c",
+              "bridge_measured_us": 936100,
+              "stage_bridge_measured_us": {
+                "critic_vi": 936100
+              }
+            },
+            "actor": {
+              "rpc_status": "warning",
+              "seconds": 1.6239100169999574,
+              "engine_requested": "rust_wasm",
+              "engine_effective": "hybrid",
+              "execution_verified": true,
+              "executed_in_rust": true,
+              "work_counts_sha256": "50c104c07fd2db8fb2e5739828019b59653dbd2b7e4874319ec2c265355d6db7",
+              "bridge_measured_us": 338300,
+              "stage_bridge_measured_us": {
+                "critic_teacher": 231000,
+                "actor_refine": 107300,
+                "diagnose": null
+              }
+            },
+            "diagnose": {
+              "rpc_status": "warning",
+              "seconds": 0.12422730800005866,
+              "engine_requested": "rust_wasm",
+              "engine_effective": "hybrid",
+              "execution_verified": true,
+              "executed_in_rust": true,
+              "work_counts_sha256": "a8b4d1a6bcc0dc4b8bd80f0ba482b65323d4a81afa829a63417e74fa2ca573c1",
+              "bridge_measured_us": null,
+              "stage_bridge_measured_us": {
+                "diagnose": null
+              }
+            }
+          }
+        },
+        "stock": {
+          "browser": "151.0.7922.34",
+          "manifest_sha256": "c6129d6e5ce6552c3366e0c7f55878dedb121d5f763086cb8785e5f688143019",
+          "wasm_sha256": "e14ac9a5e92bd35c1765c6b2aada70d9052bcd2cebf26e06f3561568f2acb76d",
+          "wasm_http": [
+            200
+          ],
+          "worker_init_ms": 6967.600000000093,
+          "warmup": {
+            "critic": {
+              "rpc_status": "warning",
+              "seconds": 2.0664483010000367,
+              "engine_requested": "rust_wasm",
+              "engine_effective": "hybrid",
+              "execution_verified": true,
+              "executed_in_rust": true,
+              "work_counts_sha256": "2047c2e06104b1dd211909a191b678e81cba3f1dc2363e856ba05f0a58b18d8c",
+              "bridge_measured_us": 1003300,
+              "stage_bridge_measured_us": {
+                "critic_vi": 1003300
+              }
+            },
+            "actor": {
+              "rpc_status": "warning",
+              "seconds": 1.6898139190000165,
+              "engine_requested": "rust_wasm",
+              "engine_effective": "hybrid",
+              "execution_verified": true,
+              "executed_in_rust": true,
+              "work_counts_sha256": "50c104c07fd2db8fb2e5739828019b59653dbd2b7e4874319ec2c265355d6db7",
+              "bridge_measured_us": 353700,
+              "stage_bridge_measured_us": {
+                "critic_teacher": 245600,
+                "actor_refine": 108100,
+                "diagnose": null
+              }
+            },
+            "diagnose": {
+              "rpc_status": "warning",
+              "seconds": 0.1779562240000132,
+              "engine_requested": "rust_wasm",
+              "engine_effective": "hybrid",
+              "execution_verified": true,
+              "executed_in_rust": true,
+              "work_counts_sha256": "a8b4d1a6bcc0dc4b8bd80f0ba482b65323d4a81afa829a63417e74fa2ca573c1",
+              "bridge_measured_us": null,
+              "stage_bridge_measured_us": {
+                "diagnose": null
+              }
+            }
+          },
+          "measured": {
+            "critic": {
+              "rpc_status": "warning",
+              "seconds": 1.1710450449999144,
+              "engine_requested": "rust_wasm",
+              "engine_effective": "hybrid",
+              "execution_verified": true,
+              "executed_in_rust": true,
+              "work_counts_sha256": "2047c2e06104b1dd211909a191b678e81cba3f1dc2363e856ba05f0a58b18d8c",
+              "bridge_measured_us": 937000,
+              "stage_bridge_measured_us": {
+                "critic_vi": 937000
+              }
+            },
+            "actor": {
+              "rpc_status": "warning",
+              "seconds": 1.566896273999987,
+              "engine_requested": "rust_wasm",
+              "engine_effective": "hybrid",
+              "execution_verified": true,
+              "executed_in_rust": true,
+              "work_counts_sha256": "50c104c07fd2db8fb2e5739828019b59653dbd2b7e4874319ec2c265355d6db7",
+              "bridge_measured_us": 341500,
+              "stage_bridge_measured_us": {
+                "critic_teacher": 234000,
+                "actor_refine": 107500,
+                "diagnose": null
+              }
+            },
+            "diagnose": {
+              "rpc_status": "warning",
+              "seconds": 0.1247338260000106,
+              "engine_requested": "rust_wasm",
+              "engine_effective": "hybrid",
+              "execution_verified": true,
+              "executed_in_rust": true,
+              "work_counts_sha256": "a8b4d1a6bcc0dc4b8bd80f0ba482b65323d4a81afa829a63417e74fa2ca573c1",
+              "bridge_measured_us": null,
+              "stage_bridge_measured_us": {
+                "diagnose": null
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "ordinal": 5,
+      "order": [
+        "stock",
+        "simd"
+      ],
+      "stock_s": 2.9197888520000106,
+      "simd_s": 2.896834537000359,
+      "ratio": 1.0079239303130585,
+      "actor_ratio": 1.0184363141047914,
+      "parity_error": null,
+      "arms": {
+        "stock": {
+          "browser": "151.0.7922.34",
+          "manifest_sha256": "c6129d6e5ce6552c3366e0c7f55878dedb121d5f763086cb8785e5f688143019",
+          "wasm_sha256": "e14ac9a5e92bd35c1765c6b2aada70d9052bcd2cebf26e06f3561568f2acb76d",
+          "wasm_http": [
+            200
+          ],
+          "worker_init_ms": 6958.79999999993,
+          "warmup": {
+            "critic": {
+              "rpc_status": "warning",
+              "seconds": 2.0674465649999547,
+              "engine_requested": "rust_wasm",
+              "engine_effective": "hybrid",
+              "execution_verified": true,
+              "executed_in_rust": true,
+              "work_counts_sha256": "2047c2e06104b1dd211909a191b678e81cba3f1dc2363e856ba05f0a58b18d8c",
+              "bridge_measured_us": 1021800,
+              "stage_bridge_measured_us": {
+                "critic_vi": 1021800
+              }
+            },
+            "actor": {
+              "rpc_status": "warning",
+              "seconds": 1.6992058660000566,
+              "engine_requested": "rust_wasm",
+              "engine_effective": "hybrid",
+              "execution_verified": true,
+              "executed_in_rust": true,
+              "work_counts_sha256": "50c104c07fd2db8fb2e5739828019b59653dbd2b7e4874319ec2c265355d6db7",
+              "bridge_measured_us": 351500,
+              "stage_bridge_measured_us": {
+                "critic_teacher": 241000,
+                "actor_refine": 110500,
+                "diagnose": null
+              }
+            },
+            "diagnose": {
+              "rpc_status": "warning",
+              "seconds": 0.12840069300000323,
+              "engine_requested": "rust_wasm",
+              "engine_effective": "hybrid",
+              "execution_verified": true,
+              "executed_in_rust": true,
+              "work_counts_sha256": "a8b4d1a6bcc0dc4b8bd80f0ba482b65323d4a81afa829a63417e74fa2ca573c1",
+              "bridge_measured_us": null,
+              "stage_bridge_measured_us": {
+                "diagnose": null
+              }
+            }
+          },
+          "measured": {
+            "critic": {
+              "rpc_status": "warning",
+              "seconds": 1.191750600999967,
+              "engine_requested": "rust_wasm",
+              "engine_effective": "hybrid",
+              "execution_verified": true,
+              "executed_in_rust": true,
+              "work_counts_sha256": "2047c2e06104b1dd211909a191b678e81cba3f1dc2363e856ba05f0a58b18d8c",
+              "bridge_measured_us": 937100,
+              "stage_bridge_measured_us": {
+                "critic_vi": 937100
+              }
+            },
+            "actor": {
+              "rpc_status": "warning",
+              "seconds": 1.5904979169999933,
+              "engine_requested": "rust_wasm",
+              "engine_effective": "hybrid",
+              "execution_verified": true,
+              "executed_in_rust": true,
+              "work_counts_sha256": "50c104c07fd2db8fb2e5739828019b59653dbd2b7e4874319ec2c265355d6db7",
+              "bridge_measured_us": 345400,
+              "stage_bridge_measured_us": {
+                "critic_teacher": 234900,
+                "actor_refine": 110500,
+                "diagnose": null
+              }
+            },
+            "diagnose": {
+              "rpc_status": "warning",
+              "seconds": 0.13754033400005028,
+              "engine_requested": "rust_wasm",
+              "engine_effective": "hybrid",
+              "execution_verified": true,
+              "executed_in_rust": true,
+              "work_counts_sha256": "a8b4d1a6bcc0dc4b8bd80f0ba482b65323d4a81afa829a63417e74fa2ca573c1",
+              "bridge_measured_us": null,
+              "stage_bridge_measured_us": {
+                "diagnose": null
+              }
+            }
+          }
+        },
+        "simd": {
+          "browser": "151.0.7922.34",
+          "manifest_sha256": "56c03aa64cc7b3dd622ad76860a4bb031ab4b4aef3f8a639cac468c58058a3af",
+          "wasm_sha256": "de950019055194badbd01a645e8e0543873723d7a314443e95103601aa1e2b91",
+          "wasm_http": [
+            200
+          ],
+          "worker_init_ms": 6981.400000000023,
+          "warmup": {
+            "critic": {
+              "rpc_status": "warning",
+              "seconds": 2.066298493999966,
+              "engine_requested": "rust_wasm",
+              "engine_effective": "hybrid",
+              "execution_verified": true,
+              "executed_in_rust": true,
+              "work_counts_sha256": "2047c2e06104b1dd211909a191b678e81cba3f1dc2363e856ba05f0a58b18d8c",
+              "bridge_measured_us": 1028200,
+              "stage_bridge_measured_us": {
+                "critic_vi": 1028200
+              }
+            },
+            "actor": {
+              "rpc_status": "warning",
+              "seconds": 1.7664252829999896,
+              "engine_requested": "rust_wasm",
+              "engine_effective": "hybrid",
+              "execution_verified": true,
+              "executed_in_rust": true,
+              "work_counts_sha256": "50c104c07fd2db8fb2e5739828019b59653dbd2b7e4874319ec2c265355d6db7",
+              "bridge_measured_us": 358900,
+              "stage_bridge_measured_us": {
+                "critic_teacher": 242000,
+                "actor_refine": 116900,
+                "diagnose": null
+              }
+            },
+            "diagnose": {
+              "rpc_status": "warning",
+              "seconds": 0.13892865999991955,
+              "engine_requested": "rust_wasm",
+              "engine_effective": "hybrid",
+              "execution_verified": true,
+              "executed_in_rust": true,
+              "work_counts_sha256": "a8b4d1a6bcc0dc4b8bd80f0ba482b65323d4a81afa829a63417e74fa2ca573c1",
+              "bridge_measured_us": null,
+              "stage_bridge_measured_us": {
+                "diagnose": null
+              }
+            }
+          },
+          "measured": {
+            "critic": {
+              "rpc_status": "warning",
+              "seconds": 1.1679402640002081,
+              "engine_requested": "rust_wasm",
+              "engine_effective": "hybrid",
+              "execution_verified": true,
+              "executed_in_rust": true,
+              "work_counts_sha256": "2047c2e06104b1dd211909a191b678e81cba3f1dc2363e856ba05f0a58b18d8c",
+              "bridge_measured_us": 931400,
+              "stage_bridge_measured_us": {
+                "critic_vi": 931400
+              }
+            },
+            "actor": {
+              "rpc_status": "warning",
+              "seconds": 1.561705818000064,
+              "engine_requested": "rust_wasm",
+              "engine_effective": "hybrid",
+              "execution_verified": true,
+              "executed_in_rust": true,
+              "work_counts_sha256": "50c104c07fd2db8fb2e5739828019b59653dbd2b7e4874319ec2c265355d6db7",
+              "bridge_measured_us": 329000,
+              "stage_bridge_measured_us": {
+                "critic_teacher": 228700,
+                "actor_refine": 100300,
+                "diagnose": null
+              }
+            },
+            "diagnose": {
+              "rpc_status": "warning",
+              "seconds": 0.16718845500008683,
+              "engine_requested": "rust_wasm",
+              "engine_effective": "hybrid",
+              "execution_verified": true,
+              "executed_in_rust": true,
+              "work_counts_sha256": "a8b4d1a6bcc0dc4b8bd80f0ba482b65323d4a81afa829a63417e74fa2ca573c1",
+              "bridge_measured_us": null,
+              "stage_bridge_measured_us": {
+                "diagnose": null
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "f9_replay": {
+    "python_oracle_comparison": "pass all warmup and measured arms",
+    "full_scientific_result_comparison": "pass all warmup and measured stock/SIMD pairs",
+    "stock_simd_exact_snapshot_weights_validation_runs": true,
+    "operation_counts": "all aggregate/stage keys and non-timing values equal; only bridge_measured_us values excluded",
+    "timers_preserved": true,
+    "no_new_browser_execution": true
+  },
+  "promotion_evidence": false,
+  "total_summary": {
+    "median": 0.9778996804763784,
+    "iqr": 0.03681117698649938,
+    "min": 0.9602105776796894,
+    "max": 1.008305648162005,
+    "simd_wins": 2,
+    "pairs": 5
+  },
+  "actor_summary": {
+    "median": 0.9865792964721137,
+    "iqr": 0.0444807758836544,
+    "min": 0.9635852677178866,
+    "max": 1.0184363141047914,
+    "simd_wins": 2,
+    "pairs": 5
+  },
+  "representative_stock_measured_work_counts": {
+    "critic": {
+      "operation_counts": {
+        "rust_vi_batches": 792,
+        "rust_vi_rows": 74787,
+        "python_mlp_evals": 792,
+        "rust_vi_compose_rows": 74787,
+        "vjp_rejected_rows": 42535,
+        "rust_saved_rk4_rows": 32252,
+        "rust_actor_vjp_batches": 792,
+        "rust_actor_vjp_rows": 32252,
+        "rust_greedy_calls": 99,
+        "rust_greedy_candidates": 74787,
+        "python_vi_iterations": 3,
+        "bridge_retained_rk4_calls": 792,
+        "bridge_retained_rk4_rows": 74787,
+        "bridge_copy_bytes": 50551888,
+        "bridge_compose_calls": 792,
+        "bridge_compose_rows": 74787,
+        "bridge_retained_vjp_calls": 792,
+        "bridge_retained_vjp_rows": 32252,
+        "bridge_greedy_callback_calls": 792,
+        "bridge_greedy_callback_rows": 74787,
+        "bridge_greedy_calls": 99,
+        "bridge_greedy_rows": 12330
+      },
+      "stage_operation_counts": {
+        "critic_vi": {
+          "rust_vi_batches": 792,
+          "rust_vi_rows": 74787,
+          "python_mlp_evals": 792,
+          "rust_vi_compose_rows": 74787,
+          "vjp_rejected_rows": 42535,
+          "rust_saved_rk4_rows": 32252,
+          "rust_actor_vjp_batches": 792,
+          "rust_actor_vjp_rows": 32252,
+          "rust_greedy_calls": 99,
+          "rust_greedy_candidates": 74787,
+          "python_vi_iterations": 3,
+          "bridge_retained_rk4_calls": 792,
+          "bridge_retained_rk4_rows": 74787,
+          "bridge_copy_bytes": 50551888,
+          "bridge_compose_calls": 792,
+          "bridge_compose_rows": 74787,
+          "bridge_retained_vjp_calls": 792,
+          "bridge_retained_vjp_rows": 32252,
+          "bridge_greedy_callback_calls": 792,
+          "bridge_greedy_callback_rows": 74787,
+          "bridge_greedy_calls": 99,
+          "bridge_greedy_rows": 12330
+        }
+      }
+    },
+    "actor": {
+      "operation_counts": {
+        "rust_vi_batches": 506,
+        "rust_vi_rows": 27453,
+        "python_mlp_evals": 353,
+        "rust_vi_compose_rows": 24683,
+        "vjp_rejected_rows": 11863,
+        "rust_saved_rk4_rows": 12820,
+        "rust_actor_vjp_batches": 404,
+        "rust_actor_vjp_rows": 12820,
+        "rust_greedy_calls": 25,
+        "rust_greedy_candidates": 18709,
+        "python_vi_iterations": 0,
+        "python_frozen_teacher_validation_points": 14,
+        "rust_actor_mlp_forward_batches": 612,
+        "rust_actor_mlp_forward_rows": 17044,
+        "rust_actor_mlp_vjp_batches": 408,
+        "rust_actor_mlp_vjp_rows": 11509,
+        "rust_actor_trajectory_batches": 102,
+        "rust_actor_trajectory_rows": 2770,
+        "rust_score_rk4_batches": 102,
+        "rust_score_rk4_rows": 2765,
+        "python_score_rk4_classification_rows": 658,
+        "python_actor_reported_epochs": 2,
+        "python_diagnose_runs": 4,
+        "rust_sim_batches": 16,
+        "rust_sim_rows": 16,
+        "rust_sim_ok_rows": 12,
+        "bridge_retained_rk4_calls": 404,
+        "bridge_retained_rk4_rows": 24683,
+        "bridge_copy_bytes": 50465408,
+        "bridge_compose_calls": 404,
+        "bridge_compose_rows": 24683,
+        "bridge_retained_vjp_calls": 404,
+        "bridge_retained_vjp_rows": 12820,
+        "bridge_greedy_callback_calls": 200,
+        "bridge_greedy_callback_rows": 18709,
+        "bridge_greedy_calls": 25,
+        "bridge_greedy_rows": 3086,
+        "bridge_forward_calls": 612,
+        "bridge_forward_rows": 17044,
+        "bridge_networkVjp_calls": 408,
+        "bridge_networkVjp_rows": 11509,
+        "bridge_rk4_calls": 204,
+        "bridge_rk4_rows": 5535,
+        "bridge_trajectory_calls": 102,
+        "bridge_trajectory_rows": 2770
+      },
+      "stage_operation_counts": {
+        "critic_teacher": {
+          "rust_vi_batches": 200,
+          "rust_vi_rows": 18709,
+          "python_mlp_evals": 200,
+          "rust_vi_compose_rows": 18709,
+          "vjp_rejected_rows": 10623,
+          "rust_saved_rk4_rows": 8086,
+          "rust_actor_vjp_batches": 200,
+          "rust_actor_vjp_rows": 8086,
+          "rust_greedy_calls": 25,
+          "rust_greedy_candidates": 18709,
+          "python_vi_iterations": 0,
+          "python_frozen_teacher_validation_points": 14,
+          "bridge_retained_rk4_calls": 200,
+          "bridge_retained_rk4_rows": 18709,
+          "bridge_copy_bytes": 12655176,
+          "bridge_compose_calls": 200,
+          "bridge_compose_rows": 18709,
+          "bridge_retained_vjp_calls": 200,
+          "bridge_retained_vjp_rows": 8086,
+          "bridge_greedy_callback_calls": 200,
+          "bridge_greedy_callback_rows": 18709,
+          "bridge_greedy_calls": 25,
+          "bridge_greedy_rows": 3086
+        },
+        "actor_refine": {
+          "rust_actor_mlp_forward_batches": 612,
+          "rust_actor_mlp_forward_rows": 17044,
+          "rust_vi_batches": 306,
+          "rust_vi_rows": 8744,
+          "python_mlp_evals": 153,
+          "rust_vi_compose_rows": 5974,
+          "vjp_rejected_rows": 1240,
+          "rust_saved_rk4_rows": 4734,
+          "rust_actor_vjp_batches": 204,
+          "rust_actor_vjp_rows": 4734,
+          "rust_actor_mlp_vjp_batches": 408,
+          "rust_actor_mlp_vjp_rows": 11509,
+          "rust_actor_trajectory_batches": 102,
+          "rust_actor_trajectory_rows": 2770,
+          "rust_score_rk4_batches": 102,
+          "rust_score_rk4_rows": 2765,
+          "python_score_rk4_classification_rows": 658,
+          "python_actor_reported_epochs": 2,
+          "bridge_forward_calls": 612,
+          "bridge_forward_rows": 17044,
+          "bridge_copy_bytes": 37810232,
+          "bridge_retained_rk4_calls": 204,
+          "bridge_retained_rk4_rows": 5974,
+          "bridge_compose_calls": 204,
+          "bridge_compose_rows": 5974,
+          "bridge_retained_vjp_calls": 204,
+          "bridge_retained_vjp_rows": 4734,
+          "bridge_networkVjp_calls": 408,
+          "bridge_networkVjp_rows": 11509,
+          "bridge_rk4_calls": 204,
+          "bridge_rk4_rows": 5535,
+          "bridge_trajectory_calls": 102,
+          "bridge_trajectory_rows": 2770
+        },
+        "diagnose": {
+          "python_diagnose_runs": 4,
+          "rust_sim_batches": 16,
+          "rust_sim_rows": 16,
+          "rust_sim_ok_rows": 12
+        }
+      }
+    },
+    "diagnose": {
+      "operation_counts": {
+        "python_diagnose_runs": 4,
+        "rust_sim_batches": 16,
+        "rust_sim_rows": 16,
+        "rust_sim_ok_rows": 12
+      },
+      "stage_operation_counts": {
+        "diagnose": {
+          "python_diagnose_runs": 4,
+          "rust_sim_batches": 16,
+          "rust_sim_rows": 16,
+          "rust_sim_ok_rows": 12
+        }
+      }
+    }
+  }
+}

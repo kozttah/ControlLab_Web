@@ -35,8 +35,15 @@ def read_identity(path):
     return int(stat[1]), stat[19]
 
 
-def ownership(root_pid, root_start, proc=Path("/proc")):
-    """Fail closed if any extant PID has unreadable ancestry."""
+def ownership(root_pid, root_start, proc=Path("/proc"), *, prior_seen=None, departures=None):
+    """Fail closed if any extant PID has unreadable ancestry.
+
+    Cold-only callers may supply a prior identity set and departure journal.
+    Both must be supplied; resource sampling stays strict and unchanged.
+    """
+    if (prior_seen is None) != (departures is None):
+        raise ValueError("prior identity set and departure journal must be paired")
+    departed = []
     if root_start is None:
         return {}, {}, ["supervisor identity unavailable"]
     processes = {}
@@ -74,7 +81,65 @@ def ownership(root_pid, root_start, proc=Path("/proc")):
             ):
                 browser[pid] = processes[pid][1]
         except OSError as exc:
-            errors.append(f"{pid}: executable unavailable: {type(exc).__name__}")
+            path = proc / str(pid)
+            confirmed = False
+            # Missing executable is not itself disappearance (zombie, denied read, reboot,
+            # reparent or PID reuse). Require a previously observed matching identity and
+            # two independent absence observations on procfs: stat file and PID directory.
+            if (
+                departures is not None
+                and isinstance(exc, (FileNotFoundError, ProcessLookupError))
+                and (pid, processes[pid][1]) in prior_seen
+            ):
+                try:
+                    read_identity(path)
+                except (FileNotFoundError, ProcessLookupError):
+                    try:
+                        path.stat()
+                    except (FileNotFoundError, ProcessLookupError):
+                        confirmed = True
+                    except OSError:
+                        pass
+                except (OSError, ValueError, IndexError):
+                    pass
+            if confirmed:
+                departed.append(pid)
+                departures.append(
+                    {
+                        "pid": pid,
+                        "starttime": processes[pid][1],
+                        "parent": processes[pid][0],
+                        "observed_monotonic": time.monotonic(),
+                        "observation": "prior owned identity; executable, stat and PID directory absent",
+                    }
+                )
+            else:
+                errors.append(f"{pid}: executable unavailable: {type(exc).__name__}")
+    if departed:
+        # If a member disappeared during the scan, an extant descendant from the
+        # same initial ancestry graph could have been reparented. Do not excuse it.
+        for ancestor in departed:
+            descendants = {ancestor}
+            while True:
+                expanded = descendants | {
+                    pid for pid, (parent, _) in processes.items() if parent in descendants
+                }
+                if expanded == descendants:
+                    break
+                descendants = expanded
+            for pid in descendants - set(departed):
+                try:
+                    (proc / str(pid)).stat()
+                except (FileNotFoundError, ProcessLookupError):
+                    continue
+                except OSError:
+                    pass
+                errors.append(f"{pid}: extant or unknown descendant of departed {ancestor}")
+        try:
+            if read_identity(proc / str(root_pid)) != processes[root_pid]:
+                raise ValueError("root identity or parent changed")
+        except (OSError, ValueError, IndexError) as exc:
+            errors.append(f"supervisor identity unavailable after departure: {type(exc).__name__}")
     return identities, browser, errors
 
 

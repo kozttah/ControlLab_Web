@@ -1,0 +1,1190 @@
+{
+  "diagnostic_only": true,
+  "limitations": [
+    "No continuous peak certified; only observed process sums and sampled maxima.",
+    "Process identities and ancestry are observed periodically, not proof of absence of unseen reparenting.",
+    "OS page cache uncontrolled; cold pipeline includes provenance verification, initialization and RPC, excludes teardown.",
+    "Sequential and parallel memory diagnostics are separate hosted jobs, not controlled matched timing arms.",
+    "No claims for other profiles, Auto, full COV15 acceptance, or physical devices."
+  ],
+  "memory_corpus_qualified": false,
+  "promotion_evidence": false,
+  "runs": [
+    {
+      "artifact": 17508535540,
+      "artifact_bytes": 248876,
+      "artifact_sha256": "a5c7556e566c87093e7f7dbc1478b7f132309f8bc4b749225620e9ceacba6f73",
+      "browser_version": "151.0.7922.34",
+      "cache_policy": "fresh Playwright browser/context and unique localhost origin; HTTP no-store; OS cache uncontrolled",
+      "distributions": {
+        "in_rpc_scan_duration_s": {
+          "iqr": 0.0035815972500117255,
+          "max": 0.05782112399998596,
+          "median": 0.03551057400001412,
+          "min": 0.03224450700000148,
+          "n": 182
+        },
+        "python_baseline_pss_kib": {
+          "iqr": 1837.0,
+          "max": 913136,
+          "median": 905512,
+          "min": 902704,
+          "n": 5
+        },
+        "python_baseline_rss_kib": {
+          "iqr": 4560.0,
+          "max": 1218360,
+          "median": 1214804,
+          "min": 1210044,
+          "n": 5
+        },
+        "python_observed_max_pss_kib": {
+          "iqr": 2616.0,
+          "max": 956208,
+          "median": 951620,
+          "min": 950169,
+          "n": 5
+        },
+        "python_observed_max_rss_kib": {
+          "iqr": 1624.0,
+          "max": 1261432,
+          "median": 1259492,
+          "min": 1257820,
+          "n": 5
+        },
+        "rust_wasm_baseline_pss_kib": {
+          "iqr": 918.0,
+          "max": 910154,
+          "median": 905044,
+          "min": 903808,
+          "n": 5
+        },
+        "rust_wasm_baseline_rss_kib": {
+          "iqr": 4716.0,
+          "max": 1217344,
+          "median": 1209896,
+          "min": 1208744,
+          "n": 5
+        },
+        "rust_wasm_observed_max_pss_kib": {
+          "iqr": 2278.0,
+          "max": 959358,
+          "median": 950721,
+          "min": 949424,
+          "n": 5
+        },
+        "rust_wasm_observed_max_rss_kib": {
+          "iqr": 5668.0,
+          "max": 1266548,
+          "median": 1255104,
+          "min": 1254500,
+          "n": 5
+        }
+      },
+      "host": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43",
+      "independent_parity_pass_pairs": 5,
+      "job": 157335287812,
+      "manifest_sha256": "c6129d6e5ce6552c3366e0c7f55878dedb121d5f763086cb8785e5f688143019",
+      "mode": "memory",
+      "observed_unique_browser_identities": 60,
+      "pairs": [
+        {
+          "arms": {
+            "python": {
+              "baseline_pss_kib": 905512,
+              "baseline_rss_kib": 1214804,
+              "baseline_valid": true,
+              "failure": null,
+              "in_rpc_error_count": 0,
+              "in_rpc_scan_duration_s": {
+                "iqr": 0.0023432819999982257,
+                "max": 0.05311997900000165,
+                "median": 0.03381937499997889,
+                "min": 0.03224450700000148,
+                "n": 19
+              },
+              "observed_browser_identity_count": 6,
+              "observed_survivor_count": 0,
+              "ownership_error_scan_count": 5,
+              "pipeline_s": 10.078608721999984,
+              "resource": {
+                "attempted_sample_count": 19,
+                "baseline_valid": true,
+                "max_valid_start_gap_s": 0.056153871999981675,
+                "observed_delta_pss_kib": null,
+                "observed_delta_rss_kib": null,
+                "observed_max_pss_kib": 951620,
+                "observed_max_rss_kib": 1260912,
+                "status": "partial_ND",
+                "valid_sample_count": 19
+              },
+              "returncode": 0,
+              "rpc_s": 0.743005619999991,
+              "total_scans": 325,
+              "worker_init_ms": 8020.300000000003
+            },
+            "rust_wasm": {
+              "baseline_pss_kib": 903808,
+              "baseline_rss_kib": 1209488,
+              "baseline_valid": true,
+              "failure": null,
+              "in_rpc_error_count": 0,
+              "in_rpc_scan_duration_s": {
+                "iqr": 0.002373625499998866,
+                "max": 0.053007347000004756,
+                "median": 0.0337710689999966,
+                "min": 0.03282670499999085,
+                "n": 18
+              },
+              "observed_browser_identity_count": 6,
+              "observed_survivor_count": 0,
+              "ownership_error_scan_count": 3,
+              "pipeline_s": 7.965366348999993,
+              "resource": {
+                "attempted_sample_count": 18,
+                "baseline_valid": true,
+                "max_valid_start_gap_s": 0.061155850000005785,
+                "observed_delta_pss_kib": null,
+                "observed_delta_rss_kib": null,
+                "observed_max_pss_kib": 949424,
+                "observed_max_rss_kib": 1255104,
+                "status": "partial_ND",
+                "valid_sample_count": 18
+              },
+              "returncode": 0,
+              "rpc_s": 0.6949759510000035,
+              "total_scans": 285,
+              "worker_init_ms": 6578.900000000023
+            }
+          },
+          "order": [
+            "python",
+            "rust_wasm"
+          ],
+          "ordinal": 1,
+          "parity_error": null
+        },
+        {
+          "arms": {
+            "python": {
+              "baseline_pss_kib": 905220,
+              "baseline_rss_kib": 1211616,
+              "baseline_valid": true,
+              "failure": null,
+              "in_rpc_error_count": 0,
+              "in_rpc_scan_duration_s": {
+                "iqr": 0.0034612400000071375,
+                "max": 0.054459067000010464,
+                "median": 0.03615785700000629,
+                "min": 0.033519600999994736,
+                "n": 19
+              },
+              "observed_browser_identity_count": 6,
+              "observed_survivor_count": 0,
+              "ownership_error_scan_count": 3,
+              "pipeline_s": 8.469685448999996,
+              "resource": {
+                "attempted_sample_count": 19,
+                "baseline_valid": true,
+                "max_valid_start_gap_s": 0.05728248500000177,
+                "observed_delta_pss_kib": null,
+                "observed_delta_rss_kib": null,
+                "observed_max_pss_kib": 953096,
+                "observed_max_rss_kib": 1259492,
+                "status": "partial_ND",
+                "valid_sample_count": 19
+              },
+              "returncode": 0,
+              "rpc_s": 0.7790772439999785,
+              "total_scans": 293,
+              "worker_init_ms": 7001
+            },
+            "rust_wasm": {
+              "baseline_pss_kib": 904669,
+              "baseline_rss_kib": 1209896,
+              "baseline_valid": true,
+              "failure": null,
+              "in_rpc_error_count": 0,
+              "in_rpc_scan_duration_s": {
+                "iqr": 0.0008482437500134665,
+                "max": 0.052803354999980456,
+                "median": 0.03470813849999388,
+                "min": 0.03386077199999704,
+                "n": 18
+              },
+              "observed_browser_identity_count": 6,
+              "observed_survivor_count": 0,
+              "ownership_error_scan_count": 3,
+              "pipeline_s": 8.08075044200001,
+              "resource": {
+                "attempted_sample_count": 18,
+                "baseline_valid": true,
+                "max_valid_start_gap_s": 0.06213462499999878,
+                "observed_delta_pss_kib": null,
+                "observed_delta_rss_kib": null,
+                "observed_max_pss_kib": 949817,
+                "observed_max_rss_kib": 1255044,
+                "status": "partial_ND",
+                "valid_sample_count": 18
+              },
+              "returncode": 0,
+              "rpc_s": 0.7169683859999907,
+              "total_scans": 282,
+              "worker_init_ms": 6673.600000000006
+            }
+          },
+          "order": [
+            "rust_wasm",
+            "python"
+          ],
+          "ordinal": 2,
+          "parity_error": null
+        },
+        {
+          "arms": {
+            "python": {
+              "baseline_pss_kib": 902704,
+              "baseline_rss_kib": 1210044,
+              "baseline_valid": true,
+              "failure": null,
+              "in_rpc_error_count": 0,
+              "in_rpc_scan_duration_s": {
+                "iqr": 0.0033090209999784292,
+                "max": 0.05248973400000523,
+                "median": 0.034168680999982826,
+                "min": 0.03325990999999817,
+                "n": 19
+              },
+              "observed_browser_identity_count": 6,
+              "observed_survivor_count": 0,
+              "ownership_error_scan_count": 3,
+              "pipeline_s": 8.003826128000014,
+              "resource": {
+                "attempted_sample_count": 19,
+                "baseline_valid": true,
+                "max_valid_start_gap_s": 0.052594237999983307,
+                "observed_delta_pss_kib": null,
+                "observed_delta_rss_kib": null,
+                "observed_max_pss_kib": 950480,
+                "observed_max_rss_kib": 1257820,
+                "status": "partial_ND",
+                "valid_sample_count": 19
+              },
+              "returncode": 0,
+              "rpc_s": 0.746887342000008,
+              "total_scans": 283,
+              "worker_init_ms": 6585.400000000023
+            },
+            "rust_wasm": {
+              "baseline_pss_kib": 905587,
+              "baseline_rss_kib": 1214204,
+              "baseline_valid": true,
+              "failure": null,
+              "in_rpc_error_count": 0,
+              "in_rpc_scan_duration_s": {
+                "iqr": 0.0032874230000174975,
+                "max": 0.05782112399998596,
+                "median": 0.03554305400001567,
+                "min": 0.03409978899998123,
+                "n": 17
+              },
+              "observed_browser_identity_count": 6,
+              "observed_survivor_count": 0,
+              "ownership_error_scan_count": 3,
+              "pipeline_s": 7.946923266999988,
+              "resource": {
+                "attempted_sample_count": 17,
+                "baseline_valid": true,
+                "max_valid_start_gap_s": 0.07150452899998072,
+                "observed_delta_pss_kib": null,
+                "observed_delta_rss_kib": null,
+                "observed_max_pss_kib": 952095,
+                "observed_max_rss_kib": 1260712,
+                "status": "partial_ND",
+                "valid_sample_count": 17
+              },
+              "returncode": 0,
+              "rpc_s": 0.720190687000013,
+              "total_scans": 278,
+              "worker_init_ms": 6515.3000000000175
+            }
+          },
+          "order": [
+            "python",
+            "rust_wasm"
+          ],
+          "ordinal": 3,
+          "parity_error": null
+        },
+        {
+          "arms": {
+            "python": {
+              "baseline_pss_kib": 913136,
+              "baseline_rss_kib": 1218360,
+              "baseline_valid": true,
+              "failure": null,
+              "in_rpc_error_count": 0,
+              "in_rpc_scan_duration_s": {
+                "iqr": 0.0042790090000011105,
+                "max": 0.053077885999982755,
+                "median": 0.03588703799999848,
+                "min": 0.03425341400000548,
+                "n": 19
+              },
+              "observed_browser_identity_count": 6,
+              "observed_survivor_count": 0,
+              "ownership_error_scan_count": 6,
+              "pipeline_s": 8.300896801000022,
+              "resource": {
+                "attempted_sample_count": 19,
+                "baseline_valid": true,
+                "max_valid_start_gap_s": 0.05318044699998836,
+                "observed_delta_pss_kib": null,
+                "observed_delta_rss_kib": null,
+                "observed_max_pss_kib": 956208,
+                "observed_max_rss_kib": 1261432,
+                "status": "partial_ND",
+                "valid_sample_count": 19
+              },
+              "returncode": 0,
+              "rpc_s": 0.7633000520000053,
+              "total_scans": 299,
+              "worker_init_ms": 6864.200000000012
+            },
+            "rust_wasm": {
+              "baseline_pss_kib": 905044,
+              "baseline_rss_kib": 1208744,
+              "baseline_valid": true,
+              "failure": null,
+              "in_rpc_error_count": 0,
+              "in_rpc_scan_duration_s": {
+                "iqr": 0.0013706650000244736,
+                "max": 0.055437083000015264,
+                "median": 0.03623535700000957,
+                "min": 0.035084216000001334,
+                "n": 17
+              },
+              "observed_browser_identity_count": 6,
+              "observed_survivor_count": 0,
+              "ownership_error_scan_count": 6,
+              "pipeline_s": 7.9247598189999735,
+              "resource": {
+                "attempted_sample_count": 17,
+                "baseline_valid": true,
+                "max_valid_start_gap_s": 0.06310732699998312,
+                "observed_delta_pss_kib": null,
+                "observed_delta_rss_kib": null,
+                "observed_max_pss_kib": 950721,
+                "observed_max_rss_kib": 1254500,
+                "status": "partial_ND",
+                "valid_sample_count": 17
+              },
+              "returncode": 0,
+              "rpc_s": 0.715129821000005,
+              "total_scans": 280,
+              "worker_init_ms": 6544.899999999994
+            }
+          },
+          "order": [
+            "rust_wasm",
+            "python"
+          ],
+          "ordinal": 4,
+          "parity_error": null
+        },
+        {
+          "arms": {
+            "python": {
+              "baseline_pss_kib": 907057,
+              "baseline_rss_kib": 1216176,
+              "baseline_valid": true,
+              "failure": null,
+              "in_rpc_error_count": 0,
+              "in_rpc_scan_duration_s": {
+                "iqr": 0.004510375000009503,
+                "max": 0.053580136000022094,
+                "median": 0.03572847600000273,
+                "min": 0.03468182999998248,
+                "n": 19
+              },
+              "observed_browser_identity_count": 6,
+              "observed_survivor_count": 0,
+              "ownership_error_scan_count": 6,
+              "pipeline_s": 8.305704087999999,
+              "resource": {
+                "attempted_sample_count": 19,
+                "baseline_valid": true,
+                "max_valid_start_gap_s": 0.05368182600000182,
+                "observed_delta_pss_kib": null,
+                "observed_delta_rss_kib": null,
+                "observed_max_pss_kib": 950169,
+                "observed_max_rss_kib": 1259288,
+                "status": "partial_ND",
+                "valid_sample_count": 19
+              },
+              "returncode": 0,
+              "rpc_s": 0.7682058299999994,
+              "total_scans": 276,
+              "worker_init_ms": 6861.899999999994
+            },
+            "rust_wasm": {
+              "baseline_pss_kib": 910154,
+              "baseline_rss_kib": 1217344,
+              "baseline_valid": true,
+              "failure": null,
+              "in_rpc_error_count": 0,
+              "in_rpc_scan_duration_s": {
+                "iqr": 0.003904506999987234,
+                "max": 0.053656623999984276,
+                "median": 0.03632224199998291,
+                "min": 0.034833792000000585,
+                "n": 17
+              },
+              "observed_browser_identity_count": 6,
+              "observed_survivor_count": 0,
+              "ownership_error_scan_count": 5,
+              "pipeline_s": 8.105852080999995,
+              "resource": {
+                "attempted_sample_count": 17,
+                "baseline_valid": true,
+                "max_valid_start_gap_s": 0.07625190800001747,
+                "observed_delta_pss_kib": null,
+                "observed_delta_rss_kib": null,
+                "observed_max_pss_kib": 959358,
+                "observed_max_rss_kib": 1266548,
+                "status": "partial_ND",
+                "valid_sample_count": 17
+              },
+              "returncode": 0,
+              "rpc_s": 0.7305396860000144,
+              "total_scans": 281,
+              "worker_init_ms": 6617.1999999999825
+            }
+          },
+          "order": [
+            "python",
+            "rust_wasm"
+          ],
+          "ordinal": 5,
+          "parity_error": null
+        }
+      ],
+      "profile": "adaptive-local-2d",
+      "promotion_evidence": false,
+      "run": 50964673270,
+      "run_status": "failed_or_incomplete",
+      "sampled_arms": 0,
+      "sampled_pairs": 0,
+      "series": "memory_sequential",
+      "source_sha": "20fffecef601b25ea362ffa5759d23d9870d635b",
+      "viewport": {
+        "height": 800,
+        "width": 1100
+      },
+      "wasm_sha256": "e14ac9a5e92bd35c1765c6b2aada70d9052bcd2cebf26e06f3561568f2acb76d"
+    },
+    {
+      "artifact": 17507528921,
+      "artifact_bytes": 149723,
+      "artifact_sha256": "8b23be4bf0aa4d88b14ba42b40486eb3bb7f961c0ff13527df0e1dc033ba34be",
+      "browser_version": "151.0.7922.34",
+      "cache_policy": "fresh Playwright browser/context and unique localhost origin; HTTP no-store; OS cache uncontrolled",
+      "distributions": {
+        "pipeline_ratio": {
+          "iqr": 0.025073847941112337,
+          "max": 1.1567142188350719,
+          "median": 1.0200138732508846,
+          "min": 0.9810569949588571,
+          "n": 5
+        },
+        "rpc_ratio": {
+          "iqr": 0.02523445639813704,
+          "max": 1.1245357538077883,
+          "median": 1.1024517428859764,
+          "min": 0.9803806331779664,
+          "n": 5
+        }
+      },
+      "host": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43",
+      "independent_parity_pass_pairs": 5,
+      "job": 157337683472,
+      "manifest_sha256": "c6129d6e5ce6552c3366e0c7f55878dedb121d5f763086cb8785e5f688143019",
+      "mode": "cold",
+      "observed_unique_browser_identities": 60,
+      "pairs": [
+        {
+          "arms": {
+            "python": {
+              "failure": null,
+              "observed_browser_identity_count": 6,
+              "observed_survivor_count": 0,
+              "ownership_error_scan_count": 1,
+              "pipeline_s": 7.571467561999995,
+              "returncode": 0,
+              "rpc_s": 0.6807006539999918,
+              "worker_init_ms": 5110.699999999997
+            },
+            "rust_wasm": {
+              "failure": null,
+              "observed_browser_identity_count": 6,
+              "observed_survivor_count": 0,
+              "ownership_error_scan_count": 1,
+              "pipeline_s": 6.545668272,
+              "returncode": 0,
+              "rpc_s": 0.6159236710000044,
+              "worker_init_ms": 5354.300000000003
+            }
+          },
+          "order": [
+            "python",
+            "rust_wasm"
+          ],
+          "ordinal": 1,
+          "parity_error": null,
+          "pipeline_ratio": 1.1567142188350719,
+          "rpc_ratio": 1.1051704716833117
+        },
+        {
+          "arms": {
+            "python": {
+              "failure": null,
+              "observed_browser_identity_count": 6,
+              "observed_survivor_count": 0,
+              "ownership_error_scan_count": 0,
+              "pipeline_s": 6.1892638230000045,
+              "returncode": 0,
+              "rpc_s": 0.6192328889999885,
+              "worker_init_ms": 5057.899999999994
+            },
+            "rust_wasm": {
+              "failure": null,
+              "observed_browser_identity_count": 6,
+              "observed_survivor_count": 0,
+              "ownership_error_scan_count": 0,
+              "pipeline_s": 6.308770902000006,
+              "returncode": 0,
+              "rpc_s": 0.6316249709999937,
+              "worker_init_ms": 5133.5
+            }
+          },
+          "order": [
+            "rust_wasm",
+            "python"
+          ],
+          "ordinal": 2,
+          "parity_error": null,
+          "pipeline_ratio": 0.9810569949588571,
+          "rpc_ratio": 0.9803806331779664
+        },
+        {
+          "arms": {
+            "python": {
+              "failure": null,
+              "observed_browser_identity_count": 6,
+              "observed_survivor_count": 0,
+              "ownership_error_scan_count": 0,
+              "pipeline_s": 6.2669914370000015,
+              "returncode": 0,
+              "rpc_s": 0.6396848100000057,
+              "worker_init_ms": 5087.8000000000175
+            },
+            "rust_wasm": {
+              "failure": null,
+              "observed_browser_identity_count": 6,
+              "observed_survivor_count": 0,
+              "ownership_error_scan_count": 1,
+              "pipeline_s": 6.266037280999996,
+              "returncode": 0,
+              "rpc_s": 0.5923358430000008,
+              "worker_init_ms": 5131.299999999988
+            }
+          },
+          "order": [
+            "python",
+            "rust_wasm"
+          ],
+          "ordinal": 3,
+          "parity_error": null,
+          "pipeline_ratio": 1.0001522742296634,
+          "rpc_ratio": 1.0799360152851747
+        },
+        {
+          "arms": {
+            "python": {
+              "failure": null,
+              "observed_browser_identity_count": 6,
+              "observed_survivor_count": 0,
+              "ownership_error_scan_count": 0,
+              "pipeline_s": 6.381402546000004,
+              "returncode": 0,
+              "rpc_s": 0.6469209919999912,
+              "worker_init_ms": 5191.5
+            },
+            "rust_wasm": {
+              "failure": null,
+              "observed_browser_identity_count": 6,
+              "observed_survivor_count": 0,
+              "ownership_error_scan_count": 1,
+              "pipeline_s": 6.256191913999999,
+              "returncode": 0,
+              "rpc_s": 0.5752782780000132,
+              "worker_init_ms": 5150.200000000012
+            }
+          },
+          "order": [
+            "rust_wasm",
+            "python"
+          ],
+          "ordinal": 4,
+          "parity_error": null,
+          "pipeline_ratio": 1.0200138732508846,
+          "rpc_ratio": 1.1245357538077883
+        },
+        {
+          "arms": {
+            "python": {
+              "failure": null,
+              "observed_browser_identity_count": 6,
+              "observed_survivor_count": 0,
+              "ownership_error_scan_count": 0,
+              "pipeline_s": 6.369435204000013,
+              "returncode": 0,
+              "rpc_s": 0.6314367280000113,
+              "worker_init_ms": 5211.3000000000175
+            },
+            "rust_wasm": {
+              "failure": null,
+              "observed_browser_identity_count": 6,
+              "observed_survivor_count": 0,
+              "ownership_error_scan_count": 1,
+              "pipeline_s": 6.212712557999993,
+              "returncode": 0,
+              "rpc_s": 0.5727567960000215,
+              "worker_init_ms": 5131.100000000006
+            }
+          },
+          "order": [
+            "python",
+            "rust_wasm"
+          ],
+          "ordinal": 5,
+          "parity_error": null,
+          "pipeline_ratio": 1.0252261221707757,
+          "rpc_ratio": 1.1024517428859764
+        }
+      ],
+      "profile": "adaptive-local-2d",
+      "promotion_evidence": false,
+      "run": 50965392344,
+      "run_status": "diagnostic_complete",
+      "series": "cold",
+      "source_sha": "20fffecef601b25ea362ffa5759d23d9870d635b",
+      "viewport": {
+        "height": 800,
+        "width": 1100
+      },
+      "wasm_sha256": "e14ac9a5e92bd35c1765c6b2aada70d9052bcd2cebf26e06f3561568f2acb76d"
+    },
+    {
+      "artifact": 17508388677,
+      "artifact_bytes": 803764,
+      "artifact_sha256": "ff4a9827d1e8deafe7d9b5105441e21ad91a95453f2f27d88db377b186bf5a6b",
+      "browser_version": "151.0.7922.34",
+      "cache_policy": "fresh Playwright browser/context and unique localhost origin; HTTP no-store; OS cache uncontrolled",
+      "distributions": {
+        "in_rpc_scan_duration_s": {
+          "iqr": 0.0033423067500102377,
+          "max": 0.05131546900000217,
+          "median": 0.013757783000002632,
+          "min": 0.010355017999998495,
+          "n": 236
+        },
+        "parallel_reads_wall_seconds": {
+          "iqr": 0.0024421207499827347,
+          "max": 0.015025575999999319,
+          "median": 0.006114220999997144,
+          "min": 0.004740703999999596,
+          "n": 236
+        },
+        "post_ownership_and_validation_seconds": {
+          "iqr": 0.0014531907499950592,
+          "max": 0.00887278499999411,
+          "median": 0.0036775614999982054,
+          "min": 0.0027194899999756217,
+          "n": 236
+        },
+        "pre_ownership_seconds": {
+          "iqr": 0.0014232077500011542,
+          "max": 0.03296800200000405,
+          "median": 0.0037980530000041313,
+          "min": 0.0026617479999941906,
+          "n": 236
+        },
+        "python_baseline_pss_kib": {
+          "iqr": 900.0,
+          "max": 908364,
+          "median": 904925,
+          "min": 904427,
+          "n": 5
+        },
+        "python_baseline_rss_kib": {
+          "iqr": 1728.0,
+          "max": 1218600,
+          "median": 1212532,
+          "min": 1204328,
+          "n": 5
+        },
+        "python_observed_max_pss_kib": {
+          "iqr": 5010.0,
+          "max": 953928,
+          "median": 949204,
+          "min": 948020,
+          "n": 5
+        },
+        "python_observed_max_rss_kib": {
+          "iqr": 3812.0,
+          "max": 1264164,
+          "median": 1255984,
+          "min": 1253288,
+          "n": 5
+        },
+        "rust_wasm_baseline_pss_kib": {
+          "iqr": 1016.0,
+          "max": 908448,
+          "median": 905512,
+          "min": 904655,
+          "n": 5
+        },
+        "rust_wasm_baseline_rss_kib": {
+          "iqr": 6168.0,
+          "max": 1216764,
+          "median": 1212292,
+          "min": 1209852,
+          "n": 5
+        },
+        "rust_wasm_observed_max_pss_kib": {
+          "iqr": 2185.0,
+          "max": 956312,
+          "median": 953296,
+          "min": 950960,
+          "n": 5
+        },
+        "rust_wasm_observed_max_rss_kib": {
+          "iqr": 4076.0,
+          "max": 1264692,
+          "median": 1261492,
+          "min": 1256376,
+          "n": 5
+        },
+        "single_smaps_read_s": {
+          "iqr": 0.000987061249990262,
+          "max": 0.0116921350000041,
+          "median": 0.0007752110000183166,
+          "min": 0.0002957729999906178,
+          "n": 1416
+        }
+      },
+      "host": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43",
+      "independent_parity_pass_pairs": 5,
+      "job": 157338869077,
+      "manifest_sha256": "c6129d6e5ce6552c3366e0c7f55878dedb121d5f763086cb8785e5f688143019",
+      "mode": "memory",
+      "observed_unique_browser_identities": 60,
+      "pairs": [
+        {
+          "arms": {
+            "python": {
+              "baseline_pss_kib": 908364,
+              "baseline_rss_kib": 1218600,
+              "baseline_valid": true,
+              "failure": null,
+              "in_rpc_error_count": 0,
+              "in_rpc_scan_duration_s": {
+                "iqr": 0.0034459662500019306,
+                "max": 0.018880654999989588,
+                "median": 0.014327919000002964,
+                "min": 0.01082002299999374,
+                "n": 26
+              },
+              "observed_browser_identity_count": 6,
+              "observed_survivor_count": 0,
+              "ownership_error_scan_count": 3,
+              "pipeline_s": 7.320092313999993,
+              "resource": {
+                "attempted_sample_count": 26,
+                "baseline_valid": true,
+                "max_valid_start_gap_s": 0.030256873999988443,
+                "observed_delta_pss_kib": 45564,
+                "observed_delta_rss_kib": 45564,
+                "observed_max_pss_kib": 953928,
+                "observed_max_rss_kib": 1264164,
+                "status": "sampled",
+                "valid_sample_count": 26
+              },
+              "returncode": 0,
+              "rpc_s": 0.6828909719999956,
+              "total_scans": 345,
+              "worker_init_ms": 5993.800000000003
+            },
+            "rust_wasm": {
+              "baseline_pss_kib": 905162,
+              "baseline_rss_kib": 1209852,
+              "baseline_valid": true,
+              "failure": null,
+              "in_rpc_error_count": 0,
+              "in_rpc_scan_duration_s": {
+                "iqr": 0.0024295509999916476,
+                "max": 0.024491444999995338,
+                "median": 0.013162426000008054,
+                "min": 0.010355017999998495,
+                "n": 23
+              },
+              "observed_browser_identity_count": 6,
+              "observed_survivor_count": 0,
+              "ownership_error_scan_count": 1,
+              "pipeline_s": 6.304553580000004,
+              "resource": {
+                "attempted_sample_count": 23,
+                "baseline_valid": true,
+                "max_valid_start_gap_s": 0.02680350800000042,
+                "observed_delta_pss_kib": 46459,
+                "observed_delta_rss_kib": 46524,
+                "observed_max_pss_kib": 951621,
+                "observed_max_rss_kib": 1256376,
+                "status": "sampled",
+                "valid_sample_count": 23
+              },
+              "returncode": 0,
+              "rpc_s": 0.5960060000000027,
+              "total_scans": 304,
+              "worker_init_ms": 5170.5
+            }
+          },
+          "order": [
+            "python",
+            "rust_wasm"
+          ],
+          "ordinal": 1,
+          "parity_error": null
+        },
+        {
+          "arms": {
+            "python": {
+              "baseline_pss_kib": 905556,
+              "baseline_rss_kib": 1210968,
+              "baseline_valid": true,
+              "failure": null,
+              "in_rpc_error_count": 0,
+              "in_rpc_scan_duration_s": {
+                "iqr": 0.004467413250004881,
+                "max": 0.027470547999996597,
+                "median": 0.013351279999994858,
+                "min": 0.01056056599999522,
+                "n": 24
+              },
+              "observed_browser_identity_count": 6,
+              "observed_survivor_count": 0,
+              "ownership_error_scan_count": 7,
+              "pipeline_s": 6.524885397000006,
+              "resource": {
+                "attempted_sample_count": 24,
+                "baseline_valid": true,
+                "max_valid_start_gap_s": 0.03187506499999415,
+                "observed_delta_pss_kib": null,
+                "observed_delta_rss_kib": null,
+                "observed_max_pss_kib": 948020,
+                "observed_max_rss_kib": 1253432,
+                "status": "partial_ND",
+                "valid_sample_count": 24
+              },
+              "returncode": 0,
+              "rpc_s": 0.6391005680000035,
+              "total_scans": 305,
+              "worker_init_ms": 5329.199999999997
+            },
+            "rust_wasm": {
+              "baseline_pss_kib": 905512,
+              "baseline_rss_kib": 1209992,
+              "baseline_valid": true,
+              "failure": null,
+              "in_rpc_error_count": 0,
+              "in_rpc_scan_duration_s": {
+                "iqr": 0.002759851500009347,
+                "max": 0.05131546900000217,
+                "median": 0.015642564000003745,
+                "min": 0.011750261999992517,
+                "n": 23
+              },
+              "observed_browser_identity_count": 6,
+              "observed_survivor_count": 0,
+              "ownership_error_scan_count": 3,
+              "pipeline_s": 6.417527163000003,
+              "resource": {
+                "attempted_sample_count": 23,
+                "baseline_valid": true,
+                "max_valid_start_gap_s": 0.06730504800000858,
+                "observed_delta_pss_kib": null,
+                "observed_delta_rss_kib": null,
+                "observed_max_pss_kib": 953296,
+                "observed_max_rss_kib": 1257776,
+                "status": "partial_ND",
+                "valid_sample_count": 23
+              },
+              "returncode": 0,
+              "rpc_s": 0.6423571859999981,
+              "total_scans": 306,
+              "worker_init_ms": 5266.099999999991
+            }
+          },
+          "order": [
+            "rust_wasm",
+            "python"
+          ],
+          "ordinal": 2,
+          "parity_error": null
+        },
+        {
+          "arms": {
+            "python": {
+              "baseline_pss_kib": 904925,
+              "baseline_rss_kib": 1212532,
+              "baseline_valid": true,
+              "failure": null,
+              "in_rpc_error_count": 0,
+              "in_rpc_scan_duration_s": {
+                "iqr": 0.003388099249999499,
+                "max": 0.025885532000003764,
+                "median": 0.01337345900000031,
+                "min": 0.010668590999998173,
+                "n": 24
+              },
+              "observed_browser_identity_count": 6,
+              "observed_survivor_count": 0,
+              "ownership_error_scan_count": 5,
+              "pipeline_s": 6.303639317999995,
+              "resource": {
+                "attempted_sample_count": 24,
+                "baseline_valid": true,
+                "max_valid_start_gap_s": 0.03165365099999917,
+                "observed_delta_pss_kib": null,
+                "observed_delta_rss_kib": null,
+                "observed_max_pss_kib": 948377,
+                "observed_max_rss_kib": 1255984,
+                "status": "partial_ND",
+                "valid_sample_count": 24
+              },
+              "returncode": 0,
+              "rpc_s": 0.6333543049999975,
+              "total_scans": 308,
+              "worker_init_ms": 5124.5
+            },
+            "rust_wasm": {
+              "baseline_pss_kib": 904655,
+              "baseline_rss_kib": 1212292,
+              "baseline_valid": true,
+              "failure": null,
+              "in_rpc_error_count": 0,
+              "in_rpc_scan_duration_s": {
+                "iqr": 0.0030652764999956617,
+                "max": 0.023367453000020078,
+                "median": 0.01386236100000815,
+                "min": 0.010840857000005144,
+                "n": 23
+              },
+              "observed_browser_identity_count": 6,
+              "observed_survivor_count": 0,
+              "ownership_error_scan_count": 3,
+              "pipeline_s": 6.313082986000012,
+              "resource": {
+                "attempted_sample_count": 23,
+                "baseline_valid": true,
+                "max_valid_start_gap_s": 0.03517463100001805,
+                "observed_delta_pss_kib": 49151,
+                "observed_delta_rss_kib": 49200,
+                "observed_max_pss_kib": 953806,
+                "observed_max_rss_kib": 1261492,
+                "status": "sampled",
+                "valid_sample_count": 23
+              },
+              "returncode": 0,
+              "rpc_s": 0.5922971800000028,
+              "total_scans": 307,
+              "worker_init_ms": 5169.5
+            }
+          },
+          "order": [
+            "python",
+            "rust_wasm"
+          ],
+          "ordinal": 3,
+          "parity_error": null
+        },
+        {
+          "arms": {
+            "python": {
+              "baseline_pss_kib": 904427,
+              "baseline_rss_kib": 1204328,
+              "baseline_valid": true,
+              "failure": null,
+              "in_rpc_error_count": 0,
+              "in_rpc_scan_duration_s": {
+                "iqr": 0.0012306992500015212,
+                "max": 0.025677739000002475,
+                "median": 0.013778508000001466,
+                "min": 0.010978260000001683,
+                "n": 24
+              },
+              "observed_browser_identity_count": 6,
+              "observed_survivor_count": 0,
+              "ownership_error_scan_count": 1,
+              "pipeline_s": 6.324850198999997,
+              "resource": {
+                "attempted_sample_count": 24,
+                "baseline_valid": true,
+                "max_valid_start_gap_s": 0.04442690600001242,
+                "observed_delta_pss_kib": null,
+                "observed_delta_rss_kib": null,
+                "observed_max_pss_kib": 953387,
+                "observed_max_rss_kib": 1253288,
+                "status": "partial_ND",
+                "valid_sample_count": 24
+              },
+              "returncode": 0,
+              "rpc_s": 0.6515986349999991,
+              "total_scans": 304,
+              "worker_init_ms": 5148.399999999994
+            },
+            "rust_wasm": {
+              "baseline_pss_kib": 906178,
+              "baseline_rss_kib": 1216160,
+              "baseline_valid": true,
+              "failure": null,
+              "in_rpc_error_count": 0,
+              "in_rpc_scan_duration_s": {
+                "iqr": 0.002488250249989221,
+                "max": 0.025393755999999712,
+                "median": 0.013435397500003887,
+                "min": 0.010757800999982692,
+                "n": 22
+              },
+              "observed_browser_identity_count": 6,
+              "observed_survivor_count": 0,
+              "ownership_error_scan_count": 2,
+              "pipeline_s": 6.597328524000005,
+              "resource": {
+                "attempted_sample_count": 22,
+                "baseline_valid": true,
+                "max_valid_start_gap_s": 0.02968970499998136,
+                "observed_delta_pss_kib": null,
+                "observed_delta_rss_kib": null,
+                "observed_max_pss_kib": 950960,
+                "observed_max_rss_kib": 1261852,
+                "status": "partial_ND",
+                "valid_sample_count": 22
+              },
+              "returncode": 0,
+              "rpc_s": 0.5803343039999902,
+              "total_scans": 307,
+              "worker_init_ms": 5499.100000000006
+            }
+          },
+          "order": [
+            "rust_wasm",
+            "python"
+          ],
+          "ordinal": 4,
+          "parity_error": null
+        },
+        {
+          "arms": {
+            "python": {
+              "baseline_pss_kib": 904656,
+              "baseline_rss_kib": 1212696,
+              "baseline_valid": true,
+              "failure": null,
+              "in_rpc_error_count": 0,
+              "in_rpc_scan_duration_s": {
+                "iqr": 0.0026570769999807453,
+                "max": 0.022538013999991335,
+                "median": 0.0136647350000203,
+                "min": 0.010495143000014195,
+                "n": 25
+              },
+              "observed_browser_identity_count": 6,
+              "observed_survivor_count": 0,
+              "ownership_error_scan_count": 4,
+              "pipeline_s": 6.333995502999983,
+              "resource": {
+                "attempted_sample_count": 25,
+                "baseline_valid": true,
+                "max_valid_start_gap_s": 0.03464454999999589,
+                "observed_delta_pss_kib": 44548,
+                "observed_delta_rss_kib": 44548,
+                "observed_max_pss_kib": 949204,
+                "observed_max_rss_kib": 1257244,
+                "status": "sampled",
+                "valid_sample_count": 25
+              },
+              "returncode": 0,
+              "rpc_s": 0.6616162130000021,
+              "total_scans": 307,
+              "worker_init_ms": 5157.5
+            },
+            "rust_wasm": {
+              "baseline_pss_kib": 908448,
+              "baseline_rss_kib": 1216764,
+              "baseline_valid": true,
+              "failure": null,
+              "in_rpc_error_count": 0,
+              "in_rpc_scan_duration_s": {
+                "iqr": 0.0032784175000060145,
+                "max": 0.023922325999990335,
+                "median": 0.01339305949998959,
+                "min": 0.01076286800000048,
+                "n": 22
+              },
+              "observed_browser_identity_count": 6,
+              "observed_survivor_count": 0,
+              "ownership_error_scan_count": 3,
+              "pipeline_s": 6.348068049999995,
+              "resource": {
+                "attempted_sample_count": 22,
+                "baseline_valid": true,
+                "max_valid_start_gap_s": 0.027216825000010658,
+                "observed_delta_pss_kib": 47864,
+                "observed_delta_rss_kib": 47928,
+                "observed_max_pss_kib": 956312,
+                "observed_max_rss_kib": 1264692,
+                "status": "sampled",
+                "valid_sample_count": 22
+              },
+              "returncode": 0,
+              "rpc_s": 0.5708884470000157,
+              "total_scans": 306,
+              "worker_init_ms": 5244.899999999994
+            }
+          },
+          "order": [
+            "python",
+            "rust_wasm"
+          ],
+          "ordinal": 5,
+          "parity_error": null
+        }
+      ],
+      "profile": "adaptive-local-2d",
+      "promotion_evidence": false,
+      "run": 50965754491,
+      "run_status": "failed_or_incomplete",
+      "sampled_arms": 5,
+      "sampled_pairs": 2,
+      "series": "memory_parallel",
+      "source_sha": "4ff7cd5dd37688f821935e431ec34b478b50222b",
+      "viewport": {
+        "height": 800,
+        "width": 1100
+      },
+      "wasm_sha256": "e14ac9a5e92bd35c1765c6b2aada70d9052bcd2cebf26e06f3561568f2acb76d"
+    }
+  ]
+}

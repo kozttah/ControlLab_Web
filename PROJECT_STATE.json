@@ -6320,7 +6320,8 @@
       "dependencies": [
         "WP-P13-MAX-17-F9-MATRIX",
         "WP-P13-MAX-19-F8-UI",
-        "WP-P13-COV-15-F9-CLOSE"
+        "WP-P13-COV-15-F9-CLOSE",
+        "WP-P13-MAX-11D-F9-POINT-C-GATE"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && npm --prefix web run build && python -m pytest -q tests/oracles/test_rust_cov_base.py tests/wasm/test_rust_cov_worker.py tests/e2e/test_rust_cov_ui.py tests/e2e/test_adaptive_ram.py tests/performance/test_rust_cov_profiles.py && python -m pytest -q tests/e2e/test_rust_cov_ui.py -k rust_max_public_close",
       "status": "PENDING",
@@ -6439,6 +6440,98 @@
       "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py",
       "status": "PENDING",
       "origin_ref": "docs/architecture/FASE_13_MOBILE_RUST.md"
+    },
+    {
+      "wp_id": "WP-P13-MAX-11A-F6-POINT-C",
+      "front": "f6-optimization-lmi",
+      "phase": "V2.0-Phase-13",
+      "title": "Compor refit C point com adjunto retido e LQR",
+      "allowed_paths": [
+        "control_lab/optimization/optimal_control/actor_loss_terms.py",
+        "control_lab/optimization/optimal_control/actor_loss_train.py",
+        "control_lab/optimization/optimal_control/actor_network.py",
+        "control_lab/optimization/optimal_control/ellipsoid_vi.py",
+        "control_lab/optimization/optimal_control/harmonic_batch.py",
+        "control_lab/optimization/optimal_control/reverse_objective.py",
+        "control_lab/optimization/optimal_control/terminal_meshless.py",
+        "control_lab/optimization/optimal_control/terminal_runtime.py",
+        "control_lab/optimization/optimal_control/terminal_lqr.py",
+        "control_lab/optimization/optimal_control/rust/",
+        "tests/unit/f6/test_ellipsoid_vi_rb_native.py",
+        "tests/unit/f6/test_ellipsoid_vi_c_native.py",
+        "tests/unit/f6/test_rust_cov_loss.py",
+        "tests/unit/f6/test_rust_cov_lqr.py",
+        "docs/audits/handoffs/WP-P13-MAX-11A-F6-POINT-C.md"
+      ],
+      "dependencies": [
+        "WP-P13-POINT-VI-REFIT-RB",
+        "WP-P13-POINT-GPI-DIRECT",
+        "WP-P13-MAX-05-F9-GPI-GN-GATE"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && cargo test --locked --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && cargo build --locked --release --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && python -m pytest -q tests/unit/f6/test_rust_cov_loss.py tests/unit/f6/test_rust_cov_lqr.py tests/unit/f6/test_ellipsoid_vi_rb_native.py && python -m pytest -q tests/unit/f6/test_ellipsoid_vi_c_native.py -k rust_max_point_c --junitxml=reports/MAX-11A-C.xml && python -c \"import xml.etree.ElementTree as E; r=E.parse('reports/MAX-11A-C.xml').getroot(); ts=r.findall('.//testcase'); assert len(ts)>=4 and not r.findall('.//skipped') and not r.findall('.//failure') and not r.findall('.//error')\"",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_MAX_POINT_C.md"
+    },
+    {
+      "wp_id": "WP-P13-MAX-11B-F1-POINT-C-ROUTE",
+      "front": "f1-core-io",
+      "phase": "V2.0-Phase-13",
+      "title": "Despacho interno exclusivo de refit C point explícito",
+      "allowed_paths": [
+        "control_lab/core/optimal_kernel_dispatch.py",
+        "control_lab/core/rpc_meshless.py",
+        "tests/unit/f1/test_rust_cov_point_vi_refit.py",
+        "tests/unit/f1/test_rust_cov_point_vi_c_refit.py",
+        "docs/audits/handoffs/WP-P13-MAX-11B-F1-POINT-C-ROUTE.md"
+      ],
+      "dependencies": [
+        "WP-P13-MAX-11A-F6-POINT-C"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f1/test_rust_cov_point_vi_refit.py && python -m pytest -q tests/unit/f1/test_rust_cov_point_vi_c_refit.py -k rust_max_point_c --junitxml=reports/MAX-11B-C.xml && python -c \"import xml.etree.ElementTree as E; r=E.parse('reports/MAX-11B-C.xml').getroot(); ts=r.findall('.//testcase'); assert len(ts)>=4 and not r.findall('.//skipped') and not r.findall('.//failure') and not r.findall('.//error')\"",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_MAX_POINT_C.md"
+    },
+    {
+      "wp_id": "WP-P13-MAX-11C-F7-POINT-C-WASM",
+      "front": "f7-worker-bridge",
+      "phase": "V2.0-Phase-13",
+      "title": "Compor bridge Worker das perdas C e R+B+C point",
+      "allowed_paths": [
+        "web/worker/",
+        "web/bridge/",
+        "tests/unit/f7/rust_cov_bridge.test.ts",
+        "tests/unit/f7/rust_point_rb_browser.py",
+        "tests/unit/f7/rust_point_rb_absent_browser.py",
+        "tests/unit/f7/rust_point_c_browser.py",
+        "tests/unit/f7/rust_point_c_absent_browser.py",
+        "docs/audits/handoffs/WP-P13-MAX-11C-F7-POINT-C-WASM.md"
+      ],
+      "dependencies": [
+        "WP-P13-MAX-11B-F1-POINT-C-ROUTE"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && npm --prefix web run typecheck && npm --prefix web run test:unit:f7 && npm --prefix web run build && python -m pytest -q tests/unit/f7/rust_point_rb_browser.py tests/unit/f7/rust_point_rb_absent_browser.py && python -m pytest -q tests/unit/f7/rust_point_c_browser.py tests/unit/f7/rust_point_c_absent_browser.py -k rust_max_point_c --junitxml=reports/MAX-11C-C.xml && python -c \"import xml.etree.ElementTree as E; r=E.parse('reports/MAX-11C-C.xml').getroot(); ts=r.findall('.//testcase'); assert len(ts)>=6 and not r.findall('.//skipped') and not r.findall('.//failure') and not r.findall('.//error')\"",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_MAX_POINT_C.md"
+    },
+    {
+      "wp_id": "WP-P13-MAX-11D-F9-POINT-C-GATE",
+      "front": "f9-integration-qa",
+      "phase": "V2.0-Phase-13",
+      "title": "Auditar C point e R+B+C em Worker real com crítico congelado",
+      "allowed_paths": [
+        "tests/wasm/test_rust_cov_worker.py",
+        "tests/wasm/test_rust_max_point_c.py",
+        "tests/performance/test_rust_max_point_c_evidence.py",
+        "docs/audits/evidence/MAX_POINT_C/",
+        "docs/audits/FASE_13_MAX_POINT_C.md",
+        "docs/audits/handoffs/WP-P13-MAX-11D-F9-POINT-C-GATE.md"
+      ],
+      "dependencies": [
+        "WP-P13-MAX-11C-F7-POINT-C-WASM"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && npm --prefix web run build && python -m pytest -q tests/wasm/test_rust_cov_worker.py && python -m pytest -q tests/wasm/test_rust_max_point_c.py -k rust_max_point_c --junitxml=reports/MAX-11D-C-WORKER.xml && python -c \"import xml.etree.ElementTree as E; r=E.parse('reports/MAX-11D-C-WORKER.xml').getroot(); ts=r.findall('.//testcase'); assert len(ts)>=6 and not r.findall('.//skipped') and not r.findall('.//failure') and not r.findall('.//error')\" && python -m pytest -q tests/performance/test_rust_max_point_c_evidence.py -k rust_max_point_c_corpus --junitxml=reports/MAX-11D-C-CORPUS.xml && python -c \"import xml.etree.ElementTree as E; r=E.parse('reports/MAX-11D-C-CORPUS.xml').getroot(); ts=r.findall('.//testcase'); assert len(ts)>=1 and not r.findall('.//skipped') and not r.findall('.//failure') and not r.findall('.//error')\"",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_MAX_POINT_C.md"
     }
   ],
   "audit_history": [

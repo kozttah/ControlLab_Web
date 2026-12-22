@@ -227,3 +227,90 @@ def test_pid_identity_change_with_valid_smaps(tmp_path, monkeypatch):
     row = resource.sample(100, "0", tmp_path)
     assert not row["valid"] and row["pss_kib"] is None
     assert "identity or parent changed" in row["member_reads"][0]["error"]
+
+
+def test_cold_confirmed_prior_departure(tmp_path, monkeypatch):
+    import shutil
+
+    proc_row(tmp_path, 100, 1, "python", 100, 10)
+    proc_row(tmp_path, 101, 100, "chrome", 200, 80)
+    original = Path.readlink
+
+    def vanish(path):
+        if path.parent.name == "101":
+            shutil.rmtree(path.parent)
+            raise FileNotFoundError("fixture disappearance")
+        return original(path)
+
+    prior = {(100, "0"), (101, "0")}
+    monkeypatch.setattr(Path, "readlink", vanish)
+    departures = []
+    owned, browser, errors = resource.ownership(
+        100, "0", tmp_path, prior_seen=prior, departures=departures
+    )
+    assert owned == {100: "0", 101: "0"} and not browser and not errors
+    assert len(departures) == 1
+    assert departures[0]["pid"] == 101 and departures[0]["starttime"] == "0"
+    assert "stat and PID directory absent" in departures[0]["observation"]
+    assert resource.observed_survivors([(101, "0")], tmp_path) == []
+
+
+def test_missing_exe_keeps_genuine_ownership_errors(tmp_path, monkeypatch):
+    import shutil
+
+    original = Path.readlink
+
+    # Separate fixtures permit extant PID, reuse, reparent, inaccessible stat,
+    # unknown old identity, unobserved child, and legacy strict mode.
+    for behavior in (
+        "extant",
+        "reuse",
+        "reparent",
+        "stat_denied",
+        "exe_denied",
+        "not_prior",
+        "child_extant",
+        "strict",
+    ):
+        proc = tmp_path / behavior
+        proc.mkdir()
+        proc_row(proc, 100, 1, "python", 100, 10)
+        proc_row(proc, 101, 100, "chrome", 200, 80)
+        if behavior == "child_extant":
+            proc_row(proc, 102, 101, "chrome", 300, 120)
+
+        def missing(path):
+            if path.parent.name == "101":
+                if behavior in ("reuse", "reparent"):
+                    fields = (path.parent / "stat").read_text().rsplit(")", 1)[1].split()
+                    if behavior == "reuse":
+                        fields[19] = "999"
+                    else:
+                        fields[1] = "1"
+                    (path.parent / "stat").write_text("101 (name) " + " ".join(fields))
+                elif behavior == "stat_denied":
+                    (path.parent / "stat").unlink()  # PID directory exists: uncertain
+                elif behavior == "exe_denied":
+                    raise PermissionError("fixture denied")
+                elif behavior in ("not_prior", "child_extant", "strict"):
+                    shutil.rmtree(path.parent)
+                raise FileNotFoundError("fixture missing exe")
+            return original(path)
+
+        monkeypatch.setattr(Path, "readlink", missing)
+        departures = []
+        kwargs = (
+            {}
+            if behavior == "strict"
+            else {
+                "prior_seen": set() if behavior == "not_prior" else {(101, "0")},
+                "departures": departures,
+            }
+        )
+        _, _, errors = resource.ownership(100, "0", proc, **kwargs)
+        assert errors, behavior
+        if behavior == "child_extant":
+            assert len(departures) == 1
+            assert any("extant or unknown descendant" in e for e in errors)
+        else:
+            assert not departures, behavior

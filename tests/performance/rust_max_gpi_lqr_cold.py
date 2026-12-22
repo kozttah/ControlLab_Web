@@ -104,11 +104,20 @@ def collect(build, profile, engine, directory, timeout):
             while worker.poll() is None:
                 if monotonic() - started > timeout:
                     raise TimeoutError("cold arm deadline")
-                owned, browser, errors = ownership(worker.pid, root_start)
+                departures = []
+                owned, browser, errors = ownership(
+                    worker.pid, root_start, prior_seen=seen, departures=departures
+                )
                 seen.update(owned.items())
                 browser_seen.update(browser.items())
                 history.append(
-                    {"monotonic": monotonic(), "owned": owned, "browser": browser, "errors": errors}
+                    {
+                        "monotonic": monotonic(),
+                        "owned": owned,
+                        "browser": browser,
+                        "errors": errors,
+                        "confirmed_departures": departures,
+                    }
                 )
                 sleep(0.05)
         with (directory / "child-result.json").open() as stream:
@@ -130,6 +139,7 @@ def collect(build, profile, engine, directory, timeout):
             "browser_seen_pid_starttimes": sorted(browser_seen),
             "survivors": survivors,
             "observed_scans_with_ownership_errors": sum(bool(x["errors"]) for x in history),
+            "confirmed_departure_count": sum(len(x["confirmed_departures"]) for x in history),
             "limitation": "periodic ancestry observation only; unobserved exits/reparenting cannot be certified",
         }
         if (

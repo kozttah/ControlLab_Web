@@ -81,7 +81,7 @@ def test_monitor_failure_retention_and_stop(tmp_path, monkeypatch):
 
     killed = []
 
-    def fail(*_):
+    def fail(*_, **_kw):
         raise OSError("fixture monitor failure")
 
     monkeypatch.setattr(pilot.subprocess, "Popen", lambda *a, **k: Worker())

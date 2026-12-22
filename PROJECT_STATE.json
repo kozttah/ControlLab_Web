@@ -6469,8 +6469,12 @@
         "WP-P13-MAX-05-F9-GPI-GN-GATE"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && cargo test --locked --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && cargo build --locked --release --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && python -m pytest -q tests/unit/f6/test_rust_cov_loss.py tests/unit/f6/test_rust_cov_lqr.py tests/unit/f6/test_ellipsoid_vi_rb_native.py && python -m pytest -q tests/unit/f6/test_ellipsoid_vi_c_native.py -k rust_max_point_c --junitxml=reports/MAX-11A-C.xml && python -c \"import xml.etree.ElementTree as E; r=E.parse('reports/MAX-11A-C.xml').getroot(); ts=r.findall('.//testcase'); assert len(ts)>=4 and not r.findall('.//skipped') and not r.findall('.//failure') and not r.findall('.//error')\"",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/FASE_13_MAX_POINT_C.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/FASE_13_MAX_POINT_C.md",
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-MAX-11A-F6-POINT-C.md",
+      "assessed_commit": "d1b13a695d7dc34c4f6b507507b18b865f4585e5",
+      "acceptance_scope": "cpython_native_only_point_vi_frozen_critic_c_and_rbc_fd_adam_counters_no_rpc_worker_auto"
     },
     {
       "wp_id": "WP-P13-MAX-11B-F1-POINT-C-ROUTE",

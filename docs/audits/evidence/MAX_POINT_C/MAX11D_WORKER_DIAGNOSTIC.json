@@ -1,0 +1,1423 @@
+{
+  "artifact": 17510144477,
+  "artifact_bytes": 61989,
+  "artifact_sha256": "22da1383e3cdd3a6fdfaf96fb5c79e2da0a76ca5a169e61c9a400937ac9b4d0a",
+  "auto_promotion": false,
+  "base_sha": "083ba5f5b21236650917205ff6d514c5105dccb3",
+  "browser": {
+    "kind": "chromium",
+    "version": "151.0.7922.34"
+  },
+  "candidate_patch_sha256": "654789bffa5a1ab3526827b5e652bb6296d67f7292623dcb72020965b079b5c1",
+  "cases": {
+    "cancel-retry": {
+      "cancel": {
+        "accepted": true,
+        "completed": 1,
+        "error_code": "CANCELLED",
+        "null_result": true
+      },
+      "frozen_critic_unchanged": true,
+      "independent_replay": "pass",
+      "ordered_engines": [
+        "cancelled_rust",
+        "python",
+        "retry_rust"
+      ],
+      "payload_sha256": "3de4a159de246a812ec30c5403a7746e6786a617431f107cbedae8ecf5b9e604",
+      "python_reference": {
+        "diagnosis": {
+          "arrived": 2,
+          "executed": 2,
+          "requested": 2,
+          "status": "completed_without_issues",
+          "uninterrupted": 2,
+          "windows_completed": 2
+        },
+        "effective": "python",
+        "fallback_reason": null,
+        "native_execution": false,
+        "requested": "python",
+        "stages": {
+          "actor_refine": {
+            "counts": {
+              "python_actor_reported_epochs": 3
+            },
+            "engine_effective": "python",
+            "executed_in_rust": false,
+            "fallback_reason": null
+          },
+          "critic_teacher": {
+            "counts": {
+              "python_frozen_teacher_validation_points": 12,
+              "python_vi_iterations": 0
+            },
+            "engine_effective": "python",
+            "executed_in_rust": false,
+            "fallback_reason": null
+          }
+        },
+        "status": "warning"
+      },
+      "retry": {
+        "diagnosis": {
+          "arrived": 2,
+          "executed": 2,
+          "requested": 2,
+          "status": "completed_without_issues",
+          "uninterrupted": 2,
+          "windows_completed": 2
+        },
+        "effective": "hybrid",
+        "fallback_reason": "not_dispatched_to_wasm",
+        "native_execution": true,
+        "requested": "rust_wasm",
+        "stages": {
+          "actor_refine": {
+            "counts": {
+              "c_visited_completed_rk4_rows": 429,
+              "python_actor_reported_epochs": 3,
+              "python_c_visited_cost_rows": 395,
+              "python_c_visited_rechecks": 34,
+              "python_ellipsoid_adjoint_rows": 34,
+              "rust_actor_mlp_forward_batches": 36,
+              "rust_actor_mlp_forward_rows": 1098,
+              "rust_actor_mlp_vjp_batches": 9,
+              "rust_actor_mlp_vjp_rows": 429,
+              "rust_actor_vjp_batches": 9,
+              "rust_actor_vjp_rows": 395,
+              "rust_c_actor_mlp_vjp_rows": 429,
+              "rust_c_objective_saved_rk4_rows": 395,
+              "rust_c_objective_terminal_rows": 1321,
+              "rust_c_terminal_rows": 2230,
+              "rust_c_visited_domain_rk4_rows": 429,
+              "rust_domain_rk4_batches": 27,
+              "rust_domain_rk4_rows": 858,
+              "rust_saved_rk4_rows": 395,
+              "rust_terminal_batches": 131,
+              "rust_terminal_rows": 2230,
+              "rust_vi_batches": 9,
+              "rust_vi_compose_rows": 429,
+              "rust_vi_rows": 429,
+              "vjp_rejected_rows": 34
+            },
+            "engine_effective": "hybrid",
+            "executed_in_rust": true,
+            "fallback_reason": null
+          },
+          "critic_teacher": {
+            "counts": {
+              "python_ellipsoid_adjoint_rows": 87,
+              "python_frozen_teacher_validation_points": 12,
+              "python_vi_iterations": 0,
+              "rust_actor_vjp_batches": 16,
+              "rust_actor_vjp_rows": 649,
+              "rust_domain_rk4_batches": 16,
+              "rust_domain_rk4_rows": 736,
+              "rust_saved_rk4_rows": 649,
+              "rust_terminal_batches": 319,
+              "rust_terminal_rows": 2479,
+              "rust_vi_batches": 16,
+              "rust_vi_compose_rows": 736,
+              "rust_vi_rows": 736,
+              "vjp_rejected_rows": 87
+            },
+            "engine_effective": "hybrid",
+            "executed_in_rust": true,
+            "fallback_reason": null
+          },
+          "diagnose": {
+            "counts": {
+              "python_diagnose_runs": 2
+            },
+            "engine_effective": "python",
+            "executed_in_rust": false,
+            "fallback_reason": "not_dispatched_to_wasm"
+          }
+        },
+        "status": "warning"
+      },
+      "sanitized_corpus_sha256": "2347ccb5e08fcf521dc9bd3ed929021bbf96fb929cdcdb77e1fbd3f06c521cdd"
+    },
+    "negative-404": {
+      "auto_retry": {
+        "diagnosis": {
+          "arrived": 2,
+          "executed": 2,
+          "requested": 2,
+          "status": "completed_without_issues",
+          "uninterrupted": 2,
+          "windows_completed": 2
+        },
+        "effective": "python",
+        "fallback_reason": "auto_profile_not_promoted",
+        "native_execution": false,
+        "requested": "auto",
+        "stages": {
+          "actor_refine": {
+            "counts": {
+              "python_actor_reported_epochs": 1
+            },
+            "engine_effective": "python",
+            "executed_in_rust": false,
+            "fallback_reason": "auto_profile_not_promoted"
+          },
+          "critic_teacher": {
+            "counts": {
+              "python_frozen_teacher_validation_points": 12,
+              "python_vi_iterations": 0
+            },
+            "engine_effective": "python",
+            "executed_in_rust": false,
+            "fallback_reason": "auto_profile_not_promoted"
+          }
+        },
+        "status": "warning"
+      },
+      "forced": {
+        "error_code": "UNSUPPORTED_MODEL",
+        "null_result": true,
+        "reason": "wasm_unavailable",
+        "wasm_http_hit_count": 3
+      },
+      "frozen_critic_unchanged": true,
+      "independent_replay": "pass",
+      "ordered_engines": [
+        "python",
+        "rust_wasm",
+        "auto"
+      ],
+      "payload_sha256": "f01201ef742be7f99485dd44db21e087eea05a4bed648ecd2a6895524ed6177b",
+      "python_reference": {
+        "diagnosis": {
+          "arrived": 2,
+          "executed": 2,
+          "requested": 2,
+          "status": "completed_without_issues",
+          "uninterrupted": 2,
+          "windows_completed": 2
+        },
+        "effective": "python",
+        "fallback_reason": null,
+        "native_execution": false,
+        "requested": "python",
+        "stages": {
+          "actor_refine": {
+            "counts": {
+              "python_actor_reported_epochs": 1
+            },
+            "engine_effective": "python",
+            "executed_in_rust": false,
+            "fallback_reason": null
+          },
+          "critic_teacher": {
+            "counts": {
+              "python_frozen_teacher_validation_points": 12,
+              "python_vi_iterations": 0
+            },
+            "engine_effective": "python",
+            "executed_in_rust": false,
+            "fallback_reason": null
+          }
+        },
+        "status": "warning"
+      },
+      "sanitized_corpus_sha256": "0984516e78d0cf699e472bc0daebb48a12306567daea98978b23ee015baf9452"
+    },
+    "negative-missing_domain": {
+      "auto_retry": {
+        "diagnosis": {
+          "arrived": 2,
+          "executed": 2,
+          "requested": 2,
+          "status": "completed_without_issues",
+          "uninterrupted": 2,
+          "windows_completed": 2
+        },
+        "effective": "python",
+        "fallback_reason": "auto_profile_not_promoted",
+        "native_execution": false,
+        "requested": "auto",
+        "stages": {
+          "actor_refine": {
+            "counts": {
+              "python_actor_reported_epochs": 1
+            },
+            "engine_effective": "python",
+            "executed_in_rust": false,
+            "fallback_reason": "auto_profile_not_promoted"
+          },
+          "critic_teacher": {
+            "counts": {
+              "python_frozen_teacher_validation_points": 12,
+              "python_vi_iterations": 0
+            },
+            "engine_effective": "python",
+            "executed_in_rust": false,
+            "fallback_reason": "auto_profile_not_promoted"
+          }
+        },
+        "status": "warning"
+      },
+      "forced": {
+        "error_code": "UNSUPPORTED_MODEL",
+        "null_result": true,
+        "reason": "wasm_unavailable",
+        "wasm_http_hit_count": 2
+      },
+      "frozen_critic_unchanged": true,
+      "independent_replay": "pass",
+      "ordered_engines": [
+        "python",
+        "rust_wasm",
+        "auto"
+      ],
+      "payload_sha256": "f01201ef742be7f99485dd44db21e087eea05a4bed648ecd2a6895524ed6177b",
+      "python_reference": {
+        "diagnosis": {
+          "arrived": 2,
+          "executed": 2,
+          "requested": 2,
+          "status": "completed_without_issues",
+          "uninterrupted": 2,
+          "windows_completed": 2
+        },
+        "effective": "python",
+        "fallback_reason": null,
+        "native_execution": false,
+        "requested": "python",
+        "stages": {
+          "actor_refine": {
+            "counts": {
+              "python_actor_reported_epochs": 1
+            },
+            "engine_effective": "python",
+            "executed_in_rust": false,
+            "fallback_reason": null
+          },
+          "critic_teacher": {
+            "counts": {
+              "python_frozen_teacher_validation_points": 12,
+              "python_vi_iterations": 0
+            },
+            "engine_effective": "python",
+            "executed_in_rust": false,
+            "fallback_reason": null
+          }
+        },
+        "status": "warning"
+      },
+      "sanitized_corpus_sha256": "e328c8f21b1b1ae24432348b8869c0feec808ef1d43905fbeb7a48badee7c8b7"
+    },
+    "negative-missing_terminal": {
+      "auto_retry": {
+        "diagnosis": {
+          "arrived": 2,
+          "executed": 2,
+          "requested": 2,
+          "status": "completed_without_issues",
+          "uninterrupted": 2,
+          "windows_completed": 2
+        },
+        "effective": "python",
+        "fallback_reason": "auto_profile_not_promoted",
+        "native_execution": false,
+        "requested": "auto",
+        "stages": {
+          "actor_refine": {
+            "counts": {
+              "python_actor_reported_epochs": 1
+            },
+            "engine_effective": "python",
+            "executed_in_rust": false,
+            "fallback_reason": "auto_profile_not_promoted"
+          },
+          "critic_teacher": {
+            "counts": {
+              "python_frozen_teacher_validation_points": 12,
+              "python_vi_iterations": 0
+            },
+            "engine_effective": "python",
+            "executed_in_rust": false,
+            "fallback_reason": "auto_profile_not_promoted"
+          }
+        },
+        "status": "warning"
+      },
+      "forced": {
+        "error_code": "UNSUPPORTED_MODEL",
+        "null_result": true,
+        "reason": "wasm_unavailable",
+        "wasm_http_hit_count": 2
+      },
+      "frozen_critic_unchanged": true,
+      "independent_replay": "pass",
+      "ordered_engines": [
+        "python",
+        "rust_wasm",
+        "auto"
+      ],
+      "payload_sha256": "f01201ef742be7f99485dd44db21e087eea05a4bed648ecd2a6895524ed6177b",
+      "python_reference": {
+        "diagnosis": {
+          "arrived": 2,
+          "executed": 2,
+          "requested": 2,
+          "status": "completed_without_issues",
+          "uninterrupted": 2,
+          "windows_completed": 2
+        },
+        "effective": "python",
+        "fallback_reason": null,
+        "native_execution": false,
+        "requested": "python",
+        "stages": {
+          "actor_refine": {
+            "counts": {
+              "python_actor_reported_epochs": 1
+            },
+            "engine_effective": "python",
+            "executed_in_rust": false,
+            "fallback_reason": null
+          },
+          "critic_teacher": {
+            "counts": {
+              "python_frozen_teacher_validation_points": 12,
+              "python_vi_iterations": 0
+            },
+            "engine_effective": "python",
+            "executed_in_rust": false,
+            "fallback_reason": null
+          }
+        },
+        "status": "warning"
+      },
+      "sanitized_corpus_sha256": "0727d1c65585a3f230d92763a76d4a4a856e64f1d22feca5eb49fc239900d2b8"
+    },
+    "positive-quadratic-C": {
+      "arms": {
+        "auto": {
+          "diagnosis": {
+            "arrived": 2,
+            "executed": 2,
+            "requested": 2,
+            "status": "completed_without_issues",
+            "uninterrupted": 2,
+            "windows_completed": 2
+          },
+          "effective": "python",
+          "fallback_reason": "auto_profile_not_promoted",
+          "native_execution": false,
+          "requested": "auto",
+          "stages": {
+            "actor_refine": {
+              "counts": {
+                "python_actor_reported_epochs": 1
+              },
+              "engine_effective": "python",
+              "executed_in_rust": false,
+              "fallback_reason": "auto_profile_not_promoted"
+            },
+            "critic_teacher": {
+              "counts": {
+                "python_frozen_teacher_validation_points": 12,
+                "python_vi_iterations": 0
+              },
+              "engine_effective": "python",
+              "executed_in_rust": false,
+              "fallback_reason": "auto_profile_not_promoted"
+            }
+          },
+          "status": "warning"
+        },
+        "legacy": {
+          "diagnosis": {
+            "arrived": 2,
+            "executed": 2,
+            "requested": 2,
+            "status": "completed_without_issues",
+            "uninterrupted": 2,
+            "windows_completed": 2
+          },
+          "effective": "python",
+          "fallback_reason": null,
+          "native_execution": false,
+          "requested": "python",
+          "stages": {
+            "actor_refine": {
+              "counts": {
+                "python_actor_reported_epochs": 1
+              },
+              "engine_effective": "python",
+              "executed_in_rust": false,
+              "fallback_reason": null
+            },
+            "critic_teacher": {
+              "counts": {
+                "python_frozen_teacher_validation_points": 12,
+                "python_vi_iterations": 0
+              },
+              "engine_effective": "python",
+              "executed_in_rust": false,
+              "fallback_reason": null
+            }
+          },
+          "status": "warning"
+        },
+        "python": {
+          "diagnosis": {
+            "arrived": 2,
+            "executed": 2,
+            "requested": 2,
+            "status": "completed_without_issues",
+            "uninterrupted": 2,
+            "windows_completed": 2
+          },
+          "effective": "python",
+          "fallback_reason": null,
+          "native_execution": false,
+          "requested": "python",
+          "stages": {
+            "actor_refine": {
+              "counts": {
+                "python_actor_reported_epochs": 1
+              },
+              "engine_effective": "python",
+              "executed_in_rust": false,
+              "fallback_reason": null
+            },
+            "critic_teacher": {
+              "counts": {
+                "python_frozen_teacher_validation_points": 12,
+                "python_vi_iterations": 0
+              },
+              "engine_effective": "python",
+              "executed_in_rust": false,
+              "fallback_reason": null
+            }
+          },
+          "status": "warning"
+        },
+        "rust_wasm": {
+          "diagnosis": {
+            "arrived": 2,
+            "executed": 2,
+            "requested": 2,
+            "status": "completed_without_issues",
+            "uninterrupted": 2,
+            "windows_completed": 2
+          },
+          "effective": "hybrid",
+          "fallback_reason": "not_dispatched_to_wasm",
+          "native_execution": true,
+          "requested": "rust_wasm",
+          "stages": {
+            "actor_refine": {
+              "counts": {
+                "c_visited_completed_rk4_rows": 143,
+                "python_actor_reported_epochs": 1,
+                "python_c_visited_cost_rows": 131,
+                "python_c_visited_rechecks": 12,
+                "python_ellipsoid_adjoint_rows": 12,
+                "rust_actor_mlp_forward_batches": 12,
+                "rust_actor_mlp_forward_rows": 366,
+                "rust_actor_mlp_vjp_batches": 3,
+                "rust_actor_mlp_vjp_rows": 143,
+                "rust_actor_vjp_batches": 3,
+                "rust_actor_vjp_rows": 131,
+                "rust_c_actor_mlp_vjp_rows": 143,
+                "rust_c_objective_saved_rk4_rows": 131,
+                "rust_c_objective_terminal_rows": 441,
+                "rust_c_terminal_rows": 744,
+                "rust_c_visited_domain_rk4_rows": 143,
+                "rust_domain_rk4_batches": 9,
+                "rust_domain_rk4_rows": 286,
+                "rust_saved_rk4_rows": 131,
+                "rust_terminal_batches": 45,
+                "rust_terminal_rows": 744,
+                "rust_vi_batches": 3,
+                "rust_vi_compose_rows": 143,
+                "rust_vi_rows": 143,
+                "vjp_rejected_rows": 12
+              },
+              "engine_effective": "hybrid",
+              "executed_in_rust": true,
+              "fallback_reason": null
+            },
+            "critic_teacher": {
+              "counts": {
+                "python_ellipsoid_adjoint_rows": 87,
+                "python_frozen_teacher_validation_points": 12,
+                "python_vi_iterations": 0,
+                "rust_actor_vjp_batches": 16,
+                "rust_actor_vjp_rows": 649,
+                "rust_domain_rk4_batches": 16,
+                "rust_domain_rk4_rows": 736,
+                "rust_saved_rk4_rows": 649,
+                "rust_terminal_batches": 319,
+                "rust_terminal_rows": 2479,
+                "rust_vi_batches": 16,
+                "rust_vi_compose_rows": 736,
+                "rust_vi_rows": 736,
+                "vjp_rejected_rows": 87
+              },
+              "engine_effective": "hybrid",
+              "executed_in_rust": true,
+              "fallback_reason": null
+            },
+            "diagnose": {
+              "counts": {
+                "python_diagnose_runs": 2
+              },
+              "engine_effective": "python",
+              "executed_in_rust": false,
+              "fallback_reason": "not_dispatched_to_wasm"
+            }
+          },
+          "status": "warning"
+        }
+      },
+      "frozen_critic_unchanged": true,
+      "independent_replay": "pass",
+      "ordered_engines": [
+        "python",
+        "rust_wasm",
+        "auto",
+        "legacy"
+      ],
+      "payload_sha256": "f1c3a2828826e34d03665b98016db0566e4639cd8ebbafd31f4db9d14dc60771",
+      "sanitized_corpus_sha256": "98b6536b57d22a64ba06b997cda7ae1525d56768e040a2efee73e9c564cf59a9"
+    },
+    "positive-quadratic-RBC": {
+      "arms": {
+        "auto": {
+          "diagnosis": {
+            "arrived": 2,
+            "executed": 2,
+            "requested": 2,
+            "status": "completed_without_issues",
+            "uninterrupted": 2,
+            "windows_completed": 2
+          },
+          "effective": "python",
+          "fallback_reason": "auto_profile_not_promoted",
+          "native_execution": false,
+          "requested": "auto",
+          "stages": {
+            "actor_refine": {
+              "counts": {
+                "python_actor_reported_epochs": 1
+              },
+              "engine_effective": "python",
+              "executed_in_rust": false,
+              "fallback_reason": "auto_profile_not_promoted"
+            },
+            "critic_teacher": {
+              "counts": {
+                "python_frozen_teacher_validation_points": 12,
+                "python_vi_iterations": 0
+              },
+              "engine_effective": "python",
+              "executed_in_rust": false,
+              "fallback_reason": "auto_profile_not_promoted"
+            }
+          },
+          "status": "warning"
+        },
+        "legacy": {
+          "diagnosis": {
+            "arrived": 2,
+            "executed": 2,
+            "requested": 2,
+            "status": "completed_without_issues",
+            "uninterrupted": 2,
+            "windows_completed": 2
+          },
+          "effective": "python",
+          "fallback_reason": null,
+          "native_execution": false,
+          "requested": "python",
+          "stages": {
+            "actor_refine": {
+              "counts": {
+                "python_actor_reported_epochs": 1
+              },
+              "engine_effective": "python",
+              "executed_in_rust": false,
+              "fallback_reason": null
+            },
+            "critic_teacher": {
+              "counts": {
+                "python_frozen_teacher_validation_points": 12,
+                "python_vi_iterations": 0
+              },
+              "engine_effective": "python",
+              "executed_in_rust": false,
+              "fallback_reason": null
+            }
+          },
+          "status": "warning"
+        },
+        "python": {
+          "diagnosis": {
+            "arrived": 2,
+            "executed": 2,
+            "requested": 2,
+            "status": "completed_without_issues",
+            "uninterrupted": 2,
+            "windows_completed": 2
+          },
+          "effective": "python",
+          "fallback_reason": null,
+          "native_execution": false,
+          "requested": "python",
+          "stages": {
+            "actor_refine": {
+              "counts": {
+                "python_actor_reported_epochs": 1
+              },
+              "engine_effective": "python",
+              "executed_in_rust": false,
+              "fallback_reason": null
+            },
+            "critic_teacher": {
+              "counts": {
+                "python_frozen_teacher_validation_points": 12,
+                "python_vi_iterations": 0
+              },
+              "engine_effective": "python",
+              "executed_in_rust": false,
+              "fallback_reason": null
+            }
+          },
+          "status": "warning"
+        },
+        "rust_wasm": {
+          "diagnosis": {
+            "arrived": 2,
+            "executed": 2,
+            "requested": 2,
+            "status": "completed_without_issues",
+            "uninterrupted": 2,
+            "windows_completed": 2
+          },
+          "effective": "hybrid",
+          "fallback_reason": "not_dispatched_to_wasm",
+          "native_execution": true,
+          "requested": "rust_wasm",
+          "stages": {
+            "actor_refine": {
+              "counts": {
+                "c_visited_completed_rk4_rows": 143,
+                "python_actor_reported_epochs": 1,
+                "python_c_visited_cost_rows": 132,
+                "python_c_visited_rechecks": 11,
+                "python_ellipsoid_adjoint_rows": 19,
+                "rust_actor_mlp_forward_batches": 12,
+                "rust_actor_mlp_forward_rows": 366,
+                "rust_actor_mlp_vjp_batches": 9,
+                "rust_actor_mlp_vjp_rows": 303,
+                "rust_actor_vjp_batches": 6,
+                "rust_actor_vjp_rows": 204,
+                "rust_c_actor_mlp_vjp_rows": 143,
+                "rust_c_objective_saved_rk4_rows": 132,
+                "rust_c_objective_terminal_rows": 440,
+                "rust_c_terminal_rows": 743,
+                "rust_c_visited_domain_rk4_rows": 143,
+                "rust_domain_rk4_batches": 12,
+                "rust_domain_rk4_rows": 366,
+                "rust_saved_rk4_rows": 204,
+                "rust_terminal_batches": 60,
+                "rust_terminal_rows": 991,
+                "rust_vi_batches": 6,
+                "rust_vi_compose_rows": 223,
+                "rust_vi_rows": 223,
+                "vjp_rejected_rows": 19
+              },
+              "engine_effective": "hybrid",
+              "executed_in_rust": true,
+              "fallback_reason": null
+            },
+            "critic_teacher": {
+              "counts": {
+                "python_ellipsoid_adjoint_rows": 87,
+                "python_frozen_teacher_validation_points": 12,
+                "python_vi_iterations": 0,
+                "rust_actor_vjp_batches": 16,
+                "rust_actor_vjp_rows": 649,
+                "rust_domain_rk4_batches": 16,
+                "rust_domain_rk4_rows": 736,
+                "rust_saved_rk4_rows": 649,
+                "rust_terminal_batches": 319,
+                "rust_terminal_rows": 2479,
+                "rust_vi_batches": 16,
+                "rust_vi_compose_rows": 736,
+                "rust_vi_rows": 736,
+                "vjp_rejected_rows": 87
+              },
+              "engine_effective": "hybrid",
+              "executed_in_rust": true,
+              "fallback_reason": null
+            },
+            "diagnose": {
+              "counts": {
+                "python_diagnose_runs": 2
+              },
+              "engine_effective": "python",
+              "executed_in_rust": false,
+              "fallback_reason": "not_dispatched_to_wasm"
+            }
+          },
+          "status": "warning"
+        }
+      },
+      "frozen_critic_unchanged": true,
+      "independent_replay": "pass",
+      "ordered_engines": [
+        "python",
+        "rust_wasm",
+        "auto",
+        "legacy"
+      ],
+      "payload_sha256": "f01201ef742be7f99485dd44db21e087eea05a4bed648ecd2a6895524ed6177b",
+      "sanitized_corpus_sha256": "72bd2cd14f811460b2035cdb912635a75fba33c512c9457e1bf067f875cd35cf"
+    },
+    "positive-zero-C": {
+      "arms": {
+        "auto": {
+          "diagnosis": {
+            "arrived": 2,
+            "executed": 2,
+            "requested": 2,
+            "status": "completed_without_issues",
+            "uninterrupted": 2,
+            "windows_completed": 2
+          },
+          "effective": "python",
+          "fallback_reason": "auto_profile_not_promoted",
+          "native_execution": false,
+          "requested": "auto",
+          "stages": {
+            "actor_refine": {
+              "counts": {
+                "python_actor_reported_epochs": 1
+              },
+              "engine_effective": "python",
+              "executed_in_rust": false,
+              "fallback_reason": "auto_profile_not_promoted"
+            },
+            "critic_teacher": {
+              "counts": {
+                "python_frozen_teacher_validation_points": 12,
+                "python_vi_iterations": 0
+              },
+              "engine_effective": "python",
+              "executed_in_rust": false,
+              "fallback_reason": "auto_profile_not_promoted"
+            }
+          },
+          "status": "warning"
+        },
+        "legacy": {
+          "diagnosis": {
+            "arrived": 2,
+            "executed": 2,
+            "requested": 2,
+            "status": "completed_without_issues",
+            "uninterrupted": 2,
+            "windows_completed": 2
+          },
+          "effective": "python",
+          "fallback_reason": null,
+          "native_execution": false,
+          "requested": "python",
+          "stages": {
+            "actor_refine": {
+              "counts": {
+                "python_actor_reported_epochs": 1
+              },
+              "engine_effective": "python",
+              "executed_in_rust": false,
+              "fallback_reason": null
+            },
+            "critic_teacher": {
+              "counts": {
+                "python_frozen_teacher_validation_points": 12,
+                "python_vi_iterations": 0
+              },
+              "engine_effective": "python",
+              "executed_in_rust": false,
+              "fallback_reason": null
+            }
+          },
+          "status": "warning"
+        },
+        "python": {
+          "diagnosis": {
+            "arrived": 2,
+            "executed": 2,
+            "requested": 2,
+            "status": "completed_without_issues",
+            "uninterrupted": 2,
+            "windows_completed": 2
+          },
+          "effective": "python",
+          "fallback_reason": null,
+          "native_execution": false,
+          "requested": "python",
+          "stages": {
+            "actor_refine": {
+              "counts": {
+                "python_actor_reported_epochs": 1
+              },
+              "engine_effective": "python",
+              "executed_in_rust": false,
+              "fallback_reason": null
+            },
+            "critic_teacher": {
+              "counts": {
+                "python_frozen_teacher_validation_points": 12,
+                "python_vi_iterations": 0
+              },
+              "engine_effective": "python",
+              "executed_in_rust": false,
+              "fallback_reason": null
+            }
+          },
+          "status": "warning"
+        },
+        "rust_wasm": {
+          "diagnosis": {
+            "arrived": 2,
+            "executed": 2,
+            "requested": 2,
+            "status": "completed_without_issues",
+            "uninterrupted": 2,
+            "windows_completed": 2
+          },
+          "effective": "hybrid",
+          "fallback_reason": "not_dispatched_to_wasm",
+          "native_execution": true,
+          "requested": "rust_wasm",
+          "stages": {
+            "actor_refine": {
+              "counts": {
+                "c_visited_completed_rk4_rows": 143,
+                "python_actor_reported_epochs": 1,
+                "python_c_visited_cost_rows": 131,
+                "python_c_visited_rechecks": 12,
+                "python_ellipsoid_adjoint_rows": 12,
+                "rust_actor_mlp_forward_batches": 12,
+                "rust_actor_mlp_forward_rows": 366,
+                "rust_actor_mlp_vjp_batches": 3,
+                "rust_actor_mlp_vjp_rows": 143,
+                "rust_actor_vjp_batches": 3,
+                "rust_actor_vjp_rows": 131,
+                "rust_c_actor_mlp_vjp_rows": 143,
+                "rust_c_objective_saved_rk4_rows": 131,
+                "rust_c_objective_terminal_rows": 298,
+                "rust_c_terminal_rows": 601,
+                "rust_c_visited_domain_rk4_rows": 143,
+                "rust_domain_rk4_batches": 9,
+                "rust_domain_rk4_rows": 286,
+                "rust_saved_rk4_rows": 131,
+                "rust_terminal_batches": 42,
+                "rust_terminal_rows": 601,
+                "rust_vi_batches": 3,
+                "rust_vi_compose_rows": 143,
+                "rust_vi_rows": 143,
+                "vjp_rejected_rows": 12
+              },
+              "engine_effective": "hybrid",
+              "executed_in_rust": true,
+              "fallback_reason": null
+            },
+            "critic_teacher": {
+              "counts": {
+                "python_ellipsoid_adjoint_rows": 87,
+                "python_frozen_teacher_validation_points": 12,
+                "python_vi_iterations": 0,
+                "rust_actor_vjp_batches": 16,
+                "rust_actor_vjp_rows": 547,
+                "rust_domain_rk4_batches": 16,
+                "rust_domain_rk4_rows": 634,
+                "rust_saved_rk4_rows": 547,
+                "rust_terminal_batches": 303,
+                "rust_terminal_rows": 1539,
+                "rust_vi_batches": 16,
+                "rust_vi_compose_rows": 634,
+                "rust_vi_rows": 634,
+                "vjp_rejected_rows": 87
+              },
+              "engine_effective": "hybrid",
+              "executed_in_rust": true,
+              "fallback_reason": null
+            },
+            "diagnose": {
+              "counts": {
+                "python_diagnose_runs": 2
+              },
+              "engine_effective": "python",
+              "executed_in_rust": false,
+              "fallback_reason": "not_dispatched_to_wasm"
+            }
+          },
+          "status": "warning"
+        }
+      },
+      "frozen_critic_unchanged": true,
+      "independent_replay": "pass",
+      "ordered_engines": [
+        "python",
+        "rust_wasm",
+        "auto",
+        "legacy"
+      ],
+      "payload_sha256": "ffd1b4e72588ad2416549e11e578bf78b0c8d2ffbefe35f7a2ebfd86c0334352",
+      "sanitized_corpus_sha256": "3b6575dbaed1517dcf8b8bcdca6f0ff80419db2ecc6f7e657ea1a253f987c8d5"
+    },
+    "positive-zero-RBC": {
+      "arms": {
+        "auto": {
+          "diagnosis": {
+            "arrived": 2,
+            "executed": 2,
+            "requested": 2,
+            "status": "completed_without_issues",
+            "uninterrupted": 2,
+            "windows_completed": 2
+          },
+          "effective": "python",
+          "fallback_reason": "auto_profile_not_promoted",
+          "native_execution": false,
+          "requested": "auto",
+          "stages": {
+            "actor_refine": {
+              "counts": {
+                "python_actor_reported_epochs": 1
+              },
+              "engine_effective": "python",
+              "executed_in_rust": false,
+              "fallback_reason": "auto_profile_not_promoted"
+            },
+            "critic_teacher": {
+              "counts": {
+                "python_frozen_teacher_validation_points": 12,
+                "python_vi_iterations": 0
+              },
+              "engine_effective": "python",
+              "executed_in_rust": false,
+              "fallback_reason": "auto_profile_not_promoted"
+            }
+          },
+          "status": "warning"
+        },
+        "legacy": {
+          "diagnosis": {
+            "arrived": 2,
+            "executed": 2,
+            "requested": 2,
+            "status": "completed_without_issues",
+            "uninterrupted": 2,
+            "windows_completed": 2
+          },
+          "effective": "python",
+          "fallback_reason": null,
+          "native_execution": false,
+          "requested": "python",
+          "stages": {
+            "actor_refine": {
+              "counts": {
+                "python_actor_reported_epochs": 1
+              },
+              "engine_effective": "python",
+              "executed_in_rust": false,
+              "fallback_reason": null
+            },
+            "critic_teacher": {
+              "counts": {
+                "python_frozen_teacher_validation_points": 12,
+                "python_vi_iterations": 0
+              },
+              "engine_effective": "python",
+              "executed_in_rust": false,
+              "fallback_reason": null
+            }
+          },
+          "status": "warning"
+        },
+        "python": {
+          "diagnosis": {
+            "arrived": 2,
+            "executed": 2,
+            "requested": 2,
+            "status": "completed_without_issues",
+            "uninterrupted": 2,
+            "windows_completed": 2
+          },
+          "effective": "python",
+          "fallback_reason": null,
+          "native_execution": false,
+          "requested": "python",
+          "stages": {
+            "actor_refine": {
+              "counts": {
+                "python_actor_reported_epochs": 1
+              },
+              "engine_effective": "python",
+              "executed_in_rust": false,
+              "fallback_reason": null
+            },
+            "critic_teacher": {
+              "counts": {
+                "python_frozen_teacher_validation_points": 12,
+                "python_vi_iterations": 0
+              },
+              "engine_effective": "python",
+              "executed_in_rust": false,
+              "fallback_reason": null
+            }
+          },
+          "status": "warning"
+        },
+        "rust_wasm": {
+          "diagnosis": {
+            "arrived": 2,
+            "executed": 2,
+            "requested": 2,
+            "status": "completed_without_issues",
+            "uninterrupted": 2,
+            "windows_completed": 2
+          },
+          "effective": "hybrid",
+          "fallback_reason": "not_dispatched_to_wasm",
+          "native_execution": true,
+          "requested": "rust_wasm",
+          "stages": {
+            "actor_refine": {
+              "counts": {
+                "c_visited_completed_rk4_rows": 143,
+                "python_actor_reported_epochs": 1,
+                "python_c_visited_cost_rows": 131,
+                "python_c_visited_rechecks": 12,
+                "python_ellipsoid_adjoint_rows": 20,
+                "rust_actor_mlp_forward_batches": 12,
+                "rust_actor_mlp_forward_rows": 366,
+                "rust_actor_mlp_vjp_batches": 9,
+                "rust_actor_mlp_vjp_rows": 303,
+                "rust_actor_vjp_batches": 6,
+                "rust_actor_vjp_rows": 203,
+                "rust_c_actor_mlp_vjp_rows": 143,
+                "rust_c_objective_saved_rk4_rows": 131,
+                "rust_c_objective_terminal_rows": 298,
+                "rust_c_terminal_rows": 601,
+                "rust_c_visited_domain_rk4_rows": 143,
+                "rust_domain_rk4_batches": 12,
+                "rust_domain_rk4_rows": 366,
+                "rust_saved_rk4_rows": 203,
+                "rust_terminal_batches": 56,
+                "rust_terminal_rows": 769,
+                "rust_vi_batches": 6,
+                "rust_vi_compose_rows": 223,
+                "rust_vi_rows": 223,
+                "vjp_rejected_rows": 20
+              },
+              "engine_effective": "hybrid",
+              "executed_in_rust": true,
+              "fallback_reason": null
+            },
+            "critic_teacher": {
+              "counts": {
+                "python_ellipsoid_adjoint_rows": 87,
+                "python_frozen_teacher_validation_points": 12,
+                "python_vi_iterations": 0,
+                "rust_actor_vjp_batches": 16,
+                "rust_actor_vjp_rows": 547,
+                "rust_domain_rk4_batches": 16,
+                "rust_domain_rk4_rows": 634,
+                "rust_saved_rk4_rows": 547,
+                "rust_terminal_batches": 303,
+                "rust_terminal_rows": 1539,
+                "rust_vi_batches": 16,
+                "rust_vi_compose_rows": 634,
+                "rust_vi_rows": 634,
+                "vjp_rejected_rows": 87
+              },
+              "engine_effective": "hybrid",
+              "executed_in_rust": true,
+              "fallback_reason": null
+            },
+            "diagnose": {
+              "counts": {
+                "python_diagnose_runs": 2
+              },
+              "engine_effective": "python",
+              "executed_in_rust": false,
+              "fallback_reason": "not_dispatched_to_wasm"
+            }
+          },
+          "status": "warning"
+        }
+      },
+      "frozen_critic_unchanged": true,
+      "independent_replay": "pass",
+      "ordered_engines": [
+        "python",
+        "rust_wasm",
+        "auto",
+        "legacy"
+      ],
+      "payload_sha256": "7a70eeb5d85f9de8ef310e42fed85e8c521a9a50398ec89d2c65fbdc74a590b8",
+      "sanitized_corpus_sha256": "ed9415002708488aff0855541ff6789a834befc1c527436b81c708ad772fdff0"
+    },
+    "unsupported": {
+      "frozen_critic_unchanged": true,
+      "independent_replay": "pass",
+      "ordered_engines": [
+        "CD-python",
+        "CD-rust_wasm",
+        "CE-python",
+        "CE-rust_wasm"
+      ],
+      "payload_sha256": "f1c3a2828826e34d03665b98016db0566e4639cd8ebbafd31f4db9d14dc60771",
+      "sanitized_corpus_sha256": "0d005ffb9e307a55c67f737df46feb9f559dcb49e2c10547cadfa1ad2dddd4d8",
+      "unchanged_unsupported": {
+        "CD": {
+          "forced": {
+            "diagnosis": {
+              "arrived": 2,
+              "executed": 2,
+              "requested": 2,
+              "status": "completed_without_issues",
+              "uninterrupted": 2,
+              "windows_completed": 2
+            },
+            "effective": "hybrid",
+            "fallback_reason": "main_method_uses_python_for_point_target",
+            "native_execution": true,
+            "requested": "rust_wasm",
+            "stages": {
+              "actor_refine": {
+                "counts": {
+                  "python_actor_reported_epochs": 1
+                },
+                "engine_effective": "python",
+                "executed_in_rust": false,
+                "fallback_reason": "main_method_uses_python_for_point_target"
+              },
+              "critic_teacher": {
+                "counts": {
+                  "python_frozen_teacher_validation_points": 12,
+                  "python_vi_iterations": 0
+                },
+                "engine_effective": "python",
+                "executed_in_rust": false,
+                "fallback_reason": "main_method_uses_python_for_point_target"
+              },
+              "diagnose": {
+                "counts": {
+                  "python_diagnose_runs": 2,
+                  "rust_sim_batches": 4,
+                  "rust_sim_ok_rows": 4,
+                  "rust_sim_rows": 4
+                },
+                "engine_effective": "hybrid",
+                "executed_in_rust": true,
+                "fallback_reason": null
+              },
+              "terminal_evaluation": {
+                "counts": {
+                  "python_terminal_reference_rechecks": 0,
+                  "python_terminal_setup": 1,
+                  "rust_terminal_batches": 2392,
+                  "rust_terminal_rows": 2392
+                },
+                "engine_effective": "hybrid",
+                "executed_in_rust": true,
+                "fallback_reason": null
+              }
+            },
+            "status": "warning"
+          },
+          "payload_sha256": "23eaacd881977c8ef8bd64c5e80b46fcc17f8a1dfdc0fc3861c482bede8e83b9",
+          "python": {
+            "diagnosis": {
+              "arrived": 2,
+              "executed": 2,
+              "requested": 2,
+              "status": "completed_without_issues",
+              "uninterrupted": 2,
+              "windows_completed": 2
+            },
+            "effective": "python",
+            "fallback_reason": null,
+            "native_execution": false,
+            "requested": "python",
+            "stages": {
+              "actor_refine": {
+                "counts": {
+                  "python_actor_reported_epochs": 1
+                },
+                "engine_effective": "python",
+                "executed_in_rust": false,
+                "fallback_reason": null
+              },
+              "critic_teacher": {
+                "counts": {
+                  "python_frozen_teacher_validation_points": 12,
+                  "python_vi_iterations": 0
+                },
+                "engine_effective": "python",
+                "executed_in_rust": false,
+                "fallback_reason": null
+              }
+            },
+            "status": "warning"
+          }
+        },
+        "CE": {
+          "forced": {
+            "diagnosis": {
+              "arrived": 2,
+              "executed": 2,
+              "requested": 2,
+              "status": "completed_without_issues",
+              "uninterrupted": 2,
+              "windows_completed": 2
+            },
+            "effective": "hybrid",
+            "fallback_reason": "main_method_uses_python_for_point_target",
+            "native_execution": true,
+            "requested": "rust_wasm",
+            "stages": {
+              "actor_refine": {
+                "counts": {
+                  "python_actor_reported_epochs": 1
+                },
+                "engine_effective": "python",
+                "executed_in_rust": false,
+                "fallback_reason": "main_method_uses_python_for_point_target"
+              },
+              "critic_teacher": {
+                "counts": {
+                  "python_frozen_teacher_validation_points": 12,
+                  "python_vi_iterations": 0
+                },
+                "engine_effective": "python",
+                "executed_in_rust": false,
+                "fallback_reason": "main_method_uses_python_for_point_target"
+              },
+              "diagnose": {
+                "counts": {
+                  "python_diagnose_runs": 2,
+                  "rust_sim_batches": 4,
+                  "rust_sim_ok_rows": 4,
+                  "rust_sim_rows": 4
+                },
+                "engine_effective": "hybrid",
+                "executed_in_rust": true,
+                "fallback_reason": null
+              },
+              "terminal_evaluation": {
+                "counts": {
+                  "python_terminal_reference_rechecks": 0,
+                  "python_terminal_setup": 1,
+                  "rust_terminal_batches": 2139,
+                  "rust_terminal_rows": 2139
+                },
+                "engine_effective": "hybrid",
+                "executed_in_rust": true,
+                "fallback_reason": null
+              }
+            },
+            "status": "warning"
+          },
+          "payload_sha256": "47413af4a5ca2ddf51c58a6d880089b9ad06b1ab3a792b57eb6337b0cffbfb40",
+          "python": {
+            "diagnosis": {
+              "arrived": 2,
+              "executed": 2,
+              "requested": 2,
+              "status": "completed_without_issues",
+              "uninterrupted": 2,
+              "windows_completed": 2
+            },
+            "effective": "python",
+            "fallback_reason": null,
+            "native_execution": false,
+            "requested": "python",
+            "stages": {
+              "actor_refine": {
+                "counts": {
+                  "python_actor_reported_epochs": 1
+                },
+                "engine_effective": "python",
+                "executed_in_rust": false,
+                "fallback_reason": null
+              },
+              "critic_teacher": {
+                "counts": {
+                  "python_frozen_teacher_validation_points": 12,
+                  "python_vi_iterations": 0
+                },
+                "engine_effective": "python",
+                "executed_in_rust": false,
+                "fallback_reason": null
+              }
+            },
+            "status": "warning"
+          }
+        }
+      }
+    }
+  },
+  "diagnostic_only": true,
+  "dispatch_sha": "262ba59be982944bba0e0dc6ae968b7ffb45a061",
+  "identity": {
+    "app_sha256": "4074aa12e148f1dd1d0316de86518d44d6c6da70bbabc29c2c00611a5a3e2c88",
+    "asset_count": 48,
+    "manifest_sha256": "a5067ab7b8078ba4bfa546a230c55904974e1caadddbab70022cd4b9ad7814f6",
+    "source_sha": "f5064dfcb02f76d960504cb2ae41219ba976c288",
+    "source_tree": "a54f11488060b62f5a148c94b840ae25921b9f74",
+    "wasm_sha256": "e14ac9a5e92bd35c1765c6b2aada70d9052bcd2cebf26e06f3561568f2acb76d",
+    "wheel_sha256": "aac378fad3b7fd7d5364f9246afc851917e8646a567b7ec6de442097da3278bb",
+    "worker_sha256": "51d38a8272735f63505be9b1e06e0272543be8082ab238fd5f81e8f368d779eb"
+  },
+  "job": 157362525690,
+  "junit": {
+    "MAX-11D-C-CORPUS.xml": {
+      "cases": 1,
+      "errors": 0,
+      "failures": 0,
+      "sha256": "bdce962a66f064125d328fb822945e37bd512bbe67231f1a3ab5a0180fe3a604",
+      "skipped": 0
+    },
+    "MAX-11D-C-WORKER.xml": {
+      "cases": 9,
+      "errors": 0,
+      "failures": 0,
+      "sha256": "bcf8eb4058a0b2b8b5b45ff6b43b46315c9cd4ea5795c5c376227ac3925b703a",
+      "skipped": 0
+    },
+    "MAX-11D-OLD-WORKER.xml": {
+      "cases": 23,
+      "errors": 0,
+      "failures": 0,
+      "sha256": "0a7bf64d43af7237bd4ac4e62f17d73f7a7a79557cdd1db8e75777d2f0fcbb3a",
+      "skipped": 0
+    }
+  },
+  "performance_measured": false,
+  "phase_acceptance": false,
+  "prior_harness_failure": {
+    "artifact": 17511665269,
+    "artifact_sha256": "669c6129e16e7eb8a4ca6eb4322e2b1b655b05ed6e9c28fa7cc420f20fc6efa4",
+    "fixture_setup_errors": 3,
+    "incorrect_fallback_assertion_failures": 1,
+    "job": 157358820999,
+    "new_passed": 5,
+    "old_worker_passed": 23,
+    "run": 50971827301
+  },
+  "run": 50972945648
+}

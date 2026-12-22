@@ -6966,8 +6966,12 @@
         "WP-P13-COV15-JOINT-01-F6-COMPOSE"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && mkdir -p reports && cargo test --locked --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && cargo build --locked --release --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && python -m pytest -q tests/unit/f1/test_rust_cov_point_vi_refit.py tests/unit/f1/test_rust_cov_point_vi_c_refit.py tests/unit/f1/test_rust_cov_point_vi_d_refit.py tests/unit/f1/test_rust_cov_point_vi_e_refit.py && python -m pytest -q --strict-markers -o xfail_strict=true tests/unit/f1/test_rust_cov15_joint_route.py --junitxml=reports/COV15-JOINT-F1.xml && python -c \"import xml.etree.ElementTree as E, itertools as I; r=E.parse('reports/COV15-JOINT-F1.xml').getroot(); actual=[(t.attrib['classname'],t.attrib['name']) for t in r.findall('.//testcase')]; modes=('joint-actor','joint-enum','refit-enum'); costs=('unit-zero','quadratic-zero','quadratic-quadratic','symbolic-zero','unit-quadratic','symbolic-quadratic'); terms=('R','B','RB','C','RBC','D','RBCD','E','RBCDE'); want={'test_rust_cov15_joint_matrix['+'-'.join(p)+']' for p in I.product(modes,costs,terms)}|set(['test_rust_cov15_joint_critic_only', 'test_rust_cov15_joint_legacy_with_weights', 'test_rust_cov15_joint_auto_python', 'test_rust_cov15_joint_unsupported_de', 'test_rust_cov15_joint_unsupported_cde', 'test_rust_cov15_joint_missing_marker', 'test_rust_cov15_joint_wrong_versions', 'test_rust_cov15_joint_partial_kernels', 'test_rust_cov15_joint_malformed_stage_flags', 'test_rust_cov15_joint_misplaced_counts', 'test_rust_cov15_joint_duplicate_stage', 'test_rust_cov15_joint_counter_aggregates', 'test_rust_cov15_joint_global_stage_sums', 'test_rust_cov15_joint_e_fallback_no_credit', 'test_rust_cov15_joint_invalid_snapshot', 'test_rust_cov15_joint_joint_cancel_vi', 'test_rust_cov15_joint_joint_cancel_actor', 'test_rust_cov15_joint_refit_cancel', 'test_rust_cov15_joint_retry_preserves_snapshot']); want={('tests.unit.f1.test_rust_cov15_joint_route',n) for n in want}; assert len(actual)==len(want) and set(actual)==want and not any(r.findall('.//'+x) for x in ('skipped','failure','error'))\"",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/FASE_13_COV15_JOINT_ENUM.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/FASE_13_COV15_JOINT_ENUM.md",
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-COV15-JOINT-02-F1-ROUTE.md",
+      "assessed_commit": "46a957754dbf8492a050ab2af94a8b9caa566da4",
+      "acceptance_scope": "native_cpython_rpc_harmonic_vi_joint_single_call_and_refit_enum_strict_actual_stage_counters_cancel_no_worker_auto_performance"
     },
     {
       "wp_id": "WP-P13-COV15-JOINT-03-F7-BRIDGE",

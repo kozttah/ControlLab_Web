@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="pt-BR"><meta charset="utf-8">
+<title>EPI-04 · Elite</title>
+<h1>EPI-04 · Construção e reavaliação da elite</h1>
+<pre>Verificando WebGPU…</pre>
+<script type="module">
+import {buildElite} from "./elite.mjs";
+function assert(ok,label) { if (!ok) throw Error(label); }
+async function run() {
+  const adapter=await navigator.gpu?.requestAdapter();
+  if(!adapter) throw Error("WebGPU indisponível");
+  const device=await adapter.requestDevice();
+  const nx=4, ny=2, n=nx*ny, U=GPUBufferUsage;
+  async function read(buffer,Type) {
+    const size=buffer.size;
+    const copy=device.createBuffer({size,usage:U.MAP_READ|U.COPY_DST});
+    try {
+      const enc=device.createCommandEncoder();
+      enc.copyBufferToBuffer(buffer,0,copy,0,size);
+      device.queue.submit([enc.finish()]);
+      await copy.mapAsync(GPUMapMode.READ);
+      return new Type(copy.getMappedRange()).slice();
+    } finally {copy.destroy();}
+  }
+  async function trial(policies,control,options,check) {
+    const input=new Float32Array(2*n*policies);
+    for(let i=0;i<n;i++) for(let p=0;p<policies;p++)
+      input.set(control(i%nx,Math.floor(i/nx),p),2*(i*policies+p));
+    const b=device.createBuffer({size:input.byteLength,usage:U.STORAGE|U.COPY_DST|U.COPY_SRC});
+    let r;
+    try {
+      device.queue.writeBuffer(b,0,input);
+      r=await buildElite(device,b,{nx,ny,policies,budgetBytes:4096,steps:4,...options});
+      await check(r);
+      assert((await read(b,Float32Array)).every((v,i)=>v===input[i]),"Pais alterados");
+    } finally {r?.destroy();b.destroy();}
+  }
+  try {
+    const left=()=>[-1,0];
+    await trial(1,left,{steps:3},r=>assert(r.accepted,"Constante"));
+    // Policy 0 takes three steps from x=3. Policies 1..4 jump from 2,
+    // changing row, but stay stuck at 3. The composition takes two steps.
+    const mixed=(x,y,p)=>p===0?left():x===2?[-2,1-2*y]:x===3?[0,0]:[-1,0];
+    await trial(5,mixed,{},async r=>{
+      assert(r.accepted,r.reason);
+      const own=await read(r.owners,Int32Array);
+      const u=await read(r.actions,Float32Array);
+      const v=await read(r.values,Float32Array);
+      for(let i=0;i<n;i++) {
+        const x=i%nx,y=Math.floor(i/nx);
+        assert(own[i]===(x===2?1:0),"Empate");
+        assert(u[2*i]===(x===2?-2:-1) && u[2*i+1]===(x===2?1-2*y:0),"Vetor");
+        assert(Math.abs(v[i]-[0,.5,.5,2/3][x])<2e-6,"Reavaliação");
+      }
+    });
+    await trial(2,()=>[1,0],{},async r=>{
+      assert(!r.accepted && r.missing===6 && !r.actions,"Ausência");
+      assert((await read(r.owners,Int32Array)).every((v,i)=>v===(i%nx?-1:0)),"Sentinela");
+    });
+    await trial(2,()=>[0,0],{},r=>assert(!r.accepted && r.timeouts===6 && !r.actions,"Ciclo"));
+    await trial(1,left,{steps:2},r=>assert(!r.accepted && r.timeouts===2,"Horizonte"));
+    await trial(2,left,{maxSweeps:1},r=>assert(r.reason==="parents-truncated","Truncamento"));
+    await trial(2,left,{g:2**26},r=>assert(r.accepted,"Chegada saturada"));
+    // At x=1: 1 -> 1.5 -> 0.75 -> -1.375 by interpolating controls.
+    await trial(1,x=>[[ -10, .5, -2, -3 ][x],0],{},r=>
+      assert(!r.accepted && r.exits===2 && !r.actions,"Saída entre nós"));
+    return "PASS EPI-04 · 8 cenários · pais preservados";
+  } finally {device.destroy();}
+}
+try {document.querySelector("pre").textContent=await run();}
+catch(e) {document.querySelector("pre").textContent="FAIL "+e.message;}
+</script></html>

@@ -10,12 +10,7 @@
     "Rust MAX",
     "EXT-WEBGPU-OPTIMAL"
   ],
-  "reservation": {
-    "package": "EPI-04",
-    "agent": "Codex EPI",
-    "date": "2026-12-22",
-    "base": "816abcf6e9845d31927e28e4b0a2e500a7755267"
-  },
+  "reservation": null,
   "packages": [
     {
       "id": "EPI-01",
@@ -47,11 +42,14 @@
     },
     {
       "id": "EPI-04",
-      "status": "IN_PROGRESS",
+      "status": "ACCEPTED_BY_F9",
       "depends": [
         "EPI-03"
       ],
-      "acceptance": "Generalizar seletor para P variável, copiar ações vetoriais e reavaliar elite. Testar empates, política constante, ausência de ação e regressão."
+      "acceptance": "Generalizar seletor para P variável, copiar ações vetoriais e reavaliar elite. Testar empates, política constante, ausência de ação e regressão.",
+      "base": "aa185ca3b392376698a1d0eaa1c33f26a912f501",
+      "harness": "elite.html",
+      "evidence": "2026-12-22 F9 accepted. Chromium/SwiftShader PASS EPI-04, 8 cenários determinísticos e EPI-01 a 03 PASS. Pais preservados. Limite: o teste não força contador de regressões numéricas positivo."
     },
     {
       "id": "EPI-05",

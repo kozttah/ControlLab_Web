@@ -6944,8 +6944,12 @@
         "WP-P13-MAX-11L-F9-POINT-E"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && mkdir -p reports && cargo test --locked --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && cargo build --locked --release --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && python -m pytest -q tests/unit/f6/test_ellipsoid_vi_native.py tests/unit/f6/test_ellipsoid_vi_rb_native.py tests/unit/f6/test_ellipsoid_vi_c_native.py tests/unit/f6/test_ellipsoid_vi_d_native.py tests/unit/f6/test_ellipsoid_vi_e_native.py && python -m pytest -q --strict-markers -o xfail_strict=true tests/unit/f6/test_ellipsoid_vi_joint_native.py --junitxml=reports/COV15-JOINT-F6.xml && python -c \"import xml.etree.ElementTree as E, itertools as I; r=E.parse('reports/COV15-JOINT-F6.xml').getroot(); actual=[(t.attrib['classname'],t.attrib['name']) for t in r.findall('.//testcase')]; modes=('joint-actor','joint-enum','refit-enum'); costs=('unit-zero','quadratic-zero','quadratic-quadratic','symbolic-zero','unit-quadratic','symbolic-quadratic'); terms=('R','B','RB','C','RBC','D','RBCD','E','RBCDE'); want={'test_rust_cov15_joint_matrix['+'-'.join(p)+']' for p in I.product(modes,costs,terms)}|set(['test_rust_cov15_joint_critic_only', 'test_rust_cov15_joint_joint_cancel_vi', 'test_rust_cov15_joint_joint_cancel_actor', 'test_rust_cov15_joint_missing_marker', 'test_rust_cov15_joint_wrong_phase', 'test_rust_cov15_joint_native_partial', 'test_rust_cov15_joint_original_teacher_oracle', 'test_rust_cov15_joint_state_action_rng_adam', 'test_rust_cov15_joint_refit_snapshot', 'test_rust_cov15_joint_enum_diagnostic']); want={('tests.unit.f6.test_ellipsoid_vi_joint_native',n) for n in want}; assert len(actual)==len(want) and set(actual)==want and not any(r.findall('.//'+x) for x in ('skipped','failure','error'))\"",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/FASE_13_COV15_JOINT_ENUM.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/FASE_13_COV15_JOINT_ENUM.md",
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-COV15-JOINT-01-F6-COMPOSE.md",
+      "assessed_commit": "029c4e7050d40b122764762a5b7c4c51adcb72db",
+      "acceptance_scope": "native_cpython_rust_harmonic_vi_joint_lqr_single_pass_actor_losses_strict_stage_provenance_external_enum_refit_no_worker_auto_performance"
     },
     {
       "wp_id": "WP-P13-COV15-JOINT-02-F1-ROUTE",

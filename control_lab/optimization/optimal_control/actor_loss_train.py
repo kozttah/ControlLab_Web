@@ -123,7 +123,8 @@ def _build_training_rust_contexts(problem, engine: str, rust_kernels=None):
         "greedy_fn": None if ellipsoid else greedy_fn,
         "gn_fn": None if ellipsoid else gn_fn,
     }
-    refit = ellipsoid and rust_kernels.get("ellipsoid_refit_rb") is True
+    refit_c = ellipsoid and rust_kernels.get("ellipsoid_refit_c") is True
+    refit = ellipsoid and (rust_kernels.get("ellipsoid_refit_rb") is True or refit_c)
     if refit and not all(callable(k) for k in (network_forward, network_vjp)):
         raise ValidationError("Refit LQR Rust requer forward/VJP do ator.")
     return (
@@ -139,6 +140,7 @@ def _build_training_rust_contexts(problem, engine: str, rust_kernels=None):
                 else {}
             ),
             "counters": actor_counters,
+            "ellipsoid_refit_c": refit_c,
             "network_forward": network_forward,
             "network_vjp": network_vjp,
             "trajectory_adjoint": trajectory_adjoint,
@@ -195,8 +197,8 @@ def _summarize_training_engine(
     }
 
 
-def _ellipsoid_rb_settings(settings):
-    """Only positive-weight R/B are qualified in the first refit slice."""
+def _ellipsoid_active_losses(settings):
+    """Positive-weight terms in stages which actually run."""
     active = set()
     for stage in (settings.pretrain, settings.refinement):
         if stage.epochs:
@@ -211,7 +213,16 @@ def _ellipsoid_rb_settings(settings):
                     > 0
                 ):
                     active.add(name)
+    return active
+
+
+def _ellipsoid_rb_settings(settings):
+    active = _ellipsoid_active_losses(settings)
     return bool(active) and active <= {"r", "b"}
+
+
+def _ellipsoid_c_settings(settings):
+    return _ellipsoid_active_losses(settings) in ({"c"}, {"r", "b", "c"})
 
 
 def train_harmonic_vi(
@@ -245,9 +256,15 @@ def train_harmonic_vi(
         and engine == "rust_wasm"
         and getattr(problem, "terminal_lqr", None) is not None
         and rust_kernels is not None
-        and rust_kernels.get("ellipsoid_refit_rb") is True
+        and (
+            rust_kernels.get("ellipsoid_refit_rb") is True
+            or rust_kernels.get("ellipsoid_refit_c") is True
+        )
     )
-    if refit and not _ellipsoid_rb_settings(problem.actor_loss):
+    refit_c = refit and rust_kernels.get("ellipsoid_refit_c") is True
+    if refit_c and not _ellipsoid_c_settings(problem.actor_loss):
+        raise ValidationError("Refit LQR Rust C aceita perdas C ou R+B+C.")
+    if refit and not refit_c and not _ellipsoid_rb_settings(problem.actor_loss):
         raise ValidationError("Refit LQR Rust desta etapa aceita apenas perdas ativas R e B.")
     terminal_kernel = (
         rust_kernels.get("terminal_fn")
@@ -263,12 +280,16 @@ def train_harmonic_vi(
         terminal_kernel=terminal_kernel,
         rust_report=terminal_report,
     )
-    if refit and terminal_kernel is None:
+    if refit and (
+        not callable(terminal_kernel)
+        or not callable(rust_kernels.get("vjp_fn"))
+        or rust_kernels.get("retained_rk4") is not True
+    ):
         raise ValidationError("Refit LQR Rust requer terminal e RK4 retido disponíveis.")
     if not critic_only and not refit and getattr(problem, "terminal_controller", None) is not None:
         rust_kernels = None  # Full VI + refit remains outside this slice.
-    if not refit and rust_kernels is not None and rust_kernels.get("ellipsoid_refit_rb") is True:
-        rust_kernels = {**rust_kernels, "ellipsoid_refit_rb": False}
+    if not refit and rust_kernels is not None:
+        rust_kernels = {**rust_kernels, "ellipsoid_refit_rb": False, "ellipsoid_refit_c": False}
 
     requested_engine, vi_rust_ctx, actor_rust_ctx, vi_counters, actor_counters, engine_fallback = (
         _build_training_rust_contexts(problem, engine, rust_kernels=rust_kernels)
@@ -491,6 +512,8 @@ def train_harmonic_vi(
                         actor, model, frozen_objective, states, U[idx], Q[idx], active & {"R", "B"}
                     )
                     if "C" in active:
+                        c_start = dict(actor_counters) if refit_c else {}
+                        c_terminal_start = dict(actor_terminal_report) if refit_c else {}
                         visited = visited_states(
                             problem,
                             model,
@@ -500,11 +523,56 @@ def train_harmonic_vi(
                             check,
                             batch=getattr(frozen_objective, "batch", None),
                         )
-                        terms.update(
-                            one_step_terms(
-                                actor, model, frozen_objective, visited, None, None, {"C"}
-                            )
-                        )
+                        c_sample_end = dict(actor_counters) if refit_c else {}
+                        c_sample_terminal_end = dict(actor_terminal_report) if refit_c else {}
+                        c_term = one_step_terms(
+                            actor, model, frozen_objective, visited, None, None, {"C"}
+                        )["C"]
+                        terms["C"] = c_term
+                        if refit_c:
+                            if check():
+                                raise CancelledError("Refit C LQR cancelado.")
+                            if not np.isfinite(c_term.value) or any(
+                                not np.isfinite(g).all() for g in c_term.gradients
+                            ):
+                                raise ValidationError("Perda C ou gradiente não finito.")
+                            # Credit only completed C work; teacher, R and B have
+                            # already run outside these counter snapshots.
+                            for label, source, before, after in (
+                                (
+                                    "rust_c_visited_domain_rk4_rows",
+                                    "c_visited_completed_rk4_rows",
+                                    c_start,
+                                    c_sample_end,
+                                ),
+                                (
+                                    "rust_c_objective_saved_rk4_rows",
+                                    "rust_saved_rk4_rows",
+                                    c_sample_end,
+                                    actor_counters,
+                                ),
+                                (
+                                    "rust_c_actor_mlp_vjp_rows",
+                                    "rust_actor_mlp_vjp_rows",
+                                    c_sample_end,
+                                    actor_counters,
+                                ),
+                                (
+                                    "rust_c_terminal_rows",
+                                    "rust_terminal_rows",
+                                    c_terminal_start,
+                                    actor_terminal_report,
+                                ),
+                                (
+                                    "rust_c_objective_terminal_rows",
+                                    "rust_terminal_rows",
+                                    c_sample_terminal_end,
+                                    actor_terminal_report,
+                                ),
+                            ):
+                                count = after.get(source, 0) - before.get(source, 0)
+                                if count > 0:
+                                    actor_counters[label] = actor_counters.get(label, 0) + count
                     if "D" in active:
                         terms["D"] = pathwise_term(
                             problem,

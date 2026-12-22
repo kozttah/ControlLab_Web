@@ -77,10 +77,13 @@ def visited_states(problem, model, actor, initial, horizon, cancel=None, *, batc
 
     if batch is not None:
         blocks = []
+        context = getattr(batch, "rust_context", None)
+        counters = context["counters"] if context and context.get("ellipsoid_refit_c") else None
         for start in range(0, len(initial), batch.width):
             if cancel is not None and cancel():
                 raise CancelledError("Amostragem do ator cancelada.")
             rows = initial[start : start + batch.width]
+            before = counters.get("rust_domain_rk4_rows", 0) if counters is not None else 0
             try:
                 with np.errstate(over="raise", invalid="raise", divide="raise"):
                     _, _, path = batch.rollout(actor, rows, horizon)
@@ -88,10 +91,19 @@ def visited_states(problem, model, actor, initial, horizon, cancel=None, *, batc
                     ids = np.concatenate([step[0] for step in path])
                     ordered = np.concatenate([step[1] for step in path])
                     blocks.append(ordered[np.argsort(ids, kind="stable")])
+                if counters is not None:
+                    count = counters.get("rust_domain_rk4_rows", 0) - before
+                    # A failed block is replayed by the scalar path, and does
+                    # not establish native sampling of the returned states.
+                    key = "c_visited_completed_rk4_rows"
+                    counters[key] = counters.get(key, 0) + count
             except CancelledError:
                 raise
             except (ValidationError, ArithmeticError, ValueError):
                 blocks.append(visited_states(problem, model, actor, rows, horizon, cancel))
+                if counters is not None:
+                    key = "python_c_visited_fallback_origins"
+                    counters[key] = counters.get(key, 0) + len(rows)
         return np.concatenate(blocks) if blocks else np.empty((0, len(problem.states)))
 
     states = []

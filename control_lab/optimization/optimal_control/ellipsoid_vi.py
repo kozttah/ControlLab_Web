@@ -61,6 +61,67 @@ class EllipsoidVI(BatchObjective):
         self.check()
         return Scores(val, dx, du, valid)
 
+    def hold(self, x, u, reverse=False):
+        """Detached C sampling: domain RK4 and scalar cost/ambiguous-row replay."""
+        ctx = self.rust_context
+        if reverse or not ctx.get("ellipsoid_refit_c"):
+            return super().hold(x, u, reverse=reverse)
+        self.check()
+        m = self.model
+        eligible = (
+            np.isfinite(x).all(1)
+            & ((x >= m.state_lower) & (x <= m.state_upper)).all(1)
+            & ((u >= m.action_lower) & (u <= m.action_upper)).all(1)
+        )
+        ids = np.flatnonzero(eligible)
+        y, cost, ok = x.copy(), np.zeros(len(x)), np.zeros(len(x), dtype=bool)
+        counters = ctx["counters"]
+        if len(ids):
+            retained = np.empty((len(ids), m.substeps, 4, self.n), dtype=np.float64)
+            endpoint, _, valid, _ = ctx["vi_fn"](
+                ctx["dyn_ir"],
+                None,
+                x[ids],
+                u[ids],
+                dt=m.dt,
+                substeps=m.substeps,
+                x_lo=m.state_lower,
+                x_hi=m.state_upper,
+                t_lo=m.target_lower,
+                t_hi=m.target_upper,
+                retained=retained,
+            )
+            hit, grazing = self.terminal.classify_many(endpoint[valid])
+            tol = (
+                32
+                * np.finfo(float).eps
+                * np.maximum(1, np.maximum(abs(m.state_lower), abs(m.state_upper)))
+            )
+            close = (
+                (abs(endpoint[valid] - m.state_lower) <= tol)
+                | (abs(endpoint[valid] - m.state_upper) <= tol)
+            ).any(1)
+            for i, row, contact, near in zip(
+                ids[valid], endpoint[valid], hit, grazing | close, strict=True
+            ):
+                if near:
+                    continue
+                tr = m._finish_transition(x[i], u[i], row, m.dt, bool(contact))
+                key = "python_c_visited_cost_rows"
+                counters[key] = counters.get(key, 0) + 1
+                if tr.status == "ok":
+                    y[i], cost[i], ok[i] = tr.x_next, tr.cost, True
+        # Preserve the scalar reference's first invalidity/near-contact decision.
+        for i in np.flatnonzero(~ok):
+            self.check()
+            tr = m.transition(x[i], u[i], cancel_check=self.cancel)
+            key = "python_c_visited_rechecks"
+            counters[key] = counters.get(key, 0) + 1
+            if tr.status == "ok":
+                y[i], cost[i], ok[i] = tr.x_next, tr.cost, True
+        self.check()
+        return y, cost, ok, (None, None, None, None, None)
+
     def _rust_forward_batch(self, x, u, retained=None):
         if retained is None:
             raise ValidationError("VI elipsoidal requer RK4 retido.")

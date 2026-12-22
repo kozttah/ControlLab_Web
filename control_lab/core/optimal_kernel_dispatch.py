@@ -30,6 +30,7 @@ class KernelRoute:
     required_execution_counts: tuple[str, ...] = ()
     required_execution_stage: str | None = None
     required_stage_counts: tuple[tuple[str, str], ...] = ()
+    strict_point_composition: bool = False
 
     def stage_adapter(self, name: str) -> Any:
         return None if self.stage_adapters is None else self.stage_adapters.get(name)
@@ -46,15 +47,20 @@ class KernelRoute:
         strict_d = self.adapter is not None and self.adapter.get("ellipsoid_refit_d") is True
         strict_c = self.adapter is not None and self.adapter.get("ellipsoid_refit_c") is True
         strict_e = self.adapter is not None and self.adapter.get("ellipsoid_refit_e") is True
-        if strict_d or strict_e:
+        if strict_d or strict_e or self.strict_point_composition:
             self._require_d_provenance(stages)
         if strict_e:
             self._require_e_provenance(stages)
+        if self.strict_point_composition:
+            self._require_point_stages(stages)
         missing = [
             key
             for stage, key in checks
             if not any(
-                (not (strict_c or strict_d or strict_e) or row.get("executed_in_rust") is True)
+                (
+                    not (strict_c or strict_d or strict_e or self.strict_point_composition)
+                    or row.get("executed_in_rust") is True
+                )
                 and row["operation_counts"].get(key, 0) > 0
                 and (stage is None or row["stage"] == stage)
                 for row in stages
@@ -74,6 +80,186 @@ class KernelRoute:
                     **({"missing_execution_counts": missing} if missing else {}),
                 },
             )
+
+    def _require_point_stages(self, stages: list[dict[str, Any]]) -> None:
+        """Verify attribution on the newly qualified joint/enum routes only."""
+        principal = self.required_execution_stage
+        expected = {principal, "actor_refine", "diagnose"}
+        names = [row.get("stage") for row in stages]
+        invalid = len(names) != len(expected) or set(names) != expected
+        adapter = self.adapter or {}
+        # These are the native counters actually emitted by the point VI,
+        # terminal runtime, and active actor loss callbacks. New bridge
+        # telemetry is not automatically entitled to scientific-stage credit.
+        physical = {
+            "rust_domain_rk4_batches",
+            "rust_domain_rk4_rows",
+            "rust_vi_batches",
+            "rust_vi_rows",
+            "rust_vi_compose_rows",
+            "rust_saved_rk4_rows",
+            "rust_actor_vjp_batches",
+            "rust_actor_vjp_rows",
+            "rust_terminal_batches",
+            "rust_terminal_rows",
+        }
+        network = {
+            "rust_actor_mlp_forward_batches",
+            "rust_actor_mlp_forward_rows",
+            "rust_actor_mlp_vjp_batches",
+            "rust_actor_mlp_vjp_rows",
+        }
+        c_keys = {
+            "rust_c_visited_domain_rk4_rows",
+            "rust_c_objective_saved_rk4_rows",
+            "rust_c_actor_mlp_vjp_rows",
+            "rust_c_terminal_rows",
+            "rust_c_objective_terminal_rows",
+        }
+        d_keys = {
+            "rust_d_rollout_rows",
+            "rust_d_retained_vjp_rows",
+            "rust_d_actor_input_vjp_rows",
+            "rust_d_actor_param_vjp_rows",
+            "rust_d_terminal_rows",
+            "rust_d_trajectory_adjoint_rows",
+            "rust_actor_mlp_input_vjp_rows",
+            "rust_actor_mlp_param_vjp_rows",
+            "rust_actor_trajectory_batches",
+            "rust_actor_trajectory_rows",
+        }
+        e_keys = {
+            "rust_e_score_rk4_rows",
+            "rust_e_actor_raw_vjp_rows",
+            "rust_e_terminal_rows",
+            "rust_score_rk4_batches",
+            "rust_score_rk4_rows",
+            "rust_score_admitted_rk4_rows",
+            "rust_actor_mlp_raw_param_vjp_rows",
+        }
+        actor_keys = physical | network
+        if adapter.get("ellipsoid_refit_c") is True:
+            actor_keys |= c_keys
+        if adapter.get("ellipsoid_refit_d") is True:
+            actor_keys |= d_keys
+        if adapter.get("ellipsoid_refit_e") is True:
+            actor_keys |= e_keys
+        for row in stages:
+            name = row.get("stage")
+            counts = row["operation_counts"]
+            rust = any(v > 0 for k, v in counts.items() if k.startswith(("rust_", "wasm_")))
+            host = any(v > 0 for k, v in counts.items() if k.startswith("python_"))
+            effective = "hybrid" if rust and host else "rust_wasm" if rust else "python"
+            invalid |= (
+                row.get("engine_requested") != "rust_wasm"
+                or row.get("wasm_available") is not True
+                or row.get("executed_in_rust") is not rust
+                or row.get("mixed_path") is not (rust and host)
+                or row.get("engine_effective") != effective
+                or row.get("fallback_reason")
+                != ("not_dispatched_to_wasm" if name == "diagnose" else None)
+                or (name != "diagnose" and not rust)
+                or (name == "diagnose" and rust)
+            )
+            allowed = (
+                actor_keys if name == "actor_refine" else physical if name == principal else set()
+            )
+            invalid |= any(
+                key.startswith(("rust_", "wasm_")) and key not in allowed for key in counts
+            )
+
+            # Every native batch is a nonempty callback. VI and score calls
+            # use the domain wrapper, with C visitation counted independently.
+            def n(key: str) -> int:
+                return counts.get(key, 0)
+
+            # Point objectives and score batches cap rows at 128;
+            # the MLP bridge chunks at 512, terminal classify_many at 8192.
+            # Boundary_many is reached by the bounded point objective.
+            for stem, width in (
+                ("rust_domain_rk4", 128),
+                ("rust_vi", 128),
+                ("rust_actor_vjp", 128),
+                ("rust_terminal", 8192),
+                ("rust_actor_mlp_forward", 512),
+                ("rust_actor_mlp_vjp", 512),
+                ("rust_actor_trajectory", 128),
+                ("rust_score_rk4", 128),
+            ):
+                batches, rows = n(stem + "_batches"), n(stem + "_rows")
+                invalid |= not (batches <= rows <= width * batches)
+            domain, vi = n("rust_domain_rk4_rows"), n("rust_vi_rows")
+            saved, vjp = n("rust_saved_rk4_rows"), n("rust_actor_vjp_rows")
+            invalid |= not (saved <= vjp <= vi <= domain)
+            invalid |= vjp + n("vjp_rejected_rows") > vi
+            invalid |= n("rust_actor_vjp_batches") > n("rust_vi_batches")
+            invalid |= n("rust_vi_batches") + n("rust_score_rk4_batches") > n(
+                "rust_domain_rk4_batches"
+            )
+            invalid |= vi + n("rust_score_rk4_rows") + n("rust_c_visited_domain_rk4_rows") > domain
+            invalid |= n("rust_d_rollout_rows") > vi
+            invalid |= n("rust_vi_compose_rows") > vi or (
+                n("rust_vi_compose_rows") > 0 and not callable(adapter.get("compose_fn"))
+            )
+            invalid |= n("rust_actor_trajectory_rows") > 0 and not callable(
+                adapter.get("trajectory_adjoint")
+            )
+            invalid |= n("rust_actor_trajectory_batches") > n("rust_actor_mlp_vjp_batches")
+            if name == "actor_refine":
+                # R-only has no physical actor calls; E-only uses the score
+                # transport, not physical VI/VJP/retained actor adjoints.
+                if ("actor_refine", "rust_domain_rk4_rows") not in self.required_stage_counts:
+                    invalid |= any(n(key) > 0 for key in physical)
+                elif ("actor_refine", "rust_saved_rk4_rows") not in self.required_stage_counts:
+                    invalid |= any(
+                        n(key) > 0
+                        for key in physical
+                        - {
+                            "rust_domain_rk4_batches",
+                            "rust_domain_rk4_rows",
+                            "rust_terminal_batches",
+                            "rust_terminal_rows",
+                        }
+                    )
+        if invalid:
+            self._invalid_point_provenance()
+
+    def require_point_provenance(
+        self, provenance: Mapping[str, Any], stages: list[dict[str, Any]]
+    ) -> None:
+        if not self.strict_point_composition:
+            return
+        self._require_point_stages(stages)
+        totals: dict[str, int] = {}
+        for row in stages:
+            for k, v in row["operation_counts"].items():
+                totals[k] = totals.get(k, 0) + v
+        if (
+            provenance.get("engine_requested") != "rust_wasm"
+            or provenance.get("engine_effective") != "hybrid"
+            or provenance.get("wasm_available") is not True
+            or provenance.get("executed_in_rust") is not True
+            or provenance.get("execution_verified") is not True
+            or provenance.get("mixed_path") is not True
+            or provenance.get("fallback_reason") != "not_dispatched_to_wasm"
+            or provenance.get("operation_counts") != totals
+            or any(
+                type(v) is not int or v < 0 for v in provenance.get("operation_counts", {}).values()
+            )
+            or provenance.get("stages") != {row["stage"]: row for row in stages}
+        ):
+            self._invalid_point_provenance()
+        published = list(provenance["stages"].values())
+        self._require_d_provenance(published)
+        self._require_point_stages(published)
+
+    def _invalid_point_provenance(self) -> None:
+        from control_lab.diagnostics import UnsupportedModelError
+
+        raise UnsupportedModelError(
+            "Proveniência VI conjunta/refit enumerativo Rust/WASM inconsistente.",
+            parameters={"engine": self.requested, "reason": "no_wasm_execution"},
+        )
 
     def _require_d_provenance(self, stages: list[dict[str, Any]]) -> None:
         """Check D attribution before ordinary required-stage validation."""
@@ -354,6 +540,8 @@ def resolve_kernel_route(
     point_terminal: bool = False,
     critic_only: bool = False,
     refit: bool = False,
+    joint_vi: bool = False,
+    refit_enum: bool = False,
     refit_rb: bool = False,
     refit_has_b: bool = False,
     refit_c: bool = False,
@@ -513,10 +701,19 @@ def resolve_kernel_route(
         vi = supplied.get("rust_kernels")
         terminal = supplied.get("terminal_kernel")
         vi_map: Mapping[str, Any] = vi if isinstance(vi, Mapping) else {}
-        rb_selected = refit and refit_rb and supplied.get("point_refit_rb_attempted") is True
-        e_selected = refit and refit_e
-        d_selected = refit and (refit_d or (e_selected and refit_e_combined))
-        c_selected = refit and (refit_c or (d_selected and (refit_d_has_c or e_selected)))
+        joint_selected = joint_vi and not refit and (refit_rb or refit_c or refit_d or refit_e)
+        composed = refit or joint_selected
+        strict_point = joint_selected or (
+            refit and refit_enum and (refit_rb or refit_c or refit_d or refit_e)
+        )
+        rb_selected = (
+            composed
+            and refit_rb
+            and (joint_selected or strict_point or supplied.get("point_refit_rb_attempted") is True)
+        )
+        e_selected = composed and refit_e
+        d_selected = composed and (refit_d or (e_selected and refit_e_combined))
+        c_selected = composed and (refit_c or (d_selected and (refit_d_has_c or e_selected)))
         if (
             training_method == "harmonic_vi"
             and (critic_only or rb_selected or c_selected or d_selected or e_selected)
@@ -568,7 +765,20 @@ def resolve_kernel_route(
                 and all(callable(vi_map.get(key)) for key in required)
                 and callable(terminal)
                 and (
-                    not c_selected
+                    not joint_selected
+                    or (
+                        supplied.get("point_joint_vi_attempted") is True
+                        and type(supplied.get("point_joint_vi_version")) is int
+                        and supplied["point_joint_vi_version"] == 1
+                    )
+                )
+                and (
+                    not (strict_point and rb_selected and not joint_selected)
+                    or supplied.get("point_refit_rb_attempted") is True
+                )
+                and (
+                    joint_selected
+                    or not c_selected
                     or d_selected
                     or (
                         supplied.get("point_refit_c_attempted") is True
@@ -577,7 +787,8 @@ def resolve_kernel_route(
                     )
                 )
                 and (
-                    not d_selected
+                    joint_selected
+                    or not d_selected
                     or e_selected
                     or (
                         supplied.get("point_refit_d_attempted") is True
@@ -586,7 +797,8 @@ def resolve_kernel_route(
                     )
                 )
                 and (
-                    not e_selected
+                    joint_selected
+                    or not e_selected
                     or (
                         supplied.get("point_refit_e_attempted") is True
                         and type(supplied.get("point_refit_e_version")) is int
@@ -599,7 +811,7 @@ def resolve_kernel_route(
                 requested,
                 complete,
                 (
-                    ("critic_teacher", "actor", "terminal_evaluation")
+                    ("vi" if joint_selected else "critic_teacher", "actor", "terminal_evaluation")
                     if rb_selected or c_selected or d_selected or e_selected
                     else ("vi", "terminal_evaluation")
                 )
@@ -607,7 +819,8 @@ def resolve_kernel_route(
                 else (),
                 None if complete else "wasm_unavailable",
                 adapter={
-                    **vi_map,
+                    **{k: v for k, v in vi_map.items() if k != "ellipsoid_joint_vi"},
+                    **({"ellipsoid_joint_vi": True} if joint_selected else {}),
                     "terminal_fn": terminal,
                     "ellipsoid_refit_rb": rb_selected
                     and not (c_selected or d_selected or e_selected),
@@ -618,10 +831,17 @@ def resolve_kernel_route(
                 if complete
                 else None,
                 force_unavailable=not complete,
-                required_execution_counts=physical if complete else (),
+                strict_point_composition=strict_point and complete,
+                required_execution_counts=(
+                    *physical,
+                    *(("rust_actor_vjp_rows",) if strict_point else ()),
+                )
+                if complete
+                else (),
                 required_execution_stage=(
                     "critic_teacher"
-                    if rb_selected or c_selected or d_selected or e_selected
+                    if not joint_selected
+                    and (rb_selected or c_selected or d_selected or e_selected)
                     else "critic_vi"
                 )
                 if complete

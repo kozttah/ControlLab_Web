@@ -317,13 +317,16 @@ def handle(
         and (problem.training_method != "harmonic_vi" or payload.get("weights") is None)
     ):
         raise _invalid("weights", "O reajuste requer pesos de um crítico harmonic_vi compatível.")
+    joint_vi = operation == TRAIN and phase is None and not refit
+    refit_enum = operation == TRAIN and problem.test_battery.action_selection == "enumeration"
+    actor_route = problem.test_battery.action_selection == "actor" or refit_enum
     active_losses = (
         tuple(
             stage.weights
             for stage in (problem.actor_loss.pretrain, problem.actor_loss.refinement)
             if stage.epochs > 0
         )
-        if refit and problem.actor_loss is not None
+        if (refit or joint_vi) and problem.actor_loss is not None
         else ()
     )
     terms = {
@@ -339,20 +342,14 @@ def handle(
         point_terminal=problem.terminal_lqr is not None,
         critic_only=critic_only,
         refit=refit,
+        joint_vi=joint_vi,
+        refit_enum=refit_enum,
         refit_rb=bool(active_losses) and all(not (w.c or w.d or w.e) for w in active_losses),
         refit_has_b=any(w.b > 0 for w in active_losses),
-        refit_c=(
-            terms in ({"c"}, {"r", "b", "c"}) and problem.test_battery.action_selection == "actor"
-        ),
-        refit_d=(
-            terms in ({"d"}, {"r", "b", "c", "d"})
-            and problem.test_battery.action_selection == "actor"
-        ),
+        refit_c=terms in ({"c"}, {"r", "b", "c"}) and actor_route,
+        refit_d=terms in ({"d"}, {"r", "b", "c", "d"}) and actor_route,
         refit_d_has_c="c" in terms,
-        refit_e=(
-            terms in ({"e"}, {"r", "b", "c", "d", "e"})
-            and problem.test_battery.action_selection == "actor"
-        ),
+        refit_e=terms in ({"e"}, {"r", "b", "c", "d", "e"}) and actor_route,
         refit_e_combined=terms == {"r", "b", "c", "d", "e"},
         adapters=rust_kernels,
     )
@@ -475,6 +472,7 @@ def _run(
     training_engine = "rust_wasm" if route.adapter is not None else "python"
     sim = route.new_simulation()
     composed_refit = route.required_execution_stage == "critic_teacher"
+    composed_joint = route.adapter is not None and route.adapter.get("ellipsoid_joint_vi") is True
     composed_direct = route.required_execution_stage == "critic_fixed"
     composed_gpi = route.required_execution_stage == "gpi" or composed_direct
     terminal_counts: dict[str, int] = {}
@@ -632,7 +630,7 @@ def _run(
                     operation_counts=_completed_gpi_counts(trained),
                 )
             )
-        if sim is not None or composed_refit or composed_gpi:
+        if sim is not None or composed_refit or composed_joint or composed_gpi:
             stages.append(
                 build_stage_execution_provenance(
                     stage="diagnose",
@@ -700,6 +698,8 @@ def _run(
                 evidence["target_lqr"] = trained["target_lqr"]
         elif problem.training_method == "harmonic_vi":
             trained = train_vi()
+            if composed_joint:
+                evidence["target_lqr"] = trained["target_lqr"]
         else:
             gpi_options = {
                 key: group
@@ -723,6 +723,7 @@ def _run(
             stages=stages,
             fallback_reason=fallback_reason,
         )
+        route.require_point_provenance(provenance, stages)
         if trained.get("actor") is None or trained.get("critic") is None:
             ws_payload: dict[str, Any] = {"problem": normalized}
             if explicit_engine:

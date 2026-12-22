@@ -1,0 +1,96 @@
+# Draft only. Requires independent F9 review before repository publication/dispatch.
+name: MAX06A cgroup isolation preflight (diagnostic only)
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  preflight:
+    if: github.repository == 'kozttah/ControlLab_Web' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12.14'
+      - name: Install exact prior browser runtime
+        run: |
+          set -euo pipefail
+          python -m pip install -r scripts/requirements-browser.lock
+          python -m playwright install --with-deps chromium
+      - name: Preflight dedicated cgroup and local Worker (no solver)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p reports/max06a-cgroup-preflight
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git diff --exit-code HEAD
+          test "$(stat -fc %T /sys/fs/cgroup)" = cgroup2fs
+          sudo -n true
+          chromium="$(python - <<'PY'
+          from playwright.sync_api import sync_playwright
+          with sync_playwright() as p:
+              print(p.chromium.executable_path)
+          PY
+          )"
+          script="$PWD/tests/performance/max06a_cgroup_preflight.py"
+          printf '%s  %s\n' 'b62542c3626a6bcee499316bafb9b80406dbf27c317a6d97fcf297c8a035801d' "$script" | sha256sum -c -
+          test -x "$chromium"
+          # Only root supervisor in a unique delegated transient unit.
+          # Browser executable and all application children run under runner UID.
+          unit="cl-max06a-preflight-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          raw="$(mktemp "$RUNNER_TEMP/cl-cgroup-summary.XXXXXX")"
+          trap 'rm -f "$raw"' EXIT
+          rc=0
+          sudo -n systemd-run --quiet --wait --pipe --unit="$unit" \
+            --property=Delegate=yes --property=RuntimeMaxSec=110s \
+            --property=KillMode=control-group \
+            "$(command -v python)" "$script" --uid "$(id -u)" --chromium "$chromium" \
+            >"$raw" || rc=$?
+          python - "$raw" "$rc" <<'PY'
+          import hashlib, json, math, re, sys
+          from pathlib import Path
+          raw=Path(sys.argv[1])
+          assert raw.stat().st_size<=8192
+          d=json.loads(raw.read_text())
+          rc=int(sys.argv[2])
+          assert type(d) is dict
+          common={'scope','source_sha256','chromium_sha256','cgroup_v2','browser_nonroot','controller_writes'}
+          assert common<=d.keys()<=common|{'natural','survivor','browser','failure_type','failure_reason'}
+          assert d['scope']=='preflight_only' and d['cgroup_v2'] is True and d['browser_nonroot'] is True and d['controller_writes'] is False
+          for key in ('source_sha256','chromium_sha256'):
+              assert type(d[key]) is str and re.fullmatch('[0-9a-f]{64}',d[key])
+          assert d['source_sha256']==hashlib.sha256(Path('tests/performance/max06a_cgroup_preflight.py').read_bytes()).hexdigest()
+          assert d.get('failure_type') in {None,'RuntimeError','OSError','PermissionError','FileNotFoundError','ValueError','TimeoutExpired','Other'}
+          assert d.get('failure_reason') in {None,'deadline','resource cadence failed','membership changed during sample','no Chromium processes found','child exited before ready','survivor not detected','wrong membership','identity changed','child failed','browser version differs'}
+          flags={'forced_cleanup','passed','verified_empty','zombie_observed','detached_owned','survivor_detected','baseline_valid'}
+          integers={'child_rc','sample_count','browser_members_min','observed_rss_kib','observed_pss_kib'}
+          times={'max_gap_s','max_read_s'}
+          for case in ('natural','survivor','browser'):
+              if case not in d: continue
+              row=d[case]
+              assert type(row) is dict and {'forced_cleanup','passed'}<=row.keys()
+              assert row.keys()<=flags|integers|times|{'browser_version'}
+              for k,v in row.items():
+                  if k in flags: assert type(v) is bool
+                  elif k in integers: assert type(v) is int and abs(v)<2**53
+                  elif k in times: assert type(v) in {int,float} and math.isfinite(v) and 0<=v<=120
+                  else: assert v=='151.0.7922.34'
+          # Publish only validated and canonical summary, even on a failed preflight.
+          d['supervisor_rc']=rc
+          output=Path('reports/max06a-cgroup-preflight/summary.json')
+          with output.open('x') as f: json.dump(d,f,sort_keys=True,allow_nan=False)
+          assert rc==0 and 'failure_type' not in d
+          assert all(d[k]['passed'] and d[k]['verified_empty'] and not d[k]['forced_cleanup'] for k in ('natural','survivor','browser'))
+          assert d['survivor']['survivor_detected'] and d['browser']['sample_count']==40
+          assert d['browser']['max_gap_s']<=.05 and d['browser']['max_read_s']<=.025
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: max06a-cgroup-preflight-${{ github.run_id }}-${{ github.run_attempt }}
+          path: reports/max06a-cgroup-preflight/summary.json
+          retention-days: 14

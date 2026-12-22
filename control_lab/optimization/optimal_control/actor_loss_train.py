@@ -270,6 +270,45 @@ def train_harmonic_vi(
     terminal_report = {}
     actor_terminal_report = {}
     unresolved = problem
+    joint = rust_kernels is not None and "ellipsoid_joint_vi" in rust_kernels
+    if joint:
+        if (
+            rust_kernels["ellipsoid_joint_vi"] is not True
+            or critic_only
+            or critic_weights is not None
+            or engine != "rust_wasm"
+            or getattr(problem, "terminal_lqr", None) is None
+            or getattr(problem, "terminal_controller", None) is not None
+            or rust_kernels.get("retained_rk4") is not True
+            or not all(
+                callable(rust_kernels.get(name))
+                for name in (
+                    "terminal_fn",
+                    "domain_vi_fn",
+                    "vjp_fn",
+                    "network_forward",
+                    "network_vjp",
+                )
+            )
+        ):
+            raise ValidationError("VI conjunta LQR Rust requer capacidade interna completa.")
+        # Use exactly the same previously qualified term capabilities as the
+        # external frozen refit, but retain the original joint VI critic loop.
+        active = _ellipsoid_active_losses(problem.actor_loss)
+        if not (
+            _ellipsoid_rb_settings(problem.actor_loss)
+            or _ellipsoid_c_settings(problem.actor_loss)
+            or _ellipsoid_d_settings(problem.actor_loss)
+            or _ellipsoid_e_settings(problem.actor_loss)
+        ):
+            raise ValidationError("Perdas não qualificadas para VI conjunta LQR Rust.")
+        rust_kernels = {
+            **rust_kernels,
+            "ellipsoid_refit_rb": active <= {"r", "b"},
+            "ellipsoid_refit_c": "c" in active,
+            "ellipsoid_refit_d": "d" in active,
+            "ellipsoid_refit_e": "e" in active,
+        }
     refit = (
         not critic_only
         and critic_weights is not None
@@ -283,12 +322,13 @@ def train_harmonic_vi(
             or rust_kernels.get("ellipsoid_refit_e") is True
         )
     )
-    refit_e = refit and rust_kernels.get("ellipsoid_refit_e") is True
-    refit_d = refit and (
+    composed = refit or joint
+    refit_e = composed and rust_kernels.get("ellipsoid_refit_e") is True
+    refit_d = composed and (
         rust_kernels.get("ellipsoid_refit_d") is True
         or (refit_e and "d" in _ellipsoid_active_losses(problem.actor_loss))
     )
-    refit_c = refit and (
+    refit_c = composed and (
         rust_kernels.get("ellipsoid_refit_c") is True
         or (refit_d and "c" in _ellipsoid_active_losses(problem.actor_loss))
     )
@@ -299,7 +339,7 @@ def train_harmonic_vi(
     if refit_c and not refit_d and not _ellipsoid_c_settings(problem.actor_loss):
         raise ValidationError("Refit LQR Rust C aceita perdas C ou R+B+C.")
     if (
-        refit
+        composed
         and not refit_c
         and not refit_d
         and not refit_e
@@ -308,7 +348,7 @@ def train_harmonic_vi(
         raise ValidationError("Refit LQR Rust desta etapa aceita apenas perdas ativas R e B.")
     terminal_kernel = (
         rust_kernels.get("terminal_fn")
-        if (critic_only or refit)
+        if (critic_only or composed)
         and engine == "rust_wasm"
         and rust_kernels is not None
         and callable(rust_kernels.get("domain_vi_fn"))
@@ -320,15 +360,19 @@ def train_harmonic_vi(
         terminal_kernel=terminal_kernel,
         rust_report=terminal_report,
     )
-    if refit and (
+    if composed and (
         not callable(terminal_kernel)
         or not callable(rust_kernels.get("vjp_fn"))
         or rust_kernels.get("retained_rk4") is not True
     ):
         raise ValidationError("Refit LQR Rust requer terminal e RK4 retido disponíveis.")
-    if not critic_only and not refit and getattr(problem, "terminal_controller", None) is not None:
-        rust_kernels = None  # Full VI + refit remains outside this slice.
-    if not refit and rust_kernels is not None:
+    if (
+        not critic_only
+        and not composed
+        and getattr(problem, "terminal_controller", None) is not None
+    ):
+        rust_kernels = None  # Legacy unqualified point joint route.
+    if not composed and rust_kernels is not None:
         rust_kernels = {
             **rust_kernels,
             "ellipsoid_refit_rb": False,
@@ -340,7 +384,7 @@ def train_harmonic_vi(
     requested_engine, vi_rust_ctx, actor_rust_ctx, vi_counters, actor_counters, engine_fallback = (
         _build_training_rust_contexts(problem, engine, rust_kernels=rust_kernels)
     )
-    if refit and (actor_rust_ctx is None or not actor_rust_ctx.get("ellipsoid")):
+    if composed and (actor_rust_ctx is None or not actor_rust_ctx.get("ellipsoid")):
         raise ValidationError("Refit LQR Rust requer composição elipsoidal real.")
     start = perf_counter()
     spec = problem.training
@@ -504,7 +548,7 @@ def train_harmonic_vi(
         X = x[greedy.admissible]
         U = model.normalize_action(greedy.actions[greedy.admissible])
         Q = greedy.scores[greedy.admissible]
-        if refit:
+        if composed:
             problem.terminal_controller.report = actor_terminal_report
         frozen_objective = adjoint_problem_score(
             problem, model, critic, cancel=check, batched=True, rust_context=actor_rust_ctx
@@ -693,7 +737,7 @@ def train_harmonic_vi(
                     grads, stats = combine(terms, weights, actor)
                     if any(not np.isfinite(g).all() for g in grads):
                         raise ValidationError("Gradiente não finito no ajuste do ator VI.")
-                    if refit and check():
+                    if composed and check():
                         raise CancelledError("Refit LQR cancelado antes de Adam.")
                     if np.any([np.any(g) for g in grads]):
                         if score_transitions is not None and "E" in active and check():
@@ -713,7 +757,7 @@ def train_harmonic_vi(
                 history.append(row)
                 if progress:
                     progress(dict(row, completed=epoch + 1, total=stage.epochs))
-        if refit:
+        if composed:
             problem.terminal_controller.report = terminal_report
         probe_teacher = teach(val, parameters)
         probes = {
@@ -726,7 +770,7 @@ def train_harmonic_vi(
             actor.kernels = None  # actor inference in diagnostics remains the Python reference
         diagnostic_problem = (
             resolve_meshless_terminal(unresolved, controller=problem.terminal_controller.reference)
-            if refit
+            if composed
             else problem
         )
         finished = diagnose_meshless_policy(
@@ -735,7 +779,7 @@ def train_harmonic_vi(
             critic_weights,
             progress=progress,
             cancelled=check,
-            sim_kernels=None if refit else sim_kernels,
+            sim_kernels=None if composed else sim_kernels,
         )
     except CancelledError:
         if critic_only:
@@ -748,7 +792,7 @@ def train_harmonic_vi(
             "executed": 0,
         }
     refit_evidence = {}
-    if refit:
+    if composed:
         from .terminal_lqr import terminal_lqr_evidence
 
         vi_counters.update(terminal_report)

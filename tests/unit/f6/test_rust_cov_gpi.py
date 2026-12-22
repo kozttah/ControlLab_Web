@@ -339,3 +339,64 @@ def test_rust_max_gpi_gn_boundary_rechecks_and_invalid_cost_match_scalar():
             (got.status, got.terminal, got.cost, got.x_next),
         )
     assert adapter.counters["python_rk4_classification_rows"] == 2
+
+
+@pytest.mark.parametrize("gn,legacy_batch", [(True, False), (False, False), (True, True)])
+def test_rust_max_trace_labels_only_gn_batches_without_changing_training(monkeypatch, gn, legacy_batch):
+    from control_lab.optimization.optimal_control import conventional_gn_batch, gpi_batch
+
+    if legacy_batch:
+        class NoMarkerBatch(gpi_batch.GPIBatch):
+            def transitions(self, x, u):
+                return super().transitions(x, u)
+
+        def new_batch(cls, *_args):
+            return object.__new__(NoMarkerBatch)
+
+        monkeypatch.setattr(gpi_batch.GPIBatch, "__new__", new_batch)
+
+    driver = conventional_gn_batch.drive_gn_requests
+    driving_transition = False
+
+    def checked_driver(origins, sessions, transitions, check, *, record=None):
+        def scoped_transition(x, u):
+            nonlocal driving_transition
+            assert not driving_transition
+            driving_transition = True
+            try:
+                return transitions(x, u)
+            finally:
+                driving_transition = False
+
+        return driver(origins, sessions, scoped_transition, check, record=record)
+
+    monkeypatch.setattr(conventional_gn_batch, "drive_gn_requests", checked_driver)
+    problem = fixture(gn=gn)
+    kernels = {**KERNELS, "conventional_gn_batches": True}
+    trace = []
+    instrumenting = False
+
+    def base(*args, **kwargs):
+        result = KERNELS["vi_fn"](*args, **kwargs)
+        assert not (instrumenting and driving_transition and not legacy_batch)
+        trace.append((driving_transition, len(args[2])))
+        return result
+
+    def observed(*args, **kwargs):
+        result = KERNELS["vi_fn"](*args, **kwargs)
+        assert driving_transition and not legacy_batch
+        trace.append((driving_transition, len(args[2])))
+        return result
+
+    original = gpi.train_meshless_gpi(problem, rust_gpi_kernels={**kernels, "vi_fn": base})
+    original_trace = trace.copy()
+    assert any(in_driver for in_driver, _ in original_trace) is gn
+    assert any(not in_driver for in_driver, _ in original_trace)
+    trace.clear()
+    instrumenting = True
+    instrumented = gpi.train_meshless_gpi(
+        problem,
+        rust_gpi_kernels={**kernels, "vi_fn": base, "vi_gpi_gn_observed": observed},
+    )
+    compare(original, instrumented)
+    assert trace == original_trace

@@ -27,6 +27,7 @@ class GPIBatch:
         self.model = model
         self.cancel = cancel
         self.kernel = kernels.get("vi_fn")
+        self._gn_observer = kernels.get("vi_gpi_gn_observed")
         if not callable(self.kernel):
             raise ValidationError("Kernel RK4 ausente na GPI Rust.")
         self.graph = compile_expression_graph(
@@ -49,7 +50,7 @@ class GPIBatch:
         if self.cancel():
             raise CancelledError("Lote GPI cancelado.")
 
-    def transitions(self, x, u):
+    def transitions(self, x, u, *, gn_trial_or_stencil: bool = False):
         self.check()
         m = self.model
         if not 0 < len(x) <= 3 * GPI_BATCH_ROWS:
@@ -62,7 +63,11 @@ class GPIBatch:
         ids = np.flatnonzero(eligible)
         results: list[Transition | None] = [None] * len(x)
         if len(ids):
-            y, _, valid, terminal = self.kernel(
+            kernel = self.kernel
+            observed = self._gn_observer
+            if gn_trial_or_stencil is True and callable(observed):
+                kernel = observed
+            y, _, valid, terminal = kernel(
                 self.graph,
                 None,  # Keep the conventional GPI's scalar cost evaluator for nonunit costs.
                 x[ids],

@@ -885,7 +885,10 @@ def train_meshless_gpi(
             before_rows = counts.get("rust_rk4_rows", 0)
             before_batches = counts.get("rust_rk4_batches", 0)
             before_rechecks = counts.get("python_rk4_classification_rows", 0)
-            results = batch.transitions(x, u)
+            if type(batch) is GPIBatch:
+                results = batch.transitions(x, u, gn_trial_or_stencil=True)
+            else:
+                results = batch.transitions(x, u)
             rechecks = counts.get("python_rk4_classification_rows", 0) - before_rechecks
             if rechecks:
                 batch.record("gn_scalar_recheck_rows", rechecks)

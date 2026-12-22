@@ -6927,8 +6927,12 @@
         "WP-P13-COV15-ADAPT-01-F6-TIE"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && mkdir -p reports && test -n \"${CONTROLLAB_COV15_ADAPT_PIN:-}\" && test -n \"${CONTROLLAB_COV15_ADAPT_EVIDENCE:-}\" && cargo test --locked --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && cargo build --locked --release --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && npm --prefix web run build && python scripts/build_release.py --verify && python -m pytest -q tests/unit/f6/test_optimal_control_adaptive_tensor.py && python -m pytest -q tests/e2e/test_adaptive_ram.py && python -m pytest -q tests/wasm/test_rust_cov15_adapt.py --junitxml=reports/COV15-ADAPT-WORKER.xml && python -c \"import xml.etree.ElementTree as E; r=E.parse('reports/COV15-ADAPT-WORKER.xml').getroot(); actual=[(t.attrib['classname'],t.attrib['name']) for t in r.findall('.//testcase')]; names={'test_rust_cov15_adapt_mobile_null_budget','test_rust_cov15_adapt_point_tensor3'}|{'test_rust_cov15_adapt_coarse_refined['+g+'-level'+n+']' for g in ('local2','tensor1','tensor3') for n in ('0','2')}; want={('tests.wasm.test_rust_cov15_adapt',n) for n in names}; assert len(actual)==len(want) and set(actual)==want and not any(r.findall('.//'+x) for x in ('skipped','failure','error'))\" && python -m pytest -q tests/performance/test_rust_cov15_adapt_evidence.py --junitxml=reports/COV15-ADAPT-CORPUS.xml && python -c \"import xml.etree.ElementTree as E; r=E.parse('reports/COV15-ADAPT-CORPUS.xml').getroot(); actual=[(t.attrib['classname'],t.attrib['name']) for t in r.findall('.//testcase')]; want={('tests.performance.test_rust_cov15_adapt_evidence','test_rust_cov15_adapt_corpus'+s) for s in ('','_missing','_duplicate','_tampered','_pin_mismatch')}; assert len(actual)==len(want) and set(actual)==want and not any(r.findall('.//'+x) for x in ('skipped','failure','error'))\"",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/FASE_13_COV15_ADAPT.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/FASE_13_COV15_ADAPT.md",
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-COV15-ADAPT-02-F9-WORKER.md",
+      "assessed_commit": "4efc9f726b5207e4278a90ad998e2902a00e4460",
+      "acceptance_scope": "real_chromium_worker_adaptive_historical_functional_parity_retention_lqr_eight_plus_five_integrated_tests_current_ci_pending_no_auto_performance"
     },
     {
       "wp_id": "WP-P13-COV15-JOINT-01-F6-COMPOSE",

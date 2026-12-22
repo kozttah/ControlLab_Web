@@ -6772,6 +6772,7 @@
       "title": "Auditar composição E point em Worker real com corpus independente",
       "allowed_paths": [
         "tests/wasm/test_rust_cov_worker.py",
+        "tests/wasm/test_rust_max_point_d.py",
         "tests/wasm/test_rust_max_point_e.py",
         "tests/performance/test_rust_max_point_e_evidence.py",
         "tests/oracles/test_rust_max_point_e_oracle.py",

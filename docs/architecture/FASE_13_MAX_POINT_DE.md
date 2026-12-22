@@ -69,3 +69,45 @@ PROJECT_STATE.json contém a sequência executável, allowed_paths, origin_ref e
 Cada PIN aponta ao JSON congelado do build corrente; cada EVIDENCE aponta a diretório distinto, inicialmente ausente. Em execução F9 D preparar C+D; em E preparar C+D+E. Usar o formato validado em C, mas evidência por fatia e fonte atual; não reaproveitar corpus histórico para aprovar nova fonte. Os comandos de aceite assumem pin externo preparado pelo runner autorizado; o runner verifica SHA/tree e manifesto do build oficial antes da suíte (a nova compilação no comando deve reproduzir o hash). D e E também executam casos anteriores e seus verificadores, sem retirar os gates. Integrar novos testes no gate padrão somente após diagnóstico isolado real e revisão independente, preparando nos jobs D/G pins externos e diretórios vazios **sem retirar testes ou mudar seleção/semântica de scripts/ci_gate.py**. Gate padrão final D/G/A–G e artefato servido verificados antes de marcar aceite F9. Ordem D/G existente (tests/wasm antes de tests/performance) permite produzir corpus e verificá-lo no mesmo job. Se a infraestrutura não puder cumprir o gate, registrar bloqueio sem sucesso simulado, sem promoção de Auto e sem repetir indefinidamente.
 
 Todos os comandos coletam JUnit dos casos novos, validam número mínimo e ausência de skips/failures/errors; F9 confere as testemunhas, não só a contagem. Handoff Apêndice E por pacote, autor separado do revisor; status só após prova real e revisão. Os passos não antecipam a aceitação de MAX11D, nem alteram orçamento, gates, documentação/dados históricos ou stable. MAX20 mantém todas as dependências anteriores e aguarda 11L; critérios MAX17/18 e COV15 conservados.
+
+## Adendo operacional MAX11K/L · ativação atômica de E
+
+A ativação de E/RBCDE no Worker (11K) torna obsoleta somente a testemunha de
+fallback de E/RBCDE do MAX11H. Na execução **corrente**, a F9 (11L) substitui
+essas duas combinações por DE/CDE, ainda não suportadas segundo a seleção
+exata vigente. Alterar exclusivamente as combinações e sua ordem na
+testemunha produtora e no validador de
+`tests/wasm/test_rust_max_point_d.py`. Manter custo/terminal quadráticos,
+crítico assinado congelado, número de casos e braços, paridade científica,
+contadores por etapa e exigência de principal Python + auxiliares Rust,
+sem crédito principal fictício. A testemunha CD/CE de MAX11D permanece
+inalterada; todos os aceites e corpora históricos (inclusive E/RBCDE
+anteriores à ativação) são imutáveis, reproduzíveis na revisão original
+e não substituem evidência atual.
+
+O 11K permanece sob F7; a manutenção delimitada de testemunha acima
+pertence exclusivamente à F9 no 11L. Preservar ambos os comandos de aceite,
+dependências, mínimos, oráculos, negativas, cancelamento/retry, Auto/legado
+e requisitos de handoff. A prova isolada do 11K precede a publicação.
+Preparar uma árvore candidata combinada 11K+11L, com revisão F9
+independente, os seis positivos E/RBCDE e duas negativas contratuais,
+testemunhas de fallback atualizadas e regressões anteriores. Não publicar
+11K sozinho na main se o gate histórico conhecido falharia. É permitido
+criar commits candidatos separados, sem atualizar a referência main,
+preservando autoria e ownership, e executar diagnóstico real por workflow
+autorizado que fixe fonte/árvore/manifesto e não promova/publice release.
+Não desabilitar ou contornar CI e não alterar stable.
+
+Para a árvore combinada, gerar pins externos C/D/E idênticos ao build
+oficial corrente e corpora C/D/E distintos e novos, sem reaproveitamento.
+Executar os comandos completos de ambos os pacotes e gate real de
+regressão isolado, sem skips/falhas/erros, e exigir revisão independente
+dos registros, hashes, identidade assinada, proveniência principal e
+auxiliar por etapa, incluindo E isolado e RBCDE composto. Somente após
+essa prova publicar a cadeia de commits revisada em uma atualização de
+main, mantendo handoffs separados e status pendentes até o CI padrão
+A–G (D/G com as três evidências correntes) e os bytes da preview servida
+serem verificados. Registrar os aceites 11K, depois 11L, conforme as
+dependências e evidências efetivas, sem alterar retroativamente aceites
+anteriores. Não alterar critérios de desempenho, Automático, seleção
+de suites em scripts/ci_gate.py ou política de release.

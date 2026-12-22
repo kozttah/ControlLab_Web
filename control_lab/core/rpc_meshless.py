@@ -326,6 +326,12 @@ def handle(
         if refit and problem.actor_loss is not None
         else ()
     )
+    terms = {
+        name
+        for weights in active_losses
+        for name in ("r", "b", "c", "d", "e")
+        if getattr(weights, name) > 0
+    }
     route = resolve_kernel_route(
         operation,
         engine_requested,
@@ -335,6 +341,9 @@ def handle(
         refit=refit,
         refit_rb=bool(active_losses) and all(not (w.c or w.d or w.e) for w in active_losses),
         refit_has_b=any(w.b > 0 for w in active_losses),
+        refit_c=(
+            terms in ({"c"}, {"r", "b", "c"}) and problem.test_battery.action_selection == "actor"
+        ),
         adapters=rust_kernels,
     )
     route = bind_conventional_gn_batches(

@@ -1,0 +1,1707 @@
+[
+  {
+    "platform": "ARM Valhall",
+    "power": "default",
+    "scriptHash": "6c65d55d8a898c1a43961970087960a6942c2d235bf34a0154827602c4555a1a",
+    "epi": [
+      {
+        "schema": "EPI-hardware/1",
+        "opts": {
+          "nx": 17,
+          "ny": 13,
+          "nz": 1,
+          "origin": true,
+          "policies": 16,
+          "seed": 12345,
+          "generations": 6,
+          "steps": 32,
+          "rate": 0.15,
+          "sigma": 0.15,
+          "bounds": [
+            [
+              -2,
+              0
+            ],
+            [
+              -2,
+              0
+            ]
+          ],
+          "budgetBytes": 67108864
+        },
+        "n": 221,
+        "samples": [
+          {
+            "sweeps": [
+              17,
+              10
+            ],
+            "uploadBytes": 76,
+            "readbackBytes": 144,
+            "ms": 192.5
+          },
+          {
+            "sweeps": [
+              19,
+              10
+            ],
+            "uploadBytes": 76,
+            "readbackBytes": 152,
+            "ms": 164
+          },
+          {
+            "sweeps": [
+              19,
+              10
+            ],
+            "uploadBytes": 76,
+            "readbackBytes": 152,
+            "ms": 180
+          },
+          {
+            "sweeps": [
+              19,
+              10
+            ],
+            "uploadBytes": 76,
+            "readbackBytes": 152,
+            "ms": 195.60000000149012
+          },
+          {
+            "sweeps": [
+              17,
+              10
+            ],
+            "uploadBytes": 76,
+            "readbackBytes": 144,
+            "ms": 186.60000000149012
+          },
+          {
+            "sweeps": [
+              15,
+              10
+            ],
+            "uploadBytes": 76,
+            "readbackBytes": 136,
+            "ms": 179.10000000149012
+          }
+        ],
+        "wallMs": 1159.6999999955297,
+        "firstMs": 192.5,
+        "warmMedianMs": 180,
+        "solverBufferBudgetBytes": 117784,
+        "uploadMs": 1.6000000014901161,
+        "downloadMs": 3.2000000029802322,
+        "initialBytes": 28288,
+        "configBytes": 24,
+        "finalBytes": 28288,
+        "history": [
+          {
+            "generation": 0,
+            "accepted": true,
+            "reason": "ok"
+          },
+          {
+            "generation": 1,
+            "accepted": true,
+            "reason": "ok"
+          },
+          {
+            "generation": 2,
+            "accepted": true,
+            "reason": "ok"
+          },
+          {
+            "generation": 3,
+            "accepted": true,
+            "reason": "ok"
+          },
+          {
+            "generation": 4,
+            "accepted": true,
+            "reason": "ok"
+          },
+          {
+            "generation": 5,
+            "accepted": true,
+            "reason": "ok"
+          }
+        ],
+        "quality": {
+          "success": 221,
+          "violations": 0,
+          "timeouts": 0,
+          "totalSteps": 1146
+        }
+      },
+      {
+        "schema": "EPI-hardware/1",
+        "opts": {
+          "nx": 17,
+          "ny": 13,
+          "nz": 5,
+          "origin": true,
+          "policies": 16,
+          "seed": 12345,
+          "generations": 6,
+          "steps": 32,
+          "rate": 0.15,
+          "sigma": 0.15,
+          "bounds": [
+            [
+              -2,
+              0
+            ],
+            [
+              -2,
+              0
+            ]
+          ],
+          "budgetBytes": 67108864
+        },
+        "n": 1105,
+        "samples": [
+          {
+            "sweeps": [
+              17,
+              11
+            ],
+            "uploadBytes": 76,
+            "readbackBytes": 148,
+            "ms": 163.89999999850988
+          },
+          {
+            "sweeps": [
+              20,
+              10
+            ],
+            "uploadBytes": 76,
+            "readbackBytes": 156,
+            "ms": 208.5
+          },
+          {
+            "sweeps": [
+              20,
+              10
+            ],
+            "uploadBytes": 76,
+            "readbackBytes": 156,
+            "ms": 213.29999999701977
+          },
+          {
+            "sweeps": [
+              20,
+              10
+            ],
+            "uploadBytes": 76,
+            "readbackBytes": 156,
+            "ms": 201.20000000298023
+          },
+          {
+            "sweeps": [
+              20,
+              10
+            ],
+            "uploadBytes": 76,
+            "readbackBytes": 156,
+            "ms": 196.30000000447035
+          },
+          {
+            "sweeps": [
+              16,
+              10
+            ],
+            "uploadBytes": 76,
+            "readbackBytes": 140,
+            "ms": 189
+          }
+        ],
+        "wallMs": 1182.1000000014901,
+        "firstMs": 163.89999999850988,
+        "warmMedianMs": 201.20000000298023,
+        "solverBufferBudgetBytes": 588072,
+        "uploadMs": 3.899999998509884,
+        "downloadMs": 5.799999997019768,
+        "initialBytes": 141440,
+        "configBytes": 24,
+        "finalBytes": 141440,
+        "history": [
+          {
+            "generation": 0,
+            "accepted": true,
+            "reason": "ok"
+          },
+          {
+            "generation": 1,
+            "accepted": true,
+            "reason": "ok"
+          },
+          {
+            "generation": 2,
+            "accepted": false,
+            "reason": "audit"
+          },
+          {
+            "generation": 3,
+            "accepted": true,
+            "reason": "ok"
+          },
+          {
+            "generation": 4,
+            "accepted": false,
+            "reason": "audit"
+          },
+          {
+            "generation": 5,
+            "accepted": false,
+            "reason": "audit"
+          }
+        ],
+        "quality": {
+          "success": 1105,
+          "violations": 0,
+          "timeouts": 0,
+          "totalSteps": 5842
+        }
+      }
+    ],
+    "search": [
+      {
+        "n": 16,
+        "d": 6,
+        "m": 2,
+        "rustJS": 0.6000000014901161,
+        "gpuHybrid": 5.100000001490116,
+        "hybridMismatches": 0
+      },
+      {
+        "n": 16,
+        "d": 12,
+        "m": 4,
+        "rustJS": 2.5,
+        "gpuHybrid": 6.100000001490116,
+        "hybridMismatches": 0
+      },
+      {
+        "n": 16,
+        "d": 20,
+        "m": 4,
+        "rustJS": 4.5,
+        "gpuHybrid": 6.399999998509884,
+        "hybridMismatches": 0
+      },
+      {
+        "n": 256,
+        "d": 6,
+        "m": 2,
+        "rustJS": 3.100000001490116,
+        "gpuHybrid": 4,
+        "hybridMismatches": 0
+      },
+      {
+        "n": 256,
+        "d": 12,
+        "m": 4,
+        "rustJS": 38.599999994039536,
+        "gpuHybrid": 9.200000002980232,
+        "hybridMismatches": 0
+      },
+      {
+        "n": 256,
+        "d": 20,
+        "m": 4,
+        "rustJS": 56,
+        "gpuHybrid": 13.799999997019768,
+        "hybridMismatches": 0
+      },
+      {
+        "n": 1024,
+        "d": 6,
+        "m": 2,
+        "rustJS": 11.399999998509884,
+        "gpuHybrid": 5.399999998509884,
+        "hybridMismatches": 0
+      },
+      {
+        "n": 1024,
+        "d": 12,
+        "m": 4,
+        "rustJS": 153.89999999850988,
+        "gpuHybrid": 20.700000002980232,
+        "hybridMismatches": 0
+      },
+      {
+        "n": 1024,
+        "d": 20,
+        "m": 4,
+        "rustJS": 222.69999999552965,
+        "gpuHybrid": 20.69999999552965,
+        "hybridMismatches": 0
+      }
+    ]
+  },
+  {
+    "platform": "Adreno 7xx",
+    "power": "default",
+    "scriptHash": "6c65d55d8a898c1a43961970087960a6942c2d235bf34a0154827602c4555a1a",
+    "epi": [
+      {
+        "schema": "EPI-hardware/1",
+        "opts": {
+          "nx": 17,
+          "ny": 13,
+          "nz": 1,
+          "origin": true,
+          "policies": 16,
+          "seed": 12345,
+          "generations": 6,
+          "steps": 32,
+          "rate": 0.15,
+          "sigma": 0.15,
+          "bounds": [
+            [
+              -2,
+              0
+            ],
+            [
+              -2,
+              0
+            ]
+          ],
+          "budgetBytes": 67108864
+        },
+        "n": 221,
+        "samples": [
+          {
+            "sweeps": [
+              17,
+              10
+            ],
+            "uploadBytes": 76,
+            "readbackBytes": 144,
+            "ms": 133.09999999962747
+          },
+          {
+            "sweeps": [
+              19,
+              10
+            ],
+            "uploadBytes": 76,
+            "readbackBytes": 152,
+            "ms": 113.8999999994412
+          },
+          {
+            "sweeps": [
+              19,
+              10
+            ],
+            "uploadBytes": 76,
+            "readbackBytes": 152,
+            "ms": 132.90000000037253
+          },
+          {
+            "sweeps": [
+              19,
+              10
+            ],
+            "uploadBytes": 76,
+            "readbackBytes": 152,
+            "ms": 143.6000000005588
+          },
+          {
+            "sweeps": [
+              17,
+              10
+            ],
+            "uploadBytes": 76,
+            "readbackBytes": 144,
+            "ms": 118.8999999994412
+          },
+          {
+            "sweeps": [
+              15,
+              10
+            ],
+            "uploadBytes": 76,
+            "readbackBytes": 136,
+            "ms": 116.79999999981374
+          }
+        ],
+        "wallMs": 791.8999999994412,
+        "firstMs": 133.09999999962747,
+        "warmMedianMs": 118.8999999994412,
+        "solverBufferBudgetBytes": 117784,
+        "uploadMs": 1.7000000001862645,
+        "downloadMs": 4.7000000001862645,
+        "initialBytes": 28288,
+        "configBytes": 24,
+        "finalBytes": 28288,
+        "history": [
+          {
+            "generation": 0,
+            "accepted": true,
+            "reason": "ok"
+          },
+          {
+            "generation": 1,
+            "accepted": true,
+            "reason": "ok"
+          },
+          {
+            "generation": 2,
+            "accepted": true,
+            "reason": "ok"
+          },
+          {
+            "generation": 3,
+            "accepted": true,
+            "reason": "ok"
+          },
+          {
+            "generation": 4,
+            "accepted": true,
+            "reason": "ok"
+          },
+          {
+            "generation": 5,
+            "accepted": true,
+            "reason": "ok"
+          }
+        ],
+        "quality": {
+          "success": 220,
+          "violations": 0,
+          "timeouts": 1,
+          "totalSteps": 1138
+        }
+      },
+      {
+        "schema": "EPI-hardware/1",
+        "opts": {
+          "nx": 17,
+          "ny": 13,
+          "nz": 5,
+          "origin": true,
+          "policies": 16,
+          "seed": 12345,
+          "generations": 6,
+          "steps": 32,
+          "rate": 0.15,
+          "sigma": 0.15,
+          "bounds": [
+            [
+              -2,
+              0
+            ],
+            [
+              -2,
+              0
+            ]
+          ],
+          "budgetBytes": 67108864
+        },
+        "n": 1105,
+        "samples": [
+          {
+            "sweeps": [
+              17,
+              11
+            ],
+            "uploadBytes": 76,
+            "readbackBytes": 148,
+            "ms": 113.30000000074506
+          },
+          {
+            "sweeps": [
+              20,
+              10
+            ],
+            "uploadBytes": 76,
+            "readbackBytes": 156,
+            "ms": 128.1000000005588
+          },
+          {
+            "sweeps": [
+              20,
+              10
+            ],
+            "uploadBytes": 76,
+            "readbackBytes": 156,
+            "ms": 142.29999999981374
+          },
+          {
+            "sweeps": [
+              20,
+              10
+            ],
+            "uploadBytes": 76,
+            "readbackBytes": 156,
+            "ms": 136.70000000018626
+          },
+          {
+            "sweeps": [
+              20,
+              10
+            ],
+            "uploadBytes": 76,
+            "readbackBytes": 156,
+            "ms": 130.69999999925494
+          },
+          {
+            "sweeps": [
+              16,
+              10
+            ],
+            "uploadBytes": 76,
+            "readbackBytes": 140,
+            "ms": 105.5
+          }
+        ],
+        "wallMs": 766.5999999996275,
+        "firstMs": 113.30000000074506,
+        "warmMedianMs": 130.69999999925494,
+        "solverBufferBudgetBytes": 588072,
+        "uploadMs": 0.7000000001862645,
+        "downloadMs": 3.7999999998137355,
+        "initialBytes": 141440,
+        "configBytes": 24,
+        "finalBytes": 141440,
+        "history": [
+          {
+            "generation": 0,
+            "accepted": true,
+            "reason": "ok"
+          },
+          {
+            "generation": 1,
+            "accepted": true,
+            "reason": "ok"
+          },
+          {
+            "generation": 2,
+            "accepted": true,
+            "reason": "ok"
+          },
+          {
+            "generation": 3,
+            "accepted": true,
+            "reason": "ok"
+          },
+          {
+            "generation": 4,
+            "accepted": true,
+            "reason": "ok"
+          },
+          {
+            "generation": 5,
+            "accepted": true,
+            "reason": "ok"
+          }
+        ],
+        "quality": {
+          "success": 1101,
+          "violations": 1,
+          "timeouts": 3,
+          "totalSteps": 5786
+        }
+      }
+    ],
+    "search": [
+      {
+        "n": 16,
+        "d": 6,
+        "m": 2,
+        "rustJS": 0.2999999998137355,
+        "gpuHybrid": 2.900000000372529,
+        "hybridMismatches": 0
+      },
+      {
+        "n": 16,
+        "d": 12,
+        "m": 4,
+        "rustJS": 2,
+        "gpuHybrid": 3.5,
+        "hybridMismatches": 0
+      },
+      {
+        "n": 16,
+        "d": 20,
+        "m": 4,
+        "rustJS": 2.900000000372529,
+        "gpuHybrid": 3.5,
+        "hybridMismatches": 0
+      },
+      {
+        "n": 256,
+        "d": 6,
+        "m": 2,
+        "rustJS": 2.6000000005587935,
+        "gpuHybrid": 2.900000000372529,
+        "hybridMismatches": 0
+      },
+      {
+        "n": 256,
+        "d": 12,
+        "m": 4,
+        "rustJS": 21.700000000186265,
+        "gpuHybrid": 3.599999999627471,
+        "hybridMismatches": 0
+      },
+      {
+        "n": 256,
+        "d": 20,
+        "m": 4,
+        "rustJS": 31.90000000037253,
+        "gpuHybrid": 4.2999999998137355,
+        "hybridMismatches": 0
+      },
+      {
+        "n": 1024,
+        "d": 6,
+        "m": 2,
+        "rustJS": 9.299999999813735,
+        "gpuHybrid": 3.1000000005587935,
+        "hybridMismatches": 0
+      },
+      {
+        "n": 1024,
+        "d": 12,
+        "m": 4,
+        "rustJS": 79.5,
+        "gpuHybrid": 13.100000000558794,
+        "hybridMismatches": 0
+      },
+      {
+        "n": 1024,
+        "d": 20,
+        "m": 4,
+        "rustJS": 122.09999999962747,
+        "gpuHybrid": 17.700000000186265,
+        "hybridMismatches": 0
+      }
+    ]
+  },
+  {
+    "platform": "Edge Intel Gen9",
+    "power": "default",
+    "scriptHash": "6c65d55d8a898c1a43961970087960a6942c2d235bf34a0154827602c4555a1a",
+    "epi": [
+      {
+        "schema": "EPI-hardware/1",
+        "opts": {
+          "nx": 17,
+          "ny": 13,
+          "nz": 1,
+          "origin": true,
+          "policies": 16,
+          "seed": 12345,
+          "generations": 6,
+          "steps": 32,
+          "rate": 0.15,
+          "sigma": 0.15,
+          "bounds": [
+            [
+              -2,
+              0
+            ],
+            [
+              -2,
+              0
+            ]
+          ],
+          "budgetBytes": 67108864
+        },
+        "n": 221,
+        "samples": [
+          {
+            "sweeps": [
+              17,
+              10
+            ],
+            "uploadBytes": 76,
+            "readbackBytes": 144,
+            "ms": 213.8999999910593
+          },
+          {
+            "sweeps": [
+              18,
+              10
+            ],
+            "uploadBytes": 76,
+            "readbackBytes": 148,
+            "ms": 122.79999999701977
+          },
+          {
+            "sweeps": [
+              19,
+              10
+            ],
+            "uploadBytes": 76,
+            "readbackBytes": 152,
+            "ms": 123.5
+          },
+          {
+            "sweeps": [
+              19,
+              10
+            ],
+            "uploadBytes": 76,
+            "readbackBytes": 152,
+            "ms": 117.79999999701977
+          },
+          {
+            "sweeps": [
+              17,
+              10
+            ],
+            "uploadBytes": 76,
+            "readbackBytes": 144,
+            "ms": 113.90000000596046
+          },
+          {
+            "sweeps": [
+              15,
+              10
+            ],
+            "uploadBytes": 76,
+            "readbackBytes": 136,
+            "ms": 107.30000001192093
+          }
+        ],
+        "wallMs": 892.9000000059605,
+        "firstMs": 213.8999999910593,
+        "warmMedianMs": 117.79999999701977,
+        "solverBufferBudgetBytes": 117784,
+        "uploadMs": 1.2000000029802322,
+        "downloadMs": 3,
+        "initialBytes": 28288,
+        "configBytes": 24,
+        "finalBytes": 28288,
+        "history": [
+          {
+            "generation": 0,
+            "accepted": true,
+            "reason": "ok"
+          },
+          {
+            "generation": 1,
+            "accepted": true,
+            "reason": "ok"
+          },
+          {
+            "generation": 2,
+            "accepted": true,
+            "reason": "ok"
+          },
+          {
+            "generation": 3,
+            "accepted": true,
+            "reason": "ok"
+          },
+          {
+            "generation": 4,
+            "accepted": true,
+            "reason": "ok"
+          },
+          {
+            "generation": 5,
+            "accepted": true,
+            "reason": "ok"
+          }
+        ],
+        "quality": {
+          "success": 221,
+          "violations": 0,
+          "timeouts": 0,
+          "totalSteps": 1146
+        }
+      },
+      {
+        "schema": "EPI-hardware/1",
+        "opts": {
+          "nx": 17,
+          "ny": 13,
+          "nz": 5,
+          "origin": true,
+          "policies": 16,
+          "seed": 12345,
+          "generations": 6,
+          "steps": 32,
+          "rate": 0.15,
+          "sigma": 0.15,
+          "bounds": [
+            [
+              -2,
+              0
+            ],
+            [
+              -2,
+              0
+            ]
+          ],
+          "budgetBytes": 67108864
+        },
+        "n": 1105,
+        "samples": [
+          {
+            "sweeps": [
+              17,
+              11
+            ],
+            "uploadBytes": 76,
+            "readbackBytes": 148,
+            "ms": 116.20000000298023
+          },
+          {
+            "sweeps": [
+              20,
+              10
+            ],
+            "uploadBytes": 76,
+            "readbackBytes": 156,
+            "ms": 126.3999999910593
+          },
+          {
+            "sweeps": [
+              20,
+              10
+            ],
+            "uploadBytes": 76,
+            "readbackBytes": 156,
+            "ms": 124
+          },
+          {
+            "sweeps": [
+              20,
+              10
+            ],
+            "uploadBytes": 76,
+            "readbackBytes": 156,
+            "ms": 123.5
+          },
+          {
+            "sweeps": [
+              20,
+              10
+            ],
+            "uploadBytes": 76,
+            "readbackBytes": 156,
+            "ms": 124.20000000298023
+          },
+          {
+            "sweeps": [
+              16,
+              10
+            ],
+            "uploadBytes": 76,
+            "readbackBytes": 140,
+            "ms": 105.19999998807907
+          }
+        ],
+        "wallMs": 724.7999999970198,
+        "firstMs": 116.20000000298023,
+        "warmMedianMs": 124,
+        "solverBufferBudgetBytes": 588072,
+        "uploadMs": 1.2000000029802322,
+        "downloadMs": 4,
+        "initialBytes": 141440,
+        "configBytes": 24,
+        "finalBytes": 141440,
+        "history": [
+          {
+            "generation": 0,
+            "accepted": true,
+            "reason": "ok"
+          },
+          {
+            "generation": 1,
+            "accepted": true,
+            "reason": "ok"
+          },
+          {
+            "generation": 2,
+            "accepted": true,
+            "reason": "ok"
+          },
+          {
+            "generation": 3,
+            "accepted": true,
+            "reason": "ok"
+          },
+          {
+            "generation": 4,
+            "accepted": true,
+            "reason": "ok"
+          },
+          {
+            "generation": 5,
+            "accepted": true,
+            "reason": "ok"
+          }
+        ],
+        "quality": {
+          "success": 1103,
+          "violations": 2,
+          "timeouts": 0,
+          "totalSteps": 5808
+        }
+      }
+    ],
+    "search": [
+      {
+        "n": 16,
+        "d": 6,
+        "m": 2,
+        "rustJS": 0.29999999701976776,
+        "gpuHybrid": 3.0999999940395355,
+        "hybridMismatches": 0
+      },
+      {
+        "n": 16,
+        "d": 12,
+        "m": 4,
+        "rustJS": 1.7999999970197678,
+        "gpuHybrid": 4,
+        "hybridMismatches": 0
+      },
+      {
+        "n": 16,
+        "d": 20,
+        "m": 4,
+        "rustJS": 2.5,
+        "gpuHybrid": 4,
+        "hybridMismatches": 0
+      },
+      {
+        "n": 256,
+        "d": 6,
+        "m": 2,
+        "rustJS": 2.2999999970197678,
+        "gpuHybrid": 4,
+        "hybridMismatches": 0
+      },
+      {
+        "n": 256,
+        "d": 12,
+        "m": 4,
+        "rustJS": 30.799999997019768,
+        "gpuHybrid": 5,
+        "hybridMismatches": 0
+      },
+      {
+        "n": 256,
+        "d": 20,
+        "m": 4,
+        "rustJS": 38.5,
+        "gpuHybrid": 7.4000000059604645,
+        "hybridMismatches": 0
+      },
+      {
+        "n": 1024,
+        "d": 6,
+        "m": 2,
+        "rustJS": 8.400000005960464,
+        "gpuHybrid": 3.8999999910593033,
+        "hybridMismatches": 0
+      },
+      {
+        "n": 1024,
+        "d": 12,
+        "m": 4,
+        "rustJS": 114.3999999910593,
+        "gpuHybrid": 11,
+        "hybridMismatches": 0
+      },
+      {
+        "n": 1024,
+        "d": 20,
+        "m": 4,
+        "rustJS": 167.69999998807907,
+        "gpuHybrid": 21.900000005960464,
+        "hybridMismatches": 0
+      }
+    ]
+  },
+  {
+    "platform": "Edge Intel Gen9",
+    "power": "high-performance",
+    "scriptHash": "6c65d55d8a898c1a43961970087960a6942c2d235bf34a0154827602c4555a1a",
+    "epi": [
+      {
+        "schema": "EPI-hardware/1",
+        "opts": {
+          "nx": 17,
+          "ny": 13,
+          "nz": 1,
+          "origin": true,
+          "policies": 16,
+          "seed": 12345,
+          "generations": 6,
+          "steps": 32,
+          "rate": 0.15,
+          "sigma": 0.15,
+          "bounds": [
+            [
+              -2,
+              0
+            ],
+            [
+              -2,
+              0
+            ]
+          ],
+          "budgetBytes": 67108864
+        },
+        "n": 221,
+        "samples": [
+          {
+            "sweeps": [
+              17,
+              10
+            ],
+            "uploadBytes": 76,
+            "readbackBytes": 144,
+            "ms": 102.40000000596046
+          },
+          {
+            "sweeps": [
+              18,
+              10
+            ],
+            "uploadBytes": 76,
+            "readbackBytes": 148,
+            "ms": 105.40000000596046
+          },
+          {
+            "sweeps": [
+              19,
+              10
+            ],
+            "uploadBytes": 76,
+            "readbackBytes": 152,
+            "ms": 112.59999999403954
+          },
+          {
+            "sweeps": [
+              19,
+              10
+            ],
+            "uploadBytes": 76,
+            "readbackBytes": 152,
+            "ms": 109.90000000596046
+          },
+          {
+            "sweeps": [
+              17,
+              10
+            ],
+            "uploadBytes": 76,
+            "readbackBytes": 144,
+            "ms": 107.09999999403954
+          },
+          {
+            "sweeps": [
+              15,
+              10
+            ],
+            "uploadBytes": 76,
+            "readbackBytes": 136,
+            "ms": 102.90000000596046
+          }
+        ],
+        "wallMs": 645.7999999970198,
+        "firstMs": 102.40000000596046,
+        "warmMedianMs": 107.09999999403954,
+        "solverBufferBudgetBytes": 117784,
+        "uploadMs": 1.3999999910593033,
+        "downloadMs": 3.1000000089406967,
+        "initialBytes": 28288,
+        "configBytes": 24,
+        "finalBytes": 28288,
+        "history": [
+          {
+            "generation": 0,
+            "accepted": true,
+            "reason": "ok"
+          },
+          {
+            "generation": 1,
+            "accepted": true,
+            "reason": "ok"
+          },
+          {
+            "generation": 2,
+            "accepted": true,
+            "reason": "ok"
+          },
+          {
+            "generation": 3,
+            "accepted": true,
+            "reason": "ok"
+          },
+          {
+            "generation": 4,
+            "accepted": true,
+            "reason": "ok"
+          },
+          {
+            "generation": 5,
+            "accepted": true,
+            "reason": "ok"
+          }
+        ],
+        "quality": {
+          "success": 221,
+          "violations": 0,
+          "timeouts": 0,
+          "totalSteps": 1146
+        }
+      },
+      {
+        "schema": "EPI-hardware/1",
+        "opts": {
+          "nx": 17,
+          "ny": 13,
+          "nz": 5,
+          "origin": true,
+          "policies": 16,
+          "seed": 12345,
+          "generations": 6,
+          "steps": 32,
+          "rate": 0.15,
+          "sigma": 0.15,
+          "bounds": [
+            [
+              -2,
+              0
+            ],
+            [
+              -2,
+              0
+            ]
+          ],
+          "budgetBytes": 67108864
+        },
+        "n": 1105,
+        "samples": [
+          {
+            "sweeps": [
+              17,
+              11
+            ],
+            "uploadBytes": 76,
+            "readbackBytes": 148,
+            "ms": 117
+          },
+          {
+            "sweeps": [
+              20,
+              10
+            ],
+            "uploadBytes": 76,
+            "readbackBytes": 156,
+            "ms": 124.29999999701977
+          },
+          {
+            "sweeps": [
+              20,
+              10
+            ],
+            "uploadBytes": 76,
+            "readbackBytes": 156,
+            "ms": 115.5
+          },
+          {
+            "sweeps": [
+              20,
+              10
+            ],
+            "uploadBytes": 76,
+            "readbackBytes": 156,
+            "ms": 120.5
+          },
+          {
+            "sweeps": [
+              20,
+              10
+            ],
+            "uploadBytes": 76,
+            "readbackBytes": 156,
+            "ms": 115.5
+          },
+          {
+            "sweeps": [
+              16,
+              10
+            ],
+            "uploadBytes": 76,
+            "readbackBytes": 140,
+            "ms": 106.90000000596046
+          }
+        ],
+        "wallMs": 704.2999999970198,
+        "firstMs": 117,
+        "warmMedianMs": 115.5,
+        "solverBufferBudgetBytes": 588072,
+        "uploadMs": 1,
+        "downloadMs": 3,
+        "initialBytes": 141440,
+        "configBytes": 24,
+        "finalBytes": 141440,
+        "history": [
+          {
+            "generation": 0,
+            "accepted": true,
+            "reason": "ok"
+          },
+          {
+            "generation": 1,
+            "accepted": true,
+            "reason": "ok"
+          },
+          {
+            "generation": 2,
+            "accepted": true,
+            "reason": "ok"
+          },
+          {
+            "generation": 3,
+            "accepted": true,
+            "reason": "ok"
+          },
+          {
+            "generation": 4,
+            "accepted": true,
+            "reason": "ok"
+          },
+          {
+            "generation": 5,
+            "accepted": true,
+            "reason": "ok"
+          }
+        ],
+        "quality": {
+          "success": 1103,
+          "violations": 2,
+          "timeouts": 0,
+          "totalSteps": 5808
+        }
+      }
+    ],
+    "search": [
+      {
+        "n": 16,
+        "d": 6,
+        "m": 2,
+        "rustJS": 0.29999999701976776,
+        "gpuHybrid": 3.9000000059604645,
+        "hybridMismatches": 0
+      },
+      {
+        "n": 16,
+        "d": 12,
+        "m": 4,
+        "rustJS": 2.1000000089406967,
+        "gpuHybrid": 4.4000000059604645,
+        "hybridMismatches": 0
+      },
+      {
+        "n": 16,
+        "d": 20,
+        "m": 4,
+        "rustJS": 3.4000000059604645,
+        "gpuHybrid": 4.100000008940697,
+        "hybridMismatches": 0
+      },
+      {
+        "n": 256,
+        "d": 6,
+        "m": 2,
+        "rustJS": 2.6000000089406967,
+        "gpuHybrid": 4,
+        "hybridMismatches": 0
+      },
+      {
+        "n": 256,
+        "d": 12,
+        "m": 4,
+        "rustJS": 36.900000005960464,
+        "gpuHybrid": 5.100000008940697,
+        "hybridMismatches": 0
+      },
+      {
+        "n": 256,
+        "d": 20,
+        "m": 4,
+        "rustJS": 45.099999994039536,
+        "gpuHybrid": 8.200000002980232,
+        "hybridMismatches": 0
+      },
+      {
+        "n": 1024,
+        "d": 6,
+        "m": 2,
+        "rustJS": 8.900000005960464,
+        "gpuHybrid": 3.2000000029802322,
+        "hybridMismatches": 0
+      },
+      {
+        "n": 1024,
+        "d": 12,
+        "m": 4,
+        "rustJS": 116.59999999403954,
+        "gpuHybrid": 9.900000005960464,
+        "hybridMismatches": 0
+      },
+      {
+        "n": 1024,
+        "d": 20,
+        "m": 4,
+        "rustJS": 171.8999999910593,
+        "gpuHybrid": 21.900000005960464,
+        "hybridMismatches": 0
+      }
+    ]
+  },
+  {
+    "platform": "Firefox unidentified",
+    "power": "default",
+    "scriptHash": "6c65d55d8a898c1a43961970087960a6942c2d235bf34a0154827602c4555a1a",
+    "epi": [
+      {
+        "schema": "EPI-hardware/1",
+        "opts": {
+          "nx": 17,
+          "ny": 13,
+          "nz": 1,
+          "origin": true,
+          "policies": 16,
+          "seed": 12345,
+          "generations": 6,
+          "steps": 32,
+          "rate": 0.15,
+          "sigma": 0.15,
+          "bounds": [
+            [
+              -2,
+              0
+            ],
+            [
+              -2,
+              0
+            ]
+          ],
+          "budgetBytes": 67108864
+        },
+        "n": 221,
+        "samples": [
+          {
+            "sweeps": [
+              17,
+              10
+            ],
+            "uploadBytes": 76,
+            "readbackBytes": 144,
+            "ms": 4203
+          },
+          {
+            "sweeps": [
+              18,
+              10
+            ],
+            "uploadBytes": 76,
+            "readbackBytes": 148,
+            "ms": 4180
+          },
+          {
+            "sweeps": [
+              19,
+              10
+            ],
+            "uploadBytes": 76,
+            "readbackBytes": 152,
+            "ms": 4234
+          },
+          {
+            "sweeps": [
+              19,
+              10
+            ],
+            "uploadBytes": 76,
+            "readbackBytes": 152,
+            "ms": 4465
+          },
+          {
+            "sweeps": [
+              17,
+              10
+            ],
+            "uploadBytes": 76,
+            "readbackBytes": 144,
+            "ms": 4174
+          },
+          {
+            "sweeps": [
+              15,
+              10
+            ],
+            "uploadBytes": 76,
+            "readbackBytes": 136,
+            "ms": 3990
+          }
+        ],
+        "wallMs": 25918,
+        "firstMs": 4203,
+        "warmMedianMs": 4180,
+        "solverBufferBudgetBytes": 117784,
+        "uploadMs": 51,
+        "downloadMs": 101,
+        "initialBytes": 28288,
+        "configBytes": 24,
+        "finalBytes": 28288,
+        "history": [
+          {
+            "generation": 0,
+            "accepted": true,
+            "reason": "ok"
+          },
+          {
+            "generation": 1,
+            "accepted": true,
+            "reason": "ok"
+          },
+          {
+            "generation": 2,
+            "accepted": true,
+            "reason": "ok"
+          },
+          {
+            "generation": 3,
+            "accepted": true,
+            "reason": "ok"
+          },
+          {
+            "generation": 4,
+            "accepted": true,
+            "reason": "ok"
+          },
+          {
+            "generation": 5,
+            "accepted": true,
+            "reason": "ok"
+          }
+        ],
+        "quality": {
+          "success": 220,
+          "violations": 1,
+          "timeouts": 0,
+          "totalSteps": 1141
+        }
+      },
+      {
+        "schema": "EPI-hardware/1",
+        "opts": {
+          "nx": 17,
+          "ny": 13,
+          "nz": 5,
+          "origin": true,
+          "policies": 16,
+          "seed": 12345,
+          "generations": 6,
+          "steps": 32,
+          "rate": 0.15,
+          "sigma": 0.15,
+          "bounds": [
+            [
+              -2,
+              0
+            ],
+            [
+              -2,
+              0
+            ]
+          ],
+          "budgetBytes": 67108864
+        },
+        "n": 1105,
+        "samples": [
+          {
+            "sweeps": [
+              17,
+              11
+            ],
+            "uploadBytes": 76,
+            "readbackBytes": 148,
+            "ms": 4284
+          },
+          {
+            "sweeps": [
+              20,
+              10
+            ],
+            "uploadBytes": 76,
+            "readbackBytes": 156,
+            "ms": 4472
+          },
+          {
+            "sweeps": [
+              20,
+              10
+            ],
+            "uploadBytes": 76,
+            "readbackBytes": 156,
+            "ms": 4526
+          },
+          {
+            "sweeps": [
+              20,
+              10
+            ],
+            "uploadBytes": 76,
+            "readbackBytes": 156,
+            "ms": 4438
+          },
+          {
+            "sweeps": [
+              20,
+              10
+            ],
+            "uploadBytes": 76,
+            "readbackBytes": 156,
+            "ms": 4539
+          },
+          {
+            "sweeps": [
+              16,
+              10
+            ],
+            "uploadBytes": 76,
+            "readbackBytes": 140,
+            "ms": 4072
+          }
+        ],
+        "wallMs": 26888,
+        "firstMs": 4284,
+        "warmMedianMs": 4472,
+        "solverBufferBudgetBytes": 588072,
+        "uploadMs": 96,
+        "downloadMs": 101,
+        "initialBytes": 141440,
+        "configBytes": 24,
+        "finalBytes": 141440,
+        "history": [
+          {
+            "generation": 0,
+            "accepted": true,
+            "reason": "ok"
+          },
+          {
+            "generation": 1,
+            "accepted": true,
+            "reason": "ok"
+          },
+          {
+            "generation": 2,
+            "accepted": true,
+            "reason": "ok"
+          },
+          {
+            "generation": 3,
+            "accepted": true,
+            "reason": "ok"
+          },
+          {
+            "generation": 4,
+            "accepted": true,
+            "reason": "ok"
+          },
+          {
+            "generation": 5,
+            "accepted": true,
+            "reason": "ok"
+          }
+        ],
+        "quality": {
+          "success": 1102,
+          "violations": 3,
+          "timeouts": 0,
+          "totalSteps": 5797
+        }
+      }
+    ],
+    "search": [
+      {
+        "n": 16,
+        "d": 6,
+        "m": 2,
+        "rustJS": 0,
+        "gpuHybrid": 100,
+        "hybridMismatches": 0
+      },
+      {
+        "n": 16,
+        "d": 12,
+        "m": 4,
+        "rustJS": 3,
+        "gpuHybrid": 100,
+        "hybridMismatches": 0
+      },
+      {
+        "n": 16,
+        "d": 20,
+        "m": 4,
+        "rustJS": 4,
+        "gpuHybrid": 99,
+        "hybridMismatches": 0
+      },
+      {
+        "n": 256,
+        "d": 6,
+        "m": 2,
+        "rustJS": 4,
+        "gpuHybrid": 100,
+        "hybridMismatches": 0
+      },
+      {
+        "n": 256,
+        "d": 12,
+        "m": 4,
+        "rustJS": 49,
+        "gpuHybrid": 100,
+        "hybridMismatches": 0
+      },
+      {
+        "n": 256,
+        "d": 20,
+        "m": 4,
+        "rustJS": 69,
+        "gpuHybrid": 100,
+        "hybridMismatches": 0
+      },
+      {
+        "n": 1024,
+        "d": 6,
+        "m": 2,
+        "rustJS": 12,
+        "gpuHybrid": 100,
+        "hybridMismatches": 0
+      },
+      {
+        "n": 1024,
+        "d": 12,
+        "m": 4,
+        "rustJS": 188,
+        "gpuHybrid": 100,
+        "hybridMismatches": 0
+      },
+      {
+        "n": 1024,
+        "d": 20,
+        "m": 4,
+        "rustJS": 303,
+        "gpuHybrid": 100,
+        "hybridMismatches": 0
+      }
+    ]
+  }
+]

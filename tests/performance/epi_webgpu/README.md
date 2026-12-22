@@ -168,3 +168,18 @@ Coletor fca73ffde48b6ac00fe8075457bf2f0560bac5a5. Três rodadas completas em pri
 Busca sem divergência híbrida nos 27 perfis. No Firefox, 99–100 ms nos nove perfis, inclusive lotes pequenos. As seis gerações de EPI fizeram 165 e 174 varreduras, 876 e 912 bytes de diagnósticos em 183 e 192 leituras respectivamente, fora a exportação. As contagens coincidem nas três rodadas. Investigar custo por sincronização com varreduras agrupadas e resíduo verificado ao fim do bloco. Não atribuir ao driver sem medição independente.
 
 Pendência de qualidade antes do aceite. A GPU aceitou as seis composições em cada ensaio, porém a simulação JS da titular final saiu do domínio em alguns nós. Zero estouros de horizonte. O JSON v1 não inclui trajetória por falha. No próximo coletor registrar nó, passo, ação e coordenada de saída, comparar operações FP32 e f64 na mesma tabela, sem relaxar limites. Manter os resultados móveis v1 comparáveis. Não promover a produção.
+
+### EPI-07 · Fechamento das medições físicas em 22/12/2026
+
+[Dados de desempenho](hardware.json) com amostras EPI e medianas da busca em ms, sem identificadores pessoais. Cinco rodadas completas em primeiro plano. As duas móveis conferem com o script, as opções EPI e os hashes WG da rodada local. Sem divergência híbrida nos 45 perfis de busca. Em 1024 estados, ganhos para 6D, 12D e 20D de 3,00×, 6,07× e 6,90× no tablet e 2,11×, 7,43× e 10,76× no celular. Ganhos relativos a Rust/JS para busca apenas.
+
+| Chrome automático | Nós | Primeira geração (ms) | Mediana quente (ms) | Ciclo (ms) | Envio / leitura final (ms) | Chegadas | Saídas | Limite de passos |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Tablet Adreno 7xx | 221 | 133,1 | 118,9 | 791,9 | 1,7 / 4,7 | 220 | 0 | 1 |
+| Tablet Adreno 7xx | 1105 | 113,3 | 130,7 | 766,6 | 0,7 / 3,8 | 1101 | 1 | 3 |
+| Celular ARM Valhall | 221 | 192,5 | 180,0 | 1159,7 | 1,6 / 3,2 | 221 | 0 | 0 |
+| Celular ARM Valhall | 1105 | 163,9 | 201,2 | 1182,1 | 3,9 / 5,8 | 1105 | 0 | 0 |
+
+Nos dois móveis, 166 e 174 varreduras, 880 e 912 bytes de leitura de diagnósticos, 480 bytes de envio de parâmetros por ensaio. Cada tabela inicial ou final ocupa 28288 e 141440 bytes. O orçamento de buffers foi 117784 e 588072 bytes. Uma rodada por configuração não isola o custo de sincronização. O teste de agrupamento permanece uma hipótese.
+
+F9 aceitou a medição. A qualidade segue em aberto. No celular 3D as candidatas das gerações 3, 5 e 6 foram rejeitadas pela auditoria e a titular preservada chegou a partir de todos os nós. No tablet as seis foram aceitas em ambos os casos, mas o replay JS falhou em cinco trajetórias. Não atribuir a causa ao arredondamento sem evidência por trajetória. Para a próxima comparação registrar primeiro nó divergente, passo, estado, controle, distância ao alvo e à fronteira e motivo de rejeição. Reproduzir a malha uniforme como controle antes de avaliar os efeitos do refino. Sem promoção à bancada.

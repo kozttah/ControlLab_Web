@@ -6542,8 +6542,12 @@
         "WP-P13-MAX-11C-F7-POINT-C-WASM"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && npm --prefix web run build && python -m pytest -q tests/wasm/test_rust_cov_worker.py && python -m pytest -q tests/wasm/test_rust_max_point_c.py -k rust_max_point_c --junitxml=reports/MAX-11D-C-WORKER.xml && python -c \"import xml.etree.ElementTree as E; r=E.parse('reports/MAX-11D-C-WORKER.xml').getroot(); ts=r.findall('.//testcase'); assert len(ts)>=6 and not r.findall('.//skipped') and not r.findall('.//failure') and not r.findall('.//error')\" && python -m pytest -q tests/performance/test_rust_max_point_c_evidence.py -k rust_max_point_c_corpus --junitxml=reports/MAX-11D-C-CORPUS.xml && python -c \"import xml.etree.ElementTree as E; r=E.parse('reports/MAX-11D-C-CORPUS.xml').getroot(); ts=r.findall('.//testcase'); assert len(ts)>=1 and not r.findall('.//skipped') and not r.findall('.//failure') and not r.findall('.//error')\"",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/FASE_13_MAX_POINT_C.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/FASE_13_MAX_POINT_C.md",
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-MAX-11D-F9-POINT-C-GATE.md",
+      "assessed_commit": "a3512813ef43fd46dde7b71eb107f0d63042484b",
+      "acceptance_scope": "worker_point_lqr_c_rbc_frozen_critic_scientific_corpus_standard_D_G_only_general_E_release_blocked_no_auto_or_performance"
     }
   ],
   "audit_history": [

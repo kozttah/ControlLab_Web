@@ -210,3 +210,23 @@ export function pointDRefitCapability(...bridges: Parameters<typeof pointCRefitC
 export function pointERefitCapability(...bridges: Parameters<typeof pointCRefitCapability>): 1 | undefined {
   return pointCRefitCapability(...bridges) === 1 ? 1 : undefined;
 }
+
+
+// Joint VI/actor composition has its own private version. It requires the
+// same already opened domain/retained/MLP/terminal bridges, irrespective
+// of the replay selector. No raw DTO field can supply this capability.
+export function pointJointViCapability(...bridges: Parameters<typeof pointCRefitCapability>): 1 | undefined {
+  return pointCRefitCapability(...bridges) === 1 ? 1 : undefined;
+}
+
+// Call from the Worker only after identifying explicit point VI TRAIN.
+// PREPARE never requests native joint/refit execution. A missing phase with
+// existing signed weights is the historical external refit spelling.
+export function pointViTrainIntent(payload: Record<string, unknown>): "critic" | "joint" | "refit" | undefined {
+  const hasPhase = Object.hasOwn(payload, "phase");
+  const hasWeights = Object.hasOwn(payload, "weights");
+  if (!hasPhase) return hasWeights ? "refit" : "joint";
+  if (payload.phase === "critic" && !hasWeights) return "critic";
+  if (payload.phase === "actor" && hasWeights) return "refit";
+  return undefined;
+}

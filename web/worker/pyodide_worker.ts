@@ -1,4 +1,4 @@
-import { pointCRefitCapability, pointDRefitCapability, pointERefitCapability, SCIENTIFIC_WASM_PYTHON_ADAPTER, STAGE_KERNELS_PYTHON_ADAPTER } from "./scientific_wasm.ts";
+import { pointCRefitCapability, pointDRefitCapability, pointERefitCapability, pointJointViCapability, pointViTrainIntent, SCIENTIFIC_WASM_PYTHON_ADAPTER, STAGE_KERNELS_PYTHON_ADAPTER } from "./scientific_wasm.ts";
 import { GRID_WASM_PYTHON_ADAPTER } from "./grid_wasm.ts";
 import { isMimoRobustOperation, type MimoRobustProgressEvent } from "../bridge/mimo_robustness.ts";
 import { MESHLESS_WASM_PYTHON_ADAPTER } from "./meshless_wasm.ts";
@@ -1329,18 +1329,22 @@ export class PyodideWorkerRuntime {
               isPlainObject(problem) && isPlainObject(problem.target) && problem.target.kind === "point_lqr";
             const trainingMethod = isPlainObject(problem) ? problem.training_method : undefined;
             const pointVi = explicitPointTrain && trainingMethod === "harmonic_vi";
-            // F1 decides from validated training weights whether the refit is R/B-only.
-            const pointRefitAttempted = pointVi && resolvedPayload.phase === "actor";
+            // Only explicit point VI TRAIN can open a joint or refit domain bridge.
+            // F1 decides from normalized phase, signature and active loss terms.
+            const pointViIntent = pointVi ? pointViTrainIntent(resolvedPayload) : undefined;
+            const pointRefitAttempted = pointViIntent === "refit";
+            const pointJointAttempted = pointViIntent === "joint";
             // Legacy conventional GPI payloads omit the method; F1 confirms the normalized route.
             const pointGpiAttempted = explicitPointTrain && resolvedPayload.phase === undefined &&
               (trainingMethod === undefined || trainingMethod === "gpi");
             const pointDirectAttempted = explicitPointTrain && resolvedPayload.phase === undefined &&
               trainingMethod === "direct_gpi";
-            const allowDomain = (pointVi && resolvedPayload.phase === "critic") || pointRefitAttempted ||
+            const allowDomain = pointViIntent === "critic" || pointRefitAttempted || pointJointAttempted ||
               pointGpiAttempted || pointDirectAttempted;
             // Only constant internal names are interpolated into the trusted Python adapter.
             const conventionalGnAttempted = wantsExplicitConventionalGnBatches(request.operation, resolvedPayload);
-            const pointIntent = pointRefitAttempted ? ", point_refit_rb_attempted=True"
+            const pointIntent = pointJointAttempted ? ", point_joint_vi_attempted=True"
+              : pointRefitAttempted ? ", point_refit_rb_attempted=True"
               : pointGpiAttempted ? ", point_gpi_attempted=True"
               : pointDirectAttempted ? ", point_direct_gpi_attempted=True" : "";
             const meshlessIntent = pointIntent +
@@ -1374,6 +1378,7 @@ export class PyodideWorkerRuntime {
               scientificBridge = py.globals?.delete ? await this.optimalRust.openScientificBridge(task) : undefined;
               const marker = { stages_attempted: true,
                 ...(pointRefitAttempted ? { point_refit_rb_attempted: true } : {}),
+                ...(pointJointAttempted ? { point_joint_vi_attempted: true } : {}),
                 ...(pointGpiAttempted ? { point_gpi_attempted: true } : {}),
                 ...(pointDirectAttempted ? { point_direct_gpi_attempted: true } : {}),
                 ...(conventionalGnAttempted ? { conventional_gn_batches_attempted: true } : {}),
@@ -1405,10 +1410,12 @@ export class PyodideWorkerRuntime {
                   // neither an auxiliary stage nor a payload field can attest it.
                   const eIntent = pointRefitAttempted && pointERefitCapability(kernelBridge, scientificBridge) === 1
                     ? ", point_refit_e_attempted=True, point_refit_e_version=1" : "";
+                  const jointVersion = pointJointAttempted && pointJointViCapability(kernelBridge, scientificBridge) === 1
+                    ? ", point_joint_vi_version=1" : "";
                   kernelMap?.destroy?.();
                   kernelMap = undefined;
                   kernelMap = (await py.runPythonAsync(
-                    `dict(_cl_meshless_kernels, **_cl_stage_kernels, stages_attempted=True${meshlessIntent}${cIntent}${dIntent}${eIntent})`,
+                    `dict(_cl_meshless_kernels, **_cl_stage_kernels, stages_attempted=True${meshlessIntent}${cIntent}${dIntent}${eIntent}${jointVersion})`,
                   )) as PyProxyLike;
                 } else {
                   gridMap?.destroy?.();

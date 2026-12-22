@@ -174,3 +174,29 @@ test("03-f7-gpi-gn-wasm: bounded RK4 transport of finite-difference and trial ro
     oldRuntime.dispose();
   }
 });
+
+test("point C capability requires the live v1 meshless and terminal exports", async () => {
+  const { OptimalWasmRuntime } = await import("../../../web/worker/optimal_wasm_runtime.ts");
+  const { openMeshlessWasmBridge } = await import("../../../web/worker/meshless_wasm.ts");
+  const { pointCRefitCapability } = await import("../../../web/worker/scientific_wasm.ts");
+  const runtime = new OptimalWasmRuntime();
+  assert.ok((await runtime.load({wasmBytes: new Uint8Array(readFileSync(binary))})).wasm_available);
+  const ctx = {taskId: "point-c-capability"};
+  runtime.beginTask(ctx.taskId);
+  try {
+    const meshless = openMeshlessWasmBridge(runtime, ctx, false, true);
+    const scientific = runtime.openScientificBridge(ctx);
+    assert.equal(pointCRefitCapability(meshless, scientific), 1);
+    assert.equal(pointCRefitCapability(undefined, scientific), undefined);
+    assert.equal(pointCRefitCapability(meshless, undefined), undefined);
+    for (const missing of ["retained", "domainRetained", "vjp", "forward", "networkVjp"] as const) {
+      assert.equal(pointCRefitCapability({available: n => n !== missing && meshless.available(n)}, scientific), undefined);
+    }
+    assert.equal(pointCRefitCapability(meshless, {available: () => false}), undefined);
+    meshless.close();
+    scientific?.close();
+  } finally {
+    runtime.endTask(ctx.taskId);
+    runtime.dispose();
+  }
+});

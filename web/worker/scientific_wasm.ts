@@ -179,3 +179,17 @@ _cl_stage_kernels = _cl_group_stage_kernels(_cl_meshless_kernels, _cl_scientific
 del _cl_group_stage_kernels
 _cl_stage_kernels
 `;
+
+
+// A versioned private composition of already validated v1 Wasm kernels. The
+// caller must provide the opened, task-scoped bridges of the actual runtime;
+// caller intent alone (or a wire field) never establishes this capability.
+export function pointCRefitCapability(
+  meshless: { available(name: "retained" | "domainRetained" | "vjp" | "forward" | "networkVjp"): boolean } | undefined,
+  scientific: { available(name: "terminal"): boolean } | undefined,
+): 1 | undefined {
+  if (meshless?.available("retained") && meshless.available("domainRetained") &&
+      meshless.available("vjp") && meshless.available("forward") &&
+      meshless.available("networkVjp") && scientific?.available("terminal")) return 1;
+  return undefined;
+}

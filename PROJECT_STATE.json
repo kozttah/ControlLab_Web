@@ -6583,8 +6583,12 @@
         "WP-P13-MAX-11D-F9-POINT-C-GATE"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && mkdir -p reports && cargo test --locked --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && cargo build --locked --release --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && python -m pytest -q tests/unit/f6/test_rust_cov_loss.py tests/unit/f6/test_rust_cov_lqr.py tests/unit/f6/test_rust_cov_direct.py tests/unit/f6/test_ellipsoid_vi_rb_native.py tests/unit/f6/test_ellipsoid_vi_c_native.py tests/unit/f6/test_actor_loss_bptt.py tests/unit/f6/test_actor_loss_score.py && python -m pytest -q tests/unit/f6/test_ellipsoid_vi_d_native.py -k rust_max_point_d --junitxml=reports/MAX-11E-D.xml && python -c \"import xml.etree.ElementTree as E; r=E.parse('reports/MAX-11E-D.xml').getroot(); ts=r.findall('.//testcase'); assert len(ts)>=12 and not r.findall('.//skipped') and not r.findall('.//failure') and not r.findall('.//error')\"",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/FASE_13_MAX_POINT_DE.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/FASE_13_MAX_POINT_DE.md",
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-MAX-11E-F6-POINT-D.md",
+      "assessed_commit": "11e1d499de1daf4c148066f207efc373d60a8c37",
+      "acceptance_scope": "cpython_native_internal_f6_point_lqr_d_rbcd_frozen_critic_full_bptt_no_worker_or_auto"
     },
     {
       "wp_id": "WP-P13-MAX-11F-F1-POINT-D",

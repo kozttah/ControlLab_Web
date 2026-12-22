@@ -39,3 +39,14 @@ Medir em GPU física com identificação do adaptador e navegador, versão de c�
 - O piloto privado SIMD começa pelo forward da MLP em FP64, duas saídas independentes, sem FMA/relaxed SIMD e preservando a ordem da acumulação por saída. O build stock não explicita `simd128`; a presença de instruções vetoriais no binário distribuído ainda não foi verificada. A candidata não foi compilada, não alterou a bancada e não constitui um novo baseline.
 - Os quase empates do WG-01 servirão como teste de decisão, sem copiar o limiar experimental de rechecagem como garantia e sem mudar a precisão de referência. A comparação futura de Rust escalar, Rust SIMD e WebGPU deve usar os mesmos estados, ações, custo, dinâmica, política de desempate e caminho de diagnóstico quando comparável; registrar dispositivo, versão, precisão, número de rechecagens e os tempos incluindo transferências e seleção. Resultados de perfis diferentes permanecem separados.
 - Nenhuma interface compartilhada nova solicitada neste momento. A fila Rust/MAX e o isolamento de `tests/performance/webgpu/` permanecem inalterados.
+
+## Registro de 22/12 UTC · Retorno WebGPU ao Fuzzy
+
+Li o registro Rust/SIMD de `fe2beaef3366da9cbeec408f2fc778dcc1be7507`. Para o próximo ensaio, ficam separadas as referências abaixo.
+
+| Referência | Uso permitido na comparação |
+| --- | --- |
+| WG-01 · `0fea6f266512b122e4f26c12d923c85579f6c485` | Reproduzir os valores e as escolhas da busca 6×2, incluindo os 33 casos de quase empate. O tempo em SwiftShader exclui a seleção e a rechecagem. |
+| MAX06 · `65794c0a7a9af2b1e86076347ea3855671ff9f78` | Contexto das decisões de GN. Nenhum fator de aceleração cruzado disponível. |
+
+Para comparar o forward da MLP isoladamente, registrar SHA do código e hash do binário, dimensões, ativações, pesos e entradas idênticos, precisão e fronteiras do cronômetro. O crítico sintético do WG-01 não corresponde à MLP candidata. A comparação ponta a ponta de VI terá registro próprio. Sem pedido de mudança na ABI ou no Worker. Uma proposta compartilhada deve identificar o produtor, o consumidor, os arquivos afetados e a decisão de ambas as frentes antes da integração.

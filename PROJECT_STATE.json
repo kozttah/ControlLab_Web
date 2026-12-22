@@ -6880,8 +6880,12 @@
         "WP-P13-MAX-08A-F6-ACTOR-GENERATION"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && mkdir -p reports && cargo test --locked --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && cargo build --locked --release --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && python -m pytest -q tests/oracles/test_broad_exception_audit.py --junitxml=reports/MAX-08D-AUDIT.xml && python -c \"import xml.etree.ElementTree as E; r=E.parse('reports/MAX-08D-AUDIT.xml').getroot(); ts=r.findall('.//testcase'); assert len(ts)>=3 and len({(t.get('classname'), t.get('name')) for t in ts})==len(ts) and not r.findall('.//skipped') and not r.findall('.//failure') and not r.findall('.//error')\" && python -m pytest -q tests/unit/f6/test_rust_cov_gpi.py tests/unit/f6/test_rust_cov_direct.py tests/unit/f6/test_rust_cov_loss.py tests/unit/f6/test_actor_loss_train.py --junitxml=reports/MAX-08D-REGRESSIONS.xml && python -c \"import xml.etree.ElementTree as E; r=E.parse('reports/MAX-08D-REGRESSIONS.xml').getroot(); ts=r.findall('.//testcase'); assert len(ts)>=45 and len({(t.get('classname'), t.get('name')) for t in ts})==len(ts) and not r.findall('.//skipped') and not r.findall('.//failure') and not r.findall('.//error')\" && python -m pytest -q tests/unit/f6/test_rust_max_actor_generation.py --junitxml=reports/MAX-08D-GENERATION.xml && python -c \"import xml.etree.ElementTree as E; r=E.parse('reports/MAX-08D-GENERATION.xml').getroot(); ts=r.findall('.//testcase'); assert len(ts)>=55 and len({(t.get('classname'), t.get('name')) for t in ts})==len(ts) and not r.findall('.//skipped') and not r.findall('.//failure') and not r.findall('.//error')\"",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/FASE_13_MAX_ACTOR_RESIDENT_DIAGNOSTIC.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/FASE_13_MAX_ACTOR_RESIDENT_DIAGNOSTIC.md",
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-MAX-08D-F6-EXCEPTION-CLEANUP.md",
+      "assessed_commit": "103d1b2bd8a893ec3d4e13732d07e44476d93fc4",
+      "acceptance_scope": "native_cpython_f6_resident_actor_exception_cleanup_narrow_finally_original_audit_no_worker_auto_performance"
     }
   ],
   "audit_history": [

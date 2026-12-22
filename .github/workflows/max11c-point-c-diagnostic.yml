@@ -108,6 +108,24 @@ jobs:
             cargo --version
             npm --prefix web ci
           ) 2>&1 | tee reports/max11c-diagnostic/runtime.log
+      - name: Prebuild actual Rust Wasm required by F7 unit suite
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          (
+            cd "$RUNNER_TEMP/max11c-candidate"
+            test "$(git rev-parse HEAD)" = "$BASE_SHA"
+            test "$(git write-tree)" = "$EXPECTED_TREE"
+            git diff --exit-code
+            # F7 unit tests read this target before the official release build.
+            # Match the official assembler's path remap; do not substitute a mock.
+            export RUSTFLAGS="--remap-path-prefix=$PWD=/controllab"
+            cargo build --locked --release --target wasm32-unknown-unknown --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml
+            printf '%s  %s\n' e14ac9a5e92bd35c1765c6b2aada70d9052bcd2cebf26e06f3561568f2acb76d control_lab/optimization/optimal_control/rust/target/wasm32-unknown-unknown/release/optimal_control_rust.wasm | sha256sum -c -
+            test "$(git write-tree)" = "$EXPECTED_TREE"
+            git diff --exit-code
+          ) 2>&1 | tee reports/max11c-diagnostic/prebuild-rust-wasm.log
       - name: Run exact MAX11C acceptance command in private candidate
         timeout-minutes: 35
         shell: bash

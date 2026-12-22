@@ -133,11 +133,14 @@
     },
     {
       "id": "EPI-10",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "depends": [
         "EPI-09"
       ],
-      "acceptance": "Entregar parecer F9 e proposta de integração com limites e interfaces. Produção exige acordo separado."
+      "acceptance": "Entregar parecer F9 e proposta de integração com limites e interfaces. Produção exige acordo separado.",
+      "base": "d526aa76c4d3201e2c041ed8c202a4dc099d8066",
+      "harness": "pack-suite.mjs",
+      "evidence": "2026-12-22 F9 accepted. Proposta técnica INTEGRATION_PROPOSAL.md (matriz de 13 requisitos, lacuna explícita AST->WGSL, interfaces, fallback não-software e plano INT-01..INT-03/MEPI-01). Coletor ControlLab-suite/3 (pack-suite.mjs, suite.html, suite.mjs) validado em Chromium/SwiftShader (console_warns=0, 64/64 chegadas em EPI-08 e EPI-09) preservando WG-search/1 sem alterar arquivos da outra frente. production_enabled permanece false."
     }
   ]
 }

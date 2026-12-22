@@ -91,6 +91,12 @@ async function runEpi(device,nz,check,block) {
 
 let active,report;
 const statusLine=$("#status");
+if(typeof hasSearch!=="undefined" && !hasSearch) {
+  for(const v of ["both","search"]) {
+    const opt=$('#mode option[value="'+v+'"]');
+    if(opt) opt.disabled=true;
+  }
+}
 document.addEventListener("visibilitychange",()=>{
   if(active && document.hidden) report.backgrounded=true;
 });
@@ -117,14 +123,18 @@ $("#go").onclick=async()=>{
     if(task.lost) throw Error("Dispositivo perdido");
   };
   report={...build,power,mode,started:new Date().toISOString(),browser:navigator.userAgent,
-    backgrounded:document.hidden,search:[],epi:[],diagnostics:[],grids:[],errors:[],status:"running"};
+    backgrounded:document.hidden,search:[],epi:[],diagnostics:[],grids:[],adaptive:[],meshfree:[],errors:[],status:"running"};
   for(const id of ["#go","#power","#mode","#save"]) $(id).disabled=true;
   $("#stop").disabled=false;
-  $("#progress").max=mode==="both"?22:mode==="epi"?13:9;
+  $("#progress").max=mode==="both"?28:mode==="epi"?19:mode==="epi_adv"?6:9;
   $("#progress").value=0;
-  $("#searchPanel").hidden=mode==="epi";
-  $("#diag").replaceChildren();$("#large").replaceChildren();
-  $("#wg").replaceChildren();$("#epi").replaceChildren();
+  $("#searchPanel").hidden=mode==="epi"||mode==="epi_adv";
+  $("#epiBasePanel").hidden=mode==="search"||mode==="epi_adv";
+  $("#diagPanel").hidden=mode==="search"||mode==="epi_adv";
+  $("#largePanel").hidden=mode==="search"||mode==="epi_adv";
+  $("#adaptPanel").hidden=mode==="search";
+  $("#mfPanel").hidden=mode==="search";
+  for(const id of ["#diag","#large","#wg","#epi","#adapt","#mf"]) $(id).replaceChildren();
   $("#adapter").textContent="";
   statusLine.textContent="Identificando a GPU…";
   let stage="adapter";
@@ -143,7 +153,7 @@ $("#go").onclick=async()=>{
     device.lost.then(e=>{if(!task.finished && !task.cancelled) task.lost=e.message||e.reason||"lost";});
     device.onuncapturederror=e=>{if(!task.finished) report.errors.push({stage,message:e.error.message});};
     check();
-    if(mode!=="epi") {
+    if((mode==="both" || mode==="search") && typeof hasSearch!=="undefined" && hasSearch) {
       stage="search";
       const bytes=raw(binary),weightsBytes=raw(frozen);
       if(await digest(bytes)!==wasmHash || await digest(weightsBytes)!==build.weightHash)
@@ -166,7 +176,7 @@ $("#go").onclick=async()=>{
         }
       }
     }
-    if(mode!=="search") {
+    if(mode==="both" || mode==="epi") {
       stage="Sonda";
       check();
       report.probe=await probe(device);
@@ -206,6 +216,60 @@ $("#go").onclick=async()=>{
           report.grids.push(r);
           if(!r.identical) report.errors.push({stage,message:"Divergência entre blocos"});
           append("#large",[r.count,...[1,8,16,32].map(b=>fmt(r.medians[b]))]);
+        } catch(e) {check();report.errors.push({stage,message:String(e)});}
+      }
+    }
+    if(mode!=="search") {
+      // EPI-08: Adaptive mesh benchmarks (B32)
+      const makeProbes=(spec,seed)=>{
+        const pts=[], [rx,ry]=spec.targetHalf;
+        let st=seed>>>0;
+        const rnd=()=>{st=(Math.imul(1664525,st)+1013904223)>>>0;return (st>>>8)/16777216;};
+        while(pts.length<64){
+          const x=-0.82+1.64*rnd(), y=-0.82+1.64*rnd();
+          if(Math.abs(x)<=rx*1.15 && Math.abs(y)<=ry*1.15) continue;
+          if(spec.id===0 && Math.abs(x+0.5*y*Math.abs(y))>0.85) continue;
+          pts.push([x,y]);
+        }
+        return pts;
+      };
+      for(const pname of ["static_flow","double_integrator"]) {
+        check();
+        stage="EPI-08 "+pname;
+        statusLine.textContent="Malha adaptativa · "+pname;
+        try {
+          const spec=EPI08.PROBLEMS[pname];
+          const r=await EPI08.solveAdaptiveEPI(device,{problem:pname,initialNx:9,initialNy:9,policies:16,
+            generationsPerLevel:6,seed:12345,block:32,adaptive:true,defectTolerance:0.025,maxNodes:320});
+          check();
+          const cl=EPI08.verifyClosedLoopF64(r.xs,r.ys,r.elite,r.values,spec,makeProbes(spec,202608+spec.id*17));
+          report.adaptive.push({problem:pname,nodes:r.nodes,levels:r.stages.length,stopReason:r.stopReason,
+            estimatedBytes:r.estimatedBytes,totalMs:r.totalMs,closedLoop:cl});
+          append("#adapt",[pname,r.nodes,fmt(r.totalMs),cl.meanRealCost==null?"—":fmt(cl.meanRealCost),cl.arrivals+"/"+cl.totalProbes]);
+        } catch(e) {check();report.errors.push({stage,message:String(e)});}
+      }
+      // EPI-09: Meshfree 6D-20D benchmarks (ELM & TS-RBF)
+      const mfCases=[
+        ["coupled_6x2","elm",24,384,6],
+        ["coupled_6x2","ts",24,384,6],
+        ["coupled_12x4","elm",28,384,6],
+        ["coupled_20x4","elm",32,512,6],
+      ];
+      for(const [pname,basisType,hiddenUnits,collocationPoints,generations] of mfCases) {
+        check();
+        stage="EPI-09 "+pname+" "+basisType;
+        statusLine.textContent="Sem malha · "+pname+" ("+basisType.toUpperCase()+")";
+        try {
+          const spec=EPI09.MESHFREE_PROBLEMS[pname];
+          const r=await EPI09.solveMeshfreeEPI(device,{problem:pname,basisType,hiddenUnits,collocationPoints,
+            validationPoints:96,policies:16,generations,evalSweeps:12,seed:12345});
+          check();
+          const testX=EPI09.sampleStates(spec.d,64,(12345^0x99887766)>>>0,0.80,spec.targetRadius);
+          const cl=EPI09.evaluateTestSetF64(spec,testX,64,x=>EPI09.evalPolicyF64(x,r.finalTheta,r.basis,spec.m));
+          report.meshfree.push({problem:pname,d:spec.d,m:spec.m,basisType,B:r.B,estimatedBytes:r.estimatedBytes,
+            totalMs:r.totalMs,acceptedGenerations:r.acceptedGenerations,rejectedGenerations:r.rejectedGenerations,
+            unseenTestF64:cl});
+          append("#mf",[pname,basisType.toUpperCase(),fmt(r.totalMs),cl.meanRealCost==null?"—":fmt(cl.meanRealCost),cl.arrivals+"/"+cl.total]);
         } catch(e) {check();report.errors.push({stage,message:String(e)});}
       }
     }

@@ -288,4 +288,24 @@ Base `a0af161b9e46d95732a72fb6e1cabbc6d285b638`. Implementação em [meshfree.mj
 - **Parecer F9:** `accepted` (22/12/2026, escopo `research_only`). Reprodutibilidade bit a bit (`reproMaxDiff = 0`), 4 rejeições contratuais (`d=5`, `d=21`, `B>=N`, `budgetBytes`).
 - **Observações técnicas para EPI-10:** (i) explicitar guardas `m <= 8`, `H <= 96` (TS-RBF) e divisibilidade `d % m === 0` em qualquer interface de produção; (ii) em `undamped_6x3`, as 8 projeções foram rejeitadas (`0/0/8`), logo o desempenho `64/64` vem do estabilizador linear inicial — separar baseline da titular inicial no relatório final; (iii) passar `d` ao `BreedMFCfg` para alinhar a escala de mutação `b <= cfg.d`; (iv) refinar contabilidade exata de VRAM em `estimateMeshfreeBytes`; (v) zerar estados dentro do alvo ao calcular `meanOutOfSampleProjLoss`.
 
+## EPI-10 · Auditoria independente, coletor `ControlLab-suite/3` e proposta de integração
+
+Base `d526aa76c4d3201e2c041ed8c202a4dc099d8066`. Proposta técnica completa em [INTEGRATION_PROPOSAL.md](INTEGRATION_PROPOSAL.md). Coletor autocontido atualizado para `ControlLab-suite/3` em [pack-suite.mjs](pack-suite.mjs), [suite.html](suite.html) e [suite.mjs](suite.mjs).
+
+### Geração da página portátil de medições físicas (`ControlLab-suite/3`)
+- **Com busca `WG-search/1` + EPI completo (07B, 07C, 08 e 09):**
+  ```sh
+  node tests/performance/epi_webgpu/pack-suite.mjs web/dist/wasm/optimal_control_rust.wasm /tmp/ControlLab_EPI_Suite3.html
+  ```
+- **Somente EPI (sem exigir o binário `.wasm` da frente paralela):**
+  ```sh
+  node tests/performance/epi_webgpu/pack-suite.mjs --epi-only /tmp/ControlLab_EPI_Suite3.html
+  ```
+- Exporta um único JSON por dispositivo contendo `search`, `epi`, `diagnostics`, `grids`, `adaptive` (EPI-08 `static_flow` e `double_integrator` em `B32`) e `meshfree` (EPI-09 `coupled_6x2` ELM/TS, `coupled_12x4` ELM, `coupled_20x4` ELM), com suporte a cancelamento, detecção de perda de dispositivo (`device.lost`) e execução em segundo plano.
+
+### Encerramento da frente experimental `EXT-EPI-WEBGPU`
+- **Parecer F9 final:** `accepted` (22/12/2026). Todos os pacotes `EPI-01` a `EPI-10` concluídos e auditados pela F9 dentro de `tests/performance/epi_webgpu/`, sem alterações em arquivos de produção, workers, ABI, Rust, Python, CI, `PROJECT_STATE.json` ou `tests/performance/webgpu/`.
+- **Estado de produção:** `production_enabled: false`. A integração efetiva na bancada de Controle Ótimo segue o plano coordenado `INT-01` (compilador seguro AST → WGSL + fechamento dos ajustes menores da F9) → `INT-02` (Worker + coleta física `ControlLab-suite/3`) → `INT-03` (UI opt-in + bateria obrigatória RK4 `f64`) → `MEPI-01` (extensão multiobjetivo futura), mediante acordo explícito entre frentes.
+
+
 

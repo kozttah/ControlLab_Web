@@ -10,12 +10,7 @@
     "Rust MAX",
     "EXT-WEBGPU-OPTIMAL"
   ],
-  "reservation": {
-    "package": "EPI-07",
-    "agent": "Codex EPI",
-    "date": "2026-12-22",
-    "base": "19b88c972683c1a0165acfefaf12bd51487a37fc"
-  },
+  "reservation": null,
   "packages": [
     {
       "id": "EPI-01",
@@ -84,7 +79,15 @@
       "depends": [
         "EPI-06"
       ],
-      "acceptance": "Medir memória, transferências, aquecimento e tempo por geração em GPU física móvel e desktop. Testar cancelamento e perda de dispositivo."
+      "acceptance": "Medir memória, transferências, aquecimento e tempo por geração em GPU física móvel e desktop. Testar cancelamento e perda de dispositivo.",
+      "base": "b62574b5985904f8f93886796a2bbb23296e22bc",
+      "harness": "pack-suite.mjs",
+      "pending": [
+        "physical_mobile",
+        "physical_desktop",
+        "F9 hardware review"
+      ],
+      "evidence": "Coletor ControlLab-suite/1 testado em SwiftShader. JSON único, cancelamento e perda simulada. Instruções e hashes no README. Sem aceite físico."
     },
     {
       "id": "EPI-08",

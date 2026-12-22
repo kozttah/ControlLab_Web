@@ -138,3 +138,19 @@ O mínimo de passos é max(ceil(x/2), ceil(y/2), z). Cada termo é um limite inf
 630 chegadas, zero violações e zero estouros de horizonte. Excluindo seis origens, 550 de 624 trajetórias foram ótimas e 74 gastaram um passo extra. São nós de treino repetidos entre sementes. Não se infere generalização ou convergência global.
 
 O oráculo independente Gauss–Seidel em f64 calcula o ponto fixo interpolado da mesma política com tolerância 1e−12. A diferença máxima contra Jacobi FP32 foi inferior a 9,29e−8. Já no nó (2,2) com semente 52 em 2D, a trajetória passa por (0,063649,0) antes de chegar. O valor interpolado de 0,508085 difere de 2/3 para dois passos efetivos. Preservar essa distinção no EPI-07. Não usar apenas a função valor para comparar qualidade nem incluir o oráculo ou a exportação das trajetórias no tempo do solver.
+
+## EPI-07 · Coleta conjunta em hardware
+
+A partir da raiz gerar uma página portátil em um caminho novo:
+
+```sh
+node tests/performance/epi_webgpu/pack-suite.mjs web/dist/wasm/optimal_control_rust.wasm /tmp/ControlLab_WebGPU_EPI.html
+```
+
+SHA-256 da página entregue em 22/12/2026: 69194dbd2baee31e53e3a0bd5a9fdddc523f8e5d05d71a453f0b657f6c064c9b. Fontes WG lidas apenas no empacotamento, base 19b88c972683c1a0165acfefaf12bd51487a37fc. Sem dependência de rede na execução. Abrir a página no navegador com WebGPU, escolher Ambos e Automática, executar em primeiro plano, salvar um JSON por dispositivo. No notebook é opcional repetir com Alto desempenho. Verificar o adaptador retornado.
+
+ControlLab-suite/1 preserva em search os três objetos WG-search/1 para 16, 256 e 1024, cada um com os perfis 6×2, 12×4 e 20×4. Em epi há duas medições EPI-hardware/1 com 16 políticas e 6 gerações, semente 12345, malhas 17×13 e 17×13×5. Mesma inicialização viável e terceira coordenada autônoma do EPI-06. As frentes rodam sequencialmente no mesmo dispositivo. Não comparar diretamente seus tempos como se fossem a mesma tarefa.
+
+Cada amostra mede tempo de parede da geração, incluindo compilação interna e sincronizações. Primeira geração separada e mediana das cinco seguintes. wallMs inclui preparo do ciclo e reprodução. uploadMs e downloadMs abrangem respectivamente envio inicial com espera e leitura final com cópia, não medem apenas barramento. initialBytes e finalBytes são tabelas completas. configBytes é o envio inicial dos parâmetros fixos. uploadBytes e readbackBytes por geração contabilizam transferências explícitas de parâmetros, resíduos, contadores e validação. solverBufferBudgetBytes é orçamento lógico incluindo entrada, sem memória interna do driver, JS ou leitura final. quality é o replay JS da coluna protegida fora dos tempos de solução. Não certifica otimalidade.
+
+Teste local Chromium/SwiftShader. Download JSON completo verificado, 9 perfis com hashes de entradas e shaders idênticos à rodada WG-search/1 anterior, 221/221 e 1105/1105 chegadas. Cancelamento pelo botão e perda simulada com destroy() durante o ensaio geraram arquivos parciais. Para validação física filtrar status complete, errors vazio, software falso, backgrounded falso, confirmar adaptador e revisar qualidade. F9 favorável ao coletor em revisão estática. Aguardar JSON móvel e desktop antes do aceite do EPI-07. Retomar este pacote em andamento por reserva exclusiva quando os dados chegarem.

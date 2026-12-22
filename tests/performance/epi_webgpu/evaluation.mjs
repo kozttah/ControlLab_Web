@@ -54,7 +54,7 @@ fn main(@builtin(global_invocation_id) id:vec3u) {
 }`;
 
 export async function evaluate(device, actions, {nx,ny,nz=1,origin=false,policies,g=1,tolerance=1e-6,
-                                                maxSweeps=128,budgetBytes}) {
+                                                maxSweeps=128,budgetBytes,trace}) {
   const n=nx*ny*nz*policies, bytes=4*n, groups=Math.ceil(n/64);
   const required=2*bytes+24;
   if (![nx,ny,nz,policies,maxSweeps,budgetBytes].every(k=>Number.isSafeInteger(k)&&k>0)
@@ -117,6 +117,7 @@ export async function evaluate(device, actions, {nx,ny,nz=1,origin=false,policie
       read.unmap();
       sweeps++;
     }
+    trace?.("evaluation",sweeps);
     return {values:values[sweeps%2],sweeps,residual,converged:residual<=tolerance,
             required,destroy};
   } catch (e) {

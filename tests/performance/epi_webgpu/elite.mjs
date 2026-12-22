@@ -131,6 +131,7 @@ export async function buildElite(device,actions,options) {
       await read.mapAsync(GPUMapMode.READ);
       const result=Array.from(new Uint32Array(read.getMappedRange()));
       read.unmap();
+      options.trace?.(entryPoint,1);
       return result;
     }
     const [missing]=await run("pick");

@@ -128,6 +128,7 @@ export async function evolve(device,initial,opts) {
     await finish();
     let parents=initial;
     for(let g=0;g<generations;g++) {
+      opts.trace?.("start",g);
       const r=await buildElite(device,parents,{...opts,budgetBytes:budgetBytes-overhead});
       try {
         if(!r.parentValues) throw Error("Avaliação dos pais truncada");
@@ -154,6 +155,7 @@ export async function evolve(device,initial,opts) {
         read.unmap();
         if(bad) throw RangeError("Ações fora da caixa");
         history.push({generation:g,accepted:r.accepted,reason:r.reason});
+        opts.trace?.("end",g);
         parents=next;
       } finally {r.destroy();}
     }

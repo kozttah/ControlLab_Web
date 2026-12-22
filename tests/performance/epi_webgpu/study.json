@@ -144,12 +144,15 @@
     },
     {
       "id": "EPI-11",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "depends": [
         "EPI-10"
       ],
       "acceptance": "Corrigir truncamento, convergência e orçamento de memória. Validar guardas, máscaras e falhas contra referência independente.",
-      "plan": "REABERTURA_EPI_11_15.md#epi-11"
+      "plan": "REABERTURA_EPI_11_15.md#epi-11",
+      "base": "1c72525fafecbe564a4f380355b165a7e2ce521e",
+      "harness": "epi11_guards.html",
+      "evidence": "2026-12-22 F9 accepted. Chromium/SwiftShader PASS EPI-11 (console_warns=0, uncapturedErrors=0) e regressões limpas adaptive.html e meshfree.html. 10 rejeições contratuais (incl. MAX_ADAPTIVE_NODES=400000, maxValidationPoints=400000, m=9, H=97 TS, d%m!=0, budget-1); limites positivos m=8, H=96 TS e orçamento exato; maxSweeps=1 em 19x19 reporta stopReason=evaluation_truncated, converged=false, acceptedGens=0, maxValueDiff=0.832283, maskMismatches=0; leakedBuffers=0 em execução normal e falha induzida pós-alocação. Ver epi11-results.json e README."
     },
     {
       "id": "EPI-12",

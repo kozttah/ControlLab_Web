@@ -34,21 +34,36 @@ export const MESHFREE_PROBLEMS = {
   },
 };
 
+export const MESHFREE_LIMITS = {
+  minStateDim: 6,
+  maxStateDim: 20,
+  minControlDim: 1,
+  maxControlDim: 8,
+  maxTsHiddenUnits: 96,
+  maxValidationPoints: 400000,
+};
+
 export function estimateMeshfreeBytes({ d, m, N, B, P, Nval }) {
   const X = 4 * N * d;
   const Xval = 4 * Nval * d;
   const Phi = 4 * N * B;
-  const PhiVal = 4 * Nval * B;
   const Mproj = 4 * B * N;
   const basisParams = 4 * Math.max(1, B - 1 - d) * (d + 1);
   const Theta = 2 * (4 * P * B * m); // ping-pong populations
   const W = 2 * (4 * P * B);         // ping-pong value weights
   const Y = 4 * N * P;               // Bellman targets
   const candTheta = 4 * B * m;
-  const candW = 4 * B;
+  const incTheta = 4 * B * m;
+  const candW = 2 * (4 * B);         // ping-pong candidate W
+  const candY = 4 * N;
   const targetU = 4 * N * m;
   const bestV = 4 * N;
-  return X + Xval + Phi + PhiVal + Mproj + basisParams + Theta + W + Y + candTheta + candW + targetU + bestV + 4096;
+  const fitness = 4 * P;
+  // Temporary readback staging peak during generation diagnostics (popW + candW + targetU + candTheta)
+  const staging = 4 * P * B + 4 * B + 4 * N * m + 4 * B * m;
+  const uniformsAndCounters = 328; // 64*3 + 16*3 + 48 + 4 + 4 + 16 + 16
+  return X + Xval + Phi + Mproj + basisParams + Theta + W + Y
+    + candTheta + incTheta + candW + candY + targetU + bestV + fitness + staging + uniformsAndCounters;
 }
 
 // Deterministic LCG PRNG for CPU setup (collocation points, fixed basis weights, validation/test sets).
@@ -663,7 +678,7 @@ async function readF32(device, buf) {
 }
 
 // Initial stabilizing linear feedback + random perturbations for population diversity.
-function buildInitialTheta(spec, B, P, seed) {
+export function buildInitialTheta(spec, B, P, seed) {
   const { d, m, chainMode } = spec;
   const L = d / m;
   const rng = makeRng(seed ^ 0xabcdef1);
@@ -706,6 +721,7 @@ export async function solveMeshfreeEPI(device, {
   policies = 16,
   generations = 8,
   evalSweeps = 12,
+  evalTolerance = 1e-3,
   seed = 12345,
   rate = 0.2,
   sigma = 0.25,
@@ -714,11 +730,44 @@ export async function solveMeshfreeEPI(device, {
 }) {
   const spec = typeof problem === "string" ? MESHFREE_PROBLEMS[problem] : problem;
   if (!spec) throw RangeError("Problema sem malha desconhecido: " + problem);
-  if (spec.d < 6 || spec.d > 20) throw RangeError("Dimensão fora de [6, 20]");
+  if (!Number.isInteger(spec.d) || spec.d < MESHFREE_LIMITS.minStateDim || spec.d > MESHFREE_LIMITS.maxStateDim) {
+    throw RangeError("Dimensão fora de [6, 20]: " + spec.d);
+  }
+  if (!Number.isInteger(spec.m) || spec.m < MESHFREE_LIMITS.minControlDim || spec.m > MESHFREE_LIMITS.maxControlDim) {
+    throw RangeError("Dimensão de controle m fora de [1, 8]: " + spec.m);
+  }
+  if (spec.d % spec.m !== 0) {
+    throw RangeError("Dinâmica em cadeia exige d divisível por m (" + spec.d + " / " + spec.m + ")");
+  }
+  if (spec.chainMode === 1 && spec.d !== 2 * spec.m) {
+    throw RangeError("Modo undamped exige d === 2*m");
+  }
+  if (basisType !== "elm" && basisType !== "ts") {
+    throw RangeError("Base inválida (esperado elm ou ts): " + basisType);
+  }
+  if (![hiddenUnits, collocationPoints, validationPoints, policies, generations, evalSweeps, budgetBytes].every(
+    v => Number.isSafeInteger(v) && v > 0
+  )) throw RangeError("Parâmetros inteiros inválidos em solveMeshfreeEPI");
+  if (basisType === "ts" && hiddenUnits > MESHFREE_LIMITS.maxTsHiddenUnits) {
+    throw RangeError("TS-RBF excede capacidade WGSL (H <= 96): " + hiddenUnits);
+  }
+  if (validationPoints > MESHFREE_LIMITS.maxValidationPoints) {
+    throw RangeError("validationPoints excede limite seguro de redução u32 (" + MESHFREE_LIMITS.maxValidationPoints + ")");
+  }
+  if (policies < 4) throw RangeError("População sem malha exige policies >= 4");
+  if (!Number.isFinite(ridge) || ridge <= 0) throw RangeError("Regularização ridge deve ser positiva");
+  if (!Number.isFinite(evalTolerance) || evalTolerance < 0 || evalTolerance >= 1) {
+    throw RangeError("evalTolerance fora de [0, 1)");
+  }
   const B = 1 + spec.d + hiddenUnits;
   if (B >= collocationPoints) throw RangeError("Número de parâmetros da base deve ser menor que pontos de colocação");
   const estBytes = estimateMeshfreeBytes({ d: spec.d, m: spec.m, N: collocationPoints, B, P: policies, Nval: validationPoints });
-  if (estBytes > budgetBytes) throw RangeError("Orçamento de memória excedido: " + estBytes + " > " + budgetBytes);
+  if (!Number.isSafeInteger(estBytes) || estBytes > budgetBytes) {
+    throw RangeError("Orçamento de memória excedido: " + estBytes + " > " + budgetBytes);
+  }
+  const maxBind = Math.min(device.limits.maxBufferSize, device.limits.maxStorageBufferBindingSize);
+  const maxSingleBuf = Math.max(4 * collocationPoints * policies, 4 * B * collocationPoints, 4 * policies * B * spec.m);
+  if (maxSingleBuf > maxBind) throw RangeError("Buffer excede limites do dispositivo WebGPU");
 
   const t0 = performance.now();
   const X = sampleStates(spec.d, collocationPoints, seed, 0.85, spec.targetRadius);
@@ -1060,13 +1109,18 @@ export async function solveMeshfreeEPI(device, {
       device.queue.submit([brEnc.finish()]);
       curIdx = 1 - curIdx;
 
+      const evalConverged = Number.isFinite(evalRes) && evalRes <= evalTolerance;
+      const candEvalConverged = Number.isFinite(candRes) && candRes <= evalTolerance;
+
       history.push({
         generation: g,
         accepted,
         rawProjectionAccepted,
         acceptMode,
         evalResidual: evalRes,
+        evalConverged,
         candResidual: candRes,
+        candEvalConverged,
         actionProjRMSE,
         meanOutOfSampleProjLoss,
         maxOutOfSampleProjLoss: maxProjLoss,
@@ -1078,6 +1132,8 @@ export async function solveMeshfreeEPI(device, {
     }
 
     const finalTheta = await readF32(device, incThetaBuf);
+    const initialTheta = initTheta.subarray(0, B * spec.m).slice();
+    const allEvalConverged = history.every(h => h.evalConverged && h.candEvalConverged);
     return {
       problem: spec.name,
       d: spec.d,
@@ -1088,6 +1144,10 @@ export async function solveMeshfreeEPI(device, {
       validationPoints,
       policies,
       generations,
+      evalSweeps,
+      evalTolerance,
+      evalMode: "fixed_sweeps_approximate",
+      allEvalConverged,
       seed,
       estimatedBytes: estBytes,
       totalMs: performance.now() - t0,
@@ -1097,6 +1157,7 @@ export async function solveMeshfreeEPI(device, {
       rejectedGenerations: history.filter(h => !h.accepted).length,
       history,
       basis,
+      initialTheta,
       finalTheta,
     };
   } finally {

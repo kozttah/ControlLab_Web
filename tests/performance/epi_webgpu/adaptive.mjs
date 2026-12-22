@@ -643,6 +643,9 @@ export function uniformAxis(lo, hi, count) {
   return arr;
 }
 
+// Maximum nodes guaranteed free of u32 overflow in audit counts[5] (scale 1e4: 400000*1e4 = 4e9 < 2^32-1).
+export const MAX_ADAPTIVE_NODES = 400000;
+
 export function estimateAdaptiveMemoryBytes(nx, ny, p, block = 32) {
   const n = nx * ny;
   const popBytes = 8 * n * p;
@@ -651,7 +654,10 @@ export function estimateAdaptiveMemoryBytes(nx, ny, p, block = 32) {
   const breedBytes = 2 * popBytes + 4 * p + 64;
   const defectBytes = 16 * (nx - 1) * (ny - 1);
   const axesBytes = 4 * (nx + ny);
-  return popBytes + evalBytes + eliteBytes + breedBytes + defectBytes + axesBytes;
+  // Peak overlap: finalPop + finalElite + finalValues live before finally destroys tables[0,1],
+  // plus temporary readBuffer staging copy (up to popBytes during initial incumbent extraction).
+  const overlapAndStaging = popBytes + 12 * n + popBytes;
+  return popBytes + evalBytes + eliteBytes + breedBytes + defectBytes + axesBytes + overlapAndStaging;
 }
 
 async function readBuffer(device, src, TypedArray = Float32Array) {
@@ -855,6 +861,9 @@ export async function runStageEPI(ctx, xs, ys, initialPopBuf, opts) {
   let lastEliteValues = null;
   let incumbentMetrics = null;
   let totalSweeps = 0, totalReads = 0;
+  let jacobiWork = 0, auditWork = 0;
+  let incumbentInitConverged = false, incumbentInitResidual = Infinity, incumbentInitSweeps = 0;
+  let parentsTruncatedCount = 0, eliteTruncatedCount = 0, fallbackEvalUsed = false;
 
   try {
     device.queue.writeBuffer(meshParams, 0, packMeshCfg(xs, ys, policies, spec));
@@ -873,6 +882,10 @@ export async function runStageEPI(ctx, xs, ys, initialPopBuf, opts) {
       });
       totalSweeps += incEval.sweeps;
       totalReads += incEval.reads;
+      jacobiWork += n * 1 * incEval.sweeps;
+      incumbentInitConverged = incEval.converged;
+      incumbentInitResidual = incEval.residual;
+      incumbentInitSweeps = incEval.sweeps;
       if (incEval.converged) {
         const zeroIdx = new Int32Array(n).fill(0);
         device.queue.writeBuffer(owners, 0, zeroIdx);
@@ -881,6 +894,7 @@ export async function runStageEPI(ctx, xs, ys, initialPopBuf, opts) {
           incEval.values, incumbent, owners, incumbent, incEval.values,
           spec, steps, slack,
         );
+        auditWork += n * steps;
         lastEliteValues = incEval;
       } else {
         incEval.destroy();
@@ -893,15 +907,19 @@ export async function runStageEPI(ctx, xs, ys, initialPopBuf, opts) {
       });
       totalSweeps += parentEval.sweeps;
       totalReads += parentEval.reads;
+      jacobiWork += n * policies * parentEval.sweeps;
 
       let accepted = false;
       let reason = "ok";
       let candStats = null;
       let missing = 0;
+      let eliteConverged = false;
+      let eliteResidual = Infinity;
 
       try {
         if (!parentEval.converged) {
           reason = "parents-truncated";
+          parentsTruncatedCount++;
         } else {
           // Run Policy Switching (pick) on GPU
           const enc = device.createCommandEncoder();
@@ -934,9 +952,13 @@ export async function runStageEPI(ctx, xs, ys, initialPopBuf, opts) {
           });
           totalSweeps += eliteEval.sweeps;
           totalReads += eliteEval.reads;
+          jacobiWork += n * 1 * eliteEval.sweeps;
+          eliteConverged = eliteEval.converged;
+          eliteResidual = eliteEval.residual;
 
           if (!eliteEval.converged) {
             reason = "elite-truncated";
+            eliteTruncatedCount++;
             eliteEval.destroy();
           } else {
             candStats = await auditPolicy(
@@ -944,9 +966,7 @@ export async function runStageEPI(ctx, xs, ys, initialPopBuf, opts) {
               parentEval.values, parents, owners, candidate, eliteEval.values,
               spec, steps, slack,
             );
-            // Acceptance criterion:
-            // Never assume monotonic improvement. Accept only if closed-loop arrivals do not drop
-            // AND (no value regression OR strict improvement in arrivals / meanValue without losing arrivals).
+            auditWork += n * steps;
             const betterThanIncumbent = incumbentMetrics === null
               ? (candStats.arrivals > 0 && candStats.regressions === 0)
               : (candStats.arrivals > incumbentMetrics.arrivals && candStats.meanValue <= incumbentMetrics.meanValue + slack)
@@ -1028,6 +1048,10 @@ export async function runStageEPI(ctx, xs, ys, initialPopBuf, opts) {
           accepted,
           reason,
           missing,
+          parentsConverged: parentEval.converged,
+          parentsResidual: parentEval.residual,
+          eliteConverged,
+          eliteResidual,
           sweeps: parentEval.sweeps,
           arrivals: candStats?.arrivals ?? 0,
           exits: candStats?.exits ?? 0,
@@ -1041,8 +1065,9 @@ export async function runStageEPI(ctx, xs, ys, initialPopBuf, opts) {
       }
     }
 
-    // If no candidate was accepted across all generations, evaluate incumbent (col 0 of final parents)
+    // Fallback: if no candidate (nor initial incumbent) converged, evaluate col 0 explicitly and propagate convergence flag.
     if (!lastEliteValues) {
+      fallbackEvalUsed = true;
       const popData = await readBuffer(device, parents, Float32Array);
       const col0 = new Float32Array(2 * n);
       for (let i = 0; i < n; i++) {
@@ -1055,47 +1080,66 @@ export async function runStageEPI(ctx, xs, ys, initialPopBuf, opts) {
       });
       totalSweeps += lastEliteValues.sweeps;
       totalReads += lastEliteValues.reads;
+      jacobiWork += n * 1 * lastEliteValues.sweeps;
     }
+
+    const finalValuesConverged = lastEliteValues.converged;
+    const finalValuesResidual = lastEliteValues.residual;
+    const finalValuesSweeps = lastEliteValues.sweeps;
+    const anyTruncated = !finalValuesConverged || parentsTruncatedCount > 0 || eliteTruncatedCount > 0;
 
     // Compute Grüne sampled Bellman defects on GPU
     const nCells = (xs.length - 1) * (ys.length - 1);
     const probesFlat = new Float32Array(spec.probeControls.flat());
-    const probesBuf = device.createBuffer({ size: probesFlat.byteLength, usage: U.STORAGE | U.COPY_DST });
-    const cellOut = device.createBuffer({ size: 16 * nCells, usage: U.STORAGE | U.COPY_SRC });
-    device.queue.writeBuffer(probesBuf, 0, probesFlat);
-    device.queue.writeBuffer(meshParams, 0, packMeshCfg(xs, ys, 1, spec));
-    const dEnc = device.createCommandEncoder();
-    const dGroup = device.createBindGroup({
-      layout: ctx.defectPipe.getBindGroupLayout(0),
-      entries: [
-        { binding: 0, resource: { buffer: meshParams } },
-        { binding: 1, resource: { buffer: xsBuf } },
-        { binding: 2, resource: { buffer: ysBuf } },
-        { binding: 3, resource: { buffer: lastEliteValues.values } },
-        { binding: 4, resource: { buffer: incumbent } },
-        { binding: 5, resource: { buffer: probesBuf } },
-        { binding: 6, resource: { buffer: cellOut } },
-      ],
-    });
-    const dp = dEnc.beginComputePass();
-    dp.setPipeline(ctx.defectPipe);
-    dp.setBindGroup(0, dGroup);
-    dp.dispatchWorkgroups(Math.ceil(nCells / 64));
-    dp.end();
-    device.queue.submit([dEnc.finish()]);
-    const cellData = await readBuffer(device, cellOut, Float32Array);
-    probesBuf.destroy();
-    cellOut.destroy();
+    let probesBuf = null, cellOut = null, cellData;
+    try {
+      probesBuf = device.createBuffer({ size: probesFlat.byteLength, usage: U.STORAGE | U.COPY_DST });
+      cellOut = device.createBuffer({ size: 16 * nCells, usage: U.STORAGE | U.COPY_SRC });
+      device.queue.writeBuffer(probesBuf, 0, probesFlat);
+      device.queue.writeBuffer(meshParams, 0, packMeshCfg(xs, ys, 1, spec));
+      const dEnc = device.createCommandEncoder();
+      const dGroup = device.createBindGroup({
+        layout: ctx.defectPipe.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: meshParams } },
+          { binding: 1, resource: { buffer: xsBuf } },
+          { binding: 2, resource: { buffer: ysBuf } },
+          { binding: 3, resource: { buffer: lastEliteValues.values } },
+          { binding: 4, resource: { buffer: incumbent } },
+          { binding: 5, resource: { buffer: probesBuf } },
+          { binding: 6, resource: { buffer: cellOut } },
+        ],
+      });
+      const dp = dEnc.beginComputePass();
+      dp.setPipeline(ctx.defectPipe);
+      dp.setBindGroup(0, dGroup);
+      dp.dispatchWorkgroups(Math.ceil(nCells / 64));
+      dp.end();
+      device.queue.submit([dEnc.finish()]);
+      cellData = await readBuffer(device, cellOut, Float32Array);
+    } finally {
+      probesBuf?.destroy();
+      cellOut?.destroy();
+    }
+    const defectWork = nCells * 5 * (1 + spec.probeControls.length);
 
     // Transfer ownership of final population & elite buffers to caller
-    const finalPop = device.createBuffer({ size: popBytes, usage: U.STORAGE | U.COPY_SRC | U.COPY_DST });
-    const finalElite = device.createBuffer({ size: 8 * n, usage: U.STORAGE | U.COPY_SRC | U.COPY_DST });
-    const finalValues = device.createBuffer({ size: 4 * n, usage: U.STORAGE | U.COPY_SRC | U.COPY_DST });
-    const fEnc = device.createCommandEncoder();
-    fEnc.copyBufferToBuffer(parents, 0, finalPop, 0, popBytes);
-    fEnc.copyBufferToBuffer(incumbent, 0, finalElite, 0, 8 * n);
-    fEnc.copyBufferToBuffer(lastEliteValues.values, 0, finalValues, 0, 4 * n);
-    device.queue.submit([fEnc.finish()]);
+    let finalPop = null, finalElite = null, finalValues = null;
+    try {
+      finalPop = device.createBuffer({ size: popBytes, usage: U.STORAGE | U.COPY_SRC | U.COPY_DST });
+      finalElite = device.createBuffer({ size: 8 * n, usage: U.STORAGE | U.COPY_SRC | U.COPY_DST });
+      finalValues = device.createBuffer({ size: 4 * n, usage: U.STORAGE | U.COPY_SRC | U.COPY_DST });
+      const fEnc = device.createCommandEncoder();
+      fEnc.copyBufferToBuffer(parents, 0, finalPop, 0, popBytes);
+      fEnc.copyBufferToBuffer(incumbent, 0, finalElite, 0, 8 * n);
+      fEnc.copyBufferToBuffer(lastEliteValues.values, 0, finalValues, 0, 4 * n);
+      device.queue.submit([fEnc.finish()]);
+    } catch (err) {
+      finalPop?.destroy();
+      finalElite?.destroy();
+      finalValues?.destroy();
+      throw err;
+    }
 
     return {
       popBuf: finalPop,
@@ -1106,6 +1150,24 @@ export async function runStageEPI(ctx, xs, ys, initialPopBuf, opts) {
       totalSweeps,
       totalReads,
       incumbentMetrics,
+      convergence: {
+        incumbentInitConverged,
+        incumbentInitResidual,
+        incumbentInitSweeps,
+        parentsTruncatedCount,
+        eliteTruncatedCount,
+        fallbackEvalUsed,
+        finalValuesConverged,
+        finalValuesResidual,
+        finalValuesSweeps,
+        anyTruncated,
+      },
+      work: {
+        jacobiWork,
+        auditWork,
+        defectWork,
+        totalWork: jacobiWork + auditWork + defectWork,
+      },
       destroy() {
         finalPop.destroy();
         finalElite.destroy();
@@ -1235,13 +1297,14 @@ export async function prolongPopulation(ctx, oldXs, oldYs, newXs, newYs, oldPopB
   const { device } = ctx;
   const U = GPUBufferUsage;
   const nNew = newXs.length * newYs.length;
-  const newPopBuf = device.createBuffer({ size: 8 * nNew * policies, usage: U.STORAGE | U.COPY_SRC | U.COPY_DST });
-  const oldXsBuf = device.createBuffer({ size: oldXs.byteLength, usage: U.STORAGE | U.COPY_DST });
-  const oldYsBuf = device.createBuffer({ size: oldYs.byteLength, usage: U.STORAGE | U.COPY_DST });
-  const newXsBuf = device.createBuffer({ size: newXs.byteLength, usage: U.STORAGE | U.COPY_DST });
-  const newYsBuf = device.createBuffer({ size: newYs.byteLength, usage: U.STORAGE | U.COPY_DST });
-  const cfgBuf = device.createBuffer({ size: 48, usage: U.UNIFORM | U.COPY_DST });
+  let newPopBuf = null, oldXsBuf = null, oldYsBuf = null, newXsBuf = null, newYsBuf = null, cfgBuf = null;
   try {
+    newPopBuf = device.createBuffer({ size: 8 * nNew * policies, usage: U.STORAGE | U.COPY_SRC | U.COPY_DST });
+    oldXsBuf = device.createBuffer({ size: oldXs.byteLength, usage: U.STORAGE | U.COPY_DST });
+    oldYsBuf = device.createBuffer({ size: oldYs.byteLength, usage: U.STORAGE | U.COPY_DST });
+    newXsBuf = device.createBuffer({ size: newXs.byteLength, usage: U.STORAGE | U.COPY_DST });
+    newYsBuf = device.createBuffer({ size: newYs.byteLength, usage: U.STORAGE | U.COPY_DST });
+    cfgBuf = device.createBuffer({ size: 48, usage: U.UNIFORM | U.COPY_DST });
     device.queue.writeBuffer(oldXsBuf, 0, oldXs);
     device.queue.writeBuffer(oldYsBuf, 0, oldYs);
     device.queue.writeBuffer(newXsBuf, 0, newXs);
@@ -1273,8 +1336,11 @@ export async function prolongPopulation(ctx, oldXs, oldYs, newXs, newYs, oldPopB
     pass.end();
     device.queue.submit([enc.finish()]);
     return newPopBuf;
+  } catch (err) {
+    newPopBuf?.destroy();
+    throw err;
   } finally {
-    oldXsBuf.destroy(); oldYsBuf.destroy(); newXsBuf.destroy(); newYsBuf.destroy(); cfgBuf.destroy();
+    oldXsBuf?.destroy(); oldYsBuf?.destroy(); newXsBuf?.destroy(); newYsBuf?.destroy(); cfgBuf?.destroy();
   }
 }
 
@@ -1340,6 +1406,32 @@ export async function solveAdaptiveEPI(device, {
 }) {
   const spec = typeof problem === "string" ? PROBLEMS[problem] : problem;
   if (!spec) throw RangeError("Problema desconhecido: " + problem);
+  if (![initialNx, initialNy, policies, generationsPerLevel, maxSweeps, steps, budgetBytes].every(
+    v => Number.isSafeInteger(v) && v > 0
+  )) throw RangeError("Parâmetros inteiros inválidos em solveAdaptiveEPI");
+  if (initialNx < 2 || initialNy < 2) throw RangeError("Malha exige initialNx >= 2 e initialNy >= 2");
+  if (policies < 3) throw RangeError("População exige policies >= 3");
+  if (![1, 8, 16, 32].includes(block)) throw RangeError("Bloco Jacobi inválido: " + block);
+  if (!Number.isFinite(tolerance) || tolerance < 0 || tolerance >= 1) throw RangeError("Tolerância inválida");
+  if (!Number.isFinite(slack) || slack < 0 || slack >= 1) throw RangeError("Slack inválido");
+  if (steps > 4096) throw RangeError("Horizonte steps > 4096");
+  if (!Number.isFinite(rate) || rate < 0 || rate > 1 || !Number.isFinite(sigma) || sigma < 0 || sigma > 1) {
+    throw RangeError("Taxa ou desvio de mutação fora de [0,1]");
+  }
+  if (!Number.isFinite(maxNodes) || maxNodes < 4) throw RangeError("maxNodes deve ser finito >= 4");
+  const initNodes = initialNx * initialNy;
+  const effectiveMaxNodes = Math.min(Math.floor(maxNodes), MAX_ADAPTIVE_NODES);
+  if (initNodes > effectiveMaxNodes) throw RangeError("Malha inicial excede limite de nós seguro (" + effectiveMaxNodes + ")");
+  const initMem = estimateAdaptiveMemoryBytes(initialNx, initialNy, policies, block);
+  if (!Number.isSafeInteger(initMem) || initMem > budgetBytes) {
+    throw RangeError("Orçamento de memória insuficiente para malha inicial: " + initMem + " > " + budgetBytes);
+  }
+  const initPopBytes = 8 * initNodes * policies;
+  const maxBind = Math.min(device.limits.maxBufferSize, device.limits.maxStorageBufferBindingSize);
+  if (initPopBytes > maxBind || Math.ceil((initNodes * policies) / 64) > device.limits.maxComputeWorkgroupsPerDimension) {
+    throw RangeError("Malha inicial excede limites do dispositivo WebGPU");
+  }
+
   const ctx = await createAdaptiveContext(device);
   const constActions = spec.id === 0 ? [[-1, 0], [1, 0]] : [[-1, 0], [1, 0], [0, -1], [0, 1]];
 
@@ -1357,12 +1449,19 @@ export async function solveAdaptiveEPI(device, {
   let level = 0;
   let finalElite = null, finalValues = null;
   let stopReason = adaptive ? "defect_tolerance" : "uniform_single_level";
+  let converged = true;
+  let truncated = false;
+  let finalResidual = 0;
+  let prolongWorkTotal = 0;
+  let peakEstimatedBytes = initMem;
+  let activeEliteBuf = null, activeValuesBuf = null;
   const t0 = performance.now();
 
   try {
     while (true) {
       const stageStart = performance.now();
       const memEst = estimateAdaptiveMemoryBytes(xs.length, ys.length, policies, block);
+      if (memEst > peakEstimatedBytes) peakEstimatedBytes = memEst;
       if (memEst > budgetBytes) {
         stopReason = "memory_budget_initial";
         break;
@@ -1374,13 +1473,21 @@ export async function solveAdaptiveEPI(device, {
       });
       popBuf.destroy();
       popBuf = res.popBuf;
+      activeEliteBuf = res.eliteBuf;
+      activeValuesBuf = res.valuesBuf;
 
-      const ref = adaptive
+      const stageConverged = res.convergence.finalValuesConverged;
+      const stageTruncated = !stageConverged;
+      finalResidual = res.convergence.finalValuesResidual;
+
+      const ref = (adaptive && !stageTruncated)
         ? selectRefinementKnots(xs, ys, res.cellData, {
-            defectTolerance, policies, block, budgetBytes, maxNodes,
+            defectTolerance, policies, block, budgetBytes, maxNodes: effectiveMaxNodes,
           })
         : {
-            refined: false, reason: "uniform_single_level", xs, ys,
+            refined: false,
+            reason: stageTruncated ? "evaluation_truncated" : "uniform_single_level",
+            xs, ys,
             maxDefect: Math.max(...Array.from({ length: (xs.length - 1) * (ys.length - 1) }, (_, c) => res.cellData[4 * c])),
             meanDefect: 0, maxJump: 0,
           };
@@ -1398,6 +1505,13 @@ export async function solveAdaptiveEPI(device, {
         sweeps: res.totalSweeps,
         reads: res.totalReads,
         acceptedGens: res.history.filter(h => h.accepted).length,
+        converged: stageConverged,
+        truncated: stageTruncated,
+        anyTruncated: res.convergence.anyTruncated,
+        finalResidual: res.convergence.finalValuesResidual,
+        parentsTruncatedCount: res.convergence.parentsTruncatedCount,
+        eliteTruncatedCount: res.convergence.eliteTruncatedCount,
+        work: res.work,
         arrivals: res.incumbentMetrics?.arrivals ?? 0,
         exits: res.incumbentMetrics?.exits ?? 0,
         timeouts: res.incumbentMetrics?.timeouts ?? 0,
@@ -1405,40 +1519,83 @@ export async function solveAdaptiveEPI(device, {
         elapsedMs: performance.now() - stageStart,
       });
 
-      if (!ref.refined) {
-        stopReason = ref.reason;
-        finalElite = await readBuffer(device, res.eliteBuf, Float32Array);
-        finalValues = await readBuffer(device, res.valuesBuf, Float32Array);
-        res.eliteBuf.destroy();
-        res.valuesBuf.destroy();
+      if (stageTruncated) {
+        converged = false;
+        truncated = true;
+        stopReason = "evaluation_truncated";
+        finalElite = await readBuffer(device, activeEliteBuf, Float32Array);
+        finalValues = await readBuffer(device, activeValuesBuf, Float32Array);
+        activeEliteBuf.destroy(); activeEliteBuf = null;
+        activeValuesBuf.destroy(); activeValuesBuf = null;
         break;
       }
 
-      // Prolong full population to refined mesh on GPU
+      if (!ref.refined) {
+        stopReason = ref.reason;
+        finalElite = await readBuffer(device, activeEliteBuf, Float32Array);
+        finalValues = await readBuffer(device, activeValuesBuf, Float32Array);
+        activeEliteBuf.destroy(); activeEliteBuf = null;
+        activeValuesBuf.destroy(); activeValuesBuf = null;
+        break;
+      }
+
+      // Check peak overlap and WebGPU device limits before prolongation
+      const nextNodes = ref.xs.length * ref.ys.length;
+      const prolongPeak = estimateAdaptiveMemoryBytes(ref.xs.length, ref.ys.length, policies, block);
+      const nextPopBytes = 8 * nextNodes * policies;
+      if (prolongPeak > budgetBytes || nextNodes > effectiveMaxNodes
+          || nextPopBytes > maxBind
+          || Math.ceil((nextNodes * policies) / 64) > device.limits.maxComputeWorkgroupsPerDimension) {
+        stopReason = "memory_or_node_budget";
+        finalElite = await readBuffer(device, activeEliteBuf, Float32Array);
+        finalValues = await readBuffer(device, activeValuesBuf, Float32Array);
+        activeEliteBuf.destroy(); activeEliteBuf = null;
+        activeValuesBuf.destroy(); activeValuesBuf = null;
+        break;
+      }
+
       const nextPop = await prolongPopulation(ctx, xs, ys, ref.xs, ref.ys, popBuf, policies, spec.bounds);
+      prolongWorkTotal += nextNodes * policies;
       popBuf.destroy();
       popBuf = nextPop;
-      res.eliteBuf.destroy();
-      res.valuesBuf.destroy();
+      activeEliteBuf.destroy(); activeEliteBuf = null;
+      activeValuesBuf.destroy(); activeValuesBuf = null;
       xs = ref.xs;
       ys = ref.ys;
       level++;
     }
   } finally {
-    popBuf.destroy();
+    popBuf?.destroy();
+    activeEliteBuf?.destroy();
+    activeValuesBuf?.destroy();
   }
+
+  const totalJacobiWork = stages.reduce((s, st) => s + st.work.jacobiWork, 0);
+  const totalAuditWork = stages.reduce((s, st) => s + st.work.auditWork, 0);
+  const totalDefectWork = stages.reduce((s, st) => s + st.work.defectWork, 0);
 
   return {
     problem: spec.name,
     adaptive,
     block,
     seed,
+    converged,
+    truncated,
+    finalResidual,
     stopReason,
     totalMs: performance.now() - t0,
     xs: Array.from(xs),
     ys: Array.from(ys),
     nodes: xs.length * ys.length,
     estimatedBytes: estimateAdaptiveMemoryBytes(xs.length, ys.length, policies, block),
+    peakEstimatedBytes,
+    workSummary: {
+      jacobiWork: totalJacobiWork,
+      auditWork: totalAuditWork,
+      defectWork: totalDefectWork,
+      prolongWork: prolongWorkTotal,
+      totalWork: totalJacobiWork + totalAuditWork + totalDefectWork + prolongWorkTotal,
+    },
     stages,
     elite: finalElite,
     values: finalValues,

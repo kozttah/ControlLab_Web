@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="pt-BR"><meta charset="utf-8">
+<title>EPI-11 · Guardas, Orçamento Real, Truncamento e Convergência</title>
+<h1>EPI-11 · Guardas, Orçamento Real, Truncamento e Convergência</h1>
+<pre>Executando EPI-11…</pre>
+<script type="module">
+import {
+  PROBLEMS,
+  MAX_ADAPTIVE_NODES,
+  estimateAdaptiveMemoryBytes,
+  solveAdaptiveEPI,
+  fixedPolicyOracleF64,
+} from "./adaptive.mjs";
+import {
+  MESHFREE_PROBLEMS,
+  MESHFREE_LIMITS,
+  estimateMeshfreeBytes,
+  solveMeshfreeEPI,
+} from "./meshfree.mjs";
+
+function assert(cond, msg) {
+  if (!cond) throw new Error(msg);
+}
+
+async function expectReject(fn, label) {
+  let caught = null;
+  try { await fn(); } catch (e) { caught = e; }
+  assert(caught instanceof Error, "Deveria rejeitar: " + label);
+  return { label, error: caught.message };
+}
+
+function compareOracleSeparated(gpuValues, oracleValues) {
+  let maskMismatches = 0;
+  let validCompared = 0;
+  let maxValueDiff = 0;
+  for (let i = 0; i < gpuValues.length; i++) {
+    const a = gpuValues[i], b = oracleValues[i];
+    if ((a < 0) !== (b < 0)) {
+      maskMismatches++;
+    } else if (a >= 0 && b >= 0) {
+      validCompared++;
+      const d = Math.abs(a - b);
+      if (d > maxValueDiff) maxValueDiff = d;
+    }
+  }
+  return { maskMismatches, validCompared, maxValueDiff };
+}
+
+async function run() {
+  const adapter = await navigator.gpu?.requestAdapter();
+  if (!adapter) throw new Error("WebGPU indisponível");
+  const device = await adapter.requestDevice();
+  const uncaptured = [];
+  device.onuncapturederror = e => uncaptured.push(e.error.message);
+
+  try {
+    const rejections = [];
+
+    // 1. Adaptive guards: overflow u32 (exercising MAX_ADAPTIVE_NODES=400000), invalid maxNodes, dims, budget - 1
+    const ovAdapt = await expectReject(() => solveAdaptiveEPI(device, {
+      problem: "static_flow", initialNx: 1000, initialNy: 500, policies: 4,
+      generationsPerLevel: 1, maxNodes: 1000000, budgetBytes: 1e12,
+    }), "adaptive_u32_overflow_nodes");
+    assert(ovAdapt.error.includes(String(MAX_ADAPTIVE_NODES)), "Deveria exercitar teto 400000: " + ovAdapt.error);
+    rejections.push(ovAdapt);
+
+    rejections.push(await expectReject(() => solveAdaptiveEPI(device, {
+      problem: "static_flow", initialNx: 9, initialNy: 9, policies: 8, maxNodes: Number.NaN,
+    }), "adaptive_maxNodes_NaN"));
+
+    const initMem9 = estimateAdaptiveMemoryBytes(9, 9, 8, 32);
+    rejections.push(await expectReject(() => solveAdaptiveEPI(device, {
+      problem: "static_flow", initialNx: 9, initialNy: 9, policies: 8,
+      generationsPerLevel: 1, block: 32, budgetBytes: initMem9 - 1,
+    }), "adaptive_budget_minus_1"));
+
+    rejections.push(await expectReject(() => solveAdaptiveEPI(device, {
+      problem: "static_flow", initialNx: 1, initialNy: 5, policies: 8,
+    }), "adaptive_nx_lt_2"));
+
+    // Boundary exact budget for adaptive (must run level 0 cleanly and stop by budget without exceeding it)
+    const exactAdapt = await solveAdaptiveEPI(device, {
+      problem: "static_flow", initialNx: 9, initialNy: 9, policies: 8,
+      generationsPerLevel: 2, block: 32, adaptive: true,
+      defectTolerance: 1e-6, budgetBytes: initMem9,
+    });
+    assert(exactAdapt.converged === true && exactAdapt.truncated === false, "Boundary adaptive deveria convergir");
+    assert(exactAdapt.stopReason === "memory_or_node_budget", "Boundary adaptive deveria parar por orçamento: " + exactAdapt.stopReason);
+    assert(exactAdapt.peakEstimatedBytes <= initMem9, "Pico excedeu orçamento exato");
+
+    // 2. Truncation propagation: reproduce audit case (static_flow 19x19 uniform, gen=1, maxSweeps=1)
+    const truncUniform = await solveAdaptiveEPI(device, {
+      problem: "static_flow", initialNx: 19, initialNy: 19, policies: 16,
+      generationsPerLevel: 1, seed: 12345, block: 32, maxSweeps: 1, adaptive: false,
+    });
+    assert(truncUniform.converged === false, "maxSweeps=1 deveria reportar converged=false");
+    assert(truncUniform.truncated === true, "maxSweeps=1 deveria reportar truncated=true");
+    assert(truncUniform.stopReason === "evaluation_truncated", "stopReason deveria ser evaluation_truncated, veio: " + truncUniform.stopReason);
+    assert(truncUniform.stages[0].acceptedGens === 0, "Avaliação truncada não pode promover política");
+    const truncOracle = fixedPolicyOracleF64(truncUniform.xs, truncUniform.ys, truncUniform.elite, PROBLEMS.static_flow);
+    const truncDiff = compareOracleSeparated(truncUniform.values, truncOracle.values);
+    assert(truncOracle.converged && truncDiff.maxValueDiff > 0.5, "Esperava grande erro vs oráculo em maxSweeps=1");
+
+    // Adaptive must NOT refine on truncated stage
+    const truncAdaptive = await solveAdaptiveEPI(device, {
+      problem: "static_flow", initialNx: 9, initialNy: 9, policies: 8,
+      generationsPerLevel: 1, seed: 12345, block: 32, maxSweeps: 1, adaptive: true,
+    });
+    assert(truncAdaptive.converged === false && truncAdaptive.stopReason === "evaluation_truncated" && truncAdaptive.stages.length === 1,
+      "Adaptativa não deve refinar sobre estágio truncado");
+
+    // 3. Normal termination vs f64 oracle (separated mask vs value error)
+    const normalRun = await solveAdaptiveEPI(device, {
+      problem: "static_flow", initialNx: 9, initialNy: 9, policies: 12,
+      generationsPerLevel: 3, seed: 12345, block: 32, maxSweeps: 192, adaptive: false,
+    });
+    assert(normalRun.converged === true && normalRun.truncated === false && normalRun.stopReason === "uniform_single_level",
+      "Execução normal falhou convergência");
+    const normOracle = fixedPolicyOracleF64(normalRun.xs, normalRun.ys, normalRun.elite, PROBLEMS.static_flow);
+    const normDiff = compareOracleSeparated(normalRun.values, normOracle.values);
+    assert(normOracle.converged && normDiff.maskMismatches === 0 && normDiff.maxValueDiff < 5e-4,
+      "Divergência normal vs oráculo f64: " + JSON.stringify(normDiff));
+
+    // 4. Meshfree guards: m=9, H=97 (TS), validationPoints=400001, d%m!=0, chainMode=1 d!=2m, budget-1
+    rejections.push(await expectReject(() => solveMeshfreeEPI(device, {
+      problem: { name: "bad_m9", d: 18, m: 9, chainMode: 1, dt: 0.1, targetRadius: 0.25, costMode: 1, costParams: [0.4, 0.35, 0.2], horizonSteps: 40 },
+    }), "meshfree_m_gt_8"));
+
+    rejections.push(await expectReject(() => solveMeshfreeEPI(device, {
+      problem: "coupled_6x2", basisType: "ts", hiddenUnits: 97, collocationPoints: 256,
+    }), "meshfree_ts_H_gt_96"));
+
+    rejections.push(await expectReject(() => solveMeshfreeEPI(device, {
+      problem: "coupled_6x2", basisType: "elm", hiddenUnits: 16, collocationPoints: 128,
+      validationPoints: 400001, budgetBytes: 1e12,
+    }), "meshfree_validation_u32_overflow"));
+
+    rejections.push(await expectReject(() => solveMeshfreeEPI(device, {
+      problem: { name: "bad_div", d: 7, m: 2, chainMode: 0, dt: 0.1, targetRadius: 0.25, costMode: 1, costParams: [0.4, 0.35, 0.2], horizonSteps: 40 },
+    }), "meshfree_d_not_div_m"));
+
+    rejections.push(await expectReject(() => solveMeshfreeEPI(device, {
+      problem: { name: "bad_undamped", d: 12, m: 4, chainMode: 1, dt: 0.1, targetRadius: 0.25, costMode: 1, costParams: [0.4, 0.35, 0.2], horizonSteps: 40 },
+    }), "meshfree_undamped_d_ne_2m"));
+
+    const mfExactBytes = estimateMeshfreeBytes({ d: 6, m: 2, N: 128, B: 1 + 6 + 16, P: 8, Nval: 32 });
+    rejections.push(await expectReject(() => solveMeshfreeEPI(device, {
+      problem: "coupled_6x2", basisType: "elm", hiddenUnits: 16, collocationPoints: 128,
+      validationPoints: 32, policies: 8, generations: 1, budgetBytes: mfExactBytes - 1,
+    }), "meshfree_budget_minus_1"));
+
+    // 5. Meshfree positive boundary tests: m=8 (d=16, m=8), H=96 (TS-RBF), exact budget, and fixed-sweeps approx flag
+    const m8Run = await solveMeshfreeEPI(device, {
+      problem: { name: "boundary_16x8", d: 16, m: 8, chainMode: 1, dt: 0.1, targetRadius: 0.3, costMode: 1, costParams: [0.3, 0.4, 0.2], horizonSteps: 30 },
+      basisType: "elm", hiddenUnits: 16, collocationPoints: 128, validationPoints: 32,
+      policies: 8, generations: 1, evalSweeps: 4,
+    });
+    assert(m8Run.d === 16 && m8Run.m === 8 && m8Run.evalMode === "fixed_sweeps_approximate", "Limite m=8 falhou");
+
+    const ts96Run = await solveMeshfreeEPI(device, {
+      problem: "coupled_6x2", basisType: "ts", hiddenUnits: 96, collocationPoints: 160,
+      validationPoints: 32, policies: 8, generations: 1, evalSweeps: 1, evalTolerance: 1e-6,
+    });
+    assert(ts96Run.B === 1 + 6 + 96 && ts96Run.allEvalConverged === false, "Limite TS H=96 ou flag não convergência falhou");
+
+    const mfExactRun = await solveMeshfreeEPI(device, {
+      problem: "coupled_6x2", basisType: "elm", hiddenUnits: 16, collocationPoints: 128,
+      validationPoints: 32, policies: 8, generations: 1, evalSweeps: 4, budgetBytes: mfExactBytes,
+    });
+    assert(mfExactRun.estimatedBytes === mfExactBytes, "Execução meshfree no orçamento exato falhou");
+
+    // 6. Resource cleanup verification on normal run and post-allocation induced failures (leakedBuffers === 0)
+    async function traceLeaks(fn, failOnAllocIndex = -1) {
+      let created = 0, destroyed = 0, failed = false;
+      const proxy = new Proxy(device, {
+        get(target, prop) {
+          if (prop === "createBuffer") {
+            return desc => {
+              if (failOnAllocIndex >= 0 && created === failOnAllocIndex) {
+                throw new Error("Induced allocation failure at #" + created);
+              }
+              const buf = target.createBuffer(desc);
+              created++;
+              let freed = false;
+              const origDestroy = buf.destroy.bind(buf);
+              buf.destroy = () => { if (!freed) { freed = true; destroyed++; } origDestroy(); };
+              return buf;
+            };
+          }
+          const val = target[prop];
+          return typeof val === "function" ? val.bind(target) : val;
+        },
+      });
+      try { await fn(proxy); } catch { failed = true; }
+      return { created, destroyed, leakedBuffers: created - destroyed, failed };
+    }
+
+    const leakAdaptNormal = await traceLeaks(d => solveAdaptiveEPI(d, {
+      problem: "static_flow", initialNx: 7, initialNy: 7, policies: 6, generationsPerLevel: 1, block: 32, adaptive: true, maxNodes: 80,
+    }), -1);
+    const leakAdaptFail = await traceLeaks(d => solveAdaptiveEPI(d, {
+      problem: "static_flow", initialNx: 7, initialNy: 7, policies: 6, generationsPerLevel: 1, block: 32, adaptive: true, maxNodes: 80,
+    }), 14);
+    const leakMfNormal = await traceLeaks(d => solveMeshfreeEPI(d, {
+      problem: "coupled_6x2", basisType: "elm", hiddenUnits: 12, collocationPoints: 96, validationPoints: 24, policies: 6, generations: 1, evalSweeps: 3,
+    }), -1);
+    const leakMfFail = await traceLeaks(d => solveMeshfreeEPI(d, {
+      problem: "coupled_6x2", basisType: "elm", hiddenUnits: 12, collocationPoints: 96, validationPoints: 24, policies: 6, generations: 1, evalSweeps: 3,
+    }), 12);
+
+    assert(leakAdaptNormal.leakedBuffers === 0 && !leakAdaptNormal.failed, "Vazamento adaptativo normal: " + JSON.stringify(leakAdaptNormal));
+    assert(leakAdaptFail.leakedBuffers === 0 && leakAdaptFail.failed && leakAdaptFail.created === 14,
+      "Vazamento adaptativo em falha: " + JSON.stringify(leakAdaptFail));
+    assert(leakMfNormal.leakedBuffers === 0 && !leakMfNormal.failed, "Vazamento meshfree normal: " + JSON.stringify(leakMfNormal));
+    assert(leakMfFail.leakedBuffers === 0 && leakMfFail.failed && leakMfFail.created === 12,
+      "Vazamento meshfree em falha: " + JSON.stringify(leakMfFail));
+
+    assert(uncaptured.length === 0, "Erros WebGPU não capturados: " + uncaptured.join("; "));
+
+    const summary = {
+      schema: "EPI-11-guards/1",
+      limits: { MAX_ADAPTIVE_NODES, MESHFREE_LIMITS },
+      rejectionsCount: rejections.length,
+      rejections,
+      adaptiveBoundary: { initMem9, stopReason: exactAdapt.stopReason, peakEstimatedBytes: exactAdapt.peakEstimatedBytes, converged: exactAdapt.converged },
+      truncationUniform19x19: {
+        stopReason: truncUniform.stopReason,
+        converged: truncUniform.converged,
+        truncated: truncUniform.truncated,
+        acceptedGens: truncUniform.stages[0].acceptedGens,
+        finalResidual: truncUniform.finalResidual,
+        oracle: truncDiff,
+      },
+      truncationAdaptive: { stopReason: truncAdaptive.stopReason, converged: truncAdaptive.converged, levels: truncAdaptive.stages.length },
+      normalUniform9x9: { stopReason: normalRun.stopReason, converged: normalRun.converged, oracle: normDiff },
+      meshfreeBoundaries: {
+        m8: { d: m8Run.d, m: m8Run.m, evalMode: m8Run.evalMode, allEvalConverged: m8Run.allEvalConverged },
+        ts96: { B: ts96Run.B, evalMode: ts96Run.evalMode, allEvalConverged: ts96Run.allEvalConverged, evalResidual: ts96Run.history[0].evalResidual },
+        exactBudget: { budgetBytes: mfExactBytes, estimatedBytes: mfExactRun.estimatedBytes },
+      },
+      resourceCleanup: {
+        adaptiveNormal: leakAdaptNormal,
+        adaptiveInducedFailure: leakAdaptFail,
+        meshfreeNormal: leakMfNormal,
+        meshfreeInducedFailure: leakMfFail,
+      },
+      uncapturedErrors: uncaptured.length,
+    };
+    return "PASS EPI-11\n" + JSON.stringify(summary, null, 2);
+  } finally {
+    device.destroy();
+  }
+}
+
+try {
+  document.querySelector("pre").textContent = await run();
+} catch (e) {
+  document.querySelector("pre").textContent = "FAIL " + (e.stack || e.message);
+}
+</script></html>

@@ -309,5 +309,15 @@ Base `d526aa76c4d3201e2c041ed8c202a4dc099d8066`. Proposta técnica completa em [
 - **Parecer F9 final:** `accepted` (22/12/2026). Todos os pacotes `EPI-01` a `EPI-10` concluídos e auditados pela F9 dentro de `tests/performance/epi_webgpu/`, sem alterações em arquivos de produção, workers, ABI, Rust, Python, CI, `PROJECT_STATE.json` ou `tests/performance/webgpu/`.
 - **Estado de produção:** `production_enabled: false`. A integração efetiva na bancada de Controle Ótimo segue o plano coordenado `INT-01` (compilador seguro AST → WGSL + fechamento dos ajustes menores da F9) → `INT-02` (Worker + coleta física `ControlLab-suite/3`) → `INT-03` (UI opt-in + bateria obrigatória RK4 `f64`) → `MEPI-01` (extensão multiobjetivo futura), mediante acordo explícito entre frentes.
 
+## EPI-11 · Guardas, orçamento real, truncamento e liberação de recursos
+
+Base `1c72525fafecbe564a4f380355b165a7e2ce521e`. Harness em [epi11_guards.html](epi11_guards.html), resultados em [epi11-results.json](epi11-results.json). Reprodução: servir `tests/performance/epi_webgpu` localmente e abrir `epi11_guards.html` (exigir `PASS EPI-11`, `uncapturedErrors = 0` e 0 avisos WebGPU).
+
+- **Guardas pré-alocação e limites WGSL:** validados `MAX_ADAPTIVE_NODES = 400.000` e `MESHFREE_LIMITS.maxValidationPoints = 400.000` (prevenção de overflow `u32` na redução em escala `1e4`), `m ∈ [1, 8]`, `H ≤ 96` (TS-RBF), divisibilidade `d % m === 0`, `chainMode === 1 ⇒ d === 2m`, `B < N`, `maxNodes` finito positivo e `device.limits` (inclusive antes de `prolongPopulation`). Limites positivos `m = 8` (`d = 16`), `H = 96` (TS-RBF) e orçamento exato (`35.528 B` adaptativo e `41.348 B` sem malha) confirmados; 10 rejeições contratuais verificadas.
+- **Orçamento real de pico e limpeza determinística:** `estimateAdaptiveMemoryBytes` inclui sobreposição `finalPop`/`tables` e staging; `estimateMeshfreeBytes` contabiliza todos os buffers GPU + `328 B` de uniforms/contadores (sem `PhiVal` da CPU). Rastreamento via `Proxy` de `createBuffer`/`destroy` comprovou `leakedBuffers = 0` em execução normal (`144/144` adaptativo, `34/34` sem malha) e em falhas induzidas pós-alocação (`14/14` adaptativo, `12/12` sem malha).
+- **Truncamento e convergência explícitos:** `static_flow` 19×19 uniforme com `maxSweeps = 1` reporta `stopReason = "evaluation_truncated"`, `converged = false`, `truncated = true`, `acceptedGens = 0`, `maskMismatches = 0` e `maxValueDiff = 0,832283` contra oráculo `f64` (adaptativa não refina sobre estágio truncado). Término normal 9×9: `converged = true`, `maskMismatches = 0`, `maxValueDiff = 2,05e−5`. `meshfree.mjs` reporta explicitamente `evalMode = "fixed_sweeps_approximate"` e `allEvalConverged`.
+- **Parecer F9:** `accepted` (22/12/2026), com regressões limpas em `adaptive.html` e `meshfree.html`.
+
+
 
 

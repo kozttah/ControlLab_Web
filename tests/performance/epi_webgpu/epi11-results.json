@@ -1,0 +1,134 @@
+{
+  "schema": "EPI-11-guards/1",
+  "limits": {
+    "MAX_ADAPTIVE_NODES": 400000,
+    "MESHFREE_LIMITS": {
+      "minStateDim": 6,
+      "maxStateDim": 20,
+      "minControlDim": 1,
+      "maxControlDim": 8,
+      "maxTsHiddenUnits": 96,
+      "maxValidationPoints": 400000
+    }
+  },
+  "rejectionsCount": 10,
+  "rejections": [
+    {
+      "label": "adaptive_u32_overflow_nodes",
+      "error": "Malha inicial excede limite de nós seguro (400000)"
+    },
+    {
+      "label": "adaptive_maxNodes_NaN",
+      "error": "maxNodes deve ser finito >= 4"
+    },
+    {
+      "label": "adaptive_budget_minus_1",
+      "error": "Orçamento de memória insuficiente para malha inicial: 35528 > 35527"
+    },
+    {
+      "label": "adaptive_nx_lt_2",
+      "error": "Malha exige initialNx >= 2 e initialNy >= 2"
+    },
+    {
+      "label": "meshfree_m_gt_8",
+      "error": "Dimensão de controle m fora de [1, 8]: 9"
+    },
+    {
+      "label": "meshfree_ts_H_gt_96",
+      "error": "TS-RBF excede capacidade WGSL (H <= 96): 97"
+    },
+    {
+      "label": "meshfree_validation_u32_overflow",
+      "error": "validationPoints excede limite seguro de redução u32 (400000)"
+    },
+    {
+      "label": "meshfree_d_not_div_m",
+      "error": "Dinâmica em cadeia exige d divisível por m (7 / 2)"
+    },
+    {
+      "label": "meshfree_undamped_d_ne_2m",
+      "error": "Modo undamped exige d === 2*m"
+    },
+    {
+      "label": "meshfree_budget_minus_1",
+      "error": "Orçamento de memória excedido: 41348 > 41347"
+    }
+  ],
+  "adaptiveBoundary": {
+    "initMem9": 35528,
+    "stopReason": "memory_or_node_budget",
+    "peakEstimatedBytes": 35528,
+    "converged": true
+  },
+  "truncationUniform19x19": {
+    "stopReason": "evaluation_truncated",
+    "converged": false,
+    "truncated": true,
+    "acceptedGens": 0,
+    "finalResidual": 0.9090908765792847,
+    "oracle": {
+      "maskMismatches": 0,
+      "validCompared": 361,
+      "maxValueDiff": 0.8322834888837292
+    }
+  },
+  "truncationAdaptive": {
+    "stopReason": "evaluation_truncated",
+    "converged": false,
+    "levels": 1
+  },
+  "normalUniform9x9": {
+    "stopReason": "uniform_single_level",
+    "converged": true,
+    "oracle": {
+      "maskMismatches": 0,
+      "validCompared": 81,
+      "maxValueDiff": 0.000020491427597635337
+    }
+  },
+  "meshfreeBoundaries": {
+    "m8": {
+      "d": 16,
+      "m": 8,
+      "evalMode": "fixed_sweeps_approximate",
+      "allEvalConverged": false
+    },
+    "ts96": {
+      "B": 103,
+      "evalMode": "fixed_sweeps_approximate",
+      "allEvalConverged": false,
+      "evalResidual": 1.1955736875534058
+    },
+    "exactBudget": {
+      "budgetBytes": 41348,
+      "estimatedBytes": 41348
+    }
+  },
+  "resourceCleanup": {
+    "adaptiveNormal": {
+      "created": 144,
+      "destroyed": 144,
+      "leakedBuffers": 0,
+      "failed": false
+    },
+    "adaptiveInducedFailure": {
+      "created": 14,
+      "destroyed": 14,
+      "leakedBuffers": 0,
+      "failed": true
+    },
+    "meshfreeNormal": {
+      "created": 34,
+      "destroyed": 34,
+      "leakedBuffers": 0,
+      "failed": false
+    },
+    "meshfreeInducedFailure": {
+      "created": 12,
+      "destroyed": 12,
+      "leakedBuffers": 0,
+      "failed": true
+    }
+  },
+  "uncapturedErrors": 0
+}

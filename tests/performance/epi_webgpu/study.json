@@ -111,11 +111,14 @@
     },
     {
       "id": "EPI-08",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "depends": [
         "EPI-07C"
       ],
-      "acceptance": "Comparar malha adaptativa e uniforme em erro, custo e memória. Verificar interpolação após refino."
+      "acceptance": "Comparar malha adaptativa e uniforme em erro, custo e memória. Verificar interpolação após refino.",
+      "base": "6ef7de40e54ad497e12d23904df38e30802faee4",
+      "harness": "adaptive.html",
+      "evidence": "2026-12-22 F9 accepted. Chromium/SwiftShader PASS EPI-08 (console_warns=0) e regressão limpa EPI-01..05. Prolongamento não uniforme maxErr=3.46e-8; paridade B32/B1 maxDiff=0 (54 vs 1496 leituras); orçamento de memória respeitado (38340<=42000B); oráculo f64 convergiu nos 4 cenários (static_flow 12345/12346, static_flow_energy, double_integrator) com maskMismatches=0 e maxFp32Fp64Diff<=5.99e-5. Ver adaptive-results.json e README."
     },
     {
       "id": "EPI-09",

@@ -239,3 +239,29 @@ Os ciclos usam ordem fixa crescente de bloco e descartam a primeira geração na
 F9 confirmou as medições. Cada ambiente reproduziu a mesma população final e as mesmas decisões entre blocos. Nas três malhas maiores, os blocos coincidiram nos valores e na parada em 17 varreduras. B32 teve menor mediana em 13 dos 15 casos em primeiro plano. É a primeira opção a testar no EPI-08. Manter B1 como referência e comparar B8 e B16 no Adreno. Uma rodada por configuração, sem alteração do padrão de produção.
 
 As duas execuções de 12345 reproduziram todos os hashes dentro de cada ambiente. Entre ambientes a população inicial coincidiu e os hashes divergiram na primeira geração. O diagnóstico usa uma execução por semente (12345 e 12346) e geometria, sem duplicar a repetição de controle. Nas quatro rodadas, o replay por interpolação dos sucessores chegou em todos os nós. Persistem diferenças de duração com a GPU. No tablet os nós 702, 941, 942 e 959 do caso 3D com 12346 chegaram um passo antes em f64. No celular há três diferenças de duração excluindo a repetição de controle. Investigar no refino. A equivalência da interpolação é específica dos integradores testados. O aceite deste pacote cobre medição e paridade entre blocos, sem liberar o solver na bancada.
+
+## EPI-08 · Malha adaptativa (Grüne) e dinâmicas não lineares
+
+Base `6ef7de40e54ad497e12d23904df38e30802faee4`. Implementação em [adaptive.mjs](adaptive.mjs), harness em [adaptive.html](adaptive.html) e resultados em [adaptive-results.json](adaptive-results.json). Reprodução: servir `tests/performance/epi_webgpu` via `python3 -m http.server 8080 --bind 127.0.0.1 --directory tests/performance/epi_webgpu` e abrir `http://127.0.0.1:8080/adaptive.html` (exigir `PASS EPI-08` e 0 avisos WebGPU).
+
+### Fundamentação e arquitetura GPU
+- **Malha tensorial não uniforme conforme:** eixos `xs[0..nx-1]`, `ys[0..ny-1]` residentes na GPU com busca binária `O(log n)` por dimensão, interpolação bilinear positiva e regra conservadora de inviabilidade (peso positivo em nó `< 0` propaga `-1`). Sem nós pendentes (*hanging nodes*) nem retriangulação.
+- **Separação dinâmica vs. custo (pronta para MEPI):** `step_dynamics` (RK2/Heun com verificação de domínio no estágio intermediário e final) é independente de `stage_cost` (regra trapezoidal). Cobre dois modelos não triviais: campo de fluxo estático não linear (`static_flow` tempo mínimo e `static_flow_energy` quadrático, classe do artigo Campos et al. 2024/2025) e duplo integrador acoplado com curva de comutação (`double_integrator`).
+- **Jacobi agrupado (`B32` como primeira opção, preservando `B1`, `B8`, `B16`):** mesma preservação da primeira condição de parada do EPI-07C. Em `static_flow`, `B32` e `B1` coincidiram bit a bit (`maxDiff = 0`), reduzindo leituras de resíduo de 1.496 para 54 (~27,7× menos sincronizações).
+- **Indicador de Grüne e critério de parada:** `DEFECT_SHADER` avalia o defeito amostrado de Bellman em 5 pontos internos por célula (centro + 2 por eixo, alinhado a `adaptive_tensor.py`), contraste direcional por eixo e salto de política nos cantos. Seleção de novos nós por Dörfler (60%) ponderada pelo volume e normalizada pelo custo marginal de nós. Parada sem limite arbitrário de níveis: encerra por `defect_tolerance`, `memory_or_node_budget` configurável ou resolução FP32. Prolongamento de toda a população de políticas na GPU (`PROLONG_SHADER`, erro afim máximo `3,46e−8`).
+- **Aceitação da elite:** audita a titular (coluna 0) antes de `g=0` e rejeita candidatas com avaliação truncada, perda de chegadas em malha fechada ou regressão além de `slack`, preservando a titular na coluna 0.
+
+### Comparação uniforme vs. adaptativa (64 sondas RK4 `f64` fora dos nós, Chromium/SwiftShader)
+
+| Problema (semente) | Uniforme grossa (81n, 45 KB) | Adaptativa Grüne (nós / KB / custo) | Uniforme fina (361n, 198 KB) | Chegadas | Erro FP32 vs f64 (`maskMismatch`) |
+| --- | ---: | --- | ---: | ---: | ---: |
+| `static_flow` (12345) | 0,5391 | 308n · 169 KB · **0,4891** | 0,5234 | 64/64 | `1,13e−5` (0) |
+| `static_flow` (12346) | 0,5312 | 320n · 176 KB · **0,4844** | 0,5203 | 64/64 | `1,13e−5` (0) |
+| `static_flow_energy` (12345) | 0,5555 | 306n · 168 KB · **0,5358** | 0,5606 | 64/64 | `1,07e−5` (0) |
+| `double_integrator` (12345) | 1,8016 | 320n · 176 KB · **1,4938** | 2,3484 | 64/64 | `5,99e−5` (0) |
+
+### Parecer F9 e limitações conhecidas
+- **Parecer F9:** `accepted` (22/12/2026, escopo `research_only`). Regressão limpa em `EPI-01..05` e zero violações de domínio ou controle nas sondas `f64`.
+- **Assimetria multinível:** a vantagem de custo da malha adaptativa combina refino anisotrópico e aquecimento multinível (24–30 gerações acumuladas em 4–5 níveis vs. 8 gerações a frio na uniforme fina), refletido no tempo total maior (~2,2–2,4 s vs. ~1,2–1,6 s em SwiftShader).
+- **Limitações registradas para EPI-09/EPI-10:** (i) acumulador `u32` em `counts[5]` (escala `1e4`) exigirá redução em float/64-bit acima de ~429k nós; (ii) pico transitório de VRAM na cópia de `finalPop` antes do `finally`; (iii) em `double_integrator`, a fronteira da região fisicamente incontrolável mantém `finalMaxDefect ≈ 0,885`, levando o refino ao orçamento de nós/memória.
+

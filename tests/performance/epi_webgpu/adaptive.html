@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="pt-BR"><meta charset="utf-8">
+<title>EPI-08 · Malha Adaptativa (Grüne) em WebGPU</title>
+<h1>EPI-08 · Malha Adaptativa (Grüne) + Dinâmicas Não Lineares</h1>
+<pre>Executando EPI-08…</pre>
+<script type="module">
+import {
+  PROBLEMS,
+  uniformAxis,
+  createAdaptiveContext,
+  prolongPopulation,
+  solveAdaptiveEPI,
+  verifyClosedLoopF64,
+  fixedPolicyOracleF64,
+} from "./adaptive.mjs";
+
+function assert(cond, msg) {
+  if (!cond) throw new Error(msg);
+}
+
+// Deterministic off-grid probe points inside [-0.85, 0.85]^2 excluding target.
+function makeProbes(spec, count = 64, seed = 202608) {
+  const pts = [];
+  const [rx, ry] = spec.targetHalf;
+  let st = seed >>> 0;
+  const rnd = () => {
+    st = (Math.imul(1664525, st) + 1013904223) >>> 0;
+    return (st >>> 8) / 16777216;
+  };
+  while (pts.length < count) {
+    const x = -0.82 + 1.64 * rnd();
+    const y = -0.82 + 1.64 * rnd();
+    if (Math.abs(x) <= rx * 1.15 && Math.abs(y) <= ry * 1.15) continue;
+    // For double integrator, skip physically uncontrollable high-speed corners (x + 0.5*y*|y| outside [-1,1])
+    if (spec.id === 0) {
+      const stopX = x + 0.5 * y * Math.abs(y);
+      if (Math.abs(stopX) > 0.85) continue;
+    }
+    pts.push([x, y]);
+  }
+  return pts;
+}
+
+async function testProlongationExactness(device) {
+  const ctx = await createAdaptiveContext(device);
+  const oldXs = new Float32Array([-1.0, -0.3, 0.25, 1.0]);
+  const oldYs = new Float32Array([-1.0, -0.5, 0.4, 1.0]);
+  const newXs = new Float32Array([-1.0, -0.65, -0.3, -0.025, 0.25, 0.625, 1.0]);
+  const newYs = new Float32Array([-1.0, -0.75, -0.5, -0.05, 0.4, 0.7, 1.0]);
+  const p = 2;
+  const oldData = new Float32Array(2 * oldXs.length * oldYs.length * p);
+  for (let iy = 0; iy < oldYs.length; iy++) {
+    for (let ix = 0; ix < oldXs.length; ix++) {
+      const node = iy * oldXs.length + ix;
+      const x = oldXs[ix], y = oldYs[iy];
+      // Affine function u0 = 0.4*x - 0.3*y, u1 = -0.2*x + 0.5*y (reproduced exactly by bilinear)
+      for (let k = 0; k < p; k++) {
+        const s = k === 0 ? 1 : 0.5;
+        oldData[2 * (node * p + k)] = s * (0.4 * x - 0.3 * y);
+        oldData[2 * (node * p + k) + 1] = s * (-0.2 * x + 0.5 * y);
+      }
+    }
+  }
+  const oldBuf = device.createBuffer({
+    size: oldData.byteLength,
+    usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+  });
+  device.queue.writeBuffer(oldBuf, 0, oldData);
+  const newBuf = await prolongPopulation(ctx, oldXs, oldYs, newXs, newYs, oldBuf, p, [[-1, 1], [-1, 1]]);
+  const read = device.createBuffer({ size: newBuf.size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+  try {
+    const enc = device.createCommandEncoder();
+    enc.copyBufferToBuffer(newBuf, 0, read, 0, newBuf.size);
+    device.queue.submit([enc.finish()]);
+    await read.mapAsync(GPUMapMode.READ);
+    const out = new Float32Array(read.getMappedRange()).slice();
+    read.unmap();
+    let maxErr = 0;
+    for (let iy = 0; iy < newYs.length; iy++) {
+      for (let ix = 0; ix < newXs.length; ix++) {
+        const node = iy * newXs.length + ix;
+        const x = newXs[ix], y = newYs[iy];
+        for (let k = 0; k < p; k++) {
+          const s = k === 0 ? 1 : 0.5;
+          const e0 = Math.abs(out[2 * (node * p + k)] - s * (0.4 * x - 0.3 * y));
+          const e1 = Math.abs(out[2 * (node * p + k) + 1] - s * (-0.2 * x + 0.5 * y));
+          maxErr = Math.max(maxErr, e0, e1);
+        }
+      }
+    }
+    assert(maxErr < 1e-6, "Erro de prolongamento não uniforme: " + maxErr);
+    return { maxErr };
+  } finally {
+    oldBuf.destroy(); newBuf.destroy(); read.destroy();
+  }
+}
+
+async function runComparison(device, problemName, seed = 12345) {
+  const spec = PROBLEMS[problemName];
+  const probes = makeProbes(spec, 64, 202608 + spec.id * 17);
+
+  // 1. Uniform coarse (9x9 = 81 nodes)
+  const coarse = await solveAdaptiveEPI(device, {
+    problem: problemName, initialNx: 9, initialNy: 9, policies: 16,
+    generationsPerLevel: 8, seed, block: 32, adaptive: false,
+  });
+  const coarseEval = verifyClosedLoopF64(coarse.xs, coarse.ys, coarse.elite, coarse.values, spec, probes);
+
+  // 2. Adaptive (starts 9x9, refines via Grüne defect up to maxNodes=320)
+  const adaptive = await solveAdaptiveEPI(device, {
+    problem: problemName, initialNx: 9, initialNy: 9, policies: 16,
+    generationsPerLevel: 6, seed, block: 32, adaptive: true,
+    defectTolerance: 0.025, maxNodes: 320, budgetBytes: 8 * 1024 * 1024,
+  });
+  const adaptiveEval = verifyClosedLoopF64(adaptive.xs, adaptive.ys, adaptive.elite, adaptive.values, spec, probes);
+
+  // Independent f64 Gauss-Seidel oracle check on the final adaptive nonuniform mesh
+  const oracle = fixedPolicyOracleF64(adaptive.xs, adaptive.ys, adaptive.elite, spec);
+  let maxFp32Fp64Diff = 0;
+  let validCompared = 0;
+  let maskMismatches = 0;
+  for (let i = 0; i < adaptive.values.length; i++) {
+    const a = adaptive.values[i], b = oracle.values[i];
+    if ((a < 0) !== (b < 0)) {
+      maskMismatches++;
+    } else if (a >= 0 && b >= 0) {
+      maxFp32Fp64Diff = Math.max(maxFp32Fp64Diff, Math.abs(a - b));
+      validCompared++;
+    }
+  }
+
+  // 3. Uniform matched-budget (19x19 = 361 nodes)
+  const fine = await solveAdaptiveEPI(device, {
+    problem: problemName, initialNx: 19, initialNy: 19, policies: 16,
+    generationsPerLevel: 8, seed, block: 32, adaptive: false,
+  });
+  const fineEval = verifyClosedLoopF64(fine.xs, fine.ys, fine.elite, fine.values, spec, probes);
+
+  const summarize = (r, ev) => ({
+    nodes: r.nodes,
+    nx: r.xs.length,
+    ny: r.ys.length,
+    levels: r.stages.length,
+    stopReason: r.stopReason,
+    estimatedBytes: r.estimatedBytes,
+    totalMs: Number(r.totalMs.toFixed(1)),
+    finalMaxDefect: Number((r.stages.at(-1)?.maxDefect ?? 0).toFixed(5)),
+    closedLoop: ev,
+  });
+
+  return {
+    problem: problemName,
+    seed,
+    oracleConverged: oracle.converged,
+    oracleValidCompared: validCompared,
+    maskMismatches,
+    maxFp32Fp64Diff,
+    coarse: summarize(coarse, coarseEval),
+    adaptive: summarize(adaptive, adaptiveEval),
+    uniformFine: summarize(fine, fineEval),
+    adaptiveAxes: { xs: adaptive.xs.map(v => Number(v.toFixed(4))), ys: adaptive.ys.map(v => Number(v.toFixed(4))) },
+  };
+}
+
+async function run() {
+  const adapter = await navigator.gpu?.requestAdapter();
+  if (!adapter) throw new Error("WebGPU indisponível");
+  const device = await adapter.requestDevice();
+  try {
+    // 1. Prolongation exactness on nonuniform tensor mesh
+    const prolongCheck = await testProlongationExactness(device);
+
+    // 2. Block parity B32 vs B1 on adaptive static_flow
+    const b32 = await solveAdaptiveEPI(device, {
+      problem: "static_flow", initialNx: 7, initialNy: 7, policies: 12,
+      generationsPerLevel: 3, seed: 12345, block: 32, adaptive: true, maxNodes: 120,
+    });
+    const b1 = await solveAdaptiveEPI(device, {
+      problem: "static_flow", initialNx: 7, initialNy: 7, policies: 12,
+      generationsPerLevel: 3, seed: 12345, block: 1, adaptive: true, maxNodes: 120,
+    });
+    assert(b32.nodes === b1.nodes && b32.xs.length === b1.xs.length && b32.ys.length === b1.ys.length,
+      "Divergência de malha entre B32 e B1");
+    let blockMaxDiff = 0;
+    for (let i = 0; i < b32.values.length; i++) {
+      blockMaxDiff = Math.max(blockMaxDiff, Math.abs(b32.values[i] - b1.values[i]));
+    }
+    assert(blockMaxDiff === 0, "Divergência de valor entre B32 e B1: " + blockMaxDiff);
+
+    // 3. Configurable memory budget enforcement (no arbitrary level cap)
+    const tightBudget = await solveAdaptiveEPI(device, {
+      problem: "static_flow", initialNx: 7, initialNy: 7, policies: 12,
+      generationsPerLevel: 2, seed: 12345, block: 32, adaptive: true,
+      defectTolerance: 1e-6, maxNodes: 10000, budgetBytes: 42000,
+    });
+    assert(tightBudget.stopReason === "memory_or_node_budget",
+      "Orçamento de memória não respeitado: " + tightBudget.stopReason);
+    assert(tightBudget.estimatedBytes <= 42000, "Memória excedeu orçamento");
+
+    // 4. Benchmarks: static_flow (min-time), static_flow_energy (quadratic), double_integrator (coupled)
+    const flowMinTime = await runComparison(device, "static_flow", 12345);
+    const flowMinTimeSeed2 = await runComparison(device, "static_flow", 12346);
+    const flowEnergy = await runComparison(device, "static_flow_energy", 12345);
+    const doubleInt = await runComparison(device, "double_integrator", 12345);
+
+    // Core scientific assertions
+    assert(flowMinTime.adaptive.nodes > flowMinTime.coarse.nodes, "Malha adaptativa não refinou static_flow");
+    assert(flowMinTime.adaptive.closedLoop.controlViolations === 0, "Violação de controle em static_flow");
+    assert(flowMinTime.adaptive.closedLoop.arrivalRate >= 0.90,
+      "Taxa de chegada baixa em static_flow: " + flowMinTime.adaptive.closedLoop.arrivalRate);
+    assert(flowEnergy.adaptive.closedLoop.controlViolations === 0, "Violação de controle em static_flow_energy");
+    assert(flowEnergy.adaptive.closedLoop.arrivalRate >= 0.90,
+      "Taxa de chegada baixa em static_flow_energy: " + flowEnergy.adaptive.closedLoop.arrivalRate);
+    assert(doubleInt.adaptive.closedLoop.controlViolations === 0, "Violação de controle em double_integrator");
+    assert(doubleInt.adaptive.closedLoop.arrivalRate >= 0.70,
+      "Taxa de chegada baixa em double_integrator: " + doubleInt.adaptive.closedLoop.arrivalRate);
+    for (const cmp of [flowMinTime, flowMinTimeSeed2, flowEnergy, doubleInt]) {
+      assert(cmp.oracleConverged, "Oráculo f64 não convergiu em " + cmp.problem);
+      assert(cmp.maxFp32Fp64Diff < 5e-3,
+        "Divergência FP32 vs FP64 excessiva em " + cmp.problem + ": " + cmp.maxFp32Fp64Diff);
+    }
+
+    const summary = {
+      schema: "EPI-08-adaptive/1",
+      prolongCheck,
+      blockParity: { b32Nodes: b32.nodes, b1Nodes: b1.nodes, maxDiff: blockMaxDiff, b32Reads: b32.stages.reduce((s, x) => s + x.reads, 0), b1Reads: b1.stages.reduce((s, x) => s + x.reads, 0) },
+      budgetEnforcement: { stopReason: tightBudget.stopReason, nodes: tightBudget.nodes, estimatedBytes: tightBudget.estimatedBytes, budgetBytes: 42000 },
+      comparisons: [flowMinTime, flowMinTimeSeed2, flowEnergy, doubleInt],
+    };
+    return "PASS EPI-08\n" + JSON.stringify(summary, null, 2);
+  } finally {
+    device.destroy();
+  }
+}
+
+try {
+  document.querySelector("pre").textContent = await run();
+} catch (e) {
+  document.querySelector("pre").textContent = "FAIL " + (e.stack || e.message);
+}
+</script></html>

@@ -208,3 +208,34 @@ Na página portátil com busca e EPI, os oito ciclos mantiveram população fina
 | 1105 | 174 | 174 | 29 | 17 | 12 |
 
 Os ciclos usam ordem fixa crescente de bloco e descartam a primeira geração na mediana. Considerar efeito de aquecimento e comparar também a ordem rotativa nas malhas maiores. Não converter redução de leituras em ganho de tempo. Aguardar medições físicas antes de recomendar bloco ou alterar o padrão. Conferir erros, visibilidade, adaptador, hashes, trajetórias e motivos de rejeição na retomada.
+
+### Fechamento EPI-07C · 22/12/2026
+
+[Dados de hardware](hardware-07c.json) do coletor 4b52f64a9c431beabc0f72e53a6a1f0d57a0d985. Medianas em ms por geração para 221 e 1105 nós, por avaliação de duas políticas fixas para as malhas maiores. Ganho do melhor bloco frente a B1. Firefox ficou em segundo plano em parte do teste e não identificou o adaptador, portanto seus tempos são exploratórios.
+
+| Ambiente | Nós | B1 | B8 | B16 | B32 | Melhor bloco | Ganho |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Valhall | 221 | 154,4 | 64,1 | 59,4 | 58,2 | 32 | 2,65× |
+| Valhall | 1105 | 165,5 | 65,1 | 41,6 | 34,6 | 32 | 4,78× |
+| Valhall | 4096 | 53,5 | 14,6 | 11,6 | 10,5 | 32 | 5,10× |
+| Valhall | 16384 | 51,1 | 14,2 | 11,4 | 11,2 | 32 | 4,56× |
+| Valhall | 65536 | 131,0 | 54,6 | 55,3 | 50,4 | 32 | 2,60× |
+| Adreno 7xx | 221 | 117,3 | 48,4 | 38,1 | 42,3 | 16 | 3,08× |
+| Adreno 7xx | 1105 | 100,5 | 29,1 | 24,1 | 23,4 | 32 | 4,29× |
+| Adreno 7xx | 4096 | 51,5 | 13,8 | 10,5 | 7,7 | 32 | 6,69× |
+| Adreno 7xx | 16384 | 49,6 | 13,4 | 13,2 | 12,5 | 32 | 3,97× |
+| Adreno 7xx | 65536 | 52,3 | 26,0 | 29,1 | 28,6 | 8 | 2,01× |
+| Intel Gen9 | 221 | 110,0 | 34,1 | 29,6 | 26,0 | 32 | 4,23× |
+| Intel Gen9 | 1105 | 113,0 | 35,0 | 28,7 | 25,6 | 32 | 4,41× |
+| Intel Gen9 | 4096 | 58,6 | 11,3 | 10,3 | 6,8 | 32 | 8,62× |
+| Intel Gen9 | 16384 | 58,0 | 12,2 | 9,8 | 7,1 | 32 | 8,17× |
+| Intel Gen9 | 65536 | 56,8 | 16,8 | 13,0 | 12,4 | 32 | 4,58× |
+| Firefox | 221 | 4057,0 | 1687,0 | 1501,0 | 1488,0 | 32 | 2,73× |
+| Firefox | 1105 | 4291,0 | 1676,0 | 1453,0 | 1371,0 | 32 | 3,13× |
+| Firefox | 4096 | 1937,0 | 530,0 | 412,0 | 313,0 | 32 | 6,19× |
+| Firefox | 16384 | 1938,0 | 519,0 | 420,0 | 316,0 | 32 | 6,13× |
+| Firefox | 65536 | 1926,0 | 513,0 | 424,0 | 315,0 | 32 | 6,11× |
+
+F9 confirmou as medições. Cada ambiente reproduziu a mesma população final e as mesmas decisões entre blocos. Nas três malhas maiores, os blocos coincidiram nos valores e na parada em 17 varreduras. B32 teve menor mediana em 13 dos 15 casos em primeiro plano. É a primeira opção a testar no EPI-08. Manter B1 como referência e comparar B8 e B16 no Adreno. Uma rodada por configuração, sem alteração do padrão de produção.
+
+As duas execuções de 12345 reproduziram todos os hashes dentro de cada ambiente. Entre ambientes a população inicial coincidiu e os hashes divergiram na primeira geração. O diagnóstico usa uma execução por semente (12345 e 12346) e geometria, sem duplicar a repetição de controle. Nas quatro rodadas, o replay por interpolação dos sucessores chegou em todos os nós. Persistem diferenças de duração com a GPU. No tablet os nós 702, 941, 942 e 959 do caso 3D com 12346 chegaram um passo antes em f64. No celular há três diferenças de duração excluindo a repetição de controle. Investigar no refino. A equivalência da interpolação é específica dos integradores testados. O aceite deste pacote cobre medição e paridade entre blocos, sem liberar o solver na bancada.

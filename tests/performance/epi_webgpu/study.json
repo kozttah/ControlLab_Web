@@ -10,12 +10,7 @@
     "Rust MAX",
     "EXT-WEBGPU-OPTIMAL"
   ],
-  "reservation": {
-    "package": "EPI-07C",
-    "agent": "Codex EPI",
-    "date": "2026-12-22",
-    "base": "d441d2c7d4ad43f76dbb238db9263e31b1690ee9"
-  },
+  "reservation": null,
   "packages": [
     {
       "id": "EPI-01",
@@ -104,19 +99,15 @@
     },
     {
       "id": "EPI-07C",
-      "status": "IN_PROGRESS",
+      "status": "ACCEPTED_BY_F9",
       "depends": [
         "EPI-07B"
       ],
       "acceptance": "Comparar blocos 1/8/16/32 preservando a parada, verificar paridade e sincronizações em 4096, 16384 e 65536 nós. Medir hardware físico antes de recomendar configuração.",
       "base": "3839d293a4feb94db94eea12b14c219cc1f3d346",
       "harness": "pack-suite.mjs",
-      "pending": [
-        "physical_mobile",
-        "physical_desktop",
-        "F9 hardware review"
-      ],
-      "evidence": "F9 aceitou implementação local em SwiftShader. Ver README e block-results.json. Pacote em andamento até a medição física de ControlLab-suite/2."
+      "pending": [],
+      "evidence": "F9 accepted. Quatro ensaios ControlLab-suite/2, paridade intra-ambiente. B32 venceu 13/15 casos em primeiro plano. Firefox exploratório. Ver hardware-07c.json e README para tempos e diferenças de duração."
     },
     {
       "id": "EPI-08",

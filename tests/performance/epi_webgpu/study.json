@@ -10,12 +10,7 @@
     "Rust MAX",
     "EXT-WEBGPU-OPTIMAL"
   ],
-  "reservation": {
-    "package": "EPI-03",
-    "agent": "Codex EPI",
-    "date": "2026-12-22",
-    "base": "1864a1b49060902e9006b47984409dfd421325db"
-  },
+  "reservation": null,
   "packages": [
     {
       "id": "EPI-01",
@@ -36,11 +31,14 @@
     },
     {
       "id": "EPI-03",
-      "status": "IN_PROGRESS",
+      "status": "ACCEPTED_BY_F9",
       "depends": [
         "EPI-02"
       ],
-      "acceptance": "Avaliar políticas fixas em malha 2D com interpolação harmônica. Verificar solução analítica, alvo, saída, saturação e limite de varreduras."
+      "acceptance": "Avaliar políticas fixas em malha 2D com interpolação harmônica. Verificar solução analítica, alvo, saída, saturação e limite de varreduras.",
+      "base": "fb5d484dfae2545560fa168207f64401841f9b40",
+      "harness": "evaluation.html",
+      "evidence": "2026-12-22 F9 accepted. Chromium/SwiftShader PASS EPI-03, 4 avaliações e 4 rejeições. EPI-01 e EPI-02 PASS. Integradores 2D, semente 12345, condições e oráculos no README. Convergência numérica não certifica chegada."
     },
     {
       "id": "EPI-04",

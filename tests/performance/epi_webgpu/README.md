@@ -54,3 +54,28 @@ O contador i = (nó × P + política) × m + componente indexa o buffer de açõ
 A função plan verifica os limites do dispositivo e exige orçamento explícito. Para N nós, P políticas e m componentes, os três buffers solicitam 4NPm + 8m + 16 bytes. Exclui alinhamento do driver, compilação, buffers futuros de valores e cópia temporária de teste (4NPm). O gerador não lê ações na CPU. O teste lê para comparar com um oráculo BigInt em caixas binárias exatas. Tratar falhas de inicialização e perda do dispositivo no chamador.
 
 Verificação em Chromium/SwiftShader com sementes 12345, 12346 e 4294967295. Caso principal de 65 × 7 × 3, 1365 escalares, 22 grupos de 64, 5500 bytes residentes. Repetição e variação, casos de 1, 63, 64 e 65 elementos e dez rejeições de entradas ou recursos inválidos. O planejamento 2D usa limites simulados, sem medição de velocidade em GPU física.
+
+## EPI-03 · Avaliação de políticas fixas
+
+No mesmo servidor abrir http://127.0.0.1:8080/evaluation.html e exigir PASS EPI-03. Repetir population.html e switching.html. Importar evaluate de evaluation.mjs para uma população de duas componentes, nx × ny nós e P políticas:
+
+```js
+const result = await evaluate(device, population.actions, {
+  nx, ny, policies: P, g: 1, tolerance: 1e-6, maxSweeps: 128,
+  budgetBytes: 8*nx*ny*P + 24
+});
+try {
+  // Se result.converged, submeter a próxima etapa com result.values.
+  // O índice de cada escalar é (y*nx + x)*P + política.
+} finally {
+  result.destroy();
+}
+```
+
+Dois integradores independentes em coordenadas de malha, passo espacial e temporal unitário, sucessor q = (x,y) + u e custo integrado constante g positivo normal em FP32. Ações finitas na ordem do EPI-02. Domínio fechado [0,nx−1] × [0,ny−1]. A borda x=0 é absorvente e vale zero independentemente da ação. A chegada é verificada no fim do passo. Ultrapassar a borda é saída, sem localização de evento no interior do passo.
+
+Jacobi inicializa os demais valores em 1. Cada política interpola bilinearmente os próprios valores transformados antes da atualização harmônica. Saída ou vizinho inviável com peso positivo em FP32 produz −1. Peso zero não propaga inviabilidade. Essa regra conservadora exige todo o suporte viável. Valor 1 pode representar ciclo sem chegada, saturação numérica ou informação ainda não propagada.
+
+A CPU lê quatro bytes por varredura com o máximo absoluto da mudança entre iteradas, incluindo mudanças da máscara. converged indica parada numérica, sem certificar chegada, erro verdadeiro ou otimalidade. Se esgotar o limite sem satisfazer o teste, não promover a política. O orçamento adicional cobre duas tabelas FP32 e 24 bytes para parâmetros, redução e leitura. Exclui população, alocações internas do driver e cópia integral exclusiva do teste. Despacho linear de 64 linhas por grupo, limitado pelo dispositivo. No EPI-04 combinar validade, valor e ações na GPU e verificar separadamente a chegada ao alvo.
+
+Chromium/SwiftShader, semente 12345, 6 × 3 nós e 6 políticas. Controle (−1,0) dá custo gx e valor gx/(1+gx). Para g=0,5 a solução é atingida em cinco avanços e confirmada na sexta varredura. Para g=1 uma varredura dá mudança máxima 0,5 e parada truncada. Em população mista, q=(1,25; 0,5) interpola 25/48 e resulta em 48/71 após um passo de custo 1. Tolerância absoluta do oráculo 2e−6. Casos adicionais cobrem saída propagada, alvo, ciclo estacionário, custo 2²⁶ arredondado após transformação para 1, estêncil inválido e quatro rejeições de configuração. Sem medição em GPU física.

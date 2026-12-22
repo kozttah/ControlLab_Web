@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="pt-BR"><meta charset="utf-8">
+<title>EPI-03 · Avaliação de políticas</title>
+<h1>EPI-03 · Avaliação de políticas</h1>
+<pre>Verificando WebGPU…</pre>
+<script type="module">
+import {initialize} from "./population.mjs";
+import {evaluate} from "./evaluation.mjs";
+function assert(ok,label) { if (!ok) throw Error(label); }
+async function run() {
+  const adapter=await navigator.gpu?.requestAdapter();
+  if (!adapter) throw Error("WebGPU indisponível");
+  const device=await adapter.requestDevice();
+  const nx=6, ny=3, policies=6, n=nx*ny*policies;
+  const opt={nx,ny,policies,budgetBytes:8*n+24,tolerance:0};
+  const idx=(x,y,p)=>((y*nx+x)*policies+p);
+  let pop;
+  try {
+    pop=await initialize(device,{nodes:nx*ny,policies,bounds:[[-1,-1],[0,0]],seed:12345,budgetBytes:4096});
+    async function test(options,check) {
+      const r=await evaluate(device,pop.actions,{...opt,...options});
+      let read;
+      try {
+        read=device.createBuffer({size:4*n,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ});
+        const enc=device.createCommandEncoder();
+        enc.copyBufferToBuffer(r.values,0,read,0,4*n);
+        device.queue.submit([enc.finish()]);
+        await read.mapAsync(GPUMapMode.READ);
+        const a=new Float32Array(read.getMappedRange()).slice();
+        read.unmap();
+        check(r,(x,y,p)=>a[idx(x,y,p)]);
+      } finally {read?.destroy(); r.destroy();}
+    }
+    function close(a,b) { assert(Math.abs(a-b)<2e-6,a+" vs "+b); }
+    await test({g:0.5},(r,v)=>{
+      assert(r.converged && r.sweeps===6 && r.residual===0,"Parada");
+      for(let x=0;x<nx;x++) for(let y=0;y<ny;y++) for(let p=0;p<policies;p++)
+        close(v(x,y,p),x/(2+x));
+    });
+    await test({maxSweeps:1},(r,v)=>{
+      assert(!r.converged && r.residual===0.5 && r.sweeps===1,"Truncamento");
+      assert(v(1,0,0)===0.5 && v(2,0,0)===1,"Jacobi");
+    });
+    const u=new Float32Array(n*2);
+    for(let y=0;y<ny;y++) for(let x=0;x<nx;x++) {
+      const controls=[[-1,0],[1,0],[0,0],[-x,0],
+        x===3 && y===0 ? [-1.75,0.5] : [y===0?-1:-x,0],
+        [0,y===0?0.5:3]];
+      controls.forEach((pair,p)=>u.set(pair,2*idx(x,y,p)));
+    }
+    device.queue.writeBuffer(pop.actions,0,u);
+    await test({},(r,v)=>{
+      assert(r.converged && r.sweeps===6,"Propagação");
+      for(let y=0;y<ny;y++) for(let x=0;x<nx;x++) {
+        close(v(x,y,0),x/(1+x));
+        assert(v(x,y,1)===(x?-1:0),"Saída");
+        assert(v(x,y,2)===(x?1:0),"Saturação");
+        assert(v(x,y,3)===(x?0.5:0),"Chegada");
+        assert(v(x,y,5)===(x?-1:0),"Estêncil inválido");
+      }
+      // (1.25,0.5) interpolates 1/2, 2/3, 1/2, 1/2 to 25/48.
+      close(v(3,0,4),48/71);
+    });
+    await test({g:2**26},(r,v)=>{
+      assert(r.converged && v(1,0,3)===1 && v(5,0,1)===-1,"Custo grande");
+    });
+    for(const change of [{g:0},{maxSweeps:0},{budgetBytes:opt.budgetBytes-1},{nx:7}]) {
+      try {
+        const r=await evaluate(device,pop.actions,{...opt,...change});
+        r.destroy();
+        throw Error("Entrada aceita");
+      } catch(e) {if(!(e instanceof RangeError)) throw e;}
+    }
+    return "PASS EPI-03 · 6 políticas × 18 nós · 4 avaliações e 4 rejeições";
+  } finally {pop?.destroy();device.destroy();}
+}
+try {document.querySelector("pre").textContent=await run();}
+catch(e) {document.querySelector("pre").textContent="FAIL "+e.message;}
+</script></html>

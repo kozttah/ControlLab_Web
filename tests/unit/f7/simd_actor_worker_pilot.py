@@ -15,6 +15,8 @@ import tempfile
 from pathlib import Path
 from statistics import median, quantiles
 
+from control_lab.core.meshless import MeshlessProblem
+from control_lab.core.rpc_meshless import budget
 from scripts import browser_harness as bh
 from tests.performance import test_rust_cov_profiles as cov
 
@@ -72,6 +74,9 @@ def run_arm(dist, key, payload, mode):
         result.update(browser=h.version, worker_init_ms=h.page.evaluate("() => f9InitMs"))
         for stage in ("warmup", "measured"):
             result[stage] = cov.trial(h, mode, copy.deepcopy(payload), "meshless_train", True)
+            for name, entry in result[stage].items():
+                assert "transport_failure" not in entry, (name, entry)
+                assert entry["rpc"].get("error") is None, (name, entry["rpc"].get("error"))
             cov.provenance_check(key, mode, result[stage])
         try:
             next(fixture)
@@ -125,6 +130,20 @@ def check_pair(key, oracle, stock, candidate):
     }
 
 
+def pilot_profile(dimension):
+    payload = cov.profile_fixture(dimension, "harmonic_vi")
+    # Match the isolated SIMD pilot widths. The original short profile is
+    # inadmissible at 137 points, and effective admitted rows must also exceed
+    # actor parameter count. Increase points identically for every arm.
+    width = 32 if dimension == 6 else 64
+    payload["actor_hidden_layers"] = [width, width]
+    payload["training"]["points"] = 3072 if dimension == 6 else 12288
+    problem = MeshlessProblem.from_dict(payload)
+    budget(problem, critic_only=True)
+    budget(problem, refit=True)
+    return payload
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--dist", type=Path, required=True)
@@ -144,10 +163,7 @@ def main():
     assert wasm_sha == args.stock_sha
     assert sha(args.candidate.read_bytes()) == args.candidate_sha != args.stock_sha
     key = f"{args.dimension}d-harmonic_vi"
-    payload = cov.profile_fixture(args.dimension, "harmonic_vi")
-    # Use the widths actually studied by the isolated kernel, not the tiny CI fixture.
-    width = 32 if args.dimension == 6 else 64
-    payload["actor_hidden_layers"] = [width, width]
+    payload = pilot_profile(args.dimension)
     data = {
         "kind": "experimental_actor_simd_worker_diagnostic",
         "source_sha": args.source_sha,
@@ -156,6 +172,8 @@ def main():
         "candidate_wasm_sha256": args.candidate_sha,
         "profile": key,
         "payload": payload,
+        "profile_note": "Wider MLPs require sufficient admitted samples; "
+        "increased points from 137 for all arms. No timing of rejected profile.",
         "host": platform.platform(),
         "warm_pairs": [],
         "promotion_evidence": False,

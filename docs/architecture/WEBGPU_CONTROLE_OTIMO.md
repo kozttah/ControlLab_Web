@@ -196,3 +196,19 @@ Referência 4014fa30910331fb1542ce840ee12b6614bbb341. Nove JSONs, mesmo identifi
 | 1024 | 20×4 | 242,0 / 22,9 (10,57×) | 243,3 / 22,2 (10,96×) | 271,9 / 24,1 (11,28×) |
 
 Zero divergências finais nos 27 casos. Uma ação corrigida por repetição no conjunto com fronteira provocada. O vencedor foi consistente entre preferências. Para o próximo teste, priorizar GPU em 12×4 e 20×4 a partir do lote testado de 256 e em 6×2 com 1024. Manter CPU para 16 e para 6×2 com 256. São pontos medidos, sem limiar universal. Não forçar alto desempenho. Em 20×4 com 1024 o maior ganho relativo coincidiu com a CPU mais lenta e o maior tempo da GPU entre as três preferências. Para comparação com a frente Rust/SIMD, medir a busca completa em Rust com o mesmo crítico e corpus antes de alterar a seleção automática. O ensaio não mede treino nem solução completa.
+
+### 22/12/2026 · Busca WebGPU na coleta conjunta com EPI-07
+
+Coletor ControlLab-suite/1 em fca73ffde48b6ac00fe8075457bf2f0560bac5a5. [Medições dos 45 perfis](../../tests/performance/epi_webgpu/hardware.json) publicadas em 7f1754707f444834543cc88a2355247c3c57cf1d. Cada célula mostra a razão entre medianas aquecidas de Rust/JS e GPU híbrida, na ordem 6D, 12D e 20D. Acima de 1 a GPU foi mais rápida.
+
+| Plataforma | 16 | 256 | 1024 |
+| --- | --- | --- | --- |
+| ARM Valhall (default) | 0,12× / 0,41× / 0,70× | 0,78× / 4,20× / 4,06× | 2,11× / 7,43× / 10,76× |
+| Adreno 7xx (default) | 0,10× / 0,57× / 0,83× | 0,90× / 6,03× / 7,42× | 3,00× / 6,07× / 6,90× |
+| Edge Intel Gen9 (default) | 0,10× / 0,45× / 0,62× | 0,57× / 6,16× / 5,20× | 2,15× / 10,40× / 7,66× |
+| Edge Intel Gen9 (high-performance) | 0,08× / 0,48× / 0,83× | 0,65× / 7,24× / 5,50× | 2,78× / 11,78× / 7,85× |
+| Firefox unidentified (default) | — / 0,03× / 0,04× | 0,04× / 0,49× / 0,69× | 0,12× / 1,88× / 3,03× |
+
+O traço indica mediana de CPU arredondada a zero. O Firefox não identificou o adaptador e registrou 99–100 ms de GPU nos nove perfis. O Edge informou Intel Gen9 nas duas preferências. Zero divergências de ação após rechecagem nos 45 perfis WG-search/1. As falhas de trajetória no [replay da EPI](../../tests/performance/epi_webgpu/README.md) são de outro ensaio.
+
+Para a comparação com Fuzzy, preservar o corpus e o crítico. A referência combina RK4 em Rust/WASM com rede e seleção em JS. Os ganhos não medem o solver completo nem a comparação direta com Rust MAX/SIMD. Manter o roteamento e os aceites WG e MAX inalterados.

@@ -1,0 +1,154 @@
+{
+  "schema": "ControlLab-suite/3",
+  "wasmHash": null,
+  "weightHash": null,
+  "searchSources": [],
+  "epiOnly": true,
+  "scriptHash": "3d95815925a9f3aed21b8e01b156aeb3b0b2f300ea7e5352d9695f24c31e26f2",
+  "power": "default",
+  "mode": "epi_adv",
+  "started": "2026-12-22T23:43:35.699Z",
+  "browser": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0",
+  "backgrounded": false,
+  "search": [],
+  "epi": [],
+  "diagnostics": [],
+  "grids": [],
+  "adaptive": [
+    {
+      "problem": "static_flow",
+      "nodes": 308,
+      "levels": 4,
+      "stopReason": "memory_or_node_budget",
+      "estimatedBytes": 251680,
+      "totalMs": 853.1999999992549,
+      "closedLoop": {
+        "totalProbes": 64,
+        "arrivals": 64,
+        "arrivalRate": 1,
+        "stayedCount": 64,
+        "domainViolations": 0,
+        "controlViolations": 0,
+        "timeouts": 0,
+        "meanRealCost": 0.48906250000000007,
+        "meanHarmonicReal": 0.3155691742790232,
+        "meanValueGap": 0.021940572510549546,
+        "maxValueGap": 0.06027289943688008
+      }
+    },
+    {
+      "problem": "double_integrator",
+      "nodes": 320,
+      "levels": 5,
+      "stopReason": "memory_or_node_budget",
+      "estimatedBytes": 261472,
+      "totalMs": 1114.800000000745,
+      "closedLoop": {
+        "totalProbes": 64,
+        "arrivals": 64,
+        "arrivalRate": 1,
+        "stayedCount": 64,
+        "domainViolations": 0,
+        "controlViolations": 0,
+        "timeouts": 0,
+        "meanRealCost": 1.4937500000000008,
+        "meanHarmonicReal": 0.5558212786351362,
+        "meanValueGap": 0.005711937812884701,
+        "maxValueGap": 0.05104827326242656
+      }
+    }
+  ],
+  "meshfree": [
+    {
+      "problem": "coupled_6x2",
+      "d": 6,
+      "m": 2,
+      "basisType": "elm",
+      "B": 31,
+      "estimatedBytes": 156620,
+      "totalMs": 1422.300000000745,
+      "acceptedGenerations": 3,
+      "rejectedGenerations": 3,
+      "unseenTestF64": {
+        "total": 64,
+        "arrivals": 64,
+        "arrivalRate": 1,
+        "exits": 0,
+        "timeouts": 0,
+        "meanRealCost": 0.5404559382388423,
+        "meanHarmonicAll": 0.3059983220670506
+      }
+    },
+    {
+      "problem": "coupled_6x2",
+      "d": 6,
+      "m": 2,
+      "basisType": "ts",
+      "B": 31,
+      "estimatedBytes": 156620,
+      "totalMs": 701.1000000014901,
+      "acceptedGenerations": 2,
+      "rejectedGenerations": 4,
+      "unseenTestF64": {
+        "total": 64,
+        "arrivals": 64,
+        "arrivalRate": 1,
+        "exits": 0,
+        "timeouts": 0,
+        "meanRealCost": 0.5422610036376692,
+        "meanHarmonicAll": 0.30784293664552104
+      }
+    },
+    {
+      "problem": "coupled_12x4",
+      "d": 12,
+      "m": 4,
+      "basisType": "elm",
+      "B": 41,
+      "estimatedBytes": 222108,
+      "totalMs": 1099.199999999255,
+      "acceptedGenerations": 2,
+      "rejectedGenerations": 4,
+      "unseenTestF64": {
+        "total": 64,
+        "arrivals": 64,
+        "arrivalRate": 1,
+        "exits": 0,
+        "timeouts": 0,
+        "meanRealCost": 0.6099849903039607,
+        "meanHarmonicAll": 0.34242736608772434
+      }
+    },
+    {
+      "problem": "coupled_20x4",
+      "d": 20,
+      "m": 4,
+      "basisType": "elm",
+      "B": 53,
+      "estimatedBytes": 362556,
+      "totalMs": 1444.199999999255,
+      "acceptedGenerations": 1,
+      "rejectedGenerations": 5,
+      "unseenTestF64": {
+        "total": 64,
+        "arrivals": 64,
+        "arrivalRate": 1,
+        "exits": 0,
+        "timeouts": 0,
+        "meanRealCost": 0.8080219108593565,
+        "meanHarmonicAll": 0.39472051134158775
+      }
+    }
+  ],
+  "errors": [],
+  "status": "complete",
+  "adapter": {
+    "vendor": "intel",
+    "architecture": "gen-9",
+    "device": "",
+    "description": "",
+    "fallback": false
+  },
+  "software": false,
+  "ended": "2026-12-22T23:43:44.983Z"
+}

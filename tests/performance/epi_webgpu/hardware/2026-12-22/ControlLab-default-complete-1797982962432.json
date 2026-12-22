@@ -1,0 +1,154 @@
+{
+  "schema": "ControlLab-suite/3",
+  "wasmHash": null,
+  "weightHash": null,
+  "searchSources": [],
+  "epiOnly": true,
+  "scriptHash": "3d95815925a9f3aed21b8e01b156aeb3b0b2f300ea7e5352d9695f24c31e26f2",
+  "power": "default",
+  "mode": "epi_adv",
+  "started": "2026-12-22T23:41:59.826Z",
+  "browser": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36",
+  "backgrounded": false,
+  "search": [],
+  "epi": [],
+  "diagnostics": [],
+  "grids": [],
+  "adaptive": [
+    {
+      "problem": "static_flow",
+      "nodes": 308,
+      "levels": 4,
+      "stopReason": "memory_or_node_budget",
+      "estimatedBytes": 251680,
+      "totalMs": 976.2999999970198,
+      "closedLoop": {
+        "totalProbes": 64,
+        "arrivals": 64,
+        "arrivalRate": 1,
+        "stayedCount": 64,
+        "domainViolations": 0,
+        "controlViolations": 0,
+        "timeouts": 0,
+        "meanRealCost": 0.48906250000000007,
+        "meanHarmonicReal": 0.3155691742790232,
+        "meanValueGap": 0.02194063309006168,
+        "maxValueGap": 0.06027297369195697
+      }
+    },
+    {
+      "problem": "double_integrator",
+      "nodes": 320,
+      "levels": 5,
+      "stopReason": "memory_or_node_budget",
+      "estimatedBytes": 261472,
+      "totalMs": 1433.2999999970198,
+      "closedLoop": {
+        "totalProbes": 64,
+        "arrivals": 64,
+        "arrivalRate": 1,
+        "stayedCount": 64,
+        "domainViolations": 0,
+        "controlViolations": 0,
+        "timeouts": 0,
+        "meanRealCost": 1.4937500000000008,
+        "meanHarmonicReal": 0.5558212786351362,
+        "meanValueGap": 0.0057119079064446646,
+        "maxValueGap": 0.05104818151477547
+      }
+    }
+  ],
+  "meshfree": [
+    {
+      "problem": "coupled_6x2",
+      "d": 6,
+      "m": 2,
+      "basisType": "elm",
+      "B": 31,
+      "estimatedBytes": 156620,
+      "totalMs": 779.3999999985099,
+      "acceptedGenerations": 3,
+      "rejectedGenerations": 3,
+      "unseenTestF64": {
+        "total": 64,
+        "arrivals": 64,
+        "arrivalRate": 1,
+        "exits": 0,
+        "timeouts": 0,
+        "meanRealCost": 0.5404559141396515,
+        "meanHarmonicAll": 0.3059983117283132
+      }
+    },
+    {
+      "problem": "coupled_6x2",
+      "d": 6,
+      "m": 2,
+      "basisType": "ts",
+      "B": 31,
+      "estimatedBytes": 156620,
+      "totalMs": 781.6999999955297,
+      "acceptedGenerations": 2,
+      "rejectedGenerations": 4,
+      "unseenTestF64": {
+        "total": 64,
+        "arrivals": 64,
+        "arrivalRate": 1,
+        "exits": 0,
+        "timeouts": 0,
+        "meanRealCost": 0.5422609616964043,
+        "meanHarmonicAll": 0.3078429232415744
+      }
+    },
+    {
+      "problem": "coupled_12x4",
+      "d": 12,
+      "m": 4,
+      "basisType": "elm",
+      "B": 41,
+      "estimatedBytes": 222108,
+      "totalMs": 1026.5,
+      "acceptedGenerations": 2,
+      "rejectedGenerations": 4,
+      "unseenTestF64": {
+        "total": 64,
+        "arrivals": 64,
+        "arrivalRate": 1,
+        "exits": 0,
+        "timeouts": 0,
+        "meanRealCost": 0.6099849937306324,
+        "meanHarmonicAll": 0.34242736715132854
+      }
+    },
+    {
+      "problem": "coupled_20x4",
+      "d": 20,
+      "m": 4,
+      "basisType": "elm",
+      "B": 53,
+      "estimatedBytes": 362556,
+      "totalMs": 1444.8999999985099,
+      "acceptedGenerations": 1,
+      "rejectedGenerations": 5,
+      "unseenTestF64": {
+        "total": 64,
+        "arrivals": 64,
+        "arrivalRate": 1,
+        "exits": 0,
+        "timeouts": 0,
+        "meanRealCost": 0.8080219103698719,
+        "meanHarmonicAll": 0.39472051126793284
+      }
+    }
+  ],
+  "errors": [],
+  "status": "complete",
+  "adapter": {
+    "vendor": "qualcomm",
+    "architecture": "adreno-7xx",
+    "device": "",
+    "description": "",
+    "fallback": false
+  },
+  "software": false,
+  "ended": "2026-12-22T23:42:06.681Z"
+}

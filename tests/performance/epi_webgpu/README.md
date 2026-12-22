@@ -399,3 +399,7 @@ Base `742ea97f174c9e0e3b7b7aaa34e5eda8f1a5b423`. Núcleo em [paper_cases.mjs](pa
 
 
 
+
+### Medições físicas pós-EPI-15
+
+[Comparação de três GPUs e JSONs originais de 22/12/2026](hardware/2026-12-22/README.md) · modo avançado, dois casos adaptativos e quatro sem malha.

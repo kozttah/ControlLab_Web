@@ -1,0 +1,159 @@
+# Frozen MAX11C diagnostic only; requires separate independent F9 approval.
+name: MAX11C point C Worker candidate (diagnostic)
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  diagnostic:
+    if: github.repository == 'kozttah/ControlLab_Web' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    concurrency:
+      group: max11c-point-c-diagnostic
+      cancel-in-progress: false
+    env:
+      BASE_SHA: 3d8d08db2df54e5a115637a5c2c7b3d397d25fc6
+      PATCH_SHA: 602a2fdec37a83e50a9cf71212879720d986e3e26f270250bb2532b4d2925894
+      EXPECTED_TREE: 0ed08bd16fd592b32554bc24f387158b2a1c60cc
+      RUSTUP_TOOLCHAIN: '1.100.1'
+      CONTROLLAB_BROWSER: chromium
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ github.sha }}
+      - name: Verify and isolate exact reviewed candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p reports/max11c-diagnostic
+          {
+            test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+            git diff --exit-code HEAD
+            git merge-base --is-ancestor "$BASE_SHA" "$GITHUB_SHA"
+            [[ "$PATCH_SHA" =~ ^[0-9a-f]{64}$ ]]
+            [[ "$EXPECTED_TREE" =~ ^[0-9a-f]{40}$ ]]
+            patch="$PWD/docs/audits/evidence/MAX11C_POINT_C_DIAGNOSTIC/candidate.patch"
+            printf '%s  %s\n' "$PATCH_SHA" "$patch" | sha256sum -c -
+            worktree="$RUNNER_TEMP/max11c-candidate"
+            git worktree add --detach "$worktree" "$BASE_SHA"
+            (
+              cd "$worktree"
+              test "$(git rev-parse HEAD)" = "$BASE_SHA"
+              test -z "$(git status --porcelain)"
+              git apply --index --check "$patch"
+              git apply --index "$patch"
+              python - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import subprocess
+
+          reviewed = {
+              "web/worker/pyodide_worker.ts": "99ab7ed30676c1dfbe5d26aa6b8046eadcbbff0c58d12450df5c4db74fe62567",
+              "web/worker/scientific_wasm.ts": "c7658ddb57784fdb15354b6162d31ded24f7085e12314f27522d4e14565b310a",
+              "tests/unit/f7/rust_cov_bridge.test.ts": "cb8e119129de899c6bb5d021f7091b27755d957bb29c030aa73335efbfd8c999",
+              "tests/unit/f7/rust_point_c_browser.py": "c88cb365ba4d7253d95228ecd94560b0782440a676200810dfe2c382b719db8a",
+              "tests/unit/f7/rust_point_c_absent_browser.py": "92c60eb83f26b64167a8ef4ad77227def0b62c9767cb20fde4524991286eb698",
+          }
+          statuses = subprocess.check_output(
+              ["git", "diff", "--cached", "--no-renames", "--name-status", "-z"]
+          ).decode().split("\0")
+          assert statuses[-1] == ""
+          pairs = list(zip(statuses[0:-1:2], statuses[1:-1:2], strict=True))
+          assert len(pairs) == len(reviewed)
+          assert {path for _, path in pairs} == set(reviewed)
+          assert all(status in {"A", "M"} for status, _ in pairs)
+          for _, path in pairs:
+              f = Path(path)
+              assert not f.is_absolute() and ".." not in f.parts
+              assert f.is_file() and not f.is_symlink()
+              assert hashlib.sha256(f.read_bytes()).hexdigest() == reviewed[path], path
+          assert not subprocess.check_output(["git", "diff", "--name-only"])
+          assert not subprocess.check_output(["git", "ls-files", "--others", "--exclude-standard"])
+          tree = subprocess.check_output(["git", "write-tree"], text=True).strip()
+          assert tree == os.environ["EXPECTED_TREE"], "candidate tree mismatch"
+          print(json.dumps({
+              "base_sha": os.environ["BASE_SHA"], "patch_sha256": os.environ["PATCH_SHA"],
+              "dispatch_sha": os.environ["GITHUB_SHA"],
+              "candidate_tree": tree,
+              "postimages": reviewed, "diagnostic_only": True, "promotion_evidence": False,
+          }, sort_keys=True))
+          PY
+            )
+            git diff --exit-code HEAD
+          } 2>&1 | tee reports/max11c-diagnostic/candidate.log
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.22.1'
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12.14'
+      - name: Install pinned CI and real Chromium runtimes in candidate
+        timeout-minutes: 15
+        shell: bash
+        run: |
+          set -euo pipefail
+          (
+            cd "$RUNNER_TEMP/max11c-candidate"
+            node --version
+            python --version
+            python -m pip install -r scripts/requirements-ci.lock
+            python -m pip install -r scripts/requirements-browser.lock
+            python -m playwright install --with-deps chromium
+            rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustfmt --target wasm32-unknown-unknown
+            rustc --version
+            cargo --version
+            npm --prefix web ci
+          ) 2>&1 | tee reports/max11c-diagnostic/runtime.log
+      - name: Run exact MAX11C acceptance command in private candidate
+        timeout-minutes: 35
+        shell: bash
+        run: |
+          set -euo pipefail
+          (
+            cd "$RUNNER_TEMP/max11c-candidate"
+            mkdir -p reports
+            python scripts/project_governance.py && python scripts/check_python_format.py && npm --prefix web run typecheck && npm --prefix web run test:unit:f7 && npm --prefix web run build && python -m pytest -q tests/unit/f7/rust_point_rb_browser.py tests/unit/f7/rust_point_rb_absent_browser.py --junitxml=reports/MAX-11C-RB.xml && python -m pytest -q tests/unit/f7/rust_point_c_browser.py tests/unit/f7/rust_point_c_absent_browser.py -k rust_max_point_c --junitxml=reports/MAX-11C-C.xml && python -c "import xml.etree.ElementTree as E; r=E.parse('reports/MAX-11C-C.xml').getroot(); ts=r.findall('.//testcase'); assert len(ts)>=6 and not r.findall('.//skipped') and not r.findall('.//failure') and not r.findall('.//error')" || exit $?
+            # Require the exact eight collected C and eight collected legacy RB browser cases.
+            python - <<'PY'
+          import xml.etree.ElementTree as E
+          for name in ("MAX-11C-C", "MAX-11C-RB"):
+              r = E.parse(f"reports/{name}.xml").getroot()
+              assert len(r.findall(".//testcase")) == 8, name
+              assert not any(r.findall(".//" + tag) for tag in ("skipped", "failure", "error")), name
+          PY
+            python scripts/build_release.py --verify
+            test "$(git write-tree)" = "$EXPECTED_TREE"
+            git diff --exit-code
+          ) 2>&1 | tee reports/max11c-diagnostic/acceptance.log
+      - name: Preserve diagnostic identity and JUnit even on failure
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p reports/max11c-diagnostic
+          worktree="$RUNNER_TEMP/max11c-candidate"
+          if [ -d "$worktree" ]; then
+            (
+              cd "$worktree"
+              git rev-parse HEAD
+              git write-tree
+              for asset in web/dist/release-manifest.json web/dist/wasm/optimal_control_rust.wasm; do
+                if [ -f "$asset" ]; then sha256sum "$asset"; fi
+              done
+              git status --porcelain --untracked-files=no
+            ) > reports/max11c-diagnostic/final-identity.log
+            for report in MAX-11C-C.xml MAX-11C-RB.xml; do
+              if [ -f "$worktree/reports/$report" ]; then cp "$worktree/reports/$report" reports/max11c-diagnostic/; fi
+            done
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: max11c-worker-candidate-diagnostic-${{ github.run_id }}-${{ github.run_attempt }}
+          path: reports/max11c-diagnostic/
+          if-no-files-found: error
+          retention-days: 14

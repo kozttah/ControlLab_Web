@@ -10,7 +10,12 @@
     "Rust MAX",
     "EXT-WEBGPU-OPTIMAL"
   ],
-  "reservation": null,
+  "reservation": {
+    "package": "EPI-07B",
+    "agent": "Codex EPI",
+    "date": "2026-12-22",
+    "base": "5cc9738ac201decae13fcd180b3835ba7e85fb6f"
+  },
   "packages": [
     {
       "id": "EPI-01",
@@ -87,10 +92,26 @@
       "quality_followup": "Antes da promoção, localizar saídas e estouros de horizonte por nó e passo. Comparar FP32 e f64 para a mesma tabela. Manter bloqueio de produção."
     },
     {
+      "id": "EPI-07B",
+      "status": "IN_PROGRESS",
+      "depends": [
+        "EPI-07"
+      ],
+      "acceptance": "Identificar população por geração, comparar trajetórias da mesma tabela em FP32 e f64, testar repetição e semente alternativa. Registrar divergências por nó e passo."
+    },
+    {
+      "id": "EPI-07C",
+      "status": "PENDING",
+      "depends": [
+        "EPI-07B"
+      ],
+      "acceptance": "Comparar blocos 1/8/16/32 preservando a parada, verificar paridade e sincronizações em 4096, 16384 e 65536 nós. Medir hardware físico antes de recomendar configuração."
+    },
+    {
       "id": "EPI-08",
       "status": "PENDING",
       "depends": [
-        "EPI-07"
+        "EPI-07C"
       ],
       "acceptance": "Comparar malha adaptativa e uniforme em erro, custo e memória. Verificar interpolação após refino."
     },

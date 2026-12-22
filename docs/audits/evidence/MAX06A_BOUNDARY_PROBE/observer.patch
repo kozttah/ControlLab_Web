@@ -1,0 +1,978 @@
+--- /dev/null
++++ b/tests/performance/max06a_cgroup_observer.py
+@@ -0,0 +1,415 @@
++"""Draft bounded observer adapter. Root runs only this infrastructure helper.
++Numerical child runs under the runner account; no raw process identities exported.
++"""
++
++import argparse
++from concurrent.futures import ThreadPoolExecutor
++import ctypes
++import json
++import math
++import os
++from pathlib import Path
++import pwd
++import subprocess
++import sys
++import tempfile
++import time
++from uuid import uuid4
++
++if __package__:
++    from .max06a_cgroup_preflight import (
++        assert_identity,
++        capture_members,
++        cg_name,
++        directory_fd,
++        empty,
++        mark_at,
++        members,
++        read_at,
++        require,
++        sample,
++        teardown,
++        wait,
++    )
++else:
++    from max06a_cgroup_preflight import (
++        assert_identity,
++        capture_members,
++        cg_name,
++        directory_fd,
++        empty,
++        mark_at,
++        members,
++        read_at,
++        require,
++        sample,
++        teardown,
++        wait,
++    )
++
++
++INTERVAL = 0.025
++
++
++def child_mark(marker_dir, name):
++    if marker_dir is None:
++        return
++    require(name in {"ready", "done"}, "invalid marker")
++    with (marker_dir / (name + ".tmp")).open("x") as f:
++        f.write(name)
++    (marker_dir / (name + ".tmp")).rename(marker_dir / name)
++
++
++def marker_ready(fd, name, uid):
++    try:
++        require(read_at(fd, name, 8, uid) == name, "invalid marker content")
++        return True
++    except FileNotFoundError:
++        return False
++
++
++def aggregate(row):
++    start, end, count, rss, pss = row
++    return {
++        "started_monotonic": start,
++        "completed_monotonic": end,
++        "valid": True,
++        "browser_member_count": count,
++        "rss_kib": rss,
++        "pss_kib": pss,
++    }
++
++
++def root_observe(args):
++    require(os.getuid() == 0 and args.uid > 0, "invalid supervisor uid")
++    require(math.isfinite(args.timeout) and 0 < args.timeout <= 2400, "invalid timeout")
++    name = cg_name("self")
++    require(
++        name.startswith("/system.slice/cl-max06a-observe-")
++        and name.endswith(".service"),
++        "unexpected root unit",
++    )
++    parent = Path("/sys/fs/cgroup") / name.lstrip("/")
++    require(members(parent) == {os.getpid()}, "unrelated process in service")
++    cg = parent / "arm"
++    cg.mkdir()
++    require(
++        cg.stat().st_uid == 0
++        and not cg.stat().st_mode & 0o022
++        and (cg / "cgroup.procs").stat().st_uid == 0
++        and not (cg / "cgroup.procs").stat().st_mode & 0o022
++        and empty(cg),
++        "invalid leaf",
++    )
++    user = pwd.getpwuid(args.uid)
++    scratch = Path(tempfile.mkdtemp(prefix="cl-resource-observe-"))
++    scratch.chmod(0o711)
++    directory = scratch / "markers"
++    directory.mkdir(mode=0o700)
++    os.chown(directory, args.uid, user.pw_gid)
++    result = {
++        "boundary": "cgroup_v2",
++        "mode": args.mode,
++        "forced_cleanup": False,
++        "verified_empty": False,
++        "browser_witness": False,
++        "observed_scans_with_ownership_errors": 0,
++        "samples": [],
++        "baseline": None,
++        "child_returncode": None,
++    }
++    proc = None
++    allowed = {"rust_max_gpi_lqr_cold.py", "rust_cov15_resource_pairs.py"}
++    command = args.command
++    require(
++        command
++        and Path(command[0]).name in allowed
++        and Path(command[0]).parent.resolve() == Path(__file__).parent.resolve(),
++        "invalid benchmark child",
++    )
++    require(
++        "--child" in command and "--boundary-markers" not in command,
++        "invalid child invocation",
++    )
++    env = {
++        "HOME": user.pw_dir,
++        "PATH": "/usr/local/bin:/usr/bin:/bin",
++        "PYTHONPATH": str(Path(__file__).resolve().parents[2]),
++        "CONTROLLAB_BROWSER": "chromium",
++        "CONTROLLAB_CHROMIUM": str(args.chromium),
++        "PYTHONUNBUFFERED": "1",
++    }
++
++    def enter():
++        (cg / "cgroup.procs").write_text(str(os.getpid()))
++        os.setgroups([])
++        os.setgid(user.pw_gid)
++        os.setuid(args.uid)
++        require(
++            os.getresuid() == (args.uid,) * 3
++            and os.getresgid() == (user.pw_gid,) * 3
++            and not os.getgroups(),
++            "privilege drop failed",
++        )
++        require(
++            ctypes.CDLL(None, use_errno=True).prctl(38, 1, 0, 0, 0) == 0, "NNP failed"
++        )
++        for ancestor in (cg, *cg.parents):
++            if ancestor == Path("/sys/fs"):
++                break
++            require(
++                not os.access(ancestor, os.W_OK)
++                and not os.access(ancestor / "cgroup.procs", os.W_OK),
++                "child can alter cgroup",
++            )
++
++    with directory_fd(scratch) as parent_fd, directory_fd(directory) as marker_fd:
++
++        def check_dirs():
++            for fd, path, uid in (
++                (parent_fd, scratch, 0),
++                (marker_fd, directory, args.uid),
++            ):
++                a, b = os.fstat(fd), path.lstat()
++                require(
++                    (a.st_dev, a.st_ino) == (b.st_dev, b.st_ino) and a.st_uid == uid,
++                    "marker identity mismatch",
++                )
++            require(not os.fstat(parent_fd).st_mode & 0o022, "marker parent writable")
++
++        try:
++            check_dirs()
++            proc = subprocess.Popen(
++                [sys.executable, *command, "--boundary-markers", str(directory)],
++                env=env,
++                preexec_fn=enter,
++                cwd=Path(__file__).resolve().parents[2],
++                stdin=subprocess.DEVNULL,
++                stdout=subprocess.DEVNULL,
++                stderr=subprocess.DEVNULL,
++            )
++            deadline = time.monotonic() + args.timeout
++
++            def active():
++                require(time.monotonic() < deadline, "arm deadline")
++                check_dirs()
++                return proc.poll() is None
++
++            while active() and not marker_ready(marker_fd, "ready", args.uid):
++                time.sleep(0.005)
++            require(active() and proc.pid in members(cg), "child not ready")
++            with directory_fd(f"/proc/{proc.pid}") as fd:
++                assert_identity(fd, cg, args.uid)
++            if args.mode == "cold":
++                # One live witnessed browser snapshot, no smaps and no teardown exe scan.
++                _, browser = capture_members(cg, args.uid)
++                require(bool(browser), "no live browser witness")
++                result["browser_witness"] = True
++            else:
++                with ThreadPoolExecutor(max_workers=4) as pool:
++                    result["baseline"] = aggregate(sample(cg, args.uid, pool))
++                    result["browser_witness"] = True
++                    mark_at(marker_fd, "release")
++                    while active() and not marker_ready(marker_fd, "done", args.uid):
++                        tick = aggregate(sample(cg, args.uid, pool))
++                        result["samples"].append(tick)
++                        time.sleep(
++                            max(
++                                0,
++                                INTERVAL
++                                - (time.monotonic() - tick["started_monotonic"]),
++                            )
++                        )
++            while active():
++                time.sleep(0.01)
++            result["child_returncode"] = proc.wait()
++            require(
++                result["child_returncode"] == 0
++                and marker_ready(marker_fd, "done", args.uid),
++                "child failed or missing completion",
++            )
++            wait(lambda: empty(cg), 5)
++            result["verified_empty"] = True
++        except Exception:
++            # No exception text or identifiers in result. Stop corpus.
++            result["observed_scans_with_ownership_errors"] += 1
++            result["failure"] = "boundary_or_observation_failed"
++        finally:
++            try:
++                teardown(cg, proc, result)
++                check_dirs()
++                names = {"ready", "ready.tmp", "done", "done.tmp", "release"}
++                require(set(os.listdir(marker_fd)) <= names, "unexpected marker")
++                for entry in names:
++                    try:
++                        os.unlink(entry, dir_fd=marker_fd)
++                    except FileNotFoundError:
++                        pass
++                os.rmdir("markers", dir_fd=parent_fd)
++                scratch.rmdir()
++            except Exception:
++                result["failure"] = "boundary_cleanup_failed"
++    if result["forced_cleanup"] or not result["verified_empty"]:
++        result["failure"] = "isolation_failed"
++    print(json.dumps(result, sort_keys=True, allow_nan=False), flush=True)
++    return 1 if "failure" in result else 0
++
++
++def collect_boundary(mode, command, timeout):
++    """Unprivileged caller, explicit opt-in only; no fallback on denied service."""
++    require(os.getuid() > 0, "collector must be unprivileged")
++    chromium = os.environ["CONTROLLAB_CHROMIUM"]
++    unit = "cl-max06a-observe-" + uuid4().hex
++    argv = [
++        "sudo",
++        "-n",
++        "systemd-run",
++        "--quiet",
++        "--wait",
++        "--pipe",
++        f"--unit={unit}",
++        "--property=Delegate=yes",
++        f"--property=RuntimeMaxSec={int(timeout) + 30}s",
++        "--property=KillMode=control-group",
++        sys.executable,
++        str(Path(__file__).resolve()),
++        "--mode",
++        mode,
++        "--uid",
++        str(os.getuid()),
++        "--chromium",
++        chromium,
++        "--timeout",
++        str(timeout),
++        "--",
++        *command[1:],
++    ]
++    try:
++        require(math.isfinite(timeout) and 0 < timeout <= 2400, "invalid timeout")
++        completed = subprocess.run(
++            argv,
++            stdout=subprocess.PIPE,
++            stderr=subprocess.DEVNULL,
++            timeout=timeout + 40,
++            check=False,
++        )
++        require(len(completed.stdout) <= 32 * 1024**2, "observer output limit")
++        result = json.loads(completed.stdout)
++        keys = {
++            "boundary",
++            "mode",
++            "forced_cleanup",
++            "verified_empty",
++            "browser_witness",
++            "observed_scans_with_ownership_errors",
++            "samples",
++            "baseline",
++            "child_returncode",
++        }
++        require(
++            type(result) is dict and keys <= result.keys() <= keys | {"failure"},
++            "invalid supervisor keys",
++        )
++        require(
++            result["boundary"] == "cgroup_v2" and result["mode"] == mode,
++            "invalid supervisor result",
++        )
++        require(
++            all(
++                type(result[k]) is bool
++                for k in ("forced_cleanup", "verified_empty", "browser_witness")
++            ),
++            "invalid supervisor flags",
++        )
++        require(
++            type(result["observed_scans_with_ownership_errors"]) is int
++            and result["observed_scans_with_ownership_errors"] >= 0,
++            "invalid error count",
++        )
++        require(
++            result["child_returncode"] is None
++            or type(result["child_returncode"]) is int,
++            "invalid returncode",
++        )
++        samples = result["samples"]
++        require(
++            type(samples) is list and len(samples) <= int(timeout / INTERVAL) + 2,
++            "invalid sample count",
++        )
++        for row in (
++            [result["baseline"]] if result["baseline"] is not None else []
++        ) + samples:
++            require(
++                type(row) is dict
++                and set(row)
++                == {
++                    "started_monotonic",
++                    "completed_monotonic",
++                    "valid",
++                    "browser_member_count",
++                    "rss_kib",
++                    "pss_kib",
++                },
++                "invalid sample",
++            )
++            require(
++                row["valid"] is True
++                and all(
++                    type(row[k]) is int and row[k] > 0
++                    for k in ("browser_member_count", "rss_kib", "pss_kib")
++                ),
++                "invalid sample values",
++            )
++            require(
++                all(
++                    type(row[k]) in (int, float) and math.isfinite(row[k])
++                    for k in ("started_monotonic", "completed_monotonic")
++                )
++                and row["started_monotonic"] <= row["completed_monotonic"],
++                "invalid sample times",
++            )
++        if mode == "cold":
++            require(not samples and result["baseline"] is None, "cold sampled memory")
++        if completed.returncode or result.get("failure"):
++            result["failure"] = "boundary_observer_failed"
++        else:
++            require(
++                result["child_returncode"] == 0
++                and result["verified_empty"]
++                and result["browser_witness"]
++                and not result["forced_cleanup"]
++                and not result["observed_scans_with_ownership_errors"],
++                "incomplete supervisor success",
++            )
++        return result
++    except Exception:
++        # Fail closed; no second arm on possibly contaminated infrastructure.
++        return {
++            "boundary": "cgroup_v2",
++            "mode": mode,
++            "forced_cleanup": False,
++            "verified_empty": False,
++            "browser_witness": False,
++            "observed_scans_with_ownership_errors": 1,
++            "samples": [],
++            "baseline": None,
++            "child_returncode": None,
++            "failure": "boundary_observer_failed",
++        }
++
++
++def main():
++    p = argparse.ArgumentParser()
++    p.add_argument("--mode", choices=["cold", "memory"], required=True)
++    p.add_argument("--uid", type=int, required=True)
++    p.add_argument("--chromium", type=Path, required=True)
++    p.add_argument("--timeout", type=float, required=True)
++    p.add_argument("command", nargs=argparse.REMAINDER)
++    a = p.parse_args()
++    if a.command[:1] == ["--"]:
++        a.command = a.command[1:]
++    return root_observe(a)
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+--- a/tests/performance/rust_max_gpi_lqr_cold.py
++++ b/tests/performance/rust_max_gpi_lqr_cold.py
+@@ -12,6 +12,7 @@
+ 
+ from playwright.sync_api import sync_playwright
+ 
++from tests.performance.max06a_cgroup_observer import child_mark, collect_boundary
+ from tests.performance.rust_cov15_resource_pairs import (
+     CACHE_POLICY,
+     observed_survivors,
+@@ -20,7 +21,13 @@
+     terminate_group,
+ )
+ from tests.performance.rust_max_gpi_baseline import digest_json
+-from tests.performance.rust_max_gpi_incremental import attest, capture, mount, safe_dump, serve
++from tests.performance.rust_max_gpi_incremental import (
++    attest,
++    capture,
++    mount,
++    safe_dump,
++    serve,
++)
+ from tests.performance.rust_max_gpi_lqr_metadata import (
+     ORDER,
+     compare_pair,
+@@ -44,7 +51,9 @@
+         with serve(dist) as origin, sync_playwright() as pw:
+             result["preparation_s"] = monotonic() - started
+             launch = monotonic()
+-            with pw.chromium.launch(executable_path=os.environ["CONTROLLAB_CHROMIUM"]) as browser:
++            with pw.chromium.launch(
++                executable_path=os.environ["CONTROLLAB_CHROMIUM"]
++            ) as browser:
+                 result["browser_launch_s"] = monotonic() - launch
+                 mounting = monotonic()
+                 with mount(browser, origin) as h:
+@@ -54,9 +63,11 @@
+                         browser=browser.version,
+                         viewport=h.page.viewport_size,
+                     )
++                    child_mark(getattr(args, "boundary_markers", None), "ready")
+                     result["before_rpc_monotonic"] = monotonic()
+                     result["stages"] = capture(h, args.engine, payload)
+                     result["after_rpc_monotonic"] = monotonic()
++                    child_mark(getattr(args, "boundary_markers", None), "done")
+                     result["cold_pipeline_s"] = result["after_rpc_monotonic"] - started
+         result["through_teardown_s"] = monotonic() - started
+         if "failure" in result["stages"]:
+@@ -88,6 +99,30 @@
+         "--output",
+         str(directory),
+     ]
++    if os.getenv("CONTROLLAB_MAX06A_CGROUP") == "1":
++        started = monotonic()
++        boundary = collect_boundary("cold", cmd, timeout)
++        path = directory / "child-result.json"
++        result = (
++            json.loads(path.read_text())
++            if path.exists()
++            else {"failure": "missing child result"}
++        )
++        result["child_returncode"] = boundary["child_returncode"]
++        result["supervisor_wall_s"] = monotonic() - started
++        result["isolation"] = {
++            "boundary": "cgroup_v2",
++            "browser_witness": boundary["browser_witness"],
++            "verified_empty": boundary["verified_empty"],
++            "forced_cleanup": boundary["forced_cleanup"],
++            "observed_scans_with_ownership_errors": boundary[
++                "observed_scans_with_ownership_errors"
++            ],
++        }
++        if boundary.get("failure"):
++            result["failure"] = "cgroup boundary failed"
++        safe_dump(directory / "result.json", result)
++        return result
+     result = {}
+     history, seen, browser_seen = [], set(), set()
+     started = monotonic()
+@@ -138,8 +173,12 @@
+             "seen_pid_starttimes": sorted(seen),
+             "browser_seen_pid_starttimes": sorted(browser_seen),
+             "survivors": survivors,
+-            "observed_scans_with_ownership_errors": sum(bool(x["errors"]) for x in history),
+-            "confirmed_departure_count": sum(len(x["confirmed_departures"]) for x in history),
++            "observed_scans_with_ownership_errors": sum(
++                bool(x["errors"]) for x in history
++            ),
++            "confirmed_departure_count": sum(
++                len(x["confirmed_departures"]) for x in history
++            ),
+             "limitation": "periodic ancestry observation only; unobserved exits/reparenting cannot be certified",
+         }
+         if (
+@@ -162,8 +201,13 @@
+     assert result["build"] == identity
+     assert result["payload_sha256"] == payload_sha256, "Canonical DTO mismatch"
+     assert result["child_returncode"] == 0
+-    assert result["isolation"]["browser_seen_pid_starttimes"]
+-    assert not result["isolation"]["survivors"]
++    if result["isolation"].get("boundary") == "cgroup_v2":
++        assert result["isolation"]["browser_witness"] is True
++        assert result["isolation"]["verified_empty"] is True
++        assert result["isolation"]["forced_cleanup"] is False
++    else:
++        assert result["isolation"]["browser_seen_pid_starttimes"]
++        assert not result["isolation"]["survivors"]
+     assert result["isolation"]["observed_scans_with_ownership_errors"] == 0, (
+         "Incomplete process ownership observation"
+     )
+@@ -214,9 +258,15 @@
+             v["supervisor_wall_s"],
+         )
+     )
+-    assert prep + boot <= before - started + slack, "Preparation/boot outside measured interval"
+-    assert tr + replay <= after - before + slack, "RPC duration exceeds measured interval"
+-    assert abs(v["cold_pipeline_s"] - (after - started)) <= slack, "Pipeline timestamp mismatch"
++    assert prep + boot <= before - started + slack, (
++        "Preparation/boot outside measured interval"
++    )
++    assert tr + replay <= after - before + slack, (
++        "RPC duration exceeds measured interval"
++    )
++    assert abs(v["cold_pipeline_s"] - (after - started)) <= slack, (
++        "Pipeline timestamp mismatch"
++    )
+     assert prep + boot + tr + replay <= v["cold_pipeline_s"] + slack
+     assert v["cold_pipeline_s"] <= v["through_teardown_s"] <= v["supervisor_wall_s"]
+ 
+@@ -255,7 +305,8 @@
+     metrics = {}
+     for name in ("boot_s", "cold_pipeline_s", "through_teardown_s"):
+         values = [
+-            p["comparison"]["measures"]["B"][name] - p["comparison"]["measures"]["A"][name]
++            p["comparison"]["measures"]["B"][name]
++            - p["comparison"]["measures"]["A"][name]
+             for p in pairs
+         ]
+         q1, _, q3 = quantiles(values, n=4, method="inclusive")
+@@ -314,6 +365,12 @@
+ def main():
+     parser = argparse.ArgumentParser(description=__doc__)
+     parser.add_argument("--child", action="store_true")
++    parser.add_argument("--boundary-markers", type=Path)
++    parser.add_argument(
++        "--boundary-probe",
++        action="store_true",
++        help="one Python A infrastructure arm; no paired evidence",
++    )
+     parser.add_argument("--root", type=Path)
+     parser.add_argument("--source")
+     parser.add_argument("--manifest")
+@@ -333,29 +390,78 @@
+     if not math.isfinite(args.timeout) or args.timeout <= 0:
+         parser.error("Positive finite timeout required")
+     builds = {
+-        k: {field: getattr(args, f"{name}_{field}") for field in ("root", "source", "manifest")}
++        k: {
++            field: getattr(args, f"{name}_{field}")
++            for field in ("root", "source", "manifest")
++        }
+         for k, name in (("A", "baseline"), ("B", "candidate"))
+     }
+     if not all(all(build.values()) for build in builds.values()):
+         parser.error("Both complete verified builds are required")
+     for build in builds.values():
+         build["root"] = build["root"].resolve()
++    expected_postimages = None
++    if args.boundary_probe:
++        assert os.getenv("CONTROLLAB_MAX06A_CGROUP") == "1"
++        expected_postimages = {
++            "control_lab/optimization/optimal_control/ellipsoid_gpi.py": "20d19bfb261e4a6e5a568a7b7b38a7142550b9dd5367ba08e5e267ca7b306744",
++            "control_lab/optimization/optimal_control/meshless_gpi.py": "990e0d0e26df7ceb8e07fda5433062b0f225263ebd21c56a50dad09d1d54e729",
++            "control_lab/optimization/optimal_control/terminal_runtime.py": "2bb2b0290bd7948e0c437fd59eb0893dff446e51f54342b61d7d8a535baaee9d",
++            "tests/unit/f6/test_rust_cov_gpi.py": "841e65b0027d4b2c6a09c98952d8788db63bf06b27e8111c0dc54c0d05bcc9b9",
++        }
+     verify_sources(
+-        builds["A"]["root"], builds["B"]["root"], builds["A"]["source"], builds["B"]["source"]
++        builds["A"]["root"],
++        builds["B"]["root"],
++        builds["A"]["source"],
++        builds["B"]["source"],
++        expected_postimages=expected_postimages,
+     )
+-    identities = {k: attest(v["root"], v["source"], v["manifest"])[1] for k, v in builds.items()}
++    identities = {
++        k: attest(v["root"], v["source"], v["manifest"])[1] for k, v in builds.items()
++    }
+     a, b = identities["A"], identities["B"]
+     assert a["manifest_sha256"] != b["manifest_sha256"]
+     assert a["assets"].keys() == b["assets"].keys()
+     for path in ("wasm/optimal_control_rust.wasm", "app/main.js"):
+         assert a["assets"][path] == b["assets"][path]
+     args.output.mkdir(parents=True, exist_ok=False)
++    if args.boundary_probe:
++        assert os.getenv("CONTROLLAB_MAX06A_CGROUP") == "1"
++        profile = "point-zero-gn-1"
++        payload_sha = digest_json(dict(point_profiles())[profile])
++        arm = collect(
++            builds["A"], profile, "python", args.output / "python-A", args.timeout
++        )
++        checked_arm(arm, a, set(), [], payload_sha)
++        oracle(arm["stages"])
++        safe_dump(
++            args.output / "boundary-probe-summary.json",
++            {
++                "scope": "single_infrastructure_arm_not_qualification",
++                "profile": profile,
++                "payload_sha256": payload_sha,
++                "source_sha": builds["A"]["source"],
++                "science_sha256": science_digest(arm["stages"]),
++                "isolation": arm["isolation"],
++                "acceptance_evidence": False,
++                "authorizes_auto": False,
++            },
++        )
++        return
+     origins, environment = set(), []
+     for profile, _ in point_profiles():
+         if not profile_run(
+-            args, profile, builds, identities, args.output / profile, origins, environment
++            args,
++            profile,
++            builds,
++            identities,
++            args.output / profile,
++            origins,
++            environment,
+         ):
+-            raise SystemExit("Incomplete cold diagnostic; raw failure retained, no additional arms")
++            raise SystemExit(
++                "Incomplete cold diagnostic; raw failure retained, no additional arms"
++            )
+ 
+ 
+ if __name__ == "__main__":
+--- a/tests/performance/rust_cov15_resource_pairs.py
++++ b/tests/performance/rust_cov15_resource_pairs.py
+@@ -16,7 +16,13 @@
+ from pathlib import Path
+ 
+ from scripts.browser_harness import browser_harness
+-from tests.performance.test_rust_cov_profiles import ORDER, first_difference, matrix, trial
++from tests.performance.max06a_cgroup_observer import child_mark, collect_boundary
++from tests.performance.test_rust_cov_profiles import (
++    ORDER,
++    first_difference,
++    matrix,
++    trial,
++)
+ 
+ CACHE_POLICY = "fresh Playwright browser/context and unique localhost origin; HTTP no-store; OS cache uncontrolled"
+ INTERVAL = 0.025
+@@ -35,7 +41,9 @@
+     return int(stat[1]), stat[19]
+ 
+ 
+-def ownership(root_pid, root_start, proc=Path("/proc"), *, prior_seen=None, departures=None):
++def ownership(
++    root_pid, root_start, proc=Path("/proc"), *, prior_seen=None, departures=None
++):
+     """Fail closed if any extant PID has unreadable ancestry.
+ 
+     Cold-only callers may supply a prior identity set and departure journal.
+@@ -63,7 +71,9 @@
+         return {}, {}, errors
+     owned = {root_pid}
+     while True:
+-        expanded = owned | {pid for pid, (parent, _) in processes.items() if parent in owned}
++        expanded = owned | {
++            pid for pid, (parent, _) in processes.items() if parent in owned
++        }
+         if expanded == owned:
+             break
+         owned = expanded
+@@ -122,7 +132,9 @@
+             descendants = {ancestor}
+             while True:
+                 expanded = descendants | {
+-                    pid for pid, (parent, _) in processes.items() if parent in descendants
++                    pid
++                    for pid, (parent, _) in processes.items()
++                    if parent in descendants
+                 }
+                 if expanded == descendants:
+                     break
+@@ -134,12 +146,16 @@
+                     continue
+                 except OSError:
+                     pass
+-                errors.append(f"{pid}: extant or unknown descendant of departed {ancestor}")
++                errors.append(
++                    f"{pid}: extant or unknown descendant of departed {ancestor}"
++                )
+         try:
+             if read_identity(proc / str(root_pid)) != processes[root_pid]:
+                 raise ValueError("root identity or parent changed")
+         except (OSError, ValueError, IndexError) as exc:
+-            errors.append(f"supervisor identity unavailable after departure: {type(exc).__name__}")
++            errors.append(
++                f"supervisor identity unavailable after departure: {type(exc).__name__}"
++            )
+     return identities, browser, errors
+ 
+ 
+@@ -152,7 +168,9 @@
+                 survivors.append({"pid": pid, "starttime": identity, "status": "live"})
+         except (FileNotFoundError, ProcessLookupError):
+             if path.exists():
+-                survivors.append({"pid": pid, "starttime": identity, "status": "unknown"})
++                survivors.append(
++                    {"pid": pid, "starttime": identity, "status": "unknown"}
++                )
+         except (OSError, ValueError, IndexError):
+             survivors.append({"pid": pid, "starttime": identity, "status": "unknown"})
+     return survivors
+@@ -248,7 +266,9 @@
+ 
+ 
+ def arm_child(args):
+-    _, payload, operation, phases = next(row for row in matrix() if row[0] == args.profile)
++    _, payload, operation, phases = next(
++        row for row in matrix() if row[0] == args.profile
++    )
+     directory = args.directory
+     started = time.monotonic()
+     fixture = browser_harness.__wrapped__()
+@@ -262,16 +282,25 @@
+             init_including_manifest_and_browser_s=time.monotonic() - started,
+             worker_init_ms=h.page.evaluate("() => f9InitMs"),
+         )
++        child_mark(getattr(args, "boundary_markers", None), "ready")
+         if args.mode == "memory":
+-            save(directory / "baseline.json", {"ready": time.monotonic()})
+-            deadline = time.monotonic() + 60
+-            while not (directory / "baseline-ack.json").exists():
+-                if time.monotonic() > deadline:
+-                    raise TimeoutError("baseline handshake")
+-                time.sleep(0.005)
++            if getattr(args, "boundary_markers", None) is not None:
++                deadline = time.monotonic() + 60
++                while not (args.boundary_markers / "release").exists():
++                    if time.monotonic() > deadline:
++                        raise TimeoutError("baseline handshake")
++                    time.sleep(0.005)
++            else:
++                save(directory / "baseline.json", {"ready": time.monotonic()})
++                deadline = time.monotonic() + 60
++                while not (directory / "baseline-ack.json").exists():
++                    if time.monotonic() > deadline:
++                        raise TimeoutError("baseline handshake")
++                    time.sleep(0.005)
+         result["before_rpc_monotonic"] = time.monotonic()
+         result["stages"] = trial(h, args.engine, payload, operation, phases)
+         result["after_rpc_monotonic"] = time.monotonic()
++        child_mark(getattr(args, "boundary_markers", None), "done")
+         result["pipeline_s"] = result["after_rpc_monotonic"] - started
+         # Advance generator normally: executes fixture's external-request and teardown checks.
+         try:
+@@ -329,6 +358,43 @@
+         "--manifest-sha",
+         args.manifest_sha,
+     ]
++    if os.getenv("CONTROLLAB_MAX06A_CGROUP") == "1":
++        boundary = collect_boundary(args.mode, cmd, args.timeout)
++        path = directory / "result.json"
++        result = (
++            json.loads(path.read_text())
++            if path.exists()
++            else {"failure": "missing child result"}
++        )
++        result["child_returncode"] = boundary["child_returncode"]
++        result["isolation"] = {
++            "boundary": "cgroup_v2",
++            "browser_witness": boundary["browser_witness"],
++            "verified_empty": boundary["verified_empty"],
++            "forced_cleanup": boundary["forced_cleanup"],
++            "observed_scans_with_ownership_errors": boundary[
++                "observed_scans_with_ownership_errors"
++            ],
++            "survivors": [] if boundary["verified_empty"] else [{"status": "unknown"}],
++        }
++        if (
++            boundary.get("failure")
++            or not boundary["verified_empty"]
++            or not boundary["browser_witness"]
++            or boundary["forced_cleanup"]
++        ):
++            result["failure"] = "cgroup boundary failed"
++            result["isolation_stop"] = True
++        if args.mode == "memory":
++            result["resource"] = resource_summary(
++                result, boundary["baseline"], boundary["samples"]
++            )
++            save(
++                directory / "sample-summary.json",
++                {"baseline": boundary["baseline"], "samples": boundary["samples"]},
++            )
++        save(directory / "supervised-result.json", result)
++        return result
+     ticks = []
+     baseline = None
+     seen = set()
+@@ -337,7 +403,9 @@
+     history = []
+     pool = None
+     with (directory / "child.log").open("wb") as log:
+-        worker = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
++        worker = subprocess.Popen(
++            cmd, stdout=log, stderr=subprocess.STDOUT, start_new_session=True
++        )
+         deadline = time.monotonic() + args.timeout
+         try:
+             _, root_start = read_identity(Path("/proc") / str(worker.pid))
+@@ -369,7 +437,11 @@
+                             observed_scans_with_ownership_errors += 1
+                         save(directory / "baseline-ack.json", baseline)
+                     time.sleep(
+-                        max(0, INTERVAL - (time.monotonic() - snapshot["started_monotonic"]))
++                        max(
++                            0,
++                            INTERVAL
++                            - (time.monotonic() - snapshot["started_monotonic"]),
++                        )
+                     )
+                 else:
+                     # Cold latency: no smaps sampling or baseline barrier; coarse ancestry only.
+@@ -410,7 +482,11 @@
+                     },
+                 )
+     path = directory / "result.json"
+-    result = json.loads(path.read_text()) if path.exists() else {"failure": "missing child result"}
++    result = (
++        json.loads(path.read_text())
++        if path.exists()
++        else {"failure": "missing child result"}
++    )
+     result["child_returncode"] = worker.returncode
+     if worker.returncode or (directory / "supervisor_failure.json").exists():
+         result["failure"] = result.get("failure", "supervisor or child failure")
+@@ -439,12 +515,19 @@
+     a, b = result.get("before_rpc_monotonic"), result.get("after_rpc_monotonic")
+     if a is None or b is None:
+         return {"status": "ND", "reason": "missing request boundaries"}
+-    relevant = [s for s in samples if s["started_monotonic"] >= a and s["completed_monotonic"] <= b]
++    relevant = [
++        s
++        for s in samples
++        if s["started_monotonic"] >= a and s["completed_monotonic"] <= b
++    ]
+     valid = [s for s in relevant if s["valid"]]
+     gaps = (
+         (
+             [valid[0]["started_monotonic"] - a]
+-            + [y["started_monotonic"] - x["started_monotonic"] for x, y in zip(valid, valid[1:])]
++            + [
++                y["started_monotonic"] - x["started_monotonic"]
++                for x, y in zip(valid, valid[1:])
++            ]
+             + [b - valid[-1]["started_monotonic"]]
+         )
+         if valid
+@@ -457,7 +540,9 @@
+         and bool(valid)
+         and len(valid) == len(relevant)
+         and max(gaps) <= 2 * INTERVAL
+-        and all(s["completed_monotonic"] - s["started_monotonic"] <= INTERVAL for s in valid)
++        and all(
++            s["completed_monotonic"] - s["started_monotonic"] <= INTERVAL for s in valid
++        )
+     )
+     out = {
+         "status": "sampled" if coverage else "partial_ND",
+@@ -468,7 +553,9 @@
+     }
+     for m in ("rss_kib", "pss_kib"):
+         out["observed_max_" + m] = max(s[m] for s in valid) if valid else None
+-        out["observed_delta_" + m] = out["observed_max_" + m] - baseline[m] if coverage else None
++        out["observed_delta_" + m] = (
++            out["observed_max_" + m] - baseline[m] if coverage else None
++        )
+     return out
+ 
+ 
+@@ -497,19 +584,25 @@
+     p.add_argument("--manifest-sha")
+     p.add_argument("--timeout", type=float, default=2400)
+     p.add_argument("--child", action="store_true")
++    p.add_argument("--boundary-markers", type=Path)
+     p.add_argument("--engine", choices=["python", "rust_wasm"])
+     args = p.parse_args()
+     if args.child:
+         return arm_child(args)
+     if not args.source or not args.manifest_sha:
+         p.error("--source and --manifest-sha are required")
+-    if platform.system() != "Linux" or os.getenv("CONTROLLAB_BROWSER", "chromium") != "chromium":
++    if (
++        platform.system() != "Linux"
++        or os.getenv("CONTROLLAB_BROWSER", "chromium") != "chromium"
++    ):
+         p.error("Linux Chromium required")
+     try:
+         actual = verify_source(args.source, args.manifest_sha)
+     except RuntimeError as exc:
+         p.error(str(exc))
+-    profile, payload, operation, phases = next(row for row in matrix() if row[0] == args.profile)
++    profile, payload, operation, phases = next(
++        row for row in matrix() if row[0] == args.profile
++    )
+     args.directory = args.directory.resolve()
+     args.directory.mkdir(parents=True, exist_ok=False)
+     result = {
+@@ -533,7 +626,9 @@
+         result["pairs"].append(pair)
+         save(path, result)
+         for engine in order:
+-            pair["arms"][engine] = collect(args, profile, engine, args.directory / f"{n}-{engine}")
++            pair["arms"][engine] = collect(
++                args, profile, engine, args.directory / f"{n}-{engine}"
++            )
+             save(path, result)
+             arm = pair["arms"][engine]
+             ident = (arm.get("browser"), arm.get("viewport"))
+@@ -544,7 +639,9 @@
+                 arm["isolation_stop"] = True
+             if (
+                 arm.get("isolation_stop")
+-                or (args.directory / f"{n}-{engine}" / "supervisor_failure.json").exists()
++                or (
++                    args.directory / f"{n}-{engine}" / "supervisor_failure.json"
++                ).exists()
+             ):
+                 # Chromium may have created a detached process group; do not run
+                 # another arm on a potentially contaminated host after timeout.
+--- a/tests/performance/rust_max_gpi_lqr_metadata.py
++++ b/tests/performance/rust_max_gpi_lqr_metadata.py
+@@ -244,7 +244,11 @@
+     return "failure" not in row
+ 
+ 
+-def verify_sources(a, b, source_a, source_b):
++def verify_sources(a, b, source_a, source_b, *, expected_postimages=None):
++    # Historical default unchanged; explicit diagnostic may pin a reviewed rebase.
++    postimages = POSTIMAGES if expected_postimages is None else expected_postimages
++    assert set(postimages) == set(POSTIMAGES)
++
+     # Candidate private commit must be an exact child of the frozen stock.
+     # Run from B's git repo (must contain both commits).
+     def git(*args):
+@@ -252,8 +256,8 @@
+ 
+     assert git("rev-parse", "HEAD^") == source_a
+     assert git("rev-parse", "HEAD") == source_b
+-    assert set(git("diff", "--name-only", source_a, source_b).splitlines()) == set(POSTIMAGES)
+-    for path, expected in POSTIMAGES.items():
++    assert set(git("diff", "--name-only", source_a, source_b).splitlines()) == set(postimages)
++    for path, expected in postimages.items():
+         assert hashlib.sha256((b / path).read_bytes()).hexdigest() == expected, path
+     for root in (a, b):
+         assert not subprocess.check_output(

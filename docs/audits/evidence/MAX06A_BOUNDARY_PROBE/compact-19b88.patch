@@ -1,0 +1,488 @@
+--- a/control_lab/optimization/optimal_control/ellipsoid_gpi.py
++++ b/control_lab/optimization/optimal_control/ellipsoid_gpi.py
+@@ -1,5 +1,7 @@
+ """Conventional GPI: domain integration with a separately evaluated LQR region."""
+ 
++from struct import pack
++
+ import numpy as np
+ 
+ from control_lab.core.optimal_rust_contract import compile_expression_graph
+@@ -16,6 +18,8 @@
+     """Reuse scalar cost and failure semantics while batching admissible holds."""
+ 
+     _training_method = "gpi"
++    endpoint_metadata = None
++    _endpoint_capacity = 0
+ 
+     def __init__(self, problem, model, kernels, cancel, *, counters=None):
+         if (
+@@ -36,6 +40,41 @@
+         )
+         self.unit_cost = problem.cost is None
+ 
++    def begin_endpoint_metadata(self, origins):
++        # Actor/nominal/reflected + both sides for every coordinate +
++        # at most eight backtracking trials, per original origin.
++        self._endpoint_capacity = origins * (2 * len(self.model.action_lower) + 11)
++        self.endpoint_metadata = {}
++
++    def end_endpoint_metadata(self):
++        self.endpoint_metadata = None
++        self._endpoint_capacity = 0
++
++    def _remember_endpoint(self, row, hit, value):
++        if self.endpoint_metadata is None:
++            return
++        key = row.tobytes()  # no coalescing of signed zero or nearby states
++        # None is a cache miss, False is outside, a float is inside.
++        # Test identity: terminal +0.0 and -0.0 are not the outside sentinel.
++        candidate = float(value) if hit else False
++        previous = self.endpoint_metadata.get(key)
++        if previous is not None and (
++            (previous is False) != (candidate is False)
++            or (candidate is not False and pack("=d", previous) != pack("=d", candidate))
++        ):
++            # An inconsistent provider invalidates the pending teacher; do
++            # not replay a pass and spend a second evaluation budget.
++            self.end_endpoint_metadata()
++            raise ValidationError("Metadados LQR contraditórios para o mesmo sucessor GPI.")
++        if previous is None and len(self.endpoint_metadata) >= self._endpoint_capacity:
++            # Bounds failure affects only this optimization. Further lookups
++            # use the original reference evaluation, with no repeated holds.
++            self.end_endpoint_metadata()
++            self.record("gn_terminal_metadata_capacity_fallbacks", 1)
++            return
++        self.endpoint_metadata[key] = candidate
++        self.record("gn_terminal_metadata_rows", 1)
++
+     def accepted_hold(self):
+         """Hook for consumers requiring evidence of actually used native endpoints."""
+ 
+@@ -76,7 +115,13 @@
+             self.record("rust_rk4_batches", 1)
+             self.record("rust_rk4_rows", len(selected))
+             endpoint = y[valid]
+-            hits, close_to_terminal = self.terminal.classify_many(endpoint)
++            if self.endpoint_metadata is None:
++                hits, close_to_terminal = self.terminal.classify_many(endpoint)
++                harmonic = None
++            else:
++                hits, close_to_terminal, harmonic = self.terminal.classify_many(
++                    endpoint, with_value=True
++                )
+             # Keep the original domain result near machine-rounding faces.
+             tol = (
+                 32
+@@ -87,14 +132,22 @@
+                 (np.abs(endpoint - m.state_lower) <= tol)
+                 | (np.abs(endpoint - m.state_upper) <= tol)
+             ).any(1)
+-            for i, row, hit, near in zip(
+-                selected[valid], endpoint, hits, close_to_domain | close_to_terminal, strict=True
++            for j, (i, row, hit, near) in enumerate(
++                zip(
++                    selected[valid],
++                    endpoint,
++                    hits,
++                    close_to_domain | close_to_terminal,
++                    strict=True,
++                )
+             ):
+                 if near:
+                     continue
+                 if self.unit_cost:
+                     rows[i] = Transition(row, m.dt, "ok", bool(hit))
+                     self.accepted_hold()
++                    if harmonic is not None:
++                        self._remember_endpoint(row, hit, harmonic[j])
+                     continue
+                 self.record("python_cost_rows", 1)
+                 try:
+@@ -114,6 +167,8 @@
+                 else:
+                     rows[i] = Transition(row, cost, "ok", bool(hit))
+                     self.accepted_hold()
++                    if harmonic is not None:
++                        self._remember_endpoint(row, hit, harmonic[j])
+         for i, row in enumerate(rows):
+             if row is None:
+                 self.check()
+--- a/control_lab/optimization/optimal_control/meshless_gpi.py
++++ b/control_lab/optimization/optimal_control/meshless_gpi.py
+@@ -582,6 +582,24 @@
+         gpi_batch_bytes += min(spec.batch_size, GPI_BATCH_ROWS) * (
+             16_384 + 8 * 3 * (2 * n + m + 3) * m
+         )
++    # Only the already-qualified conventional GN + actual point LQR
++    # composition can reuse metadata. The opt-out is private A/B only.
++    reuse_terminal_metadata = (
++        ellipsoid
++        and not direct_ellipsoid
++        and batch_gn
++        and rust_gpi_kernels.get("conventional_gn_terminal_metadata", True) is True
++    )
++    if reuse_terminal_metadata:
++        n, m = len(problem.states), len(problem.actions)
++        capacity = min(spec.batch_size, GPI_BATCH_ROWS) * (2 * m + 11)
++        reserve = capacity * (256 + 16 * n)
++        # An optimization cannot turn a previously valid request into a
++        # resource refusal. Keep the qualified Rust route without the cache.
++        if resources["estimated_peak_bytes"] + gpi_batch_bytes + reserve <= ceiling:
++            gpi_batch_bytes += reserve
++        else:
++            reuse_terminal_metadata = False
+     if resources["estimated_peak_bytes"] + gpi_batch_bytes > ceiling:
+         raise ResourceLimitError("Orçamento sem malha insuficiente para treino e bateria.")
+     largest_network = max(resources["actor_parameters"], resources["critic_parameters"])
+@@ -719,8 +737,22 @@
+     history = []
+     start = perf_counter()
+ 
++    def metadata_for(y):
++        if not reuse_terminal_metadata or batch.endpoint_metadata is None:
++            return None
++        result = batch.endpoint_metadata.get(y.tobytes())
++        batch.record(
++            "gn_terminal_metadata_hit" if result is not None else "gn_terminal_metadata_miss",
++            1,
++        )
++        return result
++
+     def logit(y):
+-        if hasattr(problem, "terminal_controller") and _inside(problem, y):
++        meta = metadata_for(y)
++        lqr_hit = hasattr(problem, "terminal_controller") and (
++            _inside(problem, y) if meta is None else meta is not False
++        )
++        if lqr_hit:
+             return float(np.log(max(problem.terminal_controller.value(y), 1e-300)))
+         _, _, raw = critic.forward(np.asarray(model.normalize_state(y))[None, :])
+         return float(raw[0, 0])
+@@ -751,11 +783,19 @@
+             )
+ 
+     def value(y):
+-        if _inside(problem, y):
++        meta = metadata_for(y)
++        if meta is not None and meta is not False:
++            return meta if problem.terminal_lqr.terminal_value == "quadratic" else 0.0
++        if meta is None and _inside(problem, y):
+             return problem.terminal_value(y) if hasattr(problem, "terminal_controller") else 0.0
+         return float(critic.forward(np.asarray(model.normalize_state(y))[None, :])[0][0, 0])
+ 
+-    failure_kinds = ("domain_exit", "invalid_action", "invalid_cost", "numerical_failure")
++    failure_kinds = (
++        "domain_exit",
++        "invalid_action",
++        "invalid_cost",
++        "numerical_failure",
++    )
+     phase_failures = {
+         phase: dict.fromkeys(failure_kinds, 0) for phase in ("proposal", "greedy", "fixed")
+     }
+@@ -810,6 +850,8 @@
+             return
+         for start_row in range(0, len(points), block):
+             chunk = points[start_row : start_row + block]
++            if reuse_terminal_metadata:
++                batch.begin_endpoint_metadata(len(chunk))
+             old_rows = policy_rows(chunk)
+             reflected = np.clip(2 * nominal - old_rows, model.action_lower, model.action_upper)
+             nominal_rows = np.broadcast_to(nominal, old_rows.shape)
+@@ -940,6 +982,9 @@
+                 gn_count += int(result.gn_gain > 0)
+         except CancelledError:
+             return None
++        finally:
++            if reuse_terminal_metadata:
++                batch.end_endpoint_metadata()
+         return np.asarray(actions), np.asarray(q)[:, None], np.asarray(selected), gn_count
+ 
+     def evaluation(points, cache=None):
+--- a/control_lab/optimization/optimal_control/terminal_runtime.py
++++ b/control_lab/optimization/optimal_control/terminal_runtime.py
+@@ -65,20 +65,25 @@
+             self._key = key
+         return self._result
+ 
+-    def classify_many(self, states):
++    def classify_many(self, states, *, with_value=False):
+         """Membership plus rows close enough to warrant replay of the approach."""
+         x = np.asarray(states, dtype=float)
+         result = np.empty(len(x), dtype=bool)
+         ambiguous = np.empty(len(x), dtype=bool)
++        values = np.empty(len(x)) if with_value else None
+         for start in range(0, len(x), 8192):
+             rows = x[start : start + 8192]
+             meta = self._batch(rows)[0]
+             result[start : start + len(rows)] = meta[:, 2] == 1
+             grazing = meta[:, 2] < 0
+             ambiguous[start : start + len(rows)] = grazing
++            if values is not None:
++                values[start : start + len(rows)] = meta[:, 1]
+             for j in np.flatnonzero(grazing):
+                 result[start + j] = self.reference.contains(rows[j])
+                 self._ambiguous()
++        if values is not None:
++            return result, ambiguous, values
+         return result, ambiguous
+ 
+     def contains_many(self, states):
+--- a/tests/unit/f6/test_rust_cov_gpi.py
++++ b/tests/unit/f6/test_rust_cov_gpi.py
+@@ -516,3 +516,254 @@
+     assert result.gn_reason == "accepted" and not current
+     np.testing.assert_allclose(trace, [2e-5 if at_bound else 4e-5, 4e-5], rtol=1e-10)
+     assert result.evaluations == (5 if at_bound else 6)
++
++
++@pytest.mark.parametrize("mode", ["zero", "quadratic"])
++def test_rust_lqr_gpi_metadata_reuses_exact_terminal_metadata_without_new_calls(mode):
++    from tests.unit.f6.test_ellipsoid_gpi_native import NATIVE, problem
++
++    p, _ = problem(mode, gn=True, selector="enumeration")
++    base = {**NATIVE, "conventional_gn_batches": True}
++    old = gpi.train_meshless_gpi(
++        p, rust_gpi_kernels={**base, "conventional_gn_terminal_metadata": False}
++    )
++    got = gpi.train_meshless_gpi(p, rust_gpi_kernels=base)
++    skip = {"gpi_kernel_counts", "gpi_batch_workspace_bound_bytes"}
++    compare(
++        {k: v for k, v in old.items() if k not in skip},
++        {k: v for k, v in got.items() if k not in skip},
++    )
++    assert old["history"] == got["history"]
++    assert old["actor"] == got["actor"] and old["critic"] == got["critic"]
++    before, after = old["gpi_kernel_counts"], got["gpi_kernel_counts"]
++    assert after["rust_terminal_batches"] < before["rust_terminal_batches"]
++    assert after["rust_terminal_rows"] < before["rust_terminal_rows"]
++    assert after["gn_terminal_metadata_hit"] > 0
++    assert after["gn_stencil_requests"] == before["gn_stencil_requests"]
++    assert after["gn_trial_requests"] == before["gn_trial_requests"]
++    assert after["python_rk4_classification_rows"] == before["python_rk4_classification_rows"]
++
++
++def test_rust_lqr_gpi_metadata_metadata_does_not_seed_grazing_or_frozen_mismatch():
++    from control_lab.optimization.optimal_control.ellipsoid_gpi import EllipsoidGPI
++    from control_lab.optimization.optimal_control.meshless_model import MeshlessModel
++    from control_lab.optimization.optimal_control.terminal_meshless import (
++        resolve_meshless_terminal,
++    )
++    from tests.unit.f6.test_ellipsoid_gpi_native import NATIVE, problem
++
++    p, proposed = problem("quadratic", gn=True)
++    # Stationary dynamics: deliberate samples on both sides of the W=rho
++    # contact with an off-diagonal P. Trap and classifier remain unchanged.
++    dto = p.to_dict()
++    dto["dynamics"] = ["0"] * 6
++    p = MeshlessProblem.from_dict(dto)
++    reference = resolve_meshless_terminal(p, controller=proposed)
++    live = resolve_meshless_terminal(p, controller=proposed, terminal_kernel=NATIVE["terminal_fn"])
++    m = MeshlessModel.from_problem(live)
++    adapter = EllipsoidGPI(live, m, NATIVE, lambda: False)
++    adapter.begin_endpoint_metadata(4)
++    radius = np.sqrt(proposed.rho / proposed.P[1, 1])
++    x = np.zeros((4, 6))
++    x[:, 0] = [np.nextafter(radius, 0.0), np.nextafter(radius, 1.0), 0.09, 0.25]
++    x[2, 2] = np.nextafter(0.0, 1.0)  # frozen mismatch, must not mark terminal
++    u = np.zeros((4, 2))
++    states = adapter.transitions(x, u)
++    pure = MeshlessModel.from_problem(reference)
++    for xi, ui, row in zip(x, u, states, strict=True):
++        expected = pure.transition(xi, ui)
++        compare(
++            (row.x_next, row.cost, row.terminal, row.status),
++            (expected.x_next, expected.cost, expected.terminal, expected.status),
++        )
++    assert x[0].tobytes() not in adapter.endpoint_metadata
++    assert x[1].tobytes() not in adapter.endpoint_metadata
++    assert adapter.endpoint_metadata[x[2].tobytes()] is False
++    assert adapter.endpoint_metadata[x[3].tobytes()] is False
++
++
++def test_rust_lqr_gpi_metadata_signed_keys_capacity_and_scope():
++    from control_lab.optimization.optimal_control.ellipsoid_gpi import EllipsoidGPI
++    from control_lab.optimization.optimal_control.meshless_model import MeshlessModel
++    from control_lab.optimization.optimal_control.terminal_meshless import (
++        resolve_meshless_terminal,
++    )
++    from tests.unit.f6.test_ellipsoid_gpi_native import NATIVE, problem
++
++    p, reference = problem("quadratic", gn=True)
++    prepared = resolve_meshless_terminal(
++        p, controller=reference, terminal_kernel=NATIVE["terminal_fn"]
++    )
++    adapter = EllipsoidGPI(prepared, MeshlessModel.from_problem(prepared), NATIVE, lambda: False)
++    adapter.begin_endpoint_metadata(1)
++    pos = np.array([0.0, 0.25, 0, 0, 0, 0])
++    neg = np.array([-0.0, 0.25, 0, 0, 0, 0])
++    np.testing.assert_array_equal(pos, neg)
++    adapter._remember_endpoint(pos, False, 0.01)
++    adapter._remember_endpoint(neg, False, 0.01)
++    assert len(adapter.endpoint_metadata) == 2
++    capacity = 2 * len(p.actions) + 11
++    for i in range(1, capacity - 1):
++        row = pos.copy()
++        row[0] = i / 100
++        adapter._remember_endpoint(row, False, 0.01)
++    assert len(adapter.endpoint_metadata) == capacity
++    too_many = pos.copy()
++    too_many[0] = 0.75
++    adapter._remember_endpoint(too_many, False, 0.01)
++    assert adapter.endpoint_metadata is None
++    assert adapter.counters["gn_terminal_metadata_capacity_fallbacks"] == 1
++    adapter.begin_endpoint_metadata(1)
++    adapter._remember_endpoint(pos, False, 0.01)
++    with pytest.raises(ValidationError, match="contraditórios"):
++        adapter._remember_endpoint(pos, True, 0.01)
++    assert adapter.endpoint_metadata is None
++    adapter.begin_endpoint_metadata(1)
++    adapter._remember_endpoint(pos, True, 0.0)
++    cached = adapter.endpoint_metadata[pos.tobytes()]
++    assert type(cached) is float and not np.signbit(cached)
++    adapter._remember_endpoint(neg, True, -0.0)
++    cached = adapter.endpoint_metadata[neg.tobytes()]
++    assert type(cached) is float and np.signbit(cached)
++    with pytest.raises(ValidationError, match="contraditórios"):
++        adapter._remember_endpoint(pos, True, -0.0)
++    assert adapter.endpoint_metadata is None
++
++    adapter.begin_endpoint_metadata(1)
++    adapter._remember_endpoint(pos, False, 0.0)
++    adapter._remember_endpoint(pos, False, -0.0)  # unused outside-terminal Wbar
++    assert adapter.endpoint_metadata[pos.tobytes()] is False
++    adapter.end_endpoint_metadata()
++
++    for q, options in [
++        (p, NATIVE),
++        (
++            replace(p, use_gauss_newton=False),
++            {**NATIVE, "conventional_gn_batches": True},
++        ),
++    ]:
++        got = gpi.train_meshless_gpi(q, rust_gpi_kernels=options)
++        assert not any(key.startswith("gn_terminal_metadata") for key in got["gpi_kernel_counts"])
++
++
++def test_rust_lqr_gpi_metadata_budget_protects_prior_rust_route(monkeypatch):
++    from tests.unit.f6.test_ellipsoid_gpi_native import NATIVE, problem
++
++    p, _ = problem("quadratic", gn=True)
++    base = {**NATIVE, "conventional_gn_batches": True}
++    previous = gpi.train_meshless_gpi(
++        p, rust_gpi_kernels={**base, "conventional_gn_terminal_metadata": False}
++    )
++    reserve = previous["gpi_batch_workspace_bound_bytes"]
++    estimate = gpi.estimate_meshless_gpi_resources
++
++    def almost_full(*a, **kw):
++        return {**estimate(*a, **kw), "estimated_peak_bytes": 1_400_000_000 - reserve - 1}
++
++    monkeypatch.setattr(gpi, "estimate_meshless_gpi_resources", almost_full)
++    tight = gpi.train_meshless_gpi(p, rust_gpi_kernels=base)
++    assert tight["gpi_batch_workspace_bound_bytes"] == reserve
++    assert tight["gpi_kernel_counts"] == previous["gpi_kernel_counts"]
++    assert tight["actor"] == previous["actor"] and tight["history"] == previous["history"]
++
++
++def test_rust_lqr_gpi_metadata_invalidation_fails_closed_before_adam(monkeypatch):
++    from control_lab.optimization.optimal_control.ellipsoid_gpi import EllipsoidGPI
++    from tests.unit.f6.test_ellipsoid_gpi_native import NATIVE, problem
++
++    p, _ = problem("quadratic", gn=True)
++    base = {**NATIVE, "conventional_gn_batches": True}
++    real = EllipsoidGPI._remember_endpoint
++    attempts = 0
++    batches = []
++
++    def inconsistent(self, row, hit, value):
++        nonlocal attempts
++        if self.endpoint_metadata is not None:
++            attempts += 1
++        real(self, row, hit, value)
++        if attempts == 140 and self.endpoint_metadata is not None:
++            batches.append(self)
++            real(self, row, not hit, value)
++
++    from control_lab.optimization.optimal_control.actor_network import AcceleratedActor
++
++    def forbidden(*args, **kwargs):
++        pytest.fail("Não pode aplicar Adam depois da classificação inconsistente.")
++
++    monkeypatch.setattr(EllipsoidGPI, "_remember_endpoint", inconsistent)
++    monkeypatch.setattr(AcceleratedActor, "apply_gradients", forbidden)
++    with pytest.raises(ValidationError, match="contraditórios"):
++        gpi.train_meshless_gpi(p, rust_gpi_kernels=base)
++    assert attempts == 140 and batches[0].endpoint_metadata is None
++
++
++def test_rust_lqr_gpi_metadata_cancellation_releases_cache_before_adam(monkeypatch):
++    from control_lab.optimization.optimal_control.ellipsoid_gpi import EllipsoidGPI
++    from tests.unit.f6.test_ellipsoid_gpi_native import NATIVE, problem
++
++    p, _ = problem("quadratic", gn=True)
++    stopped = False
++    real = EllipsoidGPI._remember_endpoint
++    captured = []
++
++    def interrupted(self, row, hit, value):
++        nonlocal stopped
++        real(self, row, hit, value)
++        if self.endpoint_metadata is not None and not stopped:
++            captured.append(self)
++            stopped = True
++
++    monkeypatch.setattr(EllipsoidGPI, "_remember_endpoint", interrupted)
++    out = gpi.train_meshless_gpi(
++        p,
++        rust_gpi_kernels={**NATIVE, "conventional_gn_batches": True},
++        cancelled=lambda: stopped,
++    )
++    assert out["status"] == "cancelled" and out["history"] == []
++    assert not out["battery"]["runs"] and captured[0].endpoint_metadata is None
++    rng = np.random.default_rng(p.training.seed)
++    gpi.Network(6, 1, rng, hidden_layers=p.critic_hidden_layers)
++    pristine = gpi.Network(6, 2, rng, True, hidden_layers=p.actor_hidden_layers)
++    assert out["actor"] == pristine.export()
++
++
++@pytest.mark.parametrize("mode", ["zero", "quadratic"])
++def test_rust_lqr_gpi_metadata_preserves_e_admitted_hold_hook(mode):
++    from tests.unit.f6.test_ellipsoid_vi_e_native import tape_fixture
++
++    x = np.array(
++        [
++            [0.46, 0.06, 0, 0, 0, 0],
++            [0.22, 0.06, 0, 0, 0, 0],
++            [0.05, 0, 0, 0, 0, 0],
++            [-0.99, 0, 0, 0, 0, 0],
++        ]
++    )
++    u = np.array([[0, 0], [-1, 0], [0, 0], [-1, 0]])
++    outputs = []
++    for enabled in (False, True):
++        _, pure, _, _, _, _, adapter, _, _ = tape_fixture(mode)
++        counters = adapter.counters
++        if enabled:
++            adapter.begin_endpoint_metadata(len(x))
++        rows = adapter.transitions(x, u)
++        for xi, ui, row in zip(x, u, rows, strict=True):
++            expected = pure.transition(xi, ui)
++            compare(
++                (row.x_next, row.cost, row.terminal, row.status),
++                (expected.x_next, expected.cost, expected.terminal, expected.status),
++            )
++        assert counters["rust_score_admitted_rk4_rows"] == 2
++        assert counters["rust_score_rk4_rows"] == 3
++        if enabled:
++            assert len(adapter.endpoint_metadata) == 2
++            pos = np.array([0.0, 0.25, 0, 0, 0, 0])
++            neg = np.array([-0.0, 0.25, 0, 0, 0, 0])
++            adapter._remember_endpoint(pos, True, 0.0)
++            adapter._remember_endpoint(neg, True, -0.0)
++            assert not np.signbit(adapter.endpoint_metadata[pos.tobytes()])
++            assert np.signbit(adapter.endpoint_metadata[neg.tobytes()])
++            adapter.end_endpoint_metadata()
++        outputs.append({k: v for k, v in counters.items() if "terminal_metadata" not in k})
++    assert outputs[0] == outputs[1]

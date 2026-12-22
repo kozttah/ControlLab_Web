@@ -342,10 +342,13 @@ def test_rust_max_gpi_gn_boundary_rechecks_and_invalid_cost_match_scalar():
 
 
 @pytest.mark.parametrize("gn,legacy_batch", [(True, False), (False, False), (True, True)])
-def test_rust_max_trace_labels_only_gn_batches_without_changing_training(monkeypatch, gn, legacy_batch):
+def test_rust_max_trace_labels_only_gn_batches_without_changing_training(
+    monkeypatch, gn, legacy_batch
+):
     from control_lab.optimization.optimal_control import conventional_gn_batch, gpi_batch
 
     if legacy_batch:
+
         class NoMarkerBatch(gpi_batch.GPIBatch):
             def transitions(self, x, u):
                 return super().transitions(x, u)

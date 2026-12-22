@@ -1,0 +1,745 @@
+{
+  "schema": "EPI-14-meshfree-gain/1",
+  "regressionTestSeed": 456789,
+  "regressionSampleSize": 2048,
+  "unseenTestSeed": 987654,
+  "unseenSampleSize": 1024,
+  "tallies": {
+    "audit2048": {
+      "total": 6,
+      "gains": 5,
+      "regressions": 0
+    },
+    "unseen1024": {
+      "total": 14,
+      "gains": 11,
+      "regressions": 1
+    }
+  },
+  "audit2048": [
+    {
+      "problem": "coupled_6x2",
+      "basisType": "elm",
+      "trainSeed": 12345,
+      "acceptedGenerations": 3,
+      "rejectedGenerations": 5,
+      "zeroControl": {
+        "arrivals": 2048,
+        "exits": 0,
+        "timeouts": 0,
+        "stayedCount": 2048,
+        "meanPhysical": 0.887437,
+        "meanHarmonic": 0.397808
+      },
+      "initialIncumbent": {
+        "arrivals": 2048,
+        "exits": 0,
+        "timeouts": 0,
+        "stayedCount": 2048,
+        "meanPhysical": 0.566591,
+        "meanHarmonic": 0.321204
+      },
+      "evolvedPolicy": {
+        "arrivals": 2048,
+        "exits": 0,
+        "timeouts": 0,
+        "stayedCount": 2048,
+        "meanPhysical": 0.546557,
+        "meanHarmonic": 0.312386
+      },
+      "pairedVsInitial": {
+        "commonSuccesses": 2048,
+        "deltaArrivals": 0,
+        "meanDeltaJ": -0.020034,
+        "stdDeltaJ": 0.056442,
+        "deltaHarmonic": -0.008818,
+        "improvedCount": 956,
+        "worsenedCount": 926,
+        "verdict": "gain"
+      }
+    },
+    {
+      "problem": "coupled_6x2",
+      "basisType": "elm",
+      "trainSeed": 12346,
+      "acceptedGenerations": 4,
+      "rejectedGenerations": 4,
+      "zeroControl": {
+        "arrivals": 2048,
+        "exits": 0,
+        "timeouts": 0,
+        "stayedCount": 2048,
+        "meanPhysical": 0.887437,
+        "meanHarmonic": 0.397808
+      },
+      "initialIncumbent": {
+        "arrivals": 2048,
+        "exits": 0,
+        "timeouts": 0,
+        "stayedCount": 2048,
+        "meanPhysical": 0.566591,
+        "meanHarmonic": 0.321204
+      },
+      "evolvedPolicy": {
+        "arrivals": 2048,
+        "exits": 0,
+        "timeouts": 0,
+        "stayedCount": 2048,
+        "meanPhysical": 0.542742,
+        "meanHarmonic": 0.311889
+      },
+      "pairedVsInitial": {
+        "commonSuccesses": 2048,
+        "deltaArrivals": 0,
+        "meanDeltaJ": -0.023849,
+        "stdDeltaJ": 0.049755,
+        "deltaHarmonic": -0.009315,
+        "improvedCount": 1063,
+        "worsenedCount": 819,
+        "verdict": "gain"
+      }
+    },
+    {
+      "problem": "coupled_6x2",
+      "basisType": "ts",
+      "trainSeed": 12345,
+      "acceptedGenerations": 2,
+      "rejectedGenerations": 6,
+      "zeroControl": {
+        "arrivals": 2048,
+        "exits": 0,
+        "timeouts": 0,
+        "stayedCount": 2048,
+        "meanPhysical": 0.887437,
+        "meanHarmonic": 0.397808
+      },
+      "initialIncumbent": {
+        "arrivals": 2048,
+        "exits": 0,
+        "timeouts": 0,
+        "stayedCount": 2048,
+        "meanPhysical": 0.566591,
+        "meanHarmonic": 0.321204
+      },
+      "evolvedPolicy": {
+        "arrivals": 2048,
+        "exits": 0,
+        "timeouts": 0,
+        "stayedCount": 2048,
+        "meanPhysical": 0.542363,
+        "meanHarmonic": 0.311792
+      },
+      "pairedVsInitial": {
+        "commonSuccesses": 2048,
+        "deltaArrivals": 0,
+        "meanDeltaJ": -0.024228,
+        "stdDeltaJ": 0.052132,
+        "deltaHarmonic": -0.009412,
+        "improvedCount": 1013,
+        "worsenedCount": 869,
+        "verdict": "gain"
+      }
+    },
+    {
+      "problem": "undamped_6x3",
+      "basisType": "elm",
+      "trainSeed": 12345,
+      "acceptedGenerations": 0,
+      "rejectedGenerations": 8,
+      "zeroControl": {
+        "arrivals": 232,
+        "exits": 1809,
+        "timeouts": 7,
+        "stayedCount": 171,
+        "meanPhysical": 0.043867,
+        "meanHarmonic": 0.890597
+      },
+      "initialIncumbent": {
+        "arrivals": 2030,
+        "exits": 18,
+        "timeouts": 0,
+        "stayedCount": 2028,
+        "meanPhysical": 0.533749,
+        "meanHarmonic": 0.320072
+      },
+      "evolvedPolicy": {
+        "arrivals": 2030,
+        "exits": 18,
+        "timeouts": 0,
+        "stayedCount": 2028,
+        "meanPhysical": 0.533749,
+        "meanHarmonic": 0.320072
+      },
+      "pairedVsInitial": {
+        "commonSuccesses": 2030,
+        "deltaArrivals": 0,
+        "meanDeltaJ": 0,
+        "stdDeltaJ": 0,
+        "deltaHarmonic": 0,
+        "improvedCount": 0,
+        "worsenedCount": 0,
+        "verdict": "no_gain"
+      }
+    },
+    {
+      "problem": "coupled_12x4",
+      "basisType": "elm",
+      "trainSeed": 12345,
+      "acceptedGenerations": 2,
+      "rejectedGenerations": 4,
+      "zeroControl": {
+        "arrivals": 2048,
+        "exits": 0,
+        "timeouts": 0,
+        "stayedCount": 2048,
+        "meanPhysical": 0.979606,
+        "meanHarmonic": 0.430975
+      },
+      "initialIncumbent": {
+        "arrivals": 2048,
+        "exits": 0,
+        "timeouts": 0,
+        "stayedCount": 2048,
+        "meanPhysical": 0.623152,
+        "meanHarmonic": 0.348683
+      },
+      "evolvedPolicy": {
+        "arrivals": 2048,
+        "exits": 0,
+        "timeouts": 0,
+        "stayedCount": 2048,
+        "meanPhysical": 0.616464,
+        "meanHarmonic": 0.346032
+      },
+      "pairedVsInitial": {
+        "commonSuccesses": 2048,
+        "deltaArrivals": 0,
+        "meanDeltaJ": -0.006688,
+        "stdDeltaJ": 0.046963,
+        "deltaHarmonic": -0.002651,
+        "improvedCount": 764,
+        "worsenedCount": 1216,
+        "verdict": "gain"
+      }
+    },
+    {
+      "problem": "coupled_20x4",
+      "basisType": "elm",
+      "trainSeed": 12345,
+      "acceptedGenerations": 1,
+      "rejectedGenerations": 5,
+      "zeroControl": {
+        "arrivals": 2048,
+        "exits": 0,
+        "timeouts": 0,
+        "stayedCount": 2048,
+        "meanPhysical": 1.173531,
+        "meanHarmonic": 0.462054
+      },
+      "initialIncumbent": {
+        "arrivals": 2048,
+        "exits": 0,
+        "timeouts": 0,
+        "stayedCount": 2048,
+        "meanPhysical": 0.874922,
+        "meanHarmonic": 0.415681
+      },
+      "evolvedPolicy": {
+        "arrivals": 2048,
+        "exits": 0,
+        "timeouts": 0,
+        "stayedCount": 2048,
+        "meanPhysical": 0.874075,
+        "meanHarmonic": 0.413917
+      },
+      "pairedVsInitial": {
+        "commonSuccesses": 2048,
+        "deltaArrivals": 0,
+        "meanDeltaJ": -0.000848,
+        "stdDeltaJ": 0.038915,
+        "deltaHarmonic": -0.001764,
+        "improvedCount": 1307,
+        "worsenedCount": 712,
+        "verdict": "gain"
+      }
+    }
+  ],
+  "unseen1024": [
+    {
+      "problem": "coupled_6x2",
+      "basisType": "elm",
+      "trainSeed": 12345,
+      "initScale": 1,
+      "acceptedGenerations": 3,
+      "rejectedGenerations": 5,
+      "initialIncumbent": {
+        "arrivals": 1024,
+        "exits": 0,
+        "timeouts": 0,
+        "stayedCount": 1024,
+        "meanPhysical": 0.578937,
+        "meanHarmonic": 0.325087
+      },
+      "evolvedPolicy": {
+        "arrivals": 1024,
+        "exits": 0,
+        "timeouts": 0,
+        "stayedCount": 1024,
+        "meanPhysical": 0.561145,
+        "meanHarmonic": 0.317195
+      },
+      "pairedVsInitial": {
+        "commonSuccesses": 1024,
+        "deltaArrivals": 0,
+        "meanDeltaJ": -0.017791,
+        "stdDeltaJ": 0.059169,
+        "deltaHarmonic": -0.007892,
+        "improvedCount": 463,
+        "worsenedCount": 463,
+        "verdict": "gain"
+      }
+    },
+    {
+      "problem": "coupled_6x2",
+      "basisType": "elm",
+      "trainSeed": 54321,
+      "initScale": 1,
+      "acceptedGenerations": 2,
+      "rejectedGenerations": 6,
+      "initialIncumbent": {
+        "arrivals": 1024,
+        "exits": 0,
+        "timeouts": 0,
+        "stayedCount": 1024,
+        "meanPhysical": 0.578937,
+        "meanHarmonic": 0.325087
+      },
+      "evolvedPolicy": {
+        "arrivals": 1024,
+        "exits": 0,
+        "timeouts": 0,
+        "stayedCount": 1024,
+        "meanPhysical": 0.56244,
+        "meanHarmonic": 0.318048
+      },
+      "pairedVsInitial": {
+        "commonSuccesses": 1024,
+        "deltaArrivals": 0,
+        "meanDeltaJ": -0.016497,
+        "stdDeltaJ": 0.048445,
+        "deltaHarmonic": -0.00704,
+        "improvedCount": 457,
+        "worsenedCount": 469,
+        "verdict": "gain"
+      }
+    },
+    {
+      "problem": "coupled_6x2",
+      "basisType": "elm",
+      "trainSeed": 12345,
+      "initScale": 0.5,
+      "acceptedGenerations": 3,
+      "rejectedGenerations": 5,
+      "initialIncumbent": {
+        "arrivals": 1024,
+        "exits": 0,
+        "timeouts": 0,
+        "stayedCount": 1024,
+        "meanPhysical": 0.642849,
+        "meanHarmonic": 0.34407
+      },
+      "evolvedPolicy": {
+        "arrivals": 1024,
+        "exits": 0,
+        "timeouts": 0,
+        "stayedCount": 1024,
+        "meanPhysical": 0.561145,
+        "meanHarmonic": 0.317195
+      },
+      "pairedVsInitial": {
+        "commonSuccesses": 1024,
+        "deltaArrivals": 0,
+        "meanDeltaJ": -0.081704,
+        "stdDeltaJ": 0.111879,
+        "deltaHarmonic": -0.026875,
+        "improvedCount": 625,
+        "worsenedCount": 301,
+        "verdict": "gain"
+      }
+    },
+    {
+      "problem": "coupled_6x2",
+      "basisType": "elm",
+      "trainSeed": 54321,
+      "initScale": 0.5,
+      "acceptedGenerations": 2,
+      "rejectedGenerations": 6,
+      "initialIncumbent": {
+        "arrivals": 1024,
+        "exits": 0,
+        "timeouts": 0,
+        "stayedCount": 1024,
+        "meanPhysical": 0.642849,
+        "meanHarmonic": 0.34407
+      },
+      "evolvedPolicy": {
+        "arrivals": 1024,
+        "exits": 0,
+        "timeouts": 0,
+        "stayedCount": 1024,
+        "meanPhysical": 0.56244,
+        "meanHarmonic": 0.318048
+      },
+      "pairedVsInitial": {
+        "commonSuccesses": 1024,
+        "deltaArrivals": 0,
+        "meanDeltaJ": -0.080409,
+        "stdDeltaJ": 0.103779,
+        "deltaHarmonic": -0.026023,
+        "improvedCount": 637,
+        "worsenedCount": 289,
+        "verdict": "gain"
+      }
+    },
+    {
+      "problem": "coupled_6x2",
+      "basisType": "ts",
+      "trainSeed": 12345,
+      "initScale": 1,
+      "acceptedGenerations": 2,
+      "rejectedGenerations": 6,
+      "initialIncumbent": {
+        "arrivals": 1024,
+        "exits": 0,
+        "timeouts": 0,
+        "stayedCount": 1024,
+        "meanPhysical": 0.578937,
+        "meanHarmonic": 0.325087
+      },
+      "evolvedPolicy": {
+        "arrivals": 1024,
+        "exits": 0,
+        "timeouts": 0,
+        "stayedCount": 1024,
+        "meanPhysical": 0.556104,
+        "meanHarmonic": 0.316384
+      },
+      "pairedVsInitial": {
+        "commonSuccesses": 1024,
+        "deltaArrivals": 0,
+        "meanDeltaJ": -0.022833,
+        "stdDeltaJ": 0.05155,
+        "deltaHarmonic": -0.008703,
+        "improvedCount": 499,
+        "worsenedCount": 427,
+        "verdict": "gain"
+      }
+    },
+    {
+      "problem": "coupled_6x2",
+      "basisType": "ts",
+      "trainSeed": 54321,
+      "initScale": 1,
+      "acceptedGenerations": 2,
+      "rejectedGenerations": 6,
+      "initialIncumbent": {
+        "arrivals": 1024,
+        "exits": 0,
+        "timeouts": 0,
+        "stayedCount": 1024,
+        "meanPhysical": 0.578937,
+        "meanHarmonic": 0.325087
+      },
+      "evolvedPolicy": {
+        "arrivals": 1024,
+        "exits": 0,
+        "timeouts": 0,
+        "stayedCount": 1024,
+        "meanPhysical": 0.584212,
+        "meanHarmonic": 0.325795
+      },
+      "pairedVsInitial": {
+        "commonSuccesses": 1024,
+        "deltaArrivals": 0,
+        "meanDeltaJ": 0.005276,
+        "stdDeltaJ": 0.034038,
+        "deltaHarmonic": 0.000708,
+        "improvedCount": 377,
+        "worsenedCount": 549,
+        "verdict": "regression"
+      }
+    },
+    {
+      "problem": "undamped_6x3",
+      "basisType": "elm",
+      "trainSeed": 12345,
+      "initScale": 1,
+      "acceptedGenerations": 0,
+      "rejectedGenerations": 8,
+      "initialIncumbent": {
+        "arrivals": 1020,
+        "exits": 4,
+        "timeouts": 0,
+        "stayedCount": 1019,
+        "meanPhysical": 0.547758,
+        "meanHarmonic": 0.322425
+      },
+      "evolvedPolicy": {
+        "arrivals": 1020,
+        "exits": 4,
+        "timeouts": 0,
+        "stayedCount": 1019,
+        "meanPhysical": 0.547758,
+        "meanHarmonic": 0.322425
+      },
+      "pairedVsInitial": {
+        "commonSuccesses": 1020,
+        "deltaArrivals": 0,
+        "meanDeltaJ": 0,
+        "stdDeltaJ": 0,
+        "deltaHarmonic": 0,
+        "improvedCount": 0,
+        "worsenedCount": 0,
+        "verdict": "no_gain"
+      }
+    },
+    {
+      "problem": "undamped_6x3",
+      "basisType": "elm",
+      "trainSeed": 54321,
+      "initScale": 1,
+      "acceptedGenerations": 0,
+      "rejectedGenerations": 8,
+      "initialIncumbent": {
+        "arrivals": 1020,
+        "exits": 4,
+        "timeouts": 0,
+        "stayedCount": 1019,
+        "meanPhysical": 0.547758,
+        "meanHarmonic": 0.322425
+      },
+      "evolvedPolicy": {
+        "arrivals": 1020,
+        "exits": 4,
+        "timeouts": 0,
+        "stayedCount": 1019,
+        "meanPhysical": 0.547758,
+        "meanHarmonic": 0.322425
+      },
+      "pairedVsInitial": {
+        "commonSuccesses": 1020,
+        "deltaArrivals": 0,
+        "meanDeltaJ": 0,
+        "stdDeltaJ": 0,
+        "deltaHarmonic": 0,
+        "improvedCount": 0,
+        "worsenedCount": 0,
+        "verdict": "no_gain"
+      }
+    },
+    {
+      "problem": "undamped_6x3",
+      "basisType": "elm",
+      "trainSeed": 12345,
+      "initScale": 0.5,
+      "acceptedGenerations": 1,
+      "rejectedGenerations": 7,
+      "initialIncumbent": {
+        "arrivals": 990,
+        "exits": 34,
+        "timeouts": 0,
+        "stayedCount": 968,
+        "meanPhysical": 0.913043,
+        "meanHarmonic": 0.44223
+      },
+      "evolvedPolicy": {
+        "arrivals": 1020,
+        "exits": 4,
+        "timeouts": 0,
+        "stayedCount": 1017,
+        "meanPhysical": 0.680918,
+        "meanHarmonic": 0.358209
+      },
+      "pairedVsInitial": {
+        "commonSuccesses": 990,
+        "deltaArrivals": 30,
+        "meanDeltaJ": -0.255789,
+        "stdDeltaJ": 0.301449,
+        "deltaHarmonic": -0.08402,
+        "improvedCount": 732,
+        "worsenedCount": 157,
+        "verdict": "gain"
+      }
+    },
+    {
+      "problem": "undamped_6x3",
+      "basisType": "elm",
+      "trainSeed": 54321,
+      "initScale": 0.5,
+      "acceptedGenerations": 4,
+      "rejectedGenerations": 4,
+      "initialIncumbent": {
+        "arrivals": 990,
+        "exits": 34,
+        "timeouts": 0,
+        "stayedCount": 968,
+        "meanPhysical": 0.913043,
+        "meanHarmonic": 0.44223
+      },
+      "evolvedPolicy": {
+        "arrivals": 1020,
+        "exits": 4,
+        "timeouts": 0,
+        "stayedCount": 1017,
+        "meanPhysical": 0.595331,
+        "meanHarmonic": 0.334428
+      },
+      "pairedVsInitial": {
+        "commonSuccesses": 990,
+        "deltaArrivals": 30,
+        "meanDeltaJ": -0.337481,
+        "stdDeltaJ": 0.275156,
+        "deltaHarmonic": -0.107802,
+        "improvedCount": 830,
+        "worsenedCount": 59,
+        "verdict": "gain"
+      }
+    },
+    {
+      "problem": "coupled_12x4",
+      "basisType": "elm",
+      "trainSeed": 12345,
+      "initScale": 1,
+      "acceptedGenerations": 2,
+      "rejectedGenerations": 4,
+      "initialIncumbent": {
+        "arrivals": 1024,
+        "exits": 0,
+        "timeouts": 0,
+        "stayedCount": 1024,
+        "meanPhysical": 0.621766,
+        "meanHarmonic": 0.346873
+      },
+      "evolvedPolicy": {
+        "arrivals": 1024,
+        "exits": 0,
+        "timeouts": 0,
+        "stayedCount": 1024,
+        "meanPhysical": 0.617542,
+        "meanHarmonic": 0.345381
+      },
+      "pairedVsInitial": {
+        "commonSuccesses": 1024,
+        "deltaArrivals": 0,
+        "meanDeltaJ": -0.004224,
+        "stdDeltaJ": 0.044579,
+        "deltaHarmonic": -0.001491,
+        "improvedCount": 366,
+        "worsenedCount": 620,
+        "verdict": "gain"
+      }
+    },
+    {
+      "problem": "coupled_12x4",
+      "basisType": "elm",
+      "trainSeed": 54321,
+      "initScale": 1,
+      "acceptedGenerations": 2,
+      "rejectedGenerations": 4,
+      "initialIncumbent": {
+        "arrivals": 1024,
+        "exits": 0,
+        "timeouts": 0,
+        "stayedCount": 1024,
+        "meanPhysical": 0.621766,
+        "meanHarmonic": 0.346873
+      },
+      "evolvedPolicy": {
+        "arrivals": 1024,
+        "exits": 0,
+        "timeouts": 0,
+        "stayedCount": 1024,
+        "meanPhysical": 0.6014,
+        "meanHarmonic": 0.339996
+      },
+      "pairedVsInitial": {
+        "commonSuccesses": 1024,
+        "deltaArrivals": 0,
+        "meanDeltaJ": -0.020366,
+        "stdDeltaJ": 0.050131,
+        "deltaHarmonic": -0.006876,
+        "improvedCount": 525,
+        "worsenedCount": 461,
+        "verdict": "gain"
+      }
+    },
+    {
+      "problem": "coupled_20x4",
+      "basisType": "elm",
+      "trainSeed": 12345,
+      "initScale": 1,
+      "acceptedGenerations": 1,
+      "rejectedGenerations": 5,
+      "initialIncumbent": {
+        "arrivals": 1024,
+        "exits": 0,
+        "timeouts": 0,
+        "stayedCount": 1024,
+        "meanPhysical": 0.867567,
+        "meanHarmonic": 0.414234
+      },
+      "evolvedPolicy": {
+        "arrivals": 1024,
+        "exits": 0,
+        "timeouts": 0,
+        "stayedCount": 1024,
+        "meanPhysical": 0.865316,
+        "meanHarmonic": 0.412187
+      },
+      "pairedVsInitial": {
+        "commonSuccesses": 1024,
+        "deltaArrivals": 0,
+        "meanDeltaJ": -0.002251,
+        "stdDeltaJ": 0.039221,
+        "deltaHarmonic": -0.002047,
+        "improvedCount": 665,
+        "worsenedCount": 350,
+        "verdict": "gain"
+      }
+    },
+    {
+      "problem": "coupled_20x4",
+      "basisType": "elm",
+      "trainSeed": 54321,
+      "initScale": 1,
+      "acceptedGenerations": 2,
+      "rejectedGenerations": 4,
+      "initialIncumbent": {
+        "arrivals": 1024,
+        "exits": 0,
+        "timeouts": 0,
+        "stayedCount": 1024,
+        "meanPhysical": 0.867567,
+        "meanHarmonic": 0.414234
+      },
+      "evolvedPolicy": {
+        "arrivals": 1024,
+        "exits": 0,
+        "timeouts": 0,
+        "stayedCount": 1024,
+        "meanPhysical": 0.866247,
+        "meanHarmonic": 0.412753
+      },
+      "pairedVsInitial": {
+        "commonSuccesses": 1024,
+        "deltaArrivals": 0,
+        "meanDeltaJ": -0.00132,
+        "stdDeltaJ": 0.033681,
+        "deltaHarmonic": -0.00148,
+        "improvedCount": 670,
+        "worsenedCount": 345,
+        "verdict": "gain"
+      }
+    }
+  ]
+}

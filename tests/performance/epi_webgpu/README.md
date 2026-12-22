@@ -350,6 +350,27 @@ Base `470a3e3d77dc0b477a9091af1f896025c9f0a63b`. Harness em [epi13_projection_au
 - **Notas F9:** a perda da comutação antes da projeção é medida em valor aproximado fora do treino (`vProj − minParentV`) e em `actionProjRMSE` (sem rollout fechado da política comutada não projetada); alinhar `maxValidationPoints` ao teto de `counts[4]` (`42.949` com `clamp(J, 0, 100)*1000`) no `EPI-14`.
 - **Parecer F9:** `accepted` (22/12/2026), com regressões limpas em `epi11_guards.html` e `meshfree.html`.
 
+## EPI-14 · Ganho incremental real sem malha (6D–20D, 2.048 estados + teste inédito multi-semente)
+
+Base `55761198a0b6e7deb5e1d0f69e0db4c256eccbdf`. Harness em [epi14_meshfree_gain.html](epi14_meshfree_gain.html), resultados em [epi14-results.json](epi14-results.json). Reprodução: servir `tests/performance/epi_webgpu` localmente e abrir `epi14_meshfree_gain.html` (exigir `PASS EPI-14`, `console_warns = 0`). `MESHFREE_LIMITS.maxValidationPoints` alinhado para `40.000` (elimina risco de overflow `u32` em `counts[4]`).
+
+### Regressão na amostra da auditoria (`N = 2.048`, `testSeed = 456789`, RK4 `f64` 4 subpassos + permanência)
+
+| Cenário (`base`, semente) | Aceites | Titular inicial `J` / `H` | Evoluída `J` / `H` | `ΔJ` pareado (`± dp`) | Chegadas (permanência) | Veredicto |
+| --- | ---: | --- | --- | ---: | ---: | --- |
+| `coupled_6x2` (`ELM`, 12345) | 3/8 | 0,5666 / 0,3212 | **0,5466 / 0,3124** | **−0,02003** (±0,0564) | 2048/2048 (2048) | `gain` |
+| `coupled_6x2` (`ELM`, 12346) | 4/8 | 0,5666 / 0,3212 | **0,5427 / 0,3119** | **−0,02385** (±0,0498) | 2048/2048 (2048) | `gain` |
+| `coupled_6x2` (`TS`, 12345) | 2/8 | 0,5666 / 0,3212 | **0,5424 / 0,3118** | **−0,02423** (±0,0521) | 2048/2048 (2048) | `gain` |
+| `undamped_6x3` (`ELM`, 12345) | 0/8 | 0,5337 / 0,3201 | 0,5337 / 0,3201 | 0,00000 (±0,0000) | 2030/2048 (2028) | `no_gain` |
+| `coupled_12x4` (`ELM`, 12345) | 2/6 | 0,6232 / 0,3487 | **0,6165 / 0,3460** | **−0,00669** (±0,0470) | 2048/2048 (2048) | `gain` |
+| `coupled_20x4` (`ELM`, 12345) | 1/6 | 0,8749 / 0,4157 | **0,8741 / 0,4139** | **−0,00085** (±0,0389) | 2048/2048 (2048) | `gain` |
+
+- **Amostra inédita multi-semente (`N = 1.024`, `testSeed = 987654`, 14 ensaios):** **`11/14` `gain`**, **`2/14` `no_gain`** (`undamped_6x3` com titular forte `sc = 1,0`), e **`1/14` `regression`** (`coupled_6x2` TS-RBF `seed = 54321`, `ΔJ = +0,00528` por variância amostral com `Nval = 96`).
+- **Separação inicialização vs. evolução (`initialIncumbentScale = 0,5`):** em `undamped_6x3` com inicialização fraca, a evolução elevou chegadas de `990 → 1020/1024`, reduziu saídas de `34 → 4` e reduziu o custo físico em `−0,2558` (`seed 12345`) e `−0,3375` (`seed 54321`); em `coupled_6x2` (`sc = 0,5`), reduziu `J` de `0,6428 → 0,5611` / `0,5624`.
+- **Limitações registradas:** (i) variância amostral com `Nval = 96` permitiu 1 regressão leve em TS-RBF (`+0,00528`) — recomendar `Nval ≥ 256` em produção; (ii) em `coupled_12x4`, ganhos médios convivem com distribuição assimétrica (`worsenedCount > improvedCount`, ganhos concentrados em estados mais custosos); (iii) em `coupled_20x4`, o ganho médio sobre a titular linear é modesto (`−0,0008` a `−0,0023`).
+- **Parecer F9:** `accepted` (22/12/2026).
+
+
 
 
 

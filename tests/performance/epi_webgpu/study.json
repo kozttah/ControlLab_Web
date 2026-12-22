@@ -180,12 +180,15 @@
     },
     {
       "id": "EPI-14",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "depends": [
         "EPI-13"
       ],
       "acceptance": "Medir ganho incremental sobre a titular inicial sem malha em 6D, 12D e 20D com várias sementes e teste inédito.",
-      "plan": "REABERTURA_EPI_11_15.md#epi-14"
+      "plan": "REABERTURA_EPI_11_15.md#epi-14",
+      "base": "55761198a0b6e7deb5e1d0f69e0db4c256eccbdf",
+      "harness": "epi14_meshfree_gain.html",
+      "evidence": "2026-12-22 F9 accepted. Chromium/SwiftShader PASS EPI-14 (console_warns=0). Amostra 2048 (seed 456789): 5/6 ganhos simultâneos em J e H, 0/6 regressões, 1/6 no_gain (undamped_6x3 sc=1.0 preservada). Amostra inédita 1024 (seed 987654, 14 ensaios multi-semente + inicialização alternativa sc=0.5): 11/14 ganhos (undamped_6x3 sc=0.5: dJ=-0.2558/-0.3375, chegadas 990->1020/1024), 2/14 no_gain, 1/14 regressão leve (coupled_6x2 TS s=54321, dJ=+0.00528 por variância com Nval=96). maxValidationPoints=40000. Ver epi14-results.json e README."
     },
     {
       "id": "EPI-15",

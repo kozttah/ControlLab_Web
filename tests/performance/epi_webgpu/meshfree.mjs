@@ -40,7 +40,7 @@ export const MESHFREE_LIMITS = {
   minControlDim: 1,
   maxControlDim: 8,
   maxTsHiddenUnits: 96,
-  maxValidationPoints: 400000,
+  maxValidationPoints: 40000, // guarantees no u32 overflow in counts[4] (40000 * 100 * 1000 = 4e9 < 2^32-1)
 };
 
 export function estimateMeshfreeBytes({ d, m, N, B, P, Nval }) {
@@ -643,9 +643,9 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     }
     return;
   }
-  let a = tournament(p, 0u);
+  let a = select(tournament(p, 0u), 0u, p <= 3u);
   let bPar = tournament(p, 2u);
-  let alpha = rnd(p, 4u);
+  let alpha = select(rnd(p, 4u), 0.35 * rnd(p, 4u), p <= 3u);
   var w = mix(parents[a * perPol + rem], parents[bPar * perPol + rem], alpha);
   if (rnd(idx, 5u) < cfg.rate) {
     let u1 = rnd(idx, 6u);
@@ -1127,23 +1127,26 @@ export async function solveMeshfreeEPI(device, {
           }
         }
 
-        // Test best non-incumbent individual directly in basis space (zero projection error!)
+        // Test top-4 non-incumbent individuals directly in basis space (zero projection error!)
         if (allowDirectCandidate) {
-          let bestP = 1;
-          for (let p = 2; p < policies - 2; p++) {
-            if (fitnessData[p] < fitnessData[bestP]) bestP = p;
-          }
+          const ranked = [];
+          for (let p = 1; p < policies - 2; p++) ranked.push(p);
+          ranked.sort((a, b) => fitnessData[a] - fitnessData[b]);
+          const topK = ranked.slice(0, Math.min(4, ranked.length));
           const popAll = await readF32(device, thetaBufs[curIdx]);
           const perPol = B * spec.m;
-          const directTheta = popAll.subarray(bestP * perPol, (bestP + 1) * perPol).slice();
-          device.queue.writeBuffer(candThetaBuf, 0, directTheta);
-          directAudit = await auditValidationGPU(candThetaBuf);
-          const refAudit = accepted ? chosenAudit : incAudit;
-          if (isBetter(directAudit, refAudit)) {
-            accepted = true;
-            acceptMode = "direct_population";
-            chosenAudit = directAudit;
-            bestThetaToInstall = directTheta;
+          for (const pIdx of topK) {
+            const directTheta = popAll.subarray(pIdx * perPol, (pIdx + 1) * perPol).slice();
+            device.queue.writeBuffer(candThetaBuf, 0, directTheta);
+            const curDirectAudit = await auditValidationGPU(candThetaBuf);
+            if (!directAudit || isBetter(curDirectAudit, directAudit)) directAudit = curDirectAudit;
+            const refAudit = accepted ? chosenAudit : incAudit;
+            if (isBetter(curDirectAudit, refAudit)) {
+              accepted = true;
+              acceptMode = "direct_population";
+              chosenAudit = curDirectAudit;
+              bestThetaToInstall = directTheta;
+            }
           }
         }
       }

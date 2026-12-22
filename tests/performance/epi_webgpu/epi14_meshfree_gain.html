@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="pt-BR"><meta charset="utf-8">
+<title>EPI-14 · Ganho Incremental Sem Malha (2048 Estados + Teste Inédito Multi-Semente)</title>
+<h1>EPI-14 · Ganho Incremental Real Sem Malha (6D, 12D, 20D)</h1>
+<pre>Executando EPI-14…</pre>
+<script type="module">
+import {
+  MESHFREE_PROBLEMS,
+  sampleStates,
+  solveMeshfreeEPI,
+  evalPolicyF64,
+} from "./meshfree.mjs";
+
+function assert(cond, msg) {
+  if (!cond) throw new Error(msg);
+}
+
+// Per-trajectory RK4 f64 evaluator (4 substeps) with post-arrival permanence check.
+function rhsMF64(x, u, d, m, chainMode) {
+  const out = new Float64Array(d);
+  const L = d / m;
+  if (chainMode === 1) {
+    for (let c = 0; c < m; c++) {
+      const base = 2 * c;
+      out[base] = x[base + 1] + 0.08 * Math.sin(x[(base + 2) % d]);
+      out[base + 1] = u[c];
+    }
+    return out;
+  }
+  for (let c = 0; c < m; c++) {
+    const base = c * L;
+    const neigh = ((c + 1) % m) * L;
+    for (let j = 0; j < L - 1; j++) {
+      out[base + j] = -0.55 * x[base + j] + 0.55 * x[base + j + 1] + (j === 0 ? 0.12 * Math.sin(x[neigh]) : 0);
+    }
+    out[base + L - 1] = -0.55 * x[base + L - 1] + u[c];
+  }
+  return out;
+}
+
+function costRateMF64(x, u, spec) {
+  let x2 = 0, u2 = 0;
+  for (let k = 0; k < spec.d; k++) x2 += x[k] * x[k];
+  for (let c = 0; c < spec.m; c++) u2 += u[c] * u[c];
+  return spec.costParams[0] + spec.costParams[1] * (x2 / spec.d) + spec.costParams[2] * (u2 / spec.m);
+}
+
+function evalTrajectoriesF64(spec, testStates, count, policyFn, substeps = 4, staySteps = 8) {
+  const { d, m, dt, targetRadius, horizonSteps, chainMode } = spec;
+  const h = dt / substeps;
+  const costs = new Float64Array(count);
+  const statuses = new Uint8Array(count); // 1=ok, 2=exit, 3=timeout
+  let arrivals = 0, exits = 0, timeouts = 0, stayedCount = 0;
+  let sumJ = 0, sumH = 0;
+
+  for (let i = 0; i < count; i++) {
+    const x = Float64Array.from(testStates.subarray(i * d, (i + 1) * d));
+    let J = 0, arrived = false, exited = false;
+    const inTgt = (rad = targetRadius) => {
+      for (let k = 0; k < d; k++) if (Math.abs(x[k]) > rad) return false;
+      return true;
+    };
+    const inDom = () => {
+      for (let k = 0; k < d; k++) if (Math.abs(x[k]) > 1.0) return false;
+      return true;
+    };
+    const rk4Step = (u) => {
+      for (let s = 0; s < substeps; s++) {
+        const k1 = rhsMF64(x, u, d, m, chainMode);
+        const x2 = new Float64Array(d); for (let k = 0; k < d; k++) x2[k] = x[k] + 0.5 * h * k1[k];
+        const k2 = rhsMF64(x2, u, d, m, chainMode);
+        const x3 = new Float64Array(d); for (let k = 0; k < d; k++) x3[k] = x[k] + 0.5 * h * k2[k];
+        const k3 = rhsMF64(x3, u, d, m, chainMode);
+        const x4 = new Float64Array(d); for (let k = 0; k < d; k++) x4[k] = x[k] + h * k3[k];
+        const k4 = rhsMF64(x4, u, d, m, chainMode);
+        for (let k = 0; k < d; k++) x[k] += (h / 6) * (k1[k] + 2 * k2[k] + 2 * k3[k] + k4[k]);
+        if (!inDom()) return false;
+      }
+      return true;
+    };
+
+    for (let step = 0; step < horizonSteps; step++) {
+      if (inTgt()) { arrived = true; break; }
+      const u = policyFn(x);
+      const r0 = costRateMF64(x, u, spec);
+      if (!rk4Step(u)) { exited = true; break; }
+      const r1 = costRateMF64(x, u, spec);
+      J += 0.5 * dt * (r0 + r1);
+    }
+    if (!arrived && !exited && inTgt()) arrived = true;
+
+    if (exited) {
+      exits++; statuses[i] = 2; costs[i] = Infinity; sumH += 1;
+    } else if (arrived) {
+      arrivals++; statuses[i] = 1; costs[i] = J; sumJ += J; sumH += J / (1 + J);
+      // Post-arrival permanence check using the same RK4 f64 integrator
+      let stayed = true;
+      for (let st = 0; st < staySteps; st++) {
+        const u = policyFn(x);
+        if (!rk4Step(u) || !inTgt(targetRadius * 1.25)) { stayed = false; break; }
+      }
+      if (stayed) stayedCount++;
+    } else {
+      timeouts++; statuses[i] = 3; costs[i] = Infinity; sumH += 1;
+    }
+  }
+  return {
+    total: count, arrivals, exits, timeouts, stayedCount,
+    meanPhysical: arrivals > 0 ? sumJ / arrivals : null,
+    meanHarmonic: sumH / count,
+    costs, statuses,
+  };
+}
+
+function pairedComparison(initRes, finalRes) {
+  let common = 0, sumDiff = 0, sumDiff2 = 0, improved = 0, worsened = 0;
+  for (let i = 0; i < initRes.total; i++) {
+    if (initRes.statuses[i] === 1 && finalRes.statuses[i] === 1) {
+      common++;
+      const d = finalRes.costs[i] - initRes.costs[i];
+      sumDiff += d;
+      sumDiff2 += d * d;
+      if (d < -1e-6) improved++;
+      else if (d > 1e-6) worsened++;
+    }
+  }
+  const meanDeltaJ = common > 0 ? sumDiff / common : 0;
+  const varDeltaJ = common > 1 ? Math.max(0, sumDiff2 / common - meanDeltaJ * meanDeltaJ) : 0;
+  const stdDeltaJ = Math.sqrt(varDeltaJ);
+  const deltaArrivals = finalRes.arrivals - initRes.arrivals;
+  const deltaHarmonic = finalRes.meanHarmonic - initRes.meanHarmonic;
+  let verdict = "no_gain";
+  if (deltaArrivals > 0 && meanDeltaJ <= 1e-4) verdict = "gain";
+  else if (deltaArrivals === 0 && meanDeltaJ < -1e-4 && deltaHarmonic < -1e-5) verdict = "gain";
+  else if (deltaArrivals < 0 || meanDeltaJ > 1e-4) verdict = "regression";
+  return {
+    commonSuccesses: common,
+    deltaArrivals,
+    meanDeltaJ: Number(meanDeltaJ.toFixed(6)),
+    stdDeltaJ: Number(stdDeltaJ.toFixed(6)),
+    deltaHarmonic: Number(deltaHarmonic.toFixed(6)),
+    improvedCount: improved,
+    worsenedCount: worsened,
+    verdict,
+  };
+}
+
+function compactEval(r) {
+  return {
+    arrivals: r.arrivals, exits: r.exits, timeouts: r.timeouts, stayedCount: r.stayedCount,
+    meanPhysical: r.meanPhysical === null ? null : Number(r.meanPhysical.toFixed(6)),
+    meanHarmonic: Number(r.meanHarmonic.toFixed(6)),
+  };
+}
+
+async function runAudit2048(device) {
+  const cases = [
+    { problem: "coupled_6x2", basisType: "elm", seed: 12345, hiddenUnits: 24, collocationPoints: 384, generations: 8 },
+    { problem: "coupled_6x2", basisType: "elm", seed: 12346, hiddenUnits: 24, collocationPoints: 384, generations: 8 },
+    { problem: "coupled_6x2", basisType: "ts",  seed: 12345, hiddenUnits: 24, collocationPoints: 384, generations: 8 },
+    { problem: "undamped_6x3", basisType: "elm", seed: 12345, hiddenUnits: 24, collocationPoints: 384, generations: 8 },
+    { problem: "coupled_12x4", basisType: "elm", seed: 12345, hiddenUnits: 28, collocationPoints: 384, generations: 6 },
+    { problem: "coupled_20x4", basisType: "elm", seed: 12345, hiddenUnits: 32, collocationPoints: 512, generations: 6 },
+  ];
+  const out = [];
+  const cacheStates = new Map();
+  for (const cfg of cases) {
+    const spec = MESHFREE_PROBLEMS[cfg.problem];
+    if (!cacheStates.has(cfg.problem)) {
+      cacheStates.set(cfg.problem, sampleStates(spec.d, 2048, 456789, 0.80, spec.targetRadius));
+    }
+    const testX = cacheStates.get(cfg.problem);
+    const res = await solveMeshfreeEPI(device, {
+      ...cfg, validationPoints: 96, policies: 16, evalSweeps: 12,
+      acceptanceMetric: "both", allowDirectCandidate: true,
+    });
+    const zeroU = new Float64Array(spec.m);
+    const zeroEv = evalTrajectoriesF64(spec, testX, 2048, () => zeroU);
+    const initEv = evalTrajectoriesF64(spec, testX, 2048, x => evalPolicyF64(x, res.initialTheta, res.basis, spec.m));
+    const finalEv = evalTrajectoriesF64(spec, testX, 2048, x => evalPolicyF64(x, res.finalTheta, res.basis, spec.m));
+    const paired = pairedComparison(initEv, finalEv);
+    out.push({
+      problem: cfg.problem, basisType: cfg.basisType, trainSeed: cfg.seed,
+      acceptedGenerations: res.acceptedGenerations, rejectedGenerations: res.rejectedGenerations,
+      zeroControl: compactEval(zeroEv),
+      initialIncumbent: compactEval(initEv),
+      evolvedPolicy: compactEval(finalEv),
+      pairedVsInitial: paired,
+    });
+  }
+  return out;
+}
+
+async function runUnseenMultiSeed(device) {
+  // Independent unseen test set (seed 987654, N=1024) + alternative weak initialization (scale=0.5)
+  const specsToTest = [
+    { problem: "coupled_6x2", basisType: "elm", hiddenUnits: 24, collocationPoints: 384, generations: 8, seeds: [12345, 54321], scales: [1.0, 0.5] },
+    { problem: "coupled_6x2", basisType: "ts",  hiddenUnits: 24, collocationPoints: 384, generations: 8, seeds: [12345, 54321], scales: [1.0] },
+    { problem: "undamped_6x3", basisType: "elm", hiddenUnits: 24, collocationPoints: 384, generations: 8, seeds: [12345, 54321], scales: [1.0, 0.5] },
+    { problem: "coupled_12x4", basisType: "elm", hiddenUnits: 28, collocationPoints: 384, generations: 6, seeds: [12345, 54321], scales: [1.0] },
+    { problem: "coupled_20x4", basisType: "elm", hiddenUnits: 32, collocationPoints: 512, generations: 6, seeds: [12345, 54321], scales: [1.0] },
+  ];
+  const out = [];
+  const cacheStates = new Map();
+  for (const grp of specsToTest) {
+    const spec = MESHFREE_PROBLEMS[grp.problem];
+    if (!cacheStates.has(grp.problem)) {
+      cacheStates.set(grp.problem, sampleStates(spec.d, 1024, 987654, 0.80, spec.targetRadius));
+    }
+    const testX = cacheStates.get(grp.problem);
+    for (const scale of grp.scales) {
+      for (const seed of grp.seeds) {
+        const res = await solveMeshfreeEPI(device, {
+          problem: grp.problem, basisType: grp.basisType,
+          hiddenUnits: grp.hiddenUnits, collocationPoints: grp.collocationPoints,
+          validationPoints: 96, policies: 16, generations: grp.generations,
+          evalSweeps: 12, seed, acceptanceMetric: "both", allowDirectCandidate: true,
+          initialIncumbentScale: scale,
+        });
+        const initEv = evalTrajectoriesF64(spec, testX, 1024, x => evalPolicyF64(x, res.initialTheta, res.basis, spec.m));
+        const finalEv = evalTrajectoriesF64(spec, testX, 1024, x => evalPolicyF64(x, res.finalTheta, res.basis, spec.m));
+        const paired = pairedComparison(initEv, finalEv);
+        out.push({
+          problem: grp.problem, basisType: grp.basisType, trainSeed: seed, initScale: scale,
+          acceptedGenerations: res.acceptedGenerations, rejectedGenerations: res.rejectedGenerations,
+          initialIncumbent: compactEval(initEv),
+          evolvedPolicy: compactEval(finalEv),
+          pairedVsInitial: paired,
+        });
+      }
+    }
+  }
+  return out;
+}
+
+async function run() {
+  const adapter = await navigator.gpu?.requestAdapter();
+  if (!adapter) throw new Error("WebGPU indisponível");
+  const device = await adapter.requestDevice();
+  try {
+    const audit2048 = await runAudit2048(device);
+    const unseen1024 = await runUnseenMultiSeed(device);
+
+    // Core scientific checks: zero regressions in 2048-state regression set and genuine gain demonstrated
+    const regressions2048 = audit2048.filter(r => r.pairedVsInitial.verdict === "regression").length;
+    const gains2048 = audit2048.filter(r => r.pairedVsInitial.verdict === "gain").length;
+    const gainsUnseen = unseen1024.filter(r => r.pairedVsInitial.verdict === "gain").length;
+    const regressionsUnseen = unseen1024.filter(r => r.pairedVsInitial.verdict === "regression").length;
+
+    assert(regressions2048 === 0, "Regressão física detectada na amostra de 2048 estados!");
+    assert(gains2048 >= 4, "Esperava ganho efetivo em pelo menos 4/6 cenários em 2048 estados, obteve: " + gains2048);
+    assert(gainsUnseen >= 8, "Esperava ganho efetivo na maioria dos ensaios inéditos multi-semente, obteve: " + gainsUnseen);
+
+    const summary = {
+      schema: "EPI-14-meshfree-gain/1",
+      regressionTestSeed: 456789,
+      regressionSampleSize: 2048,
+      unseenTestSeed: 987654,
+      unseenSampleSize: 1024,
+      tallies: {
+        audit2048: { total: audit2048.length, gains: gains2048, regressions: regressions2048 },
+        unseen1024: { total: unseen1024.length, gains: gainsUnseen, regressions: regressionsUnseen },
+      },
+      audit2048,
+      unseen1024,
+    };
+    return "PASS EPI-14\n" + JSON.stringify(summary, null, 2);
+  } finally {
+    device.destroy();
+  }
+}
+
+try {
+  document.querySelector("pre").textContent = await run();
+} catch (e) {
+  document.querySelector("pre").textContent = "FAIL " + (e.stack || e.message);
+}
+</script></html>

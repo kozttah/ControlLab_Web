@@ -174,3 +174,21 @@ Chromium SwiftShader, validação funcional, dez repetições por perfil. Rechec
 | 1024 | 5 | 7 | 9 |
 
 O quinto estado força uma coordenada sucessora de −0,125 − 1e−9, arredondada para a borda em f32. Houve 1, 9 e 27 classificações divergentes por perfil, respectivamente. Reavaliar todas as ações em f64 perto de fronteiras (2e−6) ou quase empate (4e−6) corrigiu uma decisão por perfil e lote. Zero divergências finais nas nove combinações. Erro máximo de escore inferior a 1,77e−7 nas linhas com classificação coincidente. Limiares empíricos, sem garantia geral. Exportação também verificada em ordem inversa com preferência de alto desempenho em lote 16. F9 favorável ao piloto isolado. Aguardando GPU física e referência com especialização equivalente antes de avaliar ganho em produção.
+
+### 22/12/2026 — WG-search/1 em celular, Chrome Android, ARM Valhall
+
+Referência 4014fa30910331fb1542ce840ee12b6614bbb341. Nove JSONs, mesmo identificador de arquitetura nas três preferências, fallback=false. Hashes de WASM, pesos, shaders, estados e ações conferidos com o piloto. Cada célula apresenta medianas aquecidas Rust/JS e GPU híbrida em ms e sua razão. Nove amostras após a primeira execução.
+
+| Lote | Perfil | Automática | Economia | Alto desempenho |
+| ---: | ---: | ---: | ---: | ---: |
+| 16 | 6×2 | 0,4 / 3,4 (0,12×) | 0,4 / 3,2 (0,12×) | 0,2 / 3,2 (0,06×) |
+| 16 | 12×4 | 4,4 / 5,3 (0,83×) | 2,6 / 4,0 (0,65×) | 4,5 / 6,6 (0,68×) |
+| 16 | 20×4 | 4,6 / 5,4 (0,85×) | 3,8 / 5,2 (0,73×) | 5,1 / 6,2 (0,82×) |
+| 256 | 6×2 | 3,1 / 3,4 (0,91×) | 3,3 / 3,5 (0,94×) | 3,6 / 4,1 (0,88×) |
+| 256 | 12×4 | 38,2 / 7,7 (4,96×) | 42,1 / 8,3 (5,07×) | 42,8 / 10,1 (4,24×) |
+| 256 | 20×4 | 56,0 / 12,6 (4,44×) | 60,6 / 13,6 (4,46×) | 61,3 / 14,7 (4,17×) |
+| 1024 | 6×2 | 12,5 / 4,0 (3,12×) | 12,5 / 4,5 (2,78×) | 13,8 / 3,8 (3,63×) |
+| 1024 | 12×4 | 168,4 / 19,3 (8,73×) | 167,9 / 20,3 (8,27×) | 189,0 / 21,2 (8,92×) |
+| 1024 | 20×4 | 242,0 / 22,9 (10,57×) | 243,3 / 22,2 (10,96×) | 271,9 / 24,1 (11,28×) |
+
+Zero divergências finais nos 27 casos. Uma ação corrigida por repetição no conjunto com fronteira provocada. O vencedor foi consistente entre preferências. Para o próximo teste, priorizar GPU em 12×4 e 20×4 a partir do lote testado de 256 e em 6×2 com 1024. Manter CPU para 16 e para 6×2 com 256. São pontos medidos, sem limiar universal. Não forçar alto desempenho. Em 20×4 com 1024 o maior ganho relativo coincidiu com a CPU mais lenta e o maior tempo da GPU entre as três preferências. Para comparação com a frente Rust/SIMD, medir a busca completa em Rust com o mesmo crítico e corpus antes de alterar a seleção automática. O ensaio não mede treino nem solução completa.

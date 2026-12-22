@@ -337,6 +337,7 @@ class AcceleratedActor(Network):
         # One native algebra operation cannot silently mix generations across
         # batches or callbacks, including synchronous re-entry/reset/Adam.
         epoch = self._parameter_epoch
+        completed = False
         try:
             current = self._resident_generation()
             if current is None or current[:2] != generation[:2]:
@@ -350,7 +351,9 @@ class AcceleratedActor(Network):
                 if name == "network_vjp" and epoch != self._parameter_epoch:
                     raise ActorGenerationMismatch("Geração MLP alterada durante callback VJP.")
                 raise ValidationError("Geração MLP alterada durante callback.")
-            return self._validate_resident_result(name, generation, args, result)
+            validated = self._validate_resident_result(name, generation, args, result)
+            completed = True
+            return validated
         except (ValidationError, ArithmeticError, ValueError) as exc:
             changed = name == "network_vjp" and (
                 epoch != self._parameter_epoch or not self._matches_parameters()
@@ -362,9 +365,9 @@ class AcceleratedActor(Network):
                     "Parâmetros alterados durante VJP; sem fallback."
                 ) from exc
             raise
-        except BaseException:
-            self._invalidate_resident()
-            raise
+        finally:
+            if not completed:
+                self._invalidate_resident()
 
     def _parameters(self):
         if self._flat is None:
@@ -401,6 +404,7 @@ class AcceleratedActor(Network):
             return super().forward(x)
         packed = None
         raw_all = None
+        completed = False
         try:
             if self._resident is not None and not self._resident_enabled():
                 self._invalidate_resident()
@@ -431,13 +435,14 @@ class AcceleratedActor(Network):
                         raw_all = np.empty((len(x), raw.shape[1]), dtype=np.float64)
                     packed[start : start + len(rows)] = saved
                     raw_all[start : start + len(rows)] = raw
+            completed = True
         except (ValidationError, ArithmeticError, ValueError):
             self._invalidate_resident()
             self._record("python_actor_mlp_forward_fallback_rows", len(x))
             return super().forward(x)
-        except BaseException:
-            self._invalidate_resident()
-            raise
+        finally:
+            if not completed:
+                self._invalidate_resident()
         *activations, output = np.split(packed, self.offsets, axis=1)
         if generation is not None:
             self._remember_forward_generation(output, generation)
@@ -485,32 +490,38 @@ class AcceleratedActor(Network):
         if self.kernels is None:
             self._checked_activation_generation(y, None)
         if self.kernels is not None and len(y):
+            completed = False
             try:
                 g, _ = self._vjp(y, activations, delta, 2 | int(raw))
-                return [
+                result = [
                     a.reshape(p.shape)
                     for a, p in zip(np.split(g, self.parameter_offsets), self.params, strict=True)
                 ]
+                completed = True
+                return result
             except (ValidationError, ArithmeticError, ValueError):
                 self._invalidate_resident()
                 self._record("python_actor_mlp_vjp_fallback_rows", len(y))
-            except BaseException:
-                self._invalidate_resident()
-                raise
+            finally:
+                if not completed:
+                    self._invalidate_resident()
         return super().parameter_gradients(y, activations, delta, raw=raw)
 
     def input_pullback(self, y, activations, delta):
         if self.kernels is None:
             self._checked_activation_generation(y, None)
         if self.kernels is not None and len(y):
+            completed = False
             try:
-                return self._vjp(y, activations, delta, 4)[1]
+                result = self._vjp(y, activations, delta, 4)[1]
+                completed = True
+                return result
             except (ValidationError, ArithmeticError, ValueError):
                 self._invalidate_resident()
                 self._record("python_actor_mlp_vjp_fallback_rows", len(y))
-            except BaseException:
-                self._invalidate_resident()
-                raise
+            finally:
+                if not completed:
+                    self._invalidate_resident()
         return None
 
     def trajectory_pullback(self, y, activations, delta, stage, tail, model_dx, scale):

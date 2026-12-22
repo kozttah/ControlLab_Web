@@ -583,3 +583,39 @@ def test_rust_max_actor_generation_reactivated_transport_preserves_parameter_epo
     expected = reference.parameter_gradients(y, s, np.ones_like(y))
     identical_arrays(a.parameter_gradients(y, s, np.ones_like(y)), expected)
     assert seen[-1][2] > old and a._parameter_epoch == epoch
+
+
+@pytest.mark.parametrize("operation", ["forward", "param", "input"])
+@pytest.mark.parametrize("fault", [RuntimeError, KeyboardInterrupt])
+def test_rust_max_actor_generation_cleanup_finally_propagates(operation, fault):
+    a, seen, _ = make()
+    x = np.ones((2, 6))
+    key = "network_forward_resident" if operation == "forward" else "network_vjp_resident"
+    real = a.kernels[key]
+
+    def broken(*args):
+        real(*args)
+        raise fault("unexpected interruption")
+
+    a.kernels[key] = broken
+    if operation != "forward":
+        y, saved, _ = a.forward(x)
+        delta = np.ones_like(y)
+
+    def invoke():
+        if operation == "forward":
+            return a.forward(x)
+        if operation == "param":
+            return a.parameter_gradients(y, saved, delta)
+        return a.input_pullback(y, saved, delta)
+
+    before = dict(a.kernels["counters"])
+    epoch = a._parameter_epoch
+    with pytest.raises(fault, match="unexpected interruption"):
+        invoke()
+    old_generation = seen[-1][2]
+    assert a._resident is None and a._parameter_epoch == epoch and a.t == 0
+    assert a.kernels["counters"] == before
+    a.kernels[key] = real
+    a.forward(x)
+    assert seen[-1][2] > old_generation

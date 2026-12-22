@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="pt-BR"><meta charset="utf-8">
+<title>EPI-06 · Tempo mínimo</title>
+<h1>EPI-06 · Tempo mínimo em 2D e 3D</h1>
+<pre>Verificando WebGPU…</pre>
+<script type="module">
+import {evolve} from "./evolution.mjs";
+import {evaluate} from "./evaluation.mjs";
+const nx=7,ny=5,p=5;
+const index=(x,y,z)=>(z*ny+y)*nx+x;
+const optimum=([x,y,z])=>Math.max(Math.ceil(x/2),Math.ceil(y/2),z);
+const transform=t=>t/(1+t);
+function assert(ok,msg) {if(!ok) throw Error(msg);}
+
+async function download(device,buffer) {
+  const size=buffer.size;
+  const copy=device.createBuffer({size,usage:GPUBufferUsage.MAP_READ|GPUBufferUsage.COPY_DST});
+  try {
+    const enc=device.createCommandEncoder();
+    enc.copyBufferToBuffer(buffer,0,copy,0,size);
+    device.queue.submit([enc.finish()]);
+    await copy.mapAsync(GPUMapMode.READ);
+    return new Float32Array(copy.getMappedRange()).slice();
+  } finally {copy.destroy();}
+}
+
+// Independent JS closed loop. Evaluate every node, including the origin.
+function rollout(start,u,horizon) {
+  const path=[start];
+  let [x,y,z]=start;
+  while(x!==0 || y!==0 || z!==0) {
+    if(path.length>horizon) return {path,status:"timeout"};
+    const a=Math.floor(x), b=Math.floor(y);
+    const dx=x-a,dy=y-b;
+    function component(k) {
+      function at(i,j) {return u[2*index(Math.min(i,nx-1),Math.min(j,ny-1),z)+k];}
+      return (1-dy)*((1-dx)*at(a,b)+dx*at(a+1,b))
+        +dy*((1-dx)*at(a,b+1)+dx*at(a+1,b+1));
+    }
+    const vx=component(0),vy=component(1);
+    if(![vx,vy].every(v=>v>=-2 && v<=0)) return {path,status:"control"};
+    x+=vx; y+=vy; z=Math.max(0,z-1);
+    path.push([x,y,z]);
+    if(x<0 || y<0 || x>=nx || y>=ny) return {path,status:"exit"};
+  }
+  return {path,status:"ok"};
+}
+
+// Independent f64 fixed-policy oracle: in-place Gauss-Seidel, reverse order.
+// The exact optimal time is a different reference, not this interpolated cost.
+function reference(starts,u) {
+  const values=new Float64Array(starts.length).fill(1);
+  values[0]=0;
+  for(let iteration=0;iteration<512;iteration++) {
+    let residual=0;
+    for(let i=starts.length-1;i>0;i--) {
+      const [x,y,z]=starts[i];
+      const X=x+u[2*i],Y=y+u[2*i+1],Z=Math.max(0,z-1);
+      assert(X>=0 && X<=nx-1 && Y>=0 && Y<=ny-1,"Saída no oráculo");
+      let v=0;
+      for(let a=Math.floor(X);a<=Math.ceil(X);a++)
+        for(let b=Math.floor(Y);b<=Math.ceil(Y);b++)
+          v+=(1-Math.abs(X-a))*(1-Math.abs(Y-b))*values[index(a,b,Z)];
+      const next=1/(2-v);
+      residual=Math.max(residual,Math.abs(next-values[i]));
+      values[i]=next;
+    }
+    if(residual<1e-12) return values;
+  }
+  throw Error("Oráculo sem convergência");
+}
+
+async function trial(device,nz,seed) {
+  const n=nx*ny*nz, starts=[], initial=new Float32Array(n*p*2);
+  let state=seed;
+  function step() {
+    state=(Math.imul(1664525,state)+1013904223)>>>0;
+    return 1+(state>>>31);
+  }
+  for(let z=0;z<nz;z++) for(let y=0;y<ny;y++) for(let x=0;x<nx;x++) {
+    const i=starts.push([x,y,z])-1;
+    for(let j=0;j<p;j++) initial.set([-Math.min(x,j?step():1),-Math.min(y,j?step():1)],2*(i*p+j));
+  }
+  const options={nx,ny,nz,origin:true,policies:p,seed,generations:4,steps:12,
+    rate:.15,sigma:.15,bounds:[[-2,0],[-2,0]],budgetBytes:1048576};
+  const input=device.createBuffer({size:initial.byteLength,usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST});
+  const selected=device.createBuffer({size:n*8,usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST});
+  let result,checked;
+  try {
+    // Exercise the analytic minimizer separately, never inject it into evolution.
+    const optimalControls=Float32Array.from(starts.flatMap(([x,y])=>[-Math.min(x,2),-Math.min(y,2)]));
+    device.queue.writeBuffer(selected,0,optimalControls);
+    const exactEval=await evaluate(device,selected,{...options,policies:1});
+    try {
+      const values=await download(device,exactEval.values);
+      assert(exactEval.converged && starts.every((s,i)=>
+        Math.abs(values[i]-transform(optimum(s)))<2e-6),"Política ótima analítica");
+    } finally {exactEval.destroy();}
+    device.queue.writeBuffer(input,0,initial);
+    result=await evolve(device,input,options);
+    const all=await download(device,result.actions);
+    const u=all.filter((_,i)=>i%(2*p)<2);
+    device.queue.writeBuffer(selected,0,u);
+    checked=await evaluate(device,selected,{...options,policies:1});
+    assert(checked.converged,"Reavaliação truncada");
+    const v=await download(device,checked.values);
+    const ref=reference(starts,u);
+    const oracleError=Math.max(...ref.map((val,i)=>Math.abs(val-v[i])));
+    let success=0,violations=0,timeouts=0,total=0,optimal=0,maxGap=0,maxError=0,maxReplayError=0,baseline=0;
+    const trajectories=starts.map((start,i)=>{
+      const {path,status}=rollout(start,u,options.steps);
+      const cost=status==="ok"?path.length-1:null;
+      const exact=optimum(start);
+      baseline+=Math.max(...start);
+      optimal+=exact;
+      if(cost!==null) {
+        assert(cost>=exact,"Custo abaixo do limite analítico");
+        total+=cost;
+        success++;
+        maxGap=Math.max(maxGap,cost-exact);
+        maxReplayError=Math.max(maxReplayError,Math.abs(v[i]-transform(cost)));
+      } else if(status==="timeout") timeouts++;
+      else violations++;
+      maxError=Math.max(maxError,Math.abs(v[i]-transform(exact)));
+      return {path,status,cost,exact,value:v[i],reference:ref[i],action:[u[2*i],u[2*i+1]]};
+    });
+    const metrics={oracleError,nz,seed,n,success,violations,timeouts,total,optimal,baseline,maxGap,maxError,maxReplayError,
+      accepted:result.history.filter(h=>h.accepted).length};
+    console.log(JSON.stringify(metrics));
+    assert(success===n && total<baseline && metrics.accepted>0,"Qualidade ou chegada");
+    assert(oracleError<2e-5,"Divergência de avaliação");
+    if(u.every(Number.isInteger)) assert(maxReplayError<2e-6,"Trajetória nodal");
+    return {metrics,trajectories,history:result.history};
+  } finally {checked?.destroy();result?.destroy();input.destroy();selected.destroy();}
+}
+async function run() {
+  const adapter=await navigator.gpu?.requestAdapter();
+  if(!adapter) throw Error("WebGPU indisponível");
+  const device=await adapter.requestDevice(), results=[];
+  try {
+    for(const nz of [1,5]) for(const seed of [52,53,12345]) results.push(await trial(device,nz,seed));
+    return "PASS EPI-06\n"+JSON.stringify(results);
+  } finally {device.destroy();}
+}
+try {document.querySelector("pre").textContent=await run();}
+catch(e) {document.querySelector("pre").textContent="FAIL "+e.message;}
+</script></html>

@@ -81,7 +81,7 @@ fn breed(@builtin(global_invocation_id) id:vec3u) {
 // Caller owns the initial population. No readback of policy tables.
 export async function evolve(device,initial,opts) {
   const {nx,ny,policies:p,seed,generations,bounds,budgetBytes,rate=.1,sigma=.05}=opts;
-  const n=nx*ny, bytes=8*n*p;
+  const n=nx*ny*(opts.nz??1), bytes=8*n*p;
   const overhead=2*bytes+4*p+48;
   const required=overhead+12*n+52+8*n*(p+1)+48;
   if (![nx,ny,p,generations,budgetBytes].every(x=>Number.isSafeInteger(x)&&x>0)

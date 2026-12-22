@@ -1,6 +1,7 @@
 // Unit grid and time step. Integrator x' = u, absorbing left edge.
 // Value -1 denotes infeasibility. Value 1 is a valid saturated upper bound.
 const shader = `
+override origin:bool=false;
 struct Grid { nx:u32, ny:u32, p:u32, g:f32 }
 @group(0) @binding(0) var<uniform> grid: Grid;
 @group(0) @binding(1) var<storage,read> actions: array<vec2f>;
@@ -8,7 +9,7 @@ struct Grid { nx:u32, ny:u32, p:u32, g:f32 }
 @group(0) @binding(3) var<storage,read_write> next: array<f32>;
 @group(0) @binding(4) var<storage,read_write> residual: atomic<u32>;
 
-fn backup(q:vec2f, policy:u32) -> f32 {
+fn backup(q:vec2f, policy:u32, layer:u32) -> f32 {
   let hi = vec2u(grid.nx-1u,grid.ny-1u);
   if (any(q < vec2f(0.0)) || any(q > vec2f(hi))) { return -1.0; }
   let base = vec2u(floor(q));
@@ -20,7 +21,7 @@ fn backup(q:vec2f, policy:u32) -> f32 {
     let w = weights.x * weights.y;
     if (w > 0.0) {
       let c = min(base+offset,hi);
-      let z = prev[(c.y*grid.nx+c.x)*grid.p+policy];
+      let z = prev[((layer*grid.ny+c.y)*grid.nx+c.x)*grid.p+policy];
       if (z < 0.0) { return -1.0; }
       v += w*z;
     }
@@ -36,13 +37,15 @@ fn main(@builtin(global_invocation_id) id:vec3u) {
   if (i >= arrayLength(&next)) { return; }
   let node = i/grid.p;
   let x = node%grid.nx;
+  let terminal=select(x==0u,node==0u,origin);
   if (grid.g == 0.0) {
-    next[i] = select(1.0,0.0,x==0u);
+    next[i] = select(1.0,0.0,terminal);
     return;
   }
   var v = 0.0;
-  if (x != 0u) {
-    v = backup(vec2f(f32(x),f32(node/grid.nx))+actions[i],i%grid.p);
+  if (!terminal) {
+    let layer=node/(grid.nx*grid.ny);
+    v = backup(vec2f(f32(x),f32((node/grid.nx)%grid.ny))+actions[i],i%grid.p,max(layer,1u)-1u);
   }
   next[i] = v;
   let change = abs(v-prev[i]);
@@ -50,12 +53,12 @@ fn main(@builtin(global_invocation_id) id:vec3u) {
   if (change > 0.0) { atomicMax(&residual,bitcast<u32>(change)); }
 }`;
 
-export async function evaluate(device, actions, {nx,ny,policies,g=1,tolerance=1e-6,
+export async function evaluate(device, actions, {nx,ny,nz=1,origin=false,policies,g=1,tolerance=1e-6,
                                                 maxSweeps=128,budgetBytes}) {
-  const n=nx*ny*policies, bytes=4*n, groups=Math.ceil(n/64);
+  const n=nx*ny*nz*policies, bytes=4*n, groups=Math.ceil(n/64);
   const required=2*bytes+24;
-  if (![nx,ny,policies,maxSweeps,budgetBytes].every(k=>Number.isSafeInteger(k)&&k>0)
-      || nx<2 || ny<2 || !Number.isSafeInteger(required) || required>budgetBytes
+  if (![nx,ny,nz,policies,maxSweeps,budgetBytes].every(k=>Number.isSafeInteger(k)&&k>0)
+      || typeof origin!=="boolean" || (nz>1 && !origin) || nx<2 || ny<2 || !Number.isSafeInteger(required) || required>budgetBytes
       || groups>device.limits.maxComputeWorkgroupsPerDimension
       || actions.size!==2*bytes || actions.size>device.limits.maxStorageBufferBindingSize
       || !(actions.usage & GPUBufferUsage.STORAGE)
@@ -63,7 +66,7 @@ export async function evaluate(device, actions, {nx,ny,policies,g=1,tolerance=1e
       || !Number.isFinite(Math.fround(g)) || !(tolerance>=0 && tolerance<1)
       || !Number.isFinite(tolerance)) throw RangeError("Malha, ações, custo, parada ou memória");
   const pipe=await device.createComputePipelineAsync({
-    layout:"auto", compute:{module:device.createShaderModule({code:shader}),entryPoint:"main"}
+    layout:"auto", compute:{module:device.createShaderModule({code:shader}),entryPoint:"main",constants:{origin:Number(origin)}}
   });
   const owned=[];
   const destroy=()=>owned.forEach(b=>b.destroy());

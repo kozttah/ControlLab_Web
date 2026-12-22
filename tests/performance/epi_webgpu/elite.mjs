@@ -1,6 +1,7 @@
 import {evaluate} from "./evaluation.mjs";
 
 const code = `
+override origin:bool=false;
 struct Params { nx:u32, ny:u32, p:u32, steps:u32, slack:f32 }
 @group(0) @binding(0) var<uniform> cfg:Params;
 @group(0) @binding(1) var<storage,read> scores:array<f32>;
@@ -32,7 +33,7 @@ fn pick(@builtin(global_invocation_id) id:vec3u) {
 }
 
 // Separate closed-loop diagnostic: interpolate controls, not transformed costs.
-fn command(q:vec2f,hi:vec2u)->vec2f {
+fn command(q:vec2f,hi:vec2u,layer:u32)->vec2f {
   let base=vec2u(floor(q));
   let f=q-vec2f(base);
   var u=vec2f(0.0);
@@ -40,7 +41,7 @@ fn command(q:vec2f,hi:vec2u)->vec2f {
     let offset=vec2u(k&1u,k>>1u);
     let w=select(vec2f(1.0)-f,f,offset==vec2u(1u));
     let c=min(base+offset,hi);
-    u+=w.x*w.y*candidate[c.y*cfg.nx+c.x];
+    u+=w.x*w.y*candidate[(layer*cfg.ny+c.y)*cfg.nx+c.x];
   }
   return u;
 }
@@ -54,22 +55,24 @@ fn audit(@builtin(global_invocation_id) id:vec3u) {
     atomicAdd(&counts[1],1u);
   }
   let hi=vec2u(cfg.nx-1u,cfg.ny-1u);
-  var q=vec2f(f32(i%cfg.nx),f32(i/cfg.nx));
+  var q=vec2f(f32(i%cfg.nx),f32((i/cfg.nx)%cfg.ny));
+  var layer=i/(cfg.nx*cfg.ny);
   for(var t=0u;t<cfg.steps;t++) {
-    if(q.x==0.0) {return;}
-    q+=command(q,hi);
+    if(q.x==0.0 && (!origin || (q.y==0.0 && layer==0u))) {return;}
+    q+=command(q,hi,layer);
+    layer=max(layer,1u)-1u;
     if(any(q<vec2f(0.0)) || any(q>vec2f(hi))) {
       atomicAdd(&counts[2],1u);
       return;
     }
   }
-  if(q.x!=0.0) {atomicAdd(&counts[3],1u);}
+  if(q.x!=0.0 || (origin && (q.y!=0.0 || layer!=0u))) {atomicAdd(&counts[3],1u);}
 }`;
 
 // The incumbent and every parent stay untouched, even on failed validation.
 export async function buildElite(device,actions,options) {
   const {nx,ny,policies,budgetBytes,steps=128,slack=2e-6}=options;
-  const n=nx*ny;
+  const n=nx*ny*(options.nz??1);
   const fixed=12*n+52;
   const required=fixed+8*n*(policies+1)+48;
   if (!Number.isSafeInteger(required) || !Number.isSafeInteger(budgetBytes)
@@ -112,7 +115,7 @@ export async function buildElite(device,actions,options) {
     const counts=make(16,U.STORAGE|U.COPY_SRC);
     const read=make(16,U.MAP_READ|U.COPY_DST);
     async function run(entryPoint) {
-      const pipe=await device.createComputePipelineAsync({layout:"auto",compute:{module,entryPoint}});
+      const pipe=await device.createComputePipelineAsync({layout:"auto",compute:{module,entryPoint,constants:entryPoint==="audit"?{origin:Number(options.origin??false)}:{}}});
       const buffers=[params,parents.values,elite?null:actions,owners,candidate,counts,elite?.values];
       const entries=buffers.flatMap((buffer,binding)=>buffer?[{binding,resource:{buffer}}]:[]);
       const group=device.createBindGroup({layout:pipe.getBindGroupLayout(0),entries});

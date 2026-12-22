@@ -10,12 +10,7 @@
     "Rust MAX",
     "EXT-WEBGPU-OPTIMAL"
   ],
-  "reservation": {
-    "package": "EPI-06",
-    "agent": "Codex EPI",
-    "date": "2026-12-22",
-    "base": "5abe1d73f35d24447bf4959f3a51643ca5f33b13"
-  },
+  "reservation": null,
   "packages": [
     {
       "id": "EPI-01",
@@ -69,11 +64,14 @@
     },
     {
       "id": "EPI-06",
-      "status": "IN_PROGRESS",
+      "status": "ACCEPTED_BY_F9",
       "depends": [
         "EPI-05"
       ],
-      "acceptance": "Validar em 2D e 3D com referência independente. Registrar erro, custo, sucesso, violações e trajetórias para várias sementes."
+      "acceptance": "Validar em 2D e 3D com referência independente. Registrar erro, custo, sucesso, violações e trajetórias para várias sementes.",
+      "base": "53979ebdeeb2e9a4db851da2db3d85f4b7e5f469",
+      "harness": "validation.html",
+      "evidence": "2026-12-22 F9 accepted. Chromium/SwiftShader, 630 chegadas incluindo 6 origens, zero violações, 556 ótimas. EPI-01 a 05 PASS. Sementes 52, 53 e 12345. Terceiro estado autônomo. Ver validation-results.json e README."
     },
     {
       "id": "EPI-07",

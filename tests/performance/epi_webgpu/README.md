@@ -117,3 +117,24 @@ A aptidão é a média sobre os nós, substituindo inviabilidade por 1. Cada fil
 Além dos buffers EPI-04, reservar 16NP + 4P + 48 bytes para duas populações alternadas, aptidões, parâmetros e validação. O orçamento exclui a entrada, driver, histórico JS e leitura integral de teste. O gerador lê apenas diagnósticos, inclusive quatro bytes por geração para detectar pais fora da caixa.
 
 Teste determinístico 4 × 2, três pais com médias 23/48, 1/2 e 3/4. Semente 52, sem mutação, verifica ambos os cruzamentos componente a componente. Três gerações com rate=1 e sigma=0,6, sementes 52 (duas execuções) e 53, verificam caixa, repetição e variação. Com horizonte de um passo, todas as candidatas falham e a titular permanece intacta. Rejeições de orçamento insuficiente, taxa inválida, pai fora da caixa e avaliação truncada. Sem estimativa de desempenho físico.
+
+## EPI-06 · Tempo mínimo com referência analítica
+
+Abrir http://127.0.0.1:8080/validation.html no servidor acima. Exigir PASS EPI-06 e repetir os testes anteriores. A saída JSON após a primeira linha registra as métricas, histórico, ações nodais e trajetórias completas em [validation-results.json](validation-results.json). Execução em Chromium/SwiftShader com quatro gerações, cinco políticas, taxa e desvio 0,15. A titular inicial reduz cada coordenada controlada positiva em uma unidade. As demais usam passos pseudoaleatórios de uma ou duas unidades limitados pela distância à origem. Essa inicialização já é viável. A política ótima de referência é testada à parte, sem injeção na população.
+
+Com origin=true o alvo é a origem. Cada controle pertence a [−2,0] e se soma à respectiva coordenada x ou y por passo. Malha 7 × 5 com nz=1 (2D) ou nz=5 (3D). No caso 3D, z inteiro passa a max(z−1,0) independentemente das ações. A interpolação bilinear usa a camada sucessora exata, e a simulação interpola controles na camada atual. O índice do nó é (z ny + y) nx + x. origin=false mantém a borda esquerda do piloto anterior e requer nz=1. A terceira dimensão testa a indexação e o tempo de chegada conjunto. A dinâmica 3D acoplada do artigo e a interpolação entre camadas continuam fora deste teste.
+
+O mínimo de passos é max(ceil(x/2), ceil(y/2), z). Cada termo é um limite inferior e os três são atingíveis simultaneamente reduzindo x e y em até duas unidades sem ultrapassar zero. Em 2D usar z=0. A simulação JS em precisão dupla interpola a política final protegida por até 12 passos. Os totais abaixo somam custos físicos de todos os nós, incluindo a origem. As colunas de erro usam valor harmônico.
+
+| Dimensão | Semente | Inicial | Final | Ótimo | Chegadas ótimas | Erro máx. frente ao ótimo | Diferença máx. frente à simulação |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2D | 52 | 125 | 82 | 70 | 23/35 | 0,16667 | 0,15858 |
+| 2D | 53 | 125 | 73 | 70 | 32/35 | 0,05521 | 0,07261 |
+| 2D | 12345 | 125 | 74 | 70 | 31/35 | 0,08333 | 0,00000006 |
+| 3D | 52 | 675 | 498 | 466 | 143/175 | 0,16667 | 0,06830 |
+| 3D | 53 | 675 | 476 | 466 | 165/175 | 0,08333 | 0,07261 |
+| 3D | 12345 | 675 | 479 | 466 | 162/175 | 0,12528 | 0,06312 |
+
+630 chegadas, zero violações e zero estouros de horizonte. Excluindo seis origens, 550 de 624 trajetórias foram ótimas e 74 gastaram um passo extra. São nós de treino repetidos entre sementes. Não se infere generalização ou convergência global.
+
+O oráculo independente Gauss–Seidel em f64 calcula o ponto fixo interpolado da mesma política com tolerância 1e−12. A diferença máxima contra Jacobi FP32 foi inferior a 9,29e−8. Já no nó (2,2) com semente 52 em 2D, a trajetória passa por (0,063649,0) antes de chegar. O valor interpolado de 0,508085 difere de 2/3 para dois passos efetivos. Preservar essa distinção no EPI-07. Não usar apenas a função valor para comparar qualidade nem incluir o oráculo ou a exportação das trajetórias no tempo do solver.

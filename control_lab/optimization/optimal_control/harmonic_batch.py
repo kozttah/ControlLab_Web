@@ -147,16 +147,29 @@ class BatchObjective:
         x = np.array(origins, dtype=float, copy=True)
         valid = np.ones(len(x), dtype=bool)
         path = []
+        point_d = self.rust_context is not None and self.rust_context.get("point_d_active") is True
+        active = ~self.target(x) if point_d else None
         for _ in range(horizon):
             self.check()
-            ids = np.flatnonzero(valid & ~self.target(x))
+            ids = np.flatnonzero(valid & (active if point_d else ~self.target(x)))
             if not len(ids):
                 break
             state = x[ids]
-            y = actor.forward(self.model.normalize_state(state))[0]
+            if point_d:
+                from .actor_network import checked_point_d_forward
+
+                y, _, signature = checked_point_d_forward(
+                    actor, self.model.normalize_state(state), self.rust_context["counters"]
+                )
+            else:
+                y = actor.forward(self.model.normalize_state(state))[0]
             cmd = self.model.denormalize_action(y)
-            successor, stage, ok, _ = self.hold(state, cmd)
-            path.append((ids, state, cmd, stage))
+            successor, stage, ok, info = self.hold(state, cmd)
+            if point_d:
+                path.append((ids, state, cmd, stage, successor.copy(), info.copy(), signature))
+                active[ids] &= ~info
+            else:
+                path.append((ids, state, cmd, stage))
             valid[ids] &= ok
             x[ids] = successor
         return x, valid, path
@@ -192,7 +205,7 @@ class BatchObjective:
             ok,
         )
 
-    def _score_rust(self, x, u, tail=None):
+    def _score_rust(self, x, u, tail=None, *, expected=None):
         ctx = self.rust_context
         self.check()
         retained = None
@@ -201,6 +214,15 @@ class BatchObjective:
             if len(x) * self.model.substeps * 4 * self.n <= 1_048_576:
                 retained = np.empty(shape, dtype=np.float64)
         y, g, ok, quad_grads = self._rust_forward_batch(x, u, retained)
+        if expected is not None:
+            endpoint, stage, hit = expected
+            if (
+                not ok.all()
+                or y.tobytes() != endpoint.tobytes()
+                or g.tobytes() != stage.tobytes()
+                or not np.array_equal(self.target(y), hit)
+            ):
+                raise ValidationError("Repropagação D não coincide com a trajetória.")
         w, b = self.tail(y) if tail is None else tail
         counters = ctx["counters"]
         compose = ctx.get("compose_fn")
@@ -245,6 +267,8 @@ class BatchObjective:
                 substeps=self.model.substeps,
                 **extra,
             )
+            if expected is not None and (_y2.tobytes() != y[live].tobytes() or not valid.all()):
+                raise ValidationError("Adjunto retido D não coincide com o endpoint.")
             if retained is not None:
                 counters["rust_saved_rk4_rows"] = counters.get("rust_saved_rk4_rows", 0) + len(live)
             dx[live], du[live], vjp_ok[live] = dx_live, du_live, valid

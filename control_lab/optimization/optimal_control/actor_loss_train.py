@@ -123,8 +123,12 @@ def _build_training_rust_contexts(problem, engine: str, rust_kernels=None):
         "greedy_fn": None if ellipsoid else greedy_fn,
         "gn_fn": None if ellipsoid else gn_fn,
     }
-    refit_c = ellipsoid and rust_kernels.get("ellipsoid_refit_c") is True
-    refit = ellipsoid and (rust_kernels.get("ellipsoid_refit_rb") is True or refit_c)
+    refit_d = ellipsoid and rust_kernels.get("ellipsoid_refit_d") is True
+    refit_c = ellipsoid and (
+        rust_kernels.get("ellipsoid_refit_c") is True
+        or (refit_d and "c" in _ellipsoid_active_losses(problem.actor_loss))
+    )
+    refit = ellipsoid and (rust_kernels.get("ellipsoid_refit_rb") is True or refit_c or refit_d)
     if refit and not all(callable(k) for k in (network_forward, network_vjp)):
         raise ValidationError("Refit LQR Rust requer forward/VJP do ator.")
     return (
@@ -141,6 +145,7 @@ def _build_training_rust_contexts(problem, engine: str, rust_kernels=None):
             ),
             "counters": actor_counters,
             "ellipsoid_refit_c": refit_c,
+            "ellipsoid_refit_d": refit_d,
             "network_forward": network_forward,
             "network_vjp": network_vjp,
             "trajectory_adjoint": trajectory_adjoint,
@@ -225,6 +230,10 @@ def _ellipsoid_c_settings(settings):
     return _ellipsoid_active_losses(settings) in ({"c"}, {"r", "b", "c"})
 
 
+def _ellipsoid_d_settings(settings):
+    return _ellipsoid_active_losses(settings) in ({"d"}, {"r", "b", "c", "d"})
+
+
 def train_harmonic_vi(
     problem,
     *,
@@ -259,12 +268,19 @@ def train_harmonic_vi(
         and (
             rust_kernels.get("ellipsoid_refit_rb") is True
             or rust_kernels.get("ellipsoid_refit_c") is True
+            or rust_kernels.get("ellipsoid_refit_d") is True
         )
     )
-    refit_c = refit and rust_kernels.get("ellipsoid_refit_c") is True
-    if refit_c and not _ellipsoid_c_settings(problem.actor_loss):
+    refit_d = refit and rust_kernels.get("ellipsoid_refit_d") is True
+    refit_c = refit and (
+        rust_kernels.get("ellipsoid_refit_c") is True
+        or (refit_d and "c" in _ellipsoid_active_losses(problem.actor_loss))
+    )
+    if refit_d and not _ellipsoid_d_settings(problem.actor_loss):
+        raise ValidationError("Refit LQR Rust D aceita perdas D ou R+B+C+D.")
+    if refit_c and not refit_d and not _ellipsoid_c_settings(problem.actor_loss):
         raise ValidationError("Refit LQR Rust C aceita perdas C ou R+B+C.")
-    if refit and not refit_c and not _ellipsoid_rb_settings(problem.actor_loss):
+    if refit and not refit_c and not refit_d and not _ellipsoid_rb_settings(problem.actor_loss):
         raise ValidationError("Refit LQR Rust desta etapa aceita apenas perdas ativas R e B.")
     terminal_kernel = (
         rust_kernels.get("terminal_fn")
@@ -289,7 +305,12 @@ def train_harmonic_vi(
     if not critic_only and not refit and getattr(problem, "terminal_controller", None) is not None:
         rust_kernels = None  # Full VI + refit remains outside this slice.
     if not refit and rust_kernels is not None:
-        rust_kernels = {**rust_kernels, "ellipsoid_refit_rb": False, "ellipsoid_refit_c": False}
+        rust_kernels = {
+            **rust_kernels,
+            "ellipsoid_refit_rb": False,
+            "ellipsoid_refit_c": False,
+            "ellipsoid_refit_d": False,
+        }
 
     requested_engine, vi_rust_ctx, actor_rust_ctx, vi_counters, actor_counters, engine_fallback = (
         _build_training_rust_contexts(problem, engine, rust_kernels=rust_kernels)

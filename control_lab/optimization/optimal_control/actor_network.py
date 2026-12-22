@@ -1,6 +1,7 @@
 """Optional bounded Rust network kernels for the harmonic VI actor."""
 
 import ctypes
+import hashlib
 
 import numpy as np
 
@@ -159,6 +160,11 @@ class AcceleratedActor(Network):
                 raise ValidationError("Saída inválida do VJP MLP Rust.")
             self._record("rust_actor_mlp_vjp_batches", 1)
             self._record("rust_actor_mlp_vjp_rows", len(data))
+            if self.kernels.get("point_d_active"):
+                if flags & 2:
+                    self._record("rust_actor_mlp_param_vjp_rows", len(data))
+                if flags & 4:
+                    self._record("rust_actor_mlp_input_vjp_rows", len(data))
             if gradients is not None:
                 gradients += g
             if flags & 4:
@@ -203,6 +209,38 @@ class AcceleratedActor(Network):
         self._record("rust_actor_trajectory_batches", 1)
         self._record("rust_actor_trajectory_rows", len(y))
         return result
+
+
+def checked_point_d_forward(actor, x, counters):
+    """Native-only forward plus per-row fingerprints of the entire activation tape.
+
+    Keep only 32 bytes per row/hold, rather than all hidden activations, while
+    checking the rollout, reverse and parameter sweeps before any D credit.
+    """
+    before = counters.get("rust_actor_mlp_forward_rows", 0)
+    fallback = counters.get("python_actor_mlp_forward_fallback_rows", 0)
+    y, layers, raw = actor.forward(x)
+    if (
+        counters.get("rust_actor_mlp_forward_rows", 0) - before != len(x)
+        or counters.get("python_actor_mlp_forward_fallback_rows", 0) != fallback
+    ):
+        raise ValidationError("Forward D sem autoridade nativa; repetir bloco escalar.")
+    fields = (*layers, y, raw)
+    if any(not np.isfinite(a).all() for a in fields):
+        raise ValidationError("Ativações D não finitas; repetir bloco escalar.")
+    # Include field boundaries, dtype and row shape/order in the integrity
+    # witness; SHA identity is not a mathematical bitwise-equality proof.
+    # Host overhead: at most 128 rows * 64 holds * 32 B in the stored tape
+    # (256 KiB), plus bounded current-row temporaries and array descriptors.
+    metadata = [f"{a.dtype.str}:{a.shape[1:]}:C;".encode("ascii") for a in fields]
+    signatures = []
+    for i in range(len(x)):
+        digest = hashlib.sha256()
+        for a, header in zip(fields, metadata, strict=True):
+            digest.update(header)
+            digest.update(a[i].tobytes(order="C"))
+        signatures.append(digest.digest())
+    return y, layers, np.asarray(signatures, dtype="S32")
 
 
 def trajectory_adjoint_native(stage, tail, model_dx, actor_dx, scale):

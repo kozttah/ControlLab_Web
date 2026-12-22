@@ -64,6 +64,8 @@ class EllipsoidVI(BatchObjective):
     def hold(self, x, u, reverse=False):
         """Detached C sampling: domain RK4 and scalar cost/ambiguous-row replay."""
         ctx = self.rust_context
+        if not reverse and ctx.get("point_d_active"):
+            return self._d_hold(x, u)
         if reverse or not ctx.get("ellipsoid_refit_c"):
             return super().hold(x, u, reverse=reverse)
         self.check()
@@ -121,6 +123,36 @@ class EllipsoidVI(BatchObjective):
                 y[i], cost[i], ok[i] = tr.x_next, tr.cost, True
         self.check()
         return y, cost, ok, (None, None, None, None, None)
+
+    def _d_hold(self, x, u):
+        """D replay must use exactly the same retained forward branch and cost."""
+        self.check()
+        m = self.model
+        retained = np.empty((len(x), m.substeps, 4, self.n), dtype=np.float64)
+        y, g, ok, _ = self._rust_forward_batch(x, u, retained)
+        classified, grazing = self.terminal.classify_many(y[ok])
+        hit = np.zeros(len(x), dtype=bool)
+        hit[ok] = classified
+        tol = (
+            32
+            * np.finfo(float).eps
+            * np.maximum(1, np.maximum(abs(m.state_lower), abs(m.state_upper)))
+        )
+        close = ((abs(y[ok] - m.state_lower) <= tol) | (abs(y[ok] - m.state_upper) <= tol)).any(1)
+        if (grazing | close).any():
+            raise ValidationError("Percurso D LQR ambíguo; repetir bloco escalar.")
+        # A rejected native lane is not itself the reference classification.
+        counters = self.rust_context["counters"]
+        for i in np.flatnonzero(~ok):
+            self.check()
+            tr = m.transition(x[i], u[i], cancel_check=self.cancel)
+            counters["python_d_classification_rows"] = (
+                counters.get("python_d_classification_rows", 0) + 1
+            )
+            if tr.status == "ok":
+                raise ValidationError("Classificação D LQR divergente; repetir bloco escalar.")
+        self.check()
+        return y, g, ok, hit
 
     def _rust_forward_batch(self, x, u, retained=None):
         if retained is None:

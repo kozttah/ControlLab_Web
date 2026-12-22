@@ -167,15 +167,19 @@ def greedy_action_requests(
         reference = 0.0 if terminal else max(0.0, 0.5 * actor_log_value(best))
         if not math.isfinite(reference):
             return finish("nonfinite_residual")
+        stage_scale: float | None = None
 
         def residual(u: Array, row: tuple[float, Array, float, bool, float]) -> Array:
+            nonlocal stage_scale
             stage = (
                 np.array([math.sqrt(row[2])])
                 if stage_residual is None
                 else np.ravel(np.asarray(stage_residual(u, row[1], row[2]), float))
             )
             tail = 0.0 if terminal else math.exp(0.5 * actor_log_value(row) - reference)
-            return np.r_[math.exp(-reference) * stage, tail]
+            if stage_scale is None:
+                stage_scale = math.exp(-reference)
+            return np.r_[stage_scale * stage, tail]
 
         r = residual(action, best)
         j = np.empty((r.size, free.size))

@@ -403,3 +403,68 @@ def test_rust_max_trace_labels_only_gn_batches_without_changing_training(
     )
     compare(original, instrumented)
     assert trace == original_trace
+
+
+@pytest.mark.parametrize(
+    ("case", "expected"),
+    [
+        ("valid", "accepted"),
+        ("disabled", "disabled"),
+        ("nonfinite", "nonfinite_residual"),
+        ("immobile", "no_free_coordinate"),
+        ("overflow", "numerical_refinement_failure"),
+    ],
+)
+def test_rust_max_trace_hoists_stock_gn_reference_exp_lazily(monkeypatch, case, expected):
+    import struct
+
+    from control_lab.optimization.optimal_control import meshless_greedy
+
+    arg = struct.unpack("<d", bytes.fromhex("f1f737ce6c03d4bf"))[0]
+    stock_exp = meshless_greedy.math.exp
+    exp_arguments = []
+    exp_values = []
+    logit_calls = []
+
+    def exp(x):
+        exp_arguments.append(x)
+        value = stock_exp(x)
+        exp_values.append(value)
+        return value
+
+    def logit(_x):
+        logit_calls.append(None)
+        if case == "nonfinite":
+            return float("inf")
+        if case == "overflow" and len(logit_calls) > 1:
+            return 2000.0
+        return -2.0 * arg
+
+    def step(action):
+        delta = action - 0.3
+        return action.copy(), 1.0 + float(delta @ delta), False
+
+    monkeypatch.setattr(meshless_greedy.math, "exp", exp)
+    limit = np.zeros(2) if case == "immobile" else np.ones(2)
+    result = meshless_greedy.greedy_action(
+        -limit,
+        limit,
+        np.zeros(4, dtype=np.float32)[::2],
+        (),
+        step,
+        lambda _x: 0.5,
+        use_gauss_newton=case != "disabled",
+        logit=logit,
+    )
+    assert result.gn_reason == expected
+    if case == "valid":
+        assert exp_arguments == [0.0, arg, 0.0, 0.0, 0.0, 0.0]
+        assert struct.pack("<d", exp_values[1]) == struct.pack("<d", stock_exp(arg))
+        assert result.evaluations == 6
+        assert result.gn_gain > 0
+    elif case == "overflow":
+        assert exp_arguments == [1000.0 + arg]
+        assert result.evaluations == 1
+    else:
+        assert exp_arguments == []
+        assert result.evaluations == 1

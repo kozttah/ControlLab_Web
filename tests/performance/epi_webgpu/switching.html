@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="pt-BR"><meta charset="utf-8">
+<title>EPI-01 · Comutação de políticas</title>
+<h1>EPI-01 · Comutação de políticas</h1>
+<pre id="result">Verificando WebGPU…</pre>
+<script type="module">
+const report = document.querySelector('#result');
+async function check() {
+  const adapter = await navigator.gpu?.requestAdapter();
+  if (!adapter) throw Error("WebGPU indisponível");
+  const device = await adapter.requestDevice();
+  try {
+    device.pushErrorScope("validation");
+    // Rows are nodes. Columns are policies, incumbent first. Negative = invalid.
+    const costs = new Float32Array([
+      .75,.25,.5,   .125,.75,.5,   .5,.25,.125,
+      .25,.25,.75,  -1,.5,.5,      -1,-1,-1,
+      .50000001,.5,.75,  1,1,1,    -1,1,.99999994
+    ]);
+    // Exact binary fractions, ties, absent policies and one deliberate f32 tie.
+    const expected = [1,0,2,0,1,-1,0,0,2];
+    const bytes = expected.length * 4;
+    const input = device.createBuffer({size:costs.byteLength,
+      usage:GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST});
+    device.queue.writeBuffer(input,0,costs);
+    const output = device.createBuffer({size:bytes,
+      usage:GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC});
+    const read = device.createBuffer({size:bytes,
+      usage:GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST});
+    const code = `
+      @group(0) @binding(0) var<storage,read> cost: array<f32>;
+      @group(0) @binding(1) var<storage,read_write> owner: array<i32>;
+      @compute @workgroup_size(64)
+      fn main(@builtin(global_invocation_id) id: vec3u) {
+        let i = id.x;
+        if (i >= arrayLength(&owner)) { return; }
+        var pick = -1i;
+        var best = 2.0f;
+        for (var j=0u; j<3u; j++) {
+          let v = cost[3u*i+j];
+          if (v>=0.0 && v<=1.0 && v<best) {
+            best = v;
+            pick = i32(j);
+          }
+        }
+        owner[i] = pick;
+      }`;
+    const pipe = await device.createComputePipelineAsync({layout:"auto",
+      compute:{module:device.createShaderModule({code}),entryPoint:"main"}});
+    const group = device.createBindGroup({layout:pipe.getBindGroupLayout(0),
+      entries:[input,output].map((buffer,binding)=>({binding,resource:{buffer}}))});
+    const encoder = device.createCommandEncoder();
+    const pass = encoder.beginComputePass();
+    pass.setPipeline(pipe);
+    pass.setBindGroup(0,group);
+    pass.dispatchWorkgroups(Math.ceil(expected.length/64));
+    pass.end();
+    encoder.copyBufferToBuffer(output,0,read,0,bytes);
+    device.queue.submit([encoder.finish()]);
+    const err = await device.popErrorScope();
+    if (err) throw err;
+    await read.mapAsync(GPUMapMode.READ);
+    const actual = Array.from(new Int32Array(read.getMappedRange()));
+    read.unmap();
+    if (expected.some((v,i)=>v!==actual[i])) throw Error(JSON.stringify(actual));
+    return "PASS 9/9 · índices em FP32 = " + actual.join(", ");
+  } finally { device.destroy(); }
+}
+try { report.textContent = await check(); }
+catch (err) { report.textContent = "FAIL · " + err.message; }
+</script></html>

@@ -1,0 +1,94 @@
+{
+  "id": "EXT-EPI-WEBGPU",
+  "base": "5074f0caa45572e1e501f9745cee93f17014bc26",
+  "scope": "research_only",
+  "production_enabled": false,
+  "allowed_paths": [
+    "tests/performance/epi_webgpu/"
+  ],
+  "parallel_to": [
+    "Rust MAX",
+    "EXT-WEBGPU-OPTIMAL"
+  ],
+  "reservation": null,
+  "packages": [
+    {
+      "id": "EPI-01",
+      "status": "ACCEPTED_BY_F9",
+      "depends": [],
+      "acceptance": "Especificar EPI escalar e verificar seletor WGSL. F9 independente accepted, índices analíticos confirmados e PASS 9/9 reproduzido em Chromium SwiftShader conforme README."
+    },
+    {
+      "id": "EPI-02",
+      "status": "PENDING",
+      "depends": [
+        "EPI-01"
+      ],
+      "acceptance": "Gerar população FP32 residente e RNG por contador. Verificar repetição com mesma semente, variação com outra, limites, memória e lotes não múltiplos de 64."
+    },
+    {
+      "id": "EPI-03",
+      "status": "PENDING",
+      "depends": [
+        "EPI-02"
+      ],
+      "acceptance": "Avaliar políticas fixas em malha 2D com interpolação harmônica. Verificar solução analítica, alvo, saída, saturação e limite de varreduras."
+    },
+    {
+      "id": "EPI-04",
+      "status": "PENDING",
+      "depends": [
+        "EPI-03"
+      ],
+      "acceptance": "Generalizar seletor para P variável, copiar ações vetoriais e reavaliar elite. Testar empates, política constante, ausência de ação e regressão."
+    },
+    {
+      "id": "EPI-05",
+      "status": "PENDING",
+      "depends": [
+        "EPI-04"
+      ],
+      "acceptance": "Completar torneio, dois cruzamentos e mutação limitada. Validar limites, preservação da elite e reprodução multigeração."
+    },
+    {
+      "id": "EPI-06",
+      "status": "PENDING",
+      "depends": [
+        "EPI-05"
+      ],
+      "acceptance": "Validar em 2D e 3D com referência independente. Registrar erro, custo, sucesso, violações e trajetórias para várias sementes."
+    },
+    {
+      "id": "EPI-07",
+      "status": "PENDING",
+      "depends": [
+        "EPI-06"
+      ],
+      "acceptance": "Medir memória, transferências, aquecimento e tempo por geração em GPU física móvel e desktop. Testar cancelamento e perda de dispositivo."
+    },
+    {
+      "id": "EPI-08",
+      "status": "PENDING",
+      "depends": [
+        "EPI-07"
+      ],
+      "acceptance": "Comparar malha adaptativa e uniforme em erro, custo e memória. Verificar interpolação após refino."
+    },
+    {
+      "id": "EPI-09",
+      "status": "PENDING",
+      "depends": [
+        "EPI-08"
+      ],
+      "acceptance": "Estudar versão sem malha com bases compartilhadas. Medir perda da elite após projeção em pontos fora do treino."
+    },
+    {
+      "id": "EPI-10",
+      "status": "PENDING",
+      "depends": [
+        "EPI-09"
+      ],
+      "acceptance": "Entregar parecer F9 e proposta de integração com limites e interfaces. Produção exige acordo separado."
+    }
+  ]
+}

@@ -2,6 +2,10 @@
 
 Aberto em 21/12/2026 por solicitação do coordenador. Base `65794c0` na main. Acompanhamento em [fila própria](../../tests/performance/webgpu/study.json). A extensão Rust MAX mantém sua ordem, autoria e critérios originais. Este estudo não habilita outro motor na bancada.
 
+## Terceira frente independente · EPI WebGPU · 22/12/2026
+
+[Fila EPI](../../tests/performance/epi_webgpu/study.json) e [instruções de retomada](../../tests/performance/epi_webgpu/README.md). EPI mono-objetivo FP32 é paralelo a Rust MAX e WG-01–07. Diretório exclusivo tests/performance/epi_webgpu/. Nenhuma dependência entre filas ou mudança no roteamento. As regras abaixo sobre referência Rust e caminhos do piloto WG continuam restritas à frente WG.
+
 ## Coordenação com Fuzzy
 
 - Fuzzy continua responsável por Rust/WASM, SIMD, modo móvel, proposta Gauss–Newton, roteamento e fila da fase 13. Não há dependência deste piloto para avançar.

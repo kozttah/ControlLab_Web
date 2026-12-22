@@ -10,12 +10,7 @@
     "Rust MAX",
     "EXT-WEBGPU-OPTIMAL"
   ],
-  "reservation": {
-    "package": "EPI-02",
-    "agent": "Codex EPI",
-    "date": "2026-12-22",
-    "base": "dcccfc8c82e1e7d0efdc404d9883a53698cd6030"
-  },
+  "reservation": null,
   "packages": [
     {
       "id": "EPI-01",
@@ -25,11 +20,14 @@
     },
     {
       "id": "EPI-02",
-      "status": "IN_PROGRESS",
+      "status": "ACCEPTED_BY_F9",
       "depends": [
         "EPI-01"
       ],
-      "acceptance": "Gerar população FP32 residente e RNG por contador. Verificar repetição com mesma semente, variação com outra, limites, memória e lotes não múltiplos de 64."
+      "acceptance": "Gerar população FP32 residente e RNG por contador. Verificar repetição com mesma semente, variação com outra, limites, memória e lotes não múltiplos de 64.",
+      "base": "1e78267b2cb4361ff19649f2ec6d943e45016a38",
+      "harness": "population.html",
+      "evidence": "2026-12-22 F9 accepted. Chromium/SwiftShader PASS EPI-02, 1365 escalares, 5500 bytes de buffers, 10 rejeições. EPI-01 PASS 9/9. Sementes e limites no README. Despacho 2D apenas planejado."
     },
     {
       "id": "EPI-03",

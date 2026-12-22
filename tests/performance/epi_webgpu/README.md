@@ -29,3 +29,28 @@ Para seleção global minimizar a média dos valores harmônicos nos mesmos nós
 Na raiz executar `python3 -m http.server 8080 --bind 127.0.0.1 --directory tests/performance/epi_webgpu` e abrir http://127.0.0.1:8080/switching.html em navegador com WebGPU. Exigir PASS 9/9 e índices 1,0,2,0,1,−1,0,0,2. Os três primeiros mínimos estão em colunas distintas. Seguem empate com titular, empate sem titular, nenhuma política, arredondamento de 0,50000001 para 0,5, saturação e predecessor de 1. Falha ou indisponibilidade não contam como aprovação.
 
 Resultado local em Chromium/SwiftShader, PASS 9/9. Teste funcional de índices com três indivíduos e valores prescritos. Não avalia ações, dinâmica, convergência, desempenho físico ou gerações. A validação de cada pacote futuro deve registrar comando reproduzível, semente, ambiente, SHA, resultado e parecer independente.
+
+## EPI-02 · População residente
+
+Com o servidor acima, abrir http://127.0.0.1:8080/population.html e exigir PASS EPI-02. O módulo ES precisa de HTTP local ou HTTPS. Repetir switching.html.
+
+Para EPI-03 importar initialize de population.mjs:
+
+```js
+const population = await initialize(device, {
+  nodes: 65, policies: 7, bounds: [[-1,1],[0,4],[2,2]],
+  seed: 12345, budgetBytes: 5500
+});
+try {
+  // Associar population.actions como storage no mesmo device.
+  // Submeter a avaliação na mesma fila antes de liberar os buffers.
+} finally {
+  population.destroy();
+}
+```
+
+O contador i = (nó × P + política) × m + componente indexa o buffer de ações. Cada invocação calcula os 24 bits superiores de mix32(mix32(i+1) XOR semente) em aritmética u32, divide por 2²⁴ e mapeia para a caixa de controle. A semente é um inteiro sem sinal de 32 bits. O resultado independe da ordem dos grupos. Os limites são arredondados para FP32 e restritos em módulo a 1,7e38. Limites coincidentes permitem controles fixos. A última operação pode arredondar até o extremo superior. Não há garantia de igualdade bit a bit para intervalos arbitrários entre GPUs. Não reutilizar a mesma sequência para mutação. A qualidade estatística para várias gerações ainda deve ser estudada.
+
+A função plan verifica os limites do dispositivo e exige orçamento explícito. Para N nós, P políticas e m componentes, os três buffers solicitam 4NPm + 8m + 16 bytes. Exclui alinhamento do driver, compilação, buffers futuros de valores e cópia temporária de teste (4NPm). O gerador não lê ações na CPU. O teste lê para comparar com um oráculo BigInt em caixas binárias exatas. Tratar falhas de inicialização e perda do dispositivo no chamador.
+
+Verificação em Chromium/SwiftShader com sementes 12345, 12346 e 4294967295. Caso principal de 65 × 7 × 3, 1365 escalares, 22 grupos de 64, 5500 bytes residentes. Repetição e variação, casos de 1, 63, 64 e 65 elementos e dez rejeições de entradas ou recursos inválidos. O planejamento 2D usa limites simulados, sem medição de velocidade em GPU física.

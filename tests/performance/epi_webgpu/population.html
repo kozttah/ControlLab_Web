@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="pt-BR"><meta charset="utf-8">
+<title>EPI-02 · População inicial</title>
+<h1>EPI-02 · População inicial</h1>
+<pre>Verificando WebGPU…</pre>
+<script type="module">
+import {initialize,plan} from "./population.mjs";
+function assert(ok,label) { if (!ok) throw Error(label); }
+// Integer reference with explicit modulo, independent of shader arithmetic.
+function mix(n) {
+  n = ((n ^ (n >> 16n)) * 0x7feb352dn) % 4294967296n;
+  n = ((n ^ (n >> 15n)) * 0x846ca68bn) % 4294967296n;
+  return n ^ (n >> 16n);
+}
+async function sample(device,opt) {
+  const pop = await initialize(device,opt);
+  let read;
+  try {
+    const size = pop.layout.bytes;
+    read = device.createBuffer({size,usage:GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST});
+    const encoder = device.createCommandEncoder();
+    encoder.copyBufferToBuffer(pop.actions,0,read,0,size);
+    device.queue.submit([encoder.finish()]);
+    await read.mapAsync(GPUMapMode.READ);
+    const data = new Float32Array(read.getMappedRange()).slice();
+    read.unmap();
+    assert(data.length === opt.nodes*opt.policies*opt.bounds.length,"Tamanho");
+    for (const [i,v] of data.entries()) {
+      const [lo,hi] = opt.bounds[i % opt.bounds.length];
+      const t = Number(mix(mix(BigInt(i+1)) ^ BigInt(opt.seed)) >> 8n)/2**24;
+      assert(v>=lo && v<=hi && v===Math.fround(lo+t*(hi-lo)),"Ação "+i);
+    }
+    return data;
+  } finally { read?.destroy(); pop.destroy(); }
+}
+async function run() {
+  const adapter = await navigator.gpu?.requestAdapter();
+  if (!adapter) throw Error("WebGPU indisponível");
+  const device = await adapter.requestDevice();
+  try {
+    const opt = {nodes:65,policies:7,bounds:[[-1,1],[0,4],[2,2]],seed:12345,budgetBytes:5500};
+    const layout = plan(device.limits,opt);
+    assert(layout.total===5500 && layout.bytes===5460 && layout.x===22,"Memória");
+    const fake = {maxBufferSize:8192,maxStorageBufferBindingSize:8192,maxComputeWorkgroupsPerDimension:5};
+    assert(plan(fake,opt).y===5,"Despacho 2D");
+    function reject(change,limits=device.limits) {
+      try { plan(limits,{...opt,...change}); } catch(e) { if(e instanceof RangeError) return; throw e; }
+      throw Error("Aceitou "+JSON.stringify(change));
+    }
+    for (const change of [{nodes:0},{policies:1.5},{seed:-1},{seed:2**32},
+      {bounds:[[2,1]]},{bounds:[[0,Infinity]]},{budgetBytes:5499},{nodes:2**40}]) reject(change);
+    reject({},{...fake,maxStorageBufferBindingSize:5459});
+    reject({},{...fake,maxComputeWorkgroupsPerDimension:4});
+    const a=await sample(device,opt), b=await sample(device,opt);
+    const c=await sample(device,{...opt,seed:12346});
+    assert(a.every((v,i)=>v===b[i]),"Repetição");
+    assert(a.some((v,i)=>v!==c[i]),"Variação");
+    for (const nodes of [1,63,64,65]) await sample(device,{...opt,nodes,policies:1,bounds:[[0,1]],seed:0xffffffff});
+    return "PASS EPI-02 · 1365 ações escalares · 5500 bytes residentes · 10 rejeições";
+  } finally {device.destroy();}
+}
+try {document.querySelector("pre").textContent=await run();}
+catch(e) {document.querySelector("pre").textContent="FAIL "+e.message;}
+</script></html>

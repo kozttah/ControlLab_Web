@@ -1,0 +1,72 @@
+--- a/control_lab/optimization/optimal_control/rust/src/vi.rs
++++ b/control_lab/optimization/optimal_control/rust/src/vi.rs
+@@ -3,6 +3,36 @@
+ 
+ use crate::tape::{Tape, TapeWorkspace};
+ 
++// Pilot only: combine independent state coordinates, without altering tape
++// evaluation, scalar guards, or the order of arithmetic within a coordinate.
++#[inline]
++fn stage_state(out: &mut [f64], x: &[f64], k: &[f64], scale: f64) {
++    debug_assert_eq!(out.len(), x.len());
++    debug_assert_eq!(out.len(), k.len());
++    let mut i = 0;
++    #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
++    {
++        use core::arch::wasm32::*;
++        let scale2 = f64x2_splat(scale);
++        while i + 1 < out.len() {
++            // SAFETY: all slices have the same length at every call site;
++            // SIMD loads/stores allow unaligned addresses, and both lanes
++            // are within the respective allocations.
++            unsafe {
++                let xv = v128_load(x.as_ptr().add(i).cast());
++                let kv = v128_load(k.as_ptr().add(i).cast());
++                v128_store(out.as_mut_ptr().add(i).cast(), f64x2_add(xv, f64x2_mul(scale2, kv)));
++            }
++            i += 2;
++        }
++    }
++    while i < out.len() {
++        out[i] = x[i] + scale * k[i];
++        i += 1;
++    }
++}
++
++
+ #[inline]
+ pub fn harmonic_compose(stage_cost: f64, next_z: f64) -> f64 {
+     let one_minus_z = 1.0 - next_z;
+@@ -110,9 +140,7 @@
+                 terminal: false,
+             };
+         }
+-        for i in 0..d {
+-            x_tmp[i] = x[i] + 0.5 * h * k1[i];
+-        }
++        stage_state(&mut x_tmp, &x, &k1, 0.5 * h);
+         if !in_box(&x_tmp, x_lo, x_hi) {
+             return Rk4StepResult {
+                 x_next: x_tmp,
+@@ -133,9 +161,7 @@
+                 terminal: false,
+             };
+         }
+-        for i in 0..d {
+-            x_tmp[i] = x[i] + 0.5 * h * k2[i];
+-        }
++        stage_state(&mut x_tmp, &x, &k2, 0.5 * h);
+         if !in_box(&x_tmp, x_lo, x_hi) {
+             return Rk4StepResult {
+                 x_next: x_tmp,
+@@ -156,9 +182,7 @@
+                 terminal: false,
+             };
+         }
+-        for i in 0..d {
+-            x_tmp[i] = x[i] + h * k3[i];
+-        }
++        stage_state(&mut x_tmp, &x, &k3, h);
+         if !in_box(&x_tmp, x_lo, x_hi) {
+             return Rk4StepResult {
+                 x_next: x_tmp,

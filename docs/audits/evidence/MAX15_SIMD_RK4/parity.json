@@ -1,0 +1,27 @@
+{
+  "binaries": [
+    {
+      "name": "stock",
+      "sha": "e14ac9a5e92bd35c1765c6b2aada70d9052bcd2cebf26e06f3561568f2acb76d"
+    },
+    {
+      "name": "scalar",
+      "sha": "4e708088eb5699d08692cae8ac1f7af65494861905765acaebec13c867d09c9e"
+    },
+    {
+      "name": "simd",
+      "sha": "0930107f8c5f29bbb578495b6e13df44e2125a3dbc90cfaa2897abc5372f0cf6"
+    },
+    {
+      "name": "stock-simd",
+      "sha": "5b3b942c1e2591c38d153ccfa0eb25332c4f34c73bc9ef1e0df8e6dac4561945"
+    }
+  ],
+  "cases": 144,
+  "rows": 5040,
+  "admissible": 1886,
+  "rejected": 3154,
+  "terminal": 430,
+  "transcript": "ab1d6f6edbd2eee5c6f4393180c03e80c8db1d57f39f2e9b2d9a7b4dee7f68aa",
+  "node": "v24.24.0"
+}

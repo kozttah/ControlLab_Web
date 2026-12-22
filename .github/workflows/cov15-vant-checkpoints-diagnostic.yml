@@ -1,0 +1,164 @@
+# Diagnostic-only checkpoint isolation. Full VANT qualification remains immutable.
+name: COV15 VANT checkpoint diagnostic (serial)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  checkpoints:
+    if: github.repository == 'kozttah/ControlLab_Web' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    concurrency:
+      group: cov15-close-diagnostic
+      cancel-in-progress: false
+    env:
+      PRODUCT_SOURCE: 5223f290a2a78944405c8a00132de406ae41ac83
+      PRODUCT_TREE: 08183de5b8ed93a47098e9102446f4fdb9db4c3f
+      CANDIDATE_SOURCE: a3c58148cb68beccda5ce6f7df7444263db3feee
+      CANDIDATE_TREE: bbb869a9e131379ee0374ad9b7774d3e54f7eb2e
+      EXPECTED_MANIFEST: 712680b0ab47127e40e25a6241c4d44e8bcc6414a7816374b238280e6ee14361
+      APPROVED_FUNCTIONAL_RUN: "51132373958"
+      APPROVED_FUNCTIONAL_RECEIPT: 175da0a93c60cfb2e7f24531aea34c73299c723c5d4b793c7a62f51415dd3e48
+      APPROVED_FUNCTIONAL_ARTIFACT: "17580011944"
+      APPROVED_FUNCTIONAL_ARCHIVE: 66930ee2f0be260a45fb60d35166beb606e27c365a462e662e80b4d3655a99b0
+      APPROVED_FUNCTIONAL_WORKFLOW_SHA: b63a658f572e0993ea8e1c75f16a19a5eb62083d
+      APPROVED_FUNCTIONAL_SOURCE: ca490ba94ef28e963282c33c0c54488c8f23fba3
+      APPROVED_FUNCTIONAL_TREE: a6ab932494b53be68cf16c483c739c22dca5d485
+      RUSTUP_TOOLCHAIN: '1.100.1'
+      CONTROLLAB_BROWSER: chromium
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ env.CANDIDATE_SOURCE }}
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify exact source and approved functional prerequisite
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$APPROVED_FUNCTIONAL_RUN" =~ ^[0-9]+$ ]]
+          [[ "$APPROVED_FUNCTIONAL_RECEIPT" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$EXPECTED_MANIFEST" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$PRODUCT_SOURCE" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$PRODUCT_TREE" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$CANDIDATE_SOURCE" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$CANDIDATE_TREE" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SOURCE"
+          test "$(git write-tree)" = "$CANDIDATE_TREE"
+          test "$(git rev-parse "$PRODUCT_SOURCE^{tree}")" = "$PRODUCT_TREE"
+          git merge-base --is-ancestor "$PRODUCT_SOURCE" HEAD
+          git diff --exit-code HEAD
+          test -z "$(git ls-files --others --exclude-standard)"
+          # Exact source-tree already pins all bytes; independently restrict delta.
+          test "$(git diff --name-only "$PRODUCT_SOURCE" HEAD)" = tests/performance/cov15_close_receipt.py
+          printf "%s  %s\n" 448df4a8ad9d5137feaf77b752d022bf832699e4d42d4ba8c8b720f5a10081ff tests/performance/cov15_close_receipt.py | sha256sum -c -
+      - name: Independently verify reviewed successful functional artifact
+        env:
+          GH_READ_TOKEN: ${{github.token}}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$APPROVED_FUNCTIONAL_ARTIFACT" =~ ^[0-9]+$ ]]
+          api="https://api.github.com/repos/kozttah/ControlLab_Web/actions"
+          auth="Authorization: Bearer $GH_READ_TOKEN"
+          curl --silent --show-error --fail -H "$auth" "$api/runs/$APPROVED_FUNCTIONAL_RUN" -o "$RUNNER_TEMP/functional-run.json"
+          curl --silent --show-error --fail -H "$auth" "$api/artifacts/$APPROVED_FUNCTIONAL_ARTIFACT" -o "$RUNNER_TEMP/functional-artifact.json"
+          curl --silent --show-error --fail --location -H "$auth" "$api/artifacts/$APPROVED_FUNCTIONAL_ARTIFACT/zip" -o "$RUNNER_TEMP/functional-reviewed.zip"
+          python - <<'PY'
+          import os,json,hashlib,zipfile
+          from pathlib import Path
+          e=os.environ;root=Path(e["RUNNER_TEMP"])
+          run=json.loads((root/"functional-run.json").read_bytes())
+          art=json.loads((root/"functional-artifact.json").read_bytes())
+          assert run["id"]==int(e["APPROVED_FUNCTIONAL_RUN"]) and run["status"]=="completed" and run["conclusion"]=="success"
+          assert run["head_sha"]==e["APPROVED_FUNCTIONAL_WORKFLOW_SHA"] and run["event"]=="workflow_dispatch"
+          assert art["id"]==int(e["APPROVED_FUNCTIONAL_ARTIFACT"]) and art["workflow_run"]["id"]==run["id"] and art["expired"] is False
+          assert art["name"]==f"cov15-functional-{run['id']}-{run['run_attempt']}"
+          archive=root/"functional-reviewed.zip"
+          sha=lambda b:hashlib.sha256(b).hexdigest()
+          assert sha(archive.read_bytes())==e["APPROVED_FUNCTIONAL_ARCHIVE"]
+          with zipfile.ZipFile(archive) as z:
+              expected={"status.json","pin.json","release-manifest.json","literal.xml","point.xml","cde.xml","gaps.xml","point-cde-receipt.json","functional-summary.json"}
+              assert len(z.namelist())==len(expected) and set(z.namelist())==expected
+              assert sha(z.read("functional-summary.json"))==e["APPROVED_FUNCTIONAL_RECEIPT"]
+              p=json.loads(z.read("pin.json"));r=json.loads(z.read("functional-summary.json"))
+              assert p=={"source_sha":e["APPROVED_FUNCTIONAL_SOURCE"],"source_tree":e["APPROVED_FUNCTIONAL_TREE"],"manifest_sha256":e["EXPECTED_MANIFEST"],"product_source":e["PRODUCT_SOURCE"],"product_tree":e["PRODUCT_TREE"]}
+              assert sha(z.read("release-manifest.json"))==e["EXPECTED_MANIFEST"]
+              assert json.loads(z.read("status.json"))=={"stage":"gaps","returncode":0}
+              assert r=={"strict":True,"counts":{'literal': 39, 'point': 33, 'cde': 55, 'gaps': 5},"roster_sha256":{'literal': '6b1ba1a06b56d84f7ecf57e0651baba2cce4613ba8888dab69d6ecb3f694d60b', 'point': '21f26e1574d8e2b8509102905a2a249301f61de46f2361eb9638aafbc5c16768', 'cde': 'f8cba9f38ba14cbc15d6caac71f202f03bd89180c1343155adfeb552a9ce9640', 'gaps': 'a421e589b55e5f47db9bf53322897c174374bb14db5e86eca8f35d2071bcc4f3'},"scientific_cde":39,"performance_evidence":False,"auto_changed":False}
+          PY
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '24.22.1'}
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with: {python-version: '3.12.14'}
+      - name: Build and verify official release byte identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          (
+            python -m pip install -r scripts/requirements-ci.lock
+            python -m pip install -r scripts/requirements-browser.lock
+            python -m playwright install --with-deps chromium
+            rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustfmt --target wasm32-unknown-unknown
+            npm --prefix web ci
+            cargo build --locked --release --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml
+            npm --prefix web run build
+            python scripts/build_release.py --verify
+          ) > "$RUNNER_TEMP/build.private.log" 2>&1 || { echo "install/build failed"; exit 1; }
+          test ! -e "$RUNNER_TEMP/cov15-public"
+          mkdir "$RUNNER_TEMP/cov15-public"
+          python - <<'PY'
+          import json,hashlib,os
+          from pathlib import Path
+          dist=Path("web/dist");out=Path(os.environ["RUNNER_TEMP"])/"cov15-public"
+          raw=(dist/"release-manifest.json").read_bytes()
+          assert hashlib.sha256(raw).hexdigest()==os.environ["EXPECTED_MANIFEST"]
+          rows=json.loads(raw)["assets"]
+          assert len(rows)==len({x["path"] for x in rows})==48
+          for x in rows:
+              p=Path(x["path"]);f=dist/p
+              assert not p.is_absolute() and ".." not in p.parts and not f.is_symlink() and f.resolve().is_relative_to(dist.resolve())
+              b=f.read_bytes();assert len(b)==x["size"] and hashlib.sha256(b).hexdigest()==x["sha256"]
+          (out/"release-manifest.json").write_bytes(raw)
+          (out/"pin.json").write_text(json.dumps({
+              "source_sha":os.environ["CANDIDATE_SOURCE"],"source_tree":os.environ["CANDIDATE_TREE"],
+              "product_source":os.environ["PRODUCT_SOURCE"],"manifest_sha256":os.environ["EXPECTED_MANIFEST"],
+              "functional_run":os.environ["APPROVED_FUNCTIONAL_RUN"],"functional_receipt_sha256":os.environ["APPROVED_FUNCTIONAL_RECEIPT"]},sort_keys=True))
+          PY
+      - name: Run one full pair per GN setting and isolate failed checkpoint
+        timeout-minutes: 85
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PYTHONPATH="$PWD"
+          public="$RUNNER_TEMP/cov15-public"
+          export F9_PROFILES='[[6,false,true],[6,true,true]]' F9_PAIRS=1
+          export F9_RAW="$RUNNER_TEMP/cov15-vant-checkpoint-raw.jsonl"
+          test ! -e "$F9_RAW"
+          export CONTROLLAB_CHROMIUM="$(python -c 'from playwright.sync_api import sync_playwright; p=sync_playwright().start();print(p.chromium.executable_path);p.stop()')"
+          collector_rc=0
+          replay_rc=1
+          python -m tests.performance.meshless_worker_perf > "$RUNNER_TEMP/vant-checkpoint.private.log" 2>&1 || collector_rc=$?
+          if [ -f "$F9_RAW" ]; then
+            replay_rc=0
+            python -m tests.performance.cov15_close_receipt vant-checkpoints "$F9_RAW" --source "$CANDIDATE_SOURCE" --manifest "$EXPECTED_MANIFEST" --output "$public/vant-checkpoint-receipt.json" > "$RUNNER_TEMP/vant-checkpoint-replay.private.log" 2>&1 || replay_rc=$?
+          fi
+          if [ ! -s "$public/vant-checkpoint-receipt.json" ]; then replay_rc=1; fi
+          printf '{"phase":"vant-checkpoints","collector_returncode":%d,"replay_returncode":%d,"diagnostic_only":true,"promotion_evidence":false}\n' "$collector_rc" "$replay_rc" > "$public/gate-status.json"
+          if [ "$collector_rc" -ne 0 ] || [ "$replay_rc" -ne 0 ]; then echo "checkpoint diagnostic failed; raw withheld"; exit 1; fi
+          python scripts/build_release.py --verify > "$RUNNER_TEMP/final-verify.private.log" 2>&1 || { echo "final build verify failed"; exit 1; }
+          git diff --exit-code HEAD
+          test "$(git write-tree)" = "$CANDIDATE_TREE"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: cov15-vant-checkpoints-${{github.run_id}}-${{github.run_attempt}}
+          path: |
+            ${{runner.temp}}/cov15-public/pin.json
+            ${{runner.temp}}/cov15-public/release-manifest.json
+            ${{runner.temp}}/cov15-public/gate-status.json
+            ${{runner.temp}}/cov15-public/vant-checkpoint-receipt.json
+          if-no-files-found: error
+          retention-days: 14

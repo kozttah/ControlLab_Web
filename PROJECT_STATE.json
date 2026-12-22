@@ -6661,8 +6661,12 @@
         "WP-P13-MAX-11G-F7-POINT-D"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && mkdir -p reports && test -n \"${CONTROLLAB_MAX11D_PIN:-}\" && test -n \"${CONTROLLAB_MAX11D_EVIDENCE:-}\" && test -n \"${CONTROLLAB_MAX11H_PIN:-}\" && test -n \"${CONTROLLAB_MAX11H_EVIDENCE:-}\" && npm --prefix web run build && python scripts/build_release.py --verify && python -m pytest -q tests/oracles/test_actor_loss_oracles.py tests/oracles/test_actor_loss_integration.py tests/oracles/test_rust_max_point_d_oracle.py && python -m pytest -q tests/wasm/test_rust_cov_worker.py tests/wasm/test_rust_max_point_c.py && python -m pytest -q tests/wasm/test_rust_max_point_d.py -k rust_max_point_d --junitxml=reports/MAX-11H-D-WORKER.xml && python -c \"import xml.etree.ElementTree as E; r=E.parse('reports/MAX-11H-D-WORKER.xml').getroot(); ts=r.findall('.//testcase'); assert len(ts)>=14 and not r.findall('.//skipped') and not r.findall('.//failure') and not r.findall('.//error')\" && python -m pytest -q tests/performance/test_rust_max_point_c_evidence.py && python -m pytest -q tests/performance/test_rust_max_point_d_evidence.py -k rust_max_point_d_corpus --junitxml=reports/MAX-11H-D-CORPUS.xml && python -c \"import xml.etree.ElementTree as E; r=E.parse('reports/MAX-11H-D-CORPUS.xml').getroot(); ts=r.findall('.//testcase'); assert len(ts)>=1 and not r.findall('.//skipped') and not r.findall('.//failure') and not r.findall('.//error')\" && python -m pytest -q tests/performance/test_rust_max_point_d_evidence.py -k 'not rust_max_point_d_corpus'",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/FASE_13_MAX_POINT_DE.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/FASE_13_MAX_POINT_DE.md",
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-MAX-11H-F9-POINT-D.md",
+      "assessed_commit": "817565b4307474b7b29424a7fc6983a8afce7155",
+      "acceptance_scope": "real_chromium_worker_point_lqr_d_rbcd_frozen_critic_independent_oracles_corpus_standard_A_G_preview_verified_no_auto_or_performance"
     },
     {
       "wp_id": "WP-P13-MAX-11I-F6-POINT-E",

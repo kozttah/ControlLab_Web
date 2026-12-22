@@ -14,8 +14,8 @@ jobs:
     env:
       PRODUCT_SOURCE: 5223f290a2a78944405c8a00132de406ae41ac83
       PRODUCT_TREE: 08183de5b8ed93a47098e9102446f4fdb9db4c3f
-      CANDIDATE_SOURCE: e84a83c20a6157c7ab84b118664a3f087f6e0a8b
-      CANDIDATE_TREE: b57ba9c707ab748a3be8d354d921e4fbc6e41789
+      CANDIDATE_SOURCE: ca490ba94ef28e963282c33c0c54488c8f23fba3
+      CANDIDATE_TREE: a6ab932494b53be68cf16c483c739c22dca5d485
       EXPECTED_MANIFEST: 712680b0ab47127e40e25a6241c4d44e8bcc6414a7816374b238280e6ee14361
       RUSTUP_TOOLCHAIN: '1.100.1'
       CONTROLLAB_BROWSER: chromium
@@ -45,7 +45,7 @@ jobs:
           from pathlib import Path
           paths=set(subprocess.check_output(["git","diff","--name-only",os.environ["PRODUCT_SOURCE"],"HEAD"],text=True).splitlines())
           assert paths == {"tests/wasm/test_rust_cov15_focused.py"}
-          assert hashlib.sha256(Path("tests/wasm/test_rust_cov15_focused.py").read_bytes()).hexdigest()=="46a6fd5fb2c0d6d0f4796a69b64259bddacc4191524b90a9ecb395b14f08ae4f"
+          assert hashlib.sha256(Path("tests/wasm/test_rust_cov15_focused.py").read_bytes()).hexdigest()=="3b7b0d2463f8a9c779456254ba68aa439d157f6eb90b0709afc7187ccd5135b5"
           PY
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with: {node-version: '24.22.1'}

@@ -1,0 +1,76 @@
+{
+  "schema": "max11kl-diagnostic-audit-summary-v1",
+  "scope": "diagnostic_functional_only",
+  "run_id": 51020332906,
+  "job_id": 157518458563,
+  "artifact_id": 17532372538,
+  "artifact_size_bytes": 12794,
+  "artifact_sha256": "2aff76f1a56fcfb16ffc6c304548d61cecc8577831ec05c7056a68b0cebb9b38",
+  "identities": {
+    "dispatch_sha": "7e4288ca8bbc5eb5b078acba25f15e3188393aeb",
+    "candidate_sha": "2f2d41f3a116482f45bfe4bc4c3c690f2773e300",
+    "parent_sha": "01425d271adc77561b2ed9386d666bb459413b72",
+    "candidate_tree": "408221ac119294737e59f2f28db42ef0c0a5075e",
+    "rebase_parent_tree": "5453d59fc58c2b3f8dd7e3ee81a97f0ea3d3572e",
+    "K_source_tree": "85e3c0c093ea476de5dd579262dfd71a6e990901",
+    "L_source_tree": "a8e91229fdf8f7ffba4cfcd977d12c1bfc40bec0"
+  },
+  "source_postimages": {
+    ".github/workflows/ci.yml": "7d3205231985d2d981935ba62a0a04b9b9fbcd846cb610b9011268b0154ab64c",
+    "tests/oracles/test_rust_max_point_e_oracle.py": "027b98df504cda13eab56684ff0c3d14ef69b4880b754921f40061c4fc64c199",
+    "tests/performance/test_rust_max_point_e_evidence.py": "ce394efe73c3337ec9c364a1d37a996fb55213b7f0e20b2c175fe6796dd0356c",
+    "tests/unit/f7/rust_cov_bridge.test.ts": "b29cb214ae3b9b2789f22243186a8886346e34e6704c73374814869f8c1d3358",
+    "tests/unit/f7/rust_point_e_absent_browser.py": "5599ef764b63de819f35aa165f1771ab6a129bab397ebe8f9397ffcb8c3a02c8",
+    "tests/unit/f7/rust_point_e_browser.py": "88a5244344735ee181161b94832070354b17d1df9edd2f36ea2b518b475c6aeb",
+    "tests/wasm/test_rust_max_point_d.py": "9c11ed40bd3241da13c24fb0aec8721a07e19c3743e5862dbad79b710ec7a38e",
+    "tests/wasm/test_rust_max_point_e.py": "3bb7d4cb732e0f1a999dd73e1485d24248eb935065f5fce5c653a90dfe3d90b4",
+    "web/worker/pyodide_worker.ts": "106f61c69a24aaa50bbf4186f880f54d45242640398a895b185728f96e1a245c",
+    "web/worker/scientific_wasm.ts": "c77421d3091592f470709b2387988dddf3cc0eedb88ddae04b76dc4592f1c21c"
+  },
+  "gate_summary": {
+    "K_browser": 44,
+    "L_corpora": 3,
+    "L_mutants": 13,
+    "L_oracles": 22,
+    "L_worker": 62,
+    "corpus_records": 39,
+    "strict": true,
+    "unit": {
+      "cancelled": "0",
+      "fail": "0",
+      "pass": "149",
+      "skipped": "0",
+      "tests": "149",
+      "todo": "0"
+    }
+  },
+  "receipt": {
+    "schema": "max11kl-public-receipt-v1",
+    "corpus_counts": {
+      "C": 9,
+      "D": 15,
+      "E": 15
+    },
+    "records": 39,
+    "scientific_replay": "passed",
+    "identity": {
+      "manifest_sha256": "93e24059203828bbca4f501adbd6a4126ddc77c881410bb415780016e67e8984",
+      "source_sha": "2f2d41f3a116482f45bfe4bc4c3c690f2773e300",
+      "source_tree": "408221ac119294737e59f2f28db42ef0c0a5075e"
+    }
+  },
+  "inner_sha256": {
+    "MAX-11K-E.xml": "fda4bd8cd9d3ee3971665b3944b9e1c2dd653a6aa7f405f58105f86ca5c3ff7a",
+    "MAX-11L-E-CORPUS.xml": "54ea7349ed5d15e2913f63b5881ab01eb960fc280294fb724bee55c3a716a745",
+    "MAX-11L-E-WORKER.xml": "8e96bfad0f649f4d56dd0b3e5b180de9a9e90494fe2fc56ae1fad8964558c2d7",
+    "candidate.json": "975b8015b0216aa865dc5d2a1f250e859dd6cf15a00550a022ff855102a11998",
+    "corpus-receipt.json": "8a49d93c97c1f167ce474a8bdfe2247879eacc26a2ffe067fc28a17e70879bf0",
+    "final-identity.log": "c34927cec0823b96c2e03bc7e7396a52693e313844ddacda1d28faecd766b343",
+    "gate-summary.json": "6d285ffc63327c783b1d44be4c4063d3783f794da4b4b9097d1f098dc3eea7b3",
+    "release-manifest.json": "93e24059203828bbca4f501adbd6a4126ddc77c881410bb415780016e67e8984"
+  },
+  "promotion_evidence": false,
+  "status": "PENDING",
+  "standard_ci_and_served_preview": "pending",
+  "raw_corpus_published": false
+}

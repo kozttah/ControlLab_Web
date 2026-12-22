@@ -1,0 +1,319 @@
+diff --git a/tests/unit/f7/rust_cov_bridge.test.ts b/tests/unit/f7/rust_cov_bridge.test.ts
+index 3d44825..5a51f55 100644
+--- a/tests/unit/f7/rust_cov_bridge.test.ts
++++ b/tests/unit/f7/rust_cov_bridge.test.ts
+@@ -200,3 +200,34 @@ test("point C capability requires the live v1 meshless and terminal exports", as
+     runtime.dispose();
+   }
+ });
++
++test("point D capability uses the live mandatory ABI, optional fusion remains optional", async () => {
++  const { OptimalWasmRuntime } = await import("../../../web/worker/optimal_wasm_runtime.ts");
++  const { openMeshlessWasmBridge } = await import("../../../web/worker/meshless_wasm.ts");
++  const { pointDRefitCapability } = await import("../../../web/worker/scientific_wasm.ts");
++  for (const missing of [undefined, "cl_actor_trajectory_adjoint_batch", "cl_vi_rk4_domain_retain_batch",
++    "cl_vi_rk4_retained_vjp_batch", "cl_actor_rk4_vjp_batch", "cl_actor_mlp_forward_batch",
++    "cl_actor_mlp_vjp_batch", "cl_terminal_lqr_batch"] as const) {
++    const runtime = new OptimalWasmRuntime();
++    const report = await runtime.load({wasmBytes: new Uint8Array(readFileSync(binary)),
++      instantiateImpl: async bytes => {
++        const instance = await WebAssembly.instantiate(bytes,{});
++        if (missing === undefined) return instance;
++        return {...instance,instance:{exports:{...instance.instance.exports,[missing]:undefined}}} as unknown as typeof instance;
++      }});
++    assert.ok(report.wasm_available);
++    const ctx = {taskId: "point-d-capability"};
++    runtime.beginTask(ctx.taskId);
++    try {
++      const meshless = openMeshlessWasmBridge(runtime, ctx, false, true);
++      const scientific = runtime.openScientificBridge(ctx);
++      try {
++        assert.equal(pointDRefitCapability(meshless, scientific),
++          missing === undefined || missing === "cl_actor_trajectory_adjoint_batch" ? 1 : undefined, missing);
++        assert.equal(meshless.available("trajectory"), missing !== "cl_actor_trajectory_adjoint_batch");
++        assert.equal(pointDRefitCapability(undefined, scientific), undefined);
++        assert.equal(pointDRefitCapability(meshless, undefined), undefined);
++      } finally { meshless.close(); scientific?.close(); }
++    } finally { runtime.endTask(ctx.taskId); runtime.dispose(); }
++  }
++});
+diff --git a/tests/unit/f7/rust_point_d_absent_browser.py b/tests/unit/f7/rust_point_d_absent_browser.py
+new file mode 100644
+index 0000000..a08c1e7
+--- /dev/null
++++ b/tests/unit/f7/rust_point_d_absent_browser.py
+@@ -0,0 +1,83 @@
++"""D refusal on required exports; optional fusion has its own split proof."""
++
++import copy
++import importlib
++
++import pytest
++
++from tests.unit.f7.rust_cov_route_browser import result, send
++from tests.unit.f7.rust_point_d_browser import (
++    D_BOUNDS,
++    D_FUSED,
++    compare_refit,
++    composed_d,
++    point_d,
++)
++from tests.unit.f7.rust_point_rb_browser import frozen_critic, same_critic
++from tests.unit.f7.rust_point_vi_absent_browser import impaired_wasm  # noqa: F401
++
++
++@pytest.mark.parametrize(
++    "impaired_wasm",
++    ["missing_domain", "missing_terminal", "missing_retained_vjp", "404"],
++    indirect=True,
++)
++def test_rust_max_point_d_backend_missing(impaired_wasm):  # noqa: F811
++    h, _mode, hits = impaired_wasm
++    p = point_d("quadratic", "quadratic", "RBCD")
++    frozen = frozen_critic(h, p)
++    original = copy.deepcopy(frozen)
++    failed = send(h, "meshless_train", p, phase="actor", weights=frozen)
++    assert hits and failed["error"]["code"] == "UNSUPPORTED_MODEL", failed
++    assert failed["error"]["parameters"]["reason"] == "wasm_unavailable"
++    assert failed["result"] is None
++    retry = result(send(h, "meshless_train", p, "auto", phase="actor", weights=frozen))
++    same_critic(retry, frozen)
++    assert not any(
++        retry["engine_provenance"]["operation_counts"].get(k, 0) for k in (*D_BOUNDS, D_FUSED)
++    )
++    assert frozen == original
++
++
++@pytest.fixture
++def without_fusion():
++    # One isolated browser harness; no nested sync_playwright sessions.
++    module = importlib.import_module("scripts.browser_harness")
++    original = module.ReleaseHandler
++    hits = []
++
++    class Impaired(original):
++        def do_GET(self):
++            if not self.path.split("?")[0].endswith("/wasm/optimal_control_rust.wasm"):
++                return super().do_GET()
++            hits.append(True)
++            native = (module.DIST / "wasm/optimal_control_rust.wasm").read_bytes()
++            name = b"cl_actor_trajectory_adjoint_batch"
++            assert name in native
++            reduced = native.replace(name, b"x" + name[1:])
++            self.send_response(200)
++            self.send_header("Content-Type", "application/wasm")
++            self.send_header("Content-Length", str(len(reduced)))
++            self.end_headers()
++            self.wfile.write(reduced)
++
++    module.ReleaseHandler = Impaired
++    try:
++        for harness in module.browser_harness.__wrapped__():
++            yield harness, hits
++    finally:
++        module.ReleaseHandler = original
++
++
++def test_rust_max_point_d_optional_fusion_absent(without_fusion):
++    h, hits = without_fusion
++    p = point_d("unit", "zero", "D")
++    frozen = frozen_critic(h, p)
++    original = copy.deepcopy(frozen)
++    py = result(send(h, "meshless_train", p, "python", phase="actor", weights=frozen))
++    rs = result(send(h, "meshless_train", p, phase="actor", weights=frozen))
++    assert hits
++    counts = composed_d(rs, "D", fused=False)
++    assert not counts.get("rust_actor_trajectory_rows", 0)
++    compare_refit(py, rs, frozen)
++    assert frozen == original
+diff --git a/tests/unit/f7/rust_point_d_browser.py b/tests/unit/f7/rust_point_d_browser.py
+new file mode 100644
+index 0000000..cdcafba
+--- /dev/null
++++ b/tests/unit/f7/rust_point_d_browser.py
+@@ -0,0 +1,142 @@
++"""D/RBCD point refit: real Worker paths with an immutable signed critic."""
++
++import copy
++from uuid import uuid4
++
++import pytest
++
++from scripts.browser_harness import browser_harness  # noqa: F401
++from tests.unit.f6.test_ellipsoid_vi_d_native import matrix_problem
++from tests.unit.f6.test_rust_cov_gpi import compare
++from tests.unit.f7.rust_cov_route_browser import result, send
++from tests.unit.f7.rust_point_c_browser import C_COUNTS
++from tests.unit.f7.rust_point_rb_browser import PHYSICAL, frozen_critic, same_critic
++
++D_BOUNDS = {
++    "rust_d_rollout_rows": "rust_domain_rk4_rows",
++    "rust_d_retained_vjp_rows": "rust_saved_rk4_rows",
++    "rust_d_actor_input_vjp_rows": "rust_actor_mlp_input_vjp_rows",
++    "rust_d_actor_param_vjp_rows": "rust_actor_mlp_param_vjp_rows",
++    "rust_d_terminal_rows": "rust_terminal_rows",
++}
++D_FUSED = "rust_d_trajectory_adjoint_rows"
++
++
++def point_d(cost, mode, names):
++    # Preserve invalid combinations on the wire, not in fixture construction.
++    p = matrix_problem(cost, "zero" if cost == "unit" else mode, names).to_dict()
++    p["target"]["terminal_value"] = mode
++    return p
++
++
++def composed_d(out, names, fused=True):
++    prov = out["engine_provenance"]
++    stages = prov["stages"]
++    assert prov["engine_effective"] == "hybrid" and prov["executed_in_rust"]
++    assert "critic_vi" not in stages
++    for stage in ("critic_teacher", "actor_refine"):
++        assert stages[stage]["executed_in_rust"] is True
++        assert stages[stage]["fallback_reason"] is None
++        assert all(stages[stage]["operation_counts"].get(k, 0) > 0 for k in PHYSICAL)
++    actor = stages["actor_refine"]["operation_counts"]
++    for k, aggregate in D_BOUNDS.items():
++        assert type(actor[k]) is int and 0 < actor[k] <= actor[aggregate], (k, actor)
++    assert bool(actor.get(D_FUSED, 0)) == fused, actor
++    assert actor.get(D_FUSED, 0) <= min(
++        actor.get("rust_actor_trajectory_rows", 0),
++        actor["rust_d_actor_input_vjp_rows"],
++        actor["rust_d_retained_vjp_rows"],
++    )
++    assert actor["rust_actor_mlp_forward_rows"] > 0 and actor["rust_actor_mlp_vjp_rows"] > 0
++    assert all(bool(actor.get(k, 0)) == ("C" in names) for k in C_COUNTS)
++    for stage in ("critic_teacher", "diagnose"):
++        assert not any(
++            stages[stage]["operation_counts"].get(k, 0) for k in (*D_BOUNDS, D_FUSED, *C_COUNTS)
++        )
++    assert not stages["diagnose"]["executed_in_rust"]
++    for k, count in prov["operation_counts"].items():
++        assert count == sum(stage["operation_counts"].get(k, 0) for stage in stages.values()), k
++    return actor
++
++
++def compare_refit(py, rs, frozen):
++    same_critic(py, frozen)
++    same_critic(rs, frozen)
++    compare(py["weights"]["actor"], rs["weights"]["actor"])
++    compare(py["history"], rs["history"])
++    compare(py["vi_history"], rs["vi_history"])
++    compare(
++        [{k: v for k, v in r.items() if "latency" not in k} for r in py["diagnostic"]["runs"]],
++        [{k: v for k, v in r.items() if "latency" not in k} for r in rs["diagnostic"]["runs"]],
++    )
++
++
++@pytest.mark.parametrize("terms", ["D", "RBCD"])
++@pytest.mark.parametrize(
++    "cost,mode",
++    [("unit", "zero"), ("quadratic", "zero"), ("quadratic", "quadratic"), ("unit", "quadratic")],
++)
++def test_rust_max_point_d_refit(browser_harness, terms, cost, mode):  # noqa: F811
++    h = browser_harness
++    p = point_d(cost, mode, terms)
++    if cost == "unit" and mode == "quadratic":
++        for engine in ("python", "rust_wasm"):
++            refused = send(h, "meshless_train", p, engine, phase="critic")
++            assert refused["error"]["code"] == "VALIDATION_ERROR", refused
++            assert "quadrático" in refused["error"]["message"]
++            assert refused["result"] is None
++        return
++    frozen = frozen_critic(h, p)
++    original = copy.deepcopy(frozen)
++    py = result(send(h, "meshless_train", p, "python", phase="actor", weights=frozen))
++    rs = result(send(h, "meshless_train", p, phase="actor", weights=frozen))
++    composed_d(rs, terms)
++    compare_refit(py, rs, frozen)
++    for engine in ("auto", None):
++        unchanged = result(send(h, "meshless_train", p, engine, phase="actor", weights=frozen))
++        same_critic(unchanged, frozen)
++        prov = unchanged.get("engine_provenance", {})
++        assert not any(
++            prov.get("operation_counts", {}).get(k, 0) for k in (*D_BOUNDS, D_FUSED, *C_COUNTS)
++        )
++        compare_refit(py, unchanged, frozen)
++    assert frozen == original
++
++
++def test_rust_max_point_d_cancel_and_retry(browser_harness):  # noqa: F811
++    h = browser_harness
++    p = point_d("quadratic", "quadratic", "D")
++    p["actor_loss"]["refinement"]["epochs"] = 3
++    frozen = frozen_critic(h, p)
++    original = copy.deepcopy(frozen)
++    req = {
++        "api_version": "1.0",
++        "request_id": str(uuid4()),
++        "project_id": "cov13-route",
++        "project_revision": 0,
++        "operation": "optimal_control.meshless_train",
++        "payload": {"problem": p, "engine": "rust_wasm", "phase": "actor", "weights": frozen},
++        "options": {},
++        "timeout_policy": {"hard_timeout_ms": 120000},
++    }
++    out = h.page.evaluate(
++        """async req => {
++            let completed=null, stop;
++            const done=new Promise(resolve=>stop=resolve);
++            const unsubscribe=app.client.subscribeMeshlessProgress(e=>{
++              if(e.request_id!==req.request_id||e.progress.kind!=='meshless_train'||e.progress.completed<1||completed!==null)return;
++              completed=e.progress.completed; stop(app.client.cancel(req.request_id,{forceTerminate:true}));
++            });
++            const response=await app.client.execute(req,{commitOnSuccess:false});
++            unsubscribe();
++            return {completed,response,accepted:completed!==null&&await done};
++        }""",
++        req,
++    )
++    assert out["accepted"] and out["completed"] >= 1, out
++    assert out["response"]["error"]["code"] == "CANCELLED" and out["response"]["result"] is None
++    rs = result(send(h, "meshless_train", p, phase="actor", weights=frozen))
++    py = result(send(h, "meshless_train", p, "python", phase="actor", weights=frozen))
++    composed_d(rs, "D")
++    compare_refit(py, rs, frozen)
++    assert frozen == original
+diff --git a/web/worker/pyodide_worker.ts b/web/worker/pyodide_worker.ts
+index 6300812..5740e0c 100644
+--- a/web/worker/pyodide_worker.ts
++++ b/web/worker/pyodide_worker.ts
+@@ -1,4 +1,4 @@
+-import { pointCRefitCapability, SCIENTIFIC_WASM_PYTHON_ADAPTER, STAGE_KERNELS_PYTHON_ADAPTER } from "./scientific_wasm.ts";
++import { pointCRefitCapability, pointDRefitCapability, SCIENTIFIC_WASM_PYTHON_ADAPTER, STAGE_KERNELS_PYTHON_ADAPTER } from "./scientific_wasm.ts";
+ import { GRID_WASM_PYTHON_ADAPTER } from "./grid_wasm.ts";
+ import { isMimoRobustOperation, type MimoRobustProgressEvent } from "../bridge/mimo_robustness.ts";
+ import { MESHLESS_WASM_PYTHON_ADAPTER } from "./meshless_wasm.ts";
+@@ -1395,10 +1395,15 @@ export class PyodideWorkerRuntime {
+                   // the literal private marker and the complete kernel group.
+                   const cIntent = pointRefitAttempted && pointCRefitCapability(kernelBridge, scientificBridge) === 1
+                     ? ", point_refit_c_attempted=True, point_refit_c_version=1" : "";
++                  // D/RBCD uses its own private capability version. The
++                  // trajectory fusion is optional; F1 validates the exact
++                  // selected loss terms and completed D work by stage.
++                  const dIntent = pointRefitAttempted && pointDRefitCapability(kernelBridge, scientificBridge) === 1
++                    ? ", point_refit_d_attempted=True, point_refit_d_version=1" : "";
+                   kernelMap?.destroy?.();
+                   kernelMap = undefined;
+                   kernelMap = (await py.runPythonAsync(
+-                    `dict(_cl_meshless_kernels, **_cl_stage_kernels, stages_attempted=True${meshlessIntent}${cIntent})`,
++                    `dict(_cl_meshless_kernels, **_cl_stage_kernels, stages_attempted=True${meshlessIntent}${cIntent}${dIntent})`,
+                   )) as PyProxyLike;
+                 } else {
+                   gridMap?.destroy?.();
+diff --git a/web/worker/scientific_wasm.ts b/web/worker/scientific_wasm.ts
+index 049d8f9..7162b41 100644
+--- a/web/worker/scientific_wasm.ts
++++ b/web/worker/scientific_wasm.ts
+@@ -193,3 +193,11 @@ export function pointCRefitCapability(
+       meshless.available("networkVjp") && scientific?.available("terminal")) return 1;
+   return undefined;
+ }
++
++
++// D's private v1 refit uses the same mandatory live composition as C.
++// The optional trajectory-adjoint fusion is advertised separately by
++// meshless_wasm; absence leaves the split physical/actor VJP route available.
++export function pointDRefitCapability(...bridges: Parameters<typeof pointCRefitCapability>): 1 | undefined {
++  return pointCRefitCapability(...bridges) === 1 ? 1 : undefined;
++}

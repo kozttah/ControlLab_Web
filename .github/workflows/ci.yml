@@ -196,12 +196,77 @@ jobs:
           cargo build --locked --release --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml
           python -c 'from control_lab.optimization.optimal_control.rust_bridge import native_lib_available; assert native_lib_available()'
           git diff --exit-code HEAD
-          python scripts/ci_gate.py D 2>&1 | tee reports/D-2.log
+          # Public repository: all raw C/H corpus and test output remain on the runner.
+          rc=0
+          python scripts/ci_gate.py D > "$RUNNER_TEMP/D-gate.raw.log" 2>&1 || rc=$?
+          test ! -e reports/public-D
+          mkdir reports/public-D
+          printf '{"job":"D","gate_returncode":%d}\n' "$rc" > reports/public-D/gate-status.json
+          if [ -f reports/D.xml ]; then
+            python - <<'PY' > "$RUNNER_TEMP/D-sanitize.raw.log" 2>&1 || { echo "JUnit sanitization failed"; exit 1; }
+          import hashlib,json,xml.etree.ElementTree as E
+          from pathlib import Path
+          source=E.parse("reports/D.xml")
+          suite=E.Element("testsuite")
+          counts=dict(tests=0,failures=0,errors=0,skipped=0)
+          for case in source.findall(".//testcase"):
+              name=hashlib.sha256(json.dumps([case.get("classname"),case.get("name")],separators=(",",":")).encode()).hexdigest()
+              target=E.SubElement(suite,"testcase",{"name":name,"classname":"case"})
+              counts["tests"]+=1
+              for tag,key in (("failure","failures"),("error","errors"),("skipped","skipped")):
+                  if case.find(tag) is not None:
+                      E.SubElement(target,tag)
+                      counts[key]+=1
+          suite.attrib.update({k:str(v) for k,v in counts.items()})
+          E.ElementTree(suite).write("reports/public-D/D.xml",encoding="utf-8",xml_declaration=True)
+          PY
+          fi
+          if [ "$rc" -ne 0 ]; then echo "D gate failed; raw inputs withheld"; exit "$rc"; fi
+          # Reopen and validate all 24 actual records in the original C/H roster.
+          # Public receipt contains approved labels/hashes/counts only, not RPCs.
+          python - <<'PY' > "$RUNNER_TEMP/D-receipt.raw.log" 2>&1 || { echo "Independent C/H corpus receipt failed"; exit 1; }
+          import hashlib,json,os
+          from pathlib import Path
+          from tests.performance.test_rust_max_point_c_evidence import CASES as C_CASES
+          from tests.performance.test_rust_max_point_d_evidence import CASES as H_CASES
+          from tests.wasm.test_rust_max_point_c import artifact_identity as c_identity,validate as validate_c
+          from tests.wasm.test_rust_max_point_d import artifact_identity as h_identity,validate as validate_h
+          identity=c_identity()
+          assert h_identity()==identity and identity["asset_count"]==48
+          receipt={"identity":{k:identity[k] for k in ("source_sha","source_tree","manifest_sha256")},"records":24,"scientific_replay":"passed","families":{}}
+          browsers=set()
+          dirs=[Path(os.environ[f"CONTROLLAB_MAX11{wp}_EVIDENCE"]).resolve() for wp in ("D","H")]
+          assert dirs[0]!=dirs[1] and not dirs[0].is_relative_to(dirs[1]) and not dirs[1].is_relative_to(dirs[0])
+          for family,directory,cases,validate in (("C",dirs[0],C_CASES,validate_c),("D",dirs[1],H_CASES,validate_h)):
+              assert {p.name for p in directory.iterdir()}=={case+s for case in cases for s in (".json",".sha256")}
+              assert all(p.is_file() and not p.is_symlink() for p in directory.iterdir())
+              rows=[]
+              for case in sorted(cases):
+                  raw=(directory/(case+".json")).read_bytes()
+                  side=(directory/(case+".sha256")).read_bytes()
+                  digest=hashlib.sha256(raw).hexdigest()
+                  assert side.decode("ascii").strip()==digest
+                  row=json.loads(raw)
+                  assert row["case"]==case and row["identity"]==identity
+                  assert row["browser_kind"]=="chromium"
+                  browsers.add(row["browser"])
+                  validate(row)
+                  rows.append({"case":case,"raw_sha256":digest,"sidecar_sha256":hashlib.sha256(side).hexdigest(),"scientific_validator":"passed"})
+              receipt["families"][family]=rows
+          assert len(browsers)==1 and [len(receipt["families"][x]) for x in ("C","D")]==[9,15]
+          receipt["corpus_counts"]={"C":9,"D":15}
+          with Path("reports/public-D/corpus-receipt.json").open("x") as target:
+              json.dump(receipt,target,sort_keys=True);target.write("\n")
+          PY
+          python scripts/build_release.py --verify
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4; GitHub ref verified 2026-11-14
         if: always()
         with:
           name: D-logs
-          path: reports/
+          path: |
+            reports/public-D/D.xml
+            reports/public-D/gate-status.json
+            reports/public-D/corpus-receipt.json
           if-no-files-found: error
   E:
     name: E - Browser integration and external gate
@@ -383,10 +448,75 @@ jobs:
           cargo build --locked --release --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml
           python -c 'from control_lab.optimization.optimal_control.rust_bridge import native_lib_available; assert native_lib_available()'
           git diff --exit-code HEAD
-          python scripts/ci_gate.py G 2>&1 | tee reports/G-5.log
+          # Public repository: all raw C/H corpus and test output remain on the runner.
+          rc=0
+          python scripts/ci_gate.py G > "$RUNNER_TEMP/G-gate.raw.log" 2>&1 || rc=$?
+          test ! -e reports/public-G
+          mkdir reports/public-G
+          printf '{"job":"G","gate_returncode":%d}\n' "$rc" > reports/public-G/gate-status.json
+          if [ -f reports/G.xml ]; then
+            python - <<'PY' > "$RUNNER_TEMP/G-sanitize.raw.log" 2>&1 || { echo "JUnit sanitization failed"; exit 1; }
+          import hashlib,json,xml.etree.ElementTree as E
+          from pathlib import Path
+          source=E.parse("reports/G.xml")
+          suite=E.Element("testsuite")
+          counts=dict(tests=0,failures=0,errors=0,skipped=0)
+          for case in source.findall(".//testcase"):
+              name=hashlib.sha256(json.dumps([case.get("classname"),case.get("name")],separators=(",",":")).encode()).hexdigest()
+              target=E.SubElement(suite,"testcase",{"name":name,"classname":"case"})
+              counts["tests"]+=1
+              for tag,key in (("failure","failures"),("error","errors"),("skipped","skipped")):
+                  if case.find(tag) is not None:
+                      E.SubElement(target,tag)
+                      counts[key]+=1
+          suite.attrib.update({k:str(v) for k,v in counts.items()})
+          E.ElementTree(suite).write("reports/public-G/G.xml",encoding="utf-8",xml_declaration=True)
+          PY
+          fi
+          if [ "$rc" -ne 0 ]; then echo "G gate failed; raw inputs withheld"; exit "$rc"; fi
+          # Reopen and validate all 24 actual records in the original C/H roster.
+          # Public receipt contains approved labels/hashes/counts only, not RPCs.
+          python - <<'PY' > "$RUNNER_TEMP/G-receipt.raw.log" 2>&1 || { echo "Independent C/H corpus receipt failed"; exit 1; }
+          import hashlib,json,os
+          from pathlib import Path
+          from tests.performance.test_rust_max_point_c_evidence import CASES as C_CASES
+          from tests.performance.test_rust_max_point_d_evidence import CASES as H_CASES
+          from tests.wasm.test_rust_max_point_c import artifact_identity as c_identity,validate as validate_c
+          from tests.wasm.test_rust_max_point_d import artifact_identity as h_identity,validate as validate_h
+          identity=c_identity()
+          assert h_identity()==identity and identity["asset_count"]==48
+          receipt={"identity":{k:identity[k] for k in ("source_sha","source_tree","manifest_sha256")},"records":24,"scientific_replay":"passed","families":{}}
+          browsers=set()
+          dirs=[Path(os.environ[f"CONTROLLAB_MAX11{wp}_EVIDENCE"]).resolve() for wp in ("D","H")]
+          assert dirs[0]!=dirs[1] and not dirs[0].is_relative_to(dirs[1]) and not dirs[1].is_relative_to(dirs[0])
+          for family,directory,cases,validate in (("C",dirs[0],C_CASES,validate_c),("D",dirs[1],H_CASES,validate_h)):
+              assert {p.name for p in directory.iterdir()}=={case+s for case in cases for s in (".json",".sha256")}
+              assert all(p.is_file() and not p.is_symlink() for p in directory.iterdir())
+              rows=[]
+              for case in sorted(cases):
+                  raw=(directory/(case+".json")).read_bytes()
+                  side=(directory/(case+".sha256")).read_bytes()
+                  digest=hashlib.sha256(raw).hexdigest()
+                  assert side.decode("ascii").strip()==digest
+                  row=json.loads(raw)
+                  assert row["case"]==case and row["identity"]==identity
+                  assert row["browser_kind"]=="chromium"
+                  browsers.add(row["browser"])
+                  validate(row)
+                  rows.append({"case":case,"raw_sha256":digest,"sidecar_sha256":hashlib.sha256(side).hexdigest(),"scientific_validator":"passed"})
+              receipt["families"][family]=rows
+          assert len(browsers)==1 and [len(receipt["families"][x]) for x in ("C","D")]==[9,15]
+          receipt["corpus_counts"]={"C":9,"D":15}
+          with Path("reports/public-G/corpus-receipt.json").open("x") as target:
+              json.dump(receipt,target,sort_keys=True);target.write("\n")
+          PY
+          python scripts/build_release.py --verify
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4; GitHub ref verified 2026-11-14
         if: always()
         with:
           name: G-logs
-          path: reports/
+          path: |
+            reports/public-G/G.xml
+            reports/public-G/gate-status.json
+            reports/public-G/corpus-receipt.json
           if-no-files-found: error

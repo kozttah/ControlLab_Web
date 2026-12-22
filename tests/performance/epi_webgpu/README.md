@@ -154,3 +154,17 @@ ControlLab-suite/1 preserva em search os três objetos WG-search/1 para 16, 256 
 Cada amostra mede tempo de parede da geração, incluindo compilação interna e sincronizações. Primeira geração separada e mediana das cinco seguintes. wallMs inclui preparo do ciclo e reprodução. uploadMs e downloadMs abrangem respectivamente envio inicial com espera e leitura final com cópia, não medem apenas barramento. initialBytes e finalBytes são tabelas completas. configBytes é o envio inicial dos parâmetros fixos. uploadBytes e readbackBytes por geração contabilizam transferências explícitas de parâmetros, resíduos, contadores e validação. solverBufferBudgetBytes é orçamento lógico incluindo entrada, sem memória interna do driver, JS ou leitura final. quality é o replay JS da coluna protegida fora dos tempos de solução. Não certifica otimalidade.
 
 Teste local Chromium/SwiftShader. Download JSON completo verificado, 9 perfis com hashes de entradas e shaders idênticos à rodada WG-search/1 anterior, 221/221 e 1105/1105 chegadas. Cancelamento pelo botão e perda simulada com destroy() durante o ensaio geraram arquivos parciais. Para validação física filtrar status complete, errors vazio, software falso, backgrounded falso, confirmar adaptador e revisar qualidade. F9 favorável ao coletor em revisão estática. Aguardar JSON móvel e desktop antes do aceite do EPI-07. Retomar este pacote em andamento por reserva exclusiva quando os dados chegarem.
+
+### EPI-07 · Notebook, 22/12/2026
+
+Coletor fca73ffde48b6ac00fe8075457bf2f0560bac5a5. Três rodadas completas em primeiro plano, sem erros de execução. Hashes do script, fontes WG, WASM, pesos, entradas, shaders e opções EPI conferidos com o ensaio local. Edge 159 mostrou Intel Gen9 nas duas preferências. Firefox 162 não identificou o adaptador. Sem evidência de uso da GTX. Medianas após aquecimento em ms.
+
+| Navegador e preferência | Busca 1024, 6D / 12D / 20D | EPI 2D / geração | EPI 3D / geração | Saídas JS 2D / 3D |
+| --- | --- | ---: | ---: | ---: |
+| Edge automática | 3,9 / 11,0 / 21,9 | 117,8 | 124,0 | 0 / 2 |
+| Edge alto desempenho | 3,2 / 9,9 / 21,9 | 107,1 | 115,5 | 0 / 2 |
+| Firefox automática | 100 / 100 / 100 | 4180 | 4472 | 1 / 3 |
+
+Busca sem divergência híbrida nos 27 perfis. No Firefox, 99–100 ms nos nove perfis, inclusive lotes pequenos. As seis gerações de EPI fizeram 165 e 174 varreduras, 876 e 912 bytes de diagnósticos em 183 e 192 leituras respectivamente, fora a exportação. As contagens coincidem nas três rodadas. Investigar custo por sincronização com varreduras agrupadas e resíduo verificado ao fim do bloco. Não atribuir ao driver sem medição independente.
+
+Pendência de qualidade antes do aceite. A GPU aceitou as seis composições em cada ensaio, porém a simulação JS da titular final saiu do domínio em alguns nós. Zero estouros de horizonte. O JSON v1 não inclui trajetória por falha. No próximo coletor registrar nó, passo, ação e coordenada de saída, comparar operações FP32 e f64 na mesma tabela, sem relaxar limites. Manter os resultados móveis v1 comparáveis. Não promover a produção.

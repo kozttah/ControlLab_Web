@@ -231,3 +231,34 @@ test("point D capability uses the live mandatory ABI, optional fusion remains op
     } finally { runtime.endTask(ctx.taskId); runtime.dispose(); }
   }
 });
+
+test("point E capability requires live domain, terminal, retained and raw MLP VJP exports, not fusion", async () => {
+  const { OptimalWasmRuntime } = await import("../../../web/worker/optimal_wasm_runtime.ts");
+  const { openMeshlessWasmBridge } = await import("../../../web/worker/meshless_wasm.ts");
+  const { pointERefitCapability } = await import("../../../web/worker/scientific_wasm.ts");
+  for (const missing of [undefined, "cl_actor_trajectory_adjoint_batch", "cl_vi_rk4_domain_retain_batch",
+    "cl_vi_rk4_retained_vjp_batch", "cl_actor_rk4_vjp_batch", "cl_actor_mlp_forward_batch",
+    "cl_actor_mlp_vjp_batch", "cl_terminal_lqr_batch"] as const) {
+    const runtime = new OptimalWasmRuntime();
+    const report = await runtime.load({wasmBytes: new Uint8Array(readFileSync(binary)),
+      instantiateImpl: async bytes => {
+        const instance = await WebAssembly.instantiate(bytes,{});
+        if (missing === undefined) return instance;
+        return {...instance,instance:{exports:{...instance.instance.exports,[missing]:undefined}}} as unknown as typeof instance;
+      }});
+    assert.ok(report.wasm_available);
+    const ctx = {taskId: "point-e-capability"};
+    runtime.beginTask(ctx.taskId);
+    try {
+      const meshless = openMeshlessWasmBridge(runtime, ctx, false, true);
+      const scientific = runtime.openScientificBridge(ctx);
+      try {
+        assert.equal(pointERefitCapability(meshless, scientific),
+          missing === undefined || missing === "cl_actor_trajectory_adjoint_batch" ? 1 : undefined, missing);
+        assert.equal(meshless.available("trajectory"), missing !== "cl_actor_trajectory_adjoint_batch");
+        assert.equal(pointERefitCapability(undefined, scientific), undefined);
+        assert.equal(pointERefitCapability(meshless, undefined), undefined);
+      } finally { meshless.close(); scientific?.close(); }
+    } finally { runtime.endTask(ctx.taskId); runtime.dispose(); }
+  }
+});

@@ -1,4 +1,4 @@
-import { pointCRefitCapability, pointDRefitCapability, SCIENTIFIC_WASM_PYTHON_ADAPTER, STAGE_KERNELS_PYTHON_ADAPTER } from "./scientific_wasm.ts";
+import { pointCRefitCapability, pointDRefitCapability, pointERefitCapability, SCIENTIFIC_WASM_PYTHON_ADAPTER, STAGE_KERNELS_PYTHON_ADAPTER } from "./scientific_wasm.ts";
 import { GRID_WASM_PYTHON_ADAPTER } from "./grid_wasm.ts";
 import { isMimoRobustOperation, type MimoRobustProgressEvent } from "../bridge/mimo_robustness.ts";
 import { MESHLESS_WASM_PYTHON_ADAPTER } from "./meshless_wasm.ts";
@@ -1400,10 +1400,15 @@ export class PyodideWorkerRuntime {
                   // selected loss terms and completed D work by stage.
                   const dIntent = pointRefitAttempted && pointDRefitCapability(kernelBridge, scientificBridge) === 1
                     ? ", point_refit_d_attempted=True, point_refit_d_version=1" : "";
+                  // E/RBCDE has its own v1 marker derived solely from live
+                  // bridges. F1 validates the terms and score-specific work;
+                  // neither an auxiliary stage nor a payload field can attest it.
+                  const eIntent = pointRefitAttempted && pointERefitCapability(kernelBridge, scientificBridge) === 1
+                    ? ", point_refit_e_attempted=True, point_refit_e_version=1" : "";
                   kernelMap?.destroy?.();
                   kernelMap = undefined;
                   kernelMap = (await py.runPythonAsync(
-                    `dict(_cl_meshless_kernels, **_cl_stage_kernels, stages_attempted=True${meshlessIntent}${cIntent}${dIntent})`,
+                    `dict(_cl_meshless_kernels, **_cl_stage_kernels, stages_attempted=True${meshlessIntent}${cIntent}${dIntent}${eIntent})`,
                   )) as PyProxyLike;
                 } else {
                   gridMap?.destroy?.();

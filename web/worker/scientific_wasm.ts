@@ -201,3 +201,12 @@ export function pointCRefitCapability(
 export function pointDRefitCapability(...bridges: Parameters<typeof pointCRefitCapability>): 1 | undefined {
   return pointCRefitCapability(...bridges) === 1 ? 1 : undefined;
 }
+
+
+// E's score-function estimator uses the domain-retained evaluator, native
+// terminal classification and the v1 MLP VJP (including raw pre-tanh flag 3).
+// Retained VJP is still needed by the frozen critic's greedy teacher and by
+// the combined R+B+C+D+E route. Fusion is optional, not an E capability.
+export function pointERefitCapability(...bridges: Parameters<typeof pointCRefitCapability>): 1 | undefined {
+  return pointCRefitCapability(...bridges) === 1 ? 1 : undefined;
+}

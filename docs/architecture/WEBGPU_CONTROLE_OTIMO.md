@@ -140,3 +140,21 @@ Ensaio de `3f9decf9`, Chrome 158, Qualcomm Adreno 7xx, fallback falso. Hashes do
 | 1024 | 20×4 | 86,1 (4,1) | 17,9 (7,2) | 4,81× |
 
 Erro absoluto máximo WebGPU inferior a 7,47e-8. Em 20×4, lote 1024, as nove leituras WebGPU (13,3 a 38,9 ms) ficaram abaixo de todas as Rust (81,0 a 102,8 ms). Incluindo preparação do perfil e primeira execução, foram 92,9 ms WebGPU e 102,6 ms Rust, sem inicialização do dispositivo. Mesmo padrão de vencedores do celular nos nove casos. O patamar de 100 ms do notebook Firefox não apareceu aqui. Controle no Edge do mesmo notebook ainda é necessário para distinguir o efeito do navegador. Não extrapolar a razão para treino ou SIMD.
+
+## WG-02 · 22/12 UTC · Controle no mesmo notebook com Edge
+
+Edge 159, Intel Gen-9, fallback falso, mesma versão de WG-02 e mesmos hashes de WASM, entradas e shaders do ensaio Firefox. Medianas das nove amostras após a primeira, em ms, com cópias. Entre parênteses, Q3 − Q1 no Edge.
+
+| Lote | Perfil | WebGPU Firefox | WebGPU Edge | Rust Edge | Rust / WebGPU no Edge |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 16 | 6×2 | 100 | 3,1 (0,4) | 0,6 (0,2) | 0,19× |
+| 16 | 12×4 | 99 | 2,9 (0,5) | 1,5 (0,3) | 0,52× |
+| 16 | 20×4 | 99 | 2,9 (0,1) | 1,7 (0,1) | 0,59× |
+| 256 | 6×2 | 100 | 3,3 (1,3) | 2,2 (0,9) | 0,67× |
+| 256 | 12×4 | 97 | 5,3 (0,8) | 19,5 (1,7) | 3,68× |
+| 256 | 20×4 | 85 | 6,0 (1,4) | 27,0 (1,9) | 4,50× |
+| 1024 | 6×2 | 99 | 4,7 (0,6) | 7,8 (2,8) | 1,66× |
+| 1024 | 12×4 | 86 | 20,0 (7,0) | 182,4 (7,5) | 9,12× |
+| 1024 | 20×4 | 81 | 20,2 (1,1) | 133,2 (15,5) | 6,59× |
+
+O patamar do Firefox desapareceu. O Firefox não identificou o adaptador, portanto não se pode garantir a mesma GPU nem separar driver, sincronização e navegador. Erro máximo WebGPU inferior a 7,28e-8. O vencedor no Edge coincide com o do Chrome nos dois dispositivos móveis nos nove casos. Em 12×4 e lote 1024 a chamada WASM isolada demorou 172 ms contra 120,6 ms em 20×4 com o mesmo número de transições. Repetir invertendo a ordem dos perfis antes de generalizar o ganho de 9,12×. Para o próximo ensaio separar aquecimento, tempo de cópia e leitura, e registrar o adaptador quando disponível. Não altera roteamento.

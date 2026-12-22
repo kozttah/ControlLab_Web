@@ -1,0 +1,93 @@
+# Private diagnostic draft; independent F9 review required before dispatch.
+name: F and Bcore sanitized gate diagnostic
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  diagnostic:
+    if: github.repository == 'kozttah/ControlLab_Web' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        gate: [F, Bcore]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          ref: f766e005589a665b88380d0a1b8b60dfe2f57f90
+          path: pinned-source
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12.14'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.22.1'
+      - name: Run exact gate with private logs and sanitized status
+        shell: bash
+        env:
+          GATE: ${{ matrix.gate }}
+        run: |
+          set -euo pipefail
+          script="$GITHUB_WORKSPACE/docs/audits/evidence/FB_CORE_DIAGNOSTIC/summarize.py"
+          printf '%s  %s\n' '88936ac5b284c251958f34efb2a495650c3900c0f710c4a37d96f90755f16f55' "$script" | sha256sum -c -
+          mkdir -p "$GITHUB_WORKSPACE/reports/f-bcore"
+          target="$GITHUB_WORKSPACE/pinned-source"
+          test "$(git -C "$target" rev-parse HEAD)" = f766e005589a665b88380d0a1b8b60dfe2f57f90
+          git -C "$target" diff --exit-code HEAD
+          private="$(mktemp -d "$RUNNER_TEMP/f-bcore-private.XXXXXX")"
+          phase=install
+          finish() {
+            rc=$?
+            trap - EXIT
+            set +e
+            python "$script" --root "$target" --gate "$GATE" --phase "$phase" --rc "$rc" \
+              --reports "$private" --output "$GITHUB_WORKSPACE/reports/f-bcore/$GATE-summary.json" \
+              >"$private/summarize.private.log" 2>&1
+            summary_rc=$?
+            if test "$summary_rc" -ne 0; then
+              rm -f "$GITHUB_WORKSPACE/reports/f-bcore/$GATE-summary.json"
+              echo 'Sanitized summary unavailable; raw withheld'
+              test "$rc" -ne 0 || rc=1
+            fi
+            exit "$rc"
+          }
+          trap finish EXIT
+          run_phase() {
+            phase="$1"
+            shift
+            "$@" >"$private/$phase.private.log" 2>&1
+          }
+          cd "$target"
+          case "$GATE" in
+            F)
+              run_phase install python -m pip install -r scripts/requirements-ci.lock
+              run_phase npm_ci npm --prefix web ci
+              run_phase npm_audit npm --prefix web audit --audit-level=high
+              run_phase browser_install python -m pip install -r scripts/requirements-browser.lock
+              run_phase browser_binaries python -m playwright install --with-deps chromium
+              run_phase wasm_target rustup target add wasm32-unknown-unknown
+              run_phase build npm --prefix web run build
+              run_phase gate env CONTROLLAB_CI_REPORTS="$private" python scripts/ci_gate.py F
+              ;;
+            Bcore)
+              run_phase venv python -m venv .ci-venv
+              run_phase install env PYTHONPATH= .ci-venv/bin/python -m pip install -r scripts/requirements-core.lock
+              run_phase dependency_check env PYTHONPATH= .ci-venv/bin/python -m pip check
+              run_phase rust_tests cargo test --locked --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml
+              run_phase gate env PYTHONPATH= .ci-venv/bin/python scripts/ci_math.py core_no_sdp --reports "$private"
+              ;;
+            *) exit 2 ;;
+          esac
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: f-bcore-sanitized-${{ matrix.gate }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: reports/f-bcore/${{ matrix.gate }}-summary.json
+          if-no-files-found: error
+          retention-days: 14

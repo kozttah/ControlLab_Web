@@ -1,0 +1,139 @@
+{
+  "scope": "manual_diagnostic_only",
+  "run_id": 50992509444,
+  "job_id": 157426168738,
+  "dispatch_sha": "de8bc3601750b4e637969d7c9fe7c848f9a6749e",
+  "base_sha": "a3512813ef43fd46dde7b71eb107f0d63042484b",
+  "test_patch_sha256": "ff4384978a728b94d0abaf481d20444f7e6dde04cf000f4c47b35e1eb8b279c0",
+  "test_postimage_sha256": "c9aca012f5af5d035a37b5e24a528ff25ff937488e4d41e7b0560139088febe1",
+  "artifact": {
+    "id": 17519907976,
+    "size_bytes": 120364,
+    "zip_sha256": "3b62144912aeddfd4296920472b9f1f3b8250cf9757f70537021c7eac5cca081",
+    "crc_verified": true,
+    "source_pin_log_sha256": "8d6dbc8778294743e8941501f26129db8b743d8ebea3e37c3427c73f40af3650",
+    "build_pin_log_sha256": "f614e2aff17f5dd21b399395451aee2881127162bf5081a7d12a1a8ccfb05ea7",
+    "optimal_log_sha256": "9a18c36867a6267b7d0017fc0d5131789e8ba1458a056a945bcb0fcbad7419ae"
+  },
+  "build": {
+    "manifest_sha256": "a5067ab7b8078ba4bfa546a230c55904974e1caadddbab70022cd4b9ad7814f6",
+    "worker_sha256": "51d38a8272735f63505be9b1e06e0272543be8082ab238fd5f81e8f368d779eb",
+    "wasm_sha256": "e14ac9a5e92bd35c1765c6b2aada70d9052bcd2cebf26e06f3561568f2acb76d",
+    "wheel_sha256": "aac378fad3b7fd7d5364f9246afc851917e8646a567b7ec6de442097da3278bb"
+  },
+  "prior_standard_run": {
+    "id": 50973883438,
+    "attempt1": {
+      "status": "failure",
+      "width": 390,
+      "operation": "second_config_download",
+      "timeout_ms": 30000
+    },
+    "attempt2": {
+      "status": "failure",
+      "job_id": 157392636634,
+      "widths": [
+        1180,
+        390
+      ],
+      "operation": "first_prepare_wait_for_function",
+      "timeout_ms": 45000,
+      "other_jobs_passed": 7
+    }
+  },
+  "junit": {
+    "chromium_e": {
+      "cases": 125,
+      "warnings": 1,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "sha256": "b98d37a55abdd04b8e11de8cd0edd2b912369c1b7819bf0d9a80e197c9de1d15"
+    },
+    "firefox_sw": {
+      "cases": 1,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "sha256": "b401c870174703aaebcd6037dfc91dc06a37f139bfc13518c381402c8a9d76ee"
+    },
+    "firefox_optimal": {
+      "cases": 2,
+      "deselected": 5,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "sha256": "afd670a33d20c78bf7cf49ed6dcbbbc59467564c86e40bb94a0851e08ffdbae0"
+    }
+  },
+  "observations_common": {
+    "events": 129,
+    "tap_events": 58,
+    "truncated": false,
+    "rpc_sent": 17,
+    "rpc_replied": 17,
+    "rpc_status_counts": {
+      "success": 11,
+      "warning": 1,
+      "inconclusive": 3,
+      "failure": 2
+    },
+    "typed_expected_failures": [
+      "VALIDATION_ERROR",
+      "RESOURCE_LIMIT"
+    ],
+    "download_events": 2,
+    "asset_http_200": 9,
+    "asset_non_200_observed": 0,
+    "requestfailed_observed": 0,
+    "pageerror_observed": 0,
+    "worker_error_observed": 0,
+    "init_error_observed": 0,
+    "console_level_markers": 47
+  },
+  "host_ms": [
+    {
+      "width": 1180,
+      "trace_sha256": "1b2aa6baccc077ac2bff116e5d0527f0c59dd6c44b49691e615ca63ada7b17d4",
+      "init": 23593,
+      "first_prepare_rpc": 2693,
+      "first_click_to_sent": 22602,
+      "first_click_to_reply": 25295,
+      "export_rpc": [
+        144,
+        33
+      ],
+      "download_wait": [
+        239,
+        53
+      ],
+      "import_rpc": 36,
+      "goto_to_bench_complete": 29202
+    },
+    {
+      "width": 390,
+      "trace_sha256": "c3fabce4c4dbffc5f44a9b52783efba9e837bb0fa6381f36b33d37ee5942cedf",
+      "init": 23496,
+      "first_prepare_rpc": 2682,
+      "first_click_to_sent": 22598,
+      "first_click_to_reply": 25280,
+      "export_rpc": [
+        147,
+        37
+      ],
+      "download_wait": [
+        239,
+        51
+      ],
+      "import_rpc": 37,
+      "goto_to_bench_complete": 29189
+    }
+  ],
+  "failure_reproduced": false,
+  "cause_established": false,
+  "standard_e_accepted_by_diagnostic": false,
+  "firefox_mimo_executed": false,
+  "performance_qualification": false,
+  "automatic_promotion": false,
+  "deployment_verified": false
+}

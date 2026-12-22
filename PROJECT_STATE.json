@@ -6635,8 +6635,12 @@
         "WP-P13-MAX-11F-F1-POINT-D"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && mkdir -p reports && npm --prefix web run build && npm --prefix web run typecheck && npm --prefix web run test:unit:f7 && python -m pytest -q tests/unit/f7/rust_point_rb_browser.py tests/unit/f7/rust_point_rb_absent_browser.py tests/unit/f7/rust_point_c_browser.py tests/unit/f7/rust_point_c_absent_browser.py && python -m pytest -q tests/unit/f7/rust_point_d_browser.py tests/unit/f7/rust_point_d_absent_browser.py -k rust_max_point_d --junitxml=reports/MAX-11G-D.xml && python -c \"import xml.etree.ElementTree as E; r=E.parse('reports/MAX-11G-D.xml').getroot(); ts=r.findall('.//testcase'); assert len(ts)>=13 and not r.findall('.//skipped') and not r.findall('.//failure') and not r.findall('.//error')\"",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/FASE_13_MAX_POINT_DE.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/FASE_13_MAX_POINT_DE.md",
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-MAX-11G-F7-POINT-D.md",
+      "assessed_commit": "19ac12c5bdf27a0be6c919e1ce4bea8f46dc0862",
+      "acceptance_scope": "real_chromium_worker_point_lqr_d_rbcd_frozen_critic_trusted_kernel_composition_optional_unfused_negatives_cancel_no_auto_or_performance"
     },
     {
       "wp_id": "WP-P13-MAX-11H-F9-POINT-D",

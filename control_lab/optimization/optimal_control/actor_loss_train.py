@@ -123,12 +123,18 @@ def _build_training_rust_contexts(problem, engine: str, rust_kernels=None):
         "greedy_fn": None if ellipsoid else greedy_fn,
         "gn_fn": None if ellipsoid else gn_fn,
     }
-    refit_d = ellipsoid and rust_kernels.get("ellipsoid_refit_d") is True
+    refit_e = ellipsoid and rust_kernels.get("ellipsoid_refit_e") is True
+    refit_d = ellipsoid and (
+        rust_kernels.get("ellipsoid_refit_d") is True
+        or (refit_e and "d" in _ellipsoid_active_losses(problem.actor_loss))
+    )
     refit_c = ellipsoid and (
         rust_kernels.get("ellipsoid_refit_c") is True
         or (refit_d and "c" in _ellipsoid_active_losses(problem.actor_loss))
     )
-    refit = ellipsoid and (rust_kernels.get("ellipsoid_refit_rb") is True or refit_c or refit_d)
+    refit = ellipsoid and (
+        rust_kernels.get("ellipsoid_refit_rb") is True or refit_c or refit_d or refit_e
+    )
     if refit and not all(callable(k) for k in (network_forward, network_vjp)):
         raise ValidationError("Refit LQR Rust requer forward/VJP do ator.")
     return (
@@ -146,6 +152,7 @@ def _build_training_rust_contexts(problem, engine: str, rust_kernels=None):
             "counters": actor_counters,
             "ellipsoid_refit_c": refit_c,
             "ellipsoid_refit_d": refit_d,
+            "ellipsoid_refit_e": refit_e,
             "network_forward": network_forward,
             "network_vjp": network_vjp,
             "trajectory_adjoint": trajectory_adjoint,
@@ -234,6 +241,10 @@ def _ellipsoid_d_settings(settings):
     return _ellipsoid_active_losses(settings) in ({"d"}, {"r", "b", "c", "d"})
 
 
+def _ellipsoid_e_settings(settings):
+    return _ellipsoid_active_losses(settings) in ({"e"}, {"r", "b", "c", "d", "e"})
+
+
 def train_harmonic_vi(
     problem,
     *,
@@ -269,18 +280,31 @@ def train_harmonic_vi(
             rust_kernels.get("ellipsoid_refit_rb") is True
             or rust_kernels.get("ellipsoid_refit_c") is True
             or rust_kernels.get("ellipsoid_refit_d") is True
+            or rust_kernels.get("ellipsoid_refit_e") is True
         )
     )
-    refit_d = refit and rust_kernels.get("ellipsoid_refit_d") is True
+    refit_e = refit and rust_kernels.get("ellipsoid_refit_e") is True
+    refit_d = refit and (
+        rust_kernels.get("ellipsoid_refit_d") is True
+        or (refit_e and "d" in _ellipsoid_active_losses(problem.actor_loss))
+    )
     refit_c = refit and (
         rust_kernels.get("ellipsoid_refit_c") is True
         or (refit_d and "c" in _ellipsoid_active_losses(problem.actor_loss))
     )
-    if refit_d and not _ellipsoid_d_settings(problem.actor_loss):
+    if refit_e and not _ellipsoid_e_settings(problem.actor_loss):
+        raise ValidationError("Refit LQR Rust E aceita perdas E ou R+B+C+D+E.")
+    if refit_d and not refit_e and not _ellipsoid_d_settings(problem.actor_loss):
         raise ValidationError("Refit LQR Rust D aceita perdas D ou R+B+C+D.")
     if refit_c and not refit_d and not _ellipsoid_c_settings(problem.actor_loss):
         raise ValidationError("Refit LQR Rust C aceita perdas C ou R+B+C.")
-    if refit and not refit_c and not refit_d and not _ellipsoid_rb_settings(problem.actor_loss):
+    if (
+        refit
+        and not refit_c
+        and not refit_d
+        and not refit_e
+        and not _ellipsoid_rb_settings(problem.actor_loss)
+    ):
         raise ValidationError("Refit LQR Rust desta etapa aceita apenas perdas ativas R e B.")
     terminal_kernel = (
         rust_kernels.get("terminal_fn")
@@ -310,6 +334,7 @@ def train_harmonic_vi(
             "ellipsoid_refit_rb": False,
             "ellipsoid_refit_c": False,
             "ellipsoid_refit_d": False,
+            "ellipsoid_refit_e": False,
         }
 
     requested_engine, vi_rust_ctx, actor_rust_ctx, vi_counters, actor_counters, engine_fallback = (
@@ -490,7 +515,7 @@ def train_harmonic_vi(
         use_batched_score = (
             actor_rust_ctx is not None
             and rust_kernels is not None
-            and rust_kernels.get("score_rollout_batches") is True
+            and (rust_kernels.get("score_rollout_batches") is True or refit_e)
         )
 
         def value(xi):
@@ -607,17 +632,25 @@ def train_harmonic_vi(
                         )
                     if "E" in active:
                         if use_batched_score and score_transitions is None:
-                            from .harmonic_score_batch import ScoreTransitions
+                            from .harmonic_score_batch import (
+                                EllipsoidScoreTransitions,
+                                ScoreTransitions,
+                            )
 
                             if not all(
                                 callable(actor_rust_ctx.get(name))
                                 for name in ("network_forward", "network_vjp")
                             ):
                                 raise ValidationError("Perda E em lote requer forward/VJP do ator.")
-                            score_transitions = ScoreTransitions(
-                                problem, model, actor_rust_ctx, check
-                            )
-                            score_transitions.counters = actor_counters
+                            if refit_e:
+                                score_transitions = EllipsoidScoreTransitions(
+                                    problem, model, rust_kernels, check, counters=actor_counters
+                                )
+                            else:
+                                score_transitions = ScoreTransitions(
+                                    problem, model, actor_rust_ctx, check
+                                )
+                                score_transitions.counters = actor_counters
                         stochastic = dict(
                             horizon=settings.horizon,
                             sigma=settings.sigma,
@@ -637,6 +670,12 @@ def train_harmonic_vi(
                                 lower=model.action_lower,
                                 upper=model.action_upper,
                                 **stochastic,
+                            )
+                        elif refit_e:
+                            from .harmonic_score_batch import reinforce_point_rollout
+
+                            e = reinforce_point_rollout(
+                                states, actor, model, score_transitions, value, **stochastic
                             )
                         else:
                             from .harmonic_score_batch import reinforce_rollout_batched

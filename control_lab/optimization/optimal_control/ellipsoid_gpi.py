@@ -17,7 +17,7 @@ class EllipsoidGPI(GPIBatch):
 
     _training_method = "gpi"
 
-    def __init__(self, problem, model, kernels, cancel):
+    def __init__(self, problem, model, kernels, cancel, *, counters=None):
         if (
             getattr(problem, "training_method", None) != self._training_method
             or getattr(problem, "terminal_lqr", None) is None
@@ -29,12 +29,15 @@ class EllipsoidGPI(GPIBatch):
             raise ValidationError("Composição GPI LQR requer RK4 retido apenas de domínio.")
         self.model, self.cancel = model, cancel
         self.terminal = problem.terminal_controller
-        self.counters: dict[str, int] = {}
+        self.counters: dict[str, int] = {} if counters is None else counters
         self.kernel = checked_domain_hold(kernels["domain_vi_fn"], self.counters)
         self.graph = compile_expression_graph(
             problem.dynamics, [v.name for v in (*problem.states, *problem.actions)]
         )
         self.unit_cost = problem.cost is None
+
+    def accepted_hold(self):
+        """Hook for consumers requiring evidence of actually used native endpoints."""
 
     def transitions(self, x, u):
         self.check()
@@ -91,6 +94,7 @@ class EllipsoidGPI(GPIBatch):
                     continue
                 if self.unit_cost:
                     rows[i] = Transition(row, m.dt, "ok", bool(hit))
+                    self.accepted_hold()
                     continue
                 self.record("python_cost_rows", 1)
                 try:
@@ -109,6 +113,7 @@ class EllipsoidGPI(GPIBatch):
                     rows[i] = Transition(row, None, "invalid_cost", bool(hit))
                 else:
                     rows[i] = Transition(row, cost, "ok", bool(hit))
+                    self.accepted_hold()
         for i, row in enumerate(rows):
             if row is None:
                 self.check()

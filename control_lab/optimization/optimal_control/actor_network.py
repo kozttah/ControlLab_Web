@@ -165,6 +165,8 @@ class AcceleratedActor(Network):
                     self._record("rust_actor_mlp_param_vjp_rows", len(data))
                 if flags & 4:
                     self._record("rust_actor_mlp_input_vjp_rows", len(data))
+            if self.kernels.get("point_e_active") and flags & 3 == 3:
+                self._record("rust_actor_mlp_raw_param_vjp_rows", len(data))
             if gradients is not None:
                 gradients += g
             if flags & 4:
@@ -211,11 +213,11 @@ class AcceleratedActor(Network):
         return result
 
 
-def checked_point_d_forward(actor, x, counters):
+def checked_point_forward(actor, x, counters, *, term):
     """Native-only forward plus per-row fingerprints of the entire activation tape.
 
     Keep only 32 bytes per row/hold, rather than all hidden activations, while
-    checking the rollout, reverse and parameter sweeps before any D credit.
+    checking the rollout, reverse and parameter sweeps before any term credit.
     """
     before = counters.get("rust_actor_mlp_forward_rows", 0)
     fallback = counters.get("python_actor_mlp_forward_fallback_rows", 0)
@@ -224,10 +226,10 @@ def checked_point_d_forward(actor, x, counters):
         counters.get("rust_actor_mlp_forward_rows", 0) - before != len(x)
         or counters.get("python_actor_mlp_forward_fallback_rows", 0) != fallback
     ):
-        raise ValidationError("Forward D sem autoridade nativa; repetir bloco escalar.")
+        raise ValidationError(f"Forward {term} sem autoridade nativa; repetir referência escalar.")
     fields = (*layers, y, raw)
     if any(not np.isfinite(a).all() for a in fields):
-        raise ValidationError("Ativações D não finitas; repetir bloco escalar.")
+        raise ValidationError(f"Ativações {term} não finitas; repetir referência escalar.")
     # Include field boundaries, dtype and row shape/order in the integrity
     # witness; SHA identity is not a mathematical bitwise-equality proof.
     # Host overhead: at most 128 rows * 64 holds * 32 B in the stored tape
@@ -240,7 +242,12 @@ def checked_point_d_forward(actor, x, counters):
             digest.update(header)
             digest.update(a[i].tobytes(order="C"))
         signatures.append(digest.digest())
-    return y, layers, np.asarray(signatures, dtype="S32")
+    return y, layers, raw, np.asarray(signatures, dtype="S32")
+
+
+def checked_point_d_forward(actor, x, counters):
+    y, layers, _, signatures = checked_point_forward(actor, x, counters, term="D")
+    return y, layers, signatures
 
 
 def trajectory_adjoint_native(stage, tail, model_dx, actor_dx, scale):

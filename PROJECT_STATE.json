@@ -6859,11 +6859,29 @@
       ],
       "dependencies": [
         "WP-P13-MAX-08B-F7-ACTOR-RESIDENT",
-        "WP-P13-MAX-11L-F9-POINT-E"
+        "WP-P13-MAX-11L-F9-POINT-E",
+        "WP-P13-MAX-08D-F6-EXCEPTION-CLEANUP"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && mkdir -p reports && test -n \"${CONTROLLAB_MAX08C_BASE_PIN:-}\" && test -n \"${CONTROLLAB_MAX08C_CANDIDATE_PIN:-}\" && test -n \"${CONTROLLAB_MAX08C_EVIDENCE:-}\" && npm --prefix web run build && python scripts/build_release.py --verify && python -m pytest -q tests/oracles/test_rust_max_actor_resident_oracle.py && python -m pytest -q tests/wasm/test_rust_max_actor_resident.py --junitxml=reports/MAX-08C-WORKER.xml && python -c \"import xml.etree.ElementTree as E; r=E.parse('reports/MAX-08C-WORKER.xml').getroot(); ts=r.findall('.//testcase'); assert len(ts)>=12 and len({(t.get('classname'), t.get('name')) for t in ts})==len(ts) and not r.findall('.//skipped') and not r.findall('.//failure') and not r.findall('.//error')\" && python tests/performance/rust_max_actor_resident_bench.py && python -m pytest -q tests/performance/test_rust_max_actor_resident_evidence.py --junitxml=reports/MAX-08C-EVIDENCE.xml && python -c \"import xml.etree.ElementTree as E; r=E.parse('reports/MAX-08C-EVIDENCE.xml').getroot(); ts=r.findall('.//testcase'); assert len(ts)>=5 and len({(t.get('classname'), t.get('name')) for t in ts})==len(ts) and not r.findall('.//skipped') and not r.findall('.//failure') and not r.findall('.//error')\"",
       "status": "PENDING",
       "origin_ref": "docs/architecture/FASE_13_MAX_ACTOR_RESIDENT.md"
+    },
+    {
+      "wp_id": "WP-P13-MAX-08D-F6-EXCEPTION-CLEANUP",
+      "front": "f6-optimization-lmi",
+      "phase": "V2.0-Phase-13",
+      "title": "Corrigir limpeza e propagação de exceções do ator residente sem broad catch",
+      "allowed_paths": [
+        "control_lab/optimization/optimal_control/actor_network.py",
+        "tests/unit/f6/test_rust_max_actor_generation.py",
+        "docs/audits/handoffs/WP-P13-MAX-08D-F6-EXCEPTION-CLEANUP.md"
+      ],
+      "dependencies": [
+        "WP-P13-MAX-08A-F6-ACTOR-GENERATION"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && mkdir -p reports && cargo test --locked --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && cargo build --locked --release --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && python -m pytest -q tests/oracles/test_broad_exception_audit.py --junitxml=reports/MAX-08D-AUDIT.xml && python -c \"import xml.etree.ElementTree as E; r=E.parse('reports/MAX-08D-AUDIT.xml').getroot(); ts=r.findall('.//testcase'); assert len(ts)>=3 and len({(t.get('classname'), t.get('name')) for t in ts})==len(ts) and not r.findall('.//skipped') and not r.findall('.//failure') and not r.findall('.//error')\" && python -m pytest -q tests/unit/f6/test_rust_cov_gpi.py tests/unit/f6/test_rust_cov_direct.py tests/unit/f6/test_rust_cov_loss.py tests/unit/f6/test_actor_loss_train.py --junitxml=reports/MAX-08D-REGRESSIONS.xml && python -c \"import xml.etree.ElementTree as E; r=E.parse('reports/MAX-08D-REGRESSIONS.xml').getroot(); ts=r.findall('.//testcase'); assert len(ts)>=45 and len({(t.get('classname'), t.get('name')) for t in ts})==len(ts) and not r.findall('.//skipped') and not r.findall('.//failure') and not r.findall('.//error')\" && python -m pytest -q tests/unit/f6/test_rust_max_actor_generation.py --junitxml=reports/MAX-08D-GENERATION.xml && python -c \"import xml.etree.ElementTree as E; r=E.parse('reports/MAX-08D-GENERATION.xml').getroot(); ts=r.findall('.//testcase'); assert len(ts)>=55 and len({(t.get('classname'), t.get('name')) for t in ts})==len(ts) and not r.findall('.//skipped') and not r.findall('.//failure') and not r.findall('.//error')\"",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_MAX_ACTOR_RESIDENT_DIAGNOSTIC.md"
     }
   ],
   "audit_history": [

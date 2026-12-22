@@ -468,3 +468,49 @@ def test_rust_max_trace_hoists_stock_gn_reference_exp_lazily(monkeypatch, case, 
     else:
         assert exp_arguments == []
         assert result.evaluations == 1
+
+
+@pytest.mark.parametrize("terminal,at_bound", [(False, False), (False, True), (True, True)])
+def test_rust_max_trace_gn_builds_columns_in_place(monkeypatch, terminal, at_bound):
+    from control_lab.optimization.optimal_control import meshless_greedy
+
+    trace = []
+    current = []
+    subtract, divide = np.subtract, np.divide
+
+    def capture_subtract(right, left, *, out):
+        assert out.dtype == np.float64 and not np.shares_memory(out, right)
+        assert not np.shares_memory(out, left)
+        expected = subtract(right, left)
+        current.append((out, expected))
+        return subtract(right, left, out=out)
+
+    def capture_divide(column, width, *, out):
+        previous, expected = current.pop()
+        assert previous is column is out
+        assert out.tobytes() == expected.tobytes()
+        trace.append(width)
+        actual = divide(column, width, out=out)
+        assert actual.tobytes() == divide(expected, width).tobytes()
+        return actual
+
+    monkeypatch.setattr(meshless_greedy.np, "subtract", capture_subtract)
+    monkeypatch.setattr(meshless_greedy.np, "divide", capture_divide)
+
+    def step(u):
+        delta = u - 0.3
+        return u.copy(), 1.0 + float(delta @ delta), terminal
+
+    result = meshless_greedy.greedy_action(
+        -np.ones(2),
+        np.ones(2),
+        np.array([-1.0 if at_bound else 0.0, 0.0]),
+        (),
+        step,
+        lambda _x: 0.5,
+        use_gauss_newton=True,
+        logit=lambda _x: 1.0,
+    )
+    assert result.gn_reason == "accepted" and not current
+    np.testing.assert_allclose(trace, [2e-5 if at_bound else 4e-5, 4e-5], rtol=1e-10)
+    assert result.evaluations == (5 if at_bound else 6)

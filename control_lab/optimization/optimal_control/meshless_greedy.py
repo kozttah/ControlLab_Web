@@ -203,7 +203,9 @@ def greedy_action_requests(
             width = vb[i] - va[i]
             if width <= 0:
                 return finish("stencil_inadmissible")
-            j[:, i] = (residual(ub, rb) - residual(ua, ra)) / width
+            column = j[:, i]
+            np.subtract(residual(ub, rb), residual(ua, ra), out=column)
+            np.divide(column, width, out=column)
         if not np.all(np.isfinite(j)) or not np.all(np.isfinite(r)):
             return finish("nonfinite_residual")
         normal = j.T @ j

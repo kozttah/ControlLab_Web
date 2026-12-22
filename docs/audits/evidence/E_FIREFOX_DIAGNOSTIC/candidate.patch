@@ -1,0 +1,296 @@
+--- a/tests/e2e/test_optimal_control_e2e.py
++++ b/tests/e2e/test_optimal_control_e2e.py
+@@ -100,6 +100,199 @@
+ }"""
+ 
+ 
++# Opt-in timing diagnostics: no payloads, request IDs, filenames, or error text.
++DIAG_TAP = """() => {
++  let emitted=0;
++  const emit = (kind, fields={}) => {
++    if(emitted++ > 160)return;
++    if(emitted===161){kind='trace_truncated';fields={};}
++    try { console.debug('F9_OPT_DIAG '+JSON.stringify({kind,t_ms:Math.round(performance.now()),...fields})); } catch (_) {}
++  };
++  const old=Worker.prototype.postMessage, observers=new WeakMap();
++  let wk=0, seq=0;
++  Worker.prototype.postMessage=function(m,...rest){
++    try {
++      if(!observers.has(this)){
++        const worker=++wk, requests=new Map();
++        this.addEventListener('message',ev=>{
++          try {
++            const d=ev.data;
++            if(d?.kind==='init_ok'||d?.kind==='init_error') emit(d.kind,{worker});
++            if(d?.kind==='rpc_response') {
++              const r=d.response, q=requests.get(r?.request_id);
++              if(q){emit('reply',{worker,seq:q.seq,op:q.op,status:r.status,error_code:r.error?.code??null});requests.delete(r.request_id);}
++            }
++          } catch (_) {}
++        });
++        this.addEventListener('error',()=>emit('worker_error',{worker}));
++        this.addEventListener('messageerror',()=>emit('worker_message_error',{worker}));
++        observers.set(this,m=>{
++          if(m?.kind==='init')emit('init_sent',{worker});
++          if(m?.kind==='rpc_request'){
++            const r=m.request;
++            if(r&&typeof r.operation==='string'&&['optimal_control.prepare','optimal_control.solve','optimal_control.rollout','io.export_ctrlab','io.import_ctrlab'].includes(r.operation)){
++              const q={seq:++seq,op:r.operation}; if(requests.size<128)requests.set(r.request_id,q); emit('sent',{worker,...q});
++            }
++          }
++        });
++      }
++      observers.get(this)?.(m);
++    } catch (_) {}
++    return Reflect.apply(old,this,[m,...rest]);
++  };
++  const modal=()=>{
++    const e=document.getElementById('controllab-export-modal'), b=document.getElementById('export-modal-download');
++    return {modal_hidden:e?e.hidden:null,download_disabled:b?b.disabled:null};
++  };
++  const allowed=new Set(['optimal-prepare','optimal-solve','optimal-rollout','optimal-workspace-save','btn-header-export-ctrlab','export-modal-download','export-modal-close']);
++  document.addEventListener('click',ev=>{
++    try {
++      if(ev.target.closest?.('a[download]'))emit('download_anchor_click');
++      const e=ev.target.closest?.('[id]');if(e&&allowed.has(e.id))emit('click',{control:e.id,...modal()});
++    }catch(_){}
++  },true);
++  let prev='';
++  new MutationObserver(()=>{
++    try {const m=modal(),s=JSON.stringify(m); if(s!==prev){prev=s;emit('modal',m);}}catch(_){}
++  }).observe(document,{subtree:true,childList:true,attributes:true,attributeFilter:['hidden','disabled']});
++  emit('tap_ready');
++}"""
++
++
++def install_diagnostics(page, origin, width):
++    """Bounded host-side log; never obtain extra page state after a timeout."""
++    from time import monotonic
++    from urllib.parse import urlsplit
++
++    start = monotonic()
++    events = []
++
++    def record(kind, **fields):
++        if len(events) < 400:
++            events.append({"kind": kind, "host_ms": round(1000 * (monotonic() - start)), **fields})
++
++    known_paths = {"/preview/", "/preview/release-manifest.json"}
++    try:
++        known_paths.update(
++            "/preview/" + e["path"]
++            for e in json.loads((DIST / "release-manifest.json").read_bytes())["assets"]
++        )
++    except Exception:
++        record("diagnostic_error", source="asset_manifest")
++
++    def safe_path(url):
++        if not url.startswith(origin + "/preview/"):
++            return "<external-or-non-http>"
++        path = urlsplit(url).path
++        return path if path in known_paths else "<unlisted-local>"
++
++    allowed = {
++        "kind": {
++            "tap_ready",
++            "init_ok",
++            "init_error",
++            "init_sent",
++            "sent",
++            "reply",
++            "worker_error",
++            "worker_message_error",
++            "modal",
++            "click",
++            "download_anchor_click",
++            "trace_truncated",
++        },
++        "op": {
++            "optimal_control.prepare",
++            "optimal_control.solve",
++            "optimal_control.rollout",
++            "io.export_ctrlab",
++            "io.import_ctrlab",
++        },
++        "status": {"success", "warning", "inconclusive", "failure"},
++        "error_code": {
++            "VALIDATION_ERROR",
++            "DIMENSION_MISMATCH",
++            "UNSUPPORTED_MODEL",
++            "HYPOTHESIS_VIOLATED",
++            "NUMERICAL_INCONCLUSIVE",
++            "SOLVER_UNAVAILABLE",
++            "RESOURCE_LIMIT",
++            "CANCELLED",
++            "WORKER_RESTARTED",
++            "SCHEMA_UNSUPPORTED",
++            "IMPORT_UNTRUSTED_CODE",
++            "INTERNAL_ERROR",
++        },
++        "control": {
++            "optimal-prepare",
++            "optimal-solve",
++            "optimal-rollout",
++            "optimal-workspace-save",
++            "btn-header-export-ctrlab",
++            "export-modal-download",
++            "export-modal-close",
++        },
++    }
++
++    def console(message):
++        try:
++            if message.text.startswith("F9_OPT_DIAG "):
++                raw = json.loads(message.text[len("F9_OPT_DIAG ") :])
++                fields = {}
++                for key in ("kind", "op", "status", "error_code", "control"):
++                    if key in raw:
++                        value = raw[key]
++                        fields[key] = (
++                            value if isinstance(value, str) and value in allowed[key] else None
++                        )
++                for key in ("t_ms", "worker", "seq"):
++                    if type(raw.get(key)) is int and 0 <= raw[key] <= 2**31 - 1:
++                        fields[key] = raw[key]
++                for key in ("modal_hidden", "download_disabled"):
++                    if key in raw and (raw[key] is None or type(raw[key]) is bool):
++                        fields[key] = raw[key]
++                record("tap", event=fields)
++            elif message.type in {"warning", "error"}:
++                record("console", level=message.type)
++        except Exception:
++            record("diagnostic_parse_error")
++
++    def response(ev):
++        path = safe_path(ev.url)
++        if ev.status >= 400 or any(t in path for t in ("/worker/", "/pyodide/", ".wasm", ".whl")):
++            record("asset_response", path=path, status=ev.status)
++
++    def observe(name, fn):
++        def guarded(event):
++            try:
++                fn(event)
++            except Exception:
++                record("diagnostic_error", source=name)
++
++        page.on(name, guarded)
++
++    observe("console", console)
++    observe("pageerror", lambda _: record("pageerror"))
++    observe("response", response)
++    observe("requestfailed", lambda req: record("requestfailed", path=safe_path(req.url)))
++    observe("worker", lambda worker: record("worker_created", path=safe_path(worker.url)))
++    observe("download", lambda _: record("download_event"))
++    record("page_configured", width=width)
++
++    def report():
++        record("before_page_close")
++        print(
++            "F9_OPT_DIAG_RESULT "
++            + json.dumps(
++                {"width": width, "events": events, "truncated": len(events) == 400},
++                separators=(",", ":"),
++            ),
++            flush=True,
++        )
++
++    return record, report
++
++
+ def rpc_results(page, op):
+     return page.evaluate(
+         """(op) => {
+@@ -134,7 +327,7 @@
+     expect(page.locator("#optimal-states-count")).to_have_value(expected)
+ 
+ 
+-def probe_bench(page):
++def probe_bench(page, milestone=None):
+     bench = page.locator("#optimal-control-bench")
+     expect(bench).to_be_visible()
+     name = "Integrador 1D"
+@@ -195,8 +388,12 @@
+     page.locator("#optimal-workspace-save").click()
+     expect(page.locator("#optimal-status")).to_contain_text("Workspace")
+     page.locator("#btn-header-export-ctrlab").click()
++    if milestone:
++        milestone("first_export_wait_start")
+     with page.expect_download(timeout=30_000) as event:
+         page.locator("#export-modal-download").click()
++    if milestone:
++        milestone("first_export_wait_complete")
+     archive = event.value.path()
+     with zipfile.ZipFile(archive) as file:
+         record = json.loads(file.read("exports/optimal_control.json"))
+@@ -206,8 +403,12 @@
+     with TemporaryDirectory() as tmp:
+         import_path = Path(tmp) / "f9-optimal-archive.ctrlab"
+         event.value.save_as(import_path)
++        if milestone:
++            milestone("import_start")
+         page.locator("#ctrlab-file-input").set_input_files(import_path)
+         expect(page.locator("#optimal-status")).to_contain_text("Recalcule", timeout=45_000)
++        if milestone:
++            milestone("import_complete")
+     if page.locator("#tab-optimal_control").get_attribute("aria-selected") != "true":
+         page.locator("#tab-optimal_control").click()
+     expect(page.locator("#optimal-rollout")).to_be_disabled()
+@@ -270,8 +471,12 @@
+     bench.get_by_label("Incluir só a configuração").check()
+     page.locator("#optimal-workspace-save").click()
+     page.locator("#btn-header-export-ctrlab").click()
++    if milestone:
++        milestone("second_export_wait_start")
+     with page.expect_download(timeout=30_000) as light:
+         page.locator("#export-modal-download").click()
++    if milestone:
++        milestone("second_export_wait_complete")
+     with zipfile.ZipFile(light.value.path()) as file:
+         config_only = json.loads(file.read("exports/optimal_control.json"))
+     assert config_only["problem"]["grid"]["kind"] == "adaptive"
+@@ -353,11 +558,31 @@
+     errors, urls = [], []
+     page.on("pageerror", lambda error: errors.append(str(error)))
+     page.on("request", lambda request: urls.append(request.url))
+-    page.add_init_script(f"({TAP})();")
++    diagnostics = os.getenv("CONTROLLAB_OPTIMAL_DIAGNOSTICS") == "1"
++    milestone, report = None, None
++    if diagnostics:
++        try:
++            milestone, report = install_diagnostics(page, origin, width)
++            page.add_init_script(f"({TAP})();" + f"({DIAG_TAP})();")
++        except Exception:
++            print("F9_OPT_DIAG_SETUP_ERROR", flush=True)
++            milestone, report = None, None
++            page.add_init_script(f"({TAP})();")
++    else:
++        page.add_init_script(f"({TAP})();")
+     try:
++        if milestone:
++            milestone("goto_start")
+         page.goto(origin + "/preview/")
++        if milestone:
++            milestone("goto_complete")
+         probe_nav(page)
+-        probe_bench(page)
++        if milestone:
++            milestone("navigation_complete")
++            probe_bench(page, milestone=milestone)
++            milestone("bench_complete")
++        else:
++            probe_bench(page)
+         assert not errors, errors
+         assert all(
+             url.startswith(origin + "/preview/")
+@@ -366,6 +591,11 @@
+         ), urls
+         assert any("/preview/worker/pyodide_worker.js" in url for url in urls)
+     finally:
++        if report:
++            try:
++                report()
++            except Exception:
++                pass  # never replace the original assertion/timeout
+         page.close()
+ 
+ 

@@ -1,0 +1,108 @@
+name: E Firefox diagnostic (manual, read-only)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: e-firefox-diagnostic
+  cancel-in-progress: false
+jobs:
+  diagnose:
+    name: Read-only Firefox E diagnosis
+    if: github.repository == 'kozttah/ControlLab_Web' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: base
+    env:
+      BASE_SHA: a3512813ef43fd46dde7b71eb107f0d63042484b
+      PATCH_SHA: ff4384978a728b94d0abaf481d20444f7e6dde04cf000f4c47b35e1eb8b279c0
+      TEST_POST_SHA: c9aca012f5af5d035a37b5e24a528ff25ff937488e4d41e7b0560139088febe1
+      # Standard E uses the runner default; pin the toolchain matching the
+      # audited D/G and local product bytes. The hashes below enforce identity.
+      RUSTUP_TOOLCHAIN: '1.100.1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          path: diagnostic
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ env.BASE_SHA }}
+          path: base
+          persist-credentials: false
+      - name: Verify reviewed test-only patch on exact base
+        shell: bash
+        run: |
+          set -euo pipefail
+          patch=../diagnostic/docs/audits/evidence/E_FIREFOX_DIAGNOSTIC/candidate.patch
+          test "$(git rev-parse HEAD)" = "$BASE_SHA"
+          test "$(git -C ../diagnostic rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain)"
+          echo "$PATCH_SHA  $patch" | sha256sum --check
+          git apply --check "$patch"
+          git apply "$patch"
+          test "$(git diff --name-only HEAD)" = tests/e2e/test_optimal_control_e2e.py
+          echo "$TEST_POST_SHA  tests/e2e/test_optimal_control_e2e.py" | sha256sum --check
+          mkdir -p reports
+          { git rev-parse HEAD; git diff --name-only HEAD; sha256sum "$patch" tests/e2e/test_optimal_control_e2e.py; } | tee reports/source-pin.log
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24.22.1'
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5; GitHub ref verified 2026-11-14
+        with:
+          python-version: '3.12.14'
+      - shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p reports
+          python -m pip install -r scripts/requirements-ci.lock 2>&1 | tee reports/E-1.log
+      - name: Install real browser test runtime
+        shell: bash
+        run: |
+          set -o pipefail
+          python -m pip install -r scripts/requirements-browser.lock 2>&1 | tee reports/E-browser-install.log
+          python -m playwright install --with-deps chromium firefox 2>&1 | tee reports/E-browser-binaries.log
+      - name: Build complete static release
+        shell: bash
+        run: |
+          set -o pipefail
+          rustup target add wasm32-unknown-unknown 2>&1 | tee reports/E-rust-target.log
+          npm --prefix web ci 2>&1 | tee reports/E-web-install.log
+          npm --prefix web run build 2>&1 | tee reports/E-build.log
+          python scripts/build_release.py --verify
+          sha256sum web/dist/release-manifest.json web/dist/worker/pyodide_worker.js web/dist/wasm/optimal_control_rust.wasm web/dist/wheels/*.whl | tee reports/build-pin.log
+          sha256sum --check <<'CHECKSUMS'
+          a5067ab7b8078ba4bfa546a230c55904974e1caadddbab70022cd4b9ad7814f6  web/dist/release-manifest.json
+          51d38a8272735f63505be9b1e06e0272543be8082ab238fd5f81e8f368d779eb  web/dist/worker/pyodide_worker.js
+          e14ac9a5e92bd35c1765c6b2aada70d9052bcd2cebf26e06f3561568f2acb76d  web/dist/wasm/optimal_control_rust.wasm
+          aac378fad3b7fd7d5364f9246afc851917e8646a567b7ec6de442097da3278bb  web/dist/wheels/control_lab-1.0.0-py3-none-any.whl
+          CHECKSUMS
+      - shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p reports
+          CONTROLLAB_SW_RELEASE_REPORT=reports/E-chromium-sw-release.json python scripts/ci_gate.py E 2>&1 | tee reports/E-2.log
+      - name: Provisioned-client two-release regression in Firefox
+        shell: bash
+        env:
+          CONTROLLAB_BROWSER: firefox
+          CONTROLLAB_SW_RELEASE_REPORT: reports/E-firefox-sw-release.json
+        run: |
+          set -o pipefail
+          python -m pytest tests/e2e/test_sw_release_update.py -v -s --junitxml=reports/E-firefox-sw-release.xml 2>&1 | tee reports/E-firefox-sw-release.log
+      - name: Harmonic optimal-control bench in Firefox
+        shell: bash
+        env:
+          CONTROLLAB_BROWSER: firefox
+          CONTROLLAB_OPTIMAL_DIAGNOSTICS: "1"
+        run: |
+          set -o pipefail
+          python -m pytest tests/e2e/test_optimal_control_e2e.py -k preview_prefix_analytic -v -s --junitxml=reports/E-firefox-optimal-control.xml 2>&1 | tee reports/E-firefox-optimal-control.log
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4; GitHub ref verified 2026-11-14
+        if: always()
+        with:
+          name: E-firefox-diagnostic-logs
+          path: base/reports/
+          if-no-files-found: error

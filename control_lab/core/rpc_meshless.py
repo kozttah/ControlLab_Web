@@ -349,6 +349,11 @@ def handle(
             and problem.test_battery.action_selection == "actor"
         ),
         refit_d_has_c="c" in terms,
+        refit_e=(
+            terms in ({"e"}, {"r", "b", "c", "d", "e"})
+            and problem.test_battery.action_selection == "actor"
+        ),
+        refit_e_combined=terms == {"r", "b", "c", "d", "e"},
         adapters=rust_kernels,
     )
     route = bind_conventional_gn_batches(

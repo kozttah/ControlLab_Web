@@ -45,13 +45,16 @@ class KernelRoute:
         )
         strict_d = self.adapter is not None and self.adapter.get("ellipsoid_refit_d") is True
         strict_c = self.adapter is not None and self.adapter.get("ellipsoid_refit_c") is True
-        if strict_d:
+        strict_e = self.adapter is not None and self.adapter.get("ellipsoid_refit_e") is True
+        if strict_d or strict_e:
             self._require_d_provenance(stages)
+        if strict_e:
+            self._require_e_provenance(stages)
         missing = [
             key
             for stage, key in checks
             if not any(
-                (not (strict_c or strict_d) or row.get("executed_in_rust") is True)
+                (not (strict_c or strict_d or strict_e) or row.get("executed_in_rust") is True)
                 and row["operation_counts"].get(key, 0) > 0
                 and (stage is None or row["stage"] == stage)
                 for row in stages
@@ -162,6 +165,60 @@ class KernelRoute:
                     parameters={"engine": self.requested, "reason": "no_wasm_execution"},
                 )
             names.add(stage)
+
+    def _require_e_provenance(self, stages: list[dict[str, Any]]) -> None:
+        """Score-specific completed work and disjoint callback totals."""
+        combined = (self.adapter or {}).get("ellipsoid_refit_d") is True
+        for row in stages:
+            counts = row["operation_counts"]
+
+            def n(key: str) -> int:
+                return counts.get(key, 0)
+
+            score = n("rust_e_score_rk4_rows")
+            raw = n("rust_e_actor_raw_vjp_rows")
+            terminal = n("rust_e_terminal_rows")
+            admitted = n("rust_score_admitted_rk4_rows")
+            attempted = n("rust_score_rk4_rows")
+            raw_total = n("rust_actor_mlp_raw_param_vjp_rows")
+            invalid = bool(
+                (score or raw or terminal or admitted or attempted or raw_total)
+                and (row["stage"] != "actor_refine" or row.get("executed_in_rust") is not True)
+            )
+            # Completed score rows are admitted endpoints, while raw VJP
+            # includes every sampled row, including trajectories that violate.
+            invalid |= not (0 <= score <= admitted <= attempted)
+            invalid |= not (score <= raw <= raw_total and raw <= n("python_e_rng_rows"))
+            invalid |= attempted + n("rust_c_visited_domain_rk4_rows") + n(
+                "rust_d_rollout_rows"
+            ) > n("rust_domain_rk4_rows")
+            invalid |= terminal + n("rust_c_terminal_rows") + n("rust_d_terminal_rows") > n(
+                "rust_terminal_rows"
+            )
+            # Raw flag-3 calls run only inside E, disjoint from the D-specific
+            # flag-2/4 aggregates and the C-specific policy VJP.
+            invalid |= raw_total + n("rust_actor_mlp_input_vjp_rows") + n(
+                "rust_actor_mlp_param_vjp_rows"
+            ) + n("rust_c_actor_mlp_vjp_rows") > n("rust_actor_mlp_vjp_rows")
+            if not combined:
+                invalid |= any(
+                    value > 0
+                    for key, value in counts.items()
+                    if key.startswith(("rust_c_", "rust_d_"))
+                    or key
+                    in (
+                        "rust_actor_mlp_input_vjp_rows",
+                        "rust_actor_mlp_param_vjp_rows",
+                        "rust_actor_trajectory_rows",
+                    )
+                )
+            if invalid:
+                from control_lab.diagnostics import UnsupportedModelError
+
+                raise UnsupportedModelError(
+                    "Proveniência de refit E Rust/WASM inconsistente.",
+                    parameters={"engine": self.requested, "reason": "no_wasm_execution"},
+                )
 
     def capabilities(self) -> dict[str, Any]:
         report = engine_capabilities(
@@ -302,6 +359,8 @@ def resolve_kernel_route(
     refit_c: bool = False,
     refit_d: bool = False,
     refit_d_has_c: bool = False,
+    refit_e: bool = False,
+    refit_e_combined: bool = False,
     adapters: Mapping[str, Any] | None = None,
 ) -> KernelRoute:
     """Admit only already verified production routes, independently of adapter presence."""
@@ -455,21 +514,27 @@ def resolve_kernel_route(
         terminal = supplied.get("terminal_kernel")
         vi_map: Mapping[str, Any] = vi if isinstance(vi, Mapping) else {}
         rb_selected = refit and refit_rb and supplied.get("point_refit_rb_attempted") is True
-        d_selected = refit and refit_d
-        c_selected = refit and (refit_c or (d_selected and refit_d_has_c))
+        e_selected = refit and refit_e
+        d_selected = refit and (refit_d or (e_selected and refit_e_combined))
+        c_selected = refit and (refit_c or (d_selected and (refit_d_has_c or e_selected)))
         if (
             training_method == "harmonic_vi"
-            and (critic_only or rb_selected or c_selected or d_selected)
+            and (critic_only or rb_selected or c_selected or d_selected or e_selected)
             and requested == "rust_wasm"
         ):
             required: tuple[str, ...] = ("domain_vi_fn", "vjp_fn")
-            if rb_selected or c_selected or d_selected:
+            if rb_selected or c_selected or d_selected or e_selected:
                 required += ("network_forward", "network_vjp")
             physical = ("rust_domain_rk4_rows", "rust_saved_rk4_rows", "rust_terminal_rows")
             actor_counts = (
                 "rust_actor_mlp_forward_rows",
                 "rust_actor_mlp_vjp_rows",
                 *(physical if refit_has_b or c_selected or d_selected else ()),
+                *(
+                    ("rust_domain_rk4_rows", "rust_terminal_rows")
+                    if e_selected and not d_selected
+                    else ()
+                ),
                 *(
                     (
                         "rust_c_visited_domain_rk4_rows",
@@ -492,6 +557,11 @@ def resolve_kernel_route(
                     if d_selected
                     else ()
                 ),
+                *(
+                    ("rust_e_score_rk4_rows", "rust_e_actor_raw_vjp_rows", "rust_e_terminal_rows")
+                    if e_selected
+                    else ()
+                ),
             )
             complete = (
                 vi_map.get("retained_rk4") is True
@@ -508,10 +578,19 @@ def resolve_kernel_route(
                 )
                 and (
                     not d_selected
+                    or e_selected
                     or (
                         supplied.get("point_refit_d_attempted") is True
                         and type(supplied.get("point_refit_d_version")) is int
                         and supplied["point_refit_d_version"] == 1
+                    )
+                )
+                and (
+                    not e_selected
+                    or (
+                        supplied.get("point_refit_e_attempted") is True
+                        and type(supplied.get("point_refit_e_version")) is int
+                        and supplied["point_refit_e_version"] == 1
                     )
                 )
             )
@@ -521,7 +600,7 @@ def resolve_kernel_route(
                 complete,
                 (
                     ("critic_teacher", "actor", "terminal_evaluation")
-                    if rb_selected or c_selected or d_selected
+                    if rb_selected or c_selected or d_selected or e_selected
                     else ("vi", "terminal_evaluation")
                 )
                 if complete
@@ -530,21 +609,25 @@ def resolve_kernel_route(
                 adapter={
                     **vi_map,
                     "terminal_fn": terminal,
-                    "ellipsoid_refit_rb": rb_selected and not (c_selected or d_selected),
+                    "ellipsoid_refit_rb": rb_selected
+                    and not (c_selected or d_selected or e_selected),
                     "ellipsoid_refit_c": c_selected,
                     "ellipsoid_refit_d": d_selected,
+                    "ellipsoid_refit_e": e_selected,
                 }
                 if complete
                 else None,
                 force_unavailable=not complete,
                 required_execution_counts=physical if complete else (),
                 required_execution_stage=(
-                    "critic_teacher" if rb_selected or c_selected or d_selected else "critic_vi"
+                    "critic_teacher"
+                    if rb_selected or c_selected or d_selected or e_selected
+                    else "critic_vi"
                 )
                 if complete
                 else None,
                 required_stage_counts=tuple(("actor_refine", key) for key in actor_counts)
-                if complete and (rb_selected or c_selected or d_selected)
+                if complete and (rb_selected or c_selected or d_selected or e_selected)
                 else (),
             )
         partial = _new_route(

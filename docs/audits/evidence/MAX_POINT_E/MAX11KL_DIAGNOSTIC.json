@@ -72,5 +72,74 @@
   "promotion_evidence": false,
   "status": "PENDING",
   "standard_ci_and_served_preview": "pending",
-  "raw_corpus_published": false
+  "raw_corpus_published": false,
+  "integration_acceptance": {
+    "scope": "functional_only_no_promotion",
+    "accepted_work_packages": [
+      "WP-P13-MAX-11K-F7-POINT-E",
+      "WP-P13-MAX-11L-F9-POINT-E"
+    ],
+    "scientific_K_sha": "2c748e6d9aecd56111d7e3265c4249bae79690a1",
+    "scientific_K_tree": "85e3c0c093ea476de5dd579262dfd71a6e990901",
+    "scientific_L_sha": "48e45bdb633853045aed4b990b298a0222046695",
+    "scientific_L_tree": "a8e91229fdf8f7ffba4cfcd977d12c1bfc40bec0",
+    "tested_sha": "5321a74797765f0427175da2563cba72e8fa25b7",
+    "tested_tree": "39848b36cddf9df5caba3e61574bf66b96f53f04",
+    "CI": {
+      "run_id": 51024968186,
+      "jobs_pass": 8,
+      "jobs_total": 8,
+      "D": {
+        "job_id": 157534155222,
+        "artifact_id": 17534047666,
+        "junit_pass": 183,
+        "corpus_records": 39,
+        "sha256": "3c5bfe8a2b96a458ea6dedd3e863083600fa0594014f91fcab47ed26f50a7d9c"
+      },
+      "G": {
+        "job_id": 157534155022,
+        "artifact_id": 17535226090,
+        "junit_pass": 317,
+        "corpus_records": 39,
+        "sha256": "132489641ecdb89139b72cb25fc098a8e6b63be19fbe0400a9dc1b33fd7658cb"
+      },
+      "identical_deterministic_raw_digests": 18,
+      "different_raw_digests": 21,
+      "full_science_validated_inside_each_runner": true,
+      "external_receipts_only": true
+    },
+    "served_preview": {
+      "source_sha": "5321a74797765f0427175da2563cba72e8fa25b7",
+      "manifest_sha256": "93e24059203828bbca4f501adbd6a4126ddc77c881410bb415780016e67e8984",
+      "manifest_entries": 48,
+      "assets": {
+        "app/main.js": {
+          "sha256": "4074aa12e148f1dd1d0316de86518d44d6c6da70bbabc29c2c00611a5a3e2c88",
+          "size": 2334004
+        },
+        "service_worker.js": {
+          "sha256": "b59c5d7b3f84a30ed3c2346e6aed3856f18d0219ebbdd1fbe3ba42caa81f61d8",
+          "size": 21916
+        },
+        "worker/pyodide_worker.js": {
+          "sha256": "7d5f5ded06785581afcd0fffefb551fc9960d27009f726bb5bd74b36feed3a71",
+          "size": 238249
+        },
+        "wasm/optimal_control_rust.wasm": {
+          "sha256": "e14ac9a5e92bd35c1765c6b2aada70d9052bcd2cebf26e06f3561568f2acb76d",
+          "size": 171865
+        },
+        "wheels/control_lab-1.0.0-py3-none-any.whl": {
+          "sha256": "dfe40a51f46ea7921a44927967bff171978caa4271a21137bd881e55c5b2d3ad",
+          "size": 883198
+        }
+      }
+    },
+    "stable": {
+      "source_sha": "42a0811792c3f160f73b42e14dbf6de52f88e591",
+      "manifest_entries": 46,
+      "manifest_sha256_prefix": "2bc6a2"
+    },
+    "promotion_evidence": false
+  }
 }

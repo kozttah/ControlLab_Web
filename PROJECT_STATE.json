@@ -6789,8 +6789,12 @@
         "WP-P13-MAX-11K-F7-POINT-E"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && mkdir -p reports && test -n \"${CONTROLLAB_MAX11D_PIN:-}\" && test -n \"${CONTROLLAB_MAX11D_EVIDENCE:-}\" && test -n \"${CONTROLLAB_MAX11L_PIN:-}\" && test -n \"${CONTROLLAB_MAX11L_EVIDENCE:-}\" && test -n \"${CONTROLLAB_MAX11H_PIN:-}\" && test -n \"${CONTROLLAB_MAX11H_EVIDENCE:-}\" && npm --prefix web run build && python scripts/build_release.py --verify && python -m pytest -q tests/oracles/test_actor_loss_oracles.py tests/oracles/test_actor_loss_integration.py tests/oracles/test_rust_max_point_e_oracle.py && python -m pytest -q tests/wasm/test_rust_cov_worker.py tests/wasm/test_rust_max_point_c.py tests/wasm/test_rust_max_point_d.py && python -m pytest -q tests/wasm/test_rust_max_point_e.py -k rust_max_point_e --junitxml=reports/MAX-11L-E-WORKER.xml && python -c \"import xml.etree.ElementTree as E; r=E.parse('reports/MAX-11L-E-WORKER.xml').getroot(); ts=r.findall('.//testcase'); assert len(ts)>=14 and not r.findall('.//skipped') and not r.findall('.//failure') and not r.findall('.//error')\" && python -m pytest -q tests/performance/test_rust_max_point_c_evidence.py tests/performance/test_rust_max_point_d_evidence.py && python -m pytest -q tests/performance/test_rust_max_point_e_evidence.py -k rust_max_point_e_corpus --junitxml=reports/MAX-11L-E-CORPUS.xml && python -c \"import xml.etree.ElementTree as E; r=E.parse('reports/MAX-11L-E-CORPUS.xml').getroot(); ts=r.findall('.//testcase'); assert len(ts)>=1 and not r.findall('.//skipped') and not r.findall('.//failure') and not r.findall('.//error')\" && python -m pytest -q tests/performance/test_rust_max_point_e_evidence.py -k 'not rust_max_point_e_corpus'",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/FASE_13_MAX_POINT_DE.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/FASE_13_MAX_POINT_DE.md",
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-MAX-11L-F9-POINT-E.md",
+      "assessed_commit": "5321a74797765f0427175da2563cba72e8fa25b7",
+      "acceptance_scope": "real_chromium_worker_point_lqr_e_rbcde_frozen_critic_independent_score_oracles_C_H_E_corpora_sanitized_standard_A_G_preview_verified_no_auto_or_performance"
     }
   ],
   "audit_history": [

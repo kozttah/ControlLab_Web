@@ -158,3 +158,19 @@ Edge 159, Intel Gen-9, fallback falso, mesma versão de WG-02 e mesmos hashes de
 | 1024 | 20×4 | 81 | 20,2 (1,1) | 133,2 (15,5) | 6,59× |
 
 O patamar do Firefox desapareceu. O Firefox não identificou o adaptador, portanto não se pode garantir a mesma GPU nem separar driver, sincronização e navegador. Erro máximo WebGPU inferior a 7,28e-8. O vencedor no Edge coincide com o do Chrome nos dois dispositivos móveis nos nove casos. Em 12×4 e lote 1024 a chamada WASM isolada demorou 172 ms contra 120,6 ms em 20×4 com o mesmo número de transições. Repetir invertendo a ordem dos perfis antes de generalizar o ganho de 9,12×. Para o próximo ensaio separar aquecimento, tempo de cópia e leitura, e registrar o adaptador quando disponível. Não altera roteamento.
+
+### 22/12/2026 — WG-search/1, piloto preparatório de crítico e busca
+
+Base 60598f071314bcac68c47a392caed2d93f112c14. WG02 continua em andamento. Sem promoção de WG03/04 ou mudança no worker, SIMD e roteamento. Fuzzy deve comparar apenas cargas equivalentes. A referência combina RK4 Rust/WASM (e14ac9a5e92bd35c1765c6b2aada70d9052bcd2cebf26e06f3561568f2acb76d) com avaliação da rede e seleção JS em f64. O piloto usa cadeias de integradores sintéticas, crítico congelado de 16 unidades ReLU por perfil (gerador freeze.py), 9 ou 81 ações. Exclui treino e compilação. A GPU recebe estados e ações expandidos e devolve 16 bytes por estado após redução. A medição inclui transferência, sincronização e rechecagem, sem isolar os tempos individuais.
+
+Gerar com `node tests/performance/webgpu/pack-search.mjs web/dist/wasm/optimal_control_rust.wasm ControlLab_Busca.html`. Abrir em navegador com WebGPU, salvar JSON. Comparar preferências com o mesmo lote e ordem. Verificar adaptador efetivamente informado. Inverter a ordem separadamente.
+
+Chromium SwiftShader, validação funcional, dez repetições por perfil. Rechecagens por lote em ordem 6×2, 12×4, 20×4 (primeira medição após aquecimento):
+
+| Estados | 6×2 | 12×4 | 20×4 |
+| ---: | ---: | ---: | ---: |
+| 16 | 4 | 4 | 4 |
+| 256 | 4 | 4 | 6 |
+| 1024 | 5 | 7 | 9 |
+
+O quinto estado força uma coordenada sucessora de −0,125 − 1e−9, arredondada para a borda em f32. Houve 1, 9 e 27 classificações divergentes por perfil, respectivamente. Reavaliar todas as ações em f64 perto de fronteiras (2e−6) ou quase empate (4e−6) corrigiu uma decisão por perfil e lote. Zero divergências finais nas nove combinações. Erro máximo de escore inferior a 1,77e−7 nas linhas com classificação coincidente. Limiares empíricos, sem garantia geral. Exportação também verificada em ordem inversa com preferência de alto desempenho em lote 16. F9 favorável ao piloto isolado. Aguardando GPU física e referência com especialização equivalente antes de avaliar ganho em produção.

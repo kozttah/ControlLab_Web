@@ -44,7 +44,7 @@ function oracle({x,u,d,m,rows,chain}) {
   return expected;
 }
 
-async function rust(bytes,{x,u,d,m,rows,chain}) {
+async function rust(bytes,{x,u,d,m,rows,chain},boundsSpec=[-2,2,1.5,1.7]) {
   // Fresh instance per profile. No pointer survives its instance.
   const {instance:{exports:e}} = await WebAssembly.instantiate(bytes);
   function alloc(len,integer=false,fill=0) {
@@ -60,7 +60,7 @@ async function rust(bytes,{x,u,d,m,rows,chain}) {
     a.view()[j] = (j+1)%chain ? j+1 : d+Math.floor(j/chain);
     out.view()[j] = j;
   }
-  const bounds=[-2,2,1.5,1.7].map(v=>alloc(d,false,v).ptr);
+  const bounds=boundsSpec.map(v=>alloc(d,false,v).ptr);
   const X=alloc(x.length), U=alloc(u.length), Y=alloc(x.length);
   const cost=alloc(rows), ok=alloc(rows,true), term=alloc(rows,true);
   const args=[d,m,rows,0.1,1,d,op.ptr,a.ptr,b.ptr,c.ptr,active.ptr,out.ptr,
@@ -86,7 +86,7 @@ async function rust(bytes,{x,u,d,m,rows,chain}) {
   };
 }
 
-function wgsl(d,m,chain) {
+function wgsl(d,m,chain,finish=null) {
   return `
 @group(0) @binding(0) var<storage,read> states: array<f32>;
 @group(0) @binding(1) var<storage,read> actions: array<f32>;
@@ -121,11 +121,11 @@ fn main(@builtin(global_invocation_id) id:vec3u) {
   let k=flow(s4,r);
   var y:State;
   ${Array.from({length:d},(_,j)=>`y[${j}]=x[${j}]+(0.1/6.0)*(a[${j}]+2*b[${j}]+2*c[${j}]+k[${j}]);`).join('\n')}
-  for(var i=0u;i<${d}u;i++){ output[base+i]=y[i]; }
+${finish ?? `  for(var i=0u;i<${d}u;i++){ output[base+i]=y[i]; }
   let valid=inside(x,-2,2)&&inside(s2,-2,2)&&inside(s3,-2,2)&&inside(s4,-2,2)&&inside(y,-2,2);
   output[base+${d}u]=0.1;
   output[base+${d+1}u]=select(0.,1.,valid);
-  output[base+${d+2}u]=select(0.,1.,inside(x,1.5,1.7)||inside(y,1.5,1.7));
+  output[base+${d+2}u]=select(0.,1.,inside(x,1.5,1.7)||inside(y,1.5,1.7));`}
 }`;
 }
 
@@ -207,6 +207,8 @@ async function profile(bytes,device,data) {
       wasmTotal:summary(rustMs),wasmCallOnly:summary(callMs),gpuTotal:summary(gpuMs)};
   } finally { kernel.release(); }
 }
+export {wasmHash,digest,corpus,rust,wgsl,summary};
+if(document.querySelector("#run")) {
 const button=document.querySelector("#run"), save=document.querySelector("#save");
 const statusLine=document.querySelector("#status"), report=document.querySelector("#report");
 button.onclick=async()=>{
@@ -257,3 +259,4 @@ save.onclick=()=>{
   a.click();
   setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 };
+}

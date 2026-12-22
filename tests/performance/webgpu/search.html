@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ControlLab · Busca gulosa</title>
+<style>
+body{font:17px/1.55 system-ui;max-width:48rem;margin:5vh auto;padding:1rem;background:#10202e;color:#edf7ff}
+small,a{color:#7ddacd}button,select{max-width:100%;font:inherit;background:#a0ecdb;color:#10202e;padding:.6rem;border:0;border-radius:.4rem;margin:.3rem}
+table{width:100%;font-variant-numeric:tabular-nums}th,td{padding:.35rem;text-align:right;border-bottom:1px solid #385262}th:first-child,td:first-child{text-align:left}pre{padding:1rem;background:#172f42;white-space:pre-wrap;overflow-wrap:anywhere;font-size:.86rem}
+</style>
+<small>CONTROLLAB / EXPERIMENTO WEBGPU</small>
+<h1>Busca gulosa com crítico congelado</h1>
+<p>Uma decisão por estado. Comparamos RK4 em Rust e crítico em JavaScript com RK4, crítico e seleção em WebGPU, incluindo a reavaliação de casos ambíguos em precisão dupla.</p>
+<label>Estados <select id="size"><option>16</option><option selected>256</option><option>1024</option></select></label>
+<label>Preferência de GPU <select id="power"><option value="default">Automática</option><option value="low-power">Economia</option><option value="high-performance">Alto desempenho</option></select></label>
+<p><label><input type="checkbox" id="reverse"> Inverter a ordem dos perfis</label></p>
+<button id="start">Executar</button><button id="save" disabled>Salvar JSON</button>
+<p id="adapter">O navegador pode ignorar a preferência ou omitir o nome da GPU.</p>
+<p id="status" role="status">Aguardando execução local.</p>
+<div style="overflow:auto"><table><caption>Mediana de 9 lotes após aquecimento · ms</caption>
+<thead><tr><th>Perfil</th><th>Rust + JS</th><th>GPU híbrida</th><th>Razão</th><th>Revistos</th></tr></thead><tbody></tbody></table></div>
+<p>Razão acima de 1 favorece a GPU. Revistos indica quantos estados voltaram à CPU no primeiro lote aquecido. Sistemas sintéticos, sem medir treinamento ou compilação.</p>
+<details><summary>Dados e diagnóstico</summary><pre id="report"></pre></details>
+<script type="module" src="search.mjs"></script>
+</html>

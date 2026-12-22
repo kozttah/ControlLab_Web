@@ -1,4 +1,4 @@
-import { pointCRefitCapability, SCIENTIFIC_WASM_PYTHON_ADAPTER, STAGE_KERNELS_PYTHON_ADAPTER } from "./scientific_wasm.ts";
+import { pointCRefitCapability, pointDRefitCapability, SCIENTIFIC_WASM_PYTHON_ADAPTER, STAGE_KERNELS_PYTHON_ADAPTER } from "./scientific_wasm.ts";
 import { GRID_WASM_PYTHON_ADAPTER } from "./grid_wasm.ts";
 import { isMimoRobustOperation, type MimoRobustProgressEvent } from "../bridge/mimo_robustness.ts";
 import { MESHLESS_WASM_PYTHON_ADAPTER } from "./meshless_wasm.ts";
@@ -1395,10 +1395,15 @@ export class PyodideWorkerRuntime {
                   // the literal private marker and the complete kernel group.
                   const cIntent = pointRefitAttempted && pointCRefitCapability(kernelBridge, scientificBridge) === 1
                     ? ", point_refit_c_attempted=True, point_refit_c_version=1" : "";
+                  // D/RBCD uses its own private capability version. The
+                  // trajectory fusion is optional; F1 validates the exact
+                  // selected loss terms and completed D work by stage.
+                  const dIntent = pointRefitAttempted && pointDRefitCapability(kernelBridge, scientificBridge) === 1
+                    ? ", point_refit_d_attempted=True, point_refit_d_version=1" : "";
                   kernelMap?.destroy?.();
                   kernelMap = undefined;
                   kernelMap = (await py.runPythonAsync(
-                    `dict(_cl_meshless_kernels, **_cl_stage_kernels, stages_attempted=True${meshlessIntent}${cIntent})`,
+                    `dict(_cl_meshless_kernels, **_cl_stage_kernels, stages_attempted=True${meshlessIntent}${cIntent}${dIntent})`,
                   )) as PyProxyLike;
                 } else {
                   gridMap?.destroy?.();

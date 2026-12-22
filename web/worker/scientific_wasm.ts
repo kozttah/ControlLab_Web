@@ -193,3 +193,11 @@ export function pointCRefitCapability(
       meshless.available("networkVjp") && scientific?.available("terminal")) return 1;
   return undefined;
 }
+
+
+// D's private v1 refit uses the same mandatory live composition as C.
+// The optional trajectory-adjoint fusion is advertised separately by
+// meshless_wasm; absence leaves the split physical/actor VJP route available.
+export function pointDRefitCapability(...bridges: Parameters<typeof pointCRefitCapability>): 1 | undefined {
+  return pointCRefitCapability(...bridges) === 1 ? 1 : undefined;
+}

@@ -318,6 +318,24 @@ Base `1c72525fafecbe564a4f380355b165a7e2ce521e`. Harness em [epi11_guards.html](
 - **Truncamento e convergência explícitos:** `static_flow` 19×19 uniforme com `maxSweeps = 1` reporta `stopReason = "evaluation_truncated"`, `converged = false`, `truncated = true`, `acceptedGens = 0`, `maskMismatches = 0` e `maxValueDiff = 0,832283` contra oráculo `f64` (adaptativa não refina sobre estágio truncado). Término normal 9×9: `converged = true`, `maskMismatches = 0`, `maxValueDiff = 2,05e−5`. `meshfree.mjs` reporta explicitamente `evalMode = "fixed_sweeps_approximate"` e `allEvalConverged`.
 - **Parecer F9:** `accepted` (22/12/2026), com regressões limpas em `adaptive.html` e `meshfree.html`.
 
+## EPI-12 · Comparação pareada de malhas (gerações e trabalho equivalentes)
+
+Base `b9d721b3797e8ba1ad007dbe9e4295cf86924a53`. Harness em [epi12_fair_mesh.html](epi12_fair_mesh.html), resultados em [epi12-results.json](epi12-results.json). Reprodução: servir `tests/performance/epi_webgpu` localmente e abrir `epi12_fair_mesh.html` em Chromium/SwiftShader (exigir `PASS EPI-12`, `console_warns = 0`; tempos em SwiftShader não inferem hardware físico).
+
+### Tabela pareada (64 sondas RK4 `f64` fora dos nós · `B32` · `64/64` chegadas e `64/64` permanência em todos os 16 braços)
+
+| Cenário (semente) | Uniforme grossa 81n (`J` / gens) | Adaptativa Grüne (`J` / nós / peak / work) | Uniforme fina 361n · trabalho eq. (`J` / gens / razão work) | Uniforme fina 361n · gerações eq. (`J` / gens / razão work) | Vencedor (`eqWork` / `eqGens`) |
+| --- | ---: | ---: | ---: | ---: | --- |
+| `static_flow` (12345) | 0,49219 (24g) | **0,48906** · 308n · 245 KB · 9,16M | 0,49844 (16g · 1,07×) | **0,48281** (24g · 1,54×) | `adaptive` / **`uniform_fine`** |
+| `static_flow` (12346) | 0,50000 (24g) | **0,48438** · 320n · 255 KB · 8,75M | 0,50937 (12g · 1,11×) | 0,49219 (24g · 1,96×) | `adaptive` / `adaptive` |
+| `static_flow_energy` (12345) | 0,54612 (24g) | **0,53585** · 306n · 244 KB · 9,82M | 0,54800 (13g · 1,04×) | 0,54975 (24g · 1,88×) | `adaptive` / `adaptive` |
+| `double_integrator` (12345) | 1,82031 (30g) | **1,49375** · 320n · 255 KB · 8,78M | 2,34844 (9g · 1,09×) | 1,82656 (30g · 3,20×) | `adaptive` / `adaptive` |
+
+- **Controles da auditoria reproduzidos exatamente:** `static_flow` 19×19 (24g) = `0,48281` e `double_integrator` 19×19 (30g) = `1,82656` (`maskMismatches = 0`, `maxValueDiff ≤ 9,25e−5` nos 16 braços).
+- **Notas metodológicas e limitações:** `workSummary` soma `jacobiWork + auditWork + defectWork + prolongWork`, com `auditWork` usando a cota superior `n × steps`; o arredondamento inteiro de `matchedWorkGens` dá `+4%` a `+11%` de trabalho extra à uniforme fina (conservador a favor da uniforme). Todos os 4 casos adaptativos pararam por `memory_or_node_budget` (`maxNodes = 320`), sem atingir `defectTolerance = 0,025`.
+- **Parecer F9:** `accepted` (22/12/2026).
+
+
 
 
 

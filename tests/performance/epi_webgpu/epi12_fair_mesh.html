@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="pt-BR"><meta charset="utf-8">
+<title>EPI-12 · Comparação Pareada de Malhas (Gerações e Trabalho Equivalentes)</title>
+<h1>EPI-12 · Uniforme vs. Adaptativa com Gerações e Trabalho Equivalentes</h1>
+<pre>Executando EPI-12…</pre>
+<script type="module">
+import {
+  PROBLEMS,
+  solveAdaptiveEPI,
+  verifyClosedLoopF64,
+  fixedPolicyOracleF64,
+} from "./adaptive.mjs";
+
+function assert(cond, msg) {
+  if (!cond) throw new Error(msg);
+}
+
+// Same 64 off-grid probes used in EPI-08 and audit-reopening.json
+function makeProbes(spec, count = 64, seed = 202608) {
+  const pts = [];
+  const [rx, ry] = spec.targetHalf;
+  let st = seed >>> 0;
+  const rnd = () => {
+    st = (Math.imul(1664525, st) + 1013904223) >>> 0;
+    return (st >>> 8) / 16777216;
+  };
+  while (pts.length < count) {
+    const x = -0.82 + 1.64 * rnd();
+    const y = -0.82 + 1.64 * rnd();
+    if (Math.abs(x) <= rx * 1.15 && Math.abs(y) <= ry * 1.15) continue;
+    if (spec.id === 0 && Math.abs(x + 0.5 * y * Math.abs(y)) > 0.85) continue;
+    pts.push([x, y]);
+  }
+  return pts;
+}
+
+function oracleCheck(res, spec) {
+  const oracle = fixedPolicyOracleF64(res.xs, res.ys, res.elite, spec);
+  let maskMismatches = 0, validCompared = 0, maxValueDiff = 0;
+  for (let i = 0; i < res.values.length; i++) {
+    const a = res.values[i], b = oracle.values[i];
+    if ((a < 0) !== (b < 0)) maskMismatches++;
+    else if (a >= 0 && b >= 0) {
+      validCompared++;
+      const d = Math.abs(a - b);
+      if (d > maxValueDiff) maxValueDiff = d;
+    }
+  }
+  return { converged: oracle.converged, maskMismatches, validCompared, maxValueDiff };
+}
+
+function summarizeArm(label, res, spec, probes, totalGens) {
+  const cl = verifyClosedLoopF64(res.xs, res.ys, res.elite, res.values, spec, probes);
+  const oc = oracleCheck(res, spec);
+  assert(res.converged && !res.truncated, label + " truncou inesperadamente: " + res.stopReason);
+  assert(oc.converged && oc.maskMismatches === 0 && oc.maxValueDiff < 5e-3,
+    label + " divergiu do oráculo f64: " + JSON.stringify(oc));
+  return {
+    label,
+    nodes: res.nodes,
+    nx: res.xs.length,
+    ny: res.ys.length,
+    levels: res.stages.length,
+    totalGenerations: totalGens,
+    stopReason: res.stopReason,
+    converged: res.converged,
+    peakEstimatedBytes: res.peakEstimatedBytes,
+    warmMs: Number(res.totalMs.toFixed(1)),
+    totalReads: res.stages.reduce((s, st) => s + st.reads, 0),
+    totalSweeps: res.stages.reduce((s, st) => s + st.sweeps, 0),
+    workSummary: res.workSummary,
+    defectByLevel: res.stages.map(st => ({ level: st.level, nodes: st.nodes, maxDefect: Number(st.maxDefect.toFixed(5)) })),
+    oracle: { maskMismatches: oc.maskMismatches, maxValueDiff: oc.maxValueDiff },
+    closedLoop: cl,
+  };
+}
+
+async function runPairedScenario(device, problemName, seed) {
+  const spec = PROBLEMS[problemName];
+  const probes = makeProbes(spec, 64, 202608 + spec.id * 17);
+
+  // 1. Adaptive (9x9 -> maxNodes 320, 6 gen/level, B32)
+  const adaptRes = await solveAdaptiveEPI(device, {
+    problem: problemName, initialNx: 9, initialNy: 9, policies: 16,
+    generationsPerLevel: 6, seed, block: 32, adaptive: true,
+    defectTolerance: 0.025, maxNodes: 320, budgetBytes: 8 * 1024 * 1024,
+  });
+  const totalGens = adaptRes.stages.length * 6;
+  const adaptive = summarizeArm("adaptive", adaptRes, spec, probes, totalGens);
+
+  // 2. Uniform coarse (9x9) with matched total generations
+  const coarseRes = await solveAdaptiveEPI(device, {
+    problem: problemName, initialNx: 9, initialNy: 9, policies: 16,
+    generationsPerLevel: totalGens, seed, block: 32, adaptive: false,
+  });
+  const uniformCoarse = summarizeArm("uniform_coarse_eq_gens", coarseRes, spec, probes, totalGens);
+
+  // 3. Uniform fine (19x19 = 361 nodes) with MATCHED TOTAL GENERATIONS (reproduces audit 24/30 gen controls!)
+  const fineEqGensRes = await solveAdaptiveEPI(device, {
+    problem: problemName, initialNx: 19, initialNy: 19, policies: 16,
+    generationsPerLevel: totalGens, seed, block: 32, adaptive: false,
+  });
+  const uniformFineEqGens = summarizeArm("uniform_fine_eq_gens", fineEqGensRes, spec, probes, totalGens);
+
+  // 4. Uniform fine (19x19 = 361 nodes) with MATCHED COMPUTATIONAL WORK
+  // Compute work per generation on 19x19 and match adaptive totalWork
+  const workPerGenFine = fineEqGensRes.workSummary.totalWork / totalGens;
+  const matchedWorkGens = Math.max(1, Math.round(adaptRes.workSummary.totalWork / workPerGenFine));
+  const fineEqWorkRes = await solveAdaptiveEPI(device, {
+    problem: problemName, initialNx: 19, initialNy: 19, policies: 16,
+    generationsPerLevel: matchedWorkGens, seed, block: 32, adaptive: false,
+  });
+  const uniformFineEqWork = summarizeArm("uniform_fine_eq_work", fineEqWorkRes, spec, probes, matchedWorkGens);
+
+  const winnerEqGens = adaptive.closedLoop.meanRealCost < uniformFineEqGens.closedLoop.meanRealCost
+    ? "adaptive" : (adaptive.closedLoop.meanRealCost > uniformFineEqGens.closedLoop.meanRealCost ? "uniform_fine" : "tie");
+  const winnerEqWork = adaptive.closedLoop.meanRealCost < uniformFineEqWork.closedLoop.meanRealCost
+    ? "adaptive" : (adaptive.closedLoop.meanRealCost > uniformFineEqWork.closedLoop.meanRealCost ? "uniform_fine" : "tie");
+
+  return {
+    problem: problemName,
+    seed,
+    workRatioFineToAdaptiveAtEqGens: Number((uniformFineEqGens.workSummary.totalWork / adaptive.workSummary.totalWork).toFixed(2)),
+    workRatioFineToAdaptiveAtEqWork: Number((uniformFineEqWork.workSummary.totalWork / adaptive.workSummary.totalWork).toFixed(2)),
+    winnerByPhysicalCost: { equalGenerations: winnerEqGens, equalWork: winnerEqWork },
+    adaptive,
+    uniformCoarse,
+    uniformFineEqGens,
+    uniformFineEqWork,
+  };
+}
+
+async function run() {
+  const adapter = await navigator.gpu?.requestAdapter();
+  if (!adapter) throw new Error("WebGPU indisponível");
+  const device = await adapter.requestDevice();
+  try {
+    // Warmup GPU pipelines before timed comparisons
+    await solveAdaptiveEPI(device, {
+      problem: "static_flow", initialNx: 7, initialNy: 7, policies: 8,
+      generationsPerLevel: 1, seed: 12345, block: 32, adaptive: false,
+    });
+
+    const scenarios = [
+      await runPairedScenario(device, "static_flow", 12345),
+      await runPairedScenario(device, "static_flow", 12346),
+      await runPairedScenario(device, "static_flow_energy", 12345),
+      await runPairedScenario(device, "double_integrator", 12345),
+    ];
+
+    // Confirm audit control reproduction (24 gens on static_flow, 30 gens on double_integrator)
+    assert(scenarios[0].uniformFineEqGens.totalGenerations === 24,
+      "Esperava 24 gerações no controle de static_flow, veio: " + scenarios[0].uniformFineEqGens.totalGenerations);
+    assert(scenarios[3].uniformFineEqGens.totalGenerations === 30,
+      "Esperava 30 gerações no controle de double_integrator, veio: " + scenarios[3].uniformFineEqGens.totalGenerations);
+
+    const summary = {
+      schema: "EPI-12-fair-mesh/1",
+      scenarios,
+    };
+    return "PASS EPI-12\n" + JSON.stringify(summary, null, 2);
+  } finally {
+    device.destroy();
+  }
+}
+
+try {
+  document.querySelector("pre").textContent = await run();
+} catch (e) {
+  document.querySelector("pre").textContent = "FAIL " + (e.stack || e.message);
+}
+</script></html>

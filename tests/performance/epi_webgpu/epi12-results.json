@@ -1,0 +1,830 @@
+{
+  "schema": "EPI-12-fair-mesh/1",
+  "scenarios": [
+    {
+      "problem": "static_flow",
+      "seed": 12345,
+      "workRatioFineToAdaptiveAtEqGens": 1.54,
+      "workRatioFineToAdaptiveAtEqWork": 1.07,
+      "winnerByPhysicalCost": {
+        "equalGenerations": "uniform_fine",
+        "equalWork": "adaptive"
+      },
+      "adaptive": {
+        "label": "adaptive",
+        "nodes": 308,
+        "nx": 14,
+        "ny": 22,
+        "levels": 4,
+        "totalGenerations": 24,
+        "stopReason": "memory_or_node_budget",
+        "converged": true,
+        "peakEstimatedBytes": 251680,
+        "warmMs": 2212.8,
+        "totalReads": 132,
+        "totalSweeps": 3704,
+        "workSummary": {
+          "jacobiWork": 8632534,
+          "auditWork": 483480,
+          "defectWork": 32150,
+          "prolongWork": 10656,
+          "totalWork": 9158820
+        },
+        "defectByLevel": [
+          {
+            "level": 0,
+            "nodes": 81,
+            "maxDefect": 0.17469
+          },
+          {
+            "level": 1,
+            "nodes": 130,
+            "maxDefect": 0.08436
+          },
+          {
+            "level": 2,
+            "nodes": 228,
+            "maxDefect": 0.06818
+          },
+          {
+            "level": 3,
+            "nodes": 308,
+            "maxDefect": 0.06818
+          }
+        ],
+        "oracle": {
+          "maskMismatches": 0,
+          "maxValueDiff": 0.000011295675392819504
+        },
+        "closedLoop": {
+          "totalProbes": 64,
+          "arrivals": 64,
+          "arrivalRate": 1,
+          "stayedCount": 64,
+          "domainViolations": 0,
+          "controlViolations": 0,
+          "timeouts": 0,
+          "meanRealCost": 0.48906250000000007,
+          "meanHarmonicReal": 0.3155691742790232,
+          "meanValueGap": 0.021940985165860565,
+          "maxValueGap": 0.060272920608146346
+        }
+      },
+      "uniformCoarse": {
+        "label": "uniform_coarse_eq_gens",
+        "nodes": 81,
+        "nx": 9,
+        "ny": 9,
+        "levels": 1,
+        "totalGenerations": 24,
+        "stopReason": "uniform_single_level",
+        "converged": true,
+        "peakEstimatedBytes": 66664,
+        "warmMs": 1455.6,
+        "totalReads": 134,
+        "totalSweeps": 3537,
+        "workSummary": {
+          "jacobiWork": 3579147,
+          "auditWork": 194400,
+          "defectWork": 3200,
+          "prolongWork": 0,
+          "totalWork": 3776747
+        },
+        "defectByLevel": [
+          {
+            "level": 0,
+            "nodes": 81,
+            "maxDefect": 0.10714
+          }
+        ],
+        "oracle": {
+          "maskMismatches": 0,
+          "maxValueDiff": 0.00001757417556391694
+        },
+        "closedLoop": {
+          "totalProbes": 64,
+          "arrivals": 64,
+          "arrivalRate": 1,
+          "stayedCount": 64,
+          "domainViolations": 0,
+          "controlViolations": 0,
+          "timeouts": 0,
+          "meanRealCost": 0.49218750000000006,
+          "meanHarmonicReal": 0.3175925576455277,
+          "meanValueGap": 0.02507951551967465,
+          "maxValueGap": 0.08460964879513017
+        }
+      },
+      "uniformFineEqGens": {
+        "label": "uniform_fine_eq_gens",
+        "nodes": 361,
+        "nx": 19,
+        "ny": 19,
+        "levels": 1,
+        "totalGenerations": 24,
+        "stopReason": "uniform_single_level",
+        "converged": true,
+        "peakEstimatedBytes": 294904,
+        "warmMs": 3077.4,
+        "totalReads": 112,
+        "totalSweeps": 2934,
+        "workSummary": {
+          "jacobiWork": 13037154,
+          "auditWork": 1039680,
+          "defectWork": 16200,
+          "prolongWork": 0,
+          "totalWork": 14093034
+        },
+        "defectByLevel": [
+          {
+            "level": 0,
+            "nodes": 361,
+            "maxDefect": 0.04545
+          }
+        ],
+        "oracle": {
+          "maskMismatches": 0,
+          "maxValueDiff": 0.000010515734717664316
+        },
+        "closedLoop": {
+          "totalProbes": 64,
+          "arrivals": 64,
+          "arrivalRate": 1,
+          "stayedCount": 64,
+          "domainViolations": 0,
+          "controlViolations": 0,
+          "timeouts": 0,
+          "meanRealCost": 0.4828125000000001,
+          "meanHarmonicReal": 0.31385270243387486,
+          "meanValueGap": 0.015506444033721693,
+          "maxValueGap": 0.04721700374738766
+        }
+      },
+      "uniformFineEqWork": {
+        "label": "uniform_fine_eq_work",
+        "nodes": 361,
+        "nx": 19,
+        "ny": 19,
+        "levels": 1,
+        "totalGenerations": 16,
+        "stopReason": "uniform_single_level",
+        "converged": true,
+        "peakEstimatedBytes": 294904,
+        "warmMs": 3344.3,
+        "totalReads": 81,
+        "totalSweeps": 2051,
+        "workSummary": {
+          "jacobiWork": 9106586,
+          "auditWork": 693120,
+          "defectWork": 16200,
+          "prolongWork": 0,
+          "totalWork": 9815906
+        },
+        "defectByLevel": [
+          {
+            "level": 0,
+            "nodes": 361,
+            "maxDefect": 0.04545
+          }
+        ],
+        "oracle": {
+          "maskMismatches": 0,
+          "maxValueDiff": 0.000011606356358551118
+        },
+        "closedLoop": {
+          "totalProbes": 64,
+          "arrivals": 64,
+          "arrivalRate": 1,
+          "stayedCount": 64,
+          "domainViolations": 0,
+          "controlViolations": 0,
+          "timeouts": 0,
+          "meanRealCost": 0.49843750000000003,
+          "meanHarmonicReal": 0.319597704550781,
+          "meanValueGap": 0.01708707331693849,
+          "maxValueGap": 0.05706896101556991
+        }
+      }
+    },
+    {
+      "problem": "static_flow",
+      "seed": 12346,
+      "workRatioFineToAdaptiveAtEqGens": 1.96,
+      "workRatioFineToAdaptiveAtEqWork": 1.11,
+      "winnerByPhysicalCost": {
+        "equalGenerations": "adaptive",
+        "equalWork": "adaptive"
+      },
+      "adaptive": {
+        "label": "adaptive",
+        "nodes": 320,
+        "nx": 16,
+        "ny": 20,
+        "levels": 4,
+        "totalGenerations": 24,
+        "stopReason": "memory_or_node_budget",
+        "converged": true,
+        "peakEstimatedBytes": 261472,
+        "warmMs": 2285.6,
+        "totalReads": 147,
+        "totalSweeps": 3596,
+        "workSummary": {
+          "jacobiWork": 8046970,
+          "auditWork": 656400,
+          "defectWork": 34350,
+          "prolongWork": 11392,
+          "totalWork": 8749112
+        },
+        "defectByLevel": [
+          {
+            "level": 0,
+            "nodes": 81,
+            "maxDefect": 0.13947
+          },
+          {
+            "level": 1,
+            "nodes": 140,
+            "maxDefect": 0.07964
+          },
+          {
+            "level": 2,
+            "nodes": 252,
+            "maxDefect": 0.06818
+          },
+          {
+            "level": 3,
+            "nodes": 320,
+            "maxDefect": 0.06818
+          }
+        ],
+        "oracle": {
+          "maskMismatches": 0,
+          "maxValueDiff": 0.000011299295565425638
+        },
+        "closedLoop": {
+          "totalProbes": 64,
+          "arrivals": 64,
+          "arrivalRate": 1,
+          "stayedCount": 64,
+          "domainViolations": 0,
+          "controlViolations": 0,
+          "timeouts": 0,
+          "meanRealCost": 0.4843750000000001,
+          "meanHarmonicReal": 0.3136989771870285,
+          "meanValueGap": 0.019123073747456983,
+          "maxValueGap": 0.04946475679200263
+        }
+      },
+      "uniformCoarse": {
+        "label": "uniform_coarse_eq_gens",
+        "nodes": 81,
+        "nx": 9,
+        "ny": 9,
+        "levels": 1,
+        "totalGenerations": 24,
+        "stopReason": "uniform_single_level",
+        "converged": true,
+        "peakEstimatedBytes": 66664,
+        "warmMs": 1421.8,
+        "totalReads": 138,
+        "totalSweeps": 3482,
+        "workSummary": {
+          "jacobiWork": 3374217,
+          "auditWork": 223560,
+          "defectWork": 3200,
+          "prolongWork": 0,
+          "totalWork": 3600977
+        },
+        "defectByLevel": [
+          {
+            "level": 0,
+            "nodes": 81,
+            "maxDefect": 0.10715
+          }
+        ],
+        "oracle": {
+          "maskMismatches": 0,
+          "maxValueDiff": 0.000016405445471656677
+        },
+        "closedLoop": {
+          "totalProbes": 64,
+          "arrivals": 64,
+          "arrivalRate": 1,
+          "stayedCount": 64,
+          "domainViolations": 0,
+          "controlViolations": 0,
+          "timeouts": 0,
+          "meanRealCost": 0.5,
+          "meanHarmonicReal": 0.32074339730831586,
+          "meanValueGap": 0.02447853511150325,
+          "maxValueGap": 0.08522225579139275
+        }
+      },
+      "uniformFineEqGens": {
+        "label": "uniform_fine_eq_gens",
+        "nodes": 361,
+        "nx": 19,
+        "ny": 19,
+        "levels": 1,
+        "totalGenerations": 24,
+        "stopReason": "uniform_single_level",
+        "converged": true,
+        "peakEstimatedBytes": 294904,
+        "warmMs": 3506.2,
+        "totalReads": 118,
+        "totalSweeps": 3377,
+        "workSummary": {
+          "jacobiWork": 16305287,
+          "auditWork": 866400,
+          "defectWork": 16200,
+          "prolongWork": 0,
+          "totalWork": 17187887
+        },
+        "defectByLevel": [
+          {
+            "level": 0,
+            "nodes": 361,
+            "maxDefect": 0.04545
+          }
+        ],
+        "oracle": {
+          "maskMismatches": 0,
+          "maxValueDiff": 0.000012193974023910759
+        },
+        "closedLoop": {
+          "totalProbes": 64,
+          "arrivals": 64,
+          "arrivalRate": 1,
+          "stayedCount": 64,
+          "domainViolations": 0,
+          "controlViolations": 0,
+          "timeouts": 0,
+          "meanRealCost": 0.49218750000000006,
+          "meanHarmonicReal": 0.31762173598352955,
+          "meanValueGap": 0.016945315604758003,
+          "maxValueGap": 0.05773911109149274
+        }
+      },
+      "uniformFineEqWork": {
+        "label": "uniform_fine_eq_work",
+        "nodes": 361,
+        "nx": 19,
+        "ny": 19,
+        "levels": 1,
+        "totalGenerations": 12,
+        "stopReason": "uniform_single_level",
+        "converged": true,
+        "peakEstimatedBytes": 294904,
+        "warmMs": 1973.4,
+        "totalReads": 67,
+        "totalSweeps": 1892,
+        "workSummary": {
+          "jacobiWork": 9347012,
+          "auditWork": 389880,
+          "defectWork": 16200,
+          "prolongWork": 0,
+          "totalWork": 9753092
+        },
+        "defectByLevel": [
+          {
+            "level": 0,
+            "nodes": 361,
+            "maxDefect": 0.04545
+          }
+        ],
+        "oracle": {
+          "maskMismatches": 0,
+          "maxValueDiff": 0.000012721863069997674
+        },
+        "closedLoop": {
+          "totalProbes": 64,
+          "arrivals": 64,
+          "arrivalRate": 1,
+          "stayedCount": 64,
+          "domainViolations": 0,
+          "controlViolations": 0,
+          "timeouts": 0,
+          "meanRealCost": 0.5093749999999999,
+          "meanHarmonicReal": 0.32406080157265316,
+          "meanValueGap": 0.01476848391771381,
+          "maxValueGap": 0.05631249519128795
+        }
+      }
+    },
+    {
+      "problem": "static_flow_energy",
+      "seed": 12345,
+      "workRatioFineToAdaptiveAtEqGens": 1.88,
+      "workRatioFineToAdaptiveAtEqWork": 1.04,
+      "winnerByPhysicalCost": {
+        "equalGenerations": "adaptive",
+        "equalWork": "adaptive"
+      },
+      "adaptive": {
+        "label": "adaptive",
+        "nodes": 306,
+        "nx": 18,
+        "ny": 17,
+        "levels": 4,
+        "totalGenerations": 24,
+        "stopReason": "memory_or_node_budget",
+        "converged": true,
+        "peakEstimatedBytes": 250060,
+        "warmMs": 2447,
+        "totalReads": 140,
+        "totalSweeps": 3912,
+        "workSummary": {
+          "jacobiWork": 9276358,
+          "auditWork": 499800,
+          "defectWork": 32050,
+          "prolongWork": 10592,
+          "totalWork": 9818800
+        },
+        "defectByLevel": [
+          {
+            "level": 0,
+            "nodes": 81,
+            "maxDefect": 0.18042
+          },
+          {
+            "level": 1,
+            "nodes": 132,
+            "maxDefect": 0.04962
+          },
+          {
+            "level": 2,
+            "nodes": 224,
+            "maxDefect": 0.03768
+          },
+          {
+            "level": 3,
+            "nodes": 306,
+            "maxDefect": 0.03786
+          }
+        ],
+        "oracle": {
+          "maskMismatches": 0,
+          "maxValueDiff": 0.00001065291771185084
+        },
+        "closedLoop": {
+          "totalProbes": 64,
+          "arrivals": 64,
+          "arrivalRate": 1,
+          "stayedCount": 64,
+          "domainViolations": 0,
+          "controlViolations": 0,
+          "timeouts": 0,
+          "meanRealCost": 0.5358478836647576,
+          "meanHarmonicReal": 0.33102527969407497,
+          "meanValueGap": 0.012579904049610277,
+          "maxValueGap": 0.03405617869537897
+        }
+      },
+      "uniformCoarse": {
+        "label": "uniform_coarse_eq_gens",
+        "nodes": 81,
+        "nx": 9,
+        "ny": 9,
+        "levels": 1,
+        "totalGenerations": 24,
+        "stopReason": "uniform_single_level",
+        "converged": true,
+        "peakEstimatedBytes": 66664,
+        "warmMs": 1646.7,
+        "totalReads": 144,
+        "totalSweeps": 3958,
+        "workSummary": {
+          "jacobiWork": 4266918,
+          "auditWork": 165240,
+          "defectWork": 3200,
+          "prolongWork": 0,
+          "totalWork": 4435358
+        },
+        "defectByLevel": [
+          {
+            "level": 0,
+            "nodes": 81,
+            "maxDefect": 0.13115
+          }
+        ],
+        "oracle": {
+          "maskMismatches": 0,
+          "maxValueDiff": 0.000016475582545805167
+        },
+        "closedLoop": {
+          "totalProbes": 64,
+          "arrivals": 64,
+          "arrivalRate": 1,
+          "stayedCount": 64,
+          "domainViolations": 0,
+          "controlViolations": 0,
+          "timeouts": 0,
+          "meanRealCost": 0.5461230612472159,
+          "meanHarmonicReal": 0.3359519454823156,
+          "meanValueGap": 0.019993527060202652,
+          "maxValueGap": 0.11277665357569555
+        }
+      },
+      "uniformFineEqGens": {
+        "label": "uniform_fine_eq_gens",
+        "nodes": 361,
+        "nx": 19,
+        "ny": 19,
+        "levels": 1,
+        "totalGenerations": 24,
+        "stopReason": "uniform_single_level",
+        "converged": true,
+        "peakEstimatedBytes": 294904,
+        "warmMs": 3770.6,
+        "totalReads": 136,
+        "totalSweeps": 3697,
+        "workSummary": {
+          "jacobiWork": 17503807,
+          "auditWork": 953040,
+          "defectWork": 16200,
+          "prolongWork": 0,
+          "totalWork": 18473047
+        },
+        "defectByLevel": [
+          {
+            "level": 0,
+            "nodes": 361,
+            "maxDefect": 0.04261
+          }
+        ],
+        "oracle": {
+          "maskMismatches": 0,
+          "maxValueDiff": 0.000013152875182664836
+        },
+        "closedLoop": {
+          "totalProbes": 64,
+          "arrivals": 64,
+          "arrivalRate": 1,
+          "stayedCount": 64,
+          "domainViolations": 0,
+          "controlViolations": 0,
+          "timeouts": 0,
+          "meanRealCost": 0.5497470931290904,
+          "meanHarmonicReal": 0.33763896812695543,
+          "meanValueGap": 0.01677347460213414,
+          "maxValueGap": 0.03991241809798385
+        }
+      },
+      "uniformFineEqWork": {
+        "label": "uniform_fine_eq_work",
+        "nodes": 361,
+        "nx": 19,
+        "ny": 19,
+        "levels": 1,
+        "totalGenerations": 13,
+        "stopReason": "uniform_single_level",
+        "converged": true,
+        "peakEstimatedBytes": 294904,
+        "warmMs": 2135.4,
+        "totalReads": 80,
+        "totalSweeps": 2082,
+        "workSummary": {
+          "jacobiWork": 9648447,
+          "auditWork": 563160,
+          "defectWork": 16200,
+          "prolongWork": 0,
+          "totalWork": 10227807
+        },
+        "defectByLevel": [
+          {
+            "level": 0,
+            "nodes": 361,
+            "maxDefect": 0.04325
+          }
+        ],
+        "oracle": {
+          "maskMismatches": 0,
+          "maxValueDiff": 0.000012693863076729262
+        },
+        "closedLoop": {
+          "totalProbes": 64,
+          "arrivals": 64,
+          "arrivalRate": 1,
+          "stayedCount": 64,
+          "domainViolations": 0,
+          "controlViolations": 0,
+          "timeouts": 0,
+          "meanRealCost": 0.5479956666807232,
+          "meanHarmonicReal": 0.33607086875418546,
+          "meanValueGap": 0.013574439350088056,
+          "maxValueGap": 0.04338721423392766
+        }
+      }
+    },
+    {
+      "problem": "double_integrator",
+      "seed": 12345,
+      "workRatioFineToAdaptiveAtEqGens": 3.2,
+      "workRatioFineToAdaptiveAtEqWork": 1.09,
+      "winnerByPhysicalCost": {
+        "equalGenerations": "adaptive",
+        "equalWork": "adaptive"
+      },
+      "adaptive": {
+        "label": "adaptive",
+        "nodes": 320,
+        "nx": 20,
+        "ny": 16,
+        "levels": 5,
+        "totalGenerations": 30,
+        "stopReason": "memory_or_node_budget",
+        "converged": true,
+        "peakEstimatedBytes": 261472,
+        "warmMs": 2366.8,
+        "totalReads": 198,
+        "totalSweeps": 5366,
+        "workSummary": {
+          "jacobiWork": 8035325,
+          "auditWork": 711120,
+          "defectWork": 22170,
+          "prolongWork": 12496,
+          "totalWork": 8781111
+        },
+        "defectByLevel": [
+          {
+            "level": 0,
+            "nodes": 81,
+            "maxDefect": 0.90909
+          },
+          {
+            "level": 1,
+            "nodes": 108,
+            "maxDefect": 0.90909
+          },
+          {
+            "level": 2,
+            "nodes": 143,
+            "maxDefect": 0.87516
+          },
+          {
+            "level": 3,
+            "nodes": 210,
+            "maxDefect": 0.88461
+          },
+          {
+            "level": 4,
+            "nodes": 320,
+            "maxDefect": 0.88461
+          }
+        ],
+        "oracle": {
+          "maskMismatches": 0,
+          "maxValueDiff": 0.00005994051697733038
+        },
+        "closedLoop": {
+          "totalProbes": 64,
+          "arrivals": 64,
+          "arrivalRate": 1,
+          "stayedCount": 64,
+          "domainViolations": 0,
+          "controlViolations": 0,
+          "timeouts": 0,
+          "meanRealCost": 1.4937500000000008,
+          "meanHarmonicReal": 0.5558212786351362,
+          "meanValueGap": 0.005711854381622648,
+          "maxValueGap": 0.05104787303111552
+        }
+      },
+      "uniformCoarse": {
+        "label": "uniform_coarse_eq_gens",
+        "nodes": 81,
+        "nx": 9,
+        "ny": 9,
+        "levels": 1,
+        "totalGenerations": 30,
+        "stopReason": "uniform_single_level",
+        "converged": true,
+        "peakEstimatedBytes": 66664,
+        "warmMs": 1861.6,
+        "totalReads": 208,
+        "totalSweeps": 5972,
+        "workSummary": {
+          "jacobiWork": 5050917,
+          "auditWork": 252720,
+          "defectWork": 1920,
+          "prolongWork": 0,
+          "totalWork": 5305557
+        },
+        "defectByLevel": [
+          {
+            "level": 0,
+            "nodes": 81,
+            "maxDefect": 0.90909
+          }
+        ],
+        "oracle": {
+          "maskMismatches": 0,
+          "maxValueDiff": 0.00006441368456233665
+        },
+        "closedLoop": {
+          "totalProbes": 64,
+          "arrivals": 64,
+          "arrivalRate": 1,
+          "stayedCount": 64,
+          "domainViolations": 0,
+          "controlViolations": 0,
+          "timeouts": 0,
+          "meanRealCost": 1.8203124999999996,
+          "meanHarmonicReal": 0.596434167039293,
+          "meanValueGap": 0.003728799269397251,
+          "maxValueGap": 0.07399616392587652
+        }
+      },
+      "uniformFineEqGens": {
+        "label": "uniform_fine_eq_gens",
+        "nodes": 361,
+        "nx": 19,
+        "ny": 19,
+        "levels": 1,
+        "totalGenerations": 30,
+        "stopReason": "uniform_single_level",
+        "converged": true,
+        "peakEstimatedBytes": 294904,
+        "warmMs": 4674.2,
+        "totalReads": 242,
+        "totalSweeps": 7078,
+        "workSummary": {
+          "jacobiWork": 26965978,
+          "auditWork": 1126320,
+          "defectWork": 9720,
+          "prolongWork": 0,
+          "totalWork": 28102018
+        },
+        "defectByLevel": [
+          {
+            "level": 0,
+            "nodes": 361,
+            "maxDefect": 0.90909
+          }
+        ],
+        "oracle": {
+          "maskMismatches": 0,
+          "maxValueDiff": 0.000036720712437321446
+        },
+        "closedLoop": {
+          "totalProbes": 64,
+          "arrivals": 64,
+          "arrivalRate": 1,
+          "stayedCount": 64,
+          "domainViolations": 0,
+          "controlViolations": 0,
+          "timeouts": 0,
+          "meanRealCost": 1.826562500000001,
+          "meanHarmonicReal": 0.5965521689122538,
+          "meanValueGap": 0.0018785273351951356,
+          "maxValueGap": 0.02973796871458889
+        }
+      },
+      "uniformFineEqWork": {
+        "label": "uniform_fine_eq_work",
+        "nodes": 361,
+        "nx": 19,
+        "ny": 19,
+        "levels": 1,
+        "totalGenerations": 9,
+        "stopReason": "uniform_single_level",
+        "converged": true,
+        "peakEstimatedBytes": 294904,
+        "warmMs": 1725.9,
+        "totalReads": 74,
+        "totalSweeps": 2222,
+        "workSummary": {
+          "jacobiWork": 9298277,
+          "auditWork": 259920,
+          "defectWork": 9720,
+          "prolongWork": 0,
+          "totalWork": 9567917
+        },
+        "defectByLevel": [
+          {
+            "level": 0,
+            "nodes": 361,
+            "maxDefect": 0.90909
+          }
+        ],
+        "oracle": {
+          "maskMismatches": 0,
+          "maxValueDiff": 0.00009251020259559706
+        },
+        "closedLoop": {
+          "totalProbes": 64,
+          "arrivals": 64,
+          "arrivalRate": 1,
+          "stayedCount": 64,
+          "domainViolations": 0,
+          "controlViolations": 0,
+          "timeouts": 0,
+          "meanRealCost": 2.3484375,
+          "meanHarmonicReal": 0.6282043542696734,
+          "meanValueGap": 0.0019903614129147887,
+          "maxValueGap": 0.06670812685192506
+        }
+      }
+    }
+  ]
+}

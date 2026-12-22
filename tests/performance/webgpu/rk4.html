@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ControlLab · RK4 em lote</title>
+<style>
+body{font:17px/1.55 system-ui;max-width:48rem;margin:5vh auto;padding:1rem;background:#10202e;color:#edf7ff}
+small,a{color:#7ddacd}button,select{font:inherit;background:#a0ecdb;color:#10202e;padding:.6rem;border:0;border-radius:.4rem;margin:.3rem}
+table{width:100%;font-variant-numeric:tabular-nums}th,td{padding:.35rem;text-align:right;border-bottom:1px solid #385262}th:first-child,td:first-child{text-align:left}pre{padding:1rem;background:#172f42;white-space:pre-wrap;overflow-wrap:anywhere;font-size:.86rem}
+</style>
+<small>CONTROLLAB / WG-02</small>
+<h1>Um passo de integração em lote</h1>
+<p>Rust/WASM em f64 e WebGPU em f32. Cada estado é propagado com todas as ações em três sistemas sintéticos. A referência analítica verifica estados, custos e indicadores.</p>
+<label>Estados por perfil <select id="size"><option>16</option><option selected>256</option><option>1024</option></select></label>
+<button id="run">Executar</button>
+<button id="save" disabled>Salvar JSON</button>
+<p id="status" role="status">Aguardando. O ensaio roda localmente.</p>
+<table hidden><caption>Mediana por lote em ms · 9 repetições</caption>
+<thead><tr><th>Perfil</th><th>Rust</th><th>WebGPU</th><th>Rust / GPU</th></tr></thead><tbody></tbody></table>
+<p>Salve o JSON para conservar as amostras e os erros numéricos. Razões acima de 1 indicam menor tempo do WebGPU neste ensaio. Em adaptador por software, use apenas a validação numérica.</p>
+<pre id="report">O tempo por lote inclui transferências. O programa GPU é especializado e o Rust interpreta o grafo da dinâmica. Não extrapole para o treinamento completo.</pre>
+<script type="module" src="rk4.mjs"></script>
+</html>

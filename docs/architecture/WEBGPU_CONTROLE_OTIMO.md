@@ -50,3 +50,25 @@ Li o registro Rust/SIMD de `fe2beaef3366da9cbeec408f2fc778dcc1be7507`. Para o pr
 | MAX06 · `65794c0a7a9af2b1e86076347ea3855671ff9f78` | Contexto das decisões de GN. Nenhum fator de aceleração cruzado disponível. |
 
 Para comparar o forward da MLP isoladamente, registrar SHA do código e hash do binário, dimensões, ativações, pesos e entradas idênticos, precisão e fronteiras do cronômetro. O crítico sintético do WG-01 não corresponde à MLP candidata. A comparação ponta a ponta de VI terá registro próprio. Sem pedido de mudança na ABI ou no Worker. Uma proposta compartilhada deve identificar o produtor, o consumidor, os arquivos afetados e a decisão de ambas as frentes antes da integração.
+
+## WG-02 · 22/12 UTC · Piloto RK4 em andamento
+
+Base consultada `c8bfc233992ecafc97a701a8e8e67d0332ff2ee1`. Referência de execução Rust da prévia com SHA-256 `e14ac9a5e92bd35c1765c6b2aada70d9052bcd2cebf26e06f3561568f2acb76d`, igual aos binários de MAX03 e MAX04 no [relatório MAX05](../audits/FASE_13_MAX05_GPI_GN_WORKER.md). Sem nova interface ou alteração solicitada ao Fuzzy. Não há identificação desta referência com o protótipo SIMD.
+
+### Reprodução
+
+Na raiz do projeto, com o binário correspondente em web/dist/wasm, execute:
+
+```sh
+node tests/performance/webgpu/pack.mjs web/dist/wasm/optimal_control_rust.wasm ControlLab_WG02.html
+```
+
+O gerador confere o hash e cria um arquivo independente sem sobrescrever outro. Abra a cópia local em navegador com WebGPU, escolha 16, 256 ou 1024 estados e salve o JSON. Se a política local restringir WebGPU, sirva somente a pasta da cópia em localhost. Registrar junto o hardware, versão do SO, alimentação e navegador. Um adaptador desconhecido não comprova GPU física.
+
+### Contrato e limites
+
+- 6×2 e 12×4 usam cadeias independentes de três integradores. 20×4 usa quatro de cinco. Estados uniformes em [-1,1], semente 12345, ações cartesianas {-1,0,1} em cada canal, h = 0,1, custo unitário e controle constante. Mesmos valores de entrada f32 ampliados exatamente para o Rust f64. Não equivalem aos casos de aeronaves.
+- O oráculo é o polinômio de estabilidade RK4 até grau quatro no sistema aumentado pelo controle constante. Com cinco integradores a solução contínua também teria termo de grau cinco. Os limites [-2,2] e o alvo [1,5; 1,7] em cada coordenada permanecem inativos. Não usar o shader para eventos ou estados arbitrários. Cada execução verifica todos os sucessores e custos com erro absoluto até 1e-12 em Rust e 1e-6 em WGSL, além dos dois indicadores exatos.
+- A função publicada cl_vi_rk4_batch interpreta a fita, enquanto o shader é especializado. O tempo de lote inclui cópia das entradas, execução e leitura dos sucessores, custos e indicadores em JS f64, após preparação. A primeira amostra fica separada das nove seguintes, alternando a ordem das rotas. wasmCallOnly exclui cópias e não deve ser comparado com gpuTotal. Sem tempo GPU puro, inferência, seleção de ação ou treino. A resolução do relógio pode limitar lotes pequenos.
+- [Resultados brutos](../../tests/performance/webgpu/swiftshader-wg02.json) de Chromium 131, SwiftShader, fallback verdadeiro. Todos os nove pares de perfil e lote passaram. No lote 1024, erros máximos de 4,45e-16 ou menos no Rust e 7,47e-8 ou menos no WebGPU. A F9 reproduziu as 2.736 transições do lote 16 e aceitou o protótipo isolado.
+- Pendente medir GPU física, conferir os casos de restrição e alvo ativos e obter uma comparação que isole a especialização da dinâmica. Não promover, concluir WG-02 nem inferir ganho sobre o motor atual a partir deste ensaio.

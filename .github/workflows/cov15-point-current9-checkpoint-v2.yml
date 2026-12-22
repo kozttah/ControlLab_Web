@@ -1,0 +1,324 @@
+name: PointLQR-Worker-Current9 fixed checkpoint diagnostic (manual readonly)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: pointlqr-worker-current9
+  cancel-in-progress: false
+
+jobs:
+  current9:
+    if: github.repository == 'kozttah/ControlLab_Web' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      PRODUCT_PARENT: 5223f290a2a78944405c8a00132de406ae41ac83
+      CANDIDATE_SOURCE: ef38b7227581fe6fff4fa9fe50258f9604156b8b
+      CANDIDATE_TREE: b38fcd9e11facc7ad76896ad6262bcb1c38ba776
+      EXPECTED_MANIFEST: 712680b0ab47127e40e25a6241c4d44e8bcc6414a7816374b238280e6ee14361
+      FUNCTIONAL_CI_RUN_ID: "51111163673"
+      EXPECTED_CHROMIUM: '151.0.7922.34'
+      RUSTUP_TOOLCHAIN: '1.100.1'
+      CONTROLLAB_BROWSER: chromium
+      PYTHONDONTWRITEBYTECODE: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ env.CANDIDATE_SOURCE }}
+      - name: Check approved input; no source writes
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          for s in "$PRODUCT_PARENT" "$CANDIDATE_SOURCE" "$CANDIDATE_TREE"; do [[ "$s" =~ ^[a-f0-9]{40}$ ]]; done
+          [[ "$PRODUCT_PARENT" == 5223f290a2a78944405c8a00132de406ae41ac83 ]]
+          [[ "$EXPECTED_MANIFEST" =~ ^[a-f0-9]{64}$ ]]
+          [[ "$FUNCTIONAL_CI_RUN_ID" =~ ^[0-9]+$ ]]
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SOURCE"
+          test "$(git rev-parse HEAD^)" = "$PRODUCT_PARENT"
+          git merge-base --is-ancestor "$PRODUCT_PARENT" HEAD
+          test "$(git rev-parse HEAD^{tree})" = "$CANDIDATE_TREE"
+          test -z "$(git status --porcelain)"
+          ci=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$FUNCTIONAL_CI_RUN_ID")
+          jq -e --arg sha "$PRODUCT_PARENT" '.head_sha == $sha and .conclusion == "success" and .path == ".github/workflows/ci.yml"' <<< "$ci" >/dev/null
+          root=tests/performance/current9
+          actual=$(git diff --no-renames --name-status "$PRODUCT_PARENT" HEAD)
+          expected=$(printf 'A\t%s\n' "$root/README.md" "$root/current9_producer_case.py" "$root/point_current9.py")
+          test "$actual" = "$expected"
+          for f in README.md current9_producer_case.py point_current9.py; do test -f "$root/$f" && test ! -L "$root/$f"; done
+          sha256sum -c - <<'HASHES'
+          40e1959e1a3884064c906ae9ef3961385bcd8d20a6dcd194655b772873e6ba0f  tests/performance/current9/README.md
+          b1f30af54d1b8458382aec5d82c2c4c4e9dd0fa7411b36e3df186b0f2af1470a  tests/performance/current9/current9_producer_case.py
+          aaee464f469e65f91c628f6ad01ccbe360beea329d67a3d58803a50326841933  tests/performance/current9/point_current9.py
+          HASHES
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '24.22.1'}
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with: {python-version: '3.12.14'}
+      - name: One readonly release build and one approved Chromium binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -m 700 "$RUNNER_TEMP/current9-private"
+          private="$RUNNER_TEMP/current9-private"
+          if ! (
+            python -m pip install -r scripts/requirements-ci.lock -r scripts/requirements-browser.lock
+            python -m playwright install --with-deps chromium
+            rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustfmt --target wasm32-unknown-unknown
+            npm --prefix web ci
+            npm --prefix web run build
+            python scripts/build_release.py --verify
+          ) > "$private/preparation.log" 2>&1; then
+            echo "Current9 preparation failed; private logs withheld"
+            exit 1
+          fi
+          printf '%s  %s\n' "$EXPECTED_MANIFEST" web/dist/release-manifest.json | sha256sum -c -
+          jq -e '(.assets | length) == 48 and ([.assets[].path] | unique | length) == 48' web/dist/release-manifest.json >/dev/null
+          bin=$(python - <<'PY'
+          from playwright.sync_api import sync_playwright
+          with sync_playwright() as p:
+              print(p.chromium.executable_path)
+          PY
+          )
+          test -x "$bin"
+          test "$("$bin" --version | awk '{print $NF}')" = "$EXPECTED_CHROMIUM"
+          printf 'CONTROLLAB_CHROMIUM=%s\n' "$bin" >> "$GITHUB_ENV"
+          git diff --exit-code HEAD
+      - name: Diagnose exact Current9 roster with fixed checkpoints
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          private="$RUNNER_TEMP/current9-private"
+          public="$RUNNER_TEMP/current9-public"
+          lock="$private/trusted.lock.json"
+          results="$private/results"
+          test ! -e "$public"
+          mkdir -m 700 "$public" "$private/checkpoints"
+          export CURRENT9_CHECKPOINT_DIR="$private/checkpoints"
+          export PYTHONPATH="$PWD:$private" PYTEST_PLUGINS=current9_checkpoint
+          cat > "$private/current9_checkpoint.py" <<'PYPLUGIN'
+          """Private diagnostic launcher and passive pytest observer; never publish RPC data."""
+          
+          import json
+          import os
+          from pathlib import Path
+          import runpy
+          import sys
+          
+          import pytest
+          
+          ROOT = Path.cwd() / "tests/performance/current9"
+          FILES = {
+              (ROOT / "point_current9.py").resolve(): (
+                  "producer",
+                  frozenset(
+                      "canon sha put git fixtures freeze check_lock request strict_provenance "
+                      "checked_response strip_timing stage_summary capture check_diagnostic check_pair "
+                      "rollout_args paired_arms compare_replay safe_assets asset_receipt produce "
+                      "manifest_lines verify_only main <module>".split()
+                  ),
+              ),
+              (ROOT / "current9_producer_case.py").resolve(): (
+                  "test",
+                  frozenset({"test_produce_current9"}),
+              ),
+          }
+          STAGES = ("freeze", "check", "collect", "run", "verify")
+          
+          
+          def traceback_markers(exc):
+              # Exact trusted source paths/functions only; output fixed labels and source
+              # line numbers, never text, paths, local variables, DTOs or exception args.
+              out = []
+              tb = exc.__traceback__
+              while tb is not None:
+                  code = tb.tb_frame.f_code
+                  allowed = FILES.get(Path(code.co_filename).resolve())
+                  if allowed is not None and code.co_name in allowed[1]:
+                      out.append(
+                          {"source": allowed[0], "function": code.co_name, "line": tb.tb_lineno}
+                      )
+                  tb = tb.tb_next
+              return out
+          
+          
+          def save(name, value):
+              path = Path(os.environ["CURRENT9_CHECKPOINT_DIR"]) / name
+              with path.open("x") as f:
+                  json.dump(value, f, sort_keys=True)
+          
+          
+          @pytest.hookimpl(hookwrapper=True)
+          def pytest_runtest_makereport(item, call):
+              outcome = yield
+              report = outcome.get_result()
+              if report.when in ("setup", "call", "teardown"):
+                  # The exact source runs one test. A duplicate report is a diagnostic
+                  # failure (exclusive write), not silently accepted.
+                  marks = (
+                      traceback_markers(call.excinfo.value) if call.excinfo is not None else []
+                  )
+                  save(
+                      "test-" + report.when + ".json",
+                      {"passed": report.passed is True, "markers": marks},
+                  )
+          
+          
+          def pytest_collection_finish(session):
+              if os.environ.get("CURRENT9_COLLECTION_ONLY") == "1":
+                  expected = (
+                      len(session.items) == 1
+                      and session.items[0].name == "test_produce_current9"
+                      and Path(session.items[0].path).resolve()
+                      == (ROOT / "current9_producer_case.py").resolve()
+                  )
+                  save("collection.json", {"exact_test_collected": expected})
+          
+          
+          def launch():
+              stage = sys.argv[1]
+              assert stage in STAGES
+              c9 = ROOT / "point_current9.py"
+              # Match direct python SCRIPT.py import semantics under pytest importlib.
+              sys.path.insert(0, str(c9.parent))
+              if stage == "collect":
+                  os.environ["CURRENT9_COLLECTION_ONLY"] = "1"
+                  code = pytest.main(
+                      ["-q", "--collect-only", str(c9.with_name("current9_producer_case.py"))]
+                  )
+                  if code != 0:
+                      raise SystemExit(code)
+                  assert json.loads(
+                      (
+                          Path(os.environ["CURRENT9_CHECKPOINT_DIR"]) / "collection.json"
+                      ).read_bytes()
+                  ) == {"exact_test_collected": True}
+                  return
+              sys.argv = [str(c9), *sys.argv[1:]]
+              try:
+                  runpy.run_path(str(c9), run_name="__main__")
+              except SystemExit:
+                  # Preserve pytest exit codes and all original process exit semantics.
+                  raise
+              except Exception as exc:
+                  save("command-" + stage + ".json", {"markers": traceback_markers(exc)})
+                  raise
+          
+          
+          if __name__ == "__main__":
+              launch()
+          PYPLUGIN
+          printf '%s  %s\n' 827e903f65dbc642a4b3a6772629e818cfd053e58218c27843ceff8d3f8a0151 "$private/current9_checkpoint.py" | sha256sum -c -
+          gate_ok=true
+          run_stage() {
+            local stage="$1"
+            if [ "$gate_ok" != true ]; then return 0; fi
+            local passed=true
+            if ! python "$private/current9_checkpoint.py" "$@" > "$private/$stage.private.log" 2>&1; then
+              passed=false
+              gate_ok=false
+            fi
+            printf '{"attempted":true,"passed":%s}\n' "$passed" > "$CURRENT9_CHECKPOINT_DIR/status-$stage.json"
+          }
+          run_stage freeze "$CANDIDATE_SOURCE" "$EXPECTED_MANIFEST" "$EXPECTED_CHROMIUM" "$lock"
+          run_stage check "$lock"
+          run_stage collect
+          run_stage run "$lock" "$results"
+          run_stage verify "$results" --lock "$lock"
+          if [ "$gate_ok" = true ]; then
+            passed=true
+            if ! jq -e '.series == "PointLQR-Worker-Current9" and
+              (.profiles | length) == 9 and
+              ([.profiles[].pairs | length] | all(. == 5)) and
+              .cold_start == "not_run" and .memory == "not_run"' "$results/receipt-sanitized.json" > "$private/receipt-check.private.log" 2>&1; then
+              passed=false
+              gate_ok=false
+            fi
+            printf '{"attempted":true,"passed":%s}\n' "$passed" > "$CURRENT9_CHECKPOINT_DIR/status-receipt.json"
+          fi
+          # Build public data from fixed selectors only. Unknown shape fails
+          # closed without copying any source values or exception text.
+          python - "$public/checkpoint.json" <<'PY'
+          import json,os,sys
+          from pathlib import Path
+          p=Path(os.environ["CURRENT9_CHECKPOINT_DIR"])
+          stages=("freeze","check","collect","run","verify","receipt")
+          phase_names=("setup","call","teardown")
+          allowed={
+              "producer":set("canon sha put git fixtures freeze check_lock request strict_provenance checked_response strip_timing stage_summary capture check_diagnostic check_pair rollout_args paired_arms compare_replay safe_assets asset_receipt produce manifest_lines verify_only main <module>".split()),
+              "test":{"test_produce_current9"}}
+          def read(f):
+              return json.loads(f.read_bytes())
+          def marker(raw):
+              assert isinstance(raw,list) and len(raw)<=32
+              result=[]
+              for x in raw:
+                  assert set(x)=={"source","function","line"}
+                  assert x["source"] in allowed and x["function"] in allowed[x["source"]]
+                  assert type(x["line"]) is int and 1<=x["line"]<=(600 if x["source"]=="producer" else 20)
+                  result.append({"source":x["source"],"function":x["function"],"line":x["line"]})
+              return result
+          commands={}
+          tests={}
+          marker_validation=True
+          exact_test_collected=False
+          try:
+              for stage in stages:
+                  f=p/f"status-{stage}.json"
+                  x=read(f) if f.is_file() else {"attempted":False,"passed":False}
+                  assert set(x)=={"attempted","passed"} and all(type(v) is bool for v in x.values())
+                  assert not x["passed"] or x["attempted"]
+                  commands[stage]={"attempted":x["attempted"],"passed":x["passed"]}
+                  e=p/f"command-{stage}.json"
+                  if e.is_file():
+                      x=read(e);assert set(x)=={"markers"}
+                      commands[stage]["markers"]=marker(x["markers"])
+              f=p/"collection.json"
+              if f.is_file():
+                  x=read(f);assert set(x)=={"exact_test_collected"} and type(x["exact_test_collected"]) is bool
+                  exact_test_collected=x["exact_test_collected"]
+              if commands["collect"]["passed"]:
+                  assert exact_test_collected
+              for phase in phase_names:
+                  f=p/f"test-{phase}.json"
+                  if f.is_file():
+                      x=read(f);assert set(x)=={"passed","markers"} and type(x["passed"]) is bool
+                      tests[phase]={"passed":x["passed"],"markers":marker(x["markers"])}
+              if commands["run"]["passed"]:
+                  assert set(tests)==set(phase_names) and all(x["passed"] for x in tests.values())
+          except (AssertionError,KeyError,TypeError,ValueError,AttributeError,OSError):
+              commands={}
+              tests={}
+              marker_validation=False
+              exact_test_collected=False
+          receipt={"diagnostic_only":True,"promotion_evidence":False,"timing_evidence":False,
+              "source":os.environ["CANDIDATE_SOURCE"],"tree":os.environ["CANDIDATE_TREE"],
+              "manifest_sha256":os.environ["EXPECTED_MANIFEST"],
+              "marker_validation":marker_validation,"exact_test_collected":exact_test_collected,"commands":commands,"test_phases":tests}
+          with open(sys.argv[1],"x") as f:
+              json.dump(receipt,f,sort_keys=True)
+          if not marker_validation or not all(x["attempted"] and x["passed"] for x in commands.values()):
+              raise SystemExit(1)
+          PY
+          test "$gate_ok" = true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: pointlqr-worker-current9-checkpoint-sanitized-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: error
+          retention-days: 7
+          path: ${{ runner.temp }}/current9-public/checkpoint.json
+      - name: Remove private runner material
+        if: always()
+        shell: bash
+        run: rm -rf -- "$RUNNER_TEMP/current9-private"

@@ -7049,8 +7049,12 @@
         "WP-P13-COV15-ADAPT-02-F9-WORKER"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && npm --prefix web run build && python -m pytest -q tests/oracles/test_rust_cov_base.py tests/wasm/test_rust_cov_worker.py tests/performance/test_rust_cov_profiles.py tests/performance/test_optimal_control_budget.py && mkdir -p reports && python -m pytest -q tests/performance/test_rust_max_hybrid_matrix.py --junitxml=reports/MAX17A.xml && python tests/performance/check_rust_max_hybrid_matrix.py --roster tests/performance/rust_max_hybrid_roster.json --junit reports/MAX17A.xml --corpus tests/performance/rust_max_hybrid_corpus.json",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/FASE_13_RUST_MAX_HIBRIDA.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/FASE_13_RUST_MAX_HIBRIDA.md",
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-MAX-17A-F9-HYBRID-MATRIX.md",
+      "assessed_commit": "9c0ca5dcb09ff6e51b598249bd69e48136ef78ee",
+      "acceptance_scope": "factual_hybrid_inventory_pinned_rosters_literal_38_268_worker_extra_5_cases_reuse_adapt_joint_ring_documented_nd_no_auto_no_cov15_max20_close"
     },
     {
       "wp_id": "WP-P13-MAX-18A-F1-HYBRID-AUTO",

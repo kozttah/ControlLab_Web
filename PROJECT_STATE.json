@@ -7132,6 +7132,118 @@
       "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && npm --prefix web run build && python -m pytest -q tests/oracles/test_rust_cov_base.py tests/wasm/test_rust_cov_worker.py tests/e2e/test_rust_cov_ui.py tests/e2e/test_adaptive_ram.py tests/performance/test_rust_cov_profiles.py && mkdir -p reports && python -m pytest -q tests/e2e/test_rust_max_hybrid_report.py --junitxml=reports/MAX20A.xml && python -c \"import xml.etree.ElementTree as E; r=E.parse('reports/MAX20A.xml').getroot(); assert r.findall('.//testcase') and not any(r.findall('.//'+tag) for tag in ('skipped','failure','error'))\"",
       "status": "PENDING",
       "origin_ref": "docs/architecture/FASE_13_RUST_MAX_HIBRIDA.md"
+    },
+    {
+      "wp_id": "WP-P13-WG-I01-F7-CAPABILITY",
+      "front": "f7-worker-bridge",
+      "phase": "V2.0-Phase-13",
+      "title": "Provar capacidade WebGPU real isolada no Worker",
+      "allowed_paths": [
+        "web/worker/",
+        "web/bridge/",
+        "tests/unit/f7/",
+        "docs/audits/handoffs/WP-P13-WG-I01-F7-CAPABILITY.md"
+      ],
+      "dependencies": [
+        "WP-P13-MAX-19A-F8-HYBRID-UI"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && npm --prefix web run typecheck && node --test tests/unit/f7/webgpu_capability.test.ts && npm --prefix web run build",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_INTEGRACAO.md"
+    },
+    {
+      "wp_id": "WP-P13-WG-I02-F1-CONTRACT",
+      "front": "f1-core-io",
+      "phase": "V2.0-Phase-13",
+      "title": "Propor contrato explícito e proveniência de GPU",
+      "allowed_paths": [
+        "control_lab/core/",
+        "control_lab/io/",
+        "control_lab/diagnostics/",
+        "tests/unit/f1/",
+        "docs/audits/handoffs/WP-P13-WG-I02-F1-CONTRACT.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-I01-F7-CAPABILITY"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f1/test_webgpu_optimal_contract.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_INTEGRACAO.md"
+    },
+    {
+      "wp_id": "WP-P13-WG-I03-F6-SCIENCE",
+      "front": "f6-optimization-lmi",
+      "phase": "V2.0-Phase-13",
+      "title": "Validar referência f64 e política de decisão mista em perfil estreito",
+      "allowed_paths": [
+        "control_lab/optimization/",
+        "tests/unit/f6/",
+        "docs/audits/handoffs/WP-P13-WG-I03-F6-SCIENCE.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-I02-F1-CONTRACT"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f6/test_webgpu_optimal_mixed_decision.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_INTEGRACAO.md"
+    },
+    {
+      "wp_id": "WP-P13-WG-I04-F7-ASYNC",
+      "front": "f7-worker-bridge",
+      "phase": "V2.0-Phase-13",
+      "title": "Integrar fronteira assíncrona WebGPU com fallback e validação",
+      "allowed_paths": [
+        "web/worker/",
+        "web/bridge/",
+        "tests/unit/f7/",
+        "docs/audits/handoffs/WP-P13-WG-I04-F7-ASYNC.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-I03-F6-SCIENCE"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && npm --prefix web run typecheck && node --test tests/unit/f7/webgpu_optimal_async.test.ts && npm --prefix web run build",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_INTEGRACAO.md"
+    },
+    {
+      "wp_id": "WP-P13-WG-I05-F8-EXPLICIT",
+      "front": "f8-ui-charts",
+      "phase": "V2.0-Phase-13",
+      "title": "Expor seletor experimental e execução efetiva por etapa",
+      "allowed_paths": [
+        "web/features/optimal_control/",
+        "web/app/",
+        "tests/unit/f8/",
+        "docs/audits/handoffs/WP-P13-WG-I05-F8-EXPLICIT.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-I04-F7-ASYNC"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && npm --prefix web run typecheck && node --test tests/unit/f8/webgpu_optimal_ui.test.ts && npm --prefix web run build",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_INTEGRACAO.md"
+    },
+    {
+      "wp_id": "WP-P13-WG-I06-F9-MATRIX",
+      "front": "f9-integration-qa",
+      "phase": "V2.0-Phase-13",
+      "title": "Auditar ciência, Worker e desempenho do perfil inicial",
+      "allowed_paths": [
+        "contracts/",
+        "tests/oracles/",
+        "tests/wasm/",
+        "tests/e2e/",
+        "tests/performance/webgpu_product/",
+        "docs/audits/",
+        "docs/architecture/",
+        "docs/audits/handoffs/WP-P13-WG-I06-F9-MATRIX.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-I05-F8-EXPLICIT"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && npm --prefix web run build && python -m pytest -q tests/oracles/test_webgpu_optimal.py tests/wasm/test_webgpu_capability_worker.py tests/wasm/test_webgpu_optimal_worker.py tests/e2e/test_webgpu_optimal_ui.py tests/performance/webgpu_product/test_profile_qualification.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_INTEGRACAO.md"
     }
   ],
   "audit_history": [

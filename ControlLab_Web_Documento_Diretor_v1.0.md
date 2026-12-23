@@ -1032,3 +1032,9 @@ A [revisão da ADR-013](https://github.com/kozttah/ControlLab_Web/blob/main/docs
 # Adendo normativo — Trilha aditiva de qualificação híbrida Rust/WASM (Fase 13, 23/12/2026)
 
 A [trilha híbrida aprovada pelo coordenador](https://github.com/kozttah/ControlLab_Web/blob/main/docs/architecture/FASE_13_RUST_MAX_HIBRIDA.md) preserva os resultados aceitos, o motor Python de referência e os contratos originais. Permite evidência complementar de carga agregada em ambiente isolado para qualificar células na trilha aditiva, com identificação precisa e sem equipará-la a RSS/PSS. Promoção Rust no Automático depende de evidência e aprovação por célula, não de extrapolação. Os gates anteriores, exit original da Fase 13 e suas dependências permanecem intactos. A abertura não concede aceite nem altera stable.
+
+
+
+# Adendo normativo — Trilha aditiva de integração WebGPU (Fase 13, 23/12/2026)
+
+A [trilha aditiva de integração WebGPU](https://github.com/kozttah/ControlLab_Web/blob/main/docs/architecture/FASE_13_WEBGPU_INTEGRACAO.md) atende à solicitação do coordenador de incorporar WebGPU aos métodos de Controle Ótimo da frente Rust/WASM, sem alterar a frente EPI/MEPI, a fila experimental WG-01–07, os aceites anteriores, a stable, o orçamento ou o exit original da Fase 13. Cada perfil exige validação científica independente, dispositivos/recursos e execução efetiva no Worker. O Automático permanece inalterado até decisão por célula validada e autorização separada. A abertura não concede aceite nem constitui liberação de outro motor.

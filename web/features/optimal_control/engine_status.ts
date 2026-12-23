@@ -57,6 +57,8 @@ export interface FormattedExecutionProvenance {
   detail: string;
   isFallback: boolean;
   isHybrid: boolean;
+  qualificationNote: string;
+  aggregateCountsSummary: string;
   hasActorStage: boolean;
   stages: StageDiagnosticView[];
   exportedDiagnostic: {
@@ -88,6 +90,7 @@ const FALLBACK_COPY: Record<string, string> = {
   terminal_setup_uses_python_reference: "A preparação do alvo LQR é calculada em Python.",
   terminal_lqr_uses_python_reference: "Alvo LQR terminal executado no motor Python de referência.",
   rust_native_unavailable: "Executado em Python (biblioteca acelerada não disponível neste ambiente).",
+  gpi_gn_unavailable: "A busca Gauss–Newton deste GPI não dispõe da implementação acelerada completa; consulte as etapas executadas.",
 };
 
 const STAGE_LABELS: Record<string, string> = {
@@ -95,7 +98,9 @@ const STAGE_LABELS: Record<string, string> = {
   howard: "Iteração de política (Howard)",
   adaptive_refinement: "Refinamento adaptativo",
   critic_vi: "Crítico (VI harmônica)",
+  critic_fixed: "Crítico da política fixa",
   actor_refine: "Ator (refinamento)",
+  actor_direct: "Ator GPI direto",
   diagnose: "Bateria de diagnóstico",
   rollout: "Simulação em malha fechada",
   terminal_evaluation: "Avaliação do alvo terminal",
@@ -111,7 +116,7 @@ const STAGE_LABELS: Record<string, string> = {
 
 export function describeFallbackReason(reason: string | null): string {
   if (!reason) return "";
-  if (reason in FALLBACK_COPY) return FALLBACK_COPY[reason];
+  if (Object.hasOwn(FALLBACK_COPY, reason)) return FALLBACK_COPY[reason];
   if (reason.startsWith("picard_failures_")) {
     return "Recuperado no motor Python após não convergência de Picard.";
   }
@@ -119,6 +124,17 @@ export function describeFallbackReason(reason: string | null): string {
     return "Executado em Python (não foi possível carregar o módulo acelerado).";
   }
   return "O motor não forneceu uma explicação detalhada para este código.";
+}
+
+/** Prospective selector: an unavailable explicit request can be refused, not executed. */
+function describeUnavailableSelection(reason: string): string {
+  const unavailable =
+    reason === "missing_exports" ? "Módulo acelerado incompleto nesta verificação."
+      : reason === "incompatible_abi" ? "Versão do módulo acelerado incompatível nesta verificação."
+        : reason.startsWith("load_failed") ? "Não foi possível carregar o módulo acelerado nesta verificação."
+          : reason === "missing_wasm_source" ? "Artefato acelerado não configurado nesta verificação."
+            : "Disponibilidade do módulo acelerado não confirmada nesta verificação.";
+  return `${unavailable} O pedido explícito de Rust/WASM pode ser recusado pela operação.`;
 }
 
 export function formatOptimalEngineStatus(report: OptimalEngineReport): FormattedEngineStatus {
@@ -196,24 +212,24 @@ export function resolveOptimalEngine(state: EngineSelectorState): {
     if (!state.wasmAvailable) {
       return {
         effectiveExpected: "python",
-        note: describeFallbackReason(state.unavailableReason ?? "wasm_unavailable"),
+        note: describeUnavailableSelection(state.unavailableReason ?? "wasm_unavailable"),
       };
     }
     return {
       effectiveExpected: "rust_wasm",
-      note: "Motor acelerado Rust/WASM solicitado; recuperação explícita em Python se necessário.",
+      note: "Motor Rust/WASM solicitado; a operação pode executar etapas em Python ou informar que não tem suporte.",
     };
   }
   if (state.wasmAvailable && state.rustEligible) {
     return {
       effectiveExpected: "rust_wasm",
-      note: "Automático: prioriza Rust/WASM no treino compatível; usa Python se não houver suporte.",
+      note: "Automático: prioriza Rust/WASM no escopo habilitado; o resultado confirma o motor efetivo.",
     };
   }
   return {
     effectiveExpected: "python",
     note: state.wasmAvailable
-      ? "Automático: esta operação usa Python; Rust/WASM é priorizado no treino compatível sem malha."
+      ? "Automático: esta operação usa Python conforme a habilitação informada; disponibilidade não qualifica outro perfil."
       : "Automático: módulo acelerado indisponível; usando Python.",
   };
 }
@@ -232,41 +248,155 @@ export function buildEngineSelectorOptions(state: EngineSelectorState): EngineOp
       value: "rust_wasm",
       label: state.wasmAvailable ? "Rust/WASM" : "Rust/WASM (indisponível)",
       description: state.wasmAvailable
-        ? "Aceleração numérica em WebAssembly com recuperação explícita em Python."
-        : describeFallbackReason(state.unavailableReason ?? "wasm_unavailable"),
+        ? "Solicita Rust/WASM; a execução pode ser híbrida, em Python ou recusada conforme a capacidade da operação."
+        : describeUnavailableSelection(state.unavailableReason ?? "wasm_unavailable"),
       disabled: !state.wasmAvailable && selected !== "rust_wasm",
       selected: selected === "rust_wasm",
     },
     {
       value: "auto",
       label: "Automático",
-      description: "Prioriza Rust/WASM no treino compatível sem malha e usa Python quando necessário.",
+      description: "Segue a política vigente por operação; disponibilidade do módulo não qualifica um perfil novo.",
       disabled: false,
       selected: selected === "auto",
     },
   ];
 }
 
-function formatStageEntry(st: OptimalStageProvenanceDto): StageDiagnosticView {
+const OPERATION_LABELS: Record<string, string> = {
+  rust_advance_calls: "avanços da dinâmica",
+  rust_transport_tables: "tabelas de transporte",
+  rust_howard_solves: "resoluções Howard",
+  rust_indicator_advance_batches: "lotes dos indicadores adaptativos",
+  rust_domain_rk4_batches: "lotes de integração RK4",
+  rust_domain_rk4_rows: "linhas de integração RK4",
+  rust_vi_batches: "lotes da iteração de valor",
+  rust_vi_rows: "linhas da iteração de valor",
+  rust_vi_compose_rows: "linhas da composição harmônica",
+  rust_saved_rk4_rows: "linhas RK4 com trajetória retida",
+  rust_actor_vjp_batches: "lotes do produto vetor–jacobiano",
+  rust_actor_vjp_rows: "linhas do produto vetor–jacobiano",
+  rust_terminal_batches: "lotes de avaliação terminal",
+  rust_terminal_rows: "linhas de avaliação terminal",
+  rust_actor_mlp_forward_batches: "lotes da avaliação da rede do ator",
+  rust_actor_mlp_forward_rows: "linhas da avaliação da rede do ator",
+  rust_actor_mlp_vjp_batches: "lotes das derivadas da rede do ator",
+  rust_actor_mlp_vjp_rows: "linhas das derivadas da rede do ator",
+  rust_actor_trajectory_rows: "linhas do adjunto da trajetória",
+  rust_score_rk4_rows: "linhas RK4 para gradiente estocástico",
+  rust_score_admitted_rk4_rows: "linhas RK4 admitidas no gradiente estocástico",
+  rust_c_visited_domain_rk4_rows: "linhas RK4 do gradiente determinístico",
+  rust_c_objective_saved_rk4_rows: "linhas RK4 retidas do gradiente determinístico",
+  rust_c_actor_mlp_vjp_rows: "linhas de derivadas do ator no gradiente determinístico",
+  rust_c_terminal_rows: "linhas terminais do gradiente determinístico",
+  rust_c_objective_terminal_rows: "linhas terminais retidas do gradiente determinístico",
+  rust_d_rollout_rows: "linhas simuladas para retropropagação na trajetória",
+  rust_d_retained_vjp_rows: "linhas retidas para retropropagação na trajetória",
+  rust_d_actor_input_vjp_rows: "linhas de derivadas em relação às entradas do ator na trajetória",
+  rust_d_actor_param_vjp_rows: "linhas de derivadas dos parâmetros do ator na trajetória",
+  rust_d_terminal_rows: "linhas terminais para retropropagação na trajetória",
+  rust_d_trajectory_adjoint_rows: "linhas do adjunto da trajetória",
+  rust_e_score_rk4_rows: "linhas RK4 do termo REINFORCE",
+  rust_e_actor_raw_vjp_rows: "linhas de derivadas do ator no termo REINFORCE",
+  rust_e_terminal_rows: "linhas terminais do termo REINFORCE",
+  rust_sim_ok_rows: "linhas de simulação aceitas",
+  rust_rk4_steps: "passos RK4",
+  wasm_vi_batches: "lotes da iteração de valor",
+  python_actor_completed_epochs: "épocas do ator concluídas",
+  python_actor_reported_epochs: "épocas do ator informadas",
+  python_critic_completed_fits: "ajustes do crítico concluídos",
+  python_diagnose_runs: "execuções de diagnóstico",
+  python_frozen_teacher_validation_points: "pontos de validação do crítico congelado",
+  python_terminal_reference_rechecks: "reavaliações terminais de referência",
+  python_terminal_setup: "preparações do LQR terminal",
+  python_validation_completed_passes: "avaliações de validação concluídas",
+  python_vi_iterations: "iterações de valor coordenadas",
+  python_mlp_evals: "avaliações de MLP",
+  python_gn_rk4_rows: "linhas RK4 da busca Gauss–Newton",
+  python_scalar_gn_rows: "linhas escalares da busca Gauss–Newton",
+  python_direct_adjoint_rows: "linhas do adjunto da dinâmica",
+  python_ellipsoid_adjoint_rows: "linhas do adjunto para alvo elipsoidal",
+  python_stencil_transport_tables: "tabelas de estênceis de transporte",
+  python_transport_tables: "tabelas de transporte",
+  python_howard_solves: "resoluções Howard",
+  python_indicator_fallback_attempts: "tentativas de recuperação dos indicadores",
+  python_transport_fallback_attempts: "tentativas de recuperação do transporte",
+  python_scalar_fallbacks: "recuperações escalares",
+  python_scalar_boundary_rows: "linhas escalares de fronteira",
+  python_rk4_classification_rows: "linhas de classificação RK4",
+  python_actor_mlp_forward_fallback_rows: "linhas de recuperação da avaliação do ator",
+  python_actor_mlp_vjp_fallback_rows: "linhas de recuperação das derivadas do ator",
+  python_actor_trajectory_fallback_rows: "linhas de recuperação do adjunto do ator",
+  python_c_visited_cost_rows: "linhas de custo visitado",
+  python_c_visited_rechecks: "reavaliações de custo visitado",
+  python_c_visited_fallback_origins: "origens de recuperação do custo visitado",
+  python_d_classification_rows: "linhas de classificação da trajetória",
+  python_d_fallback_origins: "origens de recuperação da trajetória",
+  python_e_fallback_origins: "origens de recuperação do gradiente estocástico",
+  python_e_return_rows: "linhas de retorno harmônico",
+  python_e_rng_rows: "linhas de geração de amostras aleatórias",
+  python_cost_rows: "linhas de avaliação de custo",
+  python_retained_operations: "operações retidas",
+  python_rollout_actions: "ações na simulação",
+  python_rollout_trajectories: "trajetórias simuladas",
+  python_sim_replays: "repetições de simulação",
+  python_actions: "ações avaliadas",
+  python_trims: "trimagens",
+  python_diagnostic_runs: "execuções de diagnóstico",
+};
+
+/** Display only observed counters, never add unlike work units or infer time shares. */
+export function formatOperationCounts(counts: Record<string, number>): string {
+  const groups = { rust: [] as string[], python: [] as string[], other: [] as string[] };
+  let extra = 0;
+  for (const [key, value] of Object.entries(counts)) {
+    if (!Number.isFinite(value) || value <= 0) continue;
+    const group = key.startsWith("rust_") || key.startsWith("wasm_")
+      ? groups.rust : key.startsWith("python_") ? groups.python : groups.other;
+    if (Object.hasOwn(OPERATION_LABELS, key)) {
+      group.push(`${OPERATION_LABELS[key]}: ${value}`);
+    } else {
+      extra += 1;
+    }
+  }
+  return [
+    groups.rust.length ? `Rust/WASM: ${groups.rust.join(", ")}` : "",
+    groups.python.length ? `Python: ${groups.python.join(", ")}` : "",
+    groups.other.length ? `Outros registros: ${groups.other.join(", ")}` : "",
+    extra ? `Contadores adicionais sem rótulo: ${extra} (diagnóstico exportado)` : "",
+  ].filter(Boolean).join(" · ") || "sem operações registradas";
+}
+
+export function describeEngineSelection(choice: OptimalEngineChoice): string {
+  if (choice === "python") return "Motor de referência solicitado.";
+  if (choice === "rust_wasm") return "A operação pode executar etapas em Python ou informar que não tem suporte.";
+  return "Segue a política vigente por operação, preservando Python nos perfis ainda não habilitados.";
+}
+
+const QUALIFICATION_NOTE =
+  "Os contadores registram trabalho realizado, não percentuais de tempo. " +
+  "Os registros de coordenação não atribuem a etapa inteira a um motor. " +
+  "Disponibilidade e execução em Rust/WASM não qualificam outro perfil para o Automático e não comprovam ganho de velocidade.";
+
+function formatStageEntry(st: OptimalStageProvenanceDto, executionVerified: boolean): StageDiagnosticView {
   const effectiveLabel =
     st.engine_effective === "rust_wasm"
       ? "Rust/WASM"
       : st.engine_effective === "hybrid"
         ? "Híbrido (Rust/WASM + Python)"
         : "Python";
-  const elapsedSeconds=readEngineElapsed(st);
-  const entries = Object.entries(st.operation_counts).filter(([, v]) => v > 0);
-  const countsSummary = entries.length
-    ? entries.map(([k, v]) => `${k}: ${v}`).join(", ")
-    : "sem operações registradas";
+  const elapsedSeconds=executionVerified ? readEngineElapsed(st) : undefined;
+  const countsSummary = formatOperationCounts(st.operation_counts);
   return {
     stage: st.stage,
-    label: STAGE_LABELS[st.stage] ?? st.stage,
-    effectiveLabel,
+    label: Object.hasOwn(STAGE_LABELS, st.stage) ? STAGE_LABELS[st.stage] : "Etapa adicional",
+    effectiveLabel: executionVerified ? effectiveLabel : `${effectiveLabel} (rota informada, execução não verificada)`,
     isHybrid: st.mixed_path || st.engine_effective === "hybrid",
-    executedInRust: st.executed_in_rust,
-    countsSummary,
-    fallbackDetail: describeFallbackReason(st.fallback_reason),
+    executedInRust: executionVerified && st.executed_in_rust,
+    countsSummary: executionVerified ? countsSummary : `Contadores informados (não verificados): ${countsSummary}`,
+    fallbackDetail: executionVerified || !st.fallback_reason
+      ? describeFallbackReason(st.fallback_reason)
+      : `Motivo informado (não verificado): ${describeFallbackReason(st.fallback_reason)}`,
     ...(elapsedSeconds===undefined?{}:{elapsedSeconds}),
   };
 }
@@ -274,7 +404,8 @@ function formatStageEntry(st: OptimalStageProvenanceDto): StageDiagnosticView {
 export function formatExecutionProvenance(
   provenance: OptimalEngineProvenanceDto,
 ): FormattedExecutionProvenance {
-  const stages = Object.values(provenance.stages).map(formatStageEntry);
+  const executionVerified = provenance.execution_verified === true;
+  const stages = Object.values(provenance.stages).map(st => formatStageEntry(st, executionVerified));
   const isHybrid = provenance.mixed_path || provenance.engine_effective === "hybrid";
   const isFallback =
     provenance.engine_requested !== "python" &&
@@ -289,10 +420,14 @@ export function formatExecutionProvenance(
         ? "Motor efetivo: Híbrido (Rust/WASM + Python)"
         : "Motor efetivo: Python (referência)";
 
-  const detail = isFallback || provenance.fallback_reason === "main_method_uses_python_for_point_target"
+  const detail = !executionVerified
+    ? "O motor informou esta rota, mas não verificou a execução."
+    : isFallback || provenance.fallback_reason === "main_method_uses_python_for_point_target"
     ? describeFallbackReason(provenance.fallback_reason)
     : isHybrid
-      ? "O motor registrou operações em Rust/WASM e em Python."
+      ? ["O motor registrou operações em Rust/WASM e em Python.",
+        provenance.fallback_reason === "gpi_gn_unavailable" ? describeFallbackReason(provenance.fallback_reason) : ""
+      ].filter(Boolean).join(" ")
       : provenance.engine_effective === "rust_wasm"
         ? "O motor registrou execução em Rust/WASM; isso não mede ganho de velocidade."
         : "Executado integralmente no motor Python de referência.";
@@ -310,11 +445,15 @@ export function formatExecutionProvenance(
   }
 
   return {
-    badge,
+    badge: executionVerified ? badge : `${badge} (execução não verificada)`,
     requestedLabel: engineChoiceLabel(provenance.engine_requested),
     detail,
     isFallback,
     isHybrid,
+    qualificationNote: executionVerified ? QUALIFICATION_NOTE
+      : "Os registros informados não comprovam execução ou percentuais de tempo; também não comprovam ganho de velocidade ou qualificação para o Automático.",
+    aggregateCountsSummary: executionVerified ? formatOperationCounts(provenance.operation_counts)
+      : `Contadores informados (não verificados): ${formatOperationCounts(provenance.operation_counts)}`,
     hasActorStage,
     stages,
     exportedDiagnostic: {
@@ -345,14 +484,18 @@ export function readEngineElapsed(raw: unknown): number | undefined {
 export function describeEngineCapabilities(raw: unknown): string | undefined {
   if(!raw||typeof raw!=="object"||!("wasm_available" in raw)||typeof raw.wasm_available!=="boolean")return undefined;
   const code="fallback_reason" in raw?raw.fallback_reason:null;
-  const reason=code==="wasm_unavailable"?""
+  const reason=code==="incompatible_abi"?"Versão do módulo acelerado incompatível nesta verificação."
+    :code==="missing_exports"?"Módulo acelerado incompleto nesta verificação."
     :code==="unsupported_meshless_profile"?"Perfil sem malha não habilitado nesta verificação."
-    :typeof code==="string"?describeFallbackReason(code):"";
+    :code==="auto_profile_not_promoted"?describeFallbackReason(code)
+    :code==="missing_wasm_source"?"Artefato acelerado não configurado nesta verificação."
+    :typeof code==="string"&&code.startsWith("load_failed")?"Não foi possível carregar o módulo acelerado nesta verificação."
+    :"";
   const stages="supported_stages" in raw&&Array.isArray(raw.supported_stages)
-    ? raw.supported_stages.filter((v):v is string=>typeof v==="string").map(v=>STAGE_LABELS[v]??v):[];
+    ? raw.supported_stages.filter((v):v is string=>typeof v==="string").map(v=>Object.hasOwn(STAGE_LABELS,v)?STAGE_LABELS[v]:"Etapa adicional"):[];
   const status=raw.wasm_available?"Módulo Rust/WASM disponível para esta verificação."
     :"Esta preparação não confirmou a disponibilidade de Rust/WASM; a execução verifica a rota efetiva.";
-  return [status,stages.length?`Perfis informados: ${stages.join(", ")}.`:"",reason,
+  return [status,stages.length?`Etapas informadas: ${stages.join(", ")}.`:"",reason,
     "Disponibilidade não confirma execução nem ganho de velocidade."].filter(Boolean).join(" ");
 }
 

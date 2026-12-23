@@ -7095,8 +7095,12 @@
         "WP-P13-MAX-18A-F1-HYBRID-AUTO"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && npm --prefix web run typecheck && node --test tests/unit/f8/rust_cov_ui.test.ts && mkdir -p reports && node --test --test-reporter=tap tests/unit/f8/rust_max_hybrid_ui.test.ts > reports/MAX19A.tap && grep -Eq \"^# pass [1-9][0-9]*$\" reports/MAX19A.tap && grep -Eq \"^# skipped 0$\" reports/MAX19A.tap && grep -Eq \"^# todo 0$\" reports/MAX19A.tap",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/FASE_13_RUST_MAX_HIBRIDA.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/FASE_13_RUST_MAX_HIBRIDA.md",
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-MAX-19A-F8-HYBRID-UI.md",
+      "assessed_commit": "50bad5b69d20c0c27073b0d7eb999cbb1f6a271f",
+      "acceptance_scope": "functional_hybrid_ui_provenance_literal_worker_browser_31_node_7_e2e_15_rpc_selection_persistence_auto_point_404_no_performance_promotion"
     },
     {
       "wp_id": "WP-P13-MAX-20A-F9-HYBRID-REPORT",

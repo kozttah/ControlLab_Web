@@ -20,6 +20,7 @@ import {
   applyEngineSelection,
   buildEngineSelectorOptions,
   describeEngineCapabilities,
+  describeEngineSelection,
   engineChoiceLabel,
   formatExecutionProvenance,
   restoreEngineSelection,
@@ -689,7 +690,7 @@ export class OptimalControlView {
   private refreshEngineNote(capabilities?: unknown): void {
     const label=engineChoiceLabel(this.selectedEngine());
     const report=this.selectedEngine()==="python"?undefined:describeEngineCapabilities(capabilities);
-    const note=report??"O motor efetivo depende da operação e será informado após a execução.";
+    const note=[describeEngineSelection(this.selectedEngine()),report??"O motor efetivo depende da operação e será informado após a execução."].join(" ");
     this.engineDiagnostic.replaceChildren(this.el("small",`Motor solicitado: ${label}. ${note}`));
   }
 
@@ -698,7 +699,8 @@ export class OptimalControlView {
     const section=this.el("div",undefined,"optimal-engine-execution");
     section.append(this.el("p",heading),
       this.el("strong",`Motor solicitado: ${formatted.requestedLabel} · ${formatted.badge}`),
-      this.el("p",formatted.detail));
+      this.el("p",formatted.detail),
+      this.el("small",formatted.qualificationNote));
     if(formatted.stages.length){
       const list=this.el("ul",undefined,"optimal-engine-stages");
       for(const st of formatted.stages){
@@ -707,6 +709,8 @@ export class OptimalControlView {
         list.append(this.el("li",`${st.label}: ${st.effectiveLabel}${measured} · ${st.countsSummary}${fallback}`));
       }
       section.append(list);
+    }else{
+      section.append(this.el("p",`Contadores agregados: ${formatted.aggregateCountsSummary}`));
     }
     return section;
   }
@@ -715,6 +719,12 @@ export class OptimalControlView {
     if(!prov){this.refreshEngineNote();return;}
     this.lastProvenance=prov;
     this.engineDiagnostic.replaceChildren(this.engineExecutionView(prov,heading));
+    // Selection is prospective; a saved result retains its original provenance.
+    if(this.selectedEngine()!==prov.engine_requested){
+      this.engineDiagnostic.prepend(this.el("small",
+        `Motor selecionado para a próxima operação: ${engineChoiceLabel(this.selectedEngine())}.`,
+        "optimal-next-engine"));
+    }
   }
   private saveRecord():void {
     if(this.isMeshless()){this.saveMeshless();return;}

@@ -1,0 +1,244 @@
+name: MAX19A hybrid UI integrated functional gate
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 'kozttah/ControlLab_Web' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    concurrency:
+      group: max19a-hybrid-ui-gate
+      cancel-in-progress: false
+    env:
+      CANDIDATE_SHA: '50bad5b69d20c0c27073b0d7eb999cbb1f6a271f'
+      CANDIDATE_TREE: '7ca69ca4b2abc616155b7e7953d396ee7d183ca8'
+      CONTROLLAB_BROWSER: chromium
+      RUSTUP_TOOLCHAIN: '1.100.1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ env.CANDIDATE_SHA }}
+          persist-credentials: false
+      - name: Verify candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/max19a-public"
+          printf '{"stage":"source","success":false}\n' > "$RUNNER_TEMP/max19a-public/status.json"
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          test "$(git write-tree)" = "$CANDIDATE_TREE"
+          sha256sum -c <<'EOF'
+          3776f9239fab77ae0d82f4455f766f6f5215a6f45efbf6f757c70730fbc52375  web/features/optimal_control/engine_status.ts
+          6ebbb276fabf2ff3e257476b3e39e1f6e4290d3492ac9b291097202f687cfdf1  web/features/optimal_control/view.ts
+          50ac1e2994cbe42bab81d9fd810b237c71dd1c18abdd93089144c4e80a7f4700  tests/unit/f8/rust_max_hybrid_ui.test.ts
+          813913a7bbf5c65cfbfcb481dd0693befad67dbd024280d8169c4898b419aa25  tests/e2e/test_rust_max_hybrid_ui.py
+          EOF
+          git diff --quiet HEAD
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.22.1'
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12.14'
+      - name: Locked build, literal WP gate and real preview
+        shell: bash
+        run: |
+          set -euo pipefail
+          public="$RUNNER_TEMP/max19a-public"
+          export PYTHONPATH="$PWD"
+          export MAX19A_PRIVATE_RECEIPTS="$RUNNER_TEMP/max19a-private-receipts"
+          mkdir "$MAX19A_PRIVATE_RECEIPTS"
+          printf '{"stage":"build","success":false}\n' > "$public/status.json"
+          run_build_stage() {
+            local stage="$1"; shift
+            local rc=0
+            printf '{"stage":"build","substage":"%s","success":false}\n' "$stage" > "$public/status.json"
+            "$@" > "$RUNNER_TEMP/max19a-build-$stage.private.log" 2>&1 || rc=$?
+            if [ "$rc" -ne 0 ]; then
+              printf '{"stage":"build","substage":"%s","returncode":%d,"success":false}\n' "$stage" "$rc" > "$public/status.json"
+              echo "Build substage $stage failed; private log withheld"
+              exit "$rc"
+            fi
+          }
+          run_build_stage pip-ci python -m pip install -r scripts/requirements-ci.lock
+          run_build_stage pip-browser python -m pip install -r scripts/requirements-browser.lock
+          run_build_stage browser-install python -m playwright install --with-deps chromium
+          run_build_stage rustup rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustfmt --target wasm32-unknown-unknown
+          run_build_stage npm-ci npm --prefix web ci
+          run_build_stage governance python scripts/project_governance.py
+          run_build_stage format python scripts/check_python_format.py
+          run_build_stage typecheck npm --prefix web run typecheck
+          run_build_stage cargo-test cargo test --locked --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml
+          run_build_stage cargo-build cargo build --locked --release --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml
+          run_build_stage native-lib python -c 'from control_lab.optimization.optimal_control.rust_bridge import native_lib_available; assert native_lib_available()'
+          run_build_stage web-build npm --prefix web run build
+          run_build_stage verify-release python scripts/build_release.py --verify
+          export CONTROLLAB_CHROMIUM="$(python - <<'PY'
+          from playwright.sync_api import sync_playwright
+          with sync_playwright() as p:
+              executable=p.chromium.executable_path
+              b=p.chromium.launch(executable_path=executable)
+              assert b.version=="151.0.7922.34"
+              b.close()
+              print(executable)
+          PY
+          )"
+          cp web/dist/release-manifest.json "$RUNNER_TEMP/max19a-manifest-before.json"
+          run_build_stage assets-before python -c 'import hashlib,json; from pathlib import Path; d=Path("web/dist"); a=json.loads((d/"release-manifest.json").read_bytes())["assets"]; assert len(a)==len({x["path"] for x in a})==48; assert all((d/x["path"]).stat().st_size==x["size"] and hashlib.sha256((d/x["path"]).read_bytes()).hexdigest()==x["sha256"] for x in a)'
+          printf '{"stage":"literal-preflight","success":false}\n' > "$public/status.json"
+          acceptance="$(python - <<'PY'
+          import hashlib,json
+          from pathlib import Path
+          state=json.loads(Path("PROJECT_STATE.json").read_text())
+          def matches(item):
+              if isinstance(item,dict):
+                  if item.get("wp_id")=="WP-P13-MAX-19A-F8-HYBRID-UI":
+                      yield item
+                  for v in item.values():
+                      yield from matches(v)
+              elif isinstance(item,list):
+                  for v in item:
+                      yield from matches(v)
+          found=list(matches(state))
+          assert len(found)==1 and found[0]["status"]=="PENDING"
+          text=found[0]["acceptance_cmd"]
+          assert hashlib.sha256(text.encode()).hexdigest()=="53f2a3326e93c554a657bb6f0e3e3da85b6addbe931fcc777075e8cf6d0c9c8f"
+          print(text)
+          PY
+          )"
+          test ! -e reports/MAX19A.tap
+          # Node 24 may choose the spec reporter when the command is not a TTY.
+          # This is an output-only flag; the normative command is unchanged.
+          run_build_stage literal env NODE_OPTIONS=--test-reporter=tap bash -c "$acceptance"
+          test -f reports/MAX19A.tap
+          for suite in engine selection adaptive-retention adaptive-deadline; do
+            case "$suite" in
+              engine) path=tests/unit/f8/optimal_engine_status.test.ts;;
+              selection) path=tests/unit/f8/optimal_rust_selection.test.ts;;
+              adaptive-retention) path=tests/unit/f8/optimal_adaptive_retention.test.ts;;
+              adaptive-deadline) path=tests/unit/f8/optimal_adaptive_deadline.test.ts;;
+            esac
+            run_build_stage "$suite" node --test --test-reporter=tap "$path"
+          done
+          for suite in historic fresh; do
+            case "$suite" in
+              historic) path=tests/e2e/test_rust_cov_ui.py;;
+              fresh) path=tests/e2e/test_rust_max_hybrid_ui.py;;
+            esac
+            run_build_stage "$suite" python -m pytest -q --strict-markers -o xfail_strict=true "$path" --junitxml="$RUNNER_TEMP/max19a-$suite.xml"
+            run_build_stage "$suite-sanitize" python -m tests.performance.test_rust_max_point_e_evidence --junit "$RUNNER_TEMP/max19a-$suite.xml" "$public/$suite.xml"
+          done
+          run_build_stage verify-release-after python scripts/build_release.py --verify
+          cmp "$RUNNER_TEMP/max19a-manifest-before.json" web/dist/release-manifest.json
+          git diff --quiet HEAD
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          test "$(git write-tree)" = "$CANDIDATE_TREE"
+          printf '{"stage":"receipt","success":false}\n' > "$public/status.json"
+          python - > "$RUNNER_TEMP/max19a-receipt.private.log" 2>&1 <<'PY'
+          import hashlib,json,os,re,xml.etree.ElementTree as ET
+          from pathlib import Path
+          private=Path(os.environ["RUNNER_TEMP"])
+          public=private/"max19a-public"
+          sha=lambda b:hashlib.sha256(b).hexdigest()
+          node_expected={
+              "literal":(6,"028094854c39a3ae5a0055b663046a0335ea049e66b5780b73b2cbecf5f99986"),
+              "new":(16,"900b42196a2dd6d4c4cbea73d48d1edc75273dd2fd64ce3e1fdd4d5371ca51cc"),
+              "engine":(1,"dee27fcd1663034e4c1e602d247c5a5686601662135a24f9af362b3102383e2a"),
+              "selection":(2,"f04a0cdb0990e72ada40ef9f74a867cbd4fcc60e996bfcf3f35c615f25bcfeb0"),
+              "adaptive-retention":(3,"8ca32ab6495095086544d73e72df67c62e90bee7ef9f44ac2530116af74d13b1"),
+              "adaptive-deadline":(3,"75c8924fbabcfaf8d46a431da6b9e3068da0c303c3d50695c5803318b4ee7265"),
+          }
+          for name,(n,pin) in node_expected.items():
+              path=Path("reports/MAX19A.tap") if name=="new" else private/f"max19a-build-{name}.private.log"
+              tap=path.read_text()
+              ids=re.findall(r"^ok \d+ - (.+)$",tap,re.M)
+              assert len(ids)==len(set(ids))==n
+              assert sha(("\n".join(sorted(ids))+"\n").encode())==pin
+              for label,v in (("tests",n),("pass",n),("fail",0),("cancelled",0),("skipped",0),("todo",0)):
+                  assert re.findall(r"^# "+label+r" (\d+)$",tap,re.M)==[str(v)]
+          py_expected={
+              "historic":(3,"88a75208af5c911d2f079d53cd93452439dc5da1e618dab5953f7a6aff812739"),
+              "fresh":(4,"49d862485617b0f1df1a93e10968f676d7f5899f42c041e1c954360067c88d89"),
+          }
+          for name,(n,pin) in py_expected.items():
+              root=ET.parse(public/(name+".xml")).getroot()
+              cases=root.findall(".//testcase")
+              ids=[x.get("name") for x in cases]
+              assert set(root.attrib)=={"tests","failures","errors","skipped"}
+              assert root.get("tests")==str(n)
+              assert all(root.get(k)=="0" for k in ("failures","errors","skipped"))
+              assert len(ids)==len(set(ids))==n
+              assert all(x.get("classname")=="case" and re.fullmatch("[0-9a-f]{64}",x.get("name","")) and set(x.attrib)=={"classname","name"} and len(x)==0 and not x.text for x in cases)
+              assert len(root)==n and sha(("\n".join(sorted(ids))+"\n").encode())==pin
+          folder=Path(os.environ["MAX19A_PRIVATE_RECEIPTS"])
+          case_ids={"keyboard_390","keyboard_1180","auto_point","binary_404"}
+          assert {p.name for p in folder.iterdir()}=={k+".json" for k in case_ids}
+          common={"case","scope","width","solve_requested","solve_effective","rollout_requested","rollout_effective","own_token","viewport_ok","rpc_count"}
+          safe={}
+          positive=lambda x:type(x) is int and x>0
+          for name in sorted(case_ids):
+              row=json.loads((folder/(name+".json")).read_text())
+              assert row["case"]==name and row["scope"]=="ui_functional_only"
+              assert row["own_token"] is True and row["viewport_ok"] is True
+              assert type(row["width"]) is int and type(row["rpc_count"]) is int
+              if name.startswith("keyboard_"):
+                  flags={"prospective","qualification_copy","saved_selection","no_implicit_solve"}
+                  assert set(row)==common|flags|{"rust_transport_tables","rust_sim_ok_rows"}
+                  assert all(row[k] is True for k in flags)
+                  assert row["width"]==int(name.split("_")[1])
+                  assert row["solve_requested"]==row["rollout_requested"]=="rust_wasm"
+                  assert row["solve_effective"] in {"rust_wasm","hybrid"}
+                  assert row["rollout_effective"]=="hybrid" and row["rpc_count"]==4
+                  assert positive(row["rust_transport_tables"]) and positive(row["rust_sim_ok_rows"])
+              elif name=="auto_point":
+                  assert set(row)==common|{"solve_reason","rollout_reason","zero_rust","qualification_copy"}
+                  assert row["width"]==390 and row["rpc_count"]==3
+                  assert row["solve_requested"]==row["rollout_requested"]=="auto"
+                  assert row["solve_effective"]==row["rollout_effective"]=="python"
+                  assert row["solve_reason"]==row["rollout_reason"]=="auto_profile_not_promoted"
+                  assert row["zero_rust"] is True and row["qualification_copy"] is True
+              else:
+                  assert set(row)==common|{"refused_requested","refusal_code","refusal_reason","rollout_reason","binary_404_hits","zero_rust","no_implicit_solve"}
+                  assert row["width"]==390 and row["rpc_count"]==4
+                  assert row["solve_requested"]==row["solve_effective"]==row["rollout_effective"]=="python"
+                  assert row["refused_requested"]=="rust_wasm" and row["rollout_requested"]=="auto"
+                  assert row["refusal_code"]=="UNSUPPORTED_MODEL" and row["refusal_reason"]=="wasm_unavailable"
+                  assert row["rollout_reason"]=="auto_profile_not_promoted"
+                  assert positive(row["binary_404_hits"]) and row["zero_rust"] is True and row["no_implicit_solve"] is True
+              safe[name]=row
+          manifest=Path("web/dist/release-manifest.json").read_bytes()
+          assets=json.loads(manifest)["assets"]
+          assert manifest==(private/"max19a-manifest-before.json").read_bytes()
+          assert len(assets)==len({a["path"] for a in assets})==48
+          for asset in assets:
+              p=Path(asset["path"])
+              assert not p.is_absolute() and ".." not in p.parts
+              data=(Path("web/dist")/p).read_bytes()
+              assert len(data)==asset["size"]>0 and sha(data)==asset["sha256"]
+          output={
+              "source_sha":os.environ["CANDIDATE_SHA"],
+              "source_tree":os.environ["CANDIDATE_TREE"],
+              "manifest_sha256":sha(manifest),
+              "browser":"151.0.7922.34",
+              "node_rosters":node_expected,
+              "pytest_rosters":py_expected,
+              "verified":safe,
+              "scope":"functional_ui_only",
+          }
+          (public/"receipt.json").write_text(json.dumps(output,sort_keys=True)+"\n")
+          (public/"release-manifest.json").write_bytes(manifest)
+          (public/"status.json").write_text('{"stage":"complete","success":true}\n')
+          assert {p.name for p in public.iterdir()}=={"status.json","receipt.json","release-manifest.json","historic.xml","fresh.xml"}
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: max19a-hybrid-ui-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/max19a-public/status.json
+            ${{ runner.temp }}/max19a-public/receipt.json
+            ${{ runner.temp }}/max19a-public/release-manifest.json
+            ${{ runner.temp }}/max19a-public/historic.xml
+            ${{ runner.temp }}/max19a-public/fresh.xml

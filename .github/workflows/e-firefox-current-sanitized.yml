@@ -1,0 +1,156 @@
+name: E Firefox current diagnostic (manual, readonly sanitized)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: e-firefox-current-diagnostic
+  cancel-in-progress: false
+jobs:
+  diagnose:
+    name: Read-only current Firefox E diagnosis
+    if: github.repository == 'kozttah/ControlLab_Web' && github.ref == 'refs/heads/main'
+    timeout-minutes: 60
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: base
+    env:
+      BASE_SHA: 9930311bce0fe8072ef4517ce77a9a8b2da6557d
+      BASE_TREE: bae827b0e395c67ee7a2cc1445b5a4277e42aa87
+      PATCH_SHA: ff4384978a728b94d0abaf481d20444f7e6dde04cf000f4c47b35e1eb8b279c0
+      TEST_POST_SHA: c9aca012f5af5d035a37b5e24a528ff25ff937488e4d41e7b0560139088febe1
+      MANIFEST_SHA: 712680b0ab47127e40e25a6241c4d44e8bcc6414a7816374b238280e6ee14361
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ env.BASE_SHA }}
+          path: base
+          persist-credentials: false
+      - name: Verify source and reviewed observer-only patch
+        shell: bash
+        run: |
+          set -euo pipefail
+          patch=docs/audits/evidence/E_FIREFOX_DIAGNOSTIC/candidate.patch
+          test "$(git rev-parse HEAD)" = "$BASE_SHA"
+          test "$(git rev-parse HEAD^{tree})" = "$BASE_TREE"
+          test -z "$(git status --porcelain)"
+          echo "$PATCH_SHA  $patch" | sha256sum --check --status
+          git apply --check "$patch"
+          git apply "$patch"
+          test "$(git diff --name-only HEAD)" = tests/e2e/test_optimal_control_e2e.py
+          echo "$TEST_POST_SHA  tests/e2e/test_optimal_control_e2e.py" | sha256sum --check --status
+          mkdir -p reports
+          mkdir -p "$RUNNER_TEMP/e-firefox-private"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.22.1'
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12.14'
+      - shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install -r scripts/requirements-ci.lock > "$RUNNER_TEMP/e-firefox-private/install.log" 2>&1
+          python -m pip install -r scripts/requirements-browser.lock >> "$RUNNER_TEMP/e-firefox-private/install.log" 2>&1
+          python -m playwright install --with-deps chromium firefox >> "$RUNNER_TEMP/e-firefox-private/install.log" 2>&1
+          rustup target add wasm32-unknown-unknown > "$RUNNER_TEMP/e-firefox-private/build.log" 2>&1
+          npm --prefix web ci >> "$RUNNER_TEMP/e-firefox-private/build.log" 2>&1
+          npm --prefix web run build >> "$RUNNER_TEMP/e-firefox-private/build.log" 2>&1
+          python scripts/build_release.py --verify >> "$RUNNER_TEMP/e-firefox-private/build.log" 2>&1
+          echo "$MANIFEST_SHA  web/dist/release-manifest.json" | sha256sum --check --status
+      - name: Reproduce E prerequisites and both original Firefox widths
+        shell: bash
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/e-firefox-private"
+          rc1=0
+          CONTROLLAB_SW_RELEASE_REPORT="$d/chromium-sw.json" python scripts/ci_gate.py E > "$d/chromium.log" 2>&1 || rc1=$?
+          test "$rc1" -eq 0 || { echo 'Chromium E prerequisite failed (raw withheld)'; exit "$rc1"; }
+          rc2=0
+          CONTROLLAB_BROWSER=firefox CONTROLLAB_SW_RELEASE_REPORT="$d/firefox-sw.json" python -m pytest tests/e2e/test_sw_release_update.py -v -s --junitxml="$d/firefox-sw.xml" > "$d/firefox-sw.log" 2>&1 || rc2=$?
+          test "$rc2" -eq 0 || { echo 'Firefox SW prerequisite failed (raw withheld)'; exit "$rc2"; }
+          rc3=0
+          CONTROLLAB_BROWSER=firefox CONTROLLAB_OPTIMAL_DIAGNOSTICS=1 python -m pytest tests/e2e/test_optimal_control_e2e.py -k preview_prefix_analytic -v -s --junitxml="$d/optimal.xml" > "$d/optimal.log" 2>&1 || rc3=$?
+          export OPTIMAL_RC="$rc3"
+          python - <<'PY'
+          import json, os, re, xml.etree.ElementTree as ET
+          from pathlib import Path
+          d=Path(os.environ['RUNNER_TEMP'])/'e-firefox-private'
+          expected={1180,390}
+          top_kinds=set('tap page_configured diagnostic_error diagnostic_parse_error console asset_response requestfailed pageerror worker_created download_event before_page_close goto_start goto_complete navigation_complete bench_complete first_export_wait_start first_export_wait_complete import_start import_complete second_export_wait_start second_export_wait_complete'.split())
+          tap_kinds=set('tap_ready init_ok init_error init_sent sent reply worker_error worker_message_error modal click download_anchor_click trace_truncated'.split())
+          ops=set('optimal_control.prepare optimal_control.solve optimal_control.rollout io.export_ctrlab io.import_ctrlab'.split())
+          statuses=set('success warning inconclusive failure'.split())
+          codes=set('VALIDATION_ERROR DIMENSION_MISMATCH UNSUPPORTED_MODEL HYPOTHESIS_VIOLATED NUMERICAL_INCONCLUSIVE SOLVER_UNAVAILABLE RESOURCE_LIMIT CANCELLED WORKER_RESTARTED SCHEMA_UNSUPPORTED IMPORT_UNTRUSTED_CODE INTERNAL_ERROR'.split())
+          controls=set('optimal-prepare optimal-solve optimal-rollout optimal-workspace-save btn-header-export-ctrlab export-modal-download export-modal-close'.split())
+          def need(condition):
+              if not condition: raise ValueError('invalid sanitized diagnostic schema')
+          def bounded_int(v,cap=2**31-1):
+              return type(v) is int and 0<=v<=cap
+          outcomes={}
+          cases=ET.parse(d/'optimal.xml').getroot().findall('.//testcase')
+          need(len(cases)==2)
+          for case in cases:
+              name=case.attrib.get('name','')
+              match=re.fullmatch(r'test_preview_prefix_analytic_roundtrip_and_adaptive\[(1180|390)\]',name)
+              need(match is not None)
+              width=int(match.group(1)); need(width not in outcomes)
+              tags=[c.tag for c in case if c.tag in {'failure','error','skipped'}]
+              need(len(tags)<=1 and 'skipped' not in tags)
+              # No traceback, failure message, XML, stdout, or payload exposed.
+              outcomes[width]=tags[0] if tags else 'pass'
+          need(set(outcomes)==expected)
+          traces={}
+          for line in (d/'optimal.log').read_text().splitlines():
+              marker='F9_OPT_DIAG_RESULT '
+              if marker not in line: continue
+              prefix, encoded=line.split(marker,1)
+              if prefix.strip() and not re.fullmatch(r'tests/e2e/test_optimal_control_e2e.py::test_preview_prefix_analytic_roundtrip_and_adaptive\[(1180|390)\]\s*',prefix): continue
+              raw=json.loads(encoded)
+              need(set(raw)=={'width','events','truncated'})
+              width=raw['width']; need(type(width) is int and width in expected and width not in traces)
+              need(type(raw['truncated']) is bool and type(raw['events']) is list and len(raw['events'])<=400)
+              safe=[]
+              for event in raw['events']:
+                  need(type(event) is dict and event.get('kind') in top_kinds and bounded_int(event.get('host_ms')))
+                  kind=event['kind']; row={'kind':kind,'host_ms':event['host_ms']}
+                  if kind=='tap':
+                      evt=event.get('event'); need(type(evt) is dict and evt.get('kind') in tap_kinds)
+                      v={'kind':evt['kind']}
+                      for k, allowed in [('op',ops),('status',statuses),('error_code',codes),('control',controls)]:
+                          if k in evt: need(evt[k] is None or evt[k] in allowed); v[k]=evt[k]
+                      for k in ('t_ms','worker','seq'):
+                          if k in evt: need(bounded_int(evt[k])); v[k]=evt[k]
+                      for k in ('modal_hidden','download_disabled'):
+                          if k in evt: need(evt[k] is None or type(evt[k]) is bool); v[k]=evt[k]
+                      row['event']=v
+                  elif kind=='asset_response':
+                      need(bounded_int(event.get('status'),599)); row['status']=event['status']
+                  # Paths, diagnostic sources, console text and all other fields deliberately dropped.
+                  safe.append(row)
+              traces[width]={'events':safe,'truncated':raw['truncated']}
+          need(set(traces)<=expected)
+          rc=int(os.environ['OPTIMAL_RC'])
+          # Absent/truncated traces are explicit ND, never expanded into false PASS.
+          result={'diagnostic_only':True,'performance_evidence':False,'acceptance_evidence':False,
+                  'source_sha':os.environ['BASE_SHA'],'source_tree':os.environ['BASE_TREE'],
+                  'manifest_sha256':os.environ['MANIFEST_SHA'],'prior_patch_sha256':os.environ['PATCH_SHA'],
+                  'test_postimage_sha256':os.environ['TEST_POST_SHA'],
+                  'chromium_e_returncode':0,'firefox_sw_returncode':0,'optimal_returncode':rc,
+                  'cases':[{'width':w,'outcome':outcomes[w],'trace':traces.get(w)} for w in (1180,390)]}
+          need(rc==0 if set(outcomes.values())=={'pass'} else rc==1)
+          dest=d/'pending-receipt.json'
+          with dest.open('x') as f: json.dump(result,f,sort_keys=True,separators=(',',':')); f.write('\n')
+          PY
+          python scripts/build_release.py --verify > "$d/end-verify.log" 2>&1
+          echo "$MANIFEST_SHA  web/dist/release-manifest.json" | sha256sum --check --status
+          mv "$d/pending-receipt.json" reports/public-firefox-diagnostic.json
+          # Preserve numerical failure as workflow failure; upload only the receipt.
+          if [ "$rc3" -ne 0 ]; then echo 'Original Firefox benchmark failed (raw withheld)'; exit "$rc3"; fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: e-firefox-current-sanitized-${{ github.run_id }}-${{ github.run_attempt }}
+          path: base/reports/public-firefox-diagnostic.json
+          if-no-files-found: warn

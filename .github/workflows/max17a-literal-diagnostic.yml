@@ -1,0 +1,182 @@
+name: MAX17A literal acceptance diagnostic (manual readonly)
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  literal:
+    if: github.repository == 'kozttah/ControlLab_Web' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    concurrency:
+      group: cov15-close-diagnostic
+      cancel-in-progress: false
+    env:
+      CANDIDATE_SOURCE: 9c0ca5dcb09ff6e51b598249bd69e48136ef78ee
+      CANDIDATE_TREE: 4a164181d119db9bd1ee6f1bbba8fa3054e4be6e
+      PRODUCT_SOURCE: 5223f290a2a78944405c8a00132de406ae41ac83
+      PRODUCT_TREE: 08183de5b8ed93a47098e9102446f4fdb9db4c3f
+      EXPECTED_MANIFEST: 712680b0ab47127e40e25a6241c4d44e8bcc6414a7816374b238280e6ee14361
+      EXPECTED_BASE_ROSTER: 9345f47e18668729b6fc43ef81e9a53555e6a92dc4a6399e3c5ed5f7f011a5e0
+      EXPECTED_CMD: 17869276eec6690141c1715212ed8d618541a96543e5049d7ed36634b81c93ce
+      CONTROLLAB_BROWSER: chromium
+      RUSTUP_TOOLCHAIN: '1.100.1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ env.CANDIDATE_SOURCE }}
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify immutable source and prepare public status
+        shell: bash
+        run: |
+          set -euo pipefail
+          public="$RUNNER_TEMP/max17a-public"
+          test ! -e "$public"
+          mkdir "$public"
+          printf '{"stage":"source","success":false}\n' > "$public/status.json"
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SOURCE"
+          test "$(git write-tree)" = "$CANDIDATE_TREE"
+          test "$(git rev-parse "$PRODUCT_SOURCE^{tree}")" = "$PRODUCT_TREE"
+          git merge-base --is-ancestor "$PRODUCT_SOURCE" HEAD
+          git diff --quiet HEAD
+          test -z "$(git ls-files --others --exclude-standard)"
+          python - <<'PY'
+          import hashlib,json,os
+          from pathlib import Path
+          expected={
+            "tests/performance/rust_max_hybrid_roster.json":"245a9340081c5efa610615597850ebe70aa9cffa745f78a1b8148b07629ddb91",
+            "tests/performance/rust_max_hybrid_corpus.json":"89d1cb75b8d3baaa1b2a68fc1dcdbbe25c15a44de799736c1c0727be5ca8aca5",
+            "tests/performance/rust_max_hybrid_functional_roster.json":"05bc88628a351e4d5d63801377f037a179f60590bcd2a15bfe672c78aae1bc63",
+            "tests/performance/rust_max_hybrid_functional_corpus.json":"839d73d8d01b0c55475fa81ee6884df37578ca7bcfc88bce3bde63d722fb2524",
+            "tests/performance/check_rust_max_hybrid_matrix.py":"f7822c628c1c80378e1c129f1a4061614753e333524a63f4f1f5c48d8d594781",
+            "tests/performance/test_rust_max_hybrid_matrix.py":"fcd4ac466ccba2e47e273009fc543a029135756b5326caa14a28ae88cc73b50f",
+          }
+          assert all(hashlib.sha256(Path(p).read_bytes()).hexdigest()==sha for p,sha in expected.items())
+          wp=next(x for x in json.load(open("PROJECT_STATE.json"))["work_packages"] if x["wp_id"]=="WP-P13-MAX-17A-F9-HYBRID-MATRIX")
+          assert wp["status"]=="PENDING"
+          assert hashlib.sha256(wp["acceptance_cmd"].encode()).hexdigest()==os.environ["EXPECTED_CMD"]
+          (Path(os.environ["RUNNER_TEMP"])/"max17a-command").write_text(wp["acceptance_cmd"])
+          PY
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.22.1'
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12.14'
+      - name: Install pinned environments and native prerequisite
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '{"stage":"install","success":false}\n' > "$RUNNER_TEMP/max17a-public/status.json"
+          (python -m pip install -r scripts/requirements-ci.lock &&
+           python -m pip install -r scripts/requirements-browser.lock &&
+           python -m playwright install --with-deps chromium &&
+           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustfmt --target wasm32-unknown-unknown &&
+           npm --prefix web ci &&
+           cargo build --locked --release --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml &&
+           python -c 'from control_lab.optimization.optimal_control.rust_bridge import native_lib_available; assert native_lib_available()') > "$RUNNER_TEMP/max17a-install.private.log" 2>&1 || { echo "Install or native prerequisite failed"; exit 1; }
+      - name: Execute literal MAX17A command and exact roster verification
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PYTHONPATH="$PWD"
+          public="$RUNNER_TEMP/max17a-public"
+          printf '{"stage":"literal","success":false}\n' > "$public/status.json"
+          # Use the lock's full Chromium executable, not a drifting system browser.
+          export CONTROLLAB_CHROMIUM="$(python - <<'PY'
+          import importlib.metadata,json
+          from pathlib import Path
+          import playwright
+          from playwright.sync_api import sync_playwright
+          assert importlib.metadata.version("playwright")=="1.62.0"
+          spec=next(x for x in json.loads((Path(playwright.__file__).parent/"driver/package/browsers.json").read_text())["browsers"] if x["name"]=="chromium")
+          assert spec["revision"]=="1234" and spec["browserVersion"]=="151.0.7922.34"
+          with sync_playwright() as p:
+              executable=p.chromium.executable_path
+              browser=p.chromium.launch(executable_path=executable)
+              assert browser.version=="151.0.7922.34"
+              browser.close()
+              print(executable)
+          PY
+          )"
+          test -x "$CONTROLLAB_CHROMIUM"
+          # The literal command deliberately runs two short functional profiles,
+          # not the opt-in 24x5 performance experiment already audited.
+          unset CONTROLLAB_COV15_EVIDENCE CONTROLLAB_COV15_SOURCE
+          for family in MAX11D MAX11H MAX11L COV15_ADAPT COV15_JOINT; do
+            export "CONTROLLAB_${family}_PIN=$RUNNER_TEMP/max17a-${family}-pin.json"
+            export "CONTROLLAB_${family}_EVIDENCE=$RUNNER_TEMP/max17a-${family}-raw"
+            test ! -e "$RUNNER_TEMP/max17a-${family}-raw"
+          done
+          python - <<'PY'
+          import json,os
+          from pathlib import Path
+          pin={"source_sha":os.environ["CANDIDATE_SOURCE"],"source_tree":os.environ["CANDIDATE_TREE"],"manifest_sha256":os.environ["EXPECTED_MANIFEST"]}
+          for family in ("MAX11D","MAX11H","MAX11L","COV15_ADAPT","COV15_JOINT"):
+              path=Path(os.environ[f"CONTROLLAB_{family}_PIN"])
+              with path.open("x") as file:
+                  json.dump(pin,file,sort_keys=True)
+          PY
+          # Explicit --junitxml=reports/MAX17A.xml in the later command takes
+          # precedence over the environment default, keeping both suites.
+          export PYTEST_ADDOPTS="-p no:cacheprovider --strict-markers -o xfail_strict=true --junitxml=$RUNNER_TEMP/max17a-base.xml"
+          rc=0
+          bash -c "$(cat "$RUNNER_TEMP/max17a-command")" > "$RUNNER_TEMP/max17a-literal.private.log" 2>&1 || rc=$?
+          printf '{"stage":"literal","returncode":%d,"success":false}\n' "$rc" > "$public/status.json"
+          if [ "$rc" -ne 0 ]; then echo "Literal command failed; raw evidence withheld"; exit "$rc"; fi
+          unset PYTEST_ADDOPTS
+          (
+            python scripts/build_release.py --verify &&
+            python tests/performance/check_rust_max_hybrid_matrix.py --roster tests/performance/rust_max_hybrid_roster.json --junit reports/MAX17A.xml --corpus tests/performance/rust_max_hybrid_corpus.json &&
+            python -m tests.performance.test_rust_max_point_e_evidence --junit "$RUNNER_TEMP/max17a-base.xml" "$public/base.xml" &&
+            python -m tests.performance.test_rust_max_point_e_evidence --junit reports/MAX17A.xml "$public/matrix.xml"
+          ) > "$RUNNER_TEMP/max17a-verify.private.log" 2>&1 || { echo "Verification failed"; exit 1; }
+          git diff --quiet HEAD
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SOURCE"
+          test "$(git write-tree)" = "$CANDIDATE_TREE"
+          python - <<'PY'
+          import hashlib,json,os,re,xml.etree.ElementTree as ET
+          from pathlib import Path
+          from tests.performance import check_rust_max_hybrid_matrix as matrix
+          public=Path(os.environ["RUNNER_TEMP"])/"max17a-public"
+          sha=lambda b:hashlib.sha256(b).hexdigest()
+          manifest=Path("web/dist/release-manifest.json").read_bytes()
+          assert sha(manifest)==os.environ["EXPECTED_MANIFEST"]
+          assets=json.loads(manifest)["assets"]
+          assert len(assets)==len({a["path"] for a in assets})==48
+          for asset in assets:
+              data=(Path("web/dist")/asset["path"]).read_bytes()
+              assert len(data)==asset["size"] and sha(data)==asset["sha256"]
+          def read_suite(name, count):
+              root=ET.parse(public/name).getroot()
+              cases=root.findall(".//testcase")
+              names=[c.get("name") for c in cases]
+              assert len(names)==len(set(names))==count
+              assert all(c.get("classname")=="case" and re.fullmatch("[0-9a-f]{64}",c.get("name","")) for c in cases)
+              assert not any(root.findall(".//"+tag) for tag in ("failure","error","skipped"))
+              return sha(("\n".join(sorted(names))+"\n").encode())
+          base=read_suite("base.xml",38)
+          assert base==os.environ["EXPECTED_BASE_ROSTER"]
+          # The literal gate independently validated exact JUnit names and class;
+          # reconstruct its pseudonym digest from frozen roster, not its output.
+          expected=matrix.expected_names(matrix.read_json(matrix.ROSTER))
+          hashes=[sha(json.dumps([matrix.CLASS,n],separators=(",",":")).encode()) for n in expected]
+          matrix_digest=read_suite("matrix.xml",268)
+          assert len(hashes)==268 and matrix_digest==sha(("\n".join(sorted(hashes))+"\n").encode())
+          (public/"release-manifest.json").write_bytes(manifest)
+          receipt={"schema":1,"source_sha":os.environ["CANDIDATE_SOURCE"],"source_tree":os.environ["CANDIDATE_TREE"],"manifest_sha256":sha(manifest),"command_sha256":os.environ["EXPECTED_CMD"],"browser":"151.0.7922.34","base_cases":38,"base_roster_sha256":base,"matrix_cases":268,"matrix_roster_sha256":matrix_digest,"base_xml_sha256":sha((public/"base.xml").read_bytes()),"matrix_xml_sha256":sha((public/"matrix.xml").read_bytes()),"assets":48,"diagnostic_only":True,"promotion_evidence":False,"wp_status_changed":False}
+          (public/"receipt.json").write_text(json.dumps(receipt,sort_keys=True)+"\n")
+          (public/"status.json").write_text('{"stage":"complete","returncode":0,"success":true}\n')
+          assert {p.name for p in public.iterdir()}=={"status.json","base.xml","matrix.xml","release-manifest.json","receipt.json"}
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: max17a-literal-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/max17a-public/status.json
+            ${{ runner.temp }}/max17a-public/base.xml
+            ${{ runner.temp }}/max17a-public/matrix.xml
+            ${{ runner.temp }}/max17a-public/release-manifest.json
+            ${{ runner.temp }}/max17a-public/receipt.json

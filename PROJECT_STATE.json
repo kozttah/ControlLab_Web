@@ -7026,6 +7026,100 @@
       "handoff_ref": "docs/audits/handoffs/WP-P13-COV15-JOINT-04-F9-REVIEW.md",
       "assessed_commit": "f358bc37278a32fee970904eb417dc1c8eb23cee",
       "acceptance_scope": "real_chromium_historical_joint_vi_refit_enum_functional_6_oracles_179_worker_5_corpus_39_legacy_exact_equivalent_rebase_current_ci_pending_no_auto_performance"
+    },
+    {
+      "wp_id": "WP-P13-MAX-17A-F9-HYBRID-MATRIX",
+      "front": "f9-integration-qa",
+      "phase": "V2.0-Phase-13",
+      "title": "Auditar matriz factual e qualificação por célula do motor híbrido",
+      "allowed_paths": [
+        "contracts/",
+        "tests/oracles/",
+        "tests/wasm/",
+        "tests/e2e/",
+        "tests/performance/",
+        "docs/audits/",
+        "docs/audits/handoffs/WP-P13-MAX-17A-F9-HYBRID-MATRIX.md"
+      ],
+      "dependencies": [
+        "WP-P13-MAX-05-F9-GPI-GN-GATE",
+        "WP-P13-MAX-11D-F9-POINT-C-GATE",
+        "WP-P13-MAX-11L-F9-POINT-E",
+        "WP-P13-COV15-JOINT-04-F9-REVIEW",
+        "WP-P13-COV15-ADAPT-02-F9-WORKER"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && npm --prefix web run build && python -m pytest -q tests/oracles/test_rust_cov_base.py tests/wasm/test_rust_cov_worker.py tests/performance/test_rust_cov_profiles.py tests/performance/test_optimal_control_budget.py && mkdir -p reports && python -m pytest -q tests/performance/test_rust_max_hybrid_matrix.py --junitxml=reports/MAX17A.xml && python tests/performance/check_rust_max_hybrid_matrix.py --roster tests/performance/rust_max_hybrid_roster.json --junit reports/MAX17A.xml --corpus tests/performance/rust_max_hybrid_corpus.json",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_RUST_MAX_HIBRIDA.md"
+    },
+    {
+      "wp_id": "WP-P13-MAX-18A-F1-HYBRID-AUTO",
+      "front": "f1-core-io",
+      "phase": "V2.0-Phase-13",
+      "title": "Aplicar decisão Automático por célula qualificada ou preservar política",
+      "allowed_paths": [
+        "control_lab/core/",
+        "control_lab/io/",
+        "control_lab/diagnostics/",
+        "tests/unit/f1/",
+        "docs/audits/handoffs/WP-P13-MAX-18A-F1-HYBRID-AUTO.md"
+      ],
+      "dependencies": [
+        "WP-P13-MAX-17A-F9-HYBRID-MATRIX"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f1/test_rust_cov_route.py tests/unit/f1/test_rust_cov_point_grid.py tests/unit/f1/test_rust_cov_point_gpi.py tests/unit/f1/test_rust_cov_point_vi.py && mkdir -p reports && python -m pytest -q tests/unit/f1/test_rust_max_hybrid_auto.py --junitxml=reports/MAX18A.xml && python -c \"import xml.etree.ElementTree as E; r=E.parse('reports/MAX18A.xml').getroot(); assert r.findall('.//testcase') and not any(r.findall('.//'+tag) for tag in ('skipped','failure','error'))\"",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_RUST_MAX_HIBRIDA.md"
+    },
+    {
+      "wp_id": "WP-P13-MAX-19A-F8-HYBRID-UI",
+      "front": "f8-ui-charts",
+      "phase": "V2.0-Phase-13",
+      "title": "Exibir execução híbrida efetiva e limites de qualificação",
+      "allowed_paths": [
+        "web/features/optimal_control/",
+        "web/charts/",
+        "web/app/",
+        "tests/unit/f8/",
+        "docs/audits/handoffs/WP-P13-MAX-19A-F8-HYBRID-UI.md"
+      ],
+      "dependencies": [
+        "WP-P13-MAX-18A-F1-HYBRID-AUTO"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && npm --prefix web run typecheck && node --test tests/unit/f8/rust_cov_ui.test.ts && mkdir -p reports && node --test --test-reporter=tap tests/unit/f8/rust_max_hybrid_ui.test.ts > reports/MAX19A.tap && grep -Eq \"^# pass [1-9][0-9]*$\" reports/MAX19A.tap && grep -Eq \"^# skipped 0$\" reports/MAX19A.tap && grep -Eq \"^# todo 0$\" reports/MAX19A.tap",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_RUST_MAX_HIBRIDA.md"
+    },
+    {
+      "wp_id": "WP-P13-MAX-20A-F9-HYBRID-REPORT",
+      "front": "f9-integration-qa",
+      "phase": "V2.0-Phase-13",
+      "title": "Auditar fechamento estrito da trilha aditiva e publicação",
+      "allowed_paths": [
+        "contracts/",
+        "tests/oracles/",
+        "tests/wasm/",
+        "tests/e2e/",
+        "tests/performance/",
+        "docs/audits/",
+        "README.md",
+        "docs/README.md",
+        "docs/architecture/",
+        "docs/manual/",
+        "docs/audits/handoffs/WP-P13-MAX-20A-F9-HYBRID-REPORT.md"
+      ],
+      "dependencies": [
+        "WP-P13-MAX-17A-F9-HYBRID-MATRIX",
+        "WP-P13-MAX-19A-F8-HYBRID-UI",
+        "WP-P13-COV-15-F9-CLOSE",
+        "WP-P13-MAX-11D-F9-POINT-C-GATE",
+        "WP-P13-MAX-11L-F9-POINT-E",
+        "WP-P13-COV15-JOINT-04-F9-REVIEW",
+        "WP-P13-COV15-ADAPT-02-F9-WORKER"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && npm --prefix web run build && python -m pytest -q tests/oracles/test_rust_cov_base.py tests/wasm/test_rust_cov_worker.py tests/e2e/test_rust_cov_ui.py tests/e2e/test_adaptive_ram.py tests/performance/test_rust_cov_profiles.py && mkdir -p reports && python -m pytest -q tests/e2e/test_rust_max_hybrid_report.py --junitxml=reports/MAX20A.xml && python -c \"import xml.etree.ElementTree as E; r=E.parse('reports/MAX20A.xml').getroot(); assert r.findall('.//testcase') and not any(r.findall('.//'+tag) for tag in ('skipped','failure','error'))\"",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_RUST_MAX_HIBRIDA.md"
     }
   ],
   "audit_history": [
@@ -7407,7 +7501,11 @@
           "WP-P13-MAX-17-F9-MATRIX",
           "WP-P13-MAX-18-F1-AUTO-DECISION",
           "WP-P13-MAX-19-F8-UI",
-          "WP-P13-MAX-20-F9-CLOSE"
+          "WP-P13-MAX-20-F9-CLOSE",
+          "WP-P13-MAX-17A-F9-HYBRID-MATRIX",
+          "WP-P13-MAX-18A-F1-HYBRID-AUTO",
+          "WP-P13-MAX-19A-F8-HYBRID-UI",
+          "WP-P13-MAX-20A-F9-HYBRID-REPORT"
         ],
         "exit_work_package": "WP-P13-MAX-20-F9-CLOSE"
       }

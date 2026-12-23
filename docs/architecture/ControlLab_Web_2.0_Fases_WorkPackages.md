@@ -231,3 +231,7 @@ A fila [Cobertura numérica](FASE_13_COBERTURA_RUST.md) sucede os sete pacotes P
 ### Extensão máxima Rust/WASM — Fase 13
 
 A [proposta de extensão máxima](FASE_13_RUST_MAX.md) preserva os aceites anteriores e prioriza a Gauss–Newton específica do GPI, a execução residente e a nova auditoria por perfil. A fila pendente está em `PROJECT_STATE.json`. A abertura não muda o Automático, não publica release e não declara ganho antes das medições.
+
+### Trilha aditiva MAX híbrida — decisão de 23/12/2026
+
+A [trilha híbrida e métrica agregada](FASE_13_RUST_MAX_HIBRIDA.md) abre MAX17A–20A para disposição factual, decisão Auto por célula e transparência. Os pacotes originais, exit MAX20 e gate COV15 permanecem intactos; MAX20A depende de COV15 e não desbloqueia MOB. Sem promoção nesta abertura.

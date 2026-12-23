@@ -1028,3 +1028,7 @@ A revisão `v1.1.0` do Documento Diretor de Design (`docs/architecture/ControlLa
 # Adendo normativo — Exportação TS/PDC para PathView (Fase 12)
 
 A [revisão da ADR-013](https://github.com/kozttah/ControlLab_Web/blob/main/docs/architecture/ADR-013-pvm-nonlinear-boundary-and-pathsim-export.md) e o [plano da Fase 12](https://github.com/kozttah/ControlLab_Web/blob/main/docs/architecture/Phase12-TS-PDC-PathView.md) definem o perfil TS/PDC com execução explícita no PathView e os critérios T-PDC-PVM-01 a T-PDC-PVM-05. A F9 mantém o aceite do perfil linear e condiciona a disponibilização do novo perfil à evidência de produção para as hipóteses, versões e receitas declaradas. A cópia em `docs/` preserva o mesmo texto normativo.
+
+# Adendo normativo — Trilha aditiva de qualificação híbrida Rust/WASM (Fase 13, 23/12/2026)
+
+A [trilha híbrida aprovada pelo coordenador](https://github.com/kozttah/ControlLab_Web/blob/main/docs/architecture/FASE_13_RUST_MAX_HIBRIDA.md) preserva os resultados aceitos, o motor Python de referência e os contratos originais. Permite evidência complementar de carga agregada em ambiente isolado para qualificar células na trilha aditiva, com identificação precisa e sem equipará-la a RSS/PSS. Promoção Rust no Automático depende de evidência e aprovação por célula, não de extrapolação. Os gates anteriores, exit original da Fase 13 e suas dependências permanecem intactos. A abertura não concede aceite nem altera stable.

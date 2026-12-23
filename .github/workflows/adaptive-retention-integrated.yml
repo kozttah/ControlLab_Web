@@ -11,8 +11,8 @@ jobs:
       group: adaptive-retention-gate
       cancel-in-progress: false
     env:
-      CANDIDATE_SHA: 'ea78ffadaa3efd499358dc81650625ad66d5067c'
-      CANDIDATE_TREE: '5c4bf8c0f5b525b7cdc20bffee860c2a30ef8117'
+      CANDIDATE_SHA: 'e054fd061941050156c96d6845dcaaabddcf3a99'
+      CANDIDATE_TREE: '53de575cefd2173abb717615c8419619a4076cfb'
       CONTROLLAB_BROWSER: chromium
       RUSTUP_TOOLCHAIN: '1.100.1'
     steps:
@@ -28,7 +28,7 @@ jobs:
           printf '{"stage":"source","success":false}\n' > "$RUNNER_TEMP/adaptive-public/status.json"
           test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
           test "$(git write-tree)" = "$CANDIDATE_TREE"
-          printf '%s  %s\n' 0426e72e35e20b792265c30c99d2d01f7dad6f4bbc5e3f87ae4a64709976167a tests/wasm/test_adaptive_retention_integrated.py | sha256sum -c -
+          printf '%s  %s\n' a12b39b2f849f332febfeb59fb332cbc35a7196bd641c5d6f5102b4e9442d185 tests/wasm/test_adaptive_retention_integrated.py | sha256sum -c -
           git diff --quiet HEAD
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:

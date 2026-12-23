@@ -216,6 +216,9 @@ jobs:
           python -c 'from control_lab.optimization.optimal_control.rust_bridge import native_lib_available; assert native_lib_available()'
           git diff --exit-code HEAD
           # Public repository: raw test logs/corpora stay in this ephemeral runner.
+          export MAX17A_EXTRA_PRIVATE_RECEIPTS="$RUNNER_TEMP/D-max17a-extra-private-receipts"
+          export ADAPTIVE_RETENTION_RECEIPTS="$RUNNER_TEMP/D-adaptive-retention-private-receipts"
+          mkdir "$MAX17A_EXTRA_PRIVATE_RECEIPTS" "$ADAPTIVE_RETENTION_RECEIPTS"
           rc=0
           python scripts/ci_gate.py D > "$RUNNER_TEMP/D-gate.raw.log" 2>&1 || rc=$?
           test ! -e reports/public-D
@@ -440,6 +443,9 @@ jobs:
           python -c 'from control_lab.optimization.optimal_control.rust_bridge import native_lib_available; assert native_lib_available()'
           git diff --exit-code HEAD
           # Public repository: raw test logs/corpora stay in this ephemeral runner.
+          export MAX17A_EXTRA_PRIVATE_RECEIPTS="$RUNNER_TEMP/G-max17a-extra-private-receipts"
+          export ADAPTIVE_RETENTION_RECEIPTS="$RUNNER_TEMP/G-adaptive-retention-private-receipts"
+          mkdir "$MAX17A_EXTRA_PRIVATE_RECEIPTS" "$ADAPTIVE_RETENTION_RECEIPTS"
           rc=0
           python scripts/ci_gate.py G > "$RUNNER_TEMP/G-gate.raw.log" 2>&1 || rc=$?
           test ! -e reports/public-G

@@ -48,7 +48,8 @@
       "2026-12-17": 39,
       "2026-12-19": 1,
       "2026-12-20": 39,
-      "2026-12-21": 26
+      "2026-12-21": 26,
+      "2026-12-23": 1
     }
   },
   "audit_reference": {
@@ -7148,8 +7149,12 @@
         "WP-P13-MAX-19A-F8-HYBRID-UI"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && npm --prefix web run typecheck && node --test tests/unit/f7/webgpu_capability.test.ts && npm --prefix web run build",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/FASE_13_WEBGPU_INTEGRACAO.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_INTEGRACAO.md",
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-WG-I01-F7-CAPABILITY.md",
+      "assessed_commit": "bc4f605d493cf4ed50fefb9fb4aa8f1d8c0f0a1e",
+      "acceptance_scope": "isolated_dedicated_worker_webgpu_capability_native_compute_readback_12_node_8_browser_no_skips_no_solver_route_ui_auto_or_hardware_speed_claim"
     },
     {
       "wp_id": "WP-P13-WG-I02-F1-CONTRACT",

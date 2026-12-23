@@ -1,4 +1,5 @@
 import { isMimoRobustOperation, MIMO_ROBUST_PROGRESS_STAGES } from "./mimo_robustness.ts";
+import { adaptiveDeadlineAt } from "./optimal_deadline.ts";
 /**
  * PyodideEngineClient: cliente RPC v1.0 conectado a Web Worker real ou MessageChannel
  * (CL-DIR-001 Seções 8.1–8.4, 11.1, 13.9, R-01, R-16, R-28, T-RPC-01, T-RPC-02).
@@ -811,6 +812,8 @@ export class PyodideEngineClient extends BaseEngineClient {
           transferList = Array.from(transferSet);
 
           const tPost0 = tBridge0;
+          const softDeadlineAt = adaptiveDeadlineAt(wireRequest);
+          if (softDeadlineAt !== undefined) message.soft_deadline_at_ms = softDeadlineAt;
           const timeoutTimer = this.createTimeoutTimer(wireRequest);
           this.pendingRpc.set(request.request_id, {
             request: wireRequest,
@@ -871,6 +874,8 @@ export class PyodideEngineClient extends BaseEngineClient {
 
     return new Promise<{ response: RpcResponse; bridgeTransferMs?: number }>(
       (resolve) => {
+        const softDeadlineAt = adaptiveDeadlineAt(request);
+        if (softDeadlineAt !== undefined && message.kind === "rpc_request") message.soft_deadline_at_ms = softDeadlineAt;
         const timeoutTimer = this.createTimeoutTimer(request);
         this.pendingRpc.set(request.request_id, {
           request,

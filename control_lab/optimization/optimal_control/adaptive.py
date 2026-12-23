@@ -13,6 +13,7 @@ from scipy.spatial import Delaunay, QhullError
 
 from control_lab.core.optimal_control import GRID_LIMITS, OptimalControlProblem
 from control_lab.diagnostics import (
+    CancelledError,
     NumericalInconclusiveError,
     ResourceLimitError,
     ValidationError,
@@ -430,9 +431,13 @@ class AdaptiveSolution:
         "resource_limit",
         "mesh_resolution",
         "policy_partial",
+        "numerical_inconclusive",
     ]
     resource_reason: str | None = None
     resource_usage: dict[str, int] | None = None
+    failed_stage: str | None = None
+    failed_level: int | None = None
+    numerical_reason: str | None = None
 
 
 def _mark(mesh: AdaptiveMesh, defects: np.ndarray, tolerance: float) -> np.ndarray:
@@ -458,12 +463,29 @@ def solve_adaptive(
     policy_progress: Callable[[PolicyProgress], None] | None = None,
     cancel_check: Callable[[], bool] | None = None,
     terminal: GridTerminal | None = None,
+    deadline_check: Callable[[], bool] | None = None,
     engine: str = "python",
     rust_report: dict[str, Any] | None = None,
     advance_kernel: Callable[..., dict[str, Any]] | None = None,
     howard_kernel: Callable[..., dict[str, Any]] | None = None,
 ) -> AdaptiveSolution:
     """Solve successive local grids; the sampled defect is not an error bound."""
+    # Deadline and explicit cancellation are distinct. A deadline can return a
+    # fully completed prior level; cancellation must never return a token.
+    user_cancel = cancel_check
+
+    def checkpoint() -> bool:
+        if user_cancel is not None and user_cancel():
+            raise CancelledError("Síntese cancelada.")
+        if deadline_check is not None and deadline_check():
+            raise ResourceLimitError(
+                "Prazo disponível para refinamento adaptativo atingido.",
+                parameters={"field": "grid", "resource_reason": "adaptive_deadline"},
+            )
+        return False
+
+    if deadline_check is not None:
+        cancel_check = checkpoint
     _check_cancel(cancel_check)
     start = perf_counter()
     dimension = len(problem.states)
@@ -483,7 +505,13 @@ def solve_adaptive(
     advance = None
     if engine in ("auto", "rust_wasm") and advance_kernel is not None:
         advance = make_adaptive_advance(
-            problem, mesh.lower, mesh.upper, terminal, advance_kernel, cancel_check, reporter
+            problem,
+            mesh.lower,
+            mesh.upper,
+            terminal,
+            advance_kernel,
+            cancel_check,
+            reporter,
         )
 
     def sample_advance(x, u):
@@ -512,12 +540,46 @@ def solve_adaptive(
     warm = None
     level = 0
     previous: AdaptiveSolution | None = None
+
+    def failed(
+        accepted: AdaptiveSolution | None,
+        exc: ResourceLimitError | NumericalInconclusiveError,
+        phase: str,
+        attempted_level: int,
+    ) -> AdaptiveSolution:
+        if accepted is None:
+            raise exc
+        # Never prefer a failed candidate over a fully evaluated prior level.
+        _check_cancel(user_cancel)
+        if isinstance(exc, ResourceLimitError):
+            cause, usage = _resource_details(problem, exc)
+            return AdaptiveSolution(
+                accepted.transport,
+                accepted.solution,
+                accepted.history,
+                "resource_limit",
+                cause,
+                usage,
+                failed_stage=phase,
+                failed_level=attempted_level,
+            )
+        return AdaptiveSolution(
+            accepted.transport,
+            accepted.solution,
+            accepted.history,
+            "numerical_inconclusive",
+            failed_stage=phase,
+            failed_level=attempted_level,
+            numerical_reason=str(exc),
+        )
+
     while True:
         stages: dict[str, Any] = {}
         prefix_calls = reporter.get("rust_advance_calls", 0)
         prefix_time = reporter.get("rust_advance_seconds", 0.0)
         began = perf_counter()
         try:
+            _check_cancel(cancel_check)
             transport = build_transport(
                 problem,
                 mesh,
@@ -527,31 +589,24 @@ def solve_adaptive(
                 rust_report=reporter,
                 adaptive_advance=advance,
             )
-        except ResourceLimitError as exc:
-            if previous is None:
-                raise
-            cause, usage = _resource_details(problem, exc)
-            return AdaptiveSolution(
-                previous.transport,
-                previous.solution,
-                previous.history,
-                "resource_limit",
-                cause,
-                usage,
-            )
+        except (ResourceLimitError, NumericalInconclusiveError) as exc:
+            return failed(previous, exc, "transport", level)
         profile_stage(stages, "transport", began, prefix_calls, prefix_time)
         t_howard = perf_counter()
         howard_before = reporter.get("rust_howard_solves", 0)
-        solution = solve_policy(
-            problem,
-            transport,
-            initial_values=warm,
-            progress=policy_progress,
-            cancel_check=cancel_check,
-            engine=engine,
-            rust_report=reporter,
-            howard_kernel=howard_kernel,
-        )
+        try:
+            solution = solve_policy(
+                problem,
+                transport,
+                initial_values=warm,
+                progress=policy_progress,
+                cancel_check=cancel_check,
+                engine=engine,
+                rust_report=reporter,
+                howard_kernel=howard_kernel,
+            )
+        except (ResourceLimitError, NumericalInconclusiveError) as exc:
+            return failed(previous, exc, "policy", level)
         stages["howard"] = {
             "seconds": perf_counter() - t_howard,
             "rust_solves": reporter.get("rust_howard_solves", 0) - howard_before,
@@ -562,34 +617,36 @@ def solve_adaptive(
         sampler = sample_advance if advance is not None else None
         defects = preferred = None
         indicator_details: dict[str, float] = {}
-        if solution.converged:
-            # The incoming level preflight covers coexistence with this one.
-            # Release the prior level before sampling or preparing another grid.
-            previous = None
-            if isinstance(mesh, AdaptiveTensorMesh):
-                defects, preferred = _tensor_indicators(
-                    problem,
-                    transport,
-                    mesh,
-                    solution.values,
-                    cancel_check,
-                    sampler,
-                    indicator_details,
-                )
-            else:
-                defects = sampled_bellman_defects(
-                    problem,
-                    transport,
-                    solution.values,
-                    cancel_check=cancel_check,
-                    adaptive_advance=sampler,
-                    stats=indicator_details,
-                )
+        try:
+            if solution.converged:
+                # Keep the completed prior level until the next indicators finish.
+                if isinstance(mesh, AdaptiveTensorMesh):
+                    defects, preferred = _tensor_indicators(
+                        problem,
+                        transport,
+                        mesh,
+                        solution.values,
+                        cancel_check,
+                        sampler,
+                        indicator_details,
+                    )
+                else:
+                    defects = sampled_bellman_defects(
+                        problem,
+                        transport,
+                        solution.values,
+                        cancel_check=cancel_check,
+                        adaptive_advance=sampler,
+                        stats=indicator_details,
+                    )
+        except (ResourceLimitError, NumericalInconclusiveError) as exc:
+            return failed(previous, exc, "indicators", level)
         profile_stage(stages, "indicators", began, prefix_calls, prefix_time)
         stages["indicators"]["details"] = indicator_details
         if rust_report is not None:
             _append_bounded(
-                rust_report.setdefault("adaptive_levels", []), {"level": level, "stages": stages}
+                rust_report.setdefault("adaptive_levels", []),
+                {"level": level, "stages": stages},
             )
         stage = AdaptiveStage(
             level,
@@ -603,17 +660,21 @@ def solve_adaptive(
         _append_bounded(history, stage)
         if progress is not None:
             progress(stage)
-        _check_cancel(cancel_check)
+        _check_cancel(user_cancel)
         if defects is None:
             if previous is not None:
                 return AdaptiveSolution(
-                    previous.transport, previous.solution, tuple(history), "policy_partial"
+                    previous.transport,
+                    previous.solution,
+                    tuple(history),
+                    "policy_partial",
                 )
             return AdaptiveSolution(transport, solution, tuple(history), "policy_partial")
         if stage.sampled_defect is not None and stage.sampled_defect <= problem.adaptive_tolerance:
             return AdaptiveSolution(transport, solution, tuple(history), "indicator_tolerance")
         if problem.max_refinements is not None and level >= problem.max_refinements:
             return AdaptiveSolution(transport, solution, tuple(history), "refinement_limit")
+        previous = AdaptiveSolution(transport, solution, tuple(history), "resource_limit")
         refined: AdaptiveMesh | AdaptiveTensorMesh
         began = perf_counter()
         retained = _retained_bytes(transport) + solution.values.nbytes + solution.policy.nbytes
@@ -623,6 +684,7 @@ def solve_adaptive(
             _adaptive_peak_budget(problem, nodes, retained, engine, level + 1)
 
         try:
+            _check_cancel(cancel_check)
             if isinstance(mesh, AdaptiveTensorMesh):
                 refined = mesh.refine(
                     problem,
@@ -634,19 +696,20 @@ def solve_adaptive(
             else:
                 marks = _mark(mesh, defects, problem.adaptive_tolerance)
                 refined = mesh.refine(problem, marks, refinement_budget=preflight)
-        except ResourceLimitError as exc:
-            cause, usage = _resource_details(problem, exc)
-            return AdaptiveSolution(
-                transport, solution, tuple(history), "resource_limit", cause, usage
-            )
+        except (ResourceLimitError, NumericalInconclusiveError) as exc:
+            return failed(previous, exc, "refinement", level + 1)
         stages["python_mark_refine_seconds"] = perf_counter() - began
         if len(refined.nodes) <= len(mesh.nodes):
             return AdaptiveSolution(transport, solution, tuple(history), "mesh_resolution")
         began = perf_counter()
-        warm = mesh.interpolate(refined.nodes, solution.values)
-        warm[refined.target_mask] = 0
+        try:
+            _check_cancel(cancel_check)
+            warm = mesh.interpolate(refined.nodes, solution.values)
+            warm[refined.target_mask] = 0
+            _check_cancel(cancel_check)
+        except (ResourceLimitError, NumericalInconclusiveError) as exc:
+            return failed(previous, exc, "prolongation", level + 1)
         stages["python_prolongation_seconds"] = perf_counter() - began
-        previous = AdaptiveSolution(transport, solution, tuple(history), "resource_limit")
         mesh = refined
         del transport, solution, defects, preferred
         level += 1

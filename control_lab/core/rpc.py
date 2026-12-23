@@ -328,11 +328,18 @@ def _handle_optimal_control(
     progress: Callable[[dict[str, Any]], None] | None = None,
     cancel_check: Callable[[], bool] | None = None,
     grid_rust_kernels: Mapping[str, Any] | None = None,
+    grid_deadline_check: Callable[[], bool] | None = None,
 ) -> dict[str, Any]:
     del store
     from .rpc_optimal_control import handle
 
-    return handle(req, progress=progress, cancel_check=cancel_check, rust_kernels=grid_rust_kernels)
+    return handle(
+        req,
+        progress=progress,
+        cancel_check=cancel_check,
+        rust_kernels=grid_rust_kernels,
+        deadline_check=grid_deadline_check,
+    )
 
 
 def _handle_meshless(
@@ -557,6 +564,7 @@ def dispatch(
     cancel_check: Callable[[], bool] | None = None,
     meshless_rust_kernels: Mapping[str, Any] | None = None,
     grid_rust_kernels: Mapping[str, Any] | None = None,
+    grid_deadline_check: Callable[[], bool] | None = None,
 ) -> dict[str, Any]:
     """Despacha RpcRequest canônico (ou envelope Worker) para o motor científico ControlLab.
 
@@ -643,6 +651,7 @@ def dispatch(
                 progress=progress,
                 cancel_check=cancel_check,
                 grid_rust_kernels=grid_rust_kernels,
+                grid_deadline_check=grid_deadline_check,
             )
         if handler is _handle_meshless:
             return _handle_meshless(

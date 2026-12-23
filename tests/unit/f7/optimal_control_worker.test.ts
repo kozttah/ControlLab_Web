@@ -10,6 +10,7 @@ import { PyodideEngineClient } from "../../../web/bridge/pyodide_client.ts";
 import { InMemoryIDBFactory } from "../../../web/storage/indexeddb_store.ts";
 import { createMessageChannelWorkerTransport, type PyodideLoaderFn } from "../../../web/worker/pyodide_worker.ts";
 import type { PyProxyLike } from "../../../web/worker/pyproxy_guard.ts";
+import { adaptiveDeadlineCheck } from "../../../web/bridge/optimal_deadline.ts";
 
 const project = "optimal-worker-unit";
 const problem: OptimalControlProblemDto = {
@@ -60,6 +61,16 @@ function fakeWorker() {
               send({...report, mean_value:Infinity});
               send({toJs:() => ({...report, untrusted:"must not escape"})});
               if (delay) return new Promise<RpcResponse>(()=>{ /* simulated busy Worker */ });
+              if (kwargs.grid_deadline_check) {
+                const deadlineCheck = kwargs.grid_deadline_check as () => boolean;
+                const cancelCheck = kwargs.cancel_check as () => boolean;
+                assert.equal(cancelCheck(), false);
+                const end = performance.now() + 500;
+                while (!deadlineCheck() && performance.now() < end) { /* simulated Python checkpoints */ }
+                assert.equal(deadlineCheck(), true);
+                assert.equal(cancelCheck(), false);
+                return {...output(doc,{status:"partial",policy_status:"converged",adaptive_status:"resource_limit",adaptive_resource_reason:"adaptive_deadline",stop_reason:"resource_limit",solution_token:token}),status:"inconclusive"};
+              }
               return output(doc,{status:"converged",policy_status:"converged",solution_token:token});
             }
             if (doc.operation === MESH.train || doc.operation === MESH.diagnose) {
@@ -148,6 +159,45 @@ test("without SAB optimal cancel restarts Worker, suppresses old run, then solve
     assert.equal(expired.error?.code,"VALIDATION_ERROR");
     assert.equal((await f.client.execute(request(OPS.solve,{problem}))).status,"success");
     assert.equal(events.filter(e=>e.request_id===req.request_id).length,1);
+  } finally { f.client.dispose(); }
+});
+
+test("adaptive soft deadline includes transit and does not extend local/hard budget", () => {
+  const p = {...problem,grid:{...problem.grid,kind:"adaptive"}};
+  const req = request(OPS.solve,{problem:p});
+  req.timeout_policy = {hard_timeout_ms:120_000,soft_timeout_ms:105_000};
+  let now = 20_000;
+  const check = adaptiveDeadlineCheck(req,req.payload,20_000,1_105_000,()=>now,1_000_000)!;
+  assert.equal(check(),false);
+  now=105_000;
+  assert.equal(check(),true);
+  now=125_000;
+  assert.equal(adaptiveDeadlineCheck(req,req.payload,20_000,9_999_999,()=>now,1_000_000)!(),true);
+  assert.equal(adaptiveDeadlineCheck(req,{problem},20_000,1_105_000,()=>now,1_000_000),undefined);
+  req.timeout_policy.soft_timeout_ms=120_000;
+  assert.equal(adaptiveDeadlineCheck(req,req.payload,20_000,1_105_000,()=>now,1_000_000),undefined);
+});
+
+test("adaptive soft deadline returns partial token through Worker before hard timeout, without user cancellation", async () => {
+  const f=fakeWorker();
+  try {
+    await f.client.init();
+    const before=(await f.client.getWorkerStats()).worker_id;
+    const p={...problem,grid:{...problem.grid,kind:"adaptive"},options:{max_refinements:null}};
+    const req=request(OPS.solve,{problem:p});
+    req.timeout_policy={hard_timeout_ms:5000,soft_timeout_ms:25};
+    const solved=await f.client.execute(req);
+    assert.equal(solved.status,"inconclusive");
+    assert.equal(solved.result?.adaptive_status,"resource_limit");
+    assert.equal(solved.result?.adaptive_resource_reason,"adaptive_deadline");
+    assert.equal(solved.result?.stop_reason,"resource_limit");
+    assert.equal(solved.result?.status,"partial");
+    assert.equal(solved.result?.policy_status,"converged");
+    assert.equal(solved.error,null);
+    const token=solved.result?.solution_token;
+    assert.equal(typeof token,"string");
+    assert.equal((await f.client.getWorkerStats()).worker_id,before);
+    assert.equal((await f.client.execute(request(OPS.rollout,{problem:p,solution_token:token,initial_state:[.5],horizon:.25}))).status,"success");
   } finally { f.client.dispose(); }
 });
 

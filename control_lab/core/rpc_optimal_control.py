@@ -218,6 +218,7 @@ def _solve(
     *,
     route: KernelRoute,
     explicit_engine: bool = False,
+    deadline_check: Callable[[], bool] | None = None,
 ) -> dict[str, Any]:
     global _SESSION
     engine_requested = route.requested
@@ -312,6 +313,14 @@ def _solve(
         if progress is not None:
             progress({"kind": "adaptive", **report})
 
+    if problem.grid_kind == "adaptive" and deadline_check is not None:
+        if cancel_check is not None and cancel_check():
+            raise CancelledError("Síntese cancelada.")
+        if deadline_check():
+            raise ResourceLimitError(
+                "Prazo cooperativo atingido antes de uma política válida.",
+                parameters={"resource_reason": "adaptive_deadline"},
+            )
     terminal = _build_terminal(problem, cancel_check)
     terminal_counts: dict[str, int] = {}
     terminal_args: dict[str, Any] = (
@@ -335,6 +344,8 @@ def _solve(
                 "howard_kernel": route.adapter["howard"],
                 "rust_report": adaptive_report,
             }
+        if deadline_check is not None:
+            adaptive_args["deadline_check"] = deadline_check
         refined = solve_adaptive(
             problem,
             progress=publish_stage,
@@ -353,6 +364,22 @@ def _solve(
                 "policy_stop_reason": getattr(attempted, "policy_stop_reason", None),
             }
             rejected_iterations = last_level_iterations
+        failed_level = getattr(refined, "failed_level", None)
+        failed_stage = getattr(refined, "failed_stage", None)
+        if refined.status in ("resource_limit", "numerical_inconclusive") and solution.converged:
+            retained_level = refined.history[-1].level
+            adaptive_stop["adaptive_policy_level"] = retained_level
+            # A failed incoming level can accumulate policy progress without
+            # publishing an accepted adaptive stage. Exclude that work from
+            # the retained policy's archived iteration count.
+            rejected_iterations = history.total - last_level_end
+            if failed_level is not None:
+                adaptive_stop["adaptive_failed_level"] = failed_level
+            if failed_stage is not None:
+                adaptive_stop["adaptive_failed_stage"] = failed_stage
+            numerical_reason = getattr(refined, "numerical_reason", None)
+            if numerical_reason is not None:
+                adaptive_stop["adaptive_numerical_reason"] = numerical_reason
         if refined.status == "resource_limit":
             reason = getattr(refined, "resource_reason", None)
             usage = getattr(refined, "resource_usage", None)
@@ -486,6 +513,8 @@ def _solve(
         warnings.append("partial_policy")
     if adaptive_status is not None and adaptive_status != "indicator_tolerance":
         warnings.append("adaptive_indicator_not_met")
+    if adaptive_stop.get("adaptive_resource_reason") == "adaptive_deadline":
+        warnings.append("adaptive_deadline")
     if solution.history[-1].saturated_fraction > 0:
         warnings.append("saturated_nodes")
     history_view = history.rows()
@@ -826,6 +855,7 @@ def handle(
     progress: Callable[[dict[str, Any]], None] | None = None,
     cancel_check: Callable[[], bool] | None = None,
     rust_kernels: Mapping[str, Any] | None = None,
+    deadline_check: Callable[[], bool] | None = None,
 ) -> dict[str, Any]:
     from .optimal_rust_contract import validate_engine_selection
 
@@ -884,6 +914,7 @@ def handle(
             cancel_check,
             route=route,
             explicit_engine=explicit_engine,
+            deadline_check=deadline_check if problem.grid_kind == "adaptive" else None,
         )
     except KeyboardInterrupt as exc:
         raise CancelledError("Ensaio de controle ótimo interrompido.") from exc

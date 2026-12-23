@@ -269,7 +269,7 @@ export interface OptimalControlPrepareResult<Target extends OptimalControlTarget
   target_lqr?: OptimalControlPointLqrEvidenceDto | null;
 }
 export type OptimalControlPolicyStatus = "converged" | "value_iteration_limit" | "policy_iteration_limit" | "policy_cycle";
-export type OptimalControlAdaptiveStatus = "indicator_tolerance" | "refinement_limit" | "resource_limit" | "mesh_resolution" | "policy_partial";
+export type OptimalControlAdaptiveStatus = "indicator_tolerance" | "refinement_limit" | "resource_limit" | "mesh_resolution" | "policy_partial" | "numerical_inconclusive";
 export interface OptimalControlSolveResult<Target extends OptimalControlTargetDto = OptimalControlBoxTargetDto> extends Record<string, unknown>, OptimalControlSnapshotResult {
   problem: OptimalControlProblemDto<Target>; config_hash: string; solution_token: string | null;
   policy_status: OptimalControlPolicyStatus; adaptive_status: OptimalControlAdaptiveStatus | null;

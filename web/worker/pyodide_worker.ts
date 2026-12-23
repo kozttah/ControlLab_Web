@@ -4,6 +4,7 @@ import { isMimoRobustOperation, type MimoRobustProgressEvent } from "../bridge/m
 import { MESHLESS_WASM_PYTHON_ADAPTER } from "./meshless_wasm.ts";
 import { OptimalRustDispatcher } from "./optimal_rust_dispatch.ts";
 import { wantsExplicitConventionalGnBatches } from "./conventional_gn_intent.ts";
+import { adaptiveDeadlineCheck } from "../bridge/optimal_deadline.ts";
 /**
  * Web Worker (type="module") do ControlLab Web:
  * integra WorkerModelStore, PyProxyRegistry, protocolo RPC v1.0, política estrita
@@ -138,6 +139,8 @@ export type WorkerInboundMessage =
       request: RpcRequest;
       buffers?: Record<string, WireBinaryBuffer>;
       interrupt_buffer?: SharedArrayBuffer;
+      /** Private bridge stamp; not part of the scientific RPC DTO. */
+      soft_deadline_at_ms?: number;
     }
   | {
       kind: "cancel";
@@ -978,6 +981,7 @@ export class PyodideWorkerRuntime {
         packedBuffers,
         interrupt,
         reportsProgress ? () => progress("computing") : undefined,
+        adaptiveDeadlineCheck(dispatchRequest, canonicalPayload, execStart, msg.soft_deadline_at_ms),
       );
       if (cancelled()) throw new ControlLabBridgeError("CANCELLED", "Solicitação cancelada durante o cálculo.");
 
@@ -1070,6 +1074,7 @@ export class PyodideWorkerRuntime {
     packedBuffers?: Record<string, Uint8Array>,
     interrupt?: Uint8Array,
     onCompute?: () => void,
+    gridDeadlineCheck?: () => boolean,
   ): Promise<RpcResponse> {
     // Dispatch uses one Python interpreter, progress callback, signal buffer
     // and proxy registry. Own them through the entire invocation and cleanup.
@@ -1222,7 +1227,7 @@ export class PyodideWorkerRuntime {
           }
         }
       }
-      const result = await this.executePython(request, resolvedPayload, signal, packedBuffers, interrupt);
+      const result = await this.executePython(request, resolvedPayload, signal, packedBuffers, interrupt, gridDeadlineCheck);
       if (optimalSolve && !signal.aborted && (!interrupt || Atomics.load(interrupt, 1) === 0)) {
         const validated = validateRpcResponse(result);
         const token = optimalControlToken(validated);
@@ -1251,6 +1256,7 @@ export class PyodideWorkerRuntime {
     signal: AbortSignal,
     packedBuffers?: Record<string, Uint8Array>,
     interrupt?: Uint8Array,
+    gridDeadlineCheck?: () => boolean,
   ): Promise<RpcResponse> {
     if (signal.aborted || (interrupt && Atomics.load(interrupt, 1) !== 0)) {
       throw new ControlLabBridgeError(
@@ -1529,6 +1535,7 @@ export class PyodideWorkerRuntime {
                 } catch { /* Ignore malformed progress without infecting the calculation. */ }
               };
               return dispatch.callKwargs(proxy, { progress, cancel_check: cancelled,
+                ...(gridDeadlineCheck ? { grid_deadline_check: gridDeadlineCheck } : {}),
                 ...(kernelMap ? { meshless_rust_kernels: kernelMap } : {}),
                 ...(gridMap ? { grid_rust_kernels: gridMap } : {}),
               });

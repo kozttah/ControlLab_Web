@@ -6,6 +6,8 @@ import { MESHLESS_BATTERY_ACTION_LIMITS, MESHLESS_TRAINING_LIMITS, OPTIMAL_CONTR
   type OptimalControlRolloutResult as Rollout, type OptimalControlSolveResult,
   type OptimalControlProgressEvent as ProgressEvent, type OptimalControlPolicyProgress as PolicyProgress } from "../../bridge/protocol/optimal_control.ts";
 import { historyChart, timeCharts, valueChart } from "../../charts/optimal_control_charts.ts";
+import { adaptiveStopNotice } from "./adaptive_status.ts";
+import { optimalTimeoutPolicy } from "./timeout_policy.ts";
 import { adaptiveRefinementText, readAdaptiveRefinementLimit, expressionToWire, numberFrom, numberText, samples } from "./form.ts";
 import { batteryDefaults,batteryLabels,diagnosticActionLabel,diagnosticActionSettings,maximumDiagnosticActions,directMeshlessTraining,meshlessExample,meshlessThermalExample,meshlessOps,meshlessTraining,readBatteryStates,type MeshlessProblem,type MeshlessRecord,type MeshlessResult,type MeshlessRun as MeshlessResultRun } from "./meshless.ts";
 import { contactMetrics, terminalEvidence } from "./terminal_view.ts";
@@ -37,14 +39,14 @@ const stops: Record<string,string> = {
   converged:"Política discreta estabilizada", value_iteration_limit:"Limite da avaliação de valores",
   policy_iteration_limit:"Limite de iterações de política", policy_cycle:"Ciclo de política",
   indicator_tolerance:"Indicador amostrado de refinamento dentro da tolerância",
-  refinement_limit:"Limite de refinamentos", resource_limit:"Limite de recursos", mesh_resolution:"Limite de resolução",
+  numerical_inconclusive:"Refinamento numérico inconclusivo", refinement_limit:"Limite de refinamentos", resource_limit:"Limite de recursos", mesh_resolution:"Limite de resolução",
   policy_partial:"Política parcial", target_reached:"Alvo atingido", simulation_horizon:"Fim do tempo de observação",
   domain_exit:"Saída do domínio", initial_state_outside_domain:"Condição inicial fora da malha",
   saturated:"Valor inicial saturado; simulação não iniciada", no_admissible_action:"Sem ação discreta admissível",
   numerical_failure:"Falha numérica", step_limit:"Limite de passos de observação", cancelled:"Operação cancelada",
 };
 const adaptiveResourceNames:Record<string,string>={
-  adaptive_peak_memory:"memória estimada durante o refinamento",node_limit:"nós",pair_limit:"pares nó–ação",
+  adaptive_deadline:"prazo de cálculo adaptativo", adaptive_peak_memory:"memória estimada durante o refinamento",node_limit:"nós",pair_limit:"pares nó–ação",
   action_limit:"ações",transport_memory:"memória estimada de transporte",geometry_memory:"memória estimada de geometria",
 };
 const adaptiveResourceFields:Record<string,string>={
@@ -784,7 +786,7 @@ export class OptimalControlView {
     this.active={id,identity,operation};
     try {
       const response=await this.opts.client.execute({api_version:RPC_API_VERSION,request_id:id,...identity,operation,payload,
-        options:{},timeout_policy:{hard_timeout_ms:operation===ops.prepare||operation===meshlessOps.prepare?30000:operation===meshlessOps.train?900000:120000}},{commitOnSuccess:false});
+        options:{},timeout_policy:optimalTimeoutPolicy(operation,payload)},{commitOnSuccess:false});
       if(this.active?.id!==id||!this.current(identity)||this.disposed) return null;
       if(response.status==="failure"||!response.result) throw response.error??new Error("O motor não retornou um resultado válido.");
       return response;
@@ -824,7 +826,9 @@ export class OptimalControlView {
       this.session={result,identity,token:optimalControlToken(solved)};
       this.renderEngineProvenance(result.engine_provenance);
       this.draw(result);
-      this.say(result.status==="converged"?"Síntese concluída no esquema discreto.":"Síntese parcial. Leia os motivos abaixo antes de usar a política.");
+      const stopNotice=adaptiveStopNotice(result,Boolean(this.session?.token));
+      this.say(stopNotice?`${stopNotice.heading}. ${stopNotice.retained?"Última política válida preservada. ":""}Leia os motivos abaixo antes de usar a política.`:
+        result.status==="converged"?"Síntese concluída no esquema discreto.":"Síntese parcial. Leia os motivos abaixo antes de usar a política.");
       this.clearProgress();
     } catch(error){ if(this.probe===identity&&!this.disposed)this.failure(error); }
     finally{ if(this.probe===identity){ this.probe=undefined; this.busy=false; this.clearProgress(); this.updateControls(); } }
@@ -1186,6 +1190,13 @@ export class OptimalControlView {
       `nós saturados ${saturated==null?"—":show(100*saturated)+"%"}. `+
       `Isso não certifica otimalidade nem alcançabilidade para o sistema contínuo.`;
     const nodes:Node[]=[summary];
+    const stopNotice=adaptiveStopNotice(result,Boolean(this.session?.token));
+    if(stopNotice){
+      const warning=this.el("p");
+      warning.setAttribute("role","status");
+      warning.append(this.el("strong",`${stopNotice.heading}. `),this.doc.createTextNode(stopNotice.detail));
+      nodes.push(warning);
+    }
     if(result.adaptive_status==="resource_limit") {
       const reason=result.adaptive_resource_reason;
       const usage=result.adaptive_resource_usage;
@@ -1208,7 +1219,7 @@ export class OptimalControlView {
       if(result.adaptive_history_decimated&&typeof result.adaptive_history_total==="number")nodes.push(this.el("p",
         `Exibindo ${result.adaptive_history.length} de ${result.adaptive_history_total} níveis registrados.`));
       nodes.push(list);
-      if(result.status==="partial"&&this.session?.token) nodes.push(this.el("p","A simulação usa a política discreta convergida na última malha disponível, mas o critério adaptativo geral não foi atendido."));
+      if(result.status==="partial"&&this.session?.token&&!stopNotice) nodes.push(this.el("p","A simulação usa a política discreta convergida na última malha disponível, mas o critério adaptativo geral não foi atendido."));
     }
     if(result.history.length) {
       if(result.history_decimated)nodes.push(this.el("p",`Exibindo ${result.history.length} de ${result.history_total} amostras do histórico.`));

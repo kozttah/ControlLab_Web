@@ -11,8 +11,8 @@ jobs:
       group: adaptive-retention-gate
       cancel-in-progress: false
     env:
-      CANDIDATE_SHA: 'e054fd061941050156c96d6845dcaaabddcf3a99'
-      CANDIDATE_TREE: '53de575cefd2173abb717615c8419619a4076cfb'
+      CANDIDATE_SHA: 'ad44c0f0d28ae7cbb215e7c8bc79a0ac2cf70087'
+      CANDIDATE_TREE: '5784e39035e85257592b390c9669487f875eba69'
       CONTROLLAB_BROWSER: chromium
       RUSTUP_TOOLCHAIN: '1.100.1'
     steps:
@@ -28,7 +28,7 @@ jobs:
           printf '{"stage":"source","success":false}\n' > "$RUNNER_TEMP/adaptive-public/status.json"
           test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
           test "$(git write-tree)" = "$CANDIDATE_TREE"
-          printf '%s  %s\n' a12b39b2f849f332febfeb59fb332cbc35a7196bd641c5d6f5102b4e9442d185 tests/wasm/test_adaptive_retention_integrated.py | sha256sum -c -
+          printf '%s  %s\n' 8f18307ba7132f519e12a2818324ec1dd7af9458b0bafefff7e610ec16a0ba62 tests/wasm/test_adaptive_retention_integrated.py | sha256sum -c -
           git diff --quiet HEAD
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
@@ -45,18 +45,30 @@ jobs:
           export ADAPTIVE_RETENTION_RECEIPTS="$RUNNER_TEMP/adaptive-private-receipts"
           mkdir "$ADAPTIVE_RETENTION_RECEIPTS"
           printf '{"stage":"build","success":false}\n' > "$public/status.json"
-          (python -m pip install -r scripts/requirements-ci.lock &&
-           python -m pip install -r scripts/requirements-browser.lock &&
-           python -m playwright install --with-deps chromium &&
-           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustfmt --target wasm32-unknown-unknown &&
-           npm --prefix web ci &&
-           python scripts/project_governance.py &&
-           python scripts/check_python_format.py &&
-           npm --prefix web run typecheck &&
-           cargo test --locked --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml &&
-           cargo build --locked --release --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml &&
-           python -c 'from control_lab.optimization.optimal_control.rust_bridge import native_lib_available; assert native_lib_available()' &&
-           npm --prefix web run build && python scripts/build_release.py --verify) > "$RUNNER_TEMP/adaptive-build.private.log" 2>&1 || { echo "Build or prerequisite failed"; exit 1; }
+          run_build_stage() {
+            local stage="$1"; shift
+            local rc=0
+            printf '{"stage":"build","substage":"%s","success":false}\n' "$stage" > "$public/status.json"
+            "$@" > "$RUNNER_TEMP/adaptive-build-$stage.private.log" 2>&1 || rc=$?
+            if [ "$rc" -ne 0 ]; then
+              printf '{"stage":"build","substage":"%s","returncode":%d,"success":false}\n' "$stage" "$rc" > "$public/status.json"
+              echo "Build substage $stage failed; private log withheld"
+              exit "$rc"
+            fi
+          }
+          run_build_stage pip-ci python -m pip install -r scripts/requirements-ci.lock
+          run_build_stage pip-browser python -m pip install -r scripts/requirements-browser.lock
+          run_build_stage browser-install python -m playwright install --with-deps chromium
+          run_build_stage rustup rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustfmt --target wasm32-unknown-unknown
+          run_build_stage npm-ci npm --prefix web ci
+          run_build_stage governance python scripts/project_governance.py
+          run_build_stage format python scripts/check_python_format.py
+          run_build_stage typecheck npm --prefix web run typecheck
+          run_build_stage cargo-test cargo test --locked --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml
+          run_build_stage cargo-build cargo build --locked --release --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml
+          run_build_stage native-lib python -c 'from control_lab.optimization.optimal_control.rust_bridge import native_lib_available; assert native_lib_available()'
+          run_build_stage web-build npm --prefix web run build
+          run_build_stage verify-release python scripts/build_release.py --verify
           export CONTROLLAB_CHROMIUM="$(python - <<'PY'
           from playwright.sync_api import sync_playwright
           with sync_playwright() as p:

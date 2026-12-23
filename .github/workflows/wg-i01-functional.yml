@@ -1,0 +1,107 @@
+name: WG I01 real Worker functional gate
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 'kozttah/ControlLab_Web' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    concurrency:
+      group: wg-i01-functional-gate
+      cancel-in-progress: false
+    env:
+      CANDIDATE_SHA: 'bc4f605d493cf4ed50fefb9fb4aa8f1d8c0f0a1e'
+      CANDIDATE_TREE: '8987f4045c09f21cb9b508f331872006f1443642'
+      RUSTUP_TOOLCHAIN: '1.100.1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ env.CANDIDATE_SHA }}
+          persist-credentials: false
+      - name: Verify exact source
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/wg-i01-public"
+          printf '{"stage":"source","success":false}\n' > "$RUNNER_TEMP/wg-i01-public/status.json"
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          test "$(git write-tree)" = "$CANDIDATE_TREE"
+          test "$(git hash-object web/worker/optimal_webgpu_capability.ts)" = '01fa589eb17c63e4d1fa40849da940e86599208a'
+          test "$(git hash-object tests/unit/f7/webgpu_capability.test.ts)" = 'e7fd994458f1b4cab28c337c885b6d31cd60c662'
+          test "$(git hash-object tests/wasm/test_webgpu_capability_worker.py)" = '73db8e8690b473109c8c4fe27b4e8c2e04b4d4e9'
+          git diff --quiet HEAD
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.22.1'
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12.14'
+      - name: Literal acceptance and real Worker gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          public="$RUNNER_TEMP/wg-i01-public"
+          run_stage() {
+            local stage="$1"; shift
+            local rc=0
+            printf '{"stage":"%s","success":false}\n' "$stage" > "$public/status.json"
+            "$@" > "$RUNNER_TEMP/wg-i01-$stage.private.log" 2>&1 || rc=$?
+            if [ "$rc" -ne 0 ]; then
+              printf '{"stage":"%s","returncode":%d,"success":false}\n' "$stage" "$rc" > "$public/status.json"
+              echo "Gate substage $stage failed; private log withheld"
+              exit "$rc"
+            fi
+          }
+          run_stage dependencies python -m pip install -r scripts/requirements-ci.lock -r scripts/requirements-browser.lock
+          run_stage browser-install python -m playwright install --with-deps chromium
+          run_stage rustup rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target wasm32-unknown-unknown
+          run_stage npm-ci npm --prefix web ci
+          run_stage format python scripts/check_python_format.py
+          run_stage lint ruff check tests/wasm/test_webgpu_capability_worker.py
+          acceptance="$(python - <<'PY'
+          import json
+          state=json.load(open('PROJECT_STATE.json'))
+          records=[x for x in state['work_packages'] if x['wp_id']=='WP-P13-WG-I01-F7-CAPABILITY']
+          assert len(records)==1 and records[0]['status']=='PENDING'
+          cmd=records[0]['acceptance_cmd']
+          assert cmd=='python scripts/project_governance.py && npm --prefix web run typecheck && node --test tests/unit/f7/webgpu_capability.test.ts && npm --prefix web run build'
+          print(cmd)
+          PY
+          )"
+          run_stage literal bash -ec "$acceptance"
+          run_stage node-roster node --test --test-reporter=tap tests/unit/f7/webgpu_capability.test.ts
+          run_stage verify-release python scripts/build_release.py --verify
+          export CONTROLLAB_CHROMIUM="$(python - <<'PY'
+          from playwright.sync_api import sync_playwright
+          with sync_playwright() as p: print(p.chromium.executable_path)
+          PY
+          )"
+          run_stage browser python -m pytest -q tests/wasm/test_webgpu_capability_worker.py --junitxml="$RUNNER_TEMP/wg-i01.private.xml"
+          printf '{"stage":"receipt","success":false}\n' > "$public/status.json"
+          python - <<'PY'
+          import hashlib,json,os,re,xml.etree.ElementTree as X
+          from pathlib import Path
+          from playwright.sync_api import sync_playwright
+          tmp=Path(os.environ['RUNNER_TEMP']); pub=tmp/'wg-i01-public'; dist=Path('web/dist')
+          tap=(tmp/'wg-i01-node-roster.private.log').read_text()
+          assert all(re.search(fr'^# {tag} {n}$',tap,re.M) for tag,n in [('tests',12),('pass',12),('fail',0),('skipped',0),('todo',0)])
+          root=X.parse(tmp/'wg-i01.private.xml').getroot(); cases=root.findall('.//testcase')
+          names={c.attrib['name'] for c in cases}
+          expected={'test_real_gpu_compute_in_dedicated_worker','test_native_browser_webgpu_disabled'} | {f'test_worker_failure_closed[{m}-{r}]' for m,r in [('absence','api_unavailable'),('preabort','cancelled'),('cancel-pending','cancelled'),('device-failure','device_failed'),('resource','limits_unsupported'),('loss','device_lost')]}
+          assert len(cases)==len(names)==8 and names==expected
+          assert not any(root.findall('.//'+tag) for tag in ('skipped','failure','error'))
+          manifest=(dist/'release-manifest.json').read_bytes(); assets=json.loads(manifest)['assets']
+          assert len(assets)==len({a['path'] for a in assets})==48
+          with sync_playwright() as p:
+              b=p.chromium.launch(executable_path=os.environ['CONTROLLAB_CHROMIUM']); version=b.version; b.close()
+          receipt={'candidate_sha':os.environ['CANDIDATE_SHA'],'candidate_tree':os.environ['CANDIDATE_TREE'],'manifest_sha256':hashlib.sha256(manifest).hexdigest(),'asset_count':len(assets),'browser_version':version,'software_flags_only':True,'node_tests':12,'browser_tests':sorted(names),'physical_speed_claim':False}
+          (pub/'receipt.json').write_text(json.dumps(receipt,sort_keys=True)+'\n')
+          (pub/'status.json').write_text('{"stage":"complete","success":true}\n')
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: wg-i01-sanitized-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/wg-i01-public/
+          if-no-files-found: error

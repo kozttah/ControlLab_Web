@@ -108,10 +108,11 @@ jobs:
           PY
           )"
           test ! -e reports/MAX19A.tap
-          # Node 24 may choose the spec reporter when the command is not a TTY.
-          # This is an output-only flag; the normative command is unchanged.
-          run_build_stage literal env NODE_OPTIONS=--test-reporter=tap bash -c "$acceptance"
+          # Run the normative command unchanged; its new-test TAP reporter is already explicit.
+          run_build_stage literal bash -c "$acceptance"
           test -f reports/MAX19A.tap
+          # Collect a separate, explicitly TAP-formatted legacy roster without changing the command.
+          run_build_stage literal-legacy-roster node --test --test-reporter=tap tests/unit/f8/rust_cov_ui.test.ts
           for suite in engine selection adaptive-retention adaptive-deadline; do
             case "$suite" in
               engine) path=tests/unit/f8/optimal_engine_status.test.ts;;
@@ -150,7 +151,8 @@ jobs:
               "adaptive-deadline":(3,"75c8924fbabcfaf8d46a431da6b9e3068da0c303c3d50695c5803318b4ee7265"),
           }
           for name,(n,pin) in node_expected.items():
-              path=Path("reports/MAX19A.tap") if name=="new" else private/f"max19a-build-{name}.private.log"
+              log_name="literal-legacy-roster" if name=="literal" else name
+              path=Path("reports/MAX19A.tap") if name=="new" else private/f"max19a-build-{log_name}.private.log"
               tap=path.read_text()
               ids=re.findall(r"^ok \d+ - (.+)$",tap,re.M)
               assert len(ids)==len(set(ids))==n

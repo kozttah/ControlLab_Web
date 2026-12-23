@@ -1,0 +1,987 @@
+name: PointLQR adaptive 2D cgroup charge pilot (manual readonly)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: cov15-resource-memory-diagnostic
+  cancel-in-progress: false
+
+jobs:
+  current9:
+    if: github.repository == 'kozttah/ControlLab_Web' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      PRODUCT_PARENT: 5223f290a2a78944405c8a00132de406ae41ac83
+      CANDIDATE_SOURCE: 8936518743dafa0525017647e3e88e8e3d97c7c4
+      CANDIDATE_TREE: 3464f55a8d61c7fabc8c7f1c773ee8f8324a82d0
+      EXPECTED_MANIFEST: 712680b0ab47127e40e25a6241c4d44e8bcc6414a7816374b238280e6ee14361
+      FUNCTIONAL_CI_RUN_ID: "51111163673"
+      EXPECTED_CHROMIUM: '151.0.7922.34'
+      RUSTUP_TOOLCHAIN: '1.100.1'
+      CONTROLLAB_BROWSER: chromium
+      PYTHONDONTWRITEBYTECODE: '1'
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ env.CANDIDATE_SOURCE }}
+      - name: Check approved input; no source writes
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          for s in "$PRODUCT_PARENT" "$CANDIDATE_SOURCE" "$CANDIDATE_TREE"; do [[ "$s" =~ ^[a-f0-9]{40}$ ]]; done
+          [[ "$PRODUCT_PARENT" == 5223f290a2a78944405c8a00132de406ae41ac83 ]]
+          [[ "$EXPECTED_MANIFEST" =~ ^[a-f0-9]{64}$ ]]
+          [[ "$FUNCTIONAL_CI_RUN_ID" =~ ^[0-9]+$ ]]
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SOURCE"
+          test "$(git rev-parse HEAD^)" = "$PRODUCT_PARENT"
+          git merge-base --is-ancestor "$PRODUCT_PARENT" HEAD
+          test "$(git rev-parse HEAD^{tree})" = "$CANDIDATE_TREE"
+          test -z "$(git status --porcelain)"
+          ci=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$FUNCTIONAL_CI_RUN_ID")
+          jq -e --arg sha "$PRODUCT_PARENT" '.head_sha == $sha and .conclusion == "success" and .path == ".github/workflows/ci.yml"' <<< "$ci" >/dev/null
+          root=tests/performance/current9
+          actual=$(git diff --no-renames --name-status "$PRODUCT_PARENT" HEAD)
+          expected=$(printf 'A\t%s\n' "$root/README.md" "$root/current9_producer_case.py" "$root/current9_untimed_case.py" "$root/point_current9.py")
+          test "$actual" = "$expected"
+          for f in README.md current9_producer_case.py current9_untimed_case.py point_current9.py; do test -f "$root/$f" && test ! -L "$root/$f"; done
+          sha256sum -c - <<'HASHES'
+          40e1959e1a3884064c906ae9ef3961385bcd8d20a6dcd194655b772873e6ba0f  tests/performance/current9/README.md
+          b1f30af54d1b8458382aec5d82c2c4c4e9dd0fa7411b36e3df186b0f2af1470a  tests/performance/current9/current9_producer_case.py
+          807e651ccf62817cad5a4f7c30a22a8998135d5c5d1e0c4fc447f14553eda169  tests/performance/current9/point_current9.py
+          1e8be23fc3908e3e93fbfa636d7fc3ecba0c64cce39b6d83a3fe8c4e2ff51874  tests/performance/current9/current9_untimed_case.py
+          aae63f3ca4d181fbde96322f1c00cc09489dd071895305f4179159272b17f585  tests/performance/max06a_cgroup_preflight.py
+          HASHES
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '24.22.1'}
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with: {python-version: '3.12.14'}
+      - name: One readonly release build and one approved Chromium binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -m 700 "$RUNNER_TEMP/current9-private"
+          private="$RUNNER_TEMP/current9-private"
+          if ! (
+            python -m pip install -r scripts/requirements-ci.lock -r scripts/requirements-browser.lock
+            python -m playwright install --with-deps chromium
+            rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustfmt --target wasm32-unknown-unknown
+            npm --prefix web ci
+            npm --prefix web run build
+            python scripts/build_release.py --verify
+          ) > "$private/preparation.log" 2>&1; then
+            echo "Current9 preparation failed; private logs withheld"
+            exit 1
+          fi
+          printf '%s  %s\n' "$EXPECTED_MANIFEST" web/dist/release-manifest.json | sha256sum -c -
+          jq -e '(.assets | length) == 48 and ([.assets[].path] | unique | length) == 48' web/dist/release-manifest.json >/dev/null
+          bin=$(python - <<'PY'
+          from playwright.sync_api import sync_playwright
+          with sync_playwright() as p:
+              print(p.chromium.executable_path)
+          PY
+          )
+          test -x "$bin"
+          test "$("$bin" --version | awk '{print $NF}')" = "$EXPECTED_CHROMIUM"
+          printf 'CONTROLLAB_CHROMIUM=%s\n' "$bin" >> "$GITHUB_ENV"
+          git diff --exit-code HEAD
+
+      - name: Separate cgroup v2 charge measurement, 5 pairs and offline falsifiers
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          private="$RUNNER_TEMP/current9-private"
+          public="$RUNNER_TEMP/current9-public"
+          mkdir -m 700 "$public"
+          cat > "$private/cgroup_charge_pilot.py" <<'PILOT'
+          """PointLQR Current9 cgroup charge pilot, separate from RSS/PSS.
+
+          Run only in the reviewed disposable Linux CI job. The measured group includes
+          the benchmark Python process, driver, browser, local server, Worker, and file
+          cache charged to this leaf; it is not a browser-only or Wasm heap measurement.
+          No peak reset: kernel lifetime peak for startup + warm-up + primary + own-token
+          rollouts + teardown. No timing evidence; no promotion evidence.
+          """
+          from __future__ import annotations
+
+          import argparse
+          import ctypes
+          import hashlib
+          import importlib.util
+          import json
+          import os
+          from pathlib import Path
+          import pwd
+          import re
+          import statistics
+          import stat
+          import subprocess
+          import sys
+          import tempfile
+          import time
+          from uuid import uuid4
+
+          SOURCE = "8936518743dafa0525017647e3e88e8e3d97c7c4"
+          TREE = "3464f55a8d61c7fabc8c7f1c773ee8f8324a82d0"
+          MANIFEST = "712680b0ab47127e40e25a6241c4d44e8bcc6414a7816374b238280e6ee14361"
+          CHROMIUM = "151.0.7922.34"
+          PROFILE = "adaptive-local-2d"
+          ENGINES = ("python", "rust_wasm")
+          STAT_FIELDS = frozenset({"anon", "file", "kernel", "shmem", "inactive_file", "active_file"})
+          EVENT_FIELDS = frozenset({"low", "high", "max", "oom", "oom_kill"})
+          STAGES = ("empty", "post_warmup", "post_primary", "post_rollout", "natural_empty")
+          FAILURE_STAGES = frozenset({"empty", "child", "post_warmup", "post_primary", "post_rollout", "child_exit", "natural_empty", "cleanup"})
+          MAX_BYTES = 32 * 1024**3  # guard against malformed reads, not a solver budget
+          TIMEOUT = 300
+          ROOT_PYTHON = Path("/usr/bin/python3")
+          PREFLIGHT_SHA = "aae63f3ca4d181fbde96322f1c00cc09489dd071895305f4179159272b17f585"
+          METRIC = "whole exclusive cgroup v2 charged bytes, lifetime peak, no reset"
+          INCLUDES = "benchmark Python+server+driver+browser+Worker, startup, warmup, primary, own-token rollouts, capture and teardown; cache charge attribution depends on OS"
+
+
+          def require(ok, why):
+              if not ok:
+                  raise RuntimeError(why)
+
+
+          def strict_json(raw):
+              def pairs(items):
+                  result = {}
+                  for k, v in items:
+                      require(k not in result, "duplicate JSON key")
+                      result[k] = v
+                  return result
+              return json.loads(raw, object_pairs_hook=pairs, parse_constant=lambda _: require(False, "nonfinite JSON"))
+
+
+          def put(path, value):
+              with path.open("x") as f:
+                  json.dump(value, f, allow_nan=False, sort_keys=True)
+                  f.write("\n")
+
+
+          def unsigned(text):
+              require(text.isascii() and text.isdecimal() and len(text) <= 20, "invalid integer metric")
+              n = int(text)
+              require(0 <= n <= MAX_BYTES, "metric out of range")
+              return n
+
+
+          def fields(text, expected):
+              rows = {}
+              for line in text.splitlines():
+                  tokens = line.split()
+                  require(len(tokens) == 2 and tokens[0] not in rows, "malformed metric map")
+                  rows[tokens[0]] = unsigned(tokens[1])
+              require(expected <= rows.keys(), "missing metric")
+              return {k: rows[k] for k in sorted(expected)}
+
+
+          def read_metrics(cg):
+              # Read current first; peak is a lifetime kernel high-water mark read after
+              # current, not an approximation based on periodic smaps snapshots.
+              current = unsigned((cg / "memory.current").read_text().strip())
+              peak = unsigned((cg / "memory.peak").read_text().strip())
+              require(current <= peak, "current above lifetime peak")
+              stat = fields((cg / "memory.stat").read_text(), STAT_FIELDS)
+              events = fields((cg / "memory.events.local").read_text(), EVENT_FIELDS)
+              swap = unsigned((cg / "memory.swap.current").read_text().strip())
+              # Store only these aggregate bytes/counts. Stats are asynchronous and may
+              # overlap (shmem is a subset of file, active/inactive_file are categories).
+              return dict(current_bytes=current, lifetime_peak_bytes=peak,
+                          stat_bytes=stat, events=events, swap_current_bytes=swap)
+
+
+          def validate_metrics(rows):
+              require(type(rows) is list and len(rows) == len(STAGES), "incomplete metric stages")
+              prev = -1
+              for stage, item in zip(STAGES, rows, strict=True):
+                  require(type(item) is dict and set(item) == {
+                      "stage", "current_bytes", "lifetime_peak_bytes", "stat_bytes", "events", "swap_current_bytes",
+                  } and item["stage"] == stage, "wrong metric schema/stage")
+                  for k in ("current_bytes", "lifetime_peak_bytes", "swap_current_bytes"):
+                      require(type(item[k]) is int and 0 <= item[k] <= MAX_BYTES, "invalid bytes")
+                  require(0 <= item["current_bytes"] <= item["lifetime_peak_bytes"], "current exceeds peak")
+                  require(prev <= item["lifetime_peak_bytes"], "lifetime peak reset")
+                  prev = item["lifetime_peak_bytes"]
+                  for k, expected in (("stat_bytes", STAT_FIELDS), ("events", EVENT_FIELDS)):
+                      require(type(item[k]) is dict and set(item[k]) == expected, "metric fields mismatch")
+                      require(all(type(v) is int and 0 <= v <= MAX_BYTES for v in item[k].values()), "invalid stat/event")
+                  require(item["swap_current_bytes"] == 0 and not any(item["events"].values()), "observed swap or pressure event")
+              require(rows[0]["current_bytes"] == rows[0]["lifetime_peak_bytes"] == 0, "nonfresh initial charge")
+              require(rows[1]["current_bytes"] > 0 and rows[2]["current_bytes"] > 0, "no live charged memory")
+              # An empty process cgroup can still own page-cache charges; do not require
+              # final current to be zero, only natural emptiness separately.
+              return rows
+
+
+          def pinned_source(repo):
+              # Never run Git or read/import executable checkout content as root.
+              require(os.getuid() > 0, "source attestation must be unprivileged")
+              def git(*args):
+                  return subprocess.check_output(["git", "-C", str(repo), *args], text=True).strip()
+              require(git("rev-parse", "HEAD") == SOURCE and git("rev-parse", "HEAD^{tree}") == TREE, "wrong source")
+              require(not git("status", "--porcelain", "--untracked-files=no"), "tracked source changed")
+              require(hashlib.sha256((repo / "web/dist/release-manifest.json").read_bytes()).hexdigest() == MANIFEST, "wrong release")
+
+
+          def root_owned(path, *, regular_file):
+              # Reject symlinks in the actual file and each ancestor. Caller resolves only
+              # the distro-owned Python interpreter link, whose actual path is validated.
+              for i, entry in enumerate((path, *path.parents)):
+                  st = entry.lstat()
+                  expected = stat.S_ISREG if i == 0 and regular_file else stat.S_ISDIR
+                  require(expected(st.st_mode) and st.st_uid == 0 and not st.st_mode & 0o022,
+                          "non-root-owned or writable privileged input")
+
+
+          def load_root_preflight():
+              require(os.getuid() == 0 and os.geteuid() == 0, "observer must be root")
+              require(sys.flags.isolated == 1 and sys.flags.no_site == 1 and sys.flags.ignore_environment == 1
+                      and sys.flags.dont_write_bytecode == 1, "observer interpreter must use -I -S -B")
+              root_owned(ROOT_PYTHON.parent, regular_file=False)
+              link = ROOT_PYTHON.lstat()
+              require(link.st_uid == 0 and (stat.S_ISLNK(link.st_mode) or stat.S_ISREG(link.st_mode)), "unexpected distro interpreter")
+              interpreter = ROOT_PYTHON.resolve(strict=True)
+              require(Path(sys.executable).resolve(strict=True) == interpreter, "observer uses wrong Python")
+              root_owned(interpreter, regular_file=True)
+              script = Path(__file__).absolute()
+              require(script.parent.parent == Path("/run") and script.parent.name.startswith("cl-current9-charge-script.")
+                      and script.name == "cgroup_charge_pilot.py", "unexpected privileged helper path")
+              root_owned(script, regular_file=True)
+              preflight = script.with_name("max06a_cgroup_preflight.py")
+              root_owned(preflight, regular_file=True)
+              require(set(x.name for x in script.parent.iterdir()) == {script.name, preflight.name}, "unexpected privileged input")
+              require(hashlib.sha256(preflight.read_bytes()).hexdigest() == PREFLIGHT_SHA, "preflight hash differs")
+              # The root module imports stdlib only and is loaded from an immutable
+              # root-owned, hash-pinned copy. Never add the checkout to root sys.path.
+              spec = importlib.util.spec_from_file_location("_cl_charge_preflight", preflight)
+              require(spec is not None and spec.loader is not None, "preflight module unavailable")
+              module = importlib.util.module_from_spec(spec)
+              spec.loader.exec_module(module)
+              return module
+
+
+          def marker(path, name):
+              temp = path / (name + ".tmp")
+              with temp.open("x") as f:
+                  f.write(name)
+              temp.rename(path / name)
+
+
+          def await_marker(path, name):
+              deadline = time.monotonic() + 60
+              while not (path / name).exists():
+                  require(time.monotonic() < deadline, "missing supervisor release")
+                  time.sleep(0.005)
+
+
+          def load_current9(repo):
+              require(os.getuid() > 0, "product import must be unprivileged")
+              sys.path.insert(0, str(repo / "tests/performance/current9"))
+              import point_current9 as c9
+              return c9
+
+
+          def workload(repo, engine, out, markers):
+              # Numerical work always unprivileged.
+              require(os.getuid() > 0 and Path.cwd() == repo, "wrong workload context")
+              pinned_source(repo)
+              c9 = load_current9(repo)
+              from scripts.browser_harness import browser_harness
+              lock = c9.freeze(SOURCE, MANIFEST, CHROMIUM)
+              case = next(c for c in lock["cases"] if c["id"] == PROFILE)
+              fixture = browser_harness.__wrapped__()
+              try:
+                  h = next(fixture)
+                  require(h.version == CHROMIUM, "browser pin mismatch")
+                  # Same exact fixture, request and checks as validated Current9. The
+                  # benchmark capture files live only in the private directory. Their
+                  # cache charges can contribute to the leaf metric by definition.
+                  warm, _ = c9.capture(h, out, "warm-primary", c9.request(case, engine))
+                  warm_roll, _ = c9.capture(h, out, "warm-rollout", c9.request(case, engine, "rollout", c9.rollout_args(case, warm)))
+                  del warm, warm_roll
+                  marker(markers, "ready")
+                  await_marker(markers, "release")
+                  result, _ = c9.capture(h, out, "measured-primary", c9.request(case, engine))
+                  marker(markers, "done_primary")
+                  await_marker(markers, "release_primary")
+                  roll, _ = c9.capture(h, out, "measured-rollout", c9.request(case, engine, "rollout", c9.rollout_args(case, result)))
+                  del roll, result
+                  marker(markers, "done_rollout")
+                  await_marker(markers, "release_rollout")
+                  try:
+                      next(fixture)
+                      raise RuntimeError("unexpected fixture yield")
+                  except StopIteration:
+                      pass
+                  pinned_source(repo)
+                  put(out / "child.json", {"profile": PROFILE, "engine": engine, "browser": CHROMIUM, "completed": True})
+              finally:
+                  fixture.close()
+
+
+          def require_leaf(p, cg, parent, supervisor, identities):
+              require(p.members(parent) == set() and p.members(supervisor) == {os.getpid()}, "supervisor/parent contaminated")
+              children = {x.name for x in parent.iterdir() if x.is_dir()}
+              require(children == {"arm", "supervisor"}, "unexpected sibling")
+              require(not any(x.is_dir() for x in cg.iterdir()), "unexpected descendants")
+              require("memory" in (parent / "cgroup.subtree_control").read_text().split(), "memory controller absent")
+              for x in (parent, supervisor, cg):
+                  s = x.lstat()
+                  require((s.st_dev, s.st_ino) == identities[x] and s.st_uid == 0 and not s.st_mode & 0o022, "unsafe group directory")
+                  s = (x / "cgroup.procs").lstat()
+                  require(s.st_uid == 0 and not s.st_mode & 0o022, "unsafe migration permission")
+
+
+          def browser_witness(p, leaf, uid, chromium):
+              # One verified live executable is sufficient for a browser witness. This is
+              # not a census: cgroup accounting does not need stable membership. No PID
+              # or process identity is exported. A departed candidate is not evidence.
+              for pid in p.members(leaf):
+                  try:
+                      with p.directory_fd(f"/proc/{pid}") as fd:
+                          before = p.assert_identity(fd, leaf, uid)
+                          executable = Path(os.readlink("exe", dir_fd=fd)).resolve()
+                          after = p.assert_identity(fd, leaf, uid)
+                          if (before[0] != "Z" and after[0] != "Z" and before[1:] == after[1:]
+                                  and executable == chromium and pid in p.members(leaf)):
+                              return True
+                  except (OSError, RuntimeError, ValueError, KeyError, IndexError):
+                      continue
+              return False
+
+
+          def root_observe(args):
+              require(os.getuid() == 0 and args.uid > 0, "invalid supervisor uid")
+              p = load_root_preflight()
+              require(args.child_python is not None and args.child_python.is_absolute(), "missing child Python")
+              name = p.cg_name("self")
+              require(name.startswith("/system.slice/cl-current9-charge-") and name.endswith(".service"), "unexpected service")
+              parent = Path("/sys/fs/cgroup") / name.lstrip("/")
+              require(p.members(parent) == {os.getpid()} and not any(x.is_dir() for x in parent.iterdir()), "nonexclusive service")
+              require("memory" in (parent / "cgroup.controllers").read_text().split(), "memory controller unavailable")
+              supervisor = parent / "supervisor"
+              supervisor.mkdir()
+              (supervisor / "cgroup.procs").write_text(str(os.getpid()))
+              require(not p.members(parent) and p.members(supervisor) == {os.getpid()}, "failed supervisor migration")
+              (parent / "cgroup.subtree_control").write_text("+memory")
+              cg = parent / "arm"
+              cg.mkdir()
+              identities = {x: (x.lstat().st_dev, x.lstat().st_ino) for x in (parent, supervisor, cg)}
+              require_leaf(p, cg, parent, supervisor, identities)
+              # No configured leaf memory limits, sampling or resets. The global runner
+              # memory limit and preexisting system cache remain infrastructure factors.
+              for k in ("memory.high", "memory.max"):
+                  require((cg / k).read_text().strip() == "max", "unexpected leaf limit")
+              require(p.empty(cg), "leaf not initially empty")
+              user = pwd.getpwuid(args.uid)
+              scratch = Path(tempfile.mkdtemp(prefix="cl-current9-charge-"))
+              scratch.chmod(0o711)
+              markers = scratch / "markers"
+              markers.mkdir(mode=0o700)
+              os.chown(markers, args.uid, user.pw_gid)
+              row = dict(exclusive=True, browser_witness=False, verified_empty=False, forced_cleanup=False,
+                         removed=False, marker_sequence=[], metrics=[], child_returncode=None)
+              proc = None
+              stage = "empty"
+              with p.directory_fd(scratch) as parent_fd, p.directory_fd(markers) as marker_fd:
+                  def check_dirs():
+                      for fd, target, uid in ((parent_fd, scratch, 0), (marker_fd, markers, args.uid)):
+                          a, b = os.fstat(fd), target.lstat()
+                          require((a.st_dev, a.st_ino) == (b.st_dev, b.st_ino) and a.st_uid == uid, "marker directory changed")
+                      require(not os.fstat(parent_fd).st_mode & 0o022, "marker parent writable")
+                      require_leaf(p, cg, parent, supervisor, identities)
+
+                  def snapshot(label):
+                      check_dirs()
+                      row["metrics"].append({"stage": label, **read_metrics(cg)})
+
+                  def enter():
+                      (cg / "cgroup.procs").write_text(str(os.getpid()))
+                      os.setgroups([])
+                      os.setgid(user.pw_gid)
+                      os.setuid(args.uid)
+                      require(os.getresuid() == (args.uid,) * 3 and os.getresgid() == (user.pw_gid,) * 3 and not os.getgroups(), "privilege drop failed")
+                      require(ctypes.CDLL(None, use_errno=True).prctl(38, 1, 0, 0, 0) == 0, "NNP failed")
+                      for ancestor in (cg, *cg.parents):
+                          if ancestor == Path("/sys/fs"):
+                              break
+                          require(not os.access(ancestor, os.W_OK) and not os.access(ancestor / "cgroup.procs", os.W_OK), "child can change cgroup")
+
+                  def recv(name):
+                      while True:
+                          check_dirs()
+                          require(time.monotonic() < deadline and proc.poll() is None, "child exited or deadline")
+                          try:
+                              require(p.read_at(marker_fd, name, 32, args.uid) == name, "invalid marker")
+                              break
+                          except FileNotFoundError:
+                              time.sleep(0.005)
+                      require(proc.pid in p.members(cg), "child escaped")
+                      with p.directory_fd(f"/proc/{proc.pid}") as fd:
+                          p.assert_identity(fd, cg, args.uid)
+                      row["marker_sequence"].append(name)
+
+                  def release(name):
+                      fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644, dir_fd=marker_fd)
+                      os.close(fd)
+                      row["marker_sequence"].append(name)
+
+                  try:
+                      snapshot("empty")
+                      stage = "child"
+                      env = {"HOME": user.pw_dir, "PATH": "/usr/local/bin:/usr/bin:/bin", "PYTHONPATH": str(args.repo),
+                             "CONTROLLAB_BROWSER": "chromium", "CONTROLLAB_CHROMIUM": str(args.chromium),
+                             "PYTHONUNBUFFERED": "1", "PYTHONDONTWRITEBYTECODE": "1",
+                             "OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1"}
+                      # subprocess exec takes place only after enter() successfully drops
+                      # all UID/GID and sets NNP; the runner-owned child Python is never
+                      # executed by the privileged observer itself.
+                      proc = subprocess.Popen([str(args.child_python), str(Path(__file__).absolute()), "child", "--repo", str(args.repo),
+                                               "--engine", args.engine, "--out", str(args.out), "--markers", str(markers)],
+                                              cwd=args.repo, env=env, preexec_fn=enter, stdin=subprocess.DEVNULL,
+                                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                      deadline = time.monotonic() + TIMEOUT
+                      stage = "post_warmup"
+                      recv("ready")
+                      require(browser_witness(p, cg, args.uid, args.chromium), "missing live browser")
+                      row["browser_witness"] = True
+                      snapshot(stage)
+                      release("release")
+                      stage = "post_primary"
+                      recv("done_primary")
+                      snapshot(stage)
+                      release("release_primary")
+                      stage = "post_rollout"
+                      recv("done_rollout")
+                      snapshot(stage)
+                      release("release_rollout")
+                      stage = "child_exit"
+                      while proc.poll() is None:
+                          require(time.monotonic() < deadline, "child deadline")
+                          time.sleep(0.01)
+                      row["child_returncode"] = proc.wait()
+                      require(row["child_returncode"] == 0, "failed child")
+                      stage = "natural_empty"
+                      p.wait(lambda: p.empty(cg), 5)
+                      row["verified_empty"] = True
+                      snapshot(stage)
+                      validate_metrics(row["metrics"])
+                  except Exception:
+                      row["failure_stage"] = stage
+                  finally:
+                      try:
+                          p.teardown(cg, proc, row)
+                          row["removed"] = not cg.exists()
+                          names = {"ready", "release", "done_primary", "release_primary", "done_rollout", "release_rollout"}
+                          require(set(os.listdir(marker_fd)) <= names | {x+".tmp" for x in names}, "unexpected marker files")
+                          for name in names | {x+".tmp" for x in names}:
+                              try:
+                                  os.unlink(name, dir_fd=marker_fd)
+                              except FileNotFoundError:
+                                  pass
+                          os.rmdir("markers", dir_fd=parent_fd)
+                          scratch.rmdir()
+                      except Exception:
+                          row["failure_stage"] = "cleanup"
+              if row["forced_cleanup"] or not row["verified_empty"] or not row["removed"]:
+                  row.setdefault("failure_stage", "cleanup")
+              print(json.dumps(row, sort_keys=True, allow_nan=False))
+              return int("failure_stage" in row)
+
+
+          def validate_arm(row):
+              require(type(row) is dict and set(row) == {
+                  "exclusive", "browser_witness", "verified_empty", "forced_cleanup", "removed",
+                  "marker_sequence", "metrics", "child_returncode",
+              }, "incomplete or failed observation")
+              require(all(row[k] is True for k in ("exclusive", "browser_witness", "verified_empty", "removed"))
+                      and row["forced_cleanup"] is False and type(row["child_returncode"]) is int and row["child_returncode"] == 0,
+                      "invalid boundary")
+              require(row["marker_sequence"] == ["ready", "release", "done_primary", "release_primary", "done_rollout", "release_rollout"], "broken handshake")
+              validate_metrics(row["metrics"])
+              return row
+
+
+          class ObserveFailed(RuntimeError):
+              def __init__(self, stage):
+                  self.stage = stage if stage in FAILURE_STAGES else "observer_infrastructure"
+                  super().__init__("bounded observer failure")
+
+
+          def collect(args, engine, out):
+              require(os.getuid() > 0, "collector must be unprivileged")
+              pinned_source(args.repo)
+              require(not out.exists(), "arm directory already exists")
+              out.mkdir(mode=0o700)
+              unit = "cl-current9-charge-" + uuid4().hex
+              cmd = ["sudo", "-n", "systemd-run", "--quiet", "--wait", "--pipe",
+                     f"--unit={unit}", "--property=Delegate=yes", "--property=MemoryAccounting=yes",
+                     f"--property=RuntimeMaxSec={TIMEOUT + 30}s", "--property=KillMode=control-group",
+                     str(ROOT_PYTHON), "-I", "-S", "-B", str(Path(__file__).resolve()), "observe", "--repo", str(args.repo),
+                     "--child-python", str(Path(sys.executable).resolve(strict=True)),
+                     "--engine", engine, "--out", str(out.resolve()), "--uid", str(os.getuid()),
+                     "--chromium", str(args.chromium)]
+              try:
+                  completed = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=TIMEOUT + 40, check=False)
+                  require(len(completed.stdout) <= 65536, "observer output exceeds bound")
+                  raw = strict_json(completed.stdout)
+              except (OSError, subprocess.TimeoutExpired, ValueError, RuntimeError):
+                  raise ObserveFailed("observer_infrastructure") from None
+              if completed.returncode != 0:
+                  # Never export partial measurements; expose only an allowlisted label.
+                  stage = raw.get("failure_stage") if type(raw) is dict else None
+                  raise ObserveFailed(stage if type(stage) is str else "observer_infrastructure")
+              row = validate_arm(raw)
+              require(strict_json((out / "child.json").read_bytes()) == {"profile": PROFILE, "engine": engine, "browser": CHROMIUM, "completed": True}, "child not complete")
+              pinned_source(args.repo)
+              return row
+
+
+          def verify_science(c9, case, pair, seen):
+              primary = {}
+              replay = {}
+              for stage in ("warm", "measured"):
+                  for engine in ENGINES:
+                      path = pair[engine]
+                      for action in ("primary", "rollout"):
+                          value = strict_json((path / f"{stage}-{action}.json").read_bytes())
+                          req = value["request"]
+                          rid = req["request_id"]
+                          require(type(rid) is str and rid not in seen, "duplicate request")
+                          seen.add(rid)
+                          extra = c9.rollout_args(case, primary[engine]) if action == "rollout" else None
+                          expected = c9.request(case, engine, "rollout" if action == "rollout" else None, extra)
+                          expected["request_id"] = rid
+                          require(c9.canon(expected) == c9.canon(req), "request mismatch")
+                          checked = c9.checked_response(req, value["response"])
+                          if action == "primary":
+                              primary[engine] = checked
+                          else:
+                              replay[engine] = checked
+                  require(primary["python"]["solution_token"] != primary["rust_wasm"]["solution_token"], "same solve token")
+                  c9.check_pair(case, primary["python"], primary["rust_wasm"], None)
+                  c9.compare_replay(replay["python"], replay["rust_wasm"])
+              # Return only the last (measured) primary and replay counters, not DTOs,
+              # solution tokens, latency counters, trajectory, or numerical values.
+              def counts(result):
+                  return {stage: {k: v for k, v in values.items() if k != "bridge_measured_us"}
+                          for stage, values in c9.stage_summary(result).items()}
+              return {e: {"primary": counts(primary[e]), "rollout": counts(replay[e])} for e in ENGINES}
+
+
+          def run(args):
+              require(os.getuid() > 0 and os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("RUNNER_OS") == "Linux", "only reviewed Linux CI")
+              require(Path.cwd() == args.repo and args.chromium.is_file(), "invalid repo/browser")
+              pinned_source(args.repo)
+              require(subprocess.check_output([str(args.chromium), "--version"], text=True).split()[-1] == CHROMIUM, "wrong Chromium")
+              c9 = load_current9(args.repo)
+              lock = c9.freeze(SOURCE, MANIFEST, CHROMIUM)
+              case = next(c for c in lock["cases"] if c["id"] == PROFILE)
+              require(not args.out.exists(), "output must be new")
+              args.out.mkdir(mode=0o700)
+              paired, seen = [], set()
+              for ordinal in range(1, 6):
+                  order = ENGINES if ordinal % 2 else ENGINES[::-1]
+                  pair_dir = args.out / f"pair-{ordinal}"
+                  pair_dir.mkdir(mode=0o700)
+                  rows, paths = {}, {}
+                  for e in order:
+                      paths[e] = pair_dir / e
+                      try:
+                          rows[e] = collect(args, e, paths[e])
+                      except ObserveFailed as exc:
+                          put(args.out / "failure.json", {"source": SOURCE, "tree": TREE, "profile": PROFILE,
+                              "ordinal": ordinal, "engine": e, "stage": exc.stage, "completed_pairs": len(paired),
+                              "memory_evidence": False, "rss_pss": "ND", "promotion_evidence": False})
+                          raise
+                      except Exception:
+                          put(args.out / "failure.json", {"source": SOURCE, "tree": TREE, "profile": PROFILE,
+                              "ordinal": ordinal, "engine": e, "stage": "invalid_observer_or_child_receipt", "completed_pairs": len(paired),
+                              "memory_evidence": False, "rss_pss": "ND", "promotion_evidence": False})
+                          raise
+                  try:
+                      stages = verify_science(c9, case, paths, seen)
+                  except Exception:
+                      put(args.out / "failure.json", {"source": SOURCE, "tree": TREE, "profile": PROFILE,
+                          "ordinal": ordinal, "engine": None, "stage": "scientific_pair_validation", "completed_pairs": len(paired),
+                          "memory_evidence": False, "rss_pss": "ND", "promotion_evidence": False})
+                      raise
+                  # No RPC timing fields, result bodies, DTOs, IDs, tokens, paths, names,
+                  # credentials or raw process evidence in the public output.
+                  paired.append({"ordinal": ordinal, "order": list(order), "arms": rows, "science_passed": True, "stages": stages})
+              require(len(seen) == 40, "incorrect chronology")
+              pinned_source(args.repo)
+              peak = {e: [r["arms"][e]["metrics"][-1]["lifetime_peak_bytes"] for r in paired] for e in ENGINES}
+              summary = {e: {"median_peak_bytes": statistics.median(v), "min_peak_bytes": min(v), "max_peak_bytes": max(v),
+                             "iqr_peak_bytes": sorted(v)[3] - sorted(v)[1]} for e, v in peak.items()}
+              put(args.out / "receipt.json", {
+                  "source": SOURCE, "tree": TREE, "manifest_sha256": MANIFEST, "browser": CHROMIUM, "profile": PROFILE,
+                  "dto_sha256": case["dto_sha256"], "metric": METRIC,
+                  "includes": INCLUDES,
+                  "rss_pss": "ND", "warm_rpc_peak_only": False, "timing_evidence": False, "promotion_evidence": False,
+                  "pairs": paired, "rpc_count": len(seen), "summary": summary,
+              })
+
+
+          def validate_public_receipt(r, allowed_counters, dto_hash):
+              require(type(r) is dict and set(r) == {
+                  "source", "tree", "manifest_sha256", "browser", "profile", "dto_sha256", "metric", "includes",
+                  "rss_pss", "warm_rpc_peak_only", "timing_evidence", "promotion_evidence", "pairs", "rpc_count", "summary",
+              }, "receipt schema")
+              require((r["source"], r["tree"], r["manifest_sha256"], r["browser"], r["profile"]) ==
+                      (SOURCE, TREE, MANIFEST, CHROMIUM, PROFILE), "receipt pin")
+              require(r["metric"] == METRIC and r["includes"] == INCLUDES and r["rss_pss"] == "ND", "receipt metric")
+              require(r["warm_rpc_peak_only"] is r["timing_evidence"] is r["promotion_evidence"] is False, "false evidentiary claim")
+              require(type(r["dto_sha256"]) is str and re.fullmatch(r"[0-9a-f]{64}", r["dto_sha256"])
+                      and r["dto_sha256"] == dto_hash, "receipt DTO hash")
+              require(type(r["rpc_count"]) is int and r["rpc_count"] == 40
+                      and type(r["pairs"]) is list and len(r["pairs"]) == 5, "receipt corpus count")
+              for i, p in enumerate(r["pairs"], 1):
+                  require(type(p) is dict and set(p) == {"ordinal", "order", "arms", "science_passed", "stages"}, "pair schema")
+                  require(type(p["ordinal"]) is int and p["ordinal"] == i and p["science_passed"] is True
+                          and p["order"] == list(ENGINES if i % 2 else ENGINES[::-1]), "pair chronology")
+                  require(type(p["arms"]) is dict and set(p["arms"]) == set(ENGINES)
+                          and type(p["stages"]) is dict and set(p["stages"]) == set(ENGINES), "pair arms")
+                  for e in ENGINES:
+                      validate_arm(p["arms"][e])
+                      ops = p["stages"][e]
+                      require(type(ops) is dict and set(ops) == {"primary", "rollout"}, "stage operations")
+                      for op, required in (("primary", "adaptive_refinement"), ("rollout", "rollout")):
+                          stages = ops[op]
+                          require(type(stages) is dict and {required} <= stages.keys() <= {required, "terminal_evaluation"},
+                                  "stage name not allowed")
+                          for counters in stages.values():
+                              require(type(counters) is dict and counters.keys() <= allowed_counters
+                                      and all(type(v) is int and v >= 0 for v in counters.values()), "counter not allowed")
+                              if e == "python":
+                                  require(not any(v for k,v in counters.items() if k.startswith(("rust_", "wasm_"))), "Python received Rust credit")
+                      if e == "rust_wasm":
+                          require(ops["primary"]["adaptive_refinement"].get("rust_advance_calls", 0) > 0
+                                  and ops["primary"]["adaptive_refinement"].get("rust_howard_solves", 0) > 0
+                                  and ops["primary"].get("terminal_evaluation", {}).get("rust_terminal_rows", 0) > 0
+                                  and ops["rollout"]["rollout"].get("rust_sim_ok_rows", 0) > 0,
+                                  "missing principal/terminal/rollout credit")
+              require(type(r["summary"]) is dict and set(r["summary"]) == set(ENGINES), "summary engines")
+              for e in ENGINES:
+                  v = sorted(p["arms"][e]["metrics"][-1]["lifetime_peak_bytes"] for p in r["pairs"])
+                  row = r["summary"][e]
+                  require(type(row) is dict and all(type(x) is int for x in row.values())
+                          and row == {"median_peak_bytes": statistics.median(v), "min_peak_bytes": v[0],
+                                      "max_peak_bytes": v[-1], "iqr_peak_bytes": v[3] - v[1]}, "incorrect summary")
+              return r
+
+
+          def main():
+              parser = argparse.ArgumentParser()
+              parser.add_argument("role", choices=("run", "observe", "child"))
+              parser.add_argument("--repo", required=True, type=Path)
+              parser.add_argument("--out", required=True, type=Path)
+              parser.add_argument("--engine", choices=ENGINES)
+              parser.add_argument("--uid", type=int)
+              parser.add_argument("--chromium", type=Path)
+              parser.add_argument("--child-python", type=Path)
+              parser.add_argument("--markers", type=Path)
+              a = parser.parse_args()
+              # Resolve executable paths as the invoking runner for run/child. Root
+              # receives absolute paths, never runs source checks or invokes them itself.
+              if a.role != "observe":
+                  a.repo = a.repo.resolve(strict=True)
+                  if a.chromium is not None:
+                      a.chromium = a.chromium.resolve(strict=True)
+              else:
+                  require(a.repo.is_absolute() and a.out.is_absolute() and a.chromium.is_absolute(), "absolute child paths required")
+              if a.role == "run":
+                  run(a)
+                  return 0
+              if a.role == "child":
+                  workload(a.repo, a.engine, a.out, a.markers)
+                  return 0
+              return root_observe(a)
+
+
+          if __name__ == "__main__":
+              raise SystemExit(main())
+          PILOT
+          cat > "$private/offline_falsifiers.py" <<'FALSIFIERS'
+          """Pure predicate unit tests; synthetic examples MUST NOT be used as evidence."""
+          import ast
+          import copy
+          import inspect
+          import json
+          from pathlib import Path
+          import tempfile
+          from types import SimpleNamespace
+          from unittest.mock import patch
+          import cgroup_charge_pilot as m
+
+          def rejected(fn, *args):
+              try:
+                  fn(*args)
+              except (RuntimeError, ValueError):
+                  return
+              raise AssertionError("negative fixture accepted")
+
+          def metrics():
+              rows = []
+              for i, name in enumerate(m.STAGES):
+                  rows.append({"stage": name, "current_bytes": i * 5, "lifetime_peak_bytes": i * 6,
+                               "stat_bytes": {k: i * 2 for k in m.STAT_FIELDS},
+                               "events": {k: 0 for k in m.EVENT_FIELDS}, "swap_current_bytes": 0})
+              rows[-1]["current_bytes"] = 3  # valid residual cache in empty leaf
+              return rows
+
+          def arm():
+              return {"exclusive": True, "browser_witness": True, "verified_empty": True,
+                      "forced_cleanup": False, "removed": True, "child_returncode": 0,
+                      "marker_sequence": ["ready", "release", "done_primary", "release_primary", "done_rollout", "release_rollout"],
+                      "metrics": metrics()}
+
+          def main():
+              assert m.validate_arm(arm())
+              count = 0
+              for key, value in (("exclusive", False), ("browser_witness", False), ("verified_empty", False),
+                                 ("forced_cleanup", True), ("removed", False), ("child_returncode", 1),
+                                 ("child_returncode", False), ("marker_sequence", ["ready", "done_primary"])):
+                  r = arm()
+                  r[key] = value
+                  rejected(m.validate_arm, r)
+                  count += 1
+              for idx, key, value in ((0,"current_bytes",1),(2,"current_bytes",100),(3,"lifetime_peak_bytes",11),
+                                      (2,"swap_current_bytes",1),(1,"current_bytes",0),(2,"lifetime_peak_bytes",True),
+                                      (2,"events", {"oom":0}),(2,"stat_bytes", {"anon": 1}),
+                                      (1,"stage","natural_empty")):
+                  r=arm()
+                  r["metrics"][idx][key] = value
+                  rejected(m.validate_arm, r)
+                  count += 1
+              for field in m.EVENT_FIELDS:
+                  r=arm(); r["metrics"][2]["events"][field] = 1
+                  rejected(m.validate_arm,r); count += 1
+              for s in ("1\n1","-1","1.0","","١","9999999999999999999999999"):
+                  rejected(m.unsigned,s); count += 1
+              for s in ('{"x":1,"x":2}', '{"x":NaN}', '{"x":Infinity}'):
+                  rejected(m.strict_json,s); count += 1
+              with tempfile.TemporaryDirectory() as d:
+                  p=Path(d)
+                  (p/"memory.current").write_text("8\n")
+                  (p/"memory.peak").write_text("10\n")
+                  (p/"memory.swap.current").write_text("0\n")
+                  (p/"memory.stat").write_text("".join(k+" 1\n" for k in m.STAT_FIELDS))
+                  (p/"memory.events.local").write_text("".join(k+" 0\n" for k in m.EVENT_FIELDS))
+                  assert m.read_metrics(p)["current_bytes"] == 8
+                  (p/"memory.peak").write_text("7\n")
+                  rejected(m.read_metrics,p); count += 1
+                  (p/"memory.peak").write_text("10\n")
+                  with (p/"memory.stat").open("a") as f: f.write("anon 3\n")
+                  rejected(m.read_metrics,p); count += 1
+              # Root trust boundary: no checkout attestation/import at supervisor UID.
+              with patch.object(m.os, "getuid", return_value=0), patch.object(m.subprocess, "check_output", side_effect=AssertionError("root Git reached")):
+                  rejected(m.pinned_source, Path("/checkout"))
+                  rejected(m.load_current9, Path("/checkout"))
+                  count += 2
+              with patch.object(m.os, "getuid", return_value=1001):
+                  rejected(m.load_root_preflight)
+                  count += 1
+              with tempfile.TemporaryDirectory() as d:
+                  p=Path(d)
+                  q=p/"source.py"
+                  q.write_text("not executed")
+                  link=p/"symlink"
+                  link.symlink_to(q)
+                  # A symlink is never accepted as a root module.
+                  rejected(lambda: m.root_owned(link, regular_file=True))
+                  count += 1
+                  # Mock the subprocess boundary; never actually invoke sudo/systemd/child.
+                  calls=[]
+                  def mock_run(cmd, **kwargs):
+                      calls.append(cmd)
+                      return SimpleNamespace(returncode=1, stdout=b'{"failure_stage":"cleanup"}')
+                  args=SimpleNamespace(repo=p, chromium=Path("/runner-browser"))
+                  with patch.object(m, "pinned_source"), patch.object(m.os,"getuid",return_value=1001), patch.object(m.subprocess,"run",side_effect=mock_run):
+                      rejected(m.collect,args,"python",p/"arm")
+                  assert len(calls)==1 and calls[0][calls[0].index("/usr/bin/python3")+1:calls[0].index("/usr/bin/python3")+4]==["-I","-S","-B"]
+                  assert Path(calls[0][calls[0].index("--child-python")+1]).is_absolute()
+                  count += 1
+              # AST guards prevent accidental reinsertion of root checkout imports.
+              tree=ast.parse(inspect.getsource(m.root_observe))
+              direct={n.func.id for n in ast.walk(tree) if isinstance(n,ast.Call) and isinstance(n.func,ast.Name)}
+              assert "load_root_preflight" in direct and not ({"pinned_source","load_current9","deps"} & direct)
+              assert "sys.executable" not in inspect.getsource(m.root_observe)
+              loader=inspect.getsource(m.load_root_preflight)
+              assert "spec_from_file_location" in loader and "sys.path.insert" not in loader and "PREFLIGHT_SHA" in loader
+              # Synthetic full receipt; not actual memory evidence.
+              def receipt():
+                  paired=[]
+                  for i in range(1,6):
+                      paired.append({"ordinal":i,"order":list(m.ENGINES if i%2 else m.ENGINES[::-1]),"science_passed":True,
+                          "arms":{e:arm() for e in m.ENGINES},"stages":{
+                              "python":{"primary":{"adaptive_refinement":{"python_stencil_transport_tables":1}},"rollout":{"rollout":{"python_rollout_actions":1}}},
+                              "rust_wasm":{"primary":{"adaptive_refinement":{"rust_advance_calls":1,"rust_howard_solves":1},"terminal_evaluation":{"rust_terminal_rows":1}},
+                                           "rollout":{"rollout":{"rust_sim_ok_rows":1}}}}})
+                  return {"source":m.SOURCE,"tree":m.TREE,"manifest_sha256":m.MANIFEST,"browser":m.CHROMIUM,"profile":m.PROFILE,
+                          "dto_sha256":"1"*64,"metric":m.METRIC,"includes":m.INCLUDES,"rss_pss":"ND",
+                          "warm_rpc_peak_only":False,"timing_evidence":False,"promotion_evidence":False,
+                          "pairs":paired,"rpc_count":40,
+                          "summary":{e:{"median_peak_bytes":24,"min_peak_bytes":24,"max_peak_bytes":24,"iqr_peak_bytes":0} for e in m.ENGINES}}
+              allowed={"python_stencil_transport_tables","python_rollout_actions","rust_advance_calls","rust_howard_solves","rust_terminal_rows","rust_sim_ok_rows"}
+              assert m.validate_public_receipt(receipt(),allowed,"1"*64)
+              for key,bad in (("metric","raw-path"),("includes","arbitrary"),("dto_sha256","G"*64),("dto_sha256","2"*64),
+                              ("promotion_evidence",True),("rpc_count",40.0)):
+                  r=receipt(); r[key]=bad
+                  rejected(m.validate_public_receipt,r,allowed,"1"*64); count+=1
+              for key,bad in (("not_a_counter",1),("bridge_measured_us",5),("rust_advance_calls",True),("rust_advance_calls",0)):
+                  r=receipt(); r["pairs"][0]["stages"]["rust_wasm"]["primary"]["adaptive_refinement"][key]=bad
+                  rejected(m.validate_public_receipt,r,allowed,"1"*64); count+=1
+              r=receipt(); r["pairs"][0]["stages"]["rust_wasm"]["primary"]["terminal_evaluation"]["rust_terminal_rows"]=0
+              rejected(m.validate_public_receipt,r,allowed,"1"*64); count+=1
+              r=receipt(); r["pairs"][0]["stages"]["python"]["primary"]["adaptive_refinement"]["rust_advance_calls"]=1
+              rejected(m.validate_public_receipt,r,allowed,"1"*64); count+=1
+              r=receipt(); r["pairs"][0]["stages"]["rust_wasm"]["rollout"]["rollout"]["rust_sim_ok_rows"]=0
+              rejected(m.validate_public_receipt,r,allowed,"1"*64); count+=1
+              r=receipt(); r["summary"]["python"]["median_peak_bytes"]=24.0
+              rejected(m.validate_public_receipt,r,allowed,"1"*64); count+=1
+              print("synthetic predicate falsifiers passed:", count)
+
+          if __name__ == "__main__":
+              main()
+          FALSIFIERS
+          printf '%s  %s\n' 5ec90aefde8117570473716ba69c87e9d987c53844610be7027234632d914c3c "$private/cgroup_charge_pilot.py" | sha256sum -c -
+          printf '%s  %s\n' 21ca15aef91cb5770f46fb1504aa4943a5d86a8a859e379a01b65fc2d2735a0e "$private/offline_falsifiers.py" | sha256sum -c -
+          python "$private/offline_falsifiers.py"
+          test "$(stat -fc %T /sys/fs/cgroup)" = cgroup2fs
+          sudo -n true
+          # Only disposable GitHub Actions VM. The privileged module imports
+          # no checkout. Distro interpreter and helper inputs are root-owned,
+          # not writable by runner, and runner-owned Python is used only after
+          # UID/GID drop. Verify distro interpreter before creating root service.
+          root_python=/usr/bin/python3
+          test -x "$root_python"
+          actual_python="$(readlink -f "$root_python")"
+          test -x "$actual_python" && test ! -w "$actual_python"
+          test "$(stat -Lc '%u' "$actual_python")" = 0
+          "$root_python" -I -S -B - <<'ROOTPY'
+          import os,stat,sys
+          from pathlib import Path
+          assert os.getuid()>0 and sys.flags.isolated==sys.flags.no_site==sys.flags.ignore_environment==sys.flags.dont_write_bytecode==1
+          p=Path("/usr/bin/python3")
+          assert p.lstat().st_uid==0
+          actual=p.resolve(strict=True)
+          assert Path(sys.executable).resolve(strict=True)==actual
+          for i,x in enumerate((actual,*actual.parents)):
+              s=x.lstat()
+              assert s.st_uid==0 and not s.st_mode&0o022 and not os.access(x,os.W_OK)
+              assert stat.S_ISREG(s.st_mode) if i==0 else stat.S_ISDIR(s.st_mode)
+          ROOTPY
+          # Copy only fixed, pinned stdlib preflight bytes into private staging
+          # as the unprivileged runner, then install a root-owned immutable copy.
+          install -m 600 tests/performance/max06a_cgroup_preflight.py "$private/max06a_cgroup_preflight.py"
+          printf '%s  %s\n' aae63f3ca4d181fbde96322f1c00cc09489dd071895305f4179159272b17f585 "$private/max06a_cgroup_preflight.py" | sha256sum -c -
+          supervisor="$(sudo -n mktemp -d /run/cl-current9-charge-script.XXXXXX)"
+          trap 'sudo -n rm -f -- "$supervisor/cgroup_charge_pilot.py" "$supervisor/max06a_cgroup_preflight.py"; sudo -n rmdir -- "$supervisor"' EXIT
+          test "$(stat -c '%u %a' "$supervisor")" = '0 700'
+          # Runner opens both staged sources before piping bytes to sudo; root
+          # never opens a runner-writable source path or symlink for copying.
+          cat -- "$private/cgroup_charge_pilot.py" | sudo -n tee "$supervisor/cgroup_charge_pilot.py" > /dev/null
+          cat -- "$private/max06a_cgroup_preflight.py" | sudo -n tee "$supervisor/max06a_cgroup_preflight.py" > /dev/null
+          sudo -n chmod 0555 "$supervisor/cgroup_charge_pilot.py"
+          sudo -n chmod 0444 "$supervisor/max06a_cgroup_preflight.py"
+          sudo -n chmod 0755 "$supervisor"
+          test "$(stat -c '%u %a' "$supervisor")" = '0 755'
+          test "$(stat -c '%u %a' "$supervisor/cgroup_charge_pilot.py")" = '0 555'
+          test "$(stat -c '%u %a' "$supervisor/max06a_cgroup_preflight.py")" = '0 444'
+          test ! -w "$supervisor" && test ! -w "$supervisor/cgroup_charge_pilot.py" && test ! -w "$supervisor/max06a_cgroup_preflight.py"
+          printf '%s  %s\n' 5ec90aefde8117570473716ba69c87e9d987c53844610be7027234632d914c3c "$supervisor/cgroup_charge_pilot.py" | sha256sum -c -
+          printf '%s  %s\n' aae63f3ca4d181fbde96322f1c00cc09489dd071895305f4179159272b17f585 "$supervisor/max06a_cgroup_preflight.py" | sha256sum -c -
+          export PYTHONPATH="$PWD"
+          ok=false
+          if python "$supervisor/cgroup_charge_pilot.py" run --repo "$PWD" \
+            --out "$private/corpus" --chromium "$CONTROLLAB_CHROMIUM" > "$private/corpus.private.log" 2>&1; then
+            ok=true
+          fi
+          # Sanitize failure: no partial charge results, no raw exceptions;
+          # successful charges become public only after final release verification.
+          python - "$ok" "$private/corpus" "$public" "$private" <<'VERIFY'
+          import hashlib,json,sys,statistics
+          from pathlib import Path
+          sys.path.insert(0,sys.argv[4])
+          import cgroup_charge_pilot as m
+
+          ok=sys.argv[1]=="true"
+          raw=Path(sys.argv[2])
+          public=Path(sys.argv[3])
+          if not ok:
+              stage="observer_infrastructure"
+              ordinal=None
+              engine=None
+              completed_pairs=0
+              f=raw/"failure.json"
+              if f.is_file():
+                  try:
+                      r=m.strict_json(f.read_bytes())
+                      assert set(r)=={"source","tree","profile","ordinal","engine","stage","completed_pairs","memory_evidence","rss_pss","promotion_evidence"}
+                      assert (r["source"],r["tree"],r["profile"])==(m.SOURCE,m.TREE,m.PROFILE)
+                      assert type(r["ordinal"]) is int and r["ordinal"] in range(1,6)
+                      assert type(r["completed_pairs"]) is int and r["completed_pairs"]==r["ordinal"]-1
+                      assert r["engine"] in (*m.ENGINES,None)
+                      assert r["stage"] in m.FAILURE_STAGES | {"observer_infrastructure","invalid_observer_or_child_receipt","scientific_pair_validation"}
+                      assert r["memory_evidence"] is False and r["rss_pss"]=="ND" and r["promotion_evidence"] is False
+                      stage,ordinal,engine,completed_pairs=(r[k] for k in ("stage","ordinal","engine","completed_pairs"))
+                  except (RuntimeError,ValueError,AssertionError,KeyError,TypeError):
+                      pass
+              m.put(public/"checkpoint.json",{"source":m.SOURCE,"tree":m.TREE,"profile":m.PROFILE,
+                  "stage":stage,"ordinal":ordinal,"engine":engine,"completed_pairs":completed_pairs,
+                  "memory_evidence":False,"rss_pss":"ND","promotion_evidence":False})
+              raise SystemExit(1)
+          r=m.strict_json((raw/"receipt.json").read_bytes())
+          # The exact Current9 allowlist and DTO are reloaded by the trusted
+          # unprivileged verifier from the same pinned source as the producer.
+          repo=Path.cwd()
+          m.pinned_source(repo)
+          c9=m.load_current9(repo)
+          lock=c9.freeze(m.SOURCE,m.MANIFEST,m.CHROMIUM)
+          case=next(c for c in lock["cases"] if c["id"]==m.PROFILE)
+          allowed=(c9.COUNTERS|c9.BRIDGE_COUNTERS)-{"bridge_measured_us"}
+          m.validate_public_receipt(r,allowed,case["dto_sha256"])
+          m.put(public/"checkpoint.json",{"source":m.SOURCE,"tree":m.TREE,"profile":m.PROFILE,
+                "stage":"science_and_charge_paired","completed_pairs":5,
+                "rpc_count":40,"rss_pss":"ND","promotion_evidence":False})
+          VERIFY
+          test "$ok" = true
+          python scripts/build_release.py --verify > "$private/final-release.private.log" 2>&1
+          printf '%s  %s\n' "$EXPECTED_MANIFEST" web/dist/release-manifest.json | sha256sum -c -
+          git diff --exit-code HEAD
+          test "$(git write-tree)" = "$CANDIDATE_TREE"
+          mkdir -m 700 "$private/success"
+          install -m 600 "$private/corpus/receipt.json" "$private/success/receipt.json"
+          install -m 600 web/dist/release-manifest.json "$private/success/release-manifest.json"
+          jq -n --arg source "$CANDIDATE_SOURCE" --arg tree "$CANDIDATE_TREE" --arg manifest "$EXPECTED_MANIFEST" \
+             --arg browser "$EXPECTED_CHROMIUM" '{source:$source,tree:$tree,manifest_sha256:$manifest,browser:$browser,rss_pss:"ND",promotion_evidence:false}' > "$private/success/pin.json"
+          mv "$private/success" "$public/success"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: pointlqr-adaptive-cgroup-charge-pilot-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: warn
+          retention-days: 7
+          path: |
+            ${{ runner.temp }}/current9-public/checkpoint.json
+            ${{ runner.temp }}/current9-public/success/receipt.json
+            ${{ runner.temp }}/current9-public/success/release-manifest.json
+            ${{ runner.temp }}/current9-public/success/pin.json
+      - name: Remove private runner material
+        if: always()
+        shell: bash
+        run: rm -rf -- "$RUNNER_TEMP/current9-private"

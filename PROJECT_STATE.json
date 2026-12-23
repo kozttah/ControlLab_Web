@@ -7072,8 +7072,12 @@
         "WP-P13-MAX-17A-F9-HYBRID-MATRIX"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f1/test_rust_cov_route.py tests/unit/f1/test_rust_cov_point_grid.py tests/unit/f1/test_rust_cov_point_gpi.py tests/unit/f1/test_rust_cov_point_vi.py && mkdir -p reports && python -m pytest -q tests/unit/f1/test_rust_max_hybrid_auto.py --junitxml=reports/MAX18A.xml && python -c \"import xml.etree.ElementTree as E; r=E.parse('reports/MAX18A.xml').getroot(); assert r.findall('.//testcase') and not any(r.findall('.//'+tag) for tag in ('skipped','failure','error'))\"",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/FASE_13_RUST_MAX_HIBRIDA.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/FASE_13_RUST_MAX_HIBRIDA.md",
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-MAX-18A-F1-HYBRID-AUTO.md",
+      "assessed_commit": "9aa432d0b24c29f05d59a17c127095b766fa7929",
+      "acceptance_scope": "cpython_preserve_historical_auto_policy_55_plus_191_routes_persistence_typed_refusal_no_new_qualification_promotion_or_product_change"
     },
     {
       "wp_id": "WP-P13-MAX-19A-F8-HYBRID-UI",

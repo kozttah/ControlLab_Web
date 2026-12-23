@@ -1,0 +1,119 @@
+{
+  "schema": 1,
+  "manifest": "712680b0ab47127e40e25a6241c4d44e8bcc6414a7816374b238280e6ee14361",
+  "sources": {
+    "box": {
+      "path": "docs/audits/FASE_13_COV15_BOX_CORRIGIDO.md",
+      "sha256": "5c3d23fbb76065470b287e573a92fee8fe64e034d373fefe4db61be294a99e88"
+    },
+    "point": {
+      "path": "docs/audits/FASE_13_COV15_POINT_FINAL.md",
+      "sha256": "338f418f326b15570a01863f583211f3aaae712545adb6fee32af69fb5c481f5"
+    },
+    "vant": {
+      "path": "docs/audits/FASE_13_COV15_VANT_CORRIGIDO.md",
+      "sha256": "6c3fb4c56a6a847fb8239d859d20dd28f180697bf32af2a74b9c71d7bc5e1453"
+    },
+    "adapt_mem": {
+      "path": "docs/audits/FASE_13_CGROUP_ADAPTATIVE_POINT.md",
+      "sha256": "2ce9feb95516297444e5c5c150e8d0bf1fe2f2d27f613ac521d8d02f4fa06b88"
+    },
+    "mesh_mem": {
+      "path": "docs/audits/FASE_13_CGROUP_MESHLESS_POINT.md",
+      "sha256": "4d7e64923131912c66d963f8c0c1d03005c43450a7e257bfc20d2d4cc3e4cc69"
+    },
+    "matrix": {
+      "path": "docs/audits/FASE_13_RUST_MAX_MATRIZ_EVIDENCIAS.md",
+      "sha256": "ae3e7a359c8a0eaff61bc2aeeafb03b7259259b10ff32855b9a2fc74bff7ad25"
+    },
+    "cold": {
+      "path": "docs/audits/FASE_13_MAX06A_COLD_PAREADO.md",
+      "sha256": "6b844e88c13e38574aa57996c92c7f447821a0f19291ccc13e511cc5f9add271"
+    },
+    "ring": {
+      "path": ".github/workflows/cov15-point-ring-diagnostic.yml",
+      "sha256": "d8271f646227813e8ade45feae04e26ce1922c08a5a3564046ef7235f9c087a3"
+    },
+    "ring_retry": {
+      "path": ".github/workflows/cov15-point-ring-science-retry.yml",
+      "sha256": "400946139025bc880e39dc35c33f1fcf7389fadd9d82c5af846129ff1a9bb273"
+    }
+  },
+  "ids": [
+    "box:uniform-1d",
+    "box:uniform-2d",
+    "box:uniform-3d",
+    "box:uniform-4d",
+    "box:uniform-5d",
+    "box:adaptive-local-2d",
+    "box:adaptive-tensor-1d",
+    "box:adaptive-tensor-3d",
+    "box:6d-gpi",
+    "box:6d-direct_gpi",
+    "box:6d-harmonic_vi",
+    "box:12d-gpi",
+    "box:12d-direct_gpi",
+    "box:12d-harmonic_vi",
+    "box:20d-gpi",
+    "box:20d-direct_gpi",
+    "box:20d-harmonic_vi",
+    "box:6d-gpi-gn",
+    "box:6d-harmonic_vi-gn",
+    "box:12d-gpi-gn",
+    "box:12d-harmonic_vi-gn",
+    "box:20d-gpi-gn",
+    "box:20d-harmonic_vi-gn",
+    "box:12d-new-quadratic-vi-gn",
+    "point:uniform-1d",
+    "point:adaptive-local-2d",
+    "point:vi-gn-off",
+    "point:vi-gn-on",
+    "point:refit-rb",
+    "point:gpi-gn-off",
+    "point:gpi-gn-on",
+    "point:direct-b1",
+    "point:direct-b5",
+    "vant:gn-off",
+    "vant:gn-on",
+    "ring:test_offline_fixed_roster",
+    "ring:test_point_ring_supported[12d4-direct_gpi-quadratic-quadratic]",
+    "ring:test_point_ring_supported[12d4-direct_gpi-quadratic-zero]",
+    "ring:test_point_ring_supported[12d4-direct_gpi-unit-zero]",
+    "ring:test_point_ring_supported[12d4-gpi-quadratic-quadratic]",
+    "ring:test_point_ring_supported[12d4-gpi-quadratic-zero]",
+    "ring:test_point_ring_supported[12d4-gpi-unit-zero]",
+    "ring:test_point_ring_supported[12d4-harmonic_vi-quadratic-quadratic]",
+    "ring:test_point_ring_supported[12d4-harmonic_vi-quadratic-zero]",
+    "ring:test_point_ring_supported[12d4-harmonic_vi-unit-zero]",
+    "ring:test_point_ring_supported[20d4-direct_gpi-quadratic-quadratic]",
+    "ring:test_point_ring_supported[20d4-direct_gpi-quadratic-zero]",
+    "ring:test_point_ring_supported[20d4-direct_gpi-unit-zero]",
+    "ring:test_point_ring_supported[20d4-gpi-quadratic-quadratic]",
+    "ring:test_point_ring_supported[20d4-gpi-quadratic-zero]",
+    "ring:test_point_ring_supported[20d4-gpi-unit-zero]",
+    "ring:test_point_ring_supported[20d4-harmonic_vi-quadratic-quadratic]",
+    "ring:test_point_ring_supported[20d4-harmonic_vi-quadratic-zero]",
+    "ring:test_point_ring_supported[20d4-harmonic_vi-unit-zero]",
+    "ring:test_point_ring_frozen_refit[12d4-harmonic_vi-quadratic-quadratic]",
+    "ring:test_point_ring_frozen_refit[20d4-harmonic_vi-quadratic-quadratic]",
+    "ring:test_point_ring_trim_cap_refused[20d8-direct_gpi-quadratic-quadratic]",
+    "ring:test_point_ring_trim_cap_refused[20d8-direct_gpi-quadratic-zero]",
+    "ring:test_point_ring_trim_cap_refused[20d8-direct_gpi-unit-zero]",
+    "ring:test_point_ring_trim_cap_refused[20d8-harmonic_vi-quadratic-quadratic]",
+    "ring:test_point_ring_trim_cap_refused[20d8-harmonic_vi-quadratic-zero]",
+    "ring:test_point_ring_trim_cap_refused[20d8-harmonic_vi-unit-zero]"
+  ],
+  "gaps": [
+    "cold_python_rust",
+    "negative_coverage",
+    "adaptive_larger",
+    "losses_cartesian",
+    "dto_hashes_per_profile"
+  ],
+  "counts": {
+    "box": 24,
+    "point": 9,
+    "vant": 2,
+    "ring": 27
+  }
+}

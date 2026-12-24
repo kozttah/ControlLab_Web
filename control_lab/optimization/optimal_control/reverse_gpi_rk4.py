@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import cast
 
 import numpy as np
 
@@ -22,6 +23,14 @@ class AdjointResult:
     terminal: bool
 
 
+@dataclass(frozen=True)
+class CompositionInputs:
+    """Exact scalar forward quantities; backward validity is not certified."""
+
+    stage: float
+    tail: float
+
+
 def harmonic_hold_vjp(
     tape: ReverseTape,
     x: np.ndarray,
@@ -37,6 +46,51 @@ def harmonic_hold_vjp(
     boundary: Callable[[np.ndarray], tuple[float, np.ndarray]] | None = None,
     cancel_check: Callable[[], bool] | None = None,
 ) -> AdjointResult:
+    return cast(
+        AdjointResult,
+        _harmonic_hold(
+            tape,
+            x,
+            u,
+            duration=duration,
+            substeps=substeps,
+            inside=inside,
+            action_valid=action_valid,
+            terminal=terminal,
+            cost=cost,
+            critic=critic,
+            boundary=boundary,
+            cancel_check=cancel_check,
+            preview=False,
+        ),
+    )
+
+
+def harmonic_hold_composition(tape, x, u, **kwargs) -> CompositionInputs | None:
+    """Private preview from the identical scalar forward path.
+
+    A terminal origin or invalid forward path has no supported preview.
+    """
+    result = _harmonic_hold(tape, x, u, **kwargs, preview=True)
+    return result if isinstance(result, CompositionInputs) else None
+
+
+def _harmonic_hold(
+    tape: ReverseTape,
+    x: np.ndarray,
+    u: np.ndarray,
+    *,
+    duration: float,
+    substeps: int,
+    inside: Callable[[np.ndarray], bool],
+    action_valid: Callable[[np.ndarray], bool],
+    terminal: Callable[[np.ndarray], bool],
+    cost: Callable[[np.ndarray, np.ndarray], tuple[float, np.ndarray, np.ndarray]],
+    critic: Callable[[np.ndarray], tuple[float, np.ndarray]],
+    boundary: Callable[[np.ndarray], tuple[float, np.ndarray]] | None = None,
+    cancel_check: Callable[[], bool] | None = None,
+    preview: bool,
+) -> AdjointResult | CompositionInputs:
     """Differentiate the active branch, without differentiating event tests.
 
     The callbacks return physical derivatives. `boundary=None` denotes zero
@@ -114,6 +168,8 @@ def harmonic_hold_vjp(
         den = 1 + g * (1 - w)
         if not np.isfinite(g) or g <= 0 or not np.isfinite(den):
             return invalid()
+        if preview:
+            return CompositionInputs(float(g), float(w))
         inv = 1 / den
         weight = ((1 - w) * inv) ** 2 * (duration / 2)
         lam = dw * inv**2 + weight * x1

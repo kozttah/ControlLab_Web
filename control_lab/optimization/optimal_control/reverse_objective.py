@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from .reverse_gpi_rk4 import harmonic_hold_vjp
+from .reverse_gpi_rk4 import harmonic_hold_composition, harmonic_hold_vjp
 from .reverse_gpi_tape import ReverseTape
 
 
@@ -57,8 +57,8 @@ def adjoint_problem_score(
             gradient[ac] = 2 * (local.P @ e) / (1 + w) ** 2
             return float(w / (1 + w)), gradient
 
-    def score(x, u, *, tail=None):
-        return harmonic_hold_vjp(
+    def evaluate(fn, x, u, tail=None):
+        return fn(
             tape,
             x,
             u,
@@ -74,6 +74,12 @@ def adjoint_problem_score(
             boundary=boundary,
             cancel_check=cancel,
         )
+
+    def score(x, u, *, tail=None):
+        return evaluate(harmonic_hold_vjp, x, u, tail)
+
+    if not batched and local is None and rust_context is None:
+        score.composition = lambda x, u: evaluate(harmonic_hold_composition, x, u)
 
     if batched and local is not None and rust_context is not None and rust_context.get("ellipsoid"):
         from .ellipsoid_vi import EllipsoidVI

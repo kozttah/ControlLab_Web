@@ -59,6 +59,7 @@ def vi_targets(
     evaluation_budget: int,
     gauss_newton: Callable[[np.ndarray, np.ndarray], np.ndarray] | None = None,
     cancel_check: Callable[[], bool] | None = None,
+    _mixed_proposal=None,
 ) -> VITargets:
     """Minimize the active model-based score using normalized control directions.
 
@@ -102,6 +103,8 @@ def vi_targets(
     gradients = np.zeros_like(x)
     admissible = np.zeros(len(x), dtype=bool)
     batch = getattr(score, "batch", None)
+    if _mixed_proposal is not None and (batch is not None or gauss_newton is not None):
+        raise ValidationError("Prova mista privada exige referência escalar sem GN.")
     if batch is not None:
         from .harmonic_batch import greedy_batch
 
@@ -152,23 +155,49 @@ def vi_targets(
             if best is None or r.value < best.value:
                 best, command = r, u.copy()
 
-        consider(u0)
+        def group(candidates):
+            nonlocal best, command, evaluations
+            if _mixed_proposal is not None:
+                from .webgpu_mixed_decision import certify_group
+
+                unique = []
+                keys = set(used)
+                for candidate in candidates:
+                    key = tuple(float(v) for v in candidate)
+                    if key not in keys:
+                        unique.append(candidate)
+                        keys.add(key)
+                choice = certify_group(score, state, unique, best, _mixed_proposal, check_cancel)
+                if choice is not None:
+                    # Logical candidate count, not actual device operations.
+                    evaluations += len(unique)
+                    used.update(keys)
+                    if choice.index >= 0:
+                        best, command = choice.result, unique[choice.index].copy()
+                    return
+            for candidate in candidates:
+                consider(candidate)
+
+        initial = [u0]
         for j in range(len(lo)):
             for edge in (lo[j], hi[j]):
                 q = u0.copy()
                 q[j] = edge
-                consider(q)
+                initial.append(q)
+        group(initial)
         if best is not None:
             base = np.clip((command - midpoint) / half, -1.0, 1.0)
             with np.errstate(over="ignore", invalid="ignore"):
                 direction = -best.du * half
             scale = float(np.max(np.abs(direction)))
             if np.isfinite(scale) and scale > 0:
+                descent = []
                 for step in _STEP_LENGTHS:
                     if step == 0:
                         continue  # exact incumbent, avoiding physical round-trip rounding
                     z = np.clip(base + step * direction / scale, -1.0, 1.0)
-                    consider(np.clip(midpoint + z * half, lo, hi))
+                    descent.append(np.clip(midpoint + z * half, lo, hi))
+                group(descent)
             if gauss_newton is not None:
                 check_cancel()
                 z = np.asarray(gauss_newton(state, command.copy()), dtype=float)

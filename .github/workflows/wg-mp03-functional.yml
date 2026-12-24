@@ -11,8 +11,8 @@ jobs:
       group: wg-mp03-functional-gate
       cancel-in-progress: false
     env:
-      CANDIDATE_SHA: '145adb256cdf574fc883b32693d61546d597ad75'
-      CANDIDATE_TREE: '610a4d68492a2e7f793ffd6fce57511bd4f06253'
+      CANDIDATE_SHA: '75eab393f6094cd8c83a24f341aac6e4d4b12e6c'
+      CANDIDATE_TREE: 'df936b229e776ee06084e405ec38e9e24f7875e3'
       RUSTUP_TOOLCHAIN: '1.100.1'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -31,7 +31,7 @@ jobs:
           test "$(git hash-object web/worker/optimal_webgpu_mp_session.ts)" = '60b443a46700c248b33bd93a1d908bb2e72550f9'
           test "$(git hash-object web/worker/pyodide_worker.ts)" = '39bd0d2a2d454480f9ff23a6dd92d4f65578b65b'
           test "$(git hash-object tests/unit/f7/webgpu_mp_worker.test.ts)" = '2dfd3b03b28c991aa10f5b90ce2e5a4a05f7191b'
-          test "$(git hash-object tests/wasm/test_webgpu_mp_worker.py)" = 'caf3d55e60d92e020eb60221e05a082f0359b096'
+          test "$(git hash-object tests/wasm/test_webgpu_mp_worker.py)" = 'e2d0716849f4083652397073706330b4760bc349'
           git diff --quiet HEAD
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
@@ -84,11 +84,30 @@ jobs:
           browser_rc=0
           python -m pytest -q tests/wasm/test_webgpu_mp_worker.py --junitxml="$RUNNER_TEMP/wg-mp03.private.xml" > "$RUNNER_TEMP/wg-mp03-browser.private.log" 2>&1 || browser_rc=$?
           python - <<'PY'
-          import json,os,xml.etree.ElementTree as X
+          import ast,json,os,re,xml.etree.ElementTree as X
           from pathlib import Path
           tmp=Path(os.environ['RUNNER_TEMP']); pub=tmp/'wg-mp03-public'
           roster={'test_mp03_real_native_positive', 'test_mp03_typed_fallback[resource-resource_limit-None]', 'test_mp03_typed_fallback[corrupt-invalid_readback-corruptions]', 'test_mp03_typed_fallback[loss-device_lost-losses]', 'test_mp03_typed_fallback[timeout-timeout-timeoutInjections]', 'test_mp03_cancel_late_and_retry', 'test_mp03_no_public_route'}
-          results={name:{'status':'not_run','class':None,'stage':None} for name in sorted(roster)}
+          results={name:{'status':'not_run','class':None,'stage':None,'assert_line':None,'diag':{}} for name in sorted(roster)}
+          source=Path('tests/wasm/test_webgpu_mp_worker.py')
+          assert_lines={n.lineno for n in ast.walk(ast.parse(source.read_text())) if isinstance(n,ast.Assert)}
+          reasons={'adapter_unavailable','unsupported_profile','resource_limit','device_lost','timeout','invalid_readback','other'}
+          counters={'dispatch','submit','map','read','bufferCreate','bufferDestroy','deviceDestroy','liveProxyAtNative','corruptions','losses','timeoutInjections','cancelInjections','pipelineFulfilled','pipelineRejected','errorScopeValidation','errorScopeOOM','errorScopeInternal','errorScopeOther'}
+          native={'submissions','readbacks','rows'}
+          def numeric(value,nullable=True):
+              return (nullable and value is None) or type(value) is int and 0<=value<=2**53
+          def numdict(value,keys,nullable=True):
+              return isinstance(value,dict) and set(value)==keys and all(numeric(v,nullable) for v in value.values())
+          def safe_diag(value):
+              if not isinstance(value,dict) or set(value)!={'error','status','native','counters','ticketReasons','fallbackReasons','shaderModuleCount','compilation'}:
+                  return False
+              if value['error'] not in {None,'CANCELLED','RESOURCE_LIMIT','VALIDATION_ERROR','INTERNAL_ERROR','other'} or value['status'] not in {None,'done','other'}:
+                  return False
+              if not (numdict(value['native'],native) and numdict(value['counters'],counters) and numdict(value['ticketReasons'],reasons,False) and numdict(value['fallbackReasons'],reasons,False) and numeric(value['shaderModuleCount'])):
+                  return False
+              c=value['compilation']
+              return isinstance(c,list) and len(c)<=16 and all(isinstance(x,dict) and set(x)=={'kind','line','column'} and x['kind'] in {'reserved','syntax','type','other','unavailable'} and numeric(x['line']) and numeric(x['column']) for x in c)
+          modes={'positive','absence','resource','corrupt','loss','timeout','cancel'}
           valid=True
           try:
               root=X.parse(tmp/'wg-mp03.private.xml').getroot()
@@ -116,11 +135,38 @@ jobs:
                                 'timeout' if message.startswith(('TimeoutError','playwright._impl._errors.TimeoutError')) else
                                 'playwright' if message.startswith(('Error: Page.evaluate','Error: BrowserType.launch','playwright._impl._errors.Error')) else
                                 'runtime' if message.startswith(('RuntimeError','ValueError','TypeError')) else 'other')
-                  results[name]={'status':status,'class':category,'stage':stage}
+                  line=None
+                  if element is not None and category=='assertion':
+                      hits=re.findall(r'(?:^|\n)tests/wasm/test_webgpu_mp_worker\.py:(\d+): AssertionError(?:\n|$)',element.text or '')
+                      allowed=[int(n) for n in hits if int(n) in assert_lines]
+                      if allowed:
+                          line=allowed[-1]
+                  diag={}
+                  for prop in c.findall('./properties/property'):
+                      pname=prop.attrib.get('name','')
+                      if not pname.startswith('mp03_diag_'):
+                          continue
+                      mode=pname.removeprefix('mp03_diag_')
+                      raw=prop.attrib.get('value','')
+                      if mode not in modes or mode in diag or len(raw)>10000:
+                          valid=False
+                          continue
+                      try:
+                          d=json.loads(raw)
+                          if not safe_diag(d):
+                              valid=False
+                              continue
+                          diag[mode]=d
+                      except (ValueError,TypeError,KeyError):
+                          valid=False
+                  results[name]={'status':status,'class':category,'stage':stage,'assert_line':line,'diag':diag}
           except (OSError,X.ParseError):
               valid=False
           (pub/'browser-summary.json').write_text(json.dumps({'roster_valid':valid,'tests':results},sort_keys=True)+'\n')
           PY
+          if [ "$browser_rc" -eq 0 ]; then
+            python -c 'import json,sys; assert json.load(open(sys.argv[1]))["roster_valid"] is True' "$public/browser-summary.json"
+          fi
           if [ "$browser_rc" -ne 0 ]; then
             printf '{"stage":"browser","returncode":%d,"success":false}\n' "$browser_rc" > "$public/status.json"
             exit "$browser_rc"
@@ -148,7 +194,8 @@ jobs:
           metrics={x.attrib['name']:x.attrib['value'] for x in positive.findall('./properties/property')}
           integer_keys={'submissions','readbacks','rows','uploadBytes','downloadBytes','peakBufferBytes','proposed','winner_replays','row_replays','group_replays','net_avoided_f64_candidates'}
           float_keys={'max_value_delta','rms_value_delta'}
-          assert set(metrics)==integer_keys|float_keys
+          assert set(metrics)-{'mp03_diag_positive','mp03_diag_absence'}==integer_keys|float_keys
+          assert set(metrics)&{'mp03_diag_positive','mp03_diag_absence'}=={'mp03_diag_positive','mp03_diag_absence'}
           summary={k:int(metrics[k]) for k in integer_keys}
           summary.update({k:float(metrics[k]) for k in float_keys})
           assert all(summary[k]>=0 for k in integer_keys)

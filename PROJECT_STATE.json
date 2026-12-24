@@ -7485,6 +7485,83 @@
       "acceptance_cmd": "python scripts/project_governance.py && npm --prefix web run typecheck && node --test tests/unit/f8/webgpu_mp_ui.test.ts && npm --prefix web run build",
       "status": "PENDING",
       "origin_ref": "docs/architecture/FASE_13_WEBGPU_INTEGRACAO.md"
+    },
+    {
+      "wp_id": "WP-P13-WG-MP07-F7-COMPILE",
+      "front": "f7-worker-bridge",
+      "phase": "V2.0-Phase-13",
+      "title": "Simplificar compilação do shader MP sem alterar a decisão científica",
+      "allowed_paths": [
+        "web/worker/",
+        "tests/unit/f7/",
+        "docs/audits/handoffs/WP-P13-WG-MP07-F7-COMPILE.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-MP03-F7-WORKER"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && npm --prefix web run typecheck && node --test tests/unit/f7/webgpu_mp20_guard.test.ts tests/unit/f7/webgpu_mp_worker.test.ts && npm --prefix web run build",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_INTEGRACAO.md"
+    },
+    {
+      "wp_id": "WP-P13-WG-MP08-F6-REPLAY-TRACE",
+      "front": "f6-optimization-lmi",
+      "phase": "V2.0-Phase-13",
+      "title": "Medir motivos de replay em precisão dupla por etapa, sem alterar a decisão",
+      "allowed_paths": [
+        "control_lab/optimization/",
+        "tests/unit/f6/",
+        "docs/audits/handoffs/WP-P13-WG-MP08-F6-REPLAY-TRACE.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-MP01-F6-SCIENCE",
+        "WP-P13-WG-MP02-F1-SESSION",
+        "WP-P13-WG-MP03-F7-WORKER"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f6/test_webgpu_mp_science.py tests/unit/f1/test_webgpu_mp_contract.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_INTEGRACAO.md"
+    },
+    {
+      "wp_id": "WP-P13-WG-MP09-F7-RESIDENCY",
+      "front": "f7-worker-bridge",
+      "phase": "V2.0-Phase-13",
+      "title": "Reutilizar bindings residentes e eliminar cópias redundantes na preparação MP",
+      "allowed_paths": [
+        "web/worker/",
+        "tests/unit/f7/",
+        "docs/audits/handoffs/WP-P13-WG-MP09-F7-RESIDENCY.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-MP07-F7-COMPILE"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && npm --prefix web run typecheck && node --test tests/unit/f7/webgpu_mp_residency.test.ts tests/unit/f7/webgpu_mp_worker.test.ts tests/unit/f7/webgpu_mp20_guard.test.ts && npm --prefix web run build",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_INTEGRACAO.md"
+    },
+    {
+      "wp_id": "WP-P13-WG-MP10-F9-OPT-DIAG",
+      "front": "f9-integration-qa",
+      "phase": "V2.0-Phase-13",
+      "title": "Auditar redução de trabalho MP na matriz congelada e registrar resultados negativos",
+      "allowed_paths": [
+        "tests/wasm/",
+        "tests/oracles/",
+        "tests/performance/webgpu_product/",
+        "docs/audits/",
+        "docs/architecture/",
+        ".github/workflows/",
+        "docs/audits/handoffs/WP-P13-WG-MP10-F9-OPT-DIAG.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-MP03-F7-WORKER",
+        "WP-P13-WG-MP07-F7-COMPILE",
+        "WP-P13-WG-MP08-F6-REPLAY-TRACE",
+        "WP-P13-WG-MP09-F7-RESIDENCY"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && npm --prefix web run build && python -m pytest -q tests/oracles/test_webgpu_mp_science.py tests/wasm/test_webgpu_mp_worker.py tests/wasm/test_webgpu_mp_optimization.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_INTEGRACAO.md"
     }
   ],
   "audit_history": [

@@ -1,0 +1,162 @@
+name: WG MP03 real Worker functional gate
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 'kozttah/ControlLab_Web' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    concurrency:
+      group: wg-mp03-functional-gate
+      cancel-in-progress: false
+    env:
+      CANDIDATE_SHA: '9d23cc39c3707b521a59b1a42a17c1c0916ee452'
+      CANDIDATE_TREE: '4e711d3b3e3838c248f8c30796bedb617620189f'
+      RUSTUP_TOOLCHAIN: '1.100.1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ env.CANDIDATE_SHA }}
+          persist-credentials: false
+      - name: Verify exact source
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/wg-mp03-public"
+          printf '{"stage":"source","success":false}\n' > "$RUNNER_TEMP/wg-mp03-public/status.json"
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          test "$(git write-tree)" = "$CANDIDATE_TREE"
+          test "$(git hash-object web/worker/optimal_webgpu_mp_kernel.ts)" = '80b9413e18e172bde968a1d0772d333983b68741'
+          test "$(git hash-object web/worker/optimal_webgpu_mp_session.ts)" = '60b443a46700c248b33bd93a1d908bb2e72550f9'
+          test "$(git hash-object web/worker/pyodide_worker.ts)" = '39bd0d2a2d454480f9ff23a6dd92d4f65578b65b'
+          test "$(git hash-object tests/unit/f7/webgpu_mp_worker.test.ts)" = '2dfd3b03b28c991aa10f5b90ce2e5a4a05f7191b'
+          test "$(git hash-object tests/wasm/test_webgpu_mp_worker.py)" = '327098b64b748eb0bb33988b7167421f5e5ad573'
+          git diff --quiet HEAD
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.22.1'
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12.14'
+      - name: Literal acceptance and real Worker gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          public="$RUNNER_TEMP/wg-mp03-public"
+          run_stage() {
+            local stage="$1"; shift
+            local rc=0
+            printf '{"stage":"%s","success":false}\n' "$stage" > "$public/status.json"
+            "$@" > "$RUNNER_TEMP/wg-mp03-$stage.private.log" 2>&1 || rc=$?
+            if [ "$rc" -ne 0 ]; then
+              printf '{"stage":"%s","returncode":%d,"success":false}\n' "$stage" "$rc" > "$public/status.json"
+              echo "Gate substage $stage failed; private log withheld"
+              exit "$rc"
+            fi
+          }
+          run_stage dependencies python -m pip install -r scripts/requirements-ci.lock -r scripts/requirements-browser.lock
+          run_stage browser-install python -m playwright install --with-deps chromium
+          run_stage rustup rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target wasm32-unknown-unknown
+          run_stage npm-ci npm --prefix web ci
+          run_stage format python scripts/check_python_format.py
+          run_stage lint ruff check tests/wasm/test_webgpu_mp_worker.py
+          acceptance="$(python - <<'PY'
+          import json
+          state=json.load(open('PROJECT_STATE.json'))
+          records=[x for x in state['work_packages'] if x['wp_id']=='WP-P13-WG-MP03-F7-WORKER']
+          assert len(records)==1 and records[0]['status']=='PENDING'
+          cmd=records[0]['acceptance_cmd']
+          assert cmd=='python scripts/project_governance.py && npm --prefix web run typecheck && node --test tests/unit/f7/webgpu_mp_worker.test.ts && npm --prefix web run build'
+          print(cmd)
+          PY
+          )"
+          run_stage literal bash -ec "$acceptance"
+          run_stage node-roster node --test --test-reporter=tap tests/unit/f7/webgpu_mp_worker.test.ts
+          run_stage verify-release python scripts/build_release.py --verify
+          export CONTROLLAB_CHROMIUM="$(python - <<'PY'
+          from playwright.sync_api import sync_playwright
+          with sync_playwright() as p: print(p.chromium.executable_path)
+          PY
+          )"
+          # Diagnostic revision: same exact candidate and assertions; bounded summary only.
+          printf '{"stage":"browser","success":false}\n' > "$public/status.json"
+          browser_rc=0
+          python -m pytest -q tests/wasm/test_webgpu_mp_worker.py --junitxml="$RUNNER_TEMP/wg-mp03.private.xml" > "$RUNNER_TEMP/wg-mp03-browser.private.log" 2>&1 || browser_rc=$?
+          python - <<'PY'
+          import json,os,xml.etree.ElementTree as X
+          from pathlib import Path
+          tmp=Path(os.environ['RUNNER_TEMP']); pub=tmp/'wg-mp03-public'
+          roster={'test_mp03_real_native_positive', 'test_mp03_typed_fallback[resource-resource_limit-None]', 'test_mp03_typed_fallback[corrupt-invalid_readback-corruptions]', 'test_mp03_typed_fallback[loss-device_lost-losses]', 'test_mp03_typed_fallback[timeout-timeout-timeoutInjections]', 'test_mp03_cancel_late_and_retry', 'test_mp03_no_public_route'}
+          results={name:{'status':'not_run','class':None} for name in sorted(roster)}
+          valid=True
+          try:
+              root=X.parse(tmp/'wg-mp03.private.xml').getroot()
+              seen=set()
+              for c in root.findall('.//testcase'):
+                  name=c.attrib.get('name')
+                  if name not in roster or name in seen:
+                      valid=False
+                      continue
+                  seen.add(name)
+                  element=next((e for e in c if e.tag in {'skipped','failure','error'}),None)
+                  status={'skipped':'skip','failure':'fail','error':'error'}.get(element.tag,'pass') if element is not None else 'pass'
+                  category=None
+                  if element is not None and status in {'fail','error'}:
+                      # Never copy messages, stack traces, paths, or arbitrary types.
+                      message=element.attrib.get('message','')
+                      category=('assertion' if message.startswith(('AssertionError','assert ')) else
+                                'timeout' if message.startswith(('TimeoutError','playwright._impl._errors.TimeoutError')) else
+                                'playwright' if message.startswith(('Error: Page.evaluate','Error: BrowserType.launch','playwright._impl._errors.Error')) else
+                                'runtime' if message.startswith(('RuntimeError','ValueError','TypeError')) else 'other')
+                  results[name]={'status':status,'class':category}
+          except (OSError,X.ParseError):
+              valid=False
+          (pub/'browser-summary.json').write_text(json.dumps({'roster_valid':valid,'tests':results},sort_keys=True)+'\n')
+          PY
+          if [ "$browser_rc" -ne 0 ]; then
+            printf '{"stage":"browser","returncode":%d,"success":false}\n' "$browser_rc" > "$public/status.json"
+            exit "$browser_rc"
+          fi
+          printf '{"stage":"receipt","success":false}\n' > "$public/status.json"
+          python - <<'PY'
+          import hashlib,json,os,re,xml.etree.ElementTree as X
+          from pathlib import Path
+          from playwright.sync_api import sync_playwright
+          tmp=Path(os.environ['RUNNER_TEMP']); pub=tmp/'wg-mp03-public'; dist=Path('web/dist')
+          tap=(tmp/'wg-mp03-node-roster.private.log').read_text()
+          assert all(re.search(fr'^# {tag} {n}$',tap,re.M) for tag,n in [('tests',5),('pass',5),('fail',0),('skipped',0),('todo',0)])
+          root=X.parse(tmp/'wg-mp03.private.xml').getroot(); cases=root.findall('.//testcase')
+          names={c.attrib['name'] for c in cases}
+          expected={'test_mp03_real_native_positive', 'test_mp03_typed_fallback[resource-resource_limit-None]', 'test_mp03_typed_fallback[corrupt-invalid_readback-corruptions]', 'test_mp03_typed_fallback[loss-device_lost-losses]', 'test_mp03_typed_fallback[timeout-timeout-timeoutInjections]', 'test_mp03_cancel_late_and_retry', 'test_mp03_no_public_route'}
+          assert len(cases)==len(names)==7 and names==expected
+          assert not any(root.findall('.//'+tag) for tag in ('skipped','failure','error'))
+          manifest=(dist/'release-manifest.json').read_bytes(); assets=json.loads(manifest)['assets']
+          assert len(assets)==len({a['path'] for a in assets})>0
+          for asset in assets:
+              raw=(dist/asset['path']).read_bytes()
+              assert len(raw)==asset['size'] and hashlib.sha256(raw).hexdigest()==asset['sha256']
+          assert 'worker/pyodide_worker.js' in {a['path'] for a in assets}
+          positive=next(c for c in cases if c.attrib['name']=='test_mp03_real_native_positive')
+          metrics={x.attrib['name']:x.attrib['value'] for x in positive.findall('./properties/property')}
+          integer_keys={'submissions','readbacks','rows','uploadBytes','downloadBytes','peakBufferBytes','proposed','winner_replays','row_replays','group_replays','net_avoided_f64_candidates'}
+          float_keys={'max_value_delta','rms_value_delta'}
+          assert set(metrics)==integer_keys|float_keys
+          summary={k:int(metrics[k]) for k in integer_keys}
+          summary.update({k:float(metrics[k]) for k in float_keys})
+          assert all(summary[k]>=0 for k in integer_keys)
+          assert 0<summary['readbacks']<=summary['submissions'] and summary['rows']>0
+          assert summary['net_avoided_f64_candidates']==summary['proposed']-summary['winner_replays']-summary['row_replays']-summary['group_replays']>0
+          assert 0<=summary['max_value_delta']<=.005 and 0<=summary['rms_value_delta']<=.001
+          with sync_playwright() as p:
+              b=p.chromium.launch(executable_path=os.environ['CONTROLLAB_CHROMIUM']); version=b.version; b.close()
+          receipt={'candidate_sha':os.environ['CANDIDATE_SHA'],'candidate_tree':os.environ['CANDIDATE_TREE'],'manifest_sha256':hashlib.sha256(manifest).hexdigest(),'asset_count':len(assets),'browser_version':version,'software_flags_only':True,'node_tests':5,'browser_tests':sorted(names),'physical_speed_claim':False,'ordinary_product_rpc_route':False,'actual_built_worker_runtime_private_method':True,'actual_pyodide_wheel':True,'physical_hardware_verified':False,'positive_metrics':summary}
+          (pub/'receipt.json').write_text(json.dumps(receipt,sort_keys=True)+'\n')
+          (pub/'status.json').write_text('{"stage":"complete","success":true}\n')
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: wg-mp03-sanitized-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/wg-mp03-public/
+          if-no-files-found: error

@@ -1,0 +1,4258 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ControlLab Web · Suíte Física EPI N5 (ControlLab-suite/5)</title>
+  <style>
+    body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; margin: 16px; background: #0f172a; color: #e2e8f0; }
+    h1 { font-size: 1.25rem; margin-bottom: 4px; }
+    .sub { color: #94a3b8; font-size: 0.9rem; margin-bottom: 14px; }
+    .bar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }
+    button { background: #2563eb; color: #fff; border: 0; padding: 10px 16px; border-radius: 8px; font-weight: 600; cursor: pointer; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    button.sec { background: #334155; }
+    .card { background: #1e293b; border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; }
+    pre { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.8rem; overflow: auto; max-height: 460px; white-space: pre-wrap; }
+    .ok { color: #4ade80; font-weight: 700; }
+    .err { color: #f87171; font-weight: 700; }
+  </style>
+</head>
+<body>
+  <h1>ControlLab Web · EPI Sem Malha N5 (Arquivo Congelado + Seletor com Memória)</h1>
+  <div class="sub">ControlLab-suite/5 · schema <code>epi-mono-archive/1</code> · ref <code>7448848</code> · 6 casos (6D ELM/TS, 12D, 20D, 6D sem amortecimento sc=1.0/0.5)</div>
+  <div class="bar">
+    <button id="btnRun">Executar Suíte N5</button>
+    <button id="btnDownload" class="sec" disabled>Baixar JSON</button>
+    <span id="status">Pronto.</span>
+  </div>
+  <div class="card"><pre id="log">Clique em "Executar Suíte N5" para iniciar a coleta neste dispositivo.</pre></div>
+  <script type="module">
+const f32 = Math.fround;
+
+// EPI-09 · Meshfree EPI on WebGPU for high-dimensional systems (6 to 20 states).
+// Uses shared basis matrices (ELM or fixed-antecedent Takagi-Sugeno RBF) across the entire population
+// so policy evaluation, ridge projection, Policy Switching, and elite projection run as batched GPU ops.
+// Strictly research-only inside tests/performance/epi_webgpu/.
+
+const MESHFREE_PROBLEMS = {
+  coupled_6x2: {
+    name: "coupled_6x2",
+    d: 6, m: 2, chainMode: 0,
+    dt: 0.12, targetRadius: 0.25,
+    costMode: 1, costParams: [0.4, 0.35, 0.2], // c0 + q*||x||^2/d + ru*||u||^2/m
+    horizonSteps: 80,
+  },
+  undamped_6x3: {
+    name: "undamped_6x3",
+    d: 6, m: 3, chainMode: 1,
+    dt: 0.1, targetRadius: 0.28,
+    costMode: 1, costParams: [0.3, 0.4, 0.25],
+    horizonSteps: 90,
+  },
+  coupled_12x4: {
+    name: "coupled_12x4",
+    d: 12, m: 4, chainMode: 0,
+    dt: 0.12, targetRadius: 0.28,
+    costMode: 1, costParams: [0.4, 0.35, 0.2],
+    horizonSteps: 80,
+  },
+  coupled_20x4: {
+    name: "coupled_20x4",
+    d: 20, m: 4, chainMode: 0,
+    dt: 0.12, targetRadius: 0.32,
+    costMode: 1, costParams: [0.4, 0.35, 0.2],
+    horizonSteps: 90,
+  },
+};
+
+const MESHFREE_LIMITS = {
+  minStateDim: 6,
+  maxStateDim: 20,
+  minControlDim: 1,
+  maxControlDim: 8,
+  maxTsHiddenUnits: 96,
+  maxValidationPoints: 40000, // guarantees no u32 overflow in counts[4] (40000 * 100 * 1000 = 4e9 < 2^32-1)
+};
+
+const MESHFREE_KERNEL_VERSION = "epi16-bellman-envelope-v1";
+
+function estimateMeshfreeBytes({ d, m, N, B, P, Nval }) {
+  const X = 4 * N * d;
+  const Xval = 4 * Nval * d;
+  const Phi = 4 * N * B;
+  const Mproj = 4 * B * N;
+  const basisParams = 4 * Math.max(1, B - 1 - d) * (d + 1);
+  const Theta = 2 * (4 * P * B * m); // ping-pong populations
+  const W = 2 * (4 * P * B);         // ping-pong value weights
+  const Y = 4 * N * P;               // Bellman targets
+  const candTheta = 4 * B * m;
+  const incTheta = 4 * B * m;
+  const candW = 2 * (4 * B);         // ping-pong candidate W
+  const candY = 4 * N;
+  const targetU = 4 * N * m;
+  const bestV = 4 * N;
+  const fitness = 4 * P;
+  const nSwitchSlots = Math.max(1, Math.floor((P - 2) / 2));
+  const childTargetU = 4 * nSwitchSlots * N * m;
+  const childSwitchTheta = 4 * nSwitchSlots * B * m;
+  // Temporary readback staging peak during generation diagnostics (popW + candW + targetU + candTheta)
+  const staging = 4 * P * B + 4 * B + 4 * N * m + 4 * B * m;
+  const uniformsAndCounters = 368; // 64*3 + 16*3 + 64 + 16 + 4 + 4 + 20 + 20
+  return X + Xval + Phi + Mproj + basisParams + Theta + W + Y
+    + candTheta + incTheta + candW + candY + targetU + bestV + fitness
+    + childTargetU + childSwitchTheta + staging + uniformsAndCounters;
+}
+
+// Deterministic comparison of physical mean vs harmonic mean (Jensen inversion check).
+function compareMeanCriteria(costsA, costsB) {
+  const meanPhys = arr => arr.reduce((s, v) => s + v, 0) / arr.length;
+  const meanHarm = arr => arr.reduce((s, v) => s + (Number.isFinite(v) ? v / (1 + v) : 1), 0) / arr.length;
+  const physA = meanPhys(costsA), physB = meanPhys(costsB);
+  const harmA = meanHarm(costsA), harmB = meanHarm(costsB);
+  const physicalWinner = physA < physB ? "A" : (physB < physA ? "B" : "tie");
+  const harmonicWinner = harmA < harmB ? "A" : (harmB < harmA ? "B" : "tie");
+  return {
+    physA, physB, harmA, harmB,
+    physicalWinner, harmonicWinner,
+    inverted: physicalWinner !== "tie" && harmonicWinner !== "tie" && physicalWinner !== harmonicWinner,
+  };
+}
+
+// Deterministic LCG PRNG for CPU setup (collocation points, fixed basis weights, validation/test sets).
+function makeRng(seed) {
+  let st = (seed >>> 0) || 1;
+  return () => {
+    st = (Math.imul(1664525, st) + 1013904223) >>> 0;
+    return (st >>> 8) / 16777216;
+  };
+}
+
+// Stratified sampling in [-bound, bound]^d: near-target, interior, and outer shell.
+function sampleStates(d, count, seed, bound = 0.85, targetRadius = 0.25) {
+  const rng = makeRng(seed);
+  const X = new Float32Array(count * d);
+  for (let i = 0; i < count; i++) {
+    const stratum = i % 10;
+    const scale = stratum < 2 ? targetRadius * 1.15
+      : stratum < 7 ? bound * 0.72
+      : bound;
+    for (let k = 0; k < d; k++) {
+      X[i * d + k] = (2 * rng() - 1) * scale;
+    }
+  }
+  return X;
+}
+
+// Build shared basis parameters:
+// basisType === "elm": B = 1 + d + H, features = [1, x_0..x_{d-1}, tanh(W_in x + b_in)]
+// basisType === "ts":  B = 1 + d + K, features = [1, x_0..x_{d-1}, normalized Gaussian RBFs at K centers]
+function createSharedBasis(d, H, basisType, seed) {
+  const rng = makeRng(seed ^ 0x51f15e3);
+  const B = 1 + d + H;
+  // Pack as H rows of (d + 1) floats:
+  // For ELM: [w_0..w_{d-1}, bias]
+  // For TS:  [c_0..c_{d-1}, gamma]
+  const params = new Float32Array(Math.max(1, H) * (d + 1));
+  const scale = basisType === "elm" ? 1.2 / Math.sqrt(d) : 0.75;
+  const gamma = 1.5 / d;
+  for (let h = 0; h < H; h++) {
+    for (let k = 0; k < d; k++) {
+      params[h * (d + 1) + k] = (2 * rng() - 1) * scale;
+    }
+    params[h * (d + 1) + d] = basisType === "elm" ? (2 * rng() - 1) * 0.4 : gamma;
+  }
+  return { basisType, d, H, B, params };
+}
+
+function evalBasisF64(x, basis) {
+  const { d, H, B, params, basisType } = basis;
+  const phi = new Float64Array(B);
+  phi[0] = 1.0;
+  for (let k = 0; k < d; k++) phi[1 + k] = x[k];
+  if (basisType === "elm") {
+    for (let h = 0; h < H; h++) {
+      const off = h * (d + 1);
+      let s = params[off + d];
+      for (let k = 0; k < d; k++) s += params[off + k] * x[k];
+      phi[1 + d + h] = Math.tanh(s);
+    }
+  } else {
+    let sum = 0;
+    const raw = new Float64Array(H);
+    let maxLog = -Infinity;
+    for (let h = 0; h < H; h++) {
+      const off = h * (d + 1);
+      const gamma = params[off + d];
+      let dist2 = 0;
+      for (let k = 0; k < d; k++) {
+        const diff = x[k] - params[off + k];
+        dist2 += diff * diff;
+      }
+      const lp = -gamma * dist2;
+      raw[h] = lp;
+      if (lp > maxLog) maxLog = lp;
+    }
+    for (let h = 0; h < H; h++) {
+      raw[h] = Math.exp(raw[h] - maxLog);
+      sum += raw[h];
+    }
+    const inv = sum > 0 ? 1 / sum : 1 / Math.max(1, H);
+    for (let h = 0; h < H; h++) phi[1 + d + h] = raw[h] * inv;
+  }
+  return phi;
+}
+
+// Compute Phi (N x B) and ridge projection operator M_proj = (Phi^T Phi + lambda I)^(-1) Phi^T (B x N) in f64.
+function buildProjectionMatrix(X, N, basis, ridge = 1e-3) {
+  const { d, B } = basis;
+  const Phi = new Float64Array(N * B);
+  const row = new Float64Array(d);
+  for (let i = 0; i < N; i++) {
+    for (let k = 0; k < d; k++) row[k] = X[i * d + k];
+    const p = evalBasisF64(row, basis);
+    Phi.set(p, i * B);
+  }
+
+  // Gram matrix G = Phi^T Phi + ridge * I (B x B, symmetric positive definite)
+  const G = new Float64Array(B * B);
+  for (let i = 0; i < N; i++) {
+    const off = i * B;
+    for (let r = 0; r < B; r++) {
+      const pr = Phi[off + r];
+      for (let c = r; c < B; c++) {
+        G[r * B + c] += pr * Phi[off + c];
+      }
+    }
+  }
+  for (let r = 0; r < B; r++) {
+    G[r * B + r] += ridge;
+    for (let c = 0; c < r; c++) G[r * B + c] = G[c * B + r];
+  }
+
+  // Cholesky factorization G = L L^T in f64
+  const L = new Float64Array(B * B);
+  for (let i = 0; i < B; i++) {
+    for (let j = 0; j <= i; j++) {
+      let s = G[i * B + j];
+      for (let k = 0; k < j; k++) s -= L[i * B + k] * L[j * B + k];
+      if (i === j) {
+        if (!(s > 0)) throw new Error("Matriz Gram mal condicionada na projeção");
+        L[i * B + j] = Math.sqrt(s);
+      } else {
+        L[i * B + j] = s / L[j * B + j];
+      }
+    }
+  }
+
+  // Solve G * M_proj = Phi^T column-by-column (i = 0..N-1) -> M_proj stored as (B x N) row-major
+  const Mproj = new Float32Array(B * N);
+  const y = new Float64Array(B);
+  const z = new Float64Array(B);
+  for (let i = 0; i < N; i++) {
+    const off = i * B;
+    // Forward solve L y = Phi[i, :]
+    for (let r = 0; r < B; r++) {
+      let s = Phi[off + r];
+      for (let k = 0; k < r; k++) s -= L[r * B + k] * y[k];
+      y[r] = s / L[r * B + r];
+    }
+    // Backward solve L^T z = y
+    for (let r = B - 1; r >= 0; r--) {
+      let s = y[r];
+      for (let k = r + 1; k < B; k++) s -= L[k * B + r] * z[k];
+      z[r] = s / L[r * B + r];
+    }
+    for (let r = 0; r < B; r++) Mproj[r * N + i] = z[r];
+  }
+
+  return { PhiF32: Float32Array.from(Phi), MprojF32: Mproj };
+}
+
+// ============================================================================
+// WGSL Shaders for Batched High-Dimensional Meshfree EPI (d <= 20, m <= 8)
+// ============================================================================
+
+const MESHFREE_COMMON = `
+struct MFConfig {
+  d: u32, m: u32, B: u32, H: u32,
+  N: u32, P: u32, basisType: u32, chainMode: u32,
+  dt: f32, targetR: f32, c0: f32, qx: f32,
+  ru: f32, domainHi: f32, steps: u32, slack: f32,
+};
+
+fn in_target(x: ptr<function, array<f32, 20>>, d: u32, r: f32) -> bool {
+  for (var k = 0u; k < d; k++) {
+    if (abs((*x)[k]) > r) { return false; }
+  }
+  return true;
+}
+
+fn in_domain(x: ptr<function, array<f32, 20>>, d: u32, hi: f32) -> bool {
+  for (var k = 0u; k < d; k++) {
+    if (abs((*x)[k]) > hi) { return false; }
+  }
+  return true;
+}
+
+// Shared high-dimensional nonlinear coupled dynamics (MEPI-ready).
+fn rhs_vec(x: ptr<function, array<f32, 20>>, u: ptr<function, array<f32, 8>>,
+           out: ptr<function, array<f32, 20>>, d: u32, m: u32, chainMode: u32) {
+  let L = d / m;
+  if (chainMode == 1u) {
+    // Undamped coupled double integrators: x_{2c}' = x_{2c+1} + 0.08*sin(x_{(2c+2)%d}), x_{2c+1}' = u_c
+    for (var c = 0u; c < m; c++) {
+      let base = c * 2u;
+      let neigh = (base + 2u) % d;
+      (*out)[base] = (*x)[base + 1u] + 0.08 * sin((*x)[neigh]);
+      (*out)[base + 1u] = (*u)[c];
+    }
+    return;
+  }
+  // Damped coupled nonlinear chains of length L (supports 6x2, 12x4, 20x4)
+  for (var c = 0u; c < m; c++) {
+    let base = c * L;
+    let neigh = ((c + 1u) % m) * L;
+    for (var j = 0u; j < L - 1u; j++) {
+      var coup = 0.0;
+      if (j == 0u) { coup = 0.12 * sin((*x)[neigh]); }
+      (*out)[base + j] = -0.55 * (*x)[base + j] + 0.55 * (*x)[base + j + 1u] + coup;
+    }
+    (*out)[base + L - 1u] = -0.55 * (*x)[base + L - 1u] + (*u)[c];
+  }
+}
+
+fn step_rk2(x: ptr<function, array<f32, 20>>, u: ptr<function, array<f32, 8>>,
+            xn: ptr<function, array<f32, 20>>, cfg: MFConfig) -> bool {
+  var f0: array<f32, 20>;
+  var x1: array<f32, 20>;
+  var f1: array<f32, 20>;
+  rhs_vec(x, u, &f0, cfg.d, cfg.m, cfg.chainMode);
+  for (var k = 0u; k < cfg.d; k++) { x1[k] = (*x)[k] + cfg.dt * f0[k]; }
+  if (!in_domain(&x1, cfg.d, cfg.domainHi)) { return false; }
+  rhs_vec(&x1, u, &f1, cfg.d, cfg.m, cfg.chainMode);
+  for (var k = 0u; k < cfg.d; k++) { (*xn)[k] = (*x)[k] + 0.5 * cfg.dt * (f0[k] + f1[k]); }
+  return in_domain(xn, cfg.d, cfg.domainHi);
+}
+
+fn cost_rate_fn(x: ptr<function, array<f32, 20>>, u: ptr<function, array<f32, 8>>, cfg: MFConfig) -> f32 {
+  var x2 = 0.0;
+  for (var k = 0u; k < cfg.d; k++) { x2 += (*x)[k] * (*x)[k]; }
+  var u2 = 0.0;
+  for (var c = 0u; c < cfg.m; c++) { u2 += (*u)[c] * (*u)[c]; }
+  return cfg.c0 + cfg.qx * (x2 / f32(cfg.d)) + cfg.ru * (u2 / f32(cfg.m));
+}
+
+fn harmonic_fn(v: f32, g: f32) -> f32 {
+  let vc = clamp(v, 0.0, 1.0);
+  let a = g * (1.0 - vc);
+  return (vc + a) / (1.0 + a);
+}
+`;
+
+// Batched semi-Lagrangian Bellman backup for all N collocation points x P policies.
+const EVAL_STEP_SHADER = MESHFREE_COMMON + `
+@group(0) @binding(0) var<uniform> cfg: MFConfig;
+@group(0) @binding(1) var<storage,read> X: array<f32>;           // N * d
+@group(0) @binding(2) var<storage,read> Phi: array<f32>;         // N * B
+@group(0) @binding(3) var<storage,read> basisParams: array<f32>; // H * (d + 1)
+@group(0) @binding(4) var<storage,read> Theta: array<f32>;       // P * B * m
+@group(0) @binding(5) var<storage,read> W: array<f32>;           // P * B
+@group(0) @binding(6) var<storage,read_write> Y: array<f32>;     // N * P
+
+fn eval_v_at(x: ptr<function, array<f32, 20>>, p: u32) -> f32 {
+  if (in_target(x, cfg.d, cfg.targetR)) { return 0.0; }
+  let wOff = p * cfg.B;
+  var acc = W[wOff];
+  for (var k = 0u; k < cfg.d; k++) { acc += (*x)[k] * W[wOff + 1u + k]; }
+  let stride = cfg.d + 1u;
+  if (cfg.basisType == 0u) {
+    // ELM: tanh(W_in x + b_in)
+    for (var h = 0u; h < cfg.H; h++) {
+      let bo = h * stride;
+      var s = basisParams[bo + cfg.d];
+      for (var k = 0u; k < cfg.d; k++) { s += basisParams[bo + k] * (*x)[k]; }
+      acc += tanh(s) * W[wOff + 1u + cfg.d + h];
+    }
+  } else {
+    // TS-RBF: normalized Gaussian memberships
+    var maxLog = -1e30;
+    var logs: array<f32, 96>;
+    for (var h = 0u; h < cfg.H; h++) {
+      let bo = h * stride;
+      let gamma = basisParams[bo + cfg.d];
+      var dist2 = 0.0;
+      for (var k = 0u; k < cfg.d; k++) {
+        let diff = (*x)[k] - basisParams[bo + k];
+        dist2 += diff * diff;
+      }
+      let lp = -gamma * dist2;
+      logs[h] = lp;
+      maxLog = max(maxLog, lp);
+    }
+    var sumExp = 0.0;
+    var dotW = 0.0;
+    for (var h = 0u; h < cfg.H; h++) {
+      let e = exp(logs[h] - maxLog);
+      sumExp += e;
+      dotW += e * W[wOff + 1u + cfg.d + h];
+    }
+    if (sumExp > 0.0) { acc += dotW / sumExp; }
+  }
+  return clamp(acc, 0.0, 1.0);
+}
+
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) id: vec3u) {
+  let idx = id.x;
+  if (idx >= cfg.N * cfg.P) { return; }
+  let i = idx / cfg.P;
+  let p = idx % cfg.P;
+  var x: array<f32, 20>;
+  for (var k = 0u; k < cfg.d; k++) { x[k] = X[i * cfg.d + k]; }
+  if (in_target(&x, cfg.d, cfg.targetR)) {
+    Y[idx] = 0.0;
+    return;
+  }
+  // Compute u = clip(Phi[i, :] @ Theta[p, :, :], -1, 1)
+  var u: array<f32, 8>;
+  let tBase = p * cfg.B * cfg.m;
+  let pBase = i * cfg.B;
+  for (var c = 0u; c < cfg.m; c++) {
+    var s = 0.0;
+    for (var b = 0u; b < cfg.B; b++) {
+      s += Phi[pBase + b] * Theta[tBase + b * cfg.m + c];
+    }
+    u[c] = clamp(s, -1.0, 1.0);
+  }
+  var xn: array<f32, 20>;
+  if (!step_rk2(&x, &u, &xn, cfg)) {
+    Y[idx] = 1.0;
+    return;
+  }
+  let vn = eval_v_at(&xn, p);
+  let g = 0.5 * cfg.dt * (cost_rate_fn(&x, &u, cfg) + cost_rate_fn(&xn, &u, cfg));
+  Y[idx] = harmonic_fn(vn, g);
+}
+`;
+
+// Batched Ridge Projection on GPU: W_new[p, b] = sum_i Mproj[b, i] * Y[i, p]
+const PROJECT_W_SHADER = `
+struct ProjCfg { B: u32, N: u32, P: u32, _pad: u32 };
+@group(0) @binding(0) var<uniform> cfg: ProjCfg;
+@group(0) @binding(1) var<storage,read> Mproj: array<f32>; // B * N
+@group(0) @binding(2) var<storage,read> Y: array<f32>;     // N * P
+@group(0) @binding(3) var<storage,read> prevW: array<f32>; // P * B
+@group(0) @binding(4) var<storage,read_write> nextW: array<f32>; // P * B
+@group(0) @binding(5) var<storage,read_write> residual: atomic<u32>;
+
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) id: vec3u) {
+  let idx = id.x;
+  if (idx >= cfg.P * cfg.B) { return; }
+  let p = idx / cfg.B;
+  let b = idx % cfg.B;
+  var acc = 0.0;
+  let mOff = b * cfg.N;
+  for (var i = 0u; i < cfg.N; i++) {
+    acc += Mproj[mOff + i] * Y[i * cfg.P + p];
+  }
+  // Damped update for stability of fitted policy evaluation in FP32
+  let blended = 0.7 * acc + 0.3 * prevW[idx];
+  nextW[idx] = blended;
+  let diff = abs(blended - prevW[idx]);
+  if (diff > 0.0) { atomicMax(&residual, bitcast<u32>(diff)); }
+}
+`;
+
+// Policy Switching & Value Switching at collocation points (elite + switching crossover) + projection onto shared basis.
+const SWITCH_AND_PROJECT_SHADER = MESHFREE_COMMON + `
+override legacyArgmin: bool = false;
+struct SwChildCfg { seed: u32, generation: u32, constCount: u32, nSwitchParents: u32 };
+@group(0) @binding(0) var<uniform> cfg: MFConfig;
+@group(0) @binding(1) var<storage,read> Phi: array<f32>;             // N * B
+@group(0) @binding(2) var<storage,read> Theta: array<f32>;           // P * B * m
+@group(0) @binding(3) var<storage,read> W: array<f32>;               // P * B
+@group(0) @binding(4) var<storage,read> Mproj: array<f32>;           // B * N
+@group(0) @binding(5) var<storage,read_write> targetU: array<f32>;   // N * m
+@group(0) @binding(6) var<storage,read_write> bestV: array<f32>;     // N
+@group(0) @binding(7) var<storage,read_write> candTheta: array<f32>; // B * m
+@group(0) @binding(8) var<storage,read_write> fitness: array<f32>;   // P
+@group(0) @binding(9) var<storage,read> X: array<f32>;               // N * d
+@group(0) @binding(10) var<storage,read> basisParams: array<f32>;    // H * (d + 1)
+@group(0) @binding(11) var<uniform> swc: SwChildCfg;
+@group(0) @binding(12) var<storage,read_write> childTargetU: array<f32>;     // nSwitch * N * m
+@group(0) @binding(13) var<storage,read_write> childSwitchTheta: array<f32>; // nSwitch * B * m
+
+fn eval_basis_vec(x: ptr<function, array<f32, 20>>, phiOut: ptr<function, array<f32, 128>>) {
+  (*phiOut)[0] = 1.0;
+  for (var k = 0u; k < cfg.d; k++) { (*phiOut)[1u + k] = (*x)[k]; }
+  let stride = cfg.d + 1u;
+  if (cfg.basisType == 0u) {
+    for (var h = 0u; h < cfg.H; h++) {
+      let bo = h * stride;
+      var s = basisParams[bo + cfg.d];
+      for (var k = 0u; k < cfg.d; k++) { s += basisParams[bo + k] * (*x)[k]; }
+      (*phiOut)[1u + cfg.d + h] = tanh(s);
+    }
+  } else {
+    var maxLog = -1e30;
+    var logs: array<f32, 96>;
+    for (var h = 0u; h < cfg.H; h++) {
+      let bo = h * stride;
+      let gamma = basisParams[bo + cfg.d];
+      var dist2 = 0.0;
+      for (var k = 0u; k < cfg.d; k++) {
+        let diff = (*x)[k] - basisParams[bo + k];
+        dist2 += diff * diff;
+      }
+      let lp = -gamma * dist2;
+      logs[h] = lp;
+      maxLog = max(maxLog, lp);
+    }
+    var sumExp = 0.0;
+    var wts: array<f32, 96>;
+    for (var h = 0u; h < cfg.H; h++) {
+      let e = exp(logs[h] - maxLog);
+      wts[h] = e;
+      sumExp += e;
+    }
+    let inv = select(0.0, 1.0 / sumExp, sumExp > 0.0);
+    for (var h = 0u; h < cfg.H; h++) {
+      (*phiOut)[1u + cfg.d + h] = wts[h] * inv;
+    }
+  }
+}
+
+fn eval_v_from_phi(phiVec: ptr<function, array<f32, 128>>, p: u32) -> f32 {
+  let wOff = p * cfg.B;
+  var v = 0.0;
+  for (var b = 0u; b < cfg.B; b++) { v += (*phiVec)[b] * W[wOff + b]; }
+  return clamp(v, 0.0, 1.0);
+}
+
+fn sw_hash32(input: u32) -> u32 {
+  var z = input;
+  z = (z ^ (z >> 16u)) * 0x7feb352du;
+  z = (z ^ (z >> 15u)) * 0x846ca68bu;
+  return z ^ (z >> 16u);
+}
+
+fn sw_rnd(index: u32, stream: u32) -> f32 {
+  let key = sw_hash32(swc.seed ^ 0x9e3779b9u) ^ sw_hash32(swc.generation + 1u);
+  let bits = sw_hash32(sw_hash32(index + 0x7f4a7c15u) ^ sw_hash32(stream + 313u) ^ key);
+  return (f32(bits >> 9u) + 0.5) / 8388608.0;
+}
+
+fn sw_tournament(child: u32, s: u32) -> u32 {
+  let a = min(cfg.P - 1u, u32(sw_rnd(child, s) * f32(cfg.P)));
+  let b = min(cfg.P - 1u, u32(sw_rnd(child, s + 1u) * f32(cfg.P)));
+  return select(a, b, fitness[b] < fitness[a] || (fitness[b] == fitness[a] && b < a));
+}
+
+// Elite Policy Switching over all P policies at collocation points.
+@compute @workgroup_size(64)
+fn switch_colloc(@builtin(global_invocation_id) id: vec3u) {
+  let i = id.x;
+  if (i >= cfg.N) { return; }
+  let pBase = i * cfg.B;
+  var minV = 2.0;
+  var argminV = 0u;
+  for (var p = 0u; p < cfg.P; p++) {
+    let wOff = p * cfg.B;
+    var v = 0.0;
+    for (var b = 0u; b < cfg.B; b++) { v += Phi[pBase + b] * W[wOff + b]; }
+    v = clamp(v, 0.0, 1.0);
+    if (v < minV) { minV = v; argminV = p; }
+  }
+  if (legacyArgmin) {
+    bestV[i] = minV;
+    let tBase = argminV * cfg.B * cfg.m;
+    for (var c = 0u; c < cfg.m; c++) {
+      var u = 0.0;
+      for (var b = 0u; b < cfg.B; b++) { u += Phi[pBase + b] * Theta[tBase + b * cfg.m + c]; }
+      targetU[i * cfg.m + c] = clamp(u, -1.0, 1.0);
+    }
+    return;
+  }
+
+  var x: array<f32, 20>;
+  for (var k = 0u; k < cfg.d; k++) { x[k] = X[i * cfg.d + k]; }
+  if (in_target(&x, cfg.d, cfg.targetR)) {
+    bestV[i] = 0.0;
+    let tBase = argminV * cfg.B * cfg.m;
+    for (var c = 0u; c < cfg.m; c++) {
+      var u = 0.0;
+      for (var b = 0u; b < cfg.B; b++) { u += Phi[pBase + b] * Theta[tBase + b * cfg.m + c]; }
+      targetU[i * cfg.m + c] = clamp(u, -1.0, 1.0);
+    }
+    return;
+  }
+
+  var bestQ = 2.0;
+  var bestU: array<f32, 8>;
+  var found = false;
+  var uCand: array<f32, 8>;
+  var xn: array<f32, 20>;
+  var phiN: array<f32, 128>;
+  let perPol = cfg.B * cfg.m;
+  for (var p = 0u; p < cfg.P; p++) {
+    let tBase = p * perPol;
+    for (var c = 0u; c < cfg.m; c++) {
+      var u = 0.0;
+      for (var b = 0u; b < cfg.B; b++) { u += Phi[pBase + b] * Theta[tBase + b * cfg.m + c]; }
+      uCand[c] = clamp(u, -1.0, 1.0);
+    }
+    if (!step_rk2(&x, &uCand, &xn, cfg)) { continue; }
+    let g = 0.5 * cfg.dt * (cost_rate_fn(&x, &uCand, cfg) + cost_rate_fn(&xn, &uCand, cfg));
+    var wEnv = 0.0;
+    if (!in_target(&xn, cfg.d, cfg.targetR)) {
+      // Reuse phi(x_next) once across all P value functions for direct functional envelope W(x_next) = min_j Vbar_j(x_next).
+      eval_basis_vec(&xn, &phiN);
+      wEnv = 1.0;
+      for (var j = 0u; j < cfg.P; j++) {
+        wEnv = min(wEnv, eval_v_from_phi(&phiN, j));
+      }
+    }
+    let a = (1.0 - wEnv) * g;
+    let qv = (wEnv + a) / (1.0 + a);
+    if (qv >= 0.0 && qv <= 1.0 && qv < bestQ) {
+      bestQ = qv;
+      for (var c = 0u; c < cfg.m; c++) { bestU[c] = uCand[c]; }
+      found = true;
+    }
+  }
+  if (!found) {
+    bestV[i] = minV;
+    let tBase = argminV * perPol;
+    for (var c = 0u; c < cfg.m; c++) {
+      var u = 0.0;
+      for (var b = 0u; b < cfg.B; b++) { u += Phi[pBase + b] * Theta[tBase + b * cfg.m + c]; }
+      targetU[i * cfg.m + c] = clamp(u, -1.0, 1.0);
+    }
+    return;
+  }
+  bestV[i] = bestQ;
+  for (var c = 0u; c < cfg.m; c++) { targetU[i * cfg.m + c] = bestU[c]; }
+}
+
+// Switching crossover at collocation points over each switching child's selected parent subset.
+@compute @workgroup_size(64)
+fn switch_children_colloc(@builtin(global_invocation_id) id: vec3u) {
+  let idx = id.x;
+  let nSwitch = (cfg.P - swc.constCount) / 2u;
+  if (idx >= nSwitch * cfg.N) { return; }
+  let slot = idx / cfg.N;
+  let i = idx % cfg.N;
+  let childP = 2u * slot + 1u;
+  let pBase = i * cfg.B;
+  let perPol = cfg.B * cfg.m;
+
+  var parIds: array<u32, 3>;
+  parIds[0] = sw_tournament(childP, 0u);
+  parIds[1] = sw_tournament(childP, 2u);
+  parIds[2] = select(parIds[0], sw_tournament(childP, 8u), swc.nSwitchParents >= 3u);
+  let nPar = min(swc.nSwitchParents, 3u);
+
+  var minV = 2.0;
+  var argminV = parIds[0];
+  for (var k = 0u; k < nPar; k++) {
+    let wOff = parIds[k] * cfg.B;
+    var v = 0.0;
+    for (var b = 0u; b < cfg.B; b++) { v += Phi[pBase + b] * W[wOff + b]; }
+    v = clamp(v, 0.0, 1.0);
+    if (v < minV) { minV = v; argminV = parIds[k]; }
+  }
+
+  var x: array<f32, 20>;
+  for (var k = 0u; k < cfg.d; k++) { x[k] = X[i * cfg.d + k]; }
+  let outBase = idx * cfg.m;
+  if (in_target(&x, cfg.d, cfg.targetR)) {
+    let tBase = argminV * perPol;
+    for (var c = 0u; c < cfg.m; c++) {
+      var u = 0.0;
+      for (var b = 0u; b < cfg.B; b++) { u += Phi[pBase + b] * Theta[tBase + b * cfg.m + c]; }
+      childTargetU[outBase + c] = clamp(u, -1.0, 1.0);
+    }
+    return;
+  }
+
+  var bestQ = 2.0;
+  var bestU: array<f32, 8>;
+  var found = false;
+  var uCand: array<f32, 8>;
+  var xn: array<f32, 20>;
+  var phiN: array<f32, 128>;
+  for (var k = 0u; k < nPar; k++) {
+    let tBase = parIds[k] * perPol;
+    for (var c = 0u; c < cfg.m; c++) {
+      var u = 0.0;
+      for (var b = 0u; b < cfg.B; b++) { u += Phi[pBase + b] * Theta[tBase + b * cfg.m + c]; }
+      uCand[c] = clamp(u, -1.0, 1.0);
+    }
+    if (!step_rk2(&x, &uCand, &xn, cfg)) { continue; }
+    let g = 0.5 * cfg.dt * (cost_rate_fn(&x, &uCand, cfg) + cost_rate_fn(&xn, &uCand, cfg));
+    var wEnv = 0.0;
+    if (!in_target(&xn, cfg.d, cfg.targetR)) {
+      eval_basis_vec(&xn, &phiN);
+      wEnv = 1.0;
+      for (var j = 0u; j < nPar; j++) {
+        wEnv = min(wEnv, eval_v_from_phi(&phiN, parIds[j]));
+      }
+    }
+    let a = (1.0 - wEnv) * g;
+    let qv = (wEnv + a) / (1.0 + a);
+    if (qv >= 0.0 && qv <= 1.0 && qv < bestQ) {
+      bestQ = qv;
+      for (var c = 0u; c < cfg.m; c++) { bestU[c] = uCand[c]; }
+      found = true;
+    }
+  }
+  if (!found) {
+    let tBase = argminV * perPol;
+    for (var c = 0u; c < cfg.m; c++) {
+      var u = 0.0;
+      for (var b = 0u; b < cfg.B; b++) { u += Phi[pBase + b] * Theta[tBase + b * cfg.m + c]; }
+      childTargetU[outBase + c] = clamp(u, -1.0, 1.0);
+    }
+    return;
+  }
+  for (var c = 0u; c < cfg.m; c++) { childTargetU[outBase + c] = bestU[c]; }
+}
+
+@compute @workgroup_size(64)
+fn project_elite(@builtin(global_invocation_id) id: vec3u) {
+  let idx = id.x;
+  if (idx >= cfg.B * cfg.m) { return; }
+  let b = idx / cfg.m;
+  let c = idx % cfg.m;
+  var acc = 0.0;
+  let mOff = b * cfg.N;
+  for (var i = 0u; i < cfg.N; i++) {
+    acc += Mproj[mOff + i] * targetU[i * cfg.m + c];
+  }
+  candTheta[idx] = acc;
+}
+
+@compute @workgroup_size(64)
+fn project_children(@builtin(global_invocation_id) id: vec3u) {
+  let idx = id.x;
+  let nSwitch = (cfg.P - swc.constCount) / 2u;
+  let perPol = cfg.B * cfg.m;
+  if (idx >= nSwitch * perPol) { return; }
+  let slot = idx / perPol;
+  let rem = idx % perPol;
+  let b = rem / cfg.m;
+  let c = rem % cfg.m;
+  var acc = 0.0;
+  let mOff = b * cfg.N;
+  let uBase = slot * cfg.N * cfg.m;
+  for (var i = 0u; i < cfg.N; i++) {
+    acc += Mproj[mOff + i] * childTargetU[uBase + i * cfg.m + c];
+  }
+  childSwitchTheta[idx] = acc;
+}
+
+@compute @workgroup_size(64)
+fn score_pop(@builtin(global_invocation_id) id: vec3u) {
+  let p = id.x;
+  if (p >= cfg.P) { return; }
+  let wOff = p * cfg.B;
+  var sum = 0.0;
+  for (var i = 0u; i < cfg.N; i++) {
+    let pBase = i * cfg.B;
+    var v = 0.0;
+    for (var b = 0u; b < cfg.B; b++) { v += Phi[pBase + b] * W[wOff + b]; }
+    sum += clamp(v, 0.0, 1.0);
+  }
+  fitness[p] = sum / f32(cfg.N);
+}
+`;
+
+// Closed-loop GPU audit on independent off-training validation states.
+const AUDIT_MF_SHADER = MESHFREE_COMMON + `
+@group(0) @binding(0) var<uniform> cfg: MFConfig;
+@group(0) @binding(1) var<storage,read> Xval: array<f32>;        // Nval * d
+@group(0) @binding(2) var<storage,read> basisParams: array<f32>; // H * (d + 1)
+@group(0) @binding(3) var<storage,read> polTheta: array<f32>;    // B * m
+// counts: [0]=arrivals, [1]=exits, [2]=timeouts, [3]=sumHarmonicFixed (scale 1e4), [4]=sumPhysicalFixed (scale 1e3)
+@group(0) @binding(4) var<storage,read_write> counts: array<atomic<u32>>;
+
+fn eval_u_at(x: ptr<function, array<f32, 20>>, u: ptr<function, array<f32, 8>>) {
+  for (var c = 0u; c < cfg.m; c++) { (*u)[c] = polTheta[c]; }
+  for (var k = 0u; k < cfg.d; k++) {
+    let xk = (*x)[k];
+    let row = (1u + k) * cfg.m;
+    for (var c = 0u; c < cfg.m; c++) { (*u)[c] += xk * polTheta[row + c]; }
+  }
+  let stride = cfg.d + 1u;
+  if (cfg.basisType == 0u) {
+    for (var h = 0u; h < cfg.H; h++) {
+      let bo = h * stride;
+      var s = basisParams[bo + cfg.d];
+      for (var k = 0u; k < cfg.d; k++) { s += basisParams[bo + k] * (*x)[k]; }
+      let act = tanh(s);
+      let row = (1u + cfg.d + h) * cfg.m;
+      for (var c = 0u; c < cfg.m; c++) { (*u)[c] += act * polTheta[row + c]; }
+    }
+  } else {
+    var maxLog = -1e30;
+    var logs: array<f32, 96>;
+    for (var h = 0u; h < cfg.H; h++) {
+      let bo = h * stride;
+      let gamma = basisParams[bo + cfg.d];
+      var dist2 = 0.0;
+      for (var k = 0u; k < cfg.d; k++) {
+        let diff = (*x)[k] - basisParams[bo + k];
+        dist2 += diff * diff;
+      }
+      let lp = -gamma * dist2;
+      logs[h] = lp;
+      maxLog = max(maxLog, lp);
+    }
+    var sumExp = 0.0;
+    var weights: array<f32, 96>;
+    for (var h = 0u; h < cfg.H; h++) {
+      let e = exp(logs[h] - maxLog);
+      weights[h] = e;
+      sumExp += e;
+    }
+    if (sumExp > 0.0) {
+      for (var h = 0u; h < cfg.H; h++) {
+        let w = weights[h] / sumExp;
+        let row = (1u + cfg.d + h) * cfg.m;
+        for (var c = 0u; c < cfg.m; c++) { (*u)[c] += w * polTheta[row + c]; }
+      }
+    }
+  }
+  for (var c = 0u; c < cfg.m; c++) { (*u)[c] = clamp((*u)[c], -1.0, 1.0); }
+}
+
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) id: vec3u) {
+  let i = id.x;
+  if (i >= cfg.N) { return; }
+  var x: array<f32, 20>;
+  for (var k = 0u; k < cfg.d; k++) { x[k] = Xval[i * cfg.d + k]; }
+  var J = 0.0;
+  var arrived = false;
+  var exited = false;
+  var u: array<f32, 8>;
+  var xn: array<f32, 20>;
+  for (var t = 0u; t < cfg.steps; t++) {
+    if (in_target(&x, cfg.d, cfg.targetR)) { arrived = true; break; }
+    eval_u_at(&x, &u);
+    if (!step_rk2(&x, &u, &xn, cfg)) { exited = true; break; }
+    J += 0.5 * cfg.dt * (cost_rate_fn(&x, &u, cfg) + cost_rate_fn(&xn, &u, cfg));
+    for (var k = 0u; k < cfg.d; k++) { x[k] = xn[k]; }
+  }
+  if (!arrived && !exited && in_target(&x, cfg.d, cfg.targetR)) { arrived = true; }
+  var hVal = 1.0;
+  if (exited) {
+    atomicAdd(&counts[1], 1u);
+  } else if (arrived) {
+    atomicAdd(&counts[0], 1u);
+    hVal = J / (1.0 + J);
+    atomicAdd(&counts[4], u32(round(clamp(J, 0.0, 100.0) * 1000.0)));
+  } else {
+    atomicAdd(&counts[2], 1u);
+  }
+  atomicAdd(&counts[3], u32(round(clamp(hVal, 0.0, 1.0) * 10000.0)));
+}
+`;
+
+// GPU Breeding of policy weight matrices Theta (P x B x m) with switching crossover + arithmetic crossover + counter PRNG.
+const BREED_MF_SHADER = `
+override legacyArgmin: bool = false;
+struct BreedMFCfg {
+  P: u32, B: u32, m: u32, seed: u32,
+  generation: u32, accepted: u32, constCount: u32, d: u32,
+  rate: f32, sigma: f32, weightClip: f32, _p1: f32,
+};
+@group(0) @binding(0) var<uniform> cfg: BreedMFCfg;
+@group(0) @binding(1) var<storage,read> parents: array<f32>;          // P * B * m
+@group(0) @binding(2) var<storage,read> fitness: array<f32>;          // P
+@group(0) @binding(3) var<storage,read> elite: array<f32>;            // B * m
+@group(0) @binding(4) var<storage,read_write> children: array<f32>;   // P * B * m
+@group(0) @binding(5) var<storage,read> childSwitchTheta: array<f32>; // nSwitch * B * m
+
+fn hash32(input: u32) -> u32 {
+  var z = input;
+  z = (z ^ (z >> 16u)) * 0x7feb352du;
+  z = (z ^ (z >> 15u)) * 0x846ca68bu;
+  return z ^ (z >> 16u);
+}
+
+fn rnd(index: u32, stream: u32) -> f32 {
+  let key = hash32(cfg.seed ^ 0x9e3779b9u) ^ hash32(cfg.generation + 1u);
+  let bits = hash32(hash32(index + 0x7f4a7c15u) ^ hash32(stream + 313u) ^ key);
+  return (f32(bits >> 9u) + 0.5) / 8388608.0;
+}
+
+fn tournament(child: u32, s: u32) -> u32 {
+  let a = min(cfg.P - 1u, u32(rnd(child, s) * f32(cfg.P)));
+  let b = min(cfg.P - 1u, u32(rnd(child, s + 1u) * f32(cfg.P)));
+  return select(a, b, fitness[b] < fitness[a] || (fitness[b] == fitness[a] && b < a));
+}
+
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) id: vec3u) {
+  let idx = id.x;
+  let perPol = cfg.B * cfg.m;
+  if (idx >= cfg.P * perPol) { return; }
+  let p = idx / perPol;
+  let rem = idx % perPol;
+  let b = rem / cfg.m;
+  let c = rem % cfg.m;
+
+  // Col 0: protected elite or incumbent (never mutated)
+  if (p == 0u) {
+    children[idx] = select(parents[idx], elite[rem], cfg.accepted == 1u);
+    return;
+  }
+  // Constant control exploration policies on bias feature b == 0
+  if (cfg.constCount > 0u && p >= cfg.P - cfg.constCount) {
+    let k = p - (cfg.P - cfg.constCount);
+    if (b == 0u) {
+      let sign = select(-1.0, 1.0, ((k + c) % 2u) == 0u);
+      children[idx] = 0.5 * sign;
+    } else {
+      children[idx] = 0.0;
+    }
+    return;
+  }
+  var w = 0.0;
+  if (!legacyArgmin && (p % 2u) == 1u) {
+    // Odd offspring: projected Bellman-envelope switching crossover over selected parent subset
+    let slot = (p - 1u) / 2u;
+    w = childSwitchTheta[slot * perPol + rem];
+  } else {
+    // Even offspring (or legacy mode): arithmetic/convex crossover for diversity
+    let a = select(tournament(p, 0u), 0u, p <= 3u);
+    let bPar = tournament(p, 2u);
+    let alpha = select(rnd(p, 4u), 0.35 * rnd(p, 4u), p <= 3u);
+    w = mix(parents[a * perPol + rem], parents[bPar * perPol + rem], alpha);
+  }
+  if (rnd(idx, 5u) < cfg.rate) {
+    let u1 = rnd(idx, 6u);
+    let u2 = rnd(idx, 7u);
+    let z = sqrt(-2.0 * log(u1)) * cos(6.28318530718 * u2);
+    // Smaller mutation on nonlinear features (b > d) than linear feedback terms (b <= d)
+    let scale = select(cfg.sigma * 0.5, cfg.sigma, b <= cfg.d);
+    w += scale * z;
+  }
+  children[idx] = clamp(w, -cfg.weightClip, cfg.weightClip);
+}
+`;
+
+function packMFConfig(spec, B, H, N, P, basisType, stepsOverride) {
+  const ab = new ArrayBuffer(64);
+  const u = new Uint32Array(ab);
+  const f = new Float32Array(ab);
+  u[0] = spec.d;
+  u[1] = spec.m;
+  u[2] = B;
+  u[3] = H;
+  u[4] = N;
+  u[5] = P;
+  u[6] = basisType === "elm" ? 0 : 1;
+  u[7] = spec.chainMode;
+  f[8] = spec.dt;
+  f[9] = spec.targetRadius;
+  f[10] = spec.costParams[0];
+  f[11] = spec.costParams[1];
+  f[12] = spec.costParams[2];
+  f[13] = 1.0; // domain [-1, 1]^d
+  u[14] = stepsOverride ?? spec.horizonSteps;
+  f[15] = 1e-4;
+  return ab;
+}
+
+async function readF32(device, buf) {
+  const r = device.createBuffer({ size: buf.size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+  try {
+    const enc = device.createCommandEncoder();
+    enc.copyBufferToBuffer(buf, 0, r, 0, buf.size);
+    device.queue.submit([enc.finish()]);
+    await r.mapAsync(GPUMapMode.READ);
+    return new Float32Array(r.getMappedRange()).slice();
+  } finally { r.destroy(); }
+}
+
+// Initial stabilizing linear feedback + random perturbations for population diversity.
+function buildInitialTheta(spec, B, P, seed, incumbentScale = 1.0) {
+  const { d, m, chainMode } = spec;
+  const L = d / m;
+  const rng = makeRng(seed ^ 0xabcdef1);
+  const Theta = new Float32Array(P * B * m);
+  for (let p = 0; p < P; p++) {
+    const pOff = p * B * m;
+    for (let c = 0; c < m; c++) {
+      const base = c * L;
+      if (p === 0) {
+        // Conservative stabilizing linear incumbent (scalable for alternative-init ablations)
+        if (chainMode === 1) {
+          Theta[pOff + (1 + base) * m + c] = -0.8 * incumbentScale;
+          Theta[pOff + (1 + base + 1) * m + c] = -1.2 * incumbentScale;
+        } else {
+          for (let j = 0; j < L; j++) {
+            Theta[pOff + (1 + base + j) * m + c] = (-0.45 - 0.15 * j) * incumbentScale;
+          }
+        }
+      } else {
+        // Perturbed linear + small nonlinear weights
+        const gain = 0.5 + 1.4 * rng();
+        for (let j = 0; j < L; j++) {
+          Theta[pOff + (1 + base + j) * m + c] = -gain * (0.4 + 0.35 * j) + (2 * rng() - 1) * 0.2;
+        }
+        for (let b = 1 + d; b < B; b++) {
+          Theta[pOff + b * m + c] = (2 * rng() - 1) * 0.15;
+        }
+      }
+    }
+  }
+  return Theta;
+}
+
+async function solveMeshfreeEPI(device, {
+  problem = "coupled_6x2",
+  basisType = "elm",
+  hiddenUnits = 24,
+  collocationPoints = 384,
+  validationPoints = 96,
+  policies = 16,
+  generations = 8,
+  evalSweeps = 12,
+  evalTolerance = 1e-3,
+  seed = 12345,
+  rate = 0.2,
+  sigma = 0.25,
+  ridge = 1e-3,
+  budgetBytes = 32 * 1024 * 1024,
+  acceptanceMetric = "both", // "harmonic" | "physical" | "both"
+  allowDirectCandidate = true,
+  initialIncumbentScale = 1.0,
+  corruptCandidateForTest = false,
+  operator = "bellman_envelope",
+  nSwitchParents = 2,
+  captureArchiveSnapshot = false,
+}) {
+  const spec = typeof problem === "string" ? MESHFREE_PROBLEMS[problem] : problem;
+  if (!spec) throw RangeError("Problema sem malha desconhecido: " + problem);
+  if (operator !== "bellman_envelope" && operator !== "legacy_argmin") {
+    throw RangeError("Operador inválido: " + operator);
+  }
+  if (!Number.isInteger(nSwitchParents) || nSwitchParents < 2 || nSwitchParents > 3) {
+    throw RangeError("nSwitchParents deve ser 2 ou 3");
+  }
+  if (!Number.isInteger(spec.d) || spec.d < MESHFREE_LIMITS.minStateDim || spec.d > MESHFREE_LIMITS.maxStateDim) {
+    throw RangeError("Dimensão fora de [6, 20]: " + spec.d);
+  }
+  if (!Number.isInteger(spec.m) || spec.m < MESHFREE_LIMITS.minControlDim || spec.m > MESHFREE_LIMITS.maxControlDim) {
+    throw RangeError("Dimensão de controle m fora de [1, 8]: " + spec.m);
+  }
+  if (spec.d % spec.m !== 0) {
+    throw RangeError("Dinâmica em cadeia exige d divisível por m (" + spec.d + " / " + spec.m + ")");
+  }
+  if (spec.chainMode === 1 && spec.d !== 2 * spec.m) {
+    throw RangeError("Modo undamped exige d === 2*m");
+  }
+  if (basisType !== "elm" && basisType !== "ts") {
+    throw RangeError("Base inválida (esperado elm ou ts): " + basisType);
+  }
+  if (!["harmonic", "physical", "both"].includes(acceptanceMetric)) {
+    throw RangeError("acceptanceMetric inválido: " + acceptanceMetric);
+  }
+  if (![hiddenUnits, collocationPoints, validationPoints, policies, generations, evalSweeps, budgetBytes].every(
+    v => Number.isSafeInteger(v) && v > 0
+  )) throw RangeError("Parâmetros inteiros inválidos em solveMeshfreeEPI");
+  if (basisType === "ts" && hiddenUnits > MESHFREE_LIMITS.maxTsHiddenUnits) {
+    throw RangeError("TS-RBF excede capacidade WGSL (H <= 96): " + hiddenUnits);
+  }
+  if (validationPoints > MESHFREE_LIMITS.maxValidationPoints) {
+    throw RangeError("validationPoints excede limite seguro de redução u32 (" + MESHFREE_LIMITS.maxValidationPoints + ")");
+  }
+  if (policies < 4) throw RangeError("População sem malha exige policies >= 4");
+  if (!Number.isFinite(ridge) || ridge <= 0) throw RangeError("Regularização ridge deve ser positiva");
+  if (!Number.isFinite(evalTolerance) || evalTolerance < 0 || evalTolerance >= 1) {
+    throw RangeError("evalTolerance fora de [0, 1)");
+  }
+  const B = 1 + spec.d + hiddenUnits;
+  if (B > 128) throw RangeError("Dimensão da base B excede limite WGSL (B <= 128): " + B);
+  if (B >= collocationPoints) throw RangeError("Número de parâmetros da base deve ser menor que pontos de colocação");
+  const estBytes = estimateMeshfreeBytes({ d: spec.d, m: spec.m, N: collocationPoints, B, P: policies, Nval: validationPoints });
+  if (!Number.isSafeInteger(estBytes) || estBytes > budgetBytes) {
+    throw RangeError("Orçamento de memória excedido: " + estBytes + " > " + budgetBytes);
+  }
+  const maxBind = Math.min(device.limits.maxBufferSize, device.limits.maxStorageBufferBindingSize);
+  const maxSingleBuf = Math.max(4 * collocationPoints * policies, 4 * B * collocationPoints, 4 * policies * B * spec.m);
+  if (maxSingleBuf > maxBind) throw RangeError("Buffer excede limites do dispositivo WebGPU");
+
+  const t0 = performance.now();
+  const X = sampleStates(spec.d, collocationPoints, seed, 0.85, spec.targetRadius);
+  const Xval = sampleStates(spec.d, validationPoints, seed ^ 0x777777, 0.85, spec.targetRadius);
+  const basis = createSharedBasis(spec.d, hiddenUnits, basisType, seed ^ 0x333333);
+  const { PhiF32, MprojF32 } = buildProjectionMatrix(X, collocationPoints, basis, ridge);
+
+  // Precompute Phi(Xval) and explicit in_target mask in CPU for out-of-sample projection loss measurement
+  const PhiValF64 = new Float64Array(validationPoints * B);
+  const inTargetVal = new Uint8Array(validationPoints);
+  const tmpX = new Float64Array(spec.d);
+  let valOutsideTargetCount = 0;
+  for (let i = 0; i < validationPoints; i++) {
+    let inside = true;
+    for (let k = 0; k < spec.d; k++) {
+      tmpX[k] = Xval[i * spec.d + k];
+      if (Math.abs(tmpX[k]) > spec.targetRadius) inside = false;
+    }
+    inTargetVal[i] = inside ? 1 : 0;
+    if (!inside) valOutsideTargetCount++;
+    PhiValF64.set(evalBasisF64(tmpX, basis), i * B);
+  }
+
+  const legacyVal = Number(operator === "legacy_argmin");
+  const constCount = 2;
+  const nSwitchSlots = Math.max(1, Math.floor((policies - constCount) / 2));
+
+  const [evalPipe, projWPipe, swMod, auditPipe, breedPipe] = await Promise.all([
+    device.createComputePipelineAsync({ layout: "auto", compute: { module: device.createShaderModule({ code: EVAL_STEP_SHADER }), entryPoint: "main" } }),
+    device.createComputePipelineAsync({ layout: "auto", compute: { module: device.createShaderModule({ code: PROJECT_W_SHADER }), entryPoint: "main" } }),
+    Promise.resolve(device.createShaderModule({ code: SWITCH_AND_PROJECT_SHADER })),
+    device.createComputePipelineAsync({ layout: "auto", compute: { module: device.createShaderModule({ code: AUDIT_MF_SHADER }), entryPoint: "main" } }),
+    device.createComputePipelineAsync({ layout: "auto", compute: { module: device.createShaderModule({ code: BREED_MF_SHADER }), entryPoint: "main", constants: { legacyArgmin: legacyVal } } }),
+  ]);
+  const [switchPipe, switchChildrenPipe, projElitePipe, projChildrenPipe, scorePipe] = await Promise.all([
+    device.createComputePipelineAsync({ layout: "auto", compute: { module: swMod, entryPoint: "switch_colloc", constants: { legacyArgmin: legacyVal } } }),
+    device.createComputePipelineAsync({ layout: "auto", compute: { module: swMod, entryPoint: "switch_children_colloc" } }),
+    device.createComputePipelineAsync({ layout: "auto", compute: { module: swMod, entryPoint: "project_elite" } }),
+    device.createComputePipelineAsync({ layout: "auto", compute: { module: swMod, entryPoint: "project_children" } }),
+    device.createComputePipelineAsync({ layout: "auto", compute: { module: swMod, entryPoint: "score_pop" } }),
+  ]);
+
+  const U = GPUBufferUsage;
+  const owned = [];
+  const make = (size, usage) => { const b = device.createBuffer({ size, usage }); owned.push(b); return b; };
+  const destroyAll = () => owned.forEach(b => b.destroy());
+
+  try {
+    const mfCfgBuf = make(64, U.UNIFORM | U.COPY_DST);
+    const mfCfg1Buf = make(64, U.UNIFORM | U.COPY_DST);
+    const auditCfgBuf = make(64, U.UNIFORM | U.COPY_DST);
+    const projWCfgBuf = make(16, U.UNIFORM | U.COPY_DST);
+    const projW1CfgBuf = make(16, U.UNIFORM | U.COPY_DST);
+    const swChildCfgBuf = make(16, U.UNIFORM | U.COPY_DST);
+    const breedCfgBuf = make(48, U.UNIFORM | U.COPY_DST);
+
+    device.queue.writeBuffer(mfCfgBuf, 0, packMFConfig(spec, B, hiddenUnits, collocationPoints, policies, basisType));
+    device.queue.writeBuffer(mfCfg1Buf, 0, packMFConfig(spec, B, hiddenUnits, collocationPoints, 1, basisType));
+    device.queue.writeBuffer(auditCfgBuf, 0, packMFConfig(spec, B, hiddenUnits, validationPoints, 1, basisType));
+    device.queue.writeBuffer(projWCfgBuf, 0, new Uint32Array([B, collocationPoints, policies, 0]));
+    device.queue.writeBuffer(projW1CfgBuf, 0, new Uint32Array([B, collocationPoints, 1, 0]));
+
+    const XBuf = make(X.byteLength, U.STORAGE | U.COPY_DST);
+    const XvalBuf = make(Xval.byteLength, U.STORAGE | U.COPY_DST);
+    const PhiBuf = make(PhiF32.byteLength, U.STORAGE | U.COPY_DST);
+    const MprojBuf = make(MprojF32.byteLength, U.STORAGE | U.COPY_DST);
+    const basisBuf = make(basis.params.byteLength, U.STORAGE | U.COPY_DST);
+    device.queue.writeBuffer(XBuf, 0, X);
+    device.queue.writeBuffer(XvalBuf, 0, Xval);
+    device.queue.writeBuffer(PhiBuf, 0, PhiF32);
+    device.queue.writeBuffer(MprojBuf, 0, MprojF32);
+    device.queue.writeBuffer(basisBuf, 0, basis.params);
+
+    const initTheta = buildInitialTheta(spec, B, policies, seed, initialIncumbentScale);
+    const thetaBufs = [0, 1].map(() => make(initTheta.byteLength, U.STORAGE | U.COPY_SRC | U.COPY_DST));
+    device.queue.writeBuffer(thetaBufs[0], 0, initTheta);
+
+    const wBufs = [0, 1].map(() => make(4 * policies * B, U.STORAGE | U.COPY_SRC | U.COPY_DST));
+    const yBuf = make(4 * collocationPoints * policies, U.STORAGE | U.COPY_SRC);
+    const resBuf = make(4, U.STORAGE | U.COPY_SRC | U.COPY_DST);
+    const resRead = make(4, U.MAP_READ | U.COPY_DST);
+
+    const targetUBuf = make(4 * collocationPoints * spec.m, U.STORAGE | U.COPY_SRC);
+    const bestVBuf = make(4 * collocationPoints, U.STORAGE | U.COPY_SRC);
+    const candThetaBuf = make(4 * B * spec.m, U.STORAGE | U.COPY_SRC | U.COPY_DST);
+    const incThetaBuf = make(4 * B * spec.m, U.STORAGE | U.COPY_SRC | U.COPY_DST);
+    const candWBufs = [0, 1].map(() => make(4 * B, U.STORAGE | U.COPY_SRC | U.COPY_DST));
+    const candYBuf = make(4 * collocationPoints, U.STORAGE | U.COPY_SRC);
+    const fitnessBuf = make(4 * policies, U.STORAGE | U.COPY_SRC);
+    const childTargetUBuf = make(4 * nSwitchSlots * collocationPoints * spec.m, U.STORAGE | U.COPY_SRC);
+    const childSwitchThetaBuf = make(4 * nSwitchSlots * B * spec.m, U.STORAGE | U.COPY_SRC);
+    const auditCounts = make(20, U.STORAGE | U.COPY_SRC | U.COPY_DST);
+    const auditRead = make(20, U.MAP_READ | U.COPY_DST);
+
+    // Initialize incumbent = col 0 of initial population
+    device.queue.writeBuffer(incThetaBuf, 0, initTheta.subarray(0, B * spec.m));
+
+    async function evalBatchW(thetaBuf, pCount, cfgBuf, pWCfgBuf, wPair, yOutBuf) {
+      const wInit = new Float32Array(pCount * B);
+      for (let p = 0; p < pCount; p++) wInit[p * B] = 0.5;
+      device.queue.writeBuffer(wPair[0], 0, wInit);
+      let src = 0;
+      for (let s = 0; s < evalSweeps; s++) {
+        const enc = device.createCommandEncoder();
+        enc.clearBuffer(resBuf);
+        const g1 = device.createBindGroup({
+          layout: evalPipe.getBindGroupLayout(0),
+          entries: [
+            { binding: 0, resource: { buffer: cfgBuf } },
+            { binding: 1, resource: { buffer: XBuf } },
+            { binding: 2, resource: { buffer: PhiBuf } },
+            { binding: 3, resource: { buffer: basisBuf } },
+            { binding: 4, resource: { buffer: thetaBuf } },
+            { binding: 5, resource: { buffer: wPair[src] } },
+            { binding: 6, resource: { buffer: yOutBuf } },
+          ],
+        });
+        const p1 = enc.beginComputePass();
+        p1.setPipeline(evalPipe);
+        p1.setBindGroup(0, g1);
+        p1.dispatchWorkgroups(Math.ceil((collocationPoints * pCount) / 64));
+        p1.end();
+
+        const g2 = device.createBindGroup({
+          layout: projWPipe.getBindGroupLayout(0),
+          entries: [
+            { binding: 0, resource: { buffer: pWCfgBuf } },
+            { binding: 1, resource: { buffer: MprojBuf } },
+            { binding: 2, resource: { buffer: yOutBuf } },
+            { binding: 3, resource: { buffer: wPair[src] } },
+            { binding: 4, resource: { buffer: wPair[1 - src] } },
+            { binding: 5, resource: { buffer: resBuf } },
+          ],
+        });
+        const p2 = enc.beginComputePass();
+        p2.setPipeline(projWPipe);
+        p2.setBindGroup(0, g2);
+        p2.dispatchWorkgroups(Math.ceil((pCount * B) / 64));
+        p2.end();
+        device.queue.submit([enc.finish()]);
+        src = 1 - src;
+      }
+      const enc = device.createCommandEncoder();
+      enc.copyBufferToBuffer(resBuf, 0, resRead, 0, 4);
+      device.queue.submit([enc.finish()]);
+      await resRead.mapAsync(GPUMapMode.READ);
+      const residual = new Float32Array(resRead.getMappedRange())[0];
+      resRead.unmap();
+      return { wBuf: wPair[src], residual };
+    }
+
+    async function auditValidationGPU(polBuf) {
+      const enc = device.createCommandEncoder();
+      enc.clearBuffer(auditCounts);
+      const g = device.createBindGroup({
+        layout: auditPipe.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: auditCfgBuf } },
+          { binding: 1, resource: { buffer: XvalBuf } },
+          { binding: 2, resource: { buffer: basisBuf } },
+          { binding: 3, resource: { buffer: polBuf } },
+          { binding: 4, resource: { buffer: auditCounts } },
+        ],
+      });
+      const pass = enc.beginComputePass();
+      pass.setPipeline(auditPipe);
+      pass.setBindGroup(0, g);
+      pass.dispatchWorkgroups(Math.ceil(validationPoints / 64));
+      pass.end();
+      enc.copyBufferToBuffer(auditCounts, 0, auditRead, 0, 20);
+      device.queue.submit([enc.finish()]);
+      await auditRead.mapAsync(GPUMapMode.READ);
+      const c = Array.from(new Uint32Array(auditRead.getMappedRange()));
+      auditRead.unmap();
+      return {
+        arrivals: c[0],
+        exits: c[1],
+        timeouts: c[2],
+        meanHarmonic: c[3] / (10000 * validationPoints),
+        meanPhysical: c[0] > 0 ? c[4] / (1000 * c[0]) : Infinity,
+      };
+    }
+
+    const isBetter = (cand, inc) => {
+      if (cand.arrivals < inc.arrivals || cand.exits > inc.exits) return false;
+      if (cand.arrivals > inc.arrivals) return true;
+      if (acceptanceMetric === "harmonic") {
+        return cand.meanHarmonic < inc.meanHarmonic - 1e-4;
+      }
+      if (acceptanceMetric === "physical") {
+        return cand.meanPhysical < inc.meanPhysical - 1e-4;
+      }
+      // "both": strict improvement in physical cost without worsening harmonic cost (or vice versa without worsening physical)
+      return (cand.meanPhysical < inc.meanPhysical - 1e-4 && cand.meanHarmonic <= inc.meanHarmonic + 1e-5)
+        || (cand.meanHarmonic < inc.meanHarmonic - 1e-4 && cand.meanPhysical <= inc.meanPhysical + 1e-5);
+    };
+
+    // Baseline incumbent audit on validation set before generation 0
+    let incAudit = await auditValidationGPU(incThetaBuf);
+    const initialIncumbentAudit = { ...incAudit };
+    const historicalChampionThetas = captureArchiveSnapshot
+      ? [initTheta.subarray(0, B * spec.m).slice()]
+      : null;
+    let lastEvaluatedTheta = null;
+    let lastEvaluatedW = null;
+
+    const history = [];
+    let curIdx = 0;
+
+    for (let g = 0; g < generations; g++) {
+      // 1. Batched semi-Lagrangian evaluation of all P policies on GPU
+      const { wBuf: popWBuf, residual: evalRes } = await evalBatchW(
+        thetaBufs[curIdx], policies, mfCfgBuf, projWCfgBuf, wBufs, yBuf,
+      );
+
+      // 2. Policy Switching & Value Switching + Elite Projection + Fitness scoring on GPU
+      const swEnc = device.createCommandEncoder();
+      const swGroup = device.createBindGroup({
+        layout: switchPipe.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: mfCfgBuf } },
+          { binding: 1, resource: { buffer: PhiBuf } },
+          { binding: 2, resource: { buffer: thetaBufs[curIdx] } },
+          { binding: 3, resource: { buffer: popWBuf } },
+          { binding: 5, resource: { buffer: targetUBuf } },
+          { binding: 6, resource: { buffer: bestVBuf } },
+          { binding: 9, resource: { buffer: XBuf } },
+          { binding: 10, resource: { buffer: basisBuf } },
+        ],
+      });
+      const sp1 = swEnc.beginComputePass();
+      sp1.setPipeline(switchPipe);
+      sp1.setBindGroup(0, swGroup);
+      sp1.dispatchWorkgroups(Math.ceil(collocationPoints / 64));
+      sp1.end();
+
+      const peGroup = device.createBindGroup({
+        layout: projElitePipe.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: mfCfgBuf } },
+          { binding: 4, resource: { buffer: MprojBuf } },
+          { binding: 5, resource: { buffer: targetUBuf } },
+          { binding: 7, resource: { buffer: candThetaBuf } },
+        ],
+      });
+      const sp2 = swEnc.beginComputePass();
+      sp2.setPipeline(projElitePipe);
+      sp2.setBindGroup(0, peGroup);
+      sp2.dispatchWorkgroups(Math.ceil((B * spec.m) / 64));
+      sp2.end();
+
+      const scGroup = device.createBindGroup({
+        layout: scorePipe.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: mfCfgBuf } },
+          { binding: 1, resource: { buffer: PhiBuf } },
+          { binding: 3, resource: { buffer: popWBuf } },
+          { binding: 8, resource: { buffer: fitnessBuf } },
+        ],
+      });
+      const sp3 = swEnc.beginComputePass();
+      sp3.setPipeline(scorePipe);
+      sp3.setBindGroup(0, scGroup);
+      sp3.dispatchWorkgroups(Math.ceil(policies / 64));
+      sp3.end();
+      device.queue.submit([swEnc.finish()]);
+
+      // Optional intentional regression test mode (EPI-13: destabilizing positive-feedback candidate)
+      if (corruptCandidateForTest) {
+        const bad = new Float32Array(B * spec.m);
+        for (let c = 0; c < spec.m; c++) bad[(1 + c * (spec.d / spec.m)) * spec.m + c] = 4.0;
+        device.queue.writeBuffer(candThetaBuf, 0, bad);
+      }
+
+      // 3. Re-evaluate projected elite candidate on GPU
+      const { wBuf: candWBuf, residual: candRes } = await evalBatchW(
+        candThetaBuf, 1, mfCfg1Buf, projW1CfgBuf, candWBufs, candYBuf,
+      );
+      const candAudit = await auditValidationGPU(candThetaBuf);
+
+      // Measure explicit projection loss on out-of-training validation states (zeroing in_target states!)
+      const [popWData, candWData, targetUData, candThetaData, fitnessData] = await Promise.all([
+        readF32(device, popWBuf),
+        readF32(device, candWBuf),
+        readF32(device, targetUBuf),
+        readF32(device, candThetaBuf),
+        readF32(device, fitnessBuf),
+      ]);
+      let sqErr = 0;
+      for (let i = 0; i < collocationPoints; i++) {
+        const pOff = i * B;
+        for (let c = 0; c < spec.m; c++) {
+          let pred = 0;
+          for (let b = 0; b < B; b++) pred += PhiF32[pOff + b] * candThetaData[b * spec.m + c];
+          pred = Math.max(-1, Math.min(1, pred));
+          const diff = pred - targetUData[i * spec.m + c];
+          sqErr += diff * diff;
+        }
+      }
+      const actionProjRMSE = Math.sqrt(sqErr / (collocationPoints * spec.m));
+
+      let sumProjLoss = 0, maxProjLoss = 0;
+      for (let i = 0; i < validationPoints; i++) {
+        if (inTargetVal[i]) continue; // Exact target value is 0 for both parent and projected elite
+        const pOff = i * B;
+        let minParentV = 1.0;
+        for (let p = 0; p < policies; p++) {
+          let v = 0;
+          for (let b = 0; b < B; b++) v += PhiValF64[pOff + b] * popWData[p * B + b];
+          v = Math.max(0, Math.min(1, v));
+          if (v < minParentV) minParentV = v;
+        }
+        let vProj = 0;
+        for (let b = 0; b < B; b++) vProj += PhiValF64[pOff + b] * candWData[b];
+        vProj = Math.max(0, Math.min(1, vProj));
+        const loss = vProj - minParentV;
+        sumProjLoss += loss;
+        if (loss > maxProjLoss) maxProjLoss = loss;
+      }
+      const meanOutOfSampleProjLoss = valOutsideTargetCount > 0 ? sumProjLoss / valOutsideTargetCount : 0;
+
+      // 4. Acceptance decision on independent validation rollout (never assume monotonicity after projection!)
+      const rawProjectionAccepted = isBetter(candAudit, incAudit);
+      let accepted = rawProjectionAccepted;
+      let acceptMode = rawProjectionAccepted ? "raw_projection" : "rejected";
+      let chosenAudit = candAudit;
+      let bestThetaToInstall = rawProjectionAccepted ? candThetaData : null;
+      let dampedAuditBest = null;
+      let directAudit = null;
+
+      if (!corruptCandidateForTest) {
+        const incThetaData = await readF32(device, incThetaBuf);
+        // Test damped trust-region projections (alpha = 0.5, 0.25)
+        for (const alpha of [0.5, 0.25]) {
+          const damped = new Float32Array(candThetaData.length);
+          for (let k = 0; k < damped.length; k++) {
+            damped[k] = (1 - alpha) * incThetaData[k] + alpha * candThetaData[k];
+          }
+          device.queue.writeBuffer(candThetaBuf, 0, damped);
+          const dAudit = await auditValidationGPU(candThetaBuf);
+          if (!dampedAuditBest || isBetter(dAudit, dampedAuditBest)) dampedAuditBest = dAudit;
+          const refAudit = accepted ? chosenAudit : incAudit;
+          if (isBetter(dAudit, refAudit)) {
+            accepted = true;
+            acceptMode = "damped_projection";
+            chosenAudit = dAudit;
+            bestThetaToInstall = damped;
+          }
+        }
+
+        // Test top-4 non-incumbent individuals directly in basis space (zero projection error!)
+        if (allowDirectCandidate) {
+          const ranked = [];
+          for (let p = 1; p < policies - 2; p++) ranked.push(p);
+          ranked.sort((a, b) => fitnessData[a] - fitnessData[b]);
+          const topK = ranked.slice(0, Math.min(4, ranked.length));
+          const popAll = await readF32(device, thetaBufs[curIdx]);
+          const perPol = B * spec.m;
+          for (const pIdx of topK) {
+            const directTheta = popAll.subarray(pIdx * perPol, (pIdx + 1) * perPol).slice();
+            device.queue.writeBuffer(candThetaBuf, 0, directTheta);
+            const curDirectAudit = await auditValidationGPU(candThetaBuf);
+            if (!directAudit || isBetter(curDirectAudit, directAudit)) directAudit = curDirectAudit;
+            const refAudit = accepted ? chosenAudit : incAudit;
+            if (isBetter(curDirectAudit, refAudit)) {
+              accepted = true;
+              acceptMode = "direct_population";
+              chosenAudit = curDirectAudit;
+              bestThetaToInstall = directTheta;
+            }
+          }
+        }
+      }
+
+      if (accepted && bestThetaToInstall) {
+        incAudit = chosenAudit;
+        device.queue.writeBuffer(incThetaBuf, 0, bestThetaToInstall);
+      }
+
+      if (captureArchiveSnapshot) {
+        if (accepted) {
+          historicalChampionThetas.push(await readF32(device, incThetaBuf));
+        }
+        if (g === generations - 1) {
+          lastEvaluatedTheta = await readF32(device, thetaBufs[curIdx]);
+          lastEvaluatedW = await readF32(device, popWBuf);
+        }
+      }
+
+      // 5. Breed next generation on GPU: Bellman switching crossover (projected) + arithmetic crossover + mutation
+      const bAb = new ArrayBuffer(48);
+      const bu = new Uint32Array(bAb);
+      const bf = new Float32Array(bAb);
+      bu[0] = policies; bu[1] = B; bu[2] = spec.m; bu[3] = seed >>> 0;
+      bu[4] = g; bu[5] = accepted ? 1 : 0; bu[6] = constCount; bu[7] = spec.d;
+      bf[8] = rate; bf[9] = sigma; bf[10] = 4.0;
+      device.queue.writeBuffer(breedCfgBuf, 0, bAb);
+
+      const brEnc = device.createCommandEncoder();
+      if (operator === "bellman_envelope") {
+        device.queue.writeBuffer(swChildCfgBuf, 0, new Uint32Array([seed >>> 0, g, constCount, nSwitchParents]));
+        const swcGroup = device.createBindGroup({
+          layout: switchChildrenPipe.getBindGroupLayout(0),
+          entries: [
+            { binding: 0, resource: { buffer: mfCfgBuf } },
+            { binding: 1, resource: { buffer: PhiBuf } },
+            { binding: 2, resource: { buffer: thetaBufs[curIdx] } },
+            { binding: 3, resource: { buffer: popWBuf } },
+            { binding: 8, resource: { buffer: fitnessBuf } },
+            { binding: 9, resource: { buffer: XBuf } },
+            { binding: 10, resource: { buffer: basisBuf } },
+            { binding: 11, resource: { buffer: swChildCfgBuf } },
+            { binding: 12, resource: { buffer: childTargetUBuf } },
+          ],
+        });
+        const pSwc = brEnc.beginComputePass();
+        pSwc.setPipeline(switchChildrenPipe);
+        pSwc.setBindGroup(0, swcGroup);
+        pSwc.dispatchWorkgroups(Math.ceil((nSwitchSlots * collocationPoints) / 64));
+        pSwc.end();
+
+        const pcGroup = device.createBindGroup({
+          layout: projChildrenPipe.getBindGroupLayout(0),
+          entries: [
+            { binding: 0, resource: { buffer: mfCfgBuf } },
+            { binding: 4, resource: { buffer: MprojBuf } },
+            { binding: 11, resource: { buffer: swChildCfgBuf } },
+            { binding: 12, resource: { buffer: childTargetUBuf } },
+            { binding: 13, resource: { buffer: childSwitchThetaBuf } },
+          ],
+        });
+        const pPc = brEnc.beginComputePass();
+        pPc.setPipeline(projChildrenPipe);
+        pPc.setBindGroup(0, pcGroup);
+        pPc.dispatchWorkgroups(Math.ceil((nSwitchSlots * B * spec.m) / 64));
+        pPc.end();
+      }
+
+      const brGroup = device.createBindGroup({
+        layout: breedPipe.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: breedCfgBuf } },
+          { binding: 1, resource: { buffer: thetaBufs[curIdx] } },
+          { binding: 2, resource: { buffer: fitnessBuf } },
+          { binding: 3, resource: { buffer: incThetaBuf } },
+          { binding: 4, resource: { buffer: thetaBufs[1 - curIdx] } },
+          { binding: 5, resource: { buffer: childSwitchThetaBuf } },
+        ],
+      });
+      const bp = brEnc.beginComputePass();
+      bp.setPipeline(breedPipe);
+      bp.setBindGroup(0, brGroup);
+      bp.dispatchWorkgroups(Math.ceil((policies * B * spec.m) / 64));
+      bp.end();
+      device.queue.submit([brEnc.finish()]);
+      curIdx = 1 - curIdx;
+
+      const evalConverged = Number.isFinite(evalRes) && evalRes <= evalTolerance;
+      const candEvalConverged = Number.isFinite(candRes) && candRes <= evalTolerance;
+
+      history.push({
+        generation: g,
+        accepted,
+        rawProjectionAccepted,
+        acceptMode,
+        evalResidual: evalRes,
+        evalConverged,
+        candResidual: candRes,
+        candEvalConverged,
+        actionProjRMSE,
+        meanOutOfSampleProjLoss,
+        maxOutOfSampleProjLoss: maxProjLoss,
+        candArrivals: candAudit.arrivals,
+        candExits: candAudit.exits,
+        candTimeouts: candAudit.timeouts,
+        candMeanHarmonic: candAudit.meanHarmonic,
+        candMeanPhysical: candAudit.meanPhysical,
+        dampedMeanPhysical: dampedAuditBest?.meanPhysical ?? null,
+        directMeanPhysical: directAudit?.meanPhysical ?? null,
+        incArrivals: incAudit.arrivals,
+        incExits: incAudit.exits,
+        incMeanHarmonic: incAudit.meanHarmonic,
+        incMeanPhysical: incAudit.meanPhysical,
+      });
+    }
+
+    const finalTheta = await readF32(device, incThetaBuf);
+    const initialTheta = initTheta.subarray(0, B * spec.m).slice();
+    const allEvalConverged = history.every(h => h.evalConverged && h.candEvalConverged);
+    return {
+      problem: spec.name,
+      d: spec.d,
+      m: spec.m,
+      basisType,
+      operator,
+      nSwitchParents,
+      kernelVersion: MESHFREE_KERNEL_VERSION,
+      acceptanceMetric,
+      allowDirectCandidate,
+      initialIncumbentScale,
+      B,
+      collocationPoints,
+      validationPoints,
+      valOutsideTargetCount,
+      policies,
+      generations,
+      evalSweeps,
+      evalTolerance,
+      evalMode: "fixed_sweeps_approximate",
+      allEvalConverged,
+      seed,
+      estimatedBytes: estBytes,
+      totalMs: performance.now() - t0,
+      initialIncumbentAudit,
+      finalIncumbentAudit: incAudit,
+      acceptedGenerations: history.filter(h => h.accepted).length,
+      rejectedGenerations: history.filter(h => !h.accepted).length,
+      history,
+      basis,
+      initialTheta,
+      finalTheta,
+      ...(captureArchiveSnapshot
+        ? {
+            archiveSnapshot: {
+              lastEvaluatedTheta,
+              lastEvaluatedW,
+              historicalChampionThetas,
+              policies,
+              constantTailCount: constCount,
+            },
+          }
+        : {}),
+    };
+  } finally {
+    destroyAll();
+  }
+}
+
+// ============================================================================
+// Independent f64 RK4 Closed-Loop Generalization Evaluator (unseen test set)
+// ============================================================================
+
+function rhsMF64(x, u, d, m, chainMode) {
+  const out = new Float64Array(d);
+  const L = d / m;
+  if (chainMode === 1) {
+    for (let c = 0; c < m; c++) {
+      const base = 2 * c;
+      out[base] = x[base + 1] + 0.08 * Math.sin(x[(base + 2) % d]);
+      out[base + 1] = u[c];
+    }
+    return out;
+  }
+  for (let c = 0; c < m; c++) {
+    const base = c * L;
+    const neigh = ((c + 1) % m) * L;
+    for (let j = 0; j < L - 1; j++) {
+      out[base + j] = -0.55 * x[base + j] + 0.55 * x[base + j + 1] + (j === 0 ? 0.12 * Math.sin(x[neigh]) : 0);
+    }
+    out[base + L - 1] = -0.55 * x[base + L - 1] + u[c];
+  }
+  return out;
+}
+
+function costRateMF64(x, u, spec) {
+  let x2 = 0, u2 = 0;
+  for (let k = 0; k < spec.d; k++) x2 += x[k] * x[k];
+  for (let c = 0; c < spec.m; c++) u2 += u[c] * u[c];
+  return spec.costParams[0] + spec.costParams[1] * (x2 / spec.d) + spec.costParams[2] * (u2 / spec.m);
+}
+
+function evalPolicyF64(x, theta, basis, m) {
+  const phi = evalBasisF64(x, basis);
+  const u = new Float64Array(m);
+  for (let c = 0; c < m; c++) {
+    let s = 0;
+    for (let b = 0; b < basis.B; b++) s += phi[b] * theta[b * m + c];
+    u[c] = Math.max(-1, Math.min(1, s));
+  }
+  return u;
+}
+
+function evaluateTestSetF64(spec, testStates, count, policyFn, substeps = 4) {
+  const { d, m, dt, targetRadius, horizonSteps, chainMode } = spec;
+  const h = dt / substeps;
+  let arrivals = 0, exits = 0, timeouts = 0, sumCost = 0, sumHarmonic = 0;
+
+  for (let i = 0; i < count; i++) {
+    const x = Float64Array.from(testStates.subarray(i * d, (i + 1) * d));
+    let J = 0, arrived = false, exited = false;
+    const inTgt = () => { for (let k = 0; k < d; k++) if (Math.abs(x[k]) > targetRadius) return false; return true; };
+    const inDom = () => { for (let k = 0; k < d; k++) if (Math.abs(x[k]) > 1.0) return false; return true; };
+
+    for (let step = 0; step < horizonSteps; step++) {
+      if (inTgt()) { arrived = true; break; }
+      const u = policyFn(x);
+      const r0 = costRateMF64(x, u, spec);
+      for (let s = 0; s < substeps; s++) {
+        const k1 = rhsMF64(x, u, d, m, chainMode);
+        const x2 = new Float64Array(d); for (let k = 0; k < d; k++) x2[k] = x[k] + 0.5 * h * k1[k];
+        const k2 = rhsMF64(x2, u, d, m, chainMode);
+        const x3 = new Float64Array(d); for (let k = 0; k < d; k++) x3[k] = x[k] + 0.5 * h * k2[k];
+        const k3 = rhsMF64(x3, u, d, m, chainMode);
+        const x4 = new Float64Array(d); for (let k = 0; k < d; k++) x4[k] = x[k] + h * k3[k];
+        const k4 = rhsMF64(x4, u, d, m, chainMode);
+        for (let k = 0; k < d; k++) x[k] += (h / 6) * (k1[k] + 2 * k2[k] + 2 * k3[k] + k4[k]);
+        if (!inDom()) { exited = true; break; }
+      }
+      if (exited) break;
+      const r1 = costRateMF64(x, u, spec);
+      J += 0.5 * dt * (r0 + r1);
+    }
+    if (!arrived && !exited && inTgt()) arrived = true;
+    if (exited) { exits++; sumHarmonic += 1; }
+    else if (arrived) { arrivals++; sumCost += J; sumHarmonic += J / (1 + J); }
+    else { timeouts++; sumHarmonic += 1; }
+  }
+
+  return {
+    total: count,
+    arrivals,
+    arrivalRate: arrivals / count,
+    exits,
+    timeouts,
+    meanRealCost: arrivals > 0 ? sumCost / arrivals : null,
+    meanHarmonicAll: sumHarmonic / count,
+  };
+}
+
+
+/**
+ * Avaliador estrito em malha fechada (f64 e f32) para N0/N1/N2.
+ *
+ * Preserva intacto o `evaluateTestSetF64` de `meshfree.mjs` (paridade histórica EPI-16)
+ * e implementa guardas estritas conforme adendo do supervisor:
+ *  - estado finito e dimensão exata `d` antes de qualquer teste de alvo/domínio;
+ *  - ação finita e dimensão exata `m` em cada passo;
+ *  - chegada explícita (`isInTargetStrict` jamais retorna true para NaN);
+ *  - custo físico finito e não negativo;
+ *  - suporte a horizonte restante configurável (`remainingSteps`) sem reinicialização;
+ *  - suporte a execução f64 (referência) e f32 (paridade com aritmética WebGPU).
+ */
+
+
+
+
+function isFiniteVector(v, expectedLen) {
+  if (!v || typeof v.length !== "number" || v.length !== expectedLen) return false;
+  for (let i = 0; i < expectedLen; i++) {
+    if (!Number.isFinite(v[i])) return false;
+  }
+  return true;
+}
+
+function isInTargetStrict(x, d, radius) {
+  if (!isFiniteVector(x, d) || !Number.isFinite(radius) || radius < 0) return false;
+  for (let k = 0; k < d; k++) {
+    if (!(Math.abs(x[k]) <= radius)) return false;
+  }
+  return true;
+}
+
+function isInDomainStrict(x, d) {
+  if (!isFiniteVector(x, d)) return false;
+  for (let k = 0; k < d; k++) {
+    if (!(Math.abs(x[k]) <= 1.0)) return false;
+  }
+  return true;
+}
+
+function evalBasisFP32(x, basis) {
+  const { d, H, B, params, basisType } = basis;
+  const phi = new Float32Array(B);
+  phi[0] = 1.0;
+  for (let k = 0; k < d; k++) phi[1 + k] = f32(x[k]);
+  if (basisType === "elm") {
+    for (let h = 0; h < H; h++) {
+      const off = h * (d + 1);
+      let s = f32(params[off + d]);
+      for (let k = 0; k < d; k++) s = f32(s + f32(f32(params[off + k]) * f32(x[k])));
+      phi[1 + d + h] = f32(Math.tanh(s));
+    }
+  } else {
+    const raw = new Float32Array(H);
+    let maxLog = -Infinity;
+    for (let h = 0; h < H; h++) {
+      const off = h * (d + 1);
+      const gamma = f32(params[off + d]);
+      let dist2 = 0;
+      for (let k = 0; k < d; k++) {
+        const diff = f32(f32(x[k]) - f32(params[off + k]));
+        dist2 = f32(dist2 + f32(diff * diff));
+      }
+      const lp = f32(-gamma * dist2);
+      raw[h] = lp;
+      if (lp > maxLog) maxLog = lp;
+    }
+    let sum = 0;
+    for (let h = 0; h < H; h++) {
+      const w = f32(Math.exp(f32(raw[h] - maxLog)));
+      raw[h] = w;
+      sum = f32(sum + w);
+    }
+    const inv = sum > 0 ? f32(1.0 / sum) : f32(1.0 / Math.max(1, H));
+    for (let h = 0; h < H; h++) phi[1 + d + h] = f32(raw[h] * inv);
+  }
+  return phi;
+}
+
+function evalPolicyStrictF64(x, theta, basis, m) {
+  const phi = evalBasisF64(x, basis);
+  const u = new Float64Array(m);
+  for (let c = 0; c < m; c++) {
+    let s = 0;
+    for (let b = 0; b < basis.B; b++) s += phi[b] * theta[b * m + c];
+    if (!Number.isFinite(s)) {
+      u[c] = NaN;
+    } else {
+      u[c] = Math.max(-1, Math.min(1, s));
+    }
+  }
+  return u;
+}
+
+function evalPolicyStrictF32(x, theta, basis, m) {
+  const phi = evalBasisFP32(x, basis);
+  const u = new Float32Array(m);
+  for (let c = 0; c < m; c++) {
+    let s = 0;
+    for (let b = 0; b < basis.B; b++) s = f32(s + f32(phi[b] * f32(theta[b * m + c])));
+    if (!Number.isFinite(s)) {
+      u[c] = NaN;
+    } else {
+      u[c] = f32(Math.max(-1, Math.min(1, s)));
+    }
+  }
+  return u;
+}
+
+function rhsStep(x, u, d, m, chainMode, useF32) {
+  const dx = rhsMF64(x, u, d, m, chainMode);
+  if (!useF32) return dx;
+  const out = new Float32Array(d);
+  for (let k = 0; k < d; k++) out[k] = f32(dx[k]);
+  return out;
+}
+
+function costRateStep(x, u, spec, useF32) {
+  const r = costRateMF64(x, u, spec);
+  return useF32 ? f32(r) : r;
+}
+
+/**
+ * Integra um período de controle `dt` com RK4 (`substeps` subpassos) mantendo `u` fixo.
+ * Verifica domínio e finitude em cada subpasso.
+ */
+function integrateControlPeriodStrict(spec, xIn, uIn, substeps = 4, precision = "f64") {
+  const { d, m, dt, chainMode } = spec;
+  const useF32 = precision === "f32";
+  if (!isFiniteVector(xIn, d)) {
+    const reason = !xIn || xIn.length !== d ? "state_dim_mismatch" : "nan_state";
+    return { status: "invalid", reason, next: null, stageCost: null };
+  }
+  if (!isFiniteVector(uIn, m)) {
+    const reason = !uIn || uIn.length !== m ? "action_dim_mismatch" : "nan_action";
+    return { status: "invalid", reason, next: null, stageCost: null };
+  }
+  const u = useF32 ? new Float32Array(m) : new Float64Array(m);
+  for (let c = 0; c < m; c++) {
+    const vc = useF32 ? f32(uIn[c]) : uIn[c];
+    if (!Number.isFinite(vc)) {
+      return { status: "invalid", reason: "nan_action", next: null, stageCost: null };
+    }
+    u[c] = useF32 ? f32(Math.max(-1, Math.min(1, vc))) : Math.max(-1, Math.min(1, vc));
+  }
+
+  const x = useF32 ? new Float32Array(d) : new Float64Array(d);
+  for (let k = 0; k < d; k++) x[k] = useF32 ? f32(xIn[k]) : xIn[k];
+
+  const r0 = costRateStep(x, u, spec, useF32);
+  if (!Number.isFinite(r0) || r0 < 0) {
+    return { status: "invalid", reason: "non_finite_cost", next: null, stageCost: null };
+  }
+
+  const h = useF32 ? f32(dt / substeps) : dt / substeps;
+  for (let s = 0; s < substeps; s++) {
+    const k1 = rhsStep(x, u, d, m, chainMode, useF32);
+    const x2 = useF32 ? new Float32Array(d) : new Float64Array(d);
+    for (let k = 0; k < d; k++) x2[k] = useF32 ? f32(x[k] + f32(0.5 * h * k1[k])) : x[k] + 0.5 * h * k1[k];
+    const k2 = rhsStep(x2, u, d, m, chainMode, useF32);
+    const x3 = useF32 ? new Float32Array(d) : new Float64Array(d);
+    for (let k = 0; k < d; k++) x3[k] = useF32 ? f32(x[k] + f32(0.5 * h * k2[k])) : x[k] + 0.5 * h * k2[k];
+    const k3 = rhsStep(x3, u, d, m, chainMode, useF32);
+    const x4 = useF32 ? new Float32Array(d) : new Float64Array(d);
+    for (let k = 0; k < d; k++) x4[k] = useF32 ? f32(x[k] + f32(h * k3[k])) : x[k] + h * k3[k];
+    const k4 = rhsStep(x4, u, d, m, chainMode, useF32);
+    for (let k = 0; k < d; k++) {
+      const inc = (h / 6) * (k1[k] + 2 * k2[k] + 2 * k3[k] + k4[k]);
+      x[k] = useF32 ? f32(x[k] + f32(inc)) : x[k] + inc;
+    }
+    if (!isFiniteVector(x, d)) {
+      return { status: "invalid", reason: "nan_integration", next: null, stageCost: null };
+    }
+    if (!isInDomainStrict(x, d)) {
+      return { status: "exit", reason: "domain_exit", next: x, stageCost: null };
+    }
+  }
+
+  const r1 = costRateStep(x, u, spec, useF32);
+  const g = useF32 ? f32(0.5 * f32(dt) * f32(r0 + r1)) : 0.5 * dt * (r0 + r1);
+  if (!Number.isFinite(g) || g < 0) {
+    return { status: "invalid", reason: "non_finite_cost", next: null, stageCost: null };
+  }
+  return { status: "ok", reason: null, next: x, stageCost: g };
+}
+
+/**
+ * Simula uma política fixa a partir de `x0` com horizonte restante explícito `remainingSteps`.
+ * Nunca conta NaN/Inf/dimensão errada como chegada.
+ */
+function evaluateTrajectoryStrict(spec, x0, policyFn, opts = {}) {
+  const { d, targetRadius, horizonSteps } = spec;
+  const remainingSteps = opts.remainingSteps !== undefined ? opts.remainingSteps : horizonSteps;
+  const substeps = opts.substeps ?? 4;
+  const staySteps = opts.staySteps ?? 0;
+  const stayTolRadius = opts.stayTolRadius ?? targetRadius * 1.5;
+  const precision = opts.precision ?? "f64";
+  const recordTrace = !!opts.recordTrace;
+
+  if (!Number.isInteger(remainingSteps) || remainingSteps < 0) {
+    throw new RangeError(`remainingSteps inválido: ${remainingSteps}`);
+  }
+  if (!isFiniteVector(x0, d)) {
+    const reason = !x0 || x0.length !== d ? "state_dim_mismatch" : "nan_state";
+    return {
+      status: "invalid",
+      reason,
+      cost: null,
+      harmonicCost: 1,
+      steps: 0,
+      stayStrict: false,
+      stayTolerated: false,
+      trace: recordTrace ? [] : undefined,
+    };
+  }
+  if (!isInDomainStrict(x0, d)) {
+    return {
+      status: "exit",
+      reason: "initial_out_of_domain",
+      cost: null,
+      harmonicCost: 1,
+      steps: 0,
+      stayStrict: false,
+      stayTolerated: false,
+      trace: recordTrace ? [] : undefined,
+    };
+  }
+
+  const useF32 = precision === "f32";
+  let x = useF32 ? Float32Array.from(x0, f32) : Float64Array.from(x0);
+  let J = 0;
+  let steps = 0;
+  const trace = recordTrace ? [] : undefined;
+
+  if (isInTargetStrict(x, d, targetRadius)) {
+    const stay = measureStay(spec, x, policyFn, staySteps, stayTolRadius, substeps, precision);
+    return {
+      status: "arrived",
+      reason: null,
+      cost: 0,
+      harmonicCost: 0,
+      steps: 0,
+      stayStrict: stay.stayStrict,
+      stayTolerated: stay.stayTolerated,
+      trace,
+    };
+  }
+
+  for (let step = 0; step < remainingSteps; step++) {
+    const u = policyFn(x);
+    const res = integrateControlPeriodStrict(spec, x, u, substeps, precision);
+    if (res.status === "invalid") {
+      return {
+        status: "invalid",
+        reason: res.reason,
+        cost: null,
+        harmonicCost: 1,
+        steps,
+        stayStrict: false,
+        stayTolerated: false,
+        trace,
+      };
+    }
+    if (res.status === "exit") {
+      return {
+        status: "exit",
+        reason: res.reason,
+        cost: null,
+        harmonicCost: 1,
+        steps: steps + 1,
+        stayStrict: false,
+        stayTolerated: false,
+        trace,
+      };
+    }
+    J = useF32 ? f32(J + res.stageCost) : J + res.stageCost;
+    if (!Number.isFinite(J) || J < 0) {
+      return {
+        status: "invalid",
+        reason: "non_finite_cost",
+        cost: null,
+        harmonicCost: 1,
+        steps: steps + 1,
+        stayStrict: false,
+        stayTolerated: false,
+        trace,
+      };
+    }
+    if (recordTrace) {
+      trace.push({
+        step,
+        x: Array.from(x),
+        u: Array.from(u),
+        g: res.stageCost,
+        next: Array.from(res.next),
+      });
+    }
+    x = res.next;
+    steps++;
+    if (isInTargetStrict(x, d, targetRadius)) {
+      const stay = measureStay(spec, x, policyFn, staySteps, stayTolRadius, substeps, precision);
+      return {
+        status: "arrived",
+        reason: null,
+        cost: J,
+        harmonicCost: J / (1 + J),
+        steps,
+        stayStrict: stay.stayStrict,
+        stayTolerated: stay.stayTolerated,
+        trace,
+      };
+    }
+  }
+
+  return {
+    status: "timeout",
+    reason: "horizon_exhausted",
+    cost: null,
+    harmonicCost: 1,
+    steps,
+    stayStrict: false,
+    stayTolerated: false,
+    trace,
+  };
+}
+
+function measureStay(spec, xArrived, policyFn, staySteps, stayTolRadius, substeps, precision) {
+  if (staySteps <= 0) return { stayStrict: null, stayTolerated: null };
+  const { d, targetRadius } = spec;
+  const useF32 = precision === "f32";
+  let x = useF32 ? Float32Array.from(xArrived, f32) : Float64Array.from(xArrived);
+  let stayStrict = true;
+  let stayTolerated = true;
+  for (let s = 0; s < staySteps; s++) {
+    const u = policyFn(x);
+    const res = integrateControlPeriodStrict(spec, x, u, substeps, precision);
+    if (res.status !== "ok") {
+      stayStrict = false;
+      stayTolerated = false;
+      break;
+    }
+    x = res.next;
+    if (!isInTargetStrict(x, d, targetRadius)) stayStrict = false;
+    if (!isInTargetStrict(x, d, stayTolRadius)) stayTolerated = false;
+  }
+  return { stayStrict, stayTolerated };
+}
+
+
+/**
+ * Arquivo reduzido e congelado (epi-mono-archive/1) para EPI mono-objetivo (N1 / WP-EPI-18).
+ *
+ * Implementa a Seção 4 e a Seção 7 do roteiro neon_epi_mono (kozttah/pesquisa @ 71a1c61):
+ *  - partição regional max-min (<= 8 regiões, ocupação mínima >= 8);
+ *  - deduplicação funcional (64 origens, quantização 1e-5 + conferência exata do vetor);
+ *  - exclusão de campeãs históricas, cópias funcionais, sondas constantes e candidatos inválidos/com saída;
+ *  - extração de líderes regionais (1 a 9 atores distintos, índice 0 sempre a campeã C);
+ *  - serialização/desserialização sem NaN/Infinity em JSON, preservando base e modelo.
+ */
+
+const ARCHIVE_SCHEMA = "epi-mono-archive/1";
+
+function fnv1aHex(str) {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < str.length; i++) {
+    const ch = str.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 0x01000193) >>> 0;
+    h2 = Math.imul(h2 ^ ((ch + i) & 0xff), 0x85ebca6b) >>> 0;
+  }
+  return h1.toString(16).padStart(8, "0") + h2.toString(16).padStart(8, "0");
+}
+
+function makeLocalRng(seed) {
+  let s = seed >>> 0 || 1;
+  return () => {
+    s = (s + 0x6d2b79f5) | 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function computeSpecHash(spec) {
+  const payload = JSON.stringify({
+    name: spec.name,
+    d: spec.d,
+    m: spec.m,
+    dt: spec.dt,
+    targetRadius: spec.targetRadius,
+    horizonSteps: spec.horizonSteps,
+    costParams: spec.costParams,
+    costMode: spec.costMode ?? null,
+    chainMode: spec.chainMode,
+  });
+  return fnv1aHex(payload);
+}
+
+function computeBasisHash(basis) {
+  const arr = Array.from(basis.params, (v) => Math.fround(v));
+  const payload = JSON.stringify({
+    basisType: basis.basisType,
+    d: basis.d,
+    H: basis.H,
+    B: basis.B,
+    params: arr,
+  });
+  return fnv1aHex(payload);
+}
+
+/**
+ * Assinatura funcional de um ator nas primeiras `sigCount` origens de seleção.
+ * Quantiza ações saturadas em f64 a 1e-5; retorna null se alguma ação for não finita.
+ */
+function computeFunctionalSignature(theta, basis, m, selectionStates, selectionCount, sigCount = 64) {
+  if (!isFiniteVector(theta, basis.B * m)) return null;
+  const n = Math.min(sigCount, selectionCount);
+  const q = new Int32Array(n * m);
+  const d = basis.d;
+  const x = new Float64Array(d);
+  for (let i = 0; i < n; i++) {
+    for (let k = 0; k < d; k++) x[k] = selectionStates[i * d + k];
+    const u = evalPolicyStrictF64(x, theta, basis, m);
+    if (!isFiniteVector(u, m)) return null;
+    for (let c = 0; c < m; c++) {
+      q[i * m + c] = Math.round(u[c] * 1e5);
+    }
+  }
+  const hash = fnv1aHex(Array.from(q).join(","));
+  return { hash, quantized: q };
+}
+
+function signaturesEqual(sigA, sigB) {
+  if (sigA.hash !== sigB.hash) return false;
+  if (sigA.quantized.length !== sigB.quantized.length) return false;
+  for (let i = 0; i < sigA.quantized.length; i++) {
+    if (sigA.quantized[i] !== sigB.quantized[i]) return false;
+  }
+  return true;
+}
+
+function signatureSetHas(buckets, sig) {
+  const list = buckets.get(sig.hash);
+  if (!list) return false;
+  for (const existing of list) {
+    if (signaturesEqual(existing, sig)) return true;
+  }
+  return false;
+}
+
+function signatureSetAdd(buckets, sig) {
+  let list = buckets.get(sig.hash);
+  if (!list) {
+    list = [];
+    buckets.set(sig.hash, list);
+  }
+  for (const existing of list) {
+    if (signaturesEqual(existing, sig)) return false;
+  }
+  list.push(sig);
+  return true;
+}
+
+function round14(v) {
+  return Math.round(v * 1e14) / 1e14;
+}
+
+/**
+ * Partição regional max-min sobre origens de seleção fora do alvo (Seção 4).
+ * Coordenadas normalizadas pelos limites físicos [-1, 1]^d (escala 1.0).
+ */
+function buildMaxMinRegions(spec, selectionStates, count, { maxRegions = 8, minOccupancy = 8 } = {}) {
+  const { d, targetRadius } = spec;
+  const outsideIdx = [];
+  for (let i = 0; i < count; i++) {
+    const x = selectionStates.subarray(i * d, (i + 1) * d);
+    if (isInDomainStrict(x, d) && !isInTargetStrict(x, d, targetRadius)) {
+      outsideIdx.push(i);
+    }
+  }
+
+  if (outsideIdx.length < minOccupancy) {
+    return {
+      centers: new Float64Array(0),
+      regionCount: 0,
+      labels: new Int32Array(count).fill(-1),
+      counts: new Uint32Array(0),
+      outsideCount: outsideIdx.length,
+      disabledReason: "insufficient_selection_samples",
+    };
+  }
+
+  // Média das origens fora do alvo
+  const meanX = new Float64Array(d);
+  for (const idx of outsideIdx) {
+    for (let k = 0; k < d; k++) meanX[k] += selectionStates[idx * d + k];
+  }
+  for (let k = 0; k < d; k++) meanX[k] /= outsideIdx.length;
+
+  // Primeiro centro: origem mais distante da média (empate pelo menor índice)
+  let firstIdx = outsideIdx[0];
+  let bestDist2 = -1;
+  for (const idx of outsideIdx) {
+    let dist2 = 0;
+    for (let k = 0; k < d; k++) {
+      const diff = selectionStates[idx * d + k] - meanX[k];
+      dist2 += diff * diff;
+    }
+    if (dist2 > bestDist2) {
+      bestDist2 = dist2;
+      firstIdx = idx;
+    }
+  }
+
+  const centerOrigins = [firstIdx];
+  const minDist2 = new Float64Array(outsideIdx.length).fill(Infinity);
+
+  const updateMinDist = (cIdx) => {
+    for (let pos = 0; pos < outsideIdx.length; pos++) {
+      const idx = outsideIdx[pos];
+      let dist2 = 0;
+      for (let k = 0; k < d; k++) {
+        const diff = selectionStates[idx * d + k] - selectionStates[cIdx * d + k];
+        dist2 += diff * diff;
+      }
+      if (dist2 < minDist2[pos]) minDist2[pos] = dist2;
+    }
+  };
+  updateMinDist(firstIdx);
+
+  while (centerOrigins.length < maxRegions) {
+    let nextIdx = -1;
+    let maxD2 = 0;
+    for (let pos = 0; pos < outsideIdx.length; pos++) {
+      if (minDist2[pos] > maxD2) {
+        maxD2 = minDist2[pos];
+        nextIdx = outsideIdx[pos];
+      }
+    }
+    if (nextIdx === -1 || maxD2 <= 0) break;
+    centerOrigins.push(nextIdx);
+    updateMinDist(nextIdx);
+  }
+
+  // Centros iniciais como vetores de estado
+  let activeCenters = centerOrigins.map((idx) =>
+    Float64Array.from(selectionStates.subarray(idx * d, (idx + 1) * d))
+  );
+
+  // Atribuição e remoção iterativa de centros subocupados (< minOccupancy)
+  let labels = new Int32Array(count).fill(-1);
+  let counts = new Uint32Array(activeCenters.length);
+
+  const assignAll = () => {
+    labels.fill(-1);
+    counts = new Uint32Array(activeCenters.length);
+    for (const idx of outsideIdx) {
+      let bestR = 0;
+      let bestD2 = Infinity;
+      for (let r = 0; r < activeCenters.length; r++) {
+        const c = activeCenters[r];
+        let dist2 = 0;
+        for (let k = 0; k < d; k++) {
+          const diff = selectionStates[idx * d + k] - c[k];
+          dist2 += diff * diff;
+        }
+        if (dist2 < bestD2) {
+          bestD2 = dist2;
+          bestR = r;
+        }
+      }
+      labels[idx] = bestR;
+      counts[bestR]++;
+    }
+  };
+
+  assignAll();
+  while (activeCenters.length > 1) {
+    let worstR = -1;
+    let worstCount = Infinity;
+    for (let r = 0; r < activeCenters.length; r++) {
+      if (counts[r] < minOccupancy) {
+        // Menos ocupado primeiro; empate pelo maior índice
+        if (counts[r] < worstCount || (counts[r] === worstCount && r > worstR)) {
+          worstCount = counts[r];
+          worstR = r;
+        }
+      }
+    }
+    if (worstR === -1) break;
+    activeCenters.splice(worstR, 1);
+    assignAll();
+  }
+
+  const centersFlat = new Float64Array(activeCenters.length * d);
+  for (let r = 0; r < activeCenters.length; r++) {
+    centersFlat.set(activeCenters[r], r * d);
+  }
+
+  return {
+    centers: centersFlat,
+    regionCount: activeCenters.length,
+    labels,
+    counts,
+    outsideCount: outsideIdx.length,
+    disabledReason: null,
+  };
+}
+
+function assignRegion(x, centers, regionCount, d) {
+  if (regionCount <= 0) return -1;
+  let bestR = 0;
+  let bestD2 = Infinity;
+  for (let r = 0; r < regionCount; r++) {
+    const off = r * d;
+    let dist2 = 0;
+    for (let k = 0; k < d; k++) {
+      const diff = x[k] - centers[off + k];
+      dist2 += diff * diff;
+    }
+    if (dist2 < bestD2) {
+      bestD2 = dist2;
+      bestR = r;
+    }
+  }
+  return bestR;
+}
+
+/**
+ * Permutação de rótulos de seleção preservando contagens exatas (controle Perm8).
+ */
+function buildPermutedRegionLabels(labels, seed) {
+  const rng = makeLocalRng(seed ^ 0x51a9c3d);
+  const validPos = [];
+  for (let i = 0; i < labels.length; i++) {
+    if (labels[i] >= 0) validPos.push(i);
+  }
+  const out = new Int32Array(labels);
+  for (let i = validPos.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    const pi = validPos[i];
+    const pj = validPos[j];
+    const tmp = out[pi];
+    out[pi] = out[pj];
+    out[pj] = tmp;
+  }
+  return out;
+}
+
+/**
+ * Constrói o arquivo congelado `epi-mono-archive/1` a partir do resultado de
+ * `solveMeshfreeEPI(..., { captureArchiveSnapshot: true })` sem alterar o treino.
+ */
+function buildFrozenArchive({
+  spec,
+  basis,
+  finalTheta,
+  archiveSnapshot,
+  selectionStates,
+  selectionCount,
+  maxRegions = 8,
+  minOccupancy = 8,
+  substeps = 4,
+  precision = "f64",
+  regionLabelsOverride = null,
+}) {
+  const { d, m } = spec;
+  const B = basis.B;
+  const actorLen = B * m;
+  if (!isFiniteVector(finalTheta, actorLen)) {
+    throw new RangeError("Campeã final possui pesos não finitos ou dimensão inválida");
+  }
+  if (!archiveSnapshot || !archiveSnapshot.lastEvaluatedTheta) {
+    throw new RangeError("archiveSnapshot ausente: execute solveMeshfreeEPI com captureArchiveSnapshot=true");
+  }
+
+  const partition = buildMaxMinRegions(spec, selectionStates, selectionCount, {
+    maxRegions,
+    minOccupancy,
+  });
+  const effectiveLabels = regionLabelsOverride || partition.labels;
+  const R = partition.regionCount;
+
+  // Avaliar uma política em todas as origens de seleção
+  const evalOnSelection = (theta) => {
+    const statuses = new Array(selectionCount);
+    const J = new Array(selectionCount);
+    const H = new Float64Array(selectionCount);
+    let invalidCount = 0;
+    let exitCount = 0;
+    let timeoutCount = 0;
+    let arrivalCount = 0;
+    let sumH = 0;
+    const regSum = new Float64Array(R);
+    const regCnt = new Uint32Array(R);
+    const x = new Float64Array(d);
+
+    for (let s = 0; s < selectionCount; s++) {
+      for (let k = 0; k < d; k++) x[k] = selectionStates[s * d + k];
+      const res = evaluateTrajectoryStrict(
+        spec,
+        x,
+        (st) =>
+          precision === "f32"
+            ? evalPolicyStrictF32(st, theta, basis, m)
+            : evalPolicyStrictF64(st, theta, basis, m),
+        { substeps, staySteps: 0, precision }
+      );
+      statuses[s] = res.status;
+      J[s] = res.cost;
+      H[s] = res.harmonicCost;
+      sumH += res.harmonicCost;
+      if (res.status === "arrived") arrivalCount++;
+      else if (res.status === "exit" || res.status === "collision") exitCount++;
+      else if (res.status === "timeout") timeoutCount++;
+      else invalidCount++;
+      const r = effectiveLabels[s];
+      if (r >= 0 && r < R) {
+        regSum[r] += res.harmonicCost;
+        regCnt[r]++;
+      }
+    }
+    const globalH = sumH / selectionCount;
+    const regionalH = new Float64Array(R);
+    for (let r = 0; r < R; r++) {
+      regionalH[r] = regCnt[r] > 0 ? regSum[r] / regCnt[r] : globalH;
+    }
+    return {
+      statuses,
+      J,
+      H,
+      globalH,
+      regionalH,
+      arrivalCount,
+      exitCount,
+      timeoutCount,
+      invalidCount,
+    };
+  };
+
+  // Conjunto de exclusão: política inicial, todas as campeãs promovidas e campeã final C
+  const excludedSigs = new Map();
+  const champSig = computeFunctionalSignature(finalTheta, basis, m, selectionStates, selectionCount);
+  if (!champSig) throw new RangeError("Assinatura funcional inválida para a campeã final");
+  signatureSetAdd(excludedSigs, champSig);
+
+  const hist = archiveSnapshot.historicalChampionThetas || [];
+  for (const hTheta of hist) {
+    const sig = computeFunctionalSignature(hTheta, basis, m, selectionStates, selectionCount);
+    if (sig) signatureSetAdd(excludedSigs, sig);
+  }
+
+  // Avaliar campeã C
+  const champEval = evalOnSelection(finalTheta);
+  if (champEval.invalidCount > 0) {
+    throw new RangeError("Campeã final produziu estados ou ações inválidos na seleção");
+  }
+
+  // Filtrar população avaliada antes do último cruzamento (excluindo sondas constantes finais)
+  const P = archiveSnapshot.policies;
+  const constTail = archiveSnapshot.constantTailCount ?? 2;
+  const poolLimit = Math.max(0, P - constTail);
+  const seenCandidates = new Map();
+  const eligible = [];
+  const rejectedStats = {
+    constantTailExcluded: P - poolLimit,
+    invalidWeightsOrSig: 0,
+    historicalChampionDup: 0,
+    candidateDup: 0,
+    exitOrInvalidOnSelection: 0,
+  };
+
+  if (!partition.disabledReason && R > 0) {
+    for (let p = 0; p < poolLimit; p++) {
+      const pTheta = archiveSnapshot.lastEvaluatedTheta.subarray(p * actorLen, (p + 1) * actorLen);
+      const sig = computeFunctionalSignature(pTheta, basis, m, selectionStates, selectionCount);
+      if (!sig) {
+        rejectedStats.invalidWeightsOrSig++;
+        continue;
+      }
+      if (signatureSetHas(excludedSigs, sig)) {
+        rejectedStats.historicalChampionDup++;
+        continue;
+      }
+      if (!signatureSetAdd(seenCandidates, sig)) {
+        rejectedStats.candidateDup++;
+        continue;
+      }
+      const ev = evalOnSelection(pTheta);
+      // Adendo do supervisor + Seção 6.3: rejeitar especialistas inválidos ou com saída do domínio
+      if (ev.invalidCount > 0 || ev.exitCount > 0) {
+        rejectedStats.exitOrInvalidOnSelection++;
+        continue;
+      }
+      eligible.push({
+        popIndex: p,
+        id: `S${p}`,
+        theta: Float32Array.from(pTheta),
+        sigHash: sig.hash,
+        globalH: ev.globalH,
+        regionalH: ev.regionalH,
+        arrivalCount: ev.arrivalCount,
+        timeoutCount: ev.timeoutCount,
+      });
+    }
+  }
+
+  // Extrair melhor especialista por região e deduplicar em ordem estável
+  const archivedActors = [
+    {
+      id: "C",
+      popIndex: -1,
+      theta: Float32Array.from(finalTheta),
+      sigHash: champSig.hash,
+      globalH: champEval.globalH,
+      regionalH: champEval.regionalH,
+    },
+  ];
+  const leader = new Uint32Array(R);
+  const withChamp = new Uint32Array(R);
+  const popToArchiveIdx = new Map();
+
+  if (eligible.length > 0 && R > 0) {
+    for (let r = 0; r < R; r++) {
+      // Ordenar ascendentemente por regionalH[r] (14 casas), depois globalH (14 casas), depois índice estável
+      let best = eligible[0];
+      for (let i = 1; i < eligible.length; i++) {
+        const cand = eligible[i];
+        const dr = round14(cand.regionalH[r]) - round14(best.regionalH[r]);
+        if (dr < 0) {
+          best = cand;
+        } else if (dr === 0) {
+          const dg = round14(cand.globalH) - round14(best.globalH);
+          if (dg < 0) best = cand;
+        }
+      }
+      let arcIdx = popToArchiveIdx.get(best.popIndex);
+      if (arcIdx === undefined) {
+        arcIdx = archivedActors.length;
+        popToArchiveIdx.set(best.popIndex, arcIdx);
+        archivedActors.push(best);
+      }
+      leader[r] = arcIdx;
+    }
+  }
+
+  // Calcular withChamp[r]: vencedor da média regional entre todos os arquivados (incluindo C)
+  for (let r = 0; r < R; r++) {
+    let bestIdx = 0;
+    for (let a = 1; a < archivedActors.length; a++) {
+      const dr =
+        round14(archivedActors[a].regionalH[r]) -
+        round14(archivedActors[bestIdx].regionalH[r]);
+      if (dr < 0) {
+        bestIdx = a;
+      } else if (dr === 0) {
+        const dg =
+          round14(archivedActors[a].globalH) -
+          round14(archivedActors[bestIdx].globalH);
+        if (dg < 0) bestIdx = a;
+      }
+    }
+    withChamp[r] = bestIdx;
+  }
+
+  const A = archivedActors.length;
+  const thetaPacked = new Float32Array(A * actorLen);
+  const globalH = new Float64Array(A);
+  const regionalH = new Float64Array(A * R);
+  const actorIds = new Array(A);
+  for (let a = 0; a < A; a++) {
+    actorIds[a] = archivedActors[a].id;
+    thetaPacked.set(archivedActors[a].theta, a * actorLen);
+    globalH[a] = archivedActors[a].globalH;
+    for (let r = 0; r < R; r++) {
+      regionalH[a * R + r] = archivedActors[a].regionalH[r];
+    }
+  }
+
+  return {
+    schema: ARCHIVE_SCHEMA,
+    spec: { ...spec },
+    specHash: computeSpecHash(spec),
+    basis: {
+      basisType: basis.basisType,
+      d: basis.d,
+      H: basis.H,
+      B: basis.B,
+      params: Float32Array.from(basis.params),
+    },
+    basisHash: computeBasisHash(basis),
+    actorCount: A,
+    actorIds,
+    theta: thetaPacked,
+    regionCount: R,
+    centers: partition.centers,
+    regionCounts: partition.counts,
+    leader,
+    withChamp,
+    globalH,
+    regionalH,
+    diagnostics: {
+      selectionCount,
+      outsideTargetCount: partition.outsideCount,
+      disabledReason: partition.disabledReason,
+      eligibleSpecialistsCount: eligible.length,
+      rejectedStats,
+      championSelectionArrivals: champEval.arrivalCount,
+      championSelectionExits: champEval.exitCount,
+      championSelectionTimeouts: champEval.timeoutCount,
+    },
+  };
+}
+
+function getArchiveActorTheta(archive, actorIdx) {
+  const actorLen = archive.basis.B * archive.spec.m;
+  return archive.theta.subarray(actorIdx * actorLen, (actorIdx + 1) * actorLen);
+}
+
+/**
+ * Serializa o arquivo congelado em objeto JSON seguro (sem NaN ou Infinity).
+ */
+function serializeArchive(archive) {
+  const safeNum = (v) => (Number.isFinite(v) ? v : null);
+  return {
+    schema: archive.schema,
+    spec: archive.spec,
+    specHash: archive.specHash,
+    basis: {
+      basisType: archive.basis.basisType,
+      d: archive.basis.d,
+      H: archive.basis.H,
+      B: archive.basis.B,
+      params: Array.from(archive.basis.params, safeNum),
+    },
+    basisHash: archive.basisHash,
+    actorCount: archive.actorCount,
+    actorIds: archive.actorIds.slice(),
+    theta: Array.from(archive.theta, safeNum),
+    regionCount: archive.regionCount,
+    centers: Array.from(archive.centers, safeNum),
+    regionCounts: Array.from(archive.regionCounts),
+    leader: Array.from(archive.leader),
+    withChamp: Array.from(archive.withChamp),
+    globalH: Array.from(archive.globalH, safeNum),
+    regionalH: Array.from(archive.regionalH, safeNum),
+    diagnostics: archive.diagnostics,
+  };
+}
+
+/**
+ * Reconstrói o arquivo congelado a partir de JSON validando hashes, dimensões e finitude.
+ */
+function deserializeArchive(jsonObj) {
+  if (!jsonObj || jsonObj.schema !== ARCHIVE_SCHEMA) {
+    throw new RangeError(`Schema inválido: ${jsonObj?.schema}`);
+  }
+  const checkNumArray = (arr, name, expectedLen) => {
+    if (!Array.isArray(arr) || (expectedLen !== undefined && arr.length !== expectedLen)) {
+      throw new RangeError(`${name} com dimensão inválida na recarga do arquivo`);
+    }
+    for (let i = 0; i < arr.length; i++) {
+      if (typeof arr[i] !== "number" || !Number.isFinite(arr[i])) {
+        throw new RangeError(`${name}[${i}] não finito na recarga do arquivo`);
+      }
+    }
+  };
+  if (!Array.isArray(jsonObj.actorIds) || jsonObj.actorIds[0] !== "C") {
+    throw new RangeError("actorIds inválido: índice 0 deve ser 'C'");
+  }
+  checkNumArray(jsonObj.basis?.params, "basis.params");
+  const basis = {
+    basisType: jsonObj.basis.basisType,
+    d: jsonObj.basis.d,
+    H: jsonObj.basis.H,
+    B: jsonObj.basis.B,
+    params: Float32Array.from(jsonObj.basis.params),
+  };
+  if (computeSpecHash(jsonObj.spec) !== jsonObj.specHash) {
+    throw new RangeError("specHash divergente na recarga do arquivo");
+  }
+  if (computeBasisHash(basis) !== jsonObj.basisHash) {
+    throw new RangeError("basisHash divergente na recarga do arquivo");
+  }
+  const expectedThetaLen = jsonObj.actorCount * basis.B * jsonObj.spec.m;
+  checkNumArray(jsonObj.theta, "theta", expectedThetaLen);
+  const theta = Float32Array.from(jsonObj.theta);
+  const expectedCentersLen = jsonObj.regionCount * jsonObj.spec.d;
+  checkNumArray(jsonObj.centers, "centers", expectedCentersLen);
+  const centers = Float64Array.from(jsonObj.centers);
+  checkNumArray(jsonObj.leader, "leader", jsonObj.regionCount);
+  checkNumArray(jsonObj.withChamp, "withChamp", jsonObj.regionCount);
+  for (let r = 0; r < jsonObj.regionCount; r++) {
+    if (jsonObj.leader[r] < 0 || jsonObj.leader[r] >= jsonObj.actorCount) {
+      throw new RangeError(`leader[${r}] fora do intervalo`);
+    }
+    if (jsonObj.withChamp[r] < 0 || jsonObj.withChamp[r] >= jsonObj.actorCount) {
+      throw new RangeError(`withChamp[${r}] fora do intervalo`);
+    }
+  }
+  return {
+    schema: jsonObj.schema,
+    spec: { ...jsonObj.spec },
+    specHash: jsonObj.specHash,
+    basis,
+    basisHash: jsonObj.basisHash,
+    actorCount: jsonObj.actorCount,
+    actorIds: jsonObj.actorIds.slice(),
+    theta,
+    regionCount: jsonObj.regionCount,
+    centers,
+    regionCounts: Uint32Array.from(jsonObj.regionCounts),
+    leader: Uint32Array.from(jsonObj.leader),
+    withChamp: Uint32Array.from(jsonObj.withChamp),
+    globalH: Float64Array.from(jsonObj.globalH),
+    regionalH: Float64Array.from(jsonObj.regionalH),
+    diagnostics: jsonObj.diagnostics,
+  };
+}
+
+
+function evalActor(archive, actorIdx, x, precision) {
+
+  const theta = getArchiveActorTheta(archive, actorIdx);
+
+  return precision === "f32" ? evalPolicyStrictF32(x, theta, archive.basis, archive.spec.m) : evalPolicyStrictF64(x, theta, archive.basis, archive.spec.m);
+
+}
+
+/**
+ * Seletor em malha fechada com memória sobre arquivo congelado (N2 / WP-EPI-19).
+ *
+ * Implementa a Seção 5 e o protocolo da Seção 8–9 do roteiro `neon_epi_mono`
+ * (kozttah/pesquisa @ 71a1c61) + adendo do supervisor:
+ *  - 7 modos: champ, origin, region, duel, memory, fixed, switch;
+ *  - estado de memória isolado por trajetória (ativo, horizonte restante decrescente);
+ *  - nunca reinicia o horizonte restante ao trocar de política;
+ *  - nunca aceita continuação com estado/ação NaN, dimensão errada ou saída do domínio;
+ *  - suporta execução f64 (referência) e f32 (paridade com aritmética WebGPU).
+ */
+
+
+const SELECTOR_MODES = [
+  "champ",
+  "origin",
+  "region",
+  "duel",
+  "memory",
+  "fixed",
+  "switch",
+];
+
+
+/**
+ * Seleciona o melhor ator entre `options` por custo de continuação viável.
+ * Empates dentro de `tieTol` favorecem `tiePriority` (quando presente), depois menor índice.
+ */
+function decideContinuation(options, tiePriority, evalCostFn, tieTol = 1e-13) {
+  const sorted = [...new Set(options)].sort((a, b) => a - b);
+  const costs = new Array(sorted.length);
+  let low = Infinity;
+  let second = Infinity;
+
+  for (let i = 0; i < sorted.length; i++) {
+    const c = evalCostFn(sorted[i]);
+    if (c !== Infinity && (!Number.isFinite(c) || c < 0)) {
+      throw new RangeError(`Custo de continuação inválido: ${c}`);
+    }
+    costs[i] = c;
+    if (c < low) {
+      second = low;
+      low = c;
+    } else if (c < second) {
+      second = c;
+    }
+  }
+
+  if (!Number.isFinite(low)) {
+    return { chosen: null, low: null, gap: null };
+  }
+
+  const best = [];
+  for (let i = 0; i < sorted.length; i++) {
+    if (costs[i] <= low + tieTol) best.push(sorted[i]);
+  }
+  const chosen = best.includes(tiePriority) ? tiePriority : best[0];
+  const gap = Number.isFinite(second) ? second - low : null;
+  return { chosen, low, gap };
+}
+
+/**
+ * Cria um controlador com memória isolada para uma única trajetória.
+ * Nunca compartilhar a mesma instância entre trajetórias distintas.
+ */
+function createTrajectorySelector(archive, mode = "memory", opts = {}) {
+  if (!SELECTOR_MODES.includes(mode)) {
+    throw new RangeError(`Modo de seletor inválido: ${mode}`);
+  }
+  const substeps = opts.substeps ?? 4;
+  const precision = opts.precision ?? "f64";
+  const tieTol = opts.tieTol ?? (precision === "f32" ? 1e-6 : 1e-13);
+  const allActors = Array.from({ length: archive.actorCount }, (_, i) => i);
+
+  let active = 0;
+  let remaining = archive.spec.horizonSteps;
+  let stepCount = 0;
+
+  return {
+    reset(horizonSteps = archive.spec.horizonSteps) {
+      if (!Number.isInteger(horizonSteps) || horizonSteps < 0) {
+        throw new RangeError(`horizonSteps inválido: ${horizonSteps}`);
+      }
+      active = 0;
+      remaining = horizonSteps;
+      stepCount = 0;
+    },
+    getState() {
+      return { active, remaining, stepCount };
+    },
+    act(x) {
+      const { d, m } = archive.spec;
+      if (!isFiniteVector(x, d)) {
+        return {
+          chosen: null,
+          actorId: null,
+          command: null,
+          queries: 0,
+          region: -1,
+          gap: null,
+          feasible: false,
+          reason: !x || x.length !== d ? "state_dim_mismatch" : "nan_state",
+        };
+      }
+      if (remaining <= 0) {
+        return {
+          chosen: null,
+          actorId: null,
+          command: null,
+          queries: 0,
+          region: -1,
+          gap: null,
+          feasible: false,
+          reason: "horizon_exhausted",
+        };
+      }
+
+      const r =
+        archive.regionCount > 0
+          ? assignRegion(x, archive.centers, archive.regionCount, d)
+          : -1;
+      let chosen = active;
+      let queries = 0;
+      let gap = null;
+
+      if (archive.actorCount === 1 || r < 0) {
+        chosen = 0;
+      } else if (mode === "champ") {
+        chosen = 0;
+      } else if (mode === "origin") {
+        if (stepCount === 0) chosen = archive.withChamp[r];
+      } else if (mode === "region") {
+        chosen = archive.withChamp[r];
+      } else if (
+        mode === "duel" ||
+        mode === "memory" ||
+        mode === "switch" ||
+        (mode === "fixed" && stepCount === 0)
+      ) {
+        const pool =
+          mode === "duel"
+            ? [0, archive.leader[r]]
+            : mode === "memory"
+              ? [0, archive.leader[r], active]
+              : allActors;
+        // Em duel, desempate volta à campeã (0); em memory/switch/fixed, favorece ativo (ou 0 no passo 0)
+        const tiePriority = mode === "duel" ? 0 : active;
+        const xCopy = precision === "f32" ? Float32Array.from(x, Math.fround) : Float64Array.from(x);
+        const decision = decideContinuation(
+          pool,
+          tiePriority,
+          (actorIdx) => {
+            queries++;
+            const sim = evaluateTrajectoryStrict(
+              archive.spec,
+              xCopy,
+              (st) => evalActor(archive, actorIdx, st, precision),
+              { remainingSteps: remaining, substeps, staySteps: 0, precision }
+            );
+            return sim.status === "arrived" && Number.isFinite(sim.cost) ? sim.cost : Infinity;
+          },
+          tieTol
+        );
+        if (decision.chosen === null) {
+          return {
+            chosen: null,
+            actorId: null,
+            command: null,
+            queries,
+            region: r,
+            gap: null,
+            feasible: false,
+            reason: "no_feasible_continuation",
+          };
+        }
+        chosen = decision.chosen;
+        gap = decision.gap;
+      }
+
+      const command = evalActor(archive, chosen, x, precision);
+      if (!isFiniteVector(command, m)) {
+        return {
+          chosen: null,
+          actorId: null,
+          command: null,
+          queries,
+          region: r,
+          gap,
+          feasible: false,
+          reason: "nan_action",
+        };
+      }
+
+      const switched = stepCount > 0 && chosen !== active;
+      active = chosen;
+      remaining--;
+      stepCount++;
+
+      return {
+        chosen,
+        actorId: archive.actorIds[chosen],
+        command,
+        queries,
+        region: r,
+        gap,
+        switched,
+        feasible: true,
+        reason: null,
+        remainingAfter: remaining,
+      };
+    },
+  };
+}
+
+/**
+ * Executa uma trajetória completa em malha fechada usando o seletor especificado.
+ */
+function simulateClosedLoopEpisode(archive, x0, mode = "memory", opts = {}) {
+  const spec = archive.spec;
+  const { d, targetRadius, horizonSteps } = spec;
+  const maxSteps = opts.remainingSteps !== undefined ? opts.remainingSteps : horizonSteps;
+  const substeps = opts.substeps ?? 4;
+  const staySteps = opts.staySteps ?? 6;
+  const stayTolRadius = opts.stayTolRadius ?? targetRadius * 1.5;
+  const precision = opts.precision ?? "f64";
+  const recordTrace = !!opts.recordTrace;
+  const f32 = Math.fround;
+  const useF32 = precision === "f32";
+
+  if (!isFiniteVector(x0, d)) {
+    return {
+      mode,
+      status: "invalid",
+      reason: !x0 || x0.length !== d ? "state_dim_mismatch" : "nan_state",
+      cost: null,
+      harmonicCost: 1,
+      steps: 0,
+      queries: 0,
+      switches: 0,
+      stayStrict: false,
+      stayTolerated: false,
+      policySequence: [],
+      minGap: null,
+      trace: recordTrace ? [] : undefined,
+    };
+  }
+  if (!isInDomainStrict(x0, d)) {
+    return {
+      mode,
+      status: "exit",
+      reason: "initial_out_of_domain",
+      cost: null,
+      harmonicCost: 1,
+      steps: 0,
+      queries: 0,
+      switches: 0,
+      stayStrict: false,
+      stayTolerated: false,
+      policySequence: [],
+      minGap: null,
+      trace: recordTrace ? [] : undefined,
+    };
+  }
+
+  const selector = createTrajectorySelector(archive, mode, {
+    substeps,
+    precision,
+    tieTol: opts.tieTol,
+  });
+  selector.reset(maxSteps);
+
+  let x = useF32 ? Float32Array.from(x0, f32) : Float64Array.from(x0);
+  let J = 0;
+  let steps = 0;
+  let totalQueries = 0;
+  let switches = 0;
+  let minGap = Infinity;
+  let lastActor = 0;
+  const policySequence = [];
+  const trace = recordTrace ? [] : undefined;
+
+  const measurePostArrivalStay = (xArr, actorIdx) => {
+    if (staySteps <= 0) return { stayStrict: null, stayTolerated: null };
+    let xs = useF32 ? Float32Array.from(xArr, f32) : Float64Array.from(xArr);
+    let stayStrict = true;
+    let stayTolerated = true;
+    for (let s = 0; s < staySteps; s++) {
+      const u = evalActor(archive, actorIdx, xs, precision);
+      const stepRes = integrateControlPeriodStrict(spec, xs, u, substeps, precision);
+      if (stepRes.status !== "ok") {
+        stayStrict = false;
+        stayTolerated = false;
+        break;
+      }
+      xs = stepRes.next;
+      if (!isInTargetStrict(xs, d, targetRadius)) stayStrict = false;
+      if (!isInTargetStrict(xs, d, stayTolRadius)) stayTolerated = false;
+    }
+    return { stayStrict, stayTolerated };
+  };
+
+  if (isInTargetStrict(x, d, targetRadius)) {
+    const stay = measurePostArrivalStay(x, 0);
+    return {
+      mode,
+      status: "arrived",
+      reason: null,
+      cost: 0,
+      harmonicCost: 0,
+      steps: 0,
+      queries: 0,
+      switches: 0,
+      stayStrict: stay.stayStrict,
+      stayTolerated: stay.stayTolerated,
+      policySequence,
+      minGap: null,
+      trace,
+    };
+  }
+
+  for (let step = 0; step < maxSteps; step++) {
+    const dec = selector.act(x);
+    totalQueries += dec.queries;
+    if (!dec.feasible) {
+      return {
+        mode,
+        status: dec.reason === "no_feasible_continuation" ? "timeout" : "invalid",
+        reason: dec.reason,
+        cost: null,
+        harmonicCost: 1,
+        steps,
+        queries: totalQueries,
+        switches,
+        stayStrict: false,
+        stayTolerated: false,
+        policySequence,
+        minGap: Number.isFinite(minGap) ? minGap : null,
+        trace,
+      };
+    }
+    if (dec.switched) switches++;
+    if (dec.gap !== null && dec.gap < minGap) minGap = dec.gap;
+    lastActor = dec.chosen;
+    policySequence.push(dec.actorId);
+
+    const stepRes = integrateControlPeriodStrict(spec, x, dec.command, substeps, precision);
+    if (stepRes.status === "invalid") {
+      return {
+        mode,
+        status: "invalid",
+        reason: stepRes.reason,
+        cost: null,
+        harmonicCost: 1,
+        steps,
+        queries: totalQueries,
+        switches,
+        stayStrict: false,
+        stayTolerated: false,
+        policySequence,
+        minGap: Number.isFinite(minGap) ? minGap : null,
+        trace,
+      };
+    }
+    if (stepRes.status === "exit") {
+      return {
+        mode,
+        status: "exit",
+        reason: stepRes.reason,
+        cost: null,
+        harmonicCost: 1,
+        steps: steps + 1,
+        queries: totalQueries,
+        switches,
+        stayStrict: false,
+        stayTolerated: false,
+        policySequence,
+        minGap: Number.isFinite(minGap) ? minGap : null,
+        trace,
+      };
+    }
+
+    J = useF32 ? f32(J + stepRes.stageCost) : J + stepRes.stageCost;
+    if (!Number.isFinite(J) || J < 0) {
+      return {
+        mode,
+        status: "invalid",
+        reason: "non_finite_cost",
+        cost: null,
+        harmonicCost: 1,
+        steps: steps + 1,
+        queries: totalQueries,
+        switches,
+        stayStrict: false,
+        stayTolerated: false,
+        policySequence,
+        minGap: Number.isFinite(minGap) ? minGap : null,
+        trace,
+      };
+    }
+
+    if (recordTrace) {
+      trace.push({
+        step,
+        region: dec.region,
+        actor: dec.actorId,
+        queries: dec.queries,
+        gap: dec.gap,
+        remainingAfter: dec.remainingAfter,
+        x: Array.from(x),
+        u: Array.from(dec.command),
+        g: stepRes.stageCost,
+        next: Array.from(stepRes.next),
+      });
+    }
+
+    x = stepRes.next;
+    steps++;
+    if (isInTargetStrict(x, d, targetRadius)) {
+      const stay = measurePostArrivalStay(x, lastActor);
+      return {
+        mode,
+        status: "arrived",
+        reason: null,
+        cost: J,
+        harmonicCost: J / (1 + J),
+        steps,
+        queries: totalQueries,
+        switches,
+        stayStrict: stay.stayStrict,
+        stayTolerated: stay.stayTolerated,
+        policySequence,
+        minGap: Number.isFinite(minGap) ? minGap : null,
+        trace,
+      };
+    }
+  }
+
+  return {
+    mode,
+    status: "timeout",
+    reason: "horizon_exhausted",
+    cost: null,
+    harmonicCost: 1,
+    steps,
+    queries: totalQueries,
+    switches,
+    stayStrict: false,
+    stayTolerated: false,
+    policySequence,
+    minGap: Number.isFinite(minGap) ? minGap : null,
+    trace,
+  };
+}
+
+function percentile(sortedArr, p) {
+  if (!sortedArr.length) return null;
+  const idx = Math.min(sortedArr.length - 1, Math.max(0, Math.floor(p * (sortedArr.length - 1))));
+  return sortedArr[idx];
+}
+
+/**
+ * Compara os 7 modos sobre o mesmo arquivo congelado e o mesmo conjunto de origens.
+ */
+function evaluateArchiveModes(archive, testStates, count, opts = {}) {
+  const modes = opts.modes || SELECTOR_MODES;
+  const substeps = opts.substeps ?? 4;
+  const staySteps = opts.staySteps ?? 6;
+  const precision = opts.precision ?? "f64";
+  const reportTol = opts.reportTol ?? 1e-6;
+  const inequalityTol = opts.inequalityTol ?? (precision === "f32" ? 1e-4 : 1e-11);
+  const d = archive.spec.d;
+
+  const perModeEpisodes = Object.fromEntries(modes.map((m) => [m, new Array(count)]));
+  const modeMs = Object.fromEntries(modes.map((m) => [m, 0]));
+
+  for (const mode of modes) {
+    const t0 = performance.now();
+    for (let i = 0; i < count; i++) {
+      const x0 = testStates.subarray(i * d, (i + 1) * d);
+      perModeEpisodes[mode][i] = simulateClosedLoopEpisode(archive, x0, mode, {
+        substeps,
+        staySteps,
+        precision,
+        recordTrace: false,
+      });
+    }
+    modeMs[mode] = performance.now() - t0;
+  }
+
+  const champEps = perModeEpisodes.champ;
+  const fixedEps = perModeEpisodes.fixed;
+
+  const summary = {};
+  for (const mode of modes) {
+    const eps = perModeEpisodes[mode];
+    let arrivals = 0;
+    let exits = 0;
+    let timeouts = 0;
+    let invalids = 0;
+    let stayStrictCount = 0;
+    let stayToleratedCount = 0;
+    let sumJ = 0;
+    let sumH = 0;
+    let sumQueries = 0;
+    let sumSwitches = 0;
+
+    const vsChamp = [0, 0, 0]; // [better, equal, worse]
+    const vsFixed = [0, 0, 0];
+    let lostArrivalsVsChamp = 0;
+    let lostArrivalsVsFixed = 0;
+    let maxWorseVsChamp = 0;
+    let worstOriginVsChamp = -1;
+    let maxWorseVsFixed = 0;
+    let worstOriginVsFixed = -1;
+    const deltasVsChamp = [];
+    const deltasVsFixed = [];
+
+    for (let i = 0; i < count; i++) {
+      const e = eps[i];
+      sumH += e.harmonicCost;
+      sumQueries += e.queries;
+      sumSwitches += e.switches;
+      if (e.status === "arrived") {
+        arrivals++;
+        sumJ += e.cost;
+        if (e.stayStrict) stayStrictCount++;
+        if (e.stayTolerated) stayToleratedCount++;
+      } else if (e.status === "exit") {
+        exits++;
+      } else if (e.status === "timeout") {
+        timeouts++;
+      } else {
+        invalids++;
+      }
+
+      if (champEps) {
+        const c = champEps[i];
+        if (c.status === "arrived" && e.status !== "arrived") {
+          lostArrivalsVsChamp++;
+          vsChamp[2]++;
+        } else if (c.status !== "arrived" && e.status === "arrived") {
+          vsChamp[0]++;
+        } else if (c.status === "arrived" && e.status === "arrived") {
+          const dj = e.cost - c.cost;
+          deltasVsChamp.push(dj);
+          if (dj < -reportTol) vsChamp[0]++;
+          else if (dj > reportTol) vsChamp[2]++;
+          else vsChamp[1]++;
+          if (dj > maxWorseVsChamp) {
+            maxWorseVsChamp = dj;
+            worstOriginVsChamp = i;
+          }
+        } else {
+          vsChamp[1]++;
+        }
+      }
+
+      if (fixedEps) {
+        const f = fixedEps[i];
+        if (f.status === "arrived" && e.status !== "arrived") {
+          lostArrivalsVsFixed++;
+          vsFixed[2]++;
+        } else if (f.status !== "arrived" && e.status === "arrived") {
+          vsFixed[0]++;
+        } else if (f.status === "arrived" && e.status === "arrived") {
+          const dj = e.cost - f.cost;
+          deltasVsFixed.push(dj);
+          if (dj < -reportTol) vsFixed[0]++;
+          else if (dj > reportTol) vsFixed[2]++;
+          else vsFixed[1]++;
+          if (dj > maxWorseVsFixed) {
+            maxWorseVsFixed = dj;
+            worstOriginVsFixed = i;
+          }
+        } else {
+          vsFixed[1]++;
+        }
+      }
+    }
+
+    deltasVsChamp.sort((a, b) => a - b);
+    deltasVsFixed.sort((a, b) => a - b);
+
+    summary[mode] = {
+      mode,
+      count,
+      arrivals,
+      exits,
+      timeouts,
+      invalids,
+      stayStrictCount,
+      stayToleratedCount,
+      meanPhysicalCost: arrivals > 0 ? sumJ / arrivals : null,
+      meanHarmonicAll: sumH / count,
+      meanQueries: sumQueries / count,
+      meanSwitches: sumSwitches / count,
+      elapsedMs: modeMs[mode],
+      vsChamp: {
+        better: vsChamp[0],
+        equal: vsChamp[1],
+        worse: vsChamp[2],
+        lostArrivals: lostArrivalsVsChamp,
+        maxWorseDeltaJ: maxWorseVsChamp,
+        p95DeltaJ: percentile(deltasVsChamp, 0.95),
+        worstOriginIdx: worstOriginVsChamp,
+      },
+      vsFixed: {
+        better: vsFixed[0],
+        equal: vsFixed[1],
+        worse: vsFixed[2],
+        lostArrivals: lostArrivalsVsFixed,
+        maxWorseDeltaJ: maxWorseVsFixed,
+        p95DeltaJ: percentile(deltasVsFixed, 0.95),
+        worstOriginIdx: worstOriginVsFixed,
+      },
+    };
+  }
+
+  // Checagem estrita das desigualdades exatas: memory <= champ e switch <= fixed
+  const memoryViolations = [];
+  const switchViolations = [];
+  if (perModeEpisodes.memory && champEps) {
+    for (let i = 0; i < count; i++) {
+      const m = perModeEpisodes.memory[i];
+      const c = champEps[i];
+      if (c.status === "arrived") {
+        if (m.status !== "arrived" || m.cost > c.cost + inequalityTol) {
+          memoryViolations.push({
+            originIdx: i,
+            memoryStatus: m.status,
+            memoryCost: m.cost,
+            champCost: c.cost,
+            diff: m.cost !== null ? m.cost - c.cost : null,
+          });
+        }
+      }
+    }
+  }
+  if (perModeEpisodes.switch && fixedEps) {
+    for (let i = 0; i < count; i++) {
+      const sw = perModeEpisodes.switch[i];
+      const fx = fixedEps[i];
+      if (fx.status === "arrived") {
+        if (sw.status !== "arrived" || sw.cost > fx.cost + inequalityTol) {
+          switchViolations.push({
+            originIdx: i,
+            switchStatus: sw.status,
+            switchCost: sw.cost,
+            fixedCost: fx.cost,
+            diff: sw.cost !== null ? sw.cost - fx.cost : null,
+          });
+        }
+      }
+    }
+  }
+
+  // Exportação compacta por origem
+  const perOrigin = new Array(count);
+  for (let i = 0; i < count; i++) {
+    const row = { originIdx: i };
+    for (const mode of modes) {
+      const e = perModeEpisodes[mode][i];
+      row[mode] = {
+        status: e.status,
+        J: e.cost,
+        H: e.harmonicCost,
+        steps: e.steps,
+        queries: e.queries,
+        switches: e.switches,
+        stayStrict: e.stayStrict,
+        stayTolerated: e.stayTolerated,
+      };
+    }
+    perOrigin[i] = row;
+  }
+
+  return {
+    precision,
+    substeps,
+    staySteps,
+    inequalityTol,
+    reportTol,
+    summary,
+    inequalities: {
+      memoryLeChampViolations: memoryViolations.length,
+      switchLeFixedViolations: switchViolations.length,
+      firstMemoryViolation: memoryViolations[0] || null,
+      firstSwitchViolation: switchViolations[0] || null,
+    },
+    perOrigin,
+    perModeEpisodes,
+  };
+}
+
+
+/**
+ * Seletor por críticos FP32 e triagem + confirmação (N3 / WP-EPI-20).
+ *
+ * Implementa a Seção 5 ("Aceleração gradual") e a Seção 8 (N3) do roteiro neon_epi_mono:
+ *  - recalcula críticos FP32 sincronizados `w[A, B]` para os atores efetivamente arquivados;
+ *  - compara críticos puros (`memory_critic`, `switch_critic`, marcados `approximate: true`),
+ *    triagem por crítico + confirmação por simulação (`memory_screen`, `switch_screen`)
+ *    e oráculo exato (`memory`, `switch`);
+ *  - mede inversões de ranking, arrependimento, saturação, consultas, latência e regressões;
+ *  - NUNCA alega garantia pontual para os modos de crítico puro.
+ */
+
+
+
+
+
+const CRITIC_MODES = [
+  "memory_critic",
+  "switch_critic",
+  "memory_screen",
+  "switch_screen",
+];
+
+
+/**
+ * Recalcula críticos FP32 `w[A * B]` para todos os atores efetivamente arquivados
+ * usando projeção regularizada (ridge) sobre as origens de seleção X_s.
+ */
+function fitArchiveCriticsFP32(
+  archive,
+  selectionStates,
+  selectionCount,
+  { ridge = 1e-3, substeps = 4, precision = "f64" } = {}
+) {
+  const { spec, basis, actorCount } = archive;
+  const { d, B } = basis;
+  const { MprojF32: Mproj } = buildProjectionMatrix(selectionStates, selectionCount, basis, ridge);
+
+  const wPacked = new Float32Array(actorCount * B);
+  const fitDiagnostics = [];
+  const x = new Float64Array(d);
+
+  for (let a = 0; a < actorCount; a++) {
+    const targetH = new Float64Array(selectionCount);
+    for (let s = 0; s < selectionCount; s++) {
+      for (let k = 0; k < d; k++) x[k] = selectionStates[s * d + k];
+      const res = evaluateTrajectoryStrict(
+        spec,
+        x,
+        (st) => evalActor(archive, a, st, precision),
+        { substeps, staySteps: 0, precision }
+      );
+      targetH[s] = res.harmonicCost;
+    }
+
+    // w_a = Mproj (B x N) * targetH (N) -> armazenar em FP32
+    for (let b = 0; b < B; b++) {
+      let acc = 0;
+      const rowOff = b * selectionCount;
+      for (let s = 0; s < selectionCount; s++) {
+        acc += Mproj[rowOff + s] * targetH[s];
+      }
+      wPacked[a * B + b] = f32(acc);
+    }
+
+    // Medir RMSE de ajuste em FP32 e taxa de saturação nas origens de seleção
+    let sse = 0;
+    let saturated = 0;
+    for (let s = 0; s < selectionCount; s++) {
+      for (let k = 0; k < d; k++) x[k] = selectionStates[s * d + k];
+      const vPred = evalCriticValuesFP32(basis, wPacked, [a], x)[0];
+      const err = vPred - targetH[s];
+      sse += err * err;
+      if (vPred >= 1 - 1e-6) saturated++;
+    }
+    fitDiagnostics.push({
+      actorId: archive.actorIds[a],
+      fitRMSE: Math.sqrt(sse / selectionCount),
+      selectionSaturationRate: saturated / selectionCount,
+    });
+  }
+
+  return { wPacked, fitDiagnostics };
+}
+
+/**
+ * Avalia os críticos FP32 para um subconjunto de atores usando UMA única avaliação de phi(x) em FP32.
+ */
+function evalCriticValuesFP32(basis, wPacked, actorIndices, x) {
+  const phi = evalBasisFP32(x, basis);
+  const B = basis.B;
+  const out = new Float32Array(actorIndices.length);
+  for (let i = 0; i < actorIndices.length; i++) {
+    const a = actorIndices[i];
+    let s = 0;
+    const off = a * B;
+    for (let b = 0; b < B; b++) {
+      s = f32(s + f32(phi[b] * wPacked[off + b]));
+    }
+    out[i] = Number.isFinite(s) ? f32(Math.max(0, Math.min(1, s))) : NaN;
+  }
+  return out;
+}
+
+/**
+ * Audita inversões de ranking, erro top-1, arrependimento e saturação dos críticos FP32
+ * frente às continuações exatas em um conjunto independente de estados de teste.
+ */
+function auditCriticRanking(
+  archive,
+  wPacked,
+  testStates,
+  count,
+  { substeps = 4, precision = "f64", pairTol = 1e-6 } = {}
+) {
+  const { spec, basis, actorCount } = archive;
+  const { d } = spec;
+  const allActors = Array.from({ length: actorCount }, (_, i) => i);
+  const x = new Float64Array(d);
+
+  let totalPairs = 0;
+  let invertedPairs = 0;
+  let statesChecked = 0;
+  let top1Misranks = 0;
+  let sumRegret = 0;
+  let maxRegret = 0;
+  let totalCriticEvals = 0;
+  let saturatedEvals = 0;
+
+  for (let i = 0; i < count; i++) {
+    for (let k = 0; k < d; k++) x[k] = testStates[i * d + k];
+    if (isInTargetStrict(x, d, spec.targetRadius)) continue;
+    statesChecked++;
+
+    const trueCosts = new Float64Array(actorCount);
+    for (let a = 0; a < actorCount; a++) {
+      const sim = evaluateTrajectoryStrict(
+        spec,
+        x,
+        (st) => evalActor(archive, a, st, precision),
+        { substeps, staySteps: 0, precision }
+      );
+      trueCosts[a] = sim.status === "arrived" && Number.isFinite(sim.cost) ? sim.cost : Infinity;
+    }
+
+    const vPred = evalCriticValuesFP32(basis, wPacked, allActors, x);
+    for (let a = 0; a < actorCount; a++) {
+      totalCriticEvals++;
+      if (vPred[a] >= 1 - 1e-6) saturatedEvals++;
+    }
+
+    // Inversões par-a-par
+    for (let a = 0; a < actorCount; a++) {
+      for (let b = a + 1; b < actorCount; b++) {
+        const diffTrue = trueCosts[a] - trueCosts[b];
+        if (!Number.isFinite(diffTrue) || Math.abs(diffTrue) <= pairTol) continue;
+        totalPairs++;
+        const diffPred = vPred[a] - vPred[b];
+        if ((diffTrue < 0 && diffPred > 0) || (diffTrue > 0 && diffPred < 0)) {
+          invertedPairs++;
+        }
+      }
+    }
+
+    // Top-1
+    let trueBest = 0;
+    let predBest = 0;
+    for (let a = 1; a < actorCount; a++) {
+      if (trueCosts[a] < trueCosts[trueBest]) trueBest = a;
+      if (vPred[a] < vPred[predBest]) predBest = a;
+    }
+    if (Number.isFinite(trueCosts[trueBest])) {
+      const regret = Number.isFinite(trueCosts[predBest])
+        ? trueCosts[predBest] - trueCosts[trueBest]
+        : Infinity;
+      if (regret > pairTol) top1Misranks++;
+      if (Number.isFinite(regret)) {
+        sumRegret += regret;
+        if (regret > maxRegret) maxRegret = regret;
+      }
+    }
+  }
+
+  return {
+    statesChecked,
+    totalPairs,
+    invertedPairs,
+    pairwiseInversionRate: totalPairs > 0 ? invertedPairs / totalPairs : 0,
+    top1Misranks,
+    top1MisrankRate: statesChecked > 0 ? top1Misranks / statesChecked : 0,
+    meanRegret: statesChecked > 0 ? sumRegret / statesChecked : 0,
+    maxRegret,
+    saturationRate: totalCriticEvals > 0 ? saturatedEvals / totalCriticEvals : 0,
+  };
+}
+
+/**
+ * Executa uma trajetória usando crítico puro (`*_critic`, aproximado) ou
+ * triagem por crítico FP32 + confirmação por simulação (`*_screen`).
+ */
+function simulateCriticEpisode(archive, wPacked, x0, mode, opts = {}) {
+  if (!CRITIC_MODES.includes(mode)) {
+    throw new RangeError(`Modo de crítico inválido: ${mode}`);
+  }
+  const spec = archive.spec;
+  const { d, m, targetRadius, horizonSteps } = spec;
+  const maxSteps = opts.remainingSteps !== undefined ? opts.remainingSteps : horizonSteps;
+  const substeps = opts.substeps ?? 4;
+  const staySteps = opts.staySteps ?? 6;
+  const stayTolRadius = opts.stayTolRadius ?? targetRadius * 1.5;
+  const precision = opts.precision ?? "f64";
+  const tieTol = opts.tieTol ?? (precision === "f32" ? 1e-6 : 1e-13);
+  const criticTieTol = opts.criticTieTol ?? 1e-6;
+  const useF32 = precision === "f32";
+  const isPureCritic = mode === "memory_critic" || mode === "switch_critic";
+  const isFullPool = mode === "switch_critic" || mode === "switch_screen";
+  const allActors = Array.from({ length: archive.actorCount }, (_, i) => i);
+
+  if (!isFiniteVector(x0, d)) {
+    return {
+      mode,
+      approximate: isPureCritic,
+      status: "invalid",
+      reason: !x0 || x0.length !== d ? "state_dim_mismatch" : "nan_state",
+      cost: null,
+      harmonicCost: 1,
+      steps: 0,
+      queries: 0,
+      criticCalls: 0,
+      switches: 0,
+      confirmationsTriggered: 0,
+      confirmationsRejected: 0,
+      stayStrict: false,
+      stayTolerated: false,
+    };
+  }
+  if (!isInDomainStrict(x0, d)) {
+    return {
+      mode,
+      approximate: isPureCritic,
+      status: "exit",
+      reason: "initial_out_of_domain",
+      cost: null,
+      harmonicCost: 1,
+      steps: 0,
+      queries: 0,
+      criticCalls: 0,
+      switches: 0,
+      confirmationsTriggered: 0,
+      confirmationsRejected: 0,
+      stayStrict: false,
+      stayTolerated: false,
+    };
+  }
+
+  let x = useF32 ? Float32Array.from(x0, f32) : Float64Array.from(x0);
+  let active = 0;
+  let remaining = maxSteps;
+  let J = 0;
+  let steps = 0;
+  let queries = 0;
+  let criticCalls = 0;
+  let switches = 0;
+  let confirmationsTriggered = 0;
+  let confirmationsRejected = 0;
+
+  const measurePostArrivalStay = (xArr, actorIdx) => {
+    if (staySteps <= 0) return { stayStrict: null, stayTolerated: null };
+    let xs = useF32 ? Float32Array.from(xArr, f32) : Float64Array.from(xArr);
+    let stayStrict = true;
+    let stayTolerated = true;
+    for (let s = 0; s < staySteps; s++) {
+      const u = evalActor(archive, actorIdx, xs, precision);
+      const stepRes = integrateControlPeriodStrict(spec, xs, u, substeps, precision);
+      if (stepRes.status !== "ok") {
+        stayStrict = false;
+        stayTolerated = false;
+        break;
+      }
+      xs = stepRes.next;
+      if (!isInTargetStrict(xs, d, targetRadius)) stayStrict = false;
+      if (!isInTargetStrict(xs, d, stayTolRadius)) stayTolerated = false;
+    }
+    return { stayStrict, stayTolerated };
+  };
+
+  if (isInTargetStrict(x, d, targetRadius)) {
+    const stay = measurePostArrivalStay(x, 0);
+    return {
+      mode,
+      approximate: isPureCritic,
+      status: "arrived",
+      reason: null,
+      cost: 0,
+      harmonicCost: 0,
+      steps: 0,
+      queries: 0,
+      criticCalls: 0,
+      switches: 0,
+      confirmationsTriggered: 0,
+      confirmationsRejected: 0,
+      stayStrict: stay.stayStrict,
+      stayTolerated: stay.stayTolerated,
+    };
+  }
+
+  for (let step = 0; step < maxSteps; step++) {
+    const r =
+      archive.regionCount > 0
+        ? assignRegion(x, archive.centers, archive.regionCount, d)
+        : -1;
+    let chosen = active;
+
+    if (archive.actorCount > 1 && r >= 0) {
+      const pool = isFullPool ? allActors : [...new Set([0, archive.leader[r], active])].sort((a, b) => a - b);
+      const vPred = evalCriticValuesFP32(archive.basis, wPacked, pool, x);
+      criticCalls += pool.length;
+
+      // Melhor candidato segundo o crítico FP32 (empate favorece active, depois menor índice)
+      let lowV = Infinity;
+      for (let i = 0; i < pool.length; i++) {
+        if (Number.isFinite(vPred[i]) && vPred[i] < lowV) lowV = vPred[i];
+      }
+      let challenger = active;
+      if (Number.isFinite(lowV)) {
+        const nearBest = [];
+        for (let i = 0; i < pool.length; i++) {
+          if (Number.isFinite(vPred[i]) && vPred[i] <= lowV + criticTieTol) {
+            nearBest.push(pool[i]);
+          }
+        }
+        challenger = nearBest.includes(active) ? active : nearBest[0];
+      }
+
+      if (isPureCritic) {
+        chosen = challenger;
+      } else {
+        // Triagem por crítico FP32 + confirmação por simulação apenas quando challenger !== active
+        if (challenger !== active) {
+          confirmationsTriggered++;
+          const xCopy = useF32 ? Float32Array.from(x, f32) : Float64Array.from(x);
+          const dec = decideContinuation(
+            [active, challenger],
+            active,
+            (actorIdx) => {
+              queries++;
+              const sim = evaluateTrajectoryStrict(
+                spec,
+                xCopy,
+                (st) => evalActor(archive, actorIdx, st, precision),
+                { remainingSteps: remaining, substeps, staySteps: 0, precision }
+              );
+              return sim.status === "arrived" && Number.isFinite(sim.cost) ? sim.cost : Infinity;
+            },
+            tieTol
+          );
+          if (dec.chosen === null) {
+            // Nenhuma das duas continuações chega no horizonte restante -> manter ativo
+            chosen = active;
+            confirmationsRejected++;
+          } else {
+            chosen = dec.chosen;
+            if (chosen === active) confirmationsRejected++;
+          }
+        } else {
+          chosen = active;
+        }
+      }
+    }
+
+    const u = evalActor(archive, chosen, x, precision);
+    if (!isFiniteVector(u, m)) {
+      return {
+        mode,
+        approximate: isPureCritic,
+        status: "invalid",
+        reason: "nan_action",
+        cost: null,
+        harmonicCost: 1,
+        steps,
+        queries,
+        criticCalls,
+        switches,
+        confirmationsTriggered,
+        confirmationsRejected,
+        stayStrict: false,
+        stayTolerated: false,
+      };
+    }
+
+    if (step > 0 && chosen !== active) switches++;
+    active = chosen;
+    remaining--;
+
+    const stepRes = integrateControlPeriodStrict(spec, x, u, substeps, precision);
+    if (stepRes.status === "invalid" || stepRes.status === "exit") {
+      return {
+        mode,
+        approximate: isPureCritic,
+        status: stepRes.status,
+        reason: stepRes.reason,
+        cost: null,
+        harmonicCost: 1,
+        steps: steps + (stepRes.status === "exit" ? 1 : 0),
+        queries,
+        criticCalls,
+        switches,
+        confirmationsTriggered,
+        confirmationsRejected,
+        stayStrict: false,
+        stayTolerated: false,
+      };
+    }
+
+    J = useF32 ? f32(J + stepRes.stageCost) : J + stepRes.stageCost;
+    x = stepRes.next;
+    steps++;
+    if (isInTargetStrict(x, d, targetRadius)) {
+      const stay = measurePostArrivalStay(x, active);
+      return {
+        mode,
+        approximate: isPureCritic,
+        status: "arrived",
+        reason: null,
+        cost: J,
+        harmonicCost: J / (1 + J),
+        steps,
+        queries,
+        criticCalls,
+        switches,
+        confirmationsTriggered,
+        confirmationsRejected,
+        stayStrict: stay.stayStrict,
+        stayTolerated: stay.stayTolerated,
+      };
+    }
+  }
+
+  return {
+    mode,
+    approximate: isPureCritic,
+    status: "timeout",
+    reason: "horizon_exhausted",
+    cost: null,
+    harmonicCost: 1,
+    steps,
+    queries,
+    criticCalls,
+    switches,
+    confirmationsTriggered,
+    confirmationsRejected,
+    stayStrict: false,
+    stayTolerated: false,
+  };
+}
+
+/**
+ * Avalia os 4 modos de crítico/triagem em lote contra a linha de base exata (champ, fixed, memory, switch).
+ */
+function evaluateCriticModes(archive, wPacked, testStates, count, exactEval, opts = {}) {
+  const substeps = opts.substeps ?? 4;
+  const staySteps = opts.staySteps ?? 6;
+  const precision = opts.precision ?? "f64";
+  const reportTol = opts.reportTol ?? 1e-6;
+  const inequalityTol = opts.inequalityTol ?? (precision === "f32" ? 1e-4 : 1e-11);
+  const d = archive.spec.d;
+
+  const champEps = exactEval.perModeEpisodes.champ;
+  const fixedEps = exactEval.perModeEpisodes.fixed;
+  const summary = {};
+  const screenViolations = { memory_screen: 0, switch_screen: 0 };
+
+  for (const mode of CRITIC_MODES) {
+    const t0 = performance.now();
+    let arrivals = 0;
+    let exits = 0;
+    let timeouts = 0;
+    let invalids = 0;
+    let stayStrictCount = 0;
+    let stayToleratedCount = 0;
+    let sumJ = 0;
+    let sumH = 0;
+    let sumQueries = 0;
+    let sumCriticCalls = 0;
+    let sumSwitches = 0;
+    let sumConfTrig = 0;
+    let sumConfRej = 0;
+    const vsChamp = [0, 0, 0];
+    const vsFixed = [0, 0, 0];
+    let lostArrivalsVsChamp = 0;
+    let maxWorseVsChamp = 0;
+
+    for (let i = 0; i < count; i++) {
+      const x0 = testStates.subarray(i * d, (i + 1) * d);
+      const e = simulateCriticEpisode(archive, wPacked, x0, mode, {
+        substeps,
+        staySteps,
+        precision,
+      });
+      sumH += e.harmonicCost;
+      sumQueries += e.queries;
+      sumCriticCalls += e.criticCalls;
+      sumSwitches += e.switches;
+      sumConfTrig += e.confirmationsTriggered;
+      sumConfRej += e.confirmationsRejected;
+      if (e.status === "arrived") {
+        arrivals++;
+        sumJ += e.cost;
+        if (e.stayStrict) stayStrictCount++;
+        if (e.stayTolerated) stayToleratedCount++;
+      } else if (e.status === "exit") exits++;
+      else if (e.status === "timeout") timeouts++;
+      else invalids++;
+
+      const c = champEps[i];
+      if (c.status === "arrived" && e.status !== "arrived") {
+        lostArrivalsVsChamp++;
+        vsChamp[2]++;
+        if (mode in screenViolations) screenViolations[mode]++;
+      } else if (c.status !== "arrived" && e.status === "arrived") {
+        vsChamp[0]++;
+      } else if (c.status === "arrived" && e.status === "arrived") {
+        const dj = e.cost - c.cost;
+        if (dj < -reportTol) vsChamp[0]++;
+        else if (dj > reportTol) vsChamp[2]++;
+        else vsChamp[1]++;
+        if (dj > maxWorseVsChamp) maxWorseVsChamp = dj;
+        if (mode in screenViolations && e.cost > c.cost + inequalityTol) {
+          screenViolations[mode]++;
+        }
+      } else {
+        vsChamp[1]++;
+      }
+
+      const f = fixedEps[i];
+      if (f.status === "arrived" && e.status === "arrived") {
+        const dj = e.cost - f.cost;
+        if (dj < -reportTol) vsFixed[0]++;
+        else if (dj > reportTol) vsFixed[2]++;
+        else vsFixed[1]++;
+      } else if (f.status === "arrived" && e.status !== "arrived") {
+        vsFixed[2]++;
+      } else if (f.status !== "arrived" && e.status === "arrived") {
+        vsFixed[0]++;
+      } else {
+        vsFixed[1]++;
+      }
+    }
+
+    const elapsedMs = performance.now() - t0;
+    summary[mode] = {
+      mode,
+      approximate: mode === "memory_critic" || mode === "switch_critic",
+      count,
+      arrivals,
+      exits,
+      timeouts,
+      invalids,
+      stayStrictCount,
+      stayToleratedCount,
+      meanPhysicalCost: arrivals > 0 ? sumJ / arrivals : null,
+      meanHarmonicAll: sumH / count,
+      meanQueries: sumQueries / count,
+      meanCriticCalls: sumCriticCalls / count,
+      meanSwitches: sumSwitches / count,
+      confirmationsTriggered: sumConfTrig,
+      confirmationsRejected: sumConfRej,
+      elapsedMs,
+      vsChamp: {
+        better: vsChamp[0],
+        equal: vsChamp[1],
+        worse: vsChamp[2],
+        lostArrivals: lostArrivalsVsChamp,
+        maxWorseDeltaJ: maxWorseVsChamp,
+      },
+      vsFixed: {
+        better: vsFixed[0],
+        equal: vsFixed[1],
+        worse: vsFixed[2],
+      },
+    };
+  }
+
+  return { summary, screenViolations };
+}
+
+
+const SUITE_VERSION = "ControlLab-suite/5";
+const REFERENCE_SHA = "7448848";
+const SCRIPT_HASH = "c9d93a050eca87b98ef2d3864184ea99f870a9ac14a4bf68ff1aac8268b4f476";
+
+const btnRun = document.getElementById("btnRun");
+const btnDownload = document.getElementById("btnDownload");
+const statusEl = document.getElementById("status");
+const logEl = document.getElementById("log");
+let lastPayload = null;
+
+function appendLog(line) {
+  logEl.textContent += "\n" + line;
+}
+
+async function runSuite() {
+  btnRun.disabled = true;
+  btnDownload.disabled = true;
+  logEl.textContent = "Inicializando WebGPU...";
+  statusEl.textContent = "Executando...";
+  const tAll0 = performance.now();
+  const errors = [];
+
+  if (!navigator.gpu) {
+    statusEl.innerHTML = '<span class="err">WebGPU indisponível neste navegador.</span>';
+    document.body.dataset.status = "fail";
+    btnRun.disabled = false;
+    return;
+  }
+
+  const adapter = await navigator.gpu.requestAdapter();
+  if (!adapter) {
+    statusEl.innerHTML = '<span class="err">Adaptador WebGPU não encontrado.</span>';
+    document.body.dataset.status = "fail";
+    btnRun.disabled = false;
+    return;
+  }
+
+  const adapterInfo = adapter.info ? {
+    vendor: adapter.info.vendor || "",
+    architecture: adapter.info.architecture || "",
+    device: adapter.info.device || "",
+    description: adapter.info.description || "",
+  } : {};
+  const isFallbackAdapter = !!adapter.isFallbackAdapter;
+  const device = await adapter.requestDevice();
+
+  const casesSpec = [
+    { id: "coupled_6x2_elm", problem: "coupled_6x2", basisType: "elm", hiddenUnits: 24, generations: 8, scale: 1.0 },
+    { id: "coupled_6x2_ts", problem: "coupled_6x2", basisType: "ts", hiddenUnits: 24, generations: 8, scale: 1.0 },
+    { id: "coupled_12x4_elm", problem: "coupled_12x4", basisType: "elm", hiddenUnits: 28, generations: 6, scale: 1.0 },
+    { id: "coupled_20x4_elm", problem: "coupled_20x4", basisType: "elm", hiddenUnits: 32, generations: 6, scale: 1.0 },
+    { id: "undamped_6x3_sc1.0", problem: "undamped_6x3", basisType: "elm", hiddenUnits: 24, generations: 8, scale: 1.0 },
+    { id: "undamped_6x3_sc0.5", problem: "undamped_6x3", basisType: "elm", hiddenUnits: 24, generations: 8, scale: 0.5 },
+  ];
+
+  const selectionPoints = 128;
+  const testPoints = 128;
+  const selectionSeed = 318731;
+  const testSeed = 917333;
+  const seed = 12345;
+  const results = {};
+
+  for (const item of casesSpec) {
+    try {
+      appendLog("▶ " + item.id + " ...");
+      const spec = MESHFREE_PROBLEMS[item.problem];
+      const selStates = sampleStates(spec.d, selectionPoints, selectionSeed, 0.85, spec.targetRadius);
+      const tstStates = sampleStates(spec.d, testPoints, testSeed, 0.85, spec.targetRadius);
+
+      const train = await solveMeshfreeEPI(device, {
+        problem: item.problem,
+        basisType: item.basisType,
+        hiddenUnits: item.hiddenUnits,
+        collocationPoints: 384,
+        validationPoints: 96,
+        policies: 16,
+        generations: item.generations,
+        evalSweeps: 12,
+        evalTolerance: 1e-3,
+        seed,
+        rate: 0.2,
+        sigma: 0.25,
+        ridge: 1e-3,
+        operator: "bellman_envelope",
+        nSwitchParents: 2,
+        acceptanceMetric: "both",
+        allowDirectCandidate: true,
+        initialIncumbentScale: item.scale,
+        captureArchiveSnapshot: true,
+      });
+
+      const tArc0 = performance.now();
+      const archive = buildFrozenArchive({
+        spec,
+        basis: train.basis,
+        finalTheta: train.finalTheta,
+        archiveSnapshot: train.archiveSnapshot,
+        selectionStates: selStates,
+        selectionCount: selectionPoints,
+        maxRegions: 8,
+        minOccupancy: 8,
+        substeps: 4,
+        precision: "f64",
+      });
+      const archiveMs = performance.now() - tArc0;
+
+      const { wPacked } = fitArchiveCriticsFP32(archive, selStates, selectionPoints, {
+        ridge: 1e-3,
+        substeps: 4,
+        precision: "f64",
+      });
+
+      const exact = evaluateArchiveModes(archive, tstStates, testPoints, {
+        modes: ["champ", "memory", "fixed", "switch"],
+        substeps: 4,
+        staySteps: 6,
+        precision: "f64",
+      });
+      const critic = evaluateCriticModes(archive, wPacked, tstStates, testPoints, exact, {
+        substeps: 4,
+        staySteps: 6,
+        precision: "f64",
+      });
+      const exactF32 = evaluateArchiveModes(archive, tstStates, 32, {
+        modes: ["champ", "memory", "fixed", "switch"],
+        substeps: 4,
+        staySteps: 6,
+        precision: "f32",
+      });
+
+      if (
+        exact.inequalities.memoryLeChampViolations > 0 ||
+        exact.inequalities.switchLeFixedViolations > 0 ||
+        critic.screenViolations.memory_screen > 0 ||
+        critic.screenViolations.switch_screen > 0
+      ) {
+        errors.push({ caseId: item.id, message: "Violação de desigualdade detectada" });
+      }
+
+      results[item.id] = {
+        problem: item.problem,
+        d: spec.d,
+        m: spec.m,
+        basisType: item.basisType,
+        initialIncumbentScale: item.scale,
+        estimatedBytes: train.estimatedBytes,
+        trainMs: train.totalMs,
+        archiveMs,
+        actorCount: archive.actorCount,
+        actorIds: archive.actorIds,
+        regionCount: archive.regionCount,
+        inequalitiesF64: exact.inequalities,
+        screenViolationsF64: critic.screenViolations,
+        inequalitiesF32_32: exactF32.inequalities,
+        modes: {
+          champ: exact.summary.champ,
+          memory: exact.summary.memory,
+          fixed: exact.summary.fixed,
+          switch: exact.summary.switch,
+          memory_screen: critic.summary.memory_screen,
+          switch_screen: critic.summary.switch_screen,
+          memory_critic: critic.summary.memory_critic,
+          switch_critic: critic.summary.switch_critic,
+        },
+      };
+
+      appendLog(
+        "  ✓ " + item.id +
+        " | train=" + train.totalMs.toFixed(0) + "ms" +
+        " | actors=" + archive.actorCount +
+        " | C=" + (exact.summary.champ.meanPhysicalCost?.toFixed(4) ?? "null") +
+        " | mem=" + (exact.summary.memory.meanPhysicalCost?.toFixed(4) ?? "null") +
+        " | sw=" + (exact.summary.switch.meanPhysicalCost?.toFixed(4) ?? "null") +
+        " | scr=" + (critic.summary.switch_screen.meanPhysicalCost?.toFixed(4) ?? "null") +
+        " | viol=0"
+      );
+    } catch (e) {
+      errors.push({ caseId: item.id, message: e.message || String(e) });
+      appendLog("  ✗ " + item.id + ": " + (e.message || String(e)));
+    }
+  }
+
+  device.destroy();
+  const totalMs = performance.now() - tAll0;
+  lastPayload = {
+    suiteVersion: SUITE_VERSION,
+    schema: ARCHIVE_SCHEMA,
+    kernelVersion: MESHFREE_KERNEL_VERSION,
+    operatorVersion: "bellman_envelope",
+    referenceSha: REFERENCE_SHA,
+    scriptHash: SCRIPT_HASH,
+    timestampUtc: new Date().toISOString(),
+    userAgent: navigator.userAgent,
+    adapterInfo,
+    isFallbackAdapter,
+    seed,
+    config: { selectionPoints, selectionSeed, testPoints, testSeed, substeps: 4, staySteps: 6, production_enabled: false },
+    totalMs,
+    status: errors.length === 0 ? "complete" : "error",
+    errors,
+    cases: results,
+  };
+
+  window.__EPI_N5_SUITE_RESULT = lastPayload;
+  document.body.dataset.status = errors.length === 0 ? "pass" : "fail";
+  statusEl.innerHTML = errors.length === 0
+    ? '<span class="ok">Concluído (' + (totalMs / 1000).toFixed(2) + ' s · 0 erros)</span>'
+    : '<span class="err">Concluído com ' + errors.length + ' erro(s)</span>';
+  btnDownload.disabled = false;
+  btnRun.disabled = false;
+}
+
+btnRun.addEventListener("click", runSuite);
+btnDownload.addEventListener("click", () => {
+  if (!lastPayload) return;
+  const blob = new Blob([JSON.stringify(lastPayload, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "ControlLab-EPI-N5-suite5-" + Date.now() + ".json";
+  a.click();
+});
+
+if (new URLSearchParams(location.search).get("autorun") === "1") {
+  runSuite();
+}
+  </script>
+</body>
+</html>

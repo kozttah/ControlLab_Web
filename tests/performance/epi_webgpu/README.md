@@ -455,6 +455,21 @@ Referência científica somente-leitura: `kozttah/pesquisa@71a1c6142db488a1c22bd
 - **Observação honesta de permanência:** todas as 7 modalidades alcançaram `512/512` chegadas e `512/512` permanência tolerada; em ELM `switch`, `stayStrict = 511/512` (1 origem saiu do raio estrito durante os 6 passos extras mantendo-se no raio tolerado, pois o seletor minimiza o custo até a chegada).
 - **Reprodução:** `node tests/performance/epi_webgpu/verify_mono_oracle.mjs` (N0) e abrir `epi18_archive.html` (N1) / `epi19_selector_n2.html` (N2) via servidor HTTP local em navegador com WebGPU.
 
+### WP-EPI-20 a WP-EPI-22 (N3–N5 · Críticos FP32, Evolução Regional, Escala 12D/20D e Suíte Física `ControlLab-suite/5`, 24/12/2026)
+
+- **`WP-EPI-20` (N3 — Críticos FP32, Triagem e Confirmação, `b172c731`, F9 `accepted` 10/10):**
+  - Módulos: `critic_selector.mjs`, `epi20_critic_n3.html`, evidência `epi20-n3-results.json`.
+  - Críticos FP32 recalculados sobre os atores arquivados (`buildProjectionMatrix` + `evalBasisFP32`). Críticos puros (`*_critic`, marcados `approximate: true`) aceleram `16–17×`, mas apresentam inversões par-a-par de `37,6%` (ELM) e `47,0%` (TS) e `69–162` regressões vs. `C`. Já **triagem por crítico FP32 + confirmação por simulação (`*_screen`)** obtém **0 violações** contra `C` em `f64/512` e `f32/128`, reduz consultas em **75%–87%** e acelera **3,1×–5,2×** (`switch_screen`: ELM `0,564002` com `215` melhoras / `0` pioras; TS `0,570195` com `196` melhoras / `0` pioras).
+- **`WP-EPI-21` (N4 — Evolução Regional com 3 Papéis, `74488480`, F9 `accepted` 10/10):**
+  - Módulos: `regional_evolution.mjs`, `epi21_regional_evolution.html`, evidência `epi21-n4-results.json` (`meshfree.mjs` EPI-16 preservado como `epi16_control`).
+  - Em `coupled_6x2` ELM (`seed = 12345`, 5 braços com `11.008` rollouts exatos cada): o filtro estrito `eta <= 0,01` teve **0 promoções** da campeã (`0,597495` vs. `0,579611` no EPI-16), mas gerou arquivos mais ricos (5–8 atores vs. 4) que **superaram o EPI-16** em `memory` e `switch` com `0` violações (`Top_cool`: `switch = 0,546077`; `Perm8_cool`: `0,547075`; `R8_det_T0`: `memory = 0,558067`, `switch = 0,548818`; `R8_cool`: `0,548890` vs. EPI-16 `memory = 0,560944`, `switch = 0,553440`). O papel da geometria (`R8` vs. `Top`/`Perm8`) permanece aberto para validação multi-semente.
+- **`WP-EPI-22` (N5 — Escala 12D/20D/6D sem Amortecimento e Coletor `ControlLab-suite/5`, F9 `accepted` 10/10):**
+  - Módulos: `epi22_scale_n5.html`, `epi22-n5-results.json`, `pack-n5-suite.mjs` e [ControlLab_EPI_N5_Hardware_Suite.html](ControlLab_EPI_N5_Hardware_Suite.html) (HTML SHA-256 `35182f5918859efceae60c36482031b5b98c91b708f849d9d9ee4df439f2c0f6`, `scriptHash` `c9d93a050eca87b98ef2d3864184ea99f870a9ac14a4bf68ff1aac8268b4f476`, `status = complete`, `0` erros/avisos).
+  - **0 violações** em `f64/256`, `f32/64` (`100%` de acordo em `memory`, `maxDiff <= 3,08e−7`) e `substeps = 8` (`maxDiff <= 1,57e−10`):
+    - **`coupled_12x4` ELM** (3 atores, 270 KB): `champ` `0,643666` → `memory` **`0,627991`** (`−2,44%`, 154 melh / 0 pior) → `switch` **`0,624631`** (`−2,96%`, 189 melh / 0 pior) → `switch_screen` `0,634801` (85 melh / 0 pior).
+    - **`coupled_20x4` ELM** (5 atores, 334 KB): `champ` `0,942220` → `memory` **`0,936446`** (125 melh / 0 pior) → `switch` **`0,925579`** (`−1,77%`, 204 melh / 0 pior) → `switch_screen` `0,938923` (81 melh / 0 pior).
+    - **`undamped_6x3` ELM** (`sc1.0`: `0,529178`, `250/256`; `sc0.5`: `0,609994`, `249/256`): o filtro de segurança rejeitou todos os especialistas com saída do domínio e manteve apenas `C` (`1` ator, `0` violações).
+
 ### Medições físicas pós-EPI-15
 
 [Comparação de três GPUs e JSONs originais de 22/12/2026](hardware/2026-12-22/README.md) · modo avançado, dois casos adaptativos e quatro sem malha.

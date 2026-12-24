@@ -270,13 +270,14 @@
     },
     {
       "id": "WP-EPI-22",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "depends": [
         "WP-EPI-21"
       ],
       "acceptance": "N5 Escala e Suíte Física: expandir arquivo congelado + seletores exatos/triagem/críticos para coupled_12x4 ELM, coupled_20x4 ELM e undamped_6x3 ELM (escalas 1.0 e 0.5 em separado); verificar 0 violações de memory<=champ, switch<=fixed e memory_screen<=champ, acordo FP32 vs f64 e rechecagem RK4 substeps=8; gerar coletor portátil autocontido ControlLab_EPI_N5_Hardware_Suite.html (ControlLab-suite/5) pronto para ARM Valhall, Qualcomm Adreno 7xx e Intel Gen 9.",
-      "base": "9412a4911108de72e1e67625496625fc9adae0a2",
-      "harness": "epi22_scale_n5.html"
+      "base": "74488480b22218e6034b922a6c7b3a290ef77ebf",
+      "harness": "epi22_scale_n5.html",
+      "evidence": "2026-12-24 F9 accepted (10/10 Apêndice E). Chromium/SwiftShader PASS epi22_scale_n5.html (consoleWarnings=0) e ControlLab_EPI_N5_Hardware_Suite.html (ControlLab-suite/5, HTML SHA-256 35182f5918859efceae60c36482031b5b98c91b708f849d9d9ee4df439f2c0f6, scriptHash c9d93a050eca87b98ef2d3864184ea99f870a9ac14a4bf68ff1aac8268b4f476, status=complete, errors=0, warns=0, 6 casos). 0 violações de memory<=champ, switch<=fixed, memory_screen<=champ e switch_screen<=champ em f64/256, f32/64 (acordo 100%, maxDiff<=3.08e-7) e substeps=8/8 (maxDiff<=1.57e-10). coupled_12x4 ELM (3 atores, 270 KB): champ 0.643666 -> memory 0.627991 (-2.44%) -> switch 0.624631 (-2.96%, 189 melhoras, 0 pioras) -> switch_screen 0.634801. coupled_20x4 ELM (5 atores, 334 KB): champ 0.942220 -> memory 0.936446 -> switch 0.925579 (-1.77%, 204 melhoras, 0 pioras) -> switch_screen 0.938923. undamped_6x3 ELM sc1.0 (0.529178, 250/256) e sc0.5 (0.609994, 249/256): filtro de segurança rejeitou especialistas com saída e preservou C (1 ator, 0 violações). Ver epi22-n5-results.json."
     }
   ],
   "reopening": {

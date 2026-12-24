@@ -234,4 +234,11 @@ Referência científica somente-leitura: `kozttah/pesquisa@71a1c614` (`neon_epi_
   - **TS (`512/512` chegadas):** `champ` `0,582227` → `duel` `0,568989` (`8` pioras) → `memory` **`0,566680`** (`385` melhoras, **`0` pioras**, `−2,67%`) → `switch` **`0,561794`** (`448` melhoras vs. `C`, `257` vs. `fixed`, **`0` pioras**, `−3,51%`; `stayStrict = 512/512`); acordo `f32`/`f64` `99,22%` (`127/128`, `maxDiff = 9,13e-5`).
 - **Isolamento:** `production_enabled: false` mantido; nenhuma alteração em Rust MAX, frente WebGPU convencional, Worker, ABI, CI, `PROJECT_STATE.json`, `stable` ou `kozttah/pesquisa`.
 
+### 24/12/2026 · Frente EPI WebGPU · `WP-EPI-20` a `WP-EPI-22` (N3–N5: Críticos FP32, Evolução Regional, Escala 12D/20D e `ControlLab-suite/5`)
+
+- **`WP-EPI-20` (N3 — Críticos FP32, `b172c731`, F9 `accepted` 10/10):** críticos puros (`approximate: true`) têm `37,6%`/`47,0%` de inversões e `69–162` regressões; triagem por crítico FP32 + confirmação (`*_screen`) mantém **0 violações** vs. `C` (`f64/512` e `f32/128`), corta consultas em `75%–87%` e acelera `3,1×–5,2×`.
+- **`WP-EPI-21` (N4 — Evolução Regional 3 Papéis, `74488480`, F9 `accepted` 10/10):** `eta <= 0,01` teve 0 promoções da campeã em 6D ELM, mas gerou arquivos de 5–8 atores que superaram `epi16_control` em `memory` (`0,5581`) e `switch` (`0,5461–0,5489` vs. `0,5534`), com `0` violações; papel da geometria (`R8` vs. `Top`/`Perm8`) mantido aberto para multi-semente.
+- **`WP-EPI-22` (N5 — Escala 12D/20D/6D sem Amortecimento e `ControlLab-suite/5`, F9 `accepted` 10/10):** 0 violações em `f64/256`, `f32/64` (`100%` de acordo) e `substeps=8`; `12D` `0,6437 → 0,6246` (`−2,96%`, 3 atores), `20D` `0,9422 → 0,9256` (`−1,77%`, 5 atores), `undamped_6x3` (`sc1.0`/`sc0.5`) preservando `C` com segurança (`1` ator). Coletor autocontido `tests/performance/epi_webgpu/ControlLab_EPI_N5_Hardware_Suite.html` (`ControlLab-suite/5`, HTML SHA-256 `35182f59…2c0f6`) validado (`complete`, `0` erros/avisos) e pronto para coleta física em ARM Valhall, Qualcomm Adreno 7xx e Intel Gen 9. `production_enabled: false` mantido.
+
+
 

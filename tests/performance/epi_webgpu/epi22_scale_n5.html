@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <title>WP-EPI-22 (N5) · Escala 12D, 20D e 6D sem Amortecimento</title>
+  <style>
+    body { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; margin: 20px; background: #0f172a; color: #e2e8f0; }
+    .pass { color: #4ade80; font-weight: bold; }
+    .fail { color: #f87171; font-weight: bold; }
+    pre { background: #1e293b; padding: 14px; border-radius: 8px; overflow: auto; }
+  </style>
+</head>
+<body>
+  <h2>WP-EPI-22 (N5) · Escala 12D, 20D e 6D sem Amortecimento</h2>
+  <div id="status">Executando...</div>
+  <pre id="out"></pre>
+  <script type="module">
+    import { MESHFREE_PROBLEMS, sampleStates, solveMeshfreeEPI } from "./meshfree.mjs";
+    import { ARCHIVE_SCHEMA, buildFrozenArchive } from "./mono_archive.mjs";
+    import { evaluateArchiveModes, simulateClosedLoopEpisode } from "./closed_loop_selector.mjs";
+    import {
+      fitArchiveCriticsFP32,
+      auditCriticRanking,
+      evaluateCriticModes,
+    } from "./critic_selector.mjs";
+
+    const statusEl = document.getElementById("status");
+    const outEl = document.getElementById("out");
+    const ok = (c, m) => { if (!c) throw new Error("ASSERT FAIL: " + m); };
+
+    async function run() {
+      if (!navigator.gpu) throw new Error("WebGPU indisponível");
+      const adapter = await navigator.gpu.requestAdapter();
+      if (!adapter) throw new Error("Adaptador WebGPU indisponível");
+      const device = await adapter.requestDevice();
+
+      const selectionPoints = 256;
+      const selectionSeed = 318731;
+      const testPoints = 256;
+      const testSeed = 917333;
+      const fp32Count = 64;
+
+      const specs = [
+        {
+          id: "coupled_12x4_elm",
+          problem: "coupled_12x4",
+          basisType: "elm",
+          hiddenUnits: 28,
+          generations: 6,
+          initialIncumbentScale: 1.0,
+        },
+        {
+          id: "coupled_20x4_elm",
+          problem: "coupled_20x4",
+          basisType: "elm",
+          hiddenUnits: 32,
+          generations: 6,
+          initialIncumbentScale: 1.0,
+        },
+        {
+          id: "undamped_6x3_elm_sc1.0",
+          problem: "undamped_6x3",
+          basisType: "elm",
+          hiddenUnits: 24,
+          generations: 8,
+          initialIncumbentScale: 1.0,
+        },
+        {
+          id: "undamped_6x3_elm_sc0.5",
+          problem: "undamped_6x3",
+          basisType: "elm",
+          hiddenUnits: 24,
+          generations: 8,
+          initialIncumbentScale: 0.5,
+        },
+      ];
+
+      const report = {
+        package: "WP-EPI-22",
+        stage: "N5",
+        schema: ARCHIVE_SCHEMA,
+        selectionPoints,
+        selectionSeed,
+        testPoints,
+        testSeed,
+        fp32Count,
+        production_enabled: false,
+        cases: {},
+      };
+
+      for (const item of specs) {
+        const spec = MESHFREE_PROBLEMS[item.problem];
+        const selectionStates = sampleStates(spec.d, selectionPoints, selectionSeed, 0.85, spec.targetRadius);
+        const testStates = sampleStates(spec.d, testPoints, testSeed, 0.85, spec.targetRadius);
+
+        const trainRes = await solveMeshfreeEPI(device, {
+          problem: item.problem,
+          basisType: item.basisType,
+          hiddenUnits: item.hiddenUnits,
+          collocationPoints: 384,
+          validationPoints: 96,
+          policies: 16,
+          generations: item.generations,
+          evalSweeps: 12,
+          evalTolerance: 1e-3,
+          seed: 12345,
+          rate: 0.2,
+          sigma: 0.25,
+          ridge: 1e-3,
+          operator: "bellman_envelope",
+          nSwitchParents: 2,
+          acceptanceMetric: "both",
+          allowDirectCandidate: true,
+          initialIncumbentScale: item.initialIncumbentScale,
+          captureArchiveSnapshot: true,
+        });
+
+        const tArc0 = performance.now();
+        const archive = buildFrozenArchive({
+          spec,
+          basis: trainRes.basis,
+          finalTheta: trainRes.finalTheta,
+          archiveSnapshot: trainRes.archiveSnapshot,
+          selectionStates,
+          selectionCount: selectionPoints,
+          maxRegions: 8,
+          minOccupancy: 8,
+          substeps: 4,
+          precision: "f64",
+        });
+        const archiveMs = performance.now() - tArc0;
+
+        const { wPacked, fitDiagnostics } = fitArchiveCriticsFP32(
+          archive,
+          selectionStates,
+          selectionPoints,
+          { ridge: 1e-3, substeps: 4, precision: "f64" }
+        );
+
+        const rankingAudit = auditCriticRanking(archive, wPacked, testStates, fp32Count, {
+          substeps: 4,
+          precision: "f64",
+        });
+
+        const exactEval = evaluateArchiveModes(archive, testStates, testPoints, {
+          modes: ["champ", "duel", "memory", "fixed", "switch"],
+          substeps: 4,
+          staySteps: 6,
+          precision: "f64",
+        });
+        ok(
+          exactEval.inequalities.memoryLeChampViolations === 0,
+          `${item.id}: violação memory<=champ`
+        );
+        ok(
+          exactEval.inequalities.switchLeFixedViolations === 0,
+          `${item.id}: violação switch<=fixed`
+        );
+
+        const criticEval = evaluateCriticModes(archive, wPacked, testStates, testPoints, exactEval, {
+          substeps: 4,
+          staySteps: 6,
+          precision: "f64",
+        });
+        ok(
+          criticEval.screenViolations.memory_screen === 0 &&
+          criticEval.screenViolations.switch_screen === 0,
+          `${item.id}: violação screen<=champ`
+        );
+
+        // Comparação FP32 vs f64 em 64 origens (incluindo resumo numérico f32 completo)
+        const exactF32 = evaluateArchiveModes(archive, testStates, fp32Count, {
+          modes: ["champ", "memory", "fixed", "switch"],
+          substeps: 4,
+          staySteps: 6,
+          precision: "f32",
+        });
+        const criticF32 = evaluateCriticModes(archive, wPacked, testStates, fp32Count, exactF32, {
+          substeps: 4,
+          staySteps: 6,
+          precision: "f32",
+        });
+        ok(
+          exactF32.inequalities.memoryLeChampViolations === 0 &&
+          exactF32.inequalities.switchLeFixedViolations === 0 &&
+          criticF32.screenViolations.memory_screen === 0 &&
+          criticF32.screenViolations.switch_screen === 0,
+          `${item.id} f32: violação de desigualdade`
+        );
+
+        let maxF32DiffMemory = 0;
+        let maxF32DiffSwitch = 0;
+        let seqAgreementMemory = 0;
+        for (let i = 0; i < fp32Count; i++) {
+          const m64 = exactEval.perModeEpisodes.memory[i];
+          const m32 = exactF32.perModeEpisodes.memory[i];
+          if (m64.status === "arrived" && m32.status === "arrived") {
+            maxF32DiffMemory = Math.max(maxF32DiffMemory, Math.abs(m32.cost - m64.cost));
+          }
+          if (m64.policySequence.join(",") === m32.policySequence.join(",")) seqAgreementMemory++;
+          const s64 = exactEval.perModeEpisodes.switch[i];
+          const s32 = exactF32.perModeEpisodes.switch[i];
+          if (s64.status === "arrived" && s32.status === "arrived") {
+            maxF32DiffSwitch = Math.max(maxF32DiffSwitch, Math.abs(s32.cost - s64.cost));
+          }
+        }
+
+        // Rechecagem RK4 substeps=8 em 8 origens críticas
+        const critIdx = Array.from({ length: testPoints }, (_, i) => i)
+          .filter((i) => exactEval.perModeEpisodes.champ[i].status === "arrived")
+          .sort((a, b) => exactEval.perModeEpisodes.champ[b].cost - exactEval.perModeEpisodes.champ[a].cost)
+          .slice(0, 8);
+        let sub8MemViol = 0;
+        let sub8SwViol = 0;
+        let maxSub8Diff = 0;
+        for (const idx of critIdx) {
+          const x0 = testStates.subarray(idx * spec.d, (idx + 1) * spec.d);
+          const c8 = simulateClosedLoopEpisode(archive, x0, "champ", { substeps: 8, staySteps: 6, precision: "f64" });
+          const m8 = simulateClosedLoopEpisode(archive, x0, "memory", { substeps: 8, staySteps: 6, precision: "f64" });
+          const f8 = simulateClosedLoopEpisode(archive, x0, "fixed", { substeps: 8, staySteps: 6, precision: "f64" });
+          const s8 = simulateClosedLoopEpisode(archive, x0, "switch", { substeps: 8, staySteps: 6, precision: "f64" });
+          if (c8.status === "arrived" && (m8.status !== "arrived" || m8.cost > c8.cost + 1e-11)) sub8MemViol++;
+          if (f8.status === "arrived" && (s8.status !== "arrived" || s8.cost > f8.cost + 1e-11)) sub8SwViol++;
+          const m4 = exactEval.perModeEpisodes.memory[idx];
+          if (m8.status === "arrived" && m4.status === "arrived") {
+            maxSub8Diff = Math.max(maxSub8Diff, Math.abs(m8.cost - m4.cost));
+          }
+        }
+        ok(sub8MemViol === 0 && sub8SwViol === 0, `${item.id} substeps=8: violação`);
+
+        report.cases[item.id] = {
+          problem: item.problem,
+          d: spec.d,
+          m: spec.m,
+          basisType: item.basisType,
+          initialIncumbentScale: item.initialIncumbentScale,
+          estimatedBytes: trainRes.estimatedBytes,
+          trainMs: trainRes.totalMs,
+          archiveMs,
+          acceptedGenerations: trainRes.acceptedGenerations,
+          archive: {
+            actorCount: archive.actorCount,
+            actorIds: archive.actorIds,
+            regionCount: archive.regionCount,
+            regionCounts: Array.from(archive.regionCounts),
+            specHash: archive.specHash,
+            basisHash: archive.basisHash,
+          },
+          fitDiagnostics,
+          rankingAudit64: rankingAudit,
+          inequalitiesF64: exactEval.inequalities,
+          screenViolationsF64: criticEval.screenViolations,
+          exactSummary: exactEval.summary,
+          criticSummary: criticEval.summary,
+          fp32Check64: {
+            inequalities: exactF32.inequalities,
+            screenViolations: criticF32.screenViolations,
+            maxF32DiffMemory,
+            maxF32DiffSwitch,
+            seqAgreementMemory: seqAgreementMemory / fp32Count,
+            exactSummaryF32: exactF32.summary,
+            criticSummaryF32: criticF32.summary,
+          },
+          refinedSubsteps8: {
+            criticalCount: critIdx.length,
+            memoryLeChampViolations: sub8MemViol,
+            switchLeFixedViolations: sub8SwViol,
+            maxSub8Sub4CostDiffMemory: maxSub8Diff,
+          },
+        };
+      }
+
+      report.status = "PASS";
+      window.__EPI22_RESULTS = report;
+      document.body.dataset.status = "pass";
+      statusEl.innerHTML = `<span class="pass">PASS</span> · WP-EPI-22 (N5) concluído.`;
+      outEl.textContent = JSON.stringify(report, null, 2);
+      device.destroy();
+    }
+
+    run().catch((err) => {
+      document.body.dataset.status = "fail";
+      statusEl.innerHTML = `<span class="fail">FAIL</span> · ${err.message}`;
+      outEl.textContent = err.stack || String(err);
+    });
+  </script>
+</body>
+</html>

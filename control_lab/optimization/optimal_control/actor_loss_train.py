@@ -262,6 +262,7 @@ def _train_harmonic_vi_steps(
     rust_kernels=None,
     sim_kernels=None,
     _continuation=False,
+    _mixed_precision=None,
 ):
     """Train the two networks in separate stages, with no actor input to VI."""
     from .meshless_gpi import (
@@ -500,6 +501,7 @@ def _train_harmonic_vi_steps(
             evaluation_budget=len(states) * (5 + 2 * m),
             gauss_newton=gn,
             cancel_check=check,
+            **({"_mixed_precision": _mixed_precision} if _mixed_precision is not None else {}),
         )
         if _continuation:
             result = yield from result
@@ -890,4 +892,20 @@ def harmonic_vi_batch_training(problem, *, progress=None, cancelled=None):
     """Private production critic training with exact host-reference barriers."""
     return _train_harmonic_vi_steps(
         problem, critic_only=True, progress=progress, cancelled=cancelled, _continuation=True
+    )
+
+
+def harmonic_vi_mp_training(problem, counts, *, progress=None, cancelled=None):
+    """Private experimental MP critic continuation; not an engine selector."""
+    from .webgpu_mp_stage import MPCounts
+
+    if not isinstance(counts, MPCounts):
+        raise ValidationError("Contadores MP privados inválidos.")
+    return _train_harmonic_vi_steps(
+        problem,
+        critic_only=True,
+        progress=progress,
+        cancelled=cancelled,
+        _continuation=True,
+        _mixed_precision=counts,
     )

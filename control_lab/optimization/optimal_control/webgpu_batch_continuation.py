@@ -116,7 +116,9 @@ class Group:
         self._score = self._batch = None
 
 
-def greedy_batch_steps(score, batch, x, lo, hi, nominal, steps, cancel, outputs, digest):
+def greedy_batch_steps(
+    score, batch, x, lo, hi, nominal, steps, cancel, outputs, digest, *, mixed=None
+):
     """Yield at most two immutable groups per block; consume original slots.
 
     The caller returns the same group identity to resume. Arbitrary hints are
@@ -158,11 +160,36 @@ def greedy_batch_steps(score, batch, x, lo, hi, nominal, steps, cancel, outputs,
             slots = plan(candidates)
             if not slots:
                 return
-            group = Group(slots, name, digest, score, batch, cancel)
+            if mixed is None:
+                group = Group(slots, name, digest, score, batch, cancel)
+            else:
+                from .webgpu_mp_stage import MixedGroup
+
+                group = MixedGroup(
+                    slots,
+                    name,
+                    digest,
+                    score,
+                    batch,
+                    cancel,
+                    mixed,
+                    np.where(admissible[ids], values[ids], np.inf),
+                )
             try:
                 if (yield group) is not group:
                     raise ValidationError("Grupo VI obsoleto ou ausente.")
                 group.check()
+                if mixed is not None:
+                    from .webgpu_mp_stage import MixedGroup
+
+                    assert isinstance(group, MixedGroup)
+                    decisions = group.decisions()
+                    if decisions is not None:
+                        group.check()
+                        for rows, u, r in decisions:
+                            _apply_slot(r, u, rows, ids, best_du, outputs)
+                        count += sum(len(s.indices) for s in slots)
+                        return
                 for slot in slots:
                     rows = slot.indices
                     r = group.replay(slot)

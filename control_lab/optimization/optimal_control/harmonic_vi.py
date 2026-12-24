@@ -62,6 +62,7 @@ def _vi_targets_steps(
     cancel_check: Callable[[], bool] | None = None,
     _mixed_proposal=None,
     _batch_continuation=False,
+    _mixed_precision=None,
 ):
     """Minimize the active model-based score using normalized control directions.
 
@@ -130,6 +131,7 @@ def _vi_targets_steps(
             cancel_check,
             (actions, values, gradients, admissible),
             digest,
+            mixed=_mixed_precision,
         )
         if not admissible.any():
             raise ValidationError("VI: nenhum ponto com sucessor admissível para supervisão.")

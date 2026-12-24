@@ -1,0 +1,310 @@
+name: WG MP04 first registered cell diagnostic pilot
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 'kozttah/ControlLab_Web' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    concurrency:
+      group: wg-mp04-science-pilot
+      cancel-in-progress: false
+    env:
+      CANDIDATE_SHA: '63885d57eab3d8eae7f47059f18134cf66b13ced'
+      CANDIDATE_TREE: '08a36b657f220ec2c323284b5d95008eb12c00ae'
+      RUSTUP_TOOLCHAIN: '1.100.1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ env.CANDIDATE_SHA }}
+          persist-credentials: false
+      - name: Verify exact source
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/wg-mp04-public"
+          printf '{"stage":"source","success":false,"pilot_only":true}\n' > "$RUNNER_TEMP/wg-mp04-public/status.json"
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          test "$(git write-tree)" = "$CANDIDATE_TREE"
+          test "$(git hash-object web/worker/optimal_webgpu_mp_kernel.ts)" = '611534c39c8ae219dc70f3b8e7b2e2abdf65eb96'
+          test "$(git hash-object web/worker/optimal_webgpu_mp_session.ts)" = '60b443a46700c248b33bd93a1d908bb2e72550f9'
+          test "$(git hash-object web/worker/pyodide_worker.ts)" = '39bd0d2a2d454480f9ff23a6dd92d4f65578b65b'
+          test "$(git hash-object tests/unit/f7/webgpu_mp_worker.test.ts)" = '1de1dda8cb5674931dc1e4467071ad3d05a86527'
+          test "$(git hash-object tests/wasm/test_webgpu_mp_worker.py)" = 'e2d0716849f4083652397073706330b4760bc349'
+          test "$(git hash-object tests/oracles/test_webgpu_mp04_cases.py)" = '25caf46ce8679ec7afedb854e827fade246b6254'
+          test "$(git hash-object tests/oracles/test_webgpu_mp04_compare.py)" = 'f477591e989d8ee36bbfd684ab036067ca5853ed'
+          test "$(git hash-object tests/oracles/test_webgpu_mp_science.py)" = '58a6fed7c7cac0de02b3f759fadb7b71debdc4a0'
+          test "$(git hash-object tests/performance/webgpu_product/mp04_browser.py)" = '9bceaeb000439335907696b9db7e49cff47ba0b0'
+          test "$(git hash-object tests/performance/webgpu_product/mp04_cases.py)" = '4e859b6998835ffe97427a8ffa1d147b8335aa6e'
+          test "$(git hash-object tests/performance/webgpu_product/mp04_compare.py)" = '25d30350feecdcf7b2d07a07d5facbd78b691119'
+          test "$(git hash-object tests/performance/webgpu_product/mp04_frozen_manifest.json)" = '596707ab8515b28988c805363528c2c92f0f2edd'
+          test "$(git hash-object tests/performance/webgpu_product/mp04_normalize.py)" = '979a759a08db28550337cdbbfe5d884271a84294'
+          test "$(git hash-object tests/performance/webgpu_product/mp04_observer.py)" = '6f50e3bc81e0409c368cad415273219a377cd703'
+          git diff --quiet HEAD
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.22.1'
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12.14'
+      - name: Frozen roster preflight and first-cell real Worker pilot
+        shell: bash
+        run: |
+          set -euo pipefail
+          public="$RUNNER_TEMP/wg-mp04-public"
+          run_stage() {
+            local stage="$1"; shift
+            local rc=0
+            printf '{"stage":"%s","success":false,"pilot_only":true}\n' "$stage" > "$public/status.json"
+            "$@" > "$RUNNER_TEMP/wg-mp04-$stage.private.log" 2>&1 || rc=$?
+            if [ "$rc" -ne 0 ]; then
+              printf '{"stage":"%s","returncode":%d,"success":false,"pilot_only":true}\n' "$stage" "$rc" > "$public/status.json"
+              echo "Pilot substage $stage failed; private log withheld"
+              exit "$rc"
+            fi
+          }
+          run_stage dependencies python -m pip install -r scripts/requirements-ci.lock -r scripts/requirements-browser.lock
+          run_stage browser-install python -m playwright install --with-deps chromium
+          run_stage rustup rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target wasm32-unknown-unknown
+          run_stage npm-ci npm --prefix web ci
+          run_stage format python scripts/check_python_format.py
+          run_stage lint ruff check tests/oracles/test_webgpu_mp04_cases.py tests/oracles/test_webgpu_mp04_compare.py tests/oracles/test_webgpu_mp_science.py tests/performance/webgpu_product
+          export CONTROLLAB_MP04_SOURCE_SHA="$CANDIDATE_SHA" CONTROLLAB_MP04_SOURCE_TREE="$CANDIDATE_TREE"
+          export CONTROLLAB_MP04_EVIDENCE_DIR="$RUNNER_TEMP/wg-mp04-private-evidence"
+          run_stage freeze python -m tests.performance.webgpu_product.mp04_cases --verify-freeze tests/performance/webgpu_product/mp04_frozen_manifest.json --source "$CANDIDATE_SHA"
+          run_stage offline python -m pytest -q tests/oracles/test_webgpu_mp04_cases.py tests/oracles/test_webgpu_mp04_compare.py --junitxml="$RUNNER_TEMP/mp04-offline.private.xml"
+          run_stage collection python -m pytest --collect-only -q tests/oracles/test_webgpu_mp_science.py tests/wasm/test_webgpu_mp_worker.py
+          printf '{"stage":"roster","success":false,"pilot_only":true}\n' > "$public/status.json"
+          python - <<'PY'
+          import os,re,json,xml.etree.ElementTree as X
+          from pathlib import Path
+          t=Path(os.environ['RUNNER_TEMP'])
+          x=X.parse(t/'mp04-offline.private.xml').getroot()
+          names=[(c.attrib['classname'],c.attrib['name']) for c in x.findall('.//testcase')]
+          assert len(names)==len(set(names))==20
+          assert not any(x.findall('.//'+tag) for tag in ('failure','error','skipped'))
+          expected={f'tests/oracles/test_webgpu_mp_science.py::test_mp04_frozen_cell[n{n}-s{s}-u2]' for n in (6,12,20) for s in (0,9,17)}
+          expected.add('tests/oracles/test_webgpu_mp_science.py::test_mp04_frozen_cell[n6-s0-u40]')
+          expected|={'tests/wasm/test_webgpu_mp_worker.py::'+n for n in (
+              'test_mp03_real_native_positive','test_mp03_typed_fallback[resource-resource_limit-None]',
+              'test_mp03_typed_fallback[corrupt-invalid_readback-corruptions]',
+              'test_mp03_typed_fallback[loss-device_lost-losses]',
+              'test_mp03_typed_fallback[timeout-timeout-timeoutInjections]',
+              'test_mp03_cancel_late_and_retry','test_mp03_no_public_route')}
+          lines=(t/'wg-mp04-collection.private.log').read_text().splitlines()
+          got=[s for s in lines if re.fullmatch(r'tests/(?:oracles/test_webgpu_mp_science|wasm/test_webgpu_mp_worker)\.py::\S+',s)]
+          assert len(got)==17 and set(got)==expected
+          state=json.load(open('PROJECT_STATE.json'))
+          records=[a for a in state['work_packages'] if a['wp_id']=='WP-P13-WG-MP04-F9-SCIENCE-GATE']
+          assert len(records)==1 and records[0]['status']=='PENDING'
+          assert records[0]['acceptance_cmd']=='python scripts/project_governance.py && npm --prefix web run build && python -m pytest -q tests/oracles/test_webgpu_mp_science.py tests/wasm/test_webgpu_mp_worker.py'
+          (t/'wg-mp04-public/preflight.json').write_text(json.dumps({'offline_pass':20,'literal_collection':17,'mp04_registered_cells':10,'mp03_adversary_cases':7,'pilot_planned_cells':1,'literal_acceptance_executed':False},sort_keys=True)+'\n')
+          PY
+          run_stage governance python scripts/project_governance.py
+          run_stage typecheck npm --prefix web run typecheck
+          run_stage build npm --prefix web run build
+          run_stage verify-release python scripts/build_release.py --verify
+          export CONTROLLAB_MP04_MANIFEST_SHA256="$(sha256sum web/dist/release-manifest.json | cut -d' ' -f1)"
+          export CONTROLLAB_CHROMIUM="$(python - <<'PY'
+          from playwright.sync_api import sync_playwright
+          with sync_playwright() as p: print(p.chromium.executable_path)
+          PY
+          )"
+          printf '{"stage":"pilot_browser","success":false,"pilot_only":true}\n' > "$public/status.json"
+          rc=0
+          python -m pytest -q 'tests/oracles/test_webgpu_mp_science.py::test_mp04_frozen_cell[n6-s0-u2]' --junitxml="$RUNNER_TEMP/mp04-pilot.private.xml" > "$RUNNER_TEMP/mp04-pilot.private.log" 2>&1 || rc=$?
+          export MP04_PILOT_RC="$rc"
+          # Consume only the approved numerical summary; never copy traces,
+          # screenshots, stdout, private JUnit, arbitrary exception text or paths.
+          python - <<'PY'
+          import hashlib,json,math,os,re,traceback,xml.etree.ElementTree as X
+          from pathlib import Path
+          t=Path(os.environ['RUNNER_TEMP']); p=t/'wg-mp04-public'; dist=Path('web/dist')
+          rc=int(os.environ['MP04_PILOT_RC'])
+          def integer(x): assert type(x) is int and 0<=x<=2**53; return x
+          def num(x): assert type(x) in (int,float) and math.isfinite(x); return x
+          def boolean(x): assert type(x) is bool; return x
+          def enum(x,values): assert isinstance(x,str) and x in values; return x
+          def digest(x): assert isinstance(x,str) and re.fullmatch(r'[0-9a-f]{64}',x); return x
+          def fields(obj, required, optional=()):
+              assert isinstance(obj,dict) and set(required)<=set(obj)<=set(required)|set(optional)
+          def number_map(obj,required,optional=()):
+              fields(obj,required,optional)
+              return {k:integer(v) for k,v in obj.items()}
+          def failure(a):
+              site=a.get('error_site')
+              if site is not None:
+                  assert isinstance(site,list) and len(site)==2
+                  paths={'mp04_browser.py':Path('tests/performance/webgpu_product/mp04_browser.py'),
+                      'mp04_normalize.py':Path('tests/performance/webgpu_product/mp04_normalize.py'),
+                      'mp04_compare.py':Path('tests/performance/webgpu_product/mp04_compare.py'),
+                      'test_webgpu_mp_science.py':Path('tests/oracles/test_webgpu_mp_science.py')}
+                  assert site[0] in paths and 1<=integer(site[1])<=len(paths[site[0]].read_text().splitlines())
+              return {'error_class':enum(a['error_class'],{'AssertionError','ValueError','RuntimeError','TimeoutError','Error','KeyError','TypeError','OSError','MemoryError','other'}),'error_site':site}
+          def regression(rows,updates):
+              assert isinstance(rows,list) and len(rows)==updates
+              result=[]
+              for i,r in enumerate(rows):
+                  ints={'update','minibatches','admitted'}; nums={'gradient_abs_max','adam_replay_max','adam_replay_rms'}
+                  fields(r,ints|nums)
+                  assert integer(r['update'])==i
+                  result.append({**{k:integer(r[k]) for k in ints},**{k:num(r[k]) for k in nums}})
+              return result
+          def counts(v):
+              return number_map(v,{'candidates','winner_replays','row_replays','group_replays'},{'net_avoided_f64_candidates','observed_rows','native_submissions','native_readbacks'})
+          # Signed net avoided work may be negative; preserve it instead of clamping.
+          def signed_counts(v):
+              base=dict(v); net=base.pop('net_avoided_f64_candidates',None)
+              out=counts(base)
+              if net is not None:
+                  assert type(net) is int and -(2**53)<=net<=2**53
+                  out['net_avoided_f64_candidates']=net
+              return out
+          def teacher(rows):
+              assert isinstance(rows,list) and 4<=len(rows)<=5
+              out=[]
+              for v in rows:
+                  ints={'epoch','candidates','actual_candidate_masks','actual_mask_differences','hint_masks','hint_mask_differences','unguarded_hint_rows','selections','equal_actions','terminal_matches','winner_replays','row_replays','group_replays','grouped'}
+                  nums={'actual_score_error_max','actual_score_error_rms','regret_max','regret_rms'}
+                  fields(v,ints|nums|{'split','ok','regret_hist'})
+                  assert 1<=v['epoch']<=2 and len(v['regret_hist'])==5
+                  out.append({**{k:integer(v[k]) for k in ints},**{k:num(v[k]) for k in nums},
+                    'split':enum(v['split'],{'train','validation','final'}),'ok':boolean(v['ok']),
+                    'regret_hist':[integer(i) for i in v['regret_hist']]})
+              return out
+          def pair(v):
+              if 'reason' in v:
+                  fields(v,{'ok','reason'})
+                  assert v['ok'] is False and v['reason']=='stopping_chronology_differs'
+                  return dict(v)
+              fields(v,{'ok','same_candidate_counts','checkpoints','rollout','regressions'})
+              assert isinstance(v['checkpoints'],list) and 2<=len(v['checkpoints'])<=3
+              checkpoints=[]
+              for q in v['checkpoints']:
+                  fields(q,{'ok','train','validation','test'})
+                  r={'ok':boolean(q['ok'])}
+                  for s in ('train','validation','test'):
+                      fields(q[s],{'w_max','w_rms','residual_max_increase','residual_rms_increase','mask_equal'})
+                      r[s]={k:(boolean(n) if k=='mask_equal' else num(n)) for k,n in q[s].items()}
+                  checkpoints.append(r)
+              roll=v['rollout'];fields(roll,{'ok','rows','reference_no_arrival'})
+              assert len(roll['rows'])==8
+              outrows=[]
+              for row in roll['rows']:
+                  bools={'ok','reference_reached','candidate_reached','arrival_ok','cost_ok','violation_ok','permanence_ok','path_ok'}
+                  fields(row,bools|{'pre','post'})
+                  rr={k:boolean(row[k]) for k in bools}
+                  for s in ('pre','post'):
+                      z=row[s];fields(z,{'count','max','rms'})
+                      rr[s]={'count':integer(z['count']),'max':None if z['max'] is None else num(z['max']),'rms':None if z['rms'] is None else num(z['rms'])}
+                  outrows.append(rr)
+              reg=v['regressions'];fields(reg,{'ok','rows'})
+              assert 1<=len(reg['rows'])<=2
+              rr=[]
+              for row in reg['rows']:
+                  fields(row,{'same_inputs','same_targets','same_rng','same_permutation'},{'gradient_delta_max','gradient_delta_rms'})
+                  rr.append({k:num(n) if k.startswith('gradient_delta_') else boolean(n) for k,n in row.items()})
+              return {'ok':boolean(v['ok']),'same_candidate_counts':boolean(v['same_candidate_counts']),
+                  'checkpoints':checkpoints,'rollout':{'ok':boolean(roll['ok']),'reference_no_arrival':integer(roll['reference_no_arrival']),'rows':outrows},
+                  'regressions':{'ok':boolean(reg['ok']),'rows':rr}}
+          def sanitize(s):
+              fields(s,{'case','frozen_hashes','identity','browser','software_adapter','physical_performance','arms','status'},{'comparison','error_class','error_site'})
+              assert s['case']=='n6-s0-u2' and s['software_adapter'] is True and s['physical_performance'] is False
+              assert re.fullmatch(r'\d+\.\d+\.\d+\.\d+',s['browser'])
+              frozen=json.load(open('tests/performance/webgpu_product/mp04_frozen_manifest.json'))
+              expected=next(x['sha'] for x in frozen['cases'] if (x['n'],x['seed'],x['updates'])==(6,0,2))
+              assert s['frozen_hashes']==expected
+              identity={'source_sha':os.environ['CANDIDATE_SHA'],'source_tree':os.environ['CANDIDATE_TREE'],
+                'manifest_sha256':os.environ['CONTROLLAB_MP04_MANIFEST_SHA256'],'asset_count':48}
+              assert s['identity']==identity
+              result={k:s[k] for k in ('case','frozen_hashes','identity','browser','software_adapter','physical_performance')}
+              result['status']=enum(s['status'],{'passed','failed','inconclusive','incomplete','comparison_failed'})
+              assert set(s['arms'])=={'python','rust','mp'}
+              arms={}
+              for engine,a in s['arms'].items():
+                  shared={'status'}; meta={'trace_sha256','reply_sha256','trace_meta','observed_native_counts','observer_stock_identity'}
+                  audited={'criteria_ok','observations','teacher_metrics','updates','rollout_arrivals','regression_summary'}
+                  fail={'stage','error_class','error_site'}
+                  fields(a,shared,meta|audited|fail)
+                  status=enum(a['status'],{'audited','failed','acquired'})
+                  out={'status':status}
+                  if 'trace_meta' in a:
+                      assert meta<=set(a)
+                      m=a['trace_meta']; ints={'records','uncompressed_bytes','compressed_bytes','checkpoints','teachers','groups'}
+                      fields(m,ints|{'errors'}); assert m['errors']==[]
+                      out.update(trace_sha256=digest(a['trace_sha256']),reply_sha256=digest(a['reply_sha256']),
+                        trace_meta={**{k:integer(m[k]) for k in ints},'errors':[]})
+                      native={'dispatch','submit','map','read','bufferCreate','bufferDestroy','deviceDestroy','liveProxyAtNative','corruptions','losses','timeoutInjections','cancelInjections','pipelineFulfilled','pipelineRejected','errorScopeValidation','errorScopeOOM','errorScopeInternal','errorScopeOther'}
+                      out['observed_native_counts']=number_map(a['observed_native_counts'],native)
+                      out['observer_stock_identity']=None if a['observer_stock_identity'] is None else boolean(a['observer_stock_identity'])
+                  if status=='failed':
+                      out.update(stage=enum(a['stage'],{'acquire','observer_identity','normalize','independent_oracle'}),**failure(a))
+                  elif status=='audited':
+                      assert audited<=set(a) and out['observer_stock_identity'] is True
+                      updates=integer(a['updates']); assert 1<=updates<=2 and 0<=integer(a['rollout_arrivals'])<=8
+                      out.update(criteria_ok=boolean(a['criteria_ok']),observations=signed_counts(a['observations']),
+                        teacher_metrics=teacher(a['teacher_metrics']),updates=updates,rollout_arrivals=a['rollout_arrivals'],
+                        regression_summary=regression(a['regression_summary'],updates))
+                  arms[engine]=out
+              result['arms']=arms
+              if result['status']=='comparison_failed': result.update(failure(s))
+              if 'comparison' in s:
+                  c=s['comparison'];fields(c,{'status','reference_ok','reference_all_arrived','pairs','counts','regression_summaries'})
+                  assert c['status']==result['status'] and set(c['pairs'])=={'python_vs_rust','rust_vs_python','mp_vs_python','mp_vs_rust'}
+                  assert set(c['counts'])==set(arms)==set(c['regression_summaries'])
+                  for e in arms:
+                      assert arms[e]['status']=='audited'
+                      assert signed_counts(c['counts'][e])==arms[e]['observations']
+                      assert regression(c['regression_summaries'][e],arms[e]['updates'])==arms[e]['regression_summary']
+                  result['comparison']={'status':c['status'],'reference_ok':boolean(c['reference_ok']),
+                      'reference_all_arrived':boolean(c['reference_all_arrived']),'pairs':{k:pair(v) for k,v in c['pairs'].items()}}
+              return result
+          # Confirm the manifest still matches the verified release bytes.
+          manifest=(dist/'release-manifest.json').read_bytes()
+          assert hashlib.sha256(manifest).hexdigest()==os.environ['CONTROLLAB_MP04_MANIFEST_SHA256']
+          assets=json.loads(manifest)['assets']
+          assert len(assets)==len({a['path'] for a in assets})==48
+          for a in assets:
+              b=(dist/a['path']).read_bytes()
+              assert len(b)==a['size'] and hashlib.sha256(b).hexdigest()==a['sha256']
+          identity={'candidate_sha':os.environ['CANDIDATE_SHA'],'candidate_tree':os.environ['CANDIDATE_TREE'],
+              'manifest_sha256':os.environ['CONTROLLAB_MP04_MANIFEST_SHA256'],'asset_count':len(assets),
+              'pilot_only':True,'mp04_accepted':False,'physical_performance':False,'literal_acceptance_executed':False}
+          junit={'roster_valid':False,'status':'not_run','class':None}
+          try:
+              root=X.parse(t/'mp04-pilot.private.xml').getroot()
+              cases=root.findall('.//testcase')
+              if len(cases)==1 and cases[0].attrib.get('name')=='test_mp04_frozen_cell[n6-s0-u2]':
+                  junit['roster_valid']=True
+                  a=next((x for x in cases[0] if x.tag in ('error','failure','skipped')),None)
+                  junit['status']={'error':'error','failure':'fail','skipped':'skip'}[a.tag] if a is not None else 'pass'
+                  if a is not None:
+                      m=a.attrib.get('message','')
+                      junit['class']='assertion' if m.startswith(('AssertionError','assert ')) else 'playwright' if m.startswith(('Error:','TimeoutError:','playwright.')) else 'other'
+          except (OSError,X.ParseError): pass
+          report={'identity':identity,'junit':junit,'summary_valid':False,'cell':None}
+          file=Path(os.environ['CONTROLLAB_MP04_EVIDENCE_DIR'])/'n6-s0-u2/summary.json'
+          try:
+              assert file.stat().st_size<=2*1024**2
+              report['cell']=sanitize(json.loads(file.read_text()))
+              report['summary_valid']=True
+          except (OSError,ValueError,TypeError,KeyError,AssertionError) as exc:
+              report['cell']=None
+              report['schema_error_class']=type(exc).__name__
+              report['schema_error_line']=traceback.extract_tb(exc.__traceback__)[-1].lineno
+          (p/'pilot-summary.json').write_text(json.dumps(report,sort_keys=True,allow_nan=False)+'\n')
+          scientific=report['summary_valid'] and report['cell']['status']=='passed'
+          complete=report['summary_valid'] and all(a['status']=='audited' for a in report['cell']['arms'].values())
+          passed=bool(rc==0 and junit['roster_valid'] and junit['status']=='pass' and scientific)
+          (p/'status.json').write_text(json.dumps({'stage':'pilot_complete' if complete else 'pilot_browser',
+             'success':passed,'pilot_only':True,'mp04_accepted':False,'diagnostic_complete':complete,'returncode':rc},sort_keys=True)+'\n')
+          if rc==0: assert passed
+          PY
+          exit "$rc"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: wg-mp04-pilot-sanitized-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/wg-mp04-public/
+          if-no-files-found: error

@@ -48,7 +48,7 @@ def frozen_critic(
     return tuple(result), h.hexdigest()
 
 
-def vi_targets(
+def _vi_targets_steps(
     states: np.ndarray,
     lower: np.ndarray,
     upper: np.ndarray,
@@ -60,7 +60,8 @@ def vi_targets(
     gauss_newton: Callable[[np.ndarray, np.ndarray], np.ndarray] | None = None,
     cancel_check: Callable[[], bool] | None = None,
     _mixed_proposal=None,
-) -> VITargets:
+    _batch_continuation=False,
+):
     """Minimize the active model-based score using normalized control directions.
 
     Nominal comes first, then each lower/upper coordinate extreme, then one
@@ -105,6 +106,33 @@ def vi_targets(
     batch = getattr(score, "batch", None)
     if _mixed_proposal is not None and (batch is not None or gauss_newton is not None):
         raise ValidationError("Prova mista privada exige referência escalar sem GN.")
+    if _batch_continuation:
+        from .harmonic_batch import BatchObjective
+        from .webgpu_batch_continuation import greedy_batch_steps
+
+        if (
+            type(batch) is not BatchObjective
+            or batch.rust_context is not None
+            or batch.cost is not None
+            or gauss_newton is not None
+            or _mixed_proposal is not None
+        ):
+            raise ValidationError("Continuação VI exige lote Python unitário sem GN.")
+        evaluations = yield from greedy_batch_steps(
+            score,
+            batch,
+            x.copy(),
+            lo.copy(),
+            hi.copy(),
+            u0.copy(),
+            _STEP_LENGTHS,
+            cancel_check,
+            (actions, values, gradients, admissible),
+            digest,
+        )
+        if not admissible.any():
+            raise ValidationError("VI: nenhum ponto com sucessor admissível para supervisão.")
+        return VITargets(actions, values, gradients, admissible, digest, evaluations, total_bound)
     if batch is not None:
         from .harmonic_batch import greedy_batch
 
@@ -211,7 +239,44 @@ def vi_targets(
     return VITargets(actions, values, gradients, admissible, digest, evaluations, total_bound)
 
 
-def train_vi_critic(
+def vi_targets(
+    states: np.ndarray,
+    lower: np.ndarray,
+    upper: np.ndarray,
+    nominal: np.ndarray,
+    critic_parameters: Sequence[np.ndarray],
+    model_objective: Callable[[tuple[np.ndarray, ...]], Objective],
+    *,
+    evaluation_budget: int,
+    gauss_newton: Callable[[np.ndarray, np.ndarray], np.ndarray] | None = None,
+    cancel_check: Callable[[], bool] | None = None,
+    _mixed_proposal=None,
+) -> VITargets:
+    """Original synchronous teacher; its candidate evaluator is unchanged."""
+    from .webgpu_batch_continuation import drive_steps
+
+    return drive_steps(
+        _vi_targets_steps(
+            states,
+            lower,
+            upper,
+            nominal,
+            critic_parameters,
+            model_objective,
+            evaluation_budget=evaluation_budget,
+            gauss_newton=gauss_newton,
+            cancel_check=cancel_check,
+            _mixed_proposal=_mixed_proposal,
+        )
+    )
+
+
+def vi_batch_steps(*args, **kwargs):
+    """Private production teacher plan; consumes only exact group identities."""
+    return _vi_targets_steps(*args, **kwargs, _batch_continuation=True)
+
+
+def _train_vi_critic_steps(
     training_states: np.ndarray,
     validation_states: np.ndarray,
     initial_parameters: Sequence[np.ndarray],
@@ -221,7 +286,8 @@ def train_vi_critic(
     epochs: int,
     tolerance: float,
     cancel_check: Callable[[], bool] | None = None,
-) -> tuple[tuple[np.ndarray, ...], list[dict[str, float | int | str]], VITargets]:
+    _continuation=False,
+):
     """Build new targets each epoch and return final, recalculated supervision.
 
     Validation is disjoint from fitting; stopping monitors maximum change in
@@ -244,6 +310,8 @@ def train_vi_critic(
         or set(map(tuple, x)).intersection(map(tuple, v))
     ):
         raise ValidationError("VI exige treino/validação disjuntos e critérios de parada válidos.")
+    if _continuation:
+        x, v = x.copy(), v.copy()
     params, digest = frozen_critic(initial_parameters)
     previous: VITargets | None = None
     history: list[dict[str, float | int | str]] = []
@@ -251,14 +319,14 @@ def train_vi_critic(
     def evaluate(states: np.ndarray) -> VITargets:
         if cancel_check is not None and cancel_check():
             raise CancelledError("Época VI cancelada.")
-        targets = teacher(states, params)
+        targets = (yield from teacher(states, params)) if _continuation else teacher(states, params)
         if targets.critic_hash != digest:
             raise ValidationError("Alvos VI não correspondem ao crítico congelado.")
         return targets
 
     for epoch in range(epochs):
-        train = evaluate(x)
-        test = evaluate(v)
+        train = yield from evaluate(x)
+        test = yield from evaluate(v)
         row: dict[str, float | int | str] = {
             "epoch": epoch + 1,
             "critic_hash": digest,
@@ -280,8 +348,45 @@ def train_vi_critic(
         updated = regress(x[train.admissible], train.scores[train.admissible], params)
         params, digest = frozen_critic(updated)
         previous = test
-    final = evaluate(x)
+    final = yield from evaluate(x)
     history[-1]["stop_reason"] = "epoch_limit"
     history[-1]["final_critic_hash"] = digest
     history[-1]["final_teacher_evaluations"] = final.evaluations
     return params, history, final
+
+
+def train_vi_critic(
+    training_states: np.ndarray,
+    validation_states: np.ndarray,
+    initial_parameters: Sequence[np.ndarray],
+    teacher: Callable[[np.ndarray, tuple[np.ndarray, ...]], VITargets],
+    regress: Callable[[np.ndarray, np.ndarray, tuple[np.ndarray, ...]], Sequence[np.ndarray]],
+    *,
+    epochs: int,
+    tolerance: float,
+    cancel_check: Callable[[], bool] | None = None,
+) -> tuple[tuple[np.ndarray, ...], list[dict[str, float | int | str]], VITargets]:
+    """Synchronous reference training, using the shared epoch state machine."""
+    from .webgpu_batch_continuation import drive_steps
+
+    return drive_steps(
+        _train_vi_critic_steps(
+            training_states,
+            validation_states,
+            initial_parameters,
+            teacher,
+            regress,
+            epochs=epochs,
+            tolerance=tolerance,
+            cancel_check=cancel_check,
+        )
+    )
+
+
+def train_vi_batch_steps(*args, **kwargs):
+    """Private training continuation; teacher must return vi_batch_steps.
+
+    Regression and its optimizer state must be session-owned by the caller.
+    No trained parameters or history are returned until the session finishes.
+    """
+    return _train_vi_critic_steps(*args, **kwargs, _continuation=True)

@@ -319,6 +319,29 @@ class BatchObjective:
         return Scores(*(np.asarray([getattr(r, k) for r in rows]) for k in Scores._fields))
 
 
+def _slot_rows(u, enabled, seen):
+    """Original per-row deduplication, retaining order of each eligible lane."""
+    take = enabled.copy()
+    for earlier in seen:
+        take &= (u != earlier).any(1)
+    seen.append(np.where(enabled[:, None], u, np.nan))
+    return np.flatnonzero(take)
+
+
+def _apply_slot(r, u, rows, ids, best_du, outputs):
+    """Original strict tie order, mask and accepted-gradient update."""
+    actions, values, gradients, admissible = outputs
+    dest = ids[rows]
+    better = r.valid & (r.value >= 0) & (r.value <= 1)
+    better &= ~admissible[dest] | (r.value < values[dest])
+    idx = dest[better]
+    actions[idx] = u[better]
+    values[idx] = r.value[better]
+    gradients[idx] = r.dx[better]
+    best_du[rows[better]] = r.du[better]
+    admissible[idx] = True
+
+
 def greedy_batch(score, batch, x, lo, hi, nominal, steps, gn, cancel, outputs):
     """Same tie order, per-row deduplication and frozen descent base as scalar VI."""
     actions, values, gradients, admissible = outputs
@@ -357,24 +380,12 @@ def greedy_batch(score, batch, x, lo, hi, nominal, steps, gn, cancel, outputs):
             nonlocal count
             if cancel is not None and cancel():
                 raise CancelledError("Busca VI cancelada.")
-            take = enabled.copy()
-            for earlier in seen:
-                take &= (u != earlier).any(1)
-            seen.append(np.where(enabled[:, None], u, np.nan))
-            rows = np.flatnonzero(take)
+            rows = _slot_rows(u, enabled, seen)
             if not rows.size:
                 return
             r = batch.evaluate(score, states[rows], u[rows])
             count += len(rows)
-            dest = ids[rows]
-            better = r.valid & (r.value >= 0) & (r.value <= 1)
-            better &= ~admissible[dest] | (r.value < values[dest])
-            idx = dest[better]
-            actions[idx] = u[rows[better]]
-            values[idx] = r.value[better]
-            gradients[idx] = r.dx[better]
-            best_du[rows[better]] = r.du[better]
-            admissible[idx] = True
+            _apply_slot(r, u[rows], rows, ids, best_du, outputs)
 
         all_rows = np.ones(len(ids), dtype=bool)
         initial = np.broadcast_to(nominal, best_du.shape)

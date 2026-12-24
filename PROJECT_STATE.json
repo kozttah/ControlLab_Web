@@ -50,7 +50,7 @@
       "2026-12-20": 39,
       "2026-12-21": 26,
       "2026-12-23": 1,
-      "2026-12-24": 3
+      "2026-12-24": 4
     }
   },
   "audit_reference": {
@@ -7278,8 +7278,12 @@
         "WP-P13-WG-I04-F7-ASYNC"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f6/test_webgpu_batch_continuation.py",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/FASE_13_WEBGPU_INTEGRACAO.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_INTEGRACAO.md",
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-WG-I04A-F6-BATCH-CONTINUATION.md",
+      "assessed_commit": "84c66dc45eccd1e146487ca5fb8e69946b27e8d9",
+      "acceptance_scope": "private_cpython_f64_production_critic_only_batch_continuation_exact_original_slot_replay_no_gpu_rust_worker_ui_auto_or_performance_claim"
     },
     {
       "wp_id": "WP-P13-WG-I04B-F6-CRITIC-BOUND",

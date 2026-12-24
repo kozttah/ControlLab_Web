@@ -9,7 +9,13 @@ from control_lab.diagnostics import CancelledError, ValidationError
 from .actor_loss_bptt import pathwise_term
 from .actor_loss_terms import ActorTerm, combine, one_step_terms, visited_states
 from .harmonic_score import reinforce_rollout
-from .harmonic_vi import frozen_critic, train_vi_critic, vi_targets
+from .harmonic_vi import (
+    frozen_critic,
+    train_vi_batch_steps,
+    train_vi_critic,
+    vi_batch_steps,
+    vi_targets,
+)
 from .meshless_greedy import greedy_action
 from .meshless_model import MeshlessModel
 from .reverse_objective import adjoint_problem_score
@@ -245,7 +251,7 @@ def _ellipsoid_e_settings(settings):
     return _ellipsoid_active_losses(settings) in ({"e"}, {"r", "b", "c", "d", "e"})
 
 
-def train_harmonic_vi(
+def _train_harmonic_vi_steps(
     problem,
     *,
     critic_weights=None,
@@ -255,6 +261,7 @@ def train_harmonic_vi(
     engine="python",
     rust_kernels=None,
     sim_kernels=None,
+    _continuation=False,
 ):
     """Train the two networks in separate stages, with no actor input to VI."""
     from .meshless_gpi import (
@@ -266,6 +273,20 @@ def train_harmonic_vi(
         estimate_meshless_gpi_resources,
     )
 
+    if _continuation and (
+        not critic_only
+        or critic_weights is not None
+        or engine != "python"
+        or rust_kernels is not None
+        or sim_kernels is not None
+        or problem.use_gauss_newton
+        or problem.cost is not None
+        or getattr(problem, "terminal_lqr", None) is not None
+        or getattr(problem, "terminal_controller", None) is not None
+    ):
+        raise ValidationError(
+            "Continuação privada exige crítico VI Python, caixa e custo unitário sem GN."
+        )
     check = cancelled or (lambda: False)
     terminal_report = {}
     actor_terminal_report = {}
@@ -431,7 +452,7 @@ def train_harmonic_vi(
 
     evaluations = 0
 
-    def teach(states, parameters):
+    def teach_steps(states, parameters):
         nonlocal evaluations
         gn = None
         if problem.use_gauss_newton:
@@ -468,7 +489,8 @@ def train_harmonic_vi(
             if vi_rust_ctx is None or not vi_rust_ctx.get("ellipsoid"):
                 gn.propose_batch = propose
 
-        result = vi_targets(
+        teacher = vi_batch_steps if _continuation else vi_targets
+        result = teacher(
             states,
             model.action_lower,
             model.action_upper,
@@ -479,8 +501,15 @@ def train_harmonic_vi(
             gauss_newton=gn,
             cancel_check=check,
         )
+        if _continuation:
+            result = yield from result
         evaluations += result.evaluations
         return result
+
+    def teach(states, parameters):
+        from .webgpu_batch_continuation import drive_steps
+
+        return drive_steps(teach_steps(states, parameters))
 
     critic_epoch = 0
 
@@ -504,16 +533,20 @@ def train_harmonic_vi(
     probes = None
     try:
         if critic_weights is None:
-            parameters, vi_history, greedy = train_vi_critic(
+            trainer = train_vi_batch_steps if _continuation else train_vi_critic
+            trained = trainer(
                 x,
                 val,
                 critic.params,
-                teach,
+                teach_steps if _continuation else teach,
                 regress,
                 epochs=spec.updates,
                 tolerance=getattr(spec, "vi_tolerance", 0.0),
                 cancel_check=check,
             )
+            if _continuation:
+                trained = yield from trained
+            parameters, vi_history, greedy = trained
             critic = snapshot(parameters)
         else:
             critic = _network_from_weights(problem, model, "critic", critic_weights)
@@ -823,3 +856,38 @@ def train_harmonic_vi(
             ellipsoid_refit=refit,
         ),
     }
+
+
+def train_harmonic_vi(
+    problem,
+    *,
+    critic_weights=None,
+    critic_only=False,
+    progress=None,
+    cancelled=None,
+    engine="python",
+    rust_kernels=None,
+    sim_kernels=None,
+):
+    """Original synchronous production training."""
+    from .webgpu_batch_continuation import drive_steps
+
+    return drive_steps(
+        _train_harmonic_vi_steps(
+            problem,
+            critic_weights=critic_weights,
+            critic_only=critic_only,
+            progress=progress,
+            cancelled=cancelled,
+            engine=engine,
+            rust_kernels=rust_kernels,
+            sim_kernels=sim_kernels,
+        )
+    )
+
+
+def harmonic_vi_batch_training(problem, *, progress=None, cancelled=None):
+    """Private production critic training with exact host-reference barriers."""
+    return _train_harmonic_vi_steps(
+        problem, critic_only=True, progress=progress, cancelled=cancelled, _continuation=True
+    )

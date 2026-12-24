@@ -393,6 +393,45 @@ Base `742ea97f174c9e0e3b7b7aaa34e5eda8f1a5b423`. Núcleo em [paper_cases.mjs](pa
 - **Estado de produção:** `production_enabled: false` mantido; integração efetiva condicionada a `INT-01..INT-03`, coordenação entre frentes e coleta em GPU física.
 - **Parecer F9:** `accepted` (22/12/2026), encerrando o ciclo `EPI-11..15`.
 
+## WP-EPI-16 · Correção de Policy Switching e Value Switching (Campos et al., p. 15)
+
+Base `1f9df42` (preservando referências históricas `dae1c6556a549309f4dbe2b65c2fbbc3c78be901` e `9012d85d693ebb994bd861e86b76511f2bf4d70c`). Oráculo independente `f64` em [switching_oracle_f64.mjs](switching_oracle_f64.mjs), validação determinística em [epi16_switching_validation.html](epi16_switching_validation.html) / [epi16-validation-results.json](epi16-validation-results.json), comparação pareada em [epi16_paired_comparison.html](epi16_paired_comparison.html) / [epi16-comparison-results.json](epi16-comparison-results.json) e coletor portátil pronto em [ControlLab_EPI16_Hardware_Suite.html](ControlLab_EPI16_Hardware_Suite.html) (`ControlLab-suite/4`).
+
+### Divergência corrigida e implementação
+- **Antes (`legacy_argmin`):** selecionava `winner = argmin_p V_p(x)` no estado atual e copiava `policy[winner](x)` (tanto na elite quanto no cruzamento); na versão sem malha, o cruzamento usava apenas mistura aritmética de pesos.
+- **Agora (`bellman_envelope`, padrão · versão de kernel `epi16-bellman-envelope-v1`):**
+  - **Malhas (`elite.mjs`, `evolution.mjs`, `adaptive.mjs`, `paper_cases.mjs`):** (1) constrói o envelope nodal $W(x_i) = \min_{p \in S} \bar{V}_p(x_i)$ primeiro (`build_envelope` / `child_envelope`), (2) interpola o envelope $I W[x_{\text{next}}]$ no estado sucessor, (3) avalia cada ação candidata $u \in U_S(x)$ pelo operador harmônico de Bellman $Q(x, u) = \frac{w + (1 - w) g}{1 + (1 - w) g}$, e (4) seleciona a ação minimizadora (permitindo que a vencedora pertença a política com maior valor no estado corrente). Aplicado na elite ($S = P$) e no cruzamento por switching ($S$ = subconjunto consistente de 2 ou 3 pais por descendente), preservando o cruzamento aritmético, mutação limitada e proteção da elite.
+  - **Sem malha (`meshfree.mjs`):** avaliação direta do envelope funcional $W(x_{\text{next}}) = \min_{j \in S} \bar{V}_j(x_{\text{next}})$ reusando $\phi(x_{\text{next}})$ uma única vez por $(i, p)$ (sem aproximação funcional adicional do envelope), tanto na elite quanto no cruzamento por switching de filhos ímpares (`switch_children_colloc` → `project_children`), preservando ELM, TS-RBF, cruzamento aritmético nos filhos pares e reavaliação antes da aceitação.
+
+### Validação determinística (`epi16_switching_validation.html`, Chromium/SwiftShader, 0 erros)
+- **Caso A vs. B:** em `(3,0)`, $V_A = 0{,}75 < V_B = 1{,}0$; `legacy_argmin` escolhe A ($V_{\pi_S} = 0{,}75$), enquanto `bellman_envelope` escolhe B ($V_{\pi_G} = 2/3 \approx 0{,}6667$). Paridade de envelope `maxEnvDiff = 0`, desigualdade de Bellman $T_{\pi_G} W \le T_{\pi_S} W \le W$ exata (`maxViolationGvsS = 0`, `maxViolationSvsW = 0`, `strictImprovements = 1`).
+- **Ordem $I(\min)$ vs. $\min(I)$:** `interpOfMin = 0` vs. `minOfInterps = 0,5`, GPU `owner(2,0) = 0` (confirma interpolação do envelope nodal $W$).
+- **Cruzamento 2 e 3 pais, aritmético, mutação, proteção da elite/titular, terminais/inválidos/saturados (`g = 2^26`) e sem malha ELM/TS (`corruptMaxWeightDiff = 0`):** todos **PASS**.
+
+### Comparação pareada antes (`legacy_argmin`) vs. depois (`bellman_envelope`)
+
+Mesma semente (`12345`), populações iniciais e condições iniciais (RK4 `f64` 4 subpassos; permanência estrita `S` e tolerada `T` em 6 passos extras):
+
+| Grupo | Cenário | Inicial `J` | Antes (`legacy`) `J` (ms) | Depois (`bellman`) `J` (ms) | `ΔJ` (`bel−leg`) | Melhoraram / Pioraram | Chegadas · Perm. `S`/`T` |
+| --- | --- | ---: | --- | --- | ---: | --- | --- |
+| Artigo | `flow2d_obstacle_time` | 1,2792 | 1,0833 (1167 ms) | **1,0042** (969 ms) | **−0,0792** | 60,4% / 0,0% | 48/48 · 48/48 |
+| Artigo | `flow2d_obstacle_energy` | 1,2460 | 1,0240 (1581 ms) | **0,9705** (1230 ms) | **−0,0534** | 91,7% / 8,3% | 48/48 · 48/48 |
+| Artigo | `coupled3d_flow_energy` | 0,4410 | 0,4106 (1927 ms) | **0,4075** (1810 ms) | **−0,0031** | 56,3% / 43,8% | 48/48 · 48/48 |
+| Uniforme | `static_flow_uniform19` | 0,5906 | 0,5047 (1787 ms) | **0,4813** (1513 ms) | **−0,0234** | 23,4% / 0,0% | 64/64 · 64/64 |
+| Uniforme | `double_integrator_uniform19` | 2,0719 | 2,1422 (2211 ms) | **1,8391** (1796 ms) | **−0,3031** | 43,8% / 6,3% | 64/64 · 63/64 |
+| Adaptativa | `static_flow_adaptive` | 0,6187 | 0,4969 (2400 ms) | **0,4734** (2143 ms) | **−0,0234** | 21,9% / 0,0% | 64/64 · 64/64 |
+| Adaptativa | `double_integrator_adaptive` | 2,0797 | **1,4422** (3631 ms) | 1,4609 (3135 ms) | +0,0188 | 29,7% / 28,1% | 64/64 · 60/64 |
+| Sem malha | `6D_ELM` | 0,6058 | 0,5914 (3376 ms) | **0,5891** (4137 ms) | **−0,0022** | 54,9% / 36,9% | 512/512 · 512/512 |
+| Sem malha | `6D_TS` | 0,6058 | **0,5835** (3484 ms) | 0,5923 (4387 ms) | +0,0088 | 43,6% / 48,0% | 512/512 · 512/512 |
+| Sem malha | `12D_ELM` | 0,6512 | **0,6417** (4346 ms) | 0,6461 (5823 ms) | +0,0045 | 51,2% / 44,9% | 512/512 · 511/512 |
+| Sem malha | `20D_ELM` | 0,9335 | **0,9325** (5863 ms) | 0,9359 (7993 ms) | +0,0034 | 54,7% / 43,9% | 512/512 · 511/512 |
+| Sem malha | `undamped_6x3_sc1.0` | 0,5698 | 0,5698 (4493 ms) | 0,5698 (5046 ms) | 0,0000 | 0,0% / 0,0% | 502/512 · 472/502 |
+| Sem malha | `undamped_6x3_sc0.5` | 0,9482 | 0,7183 (4502 ms) | **0,6755** (5143 ms) | **−0,0429** | 47,1% / 42,4% | 501/512 · 471/501 |
+
+- **Coletor físico (`ControlLab-suite/4`):** [ControlLab_EPI16_Hardware_Suite.html](ControlLab_EPI16_Hardware_Suite.html) (SHA-256 `378fc86d9cdaef56f4679e4ba78c8cbcdbe4ce675c8c5192c12fbdb46332840e`), pronto para abrir diretamente no navegador em ARM Valhall, Qualcomm Adreno e Intel Gen 9; exporta JSON único com `operatorVersion`, `kernelVersion`, `seed`, `config` e `referenceSha`.
+- **Regressão e F9:** 13/13 regressões PASS (`0` erros/avisos, incl. `epi11_guards` com `leakedBuffers = 0`). Parecer independente F9 (`f9-integration-qa`): **`accepted`** (10/10 Apêndice E, 24/12/2026). `production_enabled: false` mantido.
+
+
 
 
 

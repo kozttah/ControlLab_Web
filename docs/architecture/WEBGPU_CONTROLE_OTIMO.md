@@ -212,3 +212,12 @@ Coletor ControlLab-suite/1 em fca73ffde48b6ac00fe8075457bf2f0560bac5a5. [Mediç�
 O traço indica mediana de CPU arredondada a zero. O Firefox não identificou o adaptador e registrou 99–100 ms de GPU nos nove perfis. O Edge informou Intel Gen9 nas duas preferências. Zero divergências de ação após rechecagem nos 45 perfis WG-search/1. As falhas de trajetória no [replay da EPI](../../tests/performance/epi_webgpu/README.md) são de outro ensaio.
 
 Para a comparação com Fuzzy, preservar o corpus e o crítico. A referência combina RK4 em Rust/WASM com rede e seleção em JS. Os ganhos não medem o solver completo nem a comparação direta com Rust MAX/SIMD. Manter o roteamento e os aceites WG e MAX inalterados.
+
+### 24/12/2026 · Frente EPI WebGPU · `WP-EPI-16` (Policy Switching e Value Switching)
+
+Base consultada `d4e0bd0` (`main`); referências históricas preservadas (`dae1c655`, `9012d85d`). Corrigidos os operadores de **Value Switching** e **Policy Switching** em `tests/performance/epi_webgpu/` (`elite.mjs`, `evolution.mjs`, `adaptive.mjs`, `paper_cases.mjs`, `meshfree.mjs`) conforme Campos, Neto & Macharet (arXiv:2403.16859, p. 15, versão mono-objetivo), substituindo a seleção direta `argmin_p V_p(x)` pelo operador harmônico de Bellman sobre o envelope inferior $W$ tanto na elite quanto no cruzamento por switching (2 ou 3 pais), preservando cruzamento aritmético, mutação limitada e proteção da elite.
+
+- **Validação e comparação pareada:** 13/13 regressões PASS em Chromium/SwiftShader (`0` erros/avisos), validação determinística A vs. B e desigualdade de Bellman $T_{\pi_G} W \le T_{\pi_S} W \le W$ verificadas contra oráculo independente `f64` (`switching_oracle_f64.mjs`), e comparação pareada em 13 cenários (`epi16-comparison-results.json`, ganhos em 3/3 casos do artigo, 3/4 malhas, `6D_ELM` e `undamped_6x3_sc0.5`; regressões leves registradas honestamente em `double_integrator_adaptive`, `6D_TS`, `12D_ELM` e `20D_ELM`).
+- **Coletor físico (`ControlLab-suite/4`):** `tests/performance/epi_webgpu/ControlLab_EPI16_Hardware_Suite.html` (SHA-256 `378fc86d9cdaef56f4679e4ba78c8cbcdbe4ce675c8c5192c12fbdb46332840e`), pronto para coleta em ARM Valhall, Qualcomm Adreno e Intel Gen 9.
+- **Parecer F9 e isolamento:** **`accepted`** (10/10 Apêndice E, `f9-integration-qa`). `production_enabled: false` mantido; nenhuma alteração em Rust MAX, frente WebGPU convencional, Worker, ABI, CI, `PROJECT_STATE.json` ou `stable`.
+

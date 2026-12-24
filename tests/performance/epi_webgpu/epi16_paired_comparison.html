@@ -1,0 +1,459 @@
+<!doctype html>
+<html lang="pt-BR"><meta charset="utf-8">
+<title>WP-EPI-16 · Comparação Pareada Antes vs Depois</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 1.5rem; max-width: 1200px; }
+  pre { background: #111827; color: #e5e7eb; padding: 1rem; border-radius: 6px; overflow: auto; font-size: 11px; }
+  .pass { color: #059669; font-weight: 700; }
+  .fail { color: #dc2626; font-weight: 700; }
+</style>
+<h1>WP-EPI-16 · Comparação Pareada: legacy_argmin (antes) vs bellman_envelope (depois)</h1>
+<p id="status">Executando…</p>
+<pre id="out"></pre>
+<pre id="json" hidden></pre>
+<script type="module">
+import { PROBLEMS, solveAdaptiveEPI, verifyClosedLoopF64, buildInitialPopulation, uniformAxis } from "./adaptive.mjs";
+import { MESHFREE_PROBLEMS, sampleStates, solveMeshfreeEPI, evalPolicyF64 } from "./meshfree.mjs";
+import { PAPER_SPECS, solvePaperCaseEPI, verifyPaperClosedLoopF64 } from "./paper_cases.mjs";
+
+// Detailed RK4 f64 (4 substeps) closed-loop evaluator for adaptive/uniform meshes with strict & tolerated permanence + per-state costs.
+function evalMeshDetailedF64(xs, ys, elite, spec, seed = 99999, count = 64) {
+  let st = (seed >>> 0) || 1;
+  const rng = () => { st = (Math.imul(1664525, st) + 1013904223) >>> 0; return (st >>> 8) / 16777216; };
+  const [xLo, xHi] = spec.domain[0], [yLo, yHi] = spec.domain[1];
+  const [hx, hy] = spec.targetHalf;
+  const [[u0Lo, u0Hi], [u1Lo, u1Hi]] = spec.bounds;
+  const locate = (axis, val) => {
+    let lo = 0, hi = axis.length - 1;
+    if (val <= axis[0]) return [0, 0];
+    if (val >= axis[hi]) return [hi - 1, 1];
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (axis[m] <= val) lo = m; else hi = m; }
+    const sp = axis[hi] - axis[lo];
+    return [lo, sp > 0 ? Math.max(0, Math.min(1, (val - axis[lo]) / sp)) : 0];
+  };
+  const interpU = (x, y) => {
+    const [ix, fx] = locate(xs, x), [iy, fy] = locate(ys, y);
+    const nx = xs.length;
+    let u0 = 0, u1 = 0;
+    for (let k = 0; k < 4; k++) {
+      const ox = k & 1, oy = k >> 1;
+      const w = (ox ? fx : 1 - fx) * (oy ? fy : 1 - fy);
+      const idx = (iy + oy) * nx + (ix + ox);
+      u0 += w * elite[2 * idx]; u1 += w * elite[2 * idx + 1];
+    }
+    return [Math.max(u0Lo, Math.min(u0Hi, u0)), Math.max(u1Lo, Math.min(u1Hi, u1))];
+  };
+  const rhs = (x, y, u0, u1) => spec.id === 0
+    ? [y, u0]
+    : [u0 + 0.45 * Math.sin(Math.PI * y), u1 + 0.35 * Math.cos(Math.PI * x)];
+  const costRate = (x, y, u0, u1) => {
+    const [c0, qx, qy, ru] = spec.costParams;
+    return spec.costMode === 0 ? c0 : c0 + qx * x * x + qy * y * y + ru * (u0 * u0 + u1 * u1);
+  };
+  const rk4Step = (x, y, u0, u1, dt) => {
+    const h = dt / 4;
+    let cx = x, cy = y;
+    for (let s = 0; s < 4; s++) {
+      const [k1x, k1y] = rhs(cx, cy, u0, u1);
+      const [k2x, k2y] = rhs(cx + 0.5 * h * k1x, cy + 0.5 * h * k1y, u0, u1);
+      const [k3x, k3y] = rhs(cx + 0.5 * h * k2x, cy + 0.5 * h * k2y, u0, u1);
+      const [k4x, k4y] = rhs(cx + h * k3x, cy + h * k3y, u0, u1);
+      cx += (h / 6) * (k1x + 2 * k2x + 2 * k3x + k4x);
+      cy += (h / 6) * (k1y + 2 * k2y + 2 * k3y + k4y);
+      if (cx < xLo || cx > xHi || cy < yLo || cy > yHi) return null;
+    }
+    return [cx, cy];
+  };
+  const perStateJ = new Float64Array(count);
+  const perStateH = new Float64Array(count);
+  let arrivals = 0, exits = 0, timeouts = 0, strictStay = 0, tolStay = 0;
+  for (let s = 0; s < count; s++) {
+    let x = xLo + 0.1 * (xHi - xLo) + 0.8 * (xHi - xLo) * rng();
+    let y = yLo + 0.1 * (yHi - yLo) + 0.8 * (yHi - yLo) * rng();
+    let J = 0, arrived = false, exited = false;
+    for (let t = 0; t < 160; t++) {
+      if (Math.abs(x) <= hx && Math.abs(y) <= hy) { arrived = true; break; }
+      const [u0, u1] = interpU(x, y);
+      const nxt = rk4Step(x, y, u0, u1, spec.dt);
+      if (!nxt) { exited = true; break; }
+      J += 0.5 * spec.dt * (costRate(x, y, u0, u1) + costRate(nxt[0], nxt[1], u0, u1));
+      x = nxt[0]; y = nxt[1];
+    }
+    if (!arrived && !exited && Math.abs(x) <= hx && Math.abs(y) <= hy) arrived = true;
+    if (arrived) {
+      arrivals++;
+      perStateJ[s] = J;
+      perStateH[s] = J / (1 + J);
+      let okStrict = true, okTol = true;
+      let sx = x, sy = y;
+      for (let t = 0; t < 6; t++) {
+        const [u0, u1] = interpU(sx, sy);
+        const nxt = rk4Step(sx, sy, u0, u1, spec.dt);
+        if (!nxt) { okStrict = false; okTol = false; break; }
+        sx = nxt[0]; sy = nxt[1];
+        if (Math.abs(sx) > hx || Math.abs(sy) > hy) okStrict = false;
+        if (Math.abs(sx) > 1.4 * hx || Math.abs(sy) > 1.4 * hy) { okTol = false; break; }
+      }
+      if (okStrict) strictStay++;
+      if (okTol) tolStay++;
+    } else if (exited) {
+      exits++; perStateJ[s] = Infinity; perStateH[s] = 1.0;
+    } else {
+      timeouts++; perStateJ[s] = Infinity; perStateH[s] = 1.0;
+    }
+  }
+  const finiteJ = Array.from(perStateJ).filter(Number.isFinite);
+  const meanRealCost = finiteJ.length ? finiteJ.reduce((a, b) => a + b, 0) / finiteJ.length : Infinity;
+  const meanHarmonic = perStateH.reduce((a, b) => a + b, 0) / count;
+  return {
+    total: count, arrivals, exits, timeouts, obstacleHits: 0,
+    strictStay, toleratedStay: tolStay, meanRealCost, meanHarmonic,
+    perStateJ, perStateH,
+  };
+}
+
+// Detailed RK4 f64 (4 substeps) closed-loop evaluator for paper cases (2D obstacle & 3D coupled) with strict & tolerated stay.
+function evalPaperDetailedF64(elite, spec, seed = 202616, count = 48) {
+  let st = (seed >>> 0) || 1;
+  const rng = () => { st = (Math.imul(1664525, st) + 1013904223) >>> 0; return (st >>> 8) / 16777216; };
+  const inTarget = (q, mult = 1.0) =>
+    Math.abs(q[0] - spec.targetCenter[0]) <= mult * spec.targetHalf[0] &&
+    Math.abs(q[1] - spec.targetCenter[1]) <= mult * spec.targetHalf[1] &&
+    (spec.dim === 2 || Math.abs(q[2] - spec.targetCenter[2]) <= mult * spec.targetHalf[2]);
+  const inObs = q => {
+    if (spec.obstacleRadius <= 0) return false;
+    const dx = q[0] - spec.obstacleCenter[0], dy = q[1] - spec.obstacleCenter[1];
+    return dx * dx + dy * dy <= spec.obstacleRadius * spec.obstacleRadius;
+  };
+  const inDom = q => Math.abs(q[0]) <= 1 && Math.abs(q[1]) <= 1 && (spec.dim === 2 || Math.abs(q[2]) <= 1) && !inObs(q);
+  const starts = [];
+  while (starts.length < count) {
+    const q = [-0.85 + 1.7 * rng(), -0.85 + 1.7 * rng(), spec.dim === 3 ? -0.85 + 1.7 * rng() : 0];
+    if (inDom(q) && !inTarget(q, 1.0)) {
+      if (spec.obstacleRadius > 0) {
+        const d = Math.hypot(q[0] - spec.obstacleCenter[0], q[1] - spec.obstacleCenter[1]);
+        if (d < spec.obstacleRadius + 0.08) continue;
+      }
+      starts.push(q);
+    }
+  }
+  const idx3 = (ix, iy, iz) => (iz * spec.ny + iy) * spec.nx + ix;
+  const interpU = q => {
+    const gx = Math.max(0, Math.min(spec.nx - 1, (q[0] + 1) * 0.5 * (spec.nx - 1)));
+    const gy = Math.max(0, Math.min(spec.ny - 1, (q[1] + 1) * 0.5 * (spec.ny - 1)));
+    const ix = Math.min(Math.floor(gx), spec.nx - 2), iy = Math.min(Math.floor(gy), spec.ny - 2);
+    const fx = gx - ix, fy = gy - iy;
+    const gz = spec.dim === 3 ? Math.max(0, Math.min(spec.nz - 1, (q[2] + 1) * 0.5 * (spec.nz - 1))) : 0;
+    const iz = spec.dim === 3 ? Math.min(Math.floor(gz), spec.nz - 2) : 0;
+    const fz = spec.dim === 3 ? gz - iz : 0;
+    const kMax = spec.dim === 3 ? 8 : 4;
+    let u0 = 0, u1 = 0, u2 = 0;
+    for (let k = 0; k < kMax; k++) {
+      const ox = k & 1, oy = (k >> 1) & 1, oz = k >> 2;
+      const w = (ox ? fx : 1 - fx) * (oy ? fy : 1 - fy) * (spec.dim === 3 ? (oz ? fz : 1 - fz) : 1);
+      const id = idx3(ix + ox, iy + oy, iz + oz);
+      u0 += w * elite[4 * id]; u1 += w * elite[4 * id + 1]; u2 += w * elite[4 * id + 2];
+    }
+    return [Math.max(-1, Math.min(1, u0)), Math.max(-1, Math.min(1, u1)), spec.dim === 3 ? Math.max(-1, Math.min(1, u2)) : 0];
+  };
+  const rhs = (q, u) => spec.dim === 2
+    ? [u[0] + 0.40 * Math.sin(Math.PI * q[1]), u[1] + 0.30 * Math.cos(Math.PI * q[0]), 0]
+    : [u[0] + 0.35 * Math.sin(Math.PI * q[1]) * Math.cos(0.5 * Math.PI * q[2]),
+       u[1] + 0.30 * Math.cos(Math.PI * q[0]) - 0.20 * q[2],
+       u[2] + 0.25 * Math.sin(Math.PI * q[0]) * Math.sin(Math.PI * q[1]) + 0.20 * q[0]];
+  const rk4 = (q, u) => {
+    const h = spec.dt / 4;
+    let c = q.slice();
+    for (let s = 0; s < 4; s++) {
+      const k1 = rhs(c, u);
+      const k2 = rhs([c[0] + 0.5 * h * k1[0], c[1] + 0.5 * h * k1[1], c[2] + 0.5 * h * k1[2]], u);
+      const k3 = rhs([c[0] + 0.5 * h * k2[0], c[1] + 0.5 * h * k2[1], c[2] + 0.5 * h * k2[2]], u);
+      const k4 = rhs([c[0] + h * k3[0], c[1] + h * k3[1], c[2] + h * k3[2]], u);
+      c = [
+        c[0] + (h / 6) * (k1[0] + 2 * k2[0] + 2 * k3[0] + k4[0]),
+        c[1] + (h / 6) * (k1[1] + 2 * k2[1] + 2 * k3[1] + k4[1]),
+        spec.dim === 3 ? c[2] + (h / 6) * (k1[2] + 2 * k2[2] + 2 * k3[2] + k4[2]) : 0,
+      ];
+      if (!inDom(c)) return { ok: false, obs: inObs(c) };
+    }
+    return { ok: true, q: c };
+  };
+  const perStateJ = new Float64Array(count), perStateH = new Float64Array(count);
+  let arrivals = 0, exits = 0, obsHits = 0, timeouts = 0, strictStay = 0, tolStay = 0;
+  for (let s = 0; s < count; s++) {
+    let q = starts[s].slice(), J = 0, arrived = false, exited = false, hit = false;
+    for (let t = 0; t < spec.steps; t++) {
+      if (inTarget(q, 1.0)) { arrived = true; break; }
+      const u = interpU(q);
+      const stp = rk4(q, u);
+      if (!stp.ok) { exited = true; hit = stp.obs; break; }
+      J += spec.dt * (spec.c0 + spec.ru * (u[0] * u[0] + u[1] * u[1] + u[2] * u[2]));
+      q = stp.q;
+    }
+    if (!arrived && !exited && inTarget(q, 1.0)) arrived = true;
+    if (arrived) {
+      arrivals++; perStateJ[s] = J; perStateH[s] = J / (1 + J);
+      let okS = true, okT = true, sq = q.slice();
+      for (let t = 0; t < 6; t++) {
+        const stp = rk4(sq, interpU(sq));
+        if (!stp.ok) { okS = false; okT = false; break; }
+        sq = stp.q;
+        if (!inTarget(sq, 1.0)) okS = false;
+        if (!inTarget(sq, 1.4)) { okT = false; break; }
+      }
+      if (okS) strictStay++;
+      if (okT) tolStay++;
+    } else if (exited) {
+      exits++; if (hit) obsHits++;
+      perStateJ[s] = Infinity; perStateH[s] = 1.0;
+    } else {
+      timeouts++; perStateJ[s] = Infinity; perStateH[s] = 1.0;
+    }
+  }
+  const finiteJ = Array.from(perStateJ).filter(Number.isFinite);
+  return {
+    total: count, arrivals, exits, timeouts, obstacleHits: obsHits,
+    strictStay, toleratedStay: tolStay,
+    meanRealCost: finiteJ.length ? finiteJ.reduce((a, b) => a + b, 0) / finiteJ.length : Infinity,
+    meanHarmonic: perStateH.reduce((a, b) => a + b, 0) / count,
+    perStateJ, perStateH,
+  };
+}
+
+// Detailed RK4 f64 (4 substeps) closed-loop evaluator for meshfree policies (6D-20D) with strict & tolerated permanence.
+function evalMeshfreeDetailedF64(Xtest, count, theta, basis, spec) {
+  const { d, m, chainMode, dt, targetRadius, horizonSteps, costParams } = spec;
+  const [c0, qx, ru] = costParams;
+  const L = d / m;
+  const rhs = (x, u) => {
+    const out = new Float64Array(d);
+    if (chainMode === 1) {
+      for (let c = 0; c < m; c++) {
+        const b = 2 * c;
+        out[b] = x[b + 1] + 0.08 * Math.sin(x[(b + 2) % d]);
+        out[b + 1] = u[c];
+      }
+    } else {
+      for (let c = 0; c < m; c++) {
+        const b = c * L;
+        const neigh = ((c + 1) % m) * L;
+        for (let j = 0; j < L - 1; j++) {
+          out[b + j] = -0.55 * x[b + j] + 0.55 * x[b + j + 1] + (j === 0 ? 0.12 * Math.sin(x[neigh]) : 0);
+        }
+        out[b + L - 1] = -0.55 * x[b + L - 1] + u[c];
+      }
+    }
+    return out;
+  };
+  const costRate = (x, u) => {
+    let sx = 0, su = 0;
+    for (let k = 0; k < d; k++) sx += x[k] * x[k];
+    for (let c = 0; c < m; c++) su += u[c] * u[c];
+    return c0 + qx * sx / d + ru * su / m;
+  };
+  const inTarget = (x, mult = 1.0) => {
+    const r = targetRadius * mult;
+    for (let k = 0; k < d; k++) if (Math.abs(x[k]) > r) return false;
+    return true;
+  };
+  const rk4Step = (x, u) => {
+    const h = dt / 4;
+    let cur = Float64Array.from(x);
+    for (let s = 0; s < 4; s++) {
+      const k1 = rhs(cur, u);
+      const x2 = new Float64Array(d); for (let k = 0; k < d; k++) x2[k] = cur[k] + 0.5 * h * k1[k];
+      const k2 = rhs(x2, u);
+      const x3 = new Float64Array(d); for (let k = 0; k < d; k++) x3[k] = cur[k] + 0.5 * h * k2[k];
+      const k3 = rhs(x3, u);
+      const x4 = new Float64Array(d); for (let k = 0; k < d; k++) x4[k] = cur[k] + h * k3[k];
+      const k4 = rhs(x4, u);
+      for (let k = 0; k < d; k++) {
+        cur[k] += (h / 6) * (k1[k] + 2 * k2[k] + 2 * k3[k] + k4[k]);
+        if (Math.abs(cur[k]) > 1.0) return null;
+      }
+    }
+    return cur;
+  };
+  const perStateJ = new Float64Array(count), perStateH = new Float64Array(count);
+  let arrivals = 0, exits = 0, timeouts = 0, strictStay = 0, tolStay = 0;
+  for (let i = 0; i < count; i++) {
+    let x = Float64Array.from(Xtest.subarray(i * d, (i + 1) * d));
+    let J = 0, arrived = false, exited = false;
+    for (let t = 0; t < horizonSteps; t++) {
+      if (inTarget(x, 1.0)) { arrived = true; break; }
+      const u = evalPolicyF64(x, theta, basis, m);
+      const xn = rk4Step(x, u);
+      if (!xn) { exited = true; break; }
+      J += 0.5 * dt * (costRate(x, u) + costRate(xn, u));
+      x = xn;
+    }
+    if (!arrived && !exited && inTarget(x, 1.0)) arrived = true;
+    if (arrived) {
+      arrivals++; perStateJ[i] = J; perStateH[i] = J / (1 + J);
+      let okS = true, okT = true, sx = x;
+      for (let t = 0; t < 6; t++) {
+        const u = evalPolicyF64(sx, theta, basis, m);
+        const xn = rk4Step(sx, u);
+        if (!xn) { okS = false; okT = false; break; }
+        sx = xn;
+        if (!inTarget(sx, 1.0)) okS = false;
+        if (!inTarget(sx, 1.4)) { okT = false; break; }
+      }
+      if (okS) strictStay++;
+      if (okT) tolStay++;
+    } else if (exited) {
+      exits++; perStateJ[i] = Infinity; perStateH[i] = 1.0;
+    } else {
+      timeouts++; perStateJ[i] = Infinity; perStateH[i] = 1.0;
+    }
+  }
+  const finiteJ = Array.from(perStateJ).filter(Number.isFinite);
+  return {
+    total: count, arrivals, exits, timeouts, obstacleHits: 0,
+    strictStay, toleratedStay: tolStay,
+    meanRealCost: finiteJ.length ? finiteJ.reduce((a, b) => a + b, 0) / finiteJ.length : Infinity,
+    meanHarmonic: perStateH.reduce((a, b) => a + b, 0) / count,
+    perStateJ, perStateH,
+  };
+}
+
+function pairedStats(evalA, evalB) {
+  // Compare B vs A state-by-state on harmonic cost (handles infinite J cleanly)
+  const n = evalA.total;
+  let improved = 0, worsened = 0;
+  for (let i = 0; i < n; i++) {
+    const dh = evalB.perStateH[i] - evalA.perStateH[i];
+    if (dh < -1e-6) improved++;
+    else if (dh > 1e-6) worsened++;
+  }
+  return {
+    deltaJ: evalB.meanRealCost - evalA.meanRealCost,
+    deltaH: evalB.meanHarmonic - evalA.meanHarmonic,
+    pctImproved: (100 * improved) / n,
+    pctWorsened: (100 * worsened) / n,
+  };
+}
+
+function stripArrays(ev) {
+  const { perStateJ, perStateH, ...rest } = ev;
+  return rest;
+}
+
+async function run() {
+  const adapter = await navigator.gpu?.requestAdapter();
+  if (!adapter) throw new Error("WebGPU indisponível");
+  const device = await adapter.requestDevice();
+  const log = [];
+  const rows = [];
+
+  try {
+    // 1. Paper cases (2D obstacle time, 2D obstacle energy, 3D coupled)
+    for (const name of ["flow2d_obstacle_time", "flow2d_obstacle_energy", "coupled3d_flow_energy"]) {
+      const spec = PAPER_SPECS[name];
+      const leg = await solvePaperCaseEPI(device, name, { seed: 12345, generations: 12, operator: "legacy_argmin" });
+      const bel = await solvePaperCaseEPI(device, name, { seed: 12345, generations: 12, operator: "bellman_envelope" });
+      // Initial policy baseline (0 generations)
+      const initR = await solvePaperCaseEPI(device, name, { seed: 12345, generations: 0, operator: "bellman_envelope" });
+      const evInit = evalPaperDetailedF64(initR.elite, spec, 202616, 48);
+      const evLeg = evalPaperDetailedF64(leg.elite, spec, 202616, 48);
+      const evBel = evalPaperDetailedF64(bel.elite, spec, 202616, 48);
+      const vsInit = pairedStats(evInit, evBel);
+      const vsLeg = pairedStats(evLeg, evBel);
+      rows.push({
+        group: "paper_cases", scenario: name, seed: 12345,
+        initial: stripArrays(evInit),
+        legacy: { ...stripArrays(evLeg), acceptedGens: leg.acceptedGenerations, totalMs: leg.totalMs, estimatedBytes: leg.estimatedBytes },
+        bellman: { ...stripArrays(evBel), acceptedGens: bel.acceptedGenerations, totalMs: bel.totalMs, estimatedBytes: bel.estimatedBytes },
+        bellmanVsInit: vsInit, bellmanVsLegacy: vsLeg,
+      });
+      log.push(`[paper] ${name.padEnd(22)} | init J=${evInit.meanRealCost.toFixed(4)} | leg J=${evLeg.meanRealCost.toFixed(4)} (${leg.totalMs.toFixed(0)}ms) | bel J=${evBel.meanRealCost.toFixed(4)} (${bel.totalMs.toFixed(0)}ms) | dJ(bel-leg)=${vsLeg.deltaJ.toFixed(4)} | impr=${vsLeg.pctImproved.toFixed(1)}% wors=${vsLeg.pctWorsened.toFixed(1)}% | stay(S/T)=${evBel.strictStay}/${evBel.toleratedStay}`);
+      document.querySelector("#out").textContent = log.join("\n");
+    }
+
+    // 2. Uniform (19x19) & Adaptive meshes (static_flow, double_integrator)
+    for (const [prob, adaptive] of [["static_flow", false], ["double_integrator", false], ["static_flow", true], ["double_integrator", true]]) {
+      const spec = PROBLEMS[prob];
+      const opts = adaptive
+        ? { problem: prob, adaptive: true, initialNx: 9, initialNy: 9, generationsPerLevel: 6, maxNodes: 360, seed: 12345, block: 32 }
+        : { problem: prob, adaptive: false, initialNx: 19, initialNy: 19, generationsPerLevel: 12, maxNodes: 450, seed: 12345, block: 32 };
+      const leg = await solveAdaptiveEPI(device, { ...opts, operator: "legacy_argmin" });
+      const bel = await solveAdaptiveEPI(device, { ...opts, operator: "bellman_envelope" });
+      // Initial incumbent on initial mesh
+      const initXs = uniformAxis(spec.domain[0][0], spec.domain[0][1], opts.initialNx);
+      const initYs = uniformAxis(spec.domain[1][0], spec.domain[1][1], opts.initialNy);
+      const constActions = spec.id === 0 ? [[-1, 0], [1, 0]] : [[-1, 0], [1, 0], [0, -1], [0, 1]];
+      const initPop = buildInitialPopulation(initXs, initYs, 16, spec, 12345, constActions);
+      const initElite = new Float32Array(2 * initXs.length * initYs.length);
+      for (let i = 0; i < initXs.length * initYs.length; i++) {
+        initElite[2 * i] = initPop[2 * i * 16]; initElite[2 * i + 1] = initPop[2 * i * 16 + 1];
+      }
+      const evInit = evalMeshDetailedF64(initXs, initYs, initElite, spec, 99999, 64);
+      const evLeg = evalMeshDetailedF64(leg.xs, leg.ys, leg.elite, spec, 99999, 64);
+      const evBel = evalMeshDetailedF64(bel.xs, bel.ys, bel.elite, spec, 99999, 64);
+      const vsInit = pairedStats(evInit, evBel);
+      const vsLeg = pairedStats(evLeg, evBel);
+      const label = `${prob}_${adaptive ? "adaptive" : "uniform19"}`;
+      rows.push({
+        group: adaptive ? "adaptive_mesh" : "uniform_mesh", scenario: label, seed: 12345,
+        initial: stripArrays(evInit),
+        legacy: { ...stripArrays(evLeg), nodes: leg.nodes, acceptedGens: leg.stages.reduce((s, st) => s + st.acceptedGens, 0), totalMs: leg.totalMs, estimatedBytes: leg.peakEstimatedBytes },
+        bellman: { ...stripArrays(evBel), nodes: bel.nodes, acceptedGens: bel.stages.reduce((s, st) => s + st.acceptedGens, 0), totalMs: bel.totalMs, estimatedBytes: bel.peakEstimatedBytes },
+        bellmanVsInit: vsInit, bellmanVsLegacy: vsLeg,
+      });
+      log.push(`[mesh ] ${label.padEnd(26)} | init J=${evInit.meanRealCost.toFixed(4)} | leg J=${evLeg.meanRealCost.toFixed(4)} (${leg.totalMs.toFixed(0)}ms) | bel J=${evBel.meanRealCost.toFixed(4)} (${bel.totalMs.toFixed(0)}ms) | dJ(bel-leg)=${vsLeg.deltaJ.toFixed(4)} | impr=${vsLeg.pctImproved.toFixed(1)}% wors=${vsLeg.pctWorsened.toFixed(1)}% | stay(S/T)=${evBel.strictStay}/${evBel.toleratedStay}`);
+      document.querySelector("#out").textContent = log.join("\n");
+    }
+
+    // 3. Meshfree (6D ELM, 6D TS, 12D ELM, 20D ELM, undamped 6x3 sc=1.0 & sc=0.5) on 512 unseen test states
+    const mfConfigs = [
+      { label: "6D_ELM", problem: "coupled_6x2", basisType: "elm", hiddenUnits: 24, collocationPoints: 384, validationPoints: 96, policies: 16, generations: 8, initialIncumbentScale: 1.0 },
+      { label: "6D_TS", problem: "coupled_6x2", basisType: "ts", hiddenUnits: 24, collocationPoints: 384, validationPoints: 96, policies: 16, generations: 8, initialIncumbentScale: 1.0 },
+      { label: "12D_ELM", problem: "coupled_12x4", basisType: "elm", hiddenUnits: 28, collocationPoints: 384, validationPoints: 96, policies: 16, generations: 6, initialIncumbentScale: 1.0 },
+      { label: "20D_ELM", problem: "coupled_20x4", basisType: "elm", hiddenUnits: 32, collocationPoints: 384, validationPoints: 96, policies: 16, generations: 6, initialIncumbentScale: 1.0 },
+      { label: "undamped_6x3_sc1.0", problem: "undamped_6x3", basisType: "elm", hiddenUnits: 24, collocationPoints: 384, validationPoints: 96, policies: 16, generations: 8, initialIncumbentScale: 1.0 },
+      { label: "undamped_6x3_sc0.5", problem: "undamped_6x3", basisType: "elm", hiddenUnits: 24, collocationPoints: 384, validationPoints: 96, policies: 16, generations: 8, initialIncumbentScale: 0.5 },
+    ];
+    for (const cfg of mfConfigs) {
+      const spec = MESHFREE_PROBLEMS[cfg.problem];
+      const Xtest = sampleStates(spec.d, 512, 456789, 0.85, spec.targetRadius);
+      const leg = await solveMeshfreeEPI(device, { ...cfg, seed: 12345, operator: "legacy_argmin" });
+      const bel = await solveMeshfreeEPI(device, { ...cfg, seed: 12345, operator: "bellman_envelope" });
+      const evInit = evalMeshfreeDetailedF64(Xtest, 512, bel.initialTheta, bel.basis, spec);
+      const evLeg = evalMeshfreeDetailedF64(Xtest, 512, leg.finalTheta, leg.basis, spec);
+      const evBel = evalMeshfreeDetailedF64(Xtest, 512, bel.finalTheta, bel.basis, spec);
+      const vsInit = pairedStats(evInit, evBel);
+      const vsLeg = pairedStats(evLeg, evBel);
+      rows.push({
+        group: "meshfree", scenario: cfg.label, seed: 12345,
+        initial: stripArrays(evInit),
+        legacy: { ...stripArrays(evLeg), acceptedGens: leg.acceptedGenerations, totalMs: leg.totalMs, estimatedBytes: leg.estimatedBytes },
+        bellman: { ...stripArrays(evBel), acceptedGens: bel.acceptedGenerations, totalMs: bel.totalMs, estimatedBytes: bel.estimatedBytes },
+        bellmanVsInit: vsInit, bellmanVsLegacy: vsLeg,
+      });
+      log.push(`[mf   ] ${cfg.label.padEnd(20)} | init J=${evInit.meanRealCost.toFixed(4)} | leg J=${evLeg.meanRealCost.toFixed(4)} (acc=${leg.acceptedGenerations}, ${leg.totalMs.toFixed(0)}ms) | bel J=${evBel.meanRealCost.toFixed(4)} (acc=${bel.acceptedGenerations}, ${bel.totalMs.toFixed(0)}ms) | dJ(bel-leg)=${vsLeg.deltaJ.toFixed(4)} | impr=${vsLeg.pctImproved.toFixed(1)}% wors=${vsLeg.pctWorsened.toFixed(1)}% | stay(S/T)=${evBel.strictStay}/${evBel.toleratedStay}`);
+      document.querySelector("#out").textContent = log.join("\n");
+    }
+
+    const report = {
+      schema: "EPI-16-comparison/1",
+      kernelVersion: "epi16-bellman-envelope-v1",
+      referenceCommits: [
+        "dae1c6556a549309f4dbe2b65c2fbbc3c78be901",
+        "9012d85d693ebb994bd861e86b76511f2bf4d70c",
+      ],
+      rows,
+    };
+    document.querySelector("#status").className = "pass";
+    document.querySelector("#status").textContent = `PASS WP-EPI-16 · Comparação pareada concluída (${rows.length} cenários)`;
+    document.querySelector("#out").textContent = log.join("\n");
+    document.querySelector("#json").textContent = JSON.stringify(report, null, 2);
+  } catch (err) {
+    document.querySelector("#status").className = "fail";
+    document.querySelector("#status").textContent = "FAIL " + (err?.message || err);
+    document.querySelector("#out").textContent = log.join("\n") + "\nERROR: " + (err?.stack || err);
+  } finally {
+    device.destroy();
+  }
+}
+run();
+</script></html>

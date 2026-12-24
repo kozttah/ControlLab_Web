@@ -1,0 +1,746 @@
+{
+  "schema": "EPI-16-comparison/1",
+  "kernelVersion": "epi16-bellman-envelope-v1",
+  "referenceCommits": [
+    "dae1c6556a549309f4dbe2b65c2fbbc3c78be901",
+    "9012d85d693ebb994bd861e86b76511f2bf4d70c"
+  ],
+  "rows": [
+    {
+      "group": "paper_cases",
+      "scenario": "flow2d_obstacle_time",
+      "seed": 12345,
+      "initial": {
+        "total": 48,
+        "arrivals": 48,
+        "exits": 0,
+        "timeouts": 0,
+        "obstacleHits": 0,
+        "strictStay": 48,
+        "toleratedStay": 48,
+        "meanRealCost": 1.2791666666666666,
+        "meanHarmonic": 0.5176422547772626
+      },
+      "legacy": {
+        "total": 48,
+        "arrivals": 48,
+        "exits": 0,
+        "timeouts": 0,
+        "obstacleHits": 0,
+        "strictStay": 48,
+        "toleratedStay": 48,
+        "meanRealCost": 1.0833333333333335,
+        "meanHarmonic": 0.48656153605745484,
+        "acceptedGens": 9,
+        "totalMs": 1167.300000000745,
+        "estimatedBytes": 215592
+      },
+      "bellman": {
+        "total": 48,
+        "arrivals": 48,
+        "exits": 0,
+        "timeouts": 0,
+        "obstacleHits": 0,
+        "strictStay": 48,
+        "toleratedStay": 48,
+        "meanRealCost": 1.0041666666666667,
+        "meanHarmonic": 0.4705522291296744,
+        "acceptedGens": 10,
+        "totalMs": 969.3000000007451,
+        "estimatedBytes": 215592
+      },
+      "bellmanVsInit": {
+        "deltaJ": -0.2749999999999999,
+        "deltaH": -0.04709002564758813,
+        "pctImproved": 79.16666666666667,
+        "pctWorsened": 0
+      },
+      "bellmanVsLegacy": {
+        "deltaJ": -0.07916666666666683,
+        "deltaH": -0.01600930692778041,
+        "pctImproved": 60.416666666666664,
+        "pctWorsened": 0
+      }
+    },
+    {
+      "group": "paper_cases",
+      "scenario": "flow2d_obstacle_energy",
+      "seed": 12345,
+      "initial": {
+        "total": 48,
+        "arrivals": 48,
+        "exits": 0,
+        "timeouts": 0,
+        "obstacleHits": 0,
+        "strictStay": 48,
+        "toleratedStay": 48,
+        "meanRealCost": 1.2460293501586956,
+        "meanHarmonic": 0.5121833616905643
+      },
+      "legacy": {
+        "total": 48,
+        "arrivals": 48,
+        "exits": 0,
+        "timeouts": 0,
+        "obstacleHits": 0,
+        "strictStay": 48,
+        "toleratedStay": 48,
+        "meanRealCost": 1.023984384404899,
+        "meanHarmonic": 0.47341826888679944,
+        "acceptedGens": 9,
+        "totalMs": 1581.4000000003725,
+        "estimatedBytes": 215592
+      },
+      "bellman": {
+        "total": 48,
+        "arrivals": 48,
+        "exits": 0,
+        "timeouts": 0,
+        "obstacleHits": 0,
+        "strictStay": 48,
+        "toleratedStay": 48,
+        "meanRealCost": 0.9705372759014921,
+        "meanHarmonic": 0.4593449720278396,
+        "acceptedGens": 9,
+        "totalMs": 1230.199999999255,
+        "estimatedBytes": 215592
+      },
+      "bellmanVsInit": {
+        "deltaJ": -0.27549207425720357,
+        "deltaH": -0.05283838966272475,
+        "pctImproved": 100,
+        "pctWorsened": 0
+      },
+      "bellmanVsLegacy": {
+        "deltaJ": -0.05344710850340695,
+        "deltaH": -0.01407329685895986,
+        "pctImproved": 91.66666666666667,
+        "pctWorsened": 8.333333333333334
+      }
+    },
+    {
+      "group": "paper_cases",
+      "scenario": "coupled3d_flow_energy",
+      "seed": 12345,
+      "initial": {
+        "total": 48,
+        "arrivals": 48,
+        "exits": 0,
+        "timeouts": 0,
+        "obstacleHits": 0,
+        "strictStay": 48,
+        "toleratedStay": 48,
+        "meanRealCost": 0.4409703810494139,
+        "meanHarmonic": 0.293196706423523
+      },
+      "legacy": {
+        "total": 48,
+        "arrivals": 48,
+        "exits": 0,
+        "timeouts": 0,
+        "obstacleHits": 0,
+        "strictStay": 48,
+        "toleratedStay": 48,
+        "meanRealCost": 0.4105677217695413,
+        "meanHarmonic": 0.28106755305017933,
+        "acceptedGens": 12,
+        "totalMs": 1927.2000000011176,
+        "estimatedBytes": 542952
+      },
+      "bellman": {
+        "total": 48,
+        "arrivals": 48,
+        "exits": 0,
+        "timeouts": 0,
+        "obstacleHits": 0,
+        "strictStay": 48,
+        "toleratedStay": 48,
+        "meanRealCost": 0.40746720496430067,
+        "meanHarmonic": 0.2794159790471695,
+        "acceptedGens": 12,
+        "totalMs": 1810.0999999996275,
+        "estimatedBytes": 542952
+      },
+      "bellmanVsInit": {
+        "deltaJ": -0.03350317608511322,
+        "deltaH": -0.013780727376353497,
+        "pctImproved": 62.5,
+        "pctWorsened": 37.5
+      },
+      "bellmanVsLegacy": {
+        "deltaJ": -0.0031005168052406495,
+        "deltaH": -0.0016515740030098036,
+        "pctImproved": 56.25,
+        "pctWorsened": 43.75
+      }
+    },
+    {
+      "group": "uniform_mesh",
+      "scenario": "static_flow_uniform19",
+      "seed": 12345,
+      "initial": {
+        "total": 64,
+        "arrivals": 64,
+        "exits": 0,
+        "timeouts": 0,
+        "obstacleHits": 0,
+        "strictStay": 64,
+        "toleratedStay": 64,
+        "meanRealCost": 0.5906250000000001,
+        "meanHarmonic": 0.3474665948301782
+      },
+      "legacy": {
+        "total": 64,
+        "arrivals": 64,
+        "exits": 0,
+        "timeouts": 0,
+        "obstacleHits": 0,
+        "strictStay": 64,
+        "toleratedStay": 64,
+        "meanRealCost": 0.5046875000000001,
+        "meanHarmonic": 0.3173886730690618,
+        "nodes": 361,
+        "acceptedGens": 11,
+        "totalMs": 1787.300000000745,
+        "estimatedBytes": 319452
+      },
+      "bellman": {
+        "total": 64,
+        "arrivals": 64,
+        "exits": 0,
+        "timeouts": 0,
+        "obstacleHits": 0,
+        "strictStay": 64,
+        "toleratedStay": 64,
+        "meanRealCost": 0.48125000000000007,
+        "meanHarmonic": 0.30870619788600623,
+        "nodes": 361,
+        "acceptedGens": 12,
+        "totalMs": 1513.2000000011176,
+        "estimatedBytes": 319452
+      },
+      "bellmanVsInit": {
+        "deltaJ": -0.109375,
+        "deltaH": -0.03876039694417199,
+        "pctImproved": 67.1875,
+        "pctWorsened": 0
+      },
+      "bellmanVsLegacy": {
+        "deltaJ": -0.0234375,
+        "deltaH": -0.008682475183055594,
+        "pctImproved": 23.4375,
+        "pctWorsened": 0
+      }
+    },
+    {
+      "group": "uniform_mesh",
+      "scenario": "double_integrator_uniform19",
+      "seed": 12345,
+      "initial": {
+        "total": 64,
+        "arrivals": 64,
+        "exits": 0,
+        "timeouts": 0,
+        "obstacleHits": 0,
+        "strictStay": 63,
+        "toleratedStay": 64,
+        "meanRealCost": 2.071875,
+        "meanHarmonic": 0.6401336647818365
+      },
+      "legacy": {
+        "total": 64,
+        "arrivals": 64,
+        "exits": 0,
+        "timeouts": 0,
+        "obstacleHits": 0,
+        "strictStay": 63,
+        "toleratedStay": 64,
+        "meanRealCost": 2.142187500000001,
+        "meanHarmonic": 0.6141084694530329,
+        "nodes": 361,
+        "acceptedGens": 7,
+        "totalMs": 2210.5,
+        "estimatedBytes": 319452
+      },
+      "bellman": {
+        "total": 64,
+        "arrivals": 64,
+        "exits": 0,
+        "timeouts": 0,
+        "obstacleHits": 0,
+        "strictStay": 63,
+        "toleratedStay": 64,
+        "meanRealCost": 1.8390625000000005,
+        "meanHarmonic": 0.5980296214454881,
+        "nodes": 361,
+        "acceptedGens": 9,
+        "totalMs": 1795.5999999996275,
+        "estimatedBytes": 319452
+      },
+      "bellmanVsInit": {
+        "deltaJ": -0.23281249999999942,
+        "deltaH": -0.04210404333634843,
+        "pctImproved": 75,
+        "pctWorsened": 18.75
+      },
+      "bellmanVsLegacy": {
+        "deltaJ": -0.3031250000000003,
+        "deltaH": -0.016078848007544777,
+        "pctImproved": 43.75,
+        "pctWorsened": 6.25
+      }
+    },
+    {
+      "group": "adaptive_mesh",
+      "scenario": "static_flow_adaptive",
+      "seed": 12345,
+      "initial": {
+        "total": 64,
+        "arrivals": 64,
+        "exits": 0,
+        "timeouts": 0,
+        "obstacleHits": 0,
+        "strictStay": 64,
+        "toleratedStay": 64,
+        "meanRealCost": 0.6187499999999999,
+        "meanHarmonic": 0.35685625877068394
+      },
+      "legacy": {
+        "total": 64,
+        "arrivals": 64,
+        "exits": 0,
+        "timeouts": 0,
+        "obstacleHits": 0,
+        "strictStay": 64,
+        "toleratedStay": 64,
+        "meanRealCost": 0.496875,
+        "meanHarmonic": 0.3139505611508802,
+        "nodes": 352,
+        "acceptedGens": 17,
+        "totalMs": 2400.4000000003725,
+        "estimatedBytes": 311496
+      },
+      "bellman": {
+        "total": 64,
+        "arrivals": 64,
+        "exits": 0,
+        "timeouts": 0,
+        "obstacleHits": 0,
+        "strictStay": 64,
+        "toleratedStay": 64,
+        "meanRealCost": 0.47343750000000007,
+        "meanHarmonic": 0.3056546989463494,
+        "nodes": 352,
+        "acceptedGens": 21,
+        "totalMs": 2143.300000000745,
+        "estimatedBytes": 311496
+      },
+      "bellmanVsInit": {
+        "deltaJ": -0.14531249999999984,
+        "deltaH": -0.05120155982433455,
+        "pctImproved": 71.875,
+        "pctWorsened": 0
+      },
+      "bellmanVsLegacy": {
+        "deltaJ": -0.023437499999999944,
+        "deltaH": -0.008295862204530824,
+        "pctImproved": 21.875,
+        "pctWorsened": 0
+      }
+    },
+    {
+      "group": "adaptive_mesh",
+      "scenario": "double_integrator_adaptive",
+      "seed": 12345,
+      "initial": {
+        "total": 64,
+        "arrivals": 64,
+        "exits": 0,
+        "timeouts": 0,
+        "obstacleHits": 0,
+        "strictStay": 63,
+        "toleratedStay": 64,
+        "meanRealCost": 2.0796875000000004,
+        "meanHarmonic": 0.6407738337738418
+      },
+      "legacy": {
+        "total": 64,
+        "arrivals": 64,
+        "exits": 0,
+        "timeouts": 0,
+        "obstacleHits": 0,
+        "strictStay": 60,
+        "toleratedStay": 64,
+        "meanRealCost": 1.4421874999999997,
+        "meanHarmonic": 0.546798455993759,
+        "nodes": 360,
+        "acceptedGens": 33,
+        "totalMs": 3631.39999999851,
+        "estimatedBytes": 318568
+      },
+      "bellman": {
+        "total": 64,
+        "arrivals": 64,
+        "exits": 0,
+        "timeouts": 0,
+        "obstacleHits": 0,
+        "strictStay": 60,
+        "toleratedStay": 64,
+        "meanRealCost": 1.4609375,
+        "meanHarmonic": 0.5477977244533774,
+        "nodes": 357,
+        "acceptedGens": 33,
+        "totalMs": 3134.5,
+        "estimatedBytes": 315916
+      },
+      "bellmanVsInit": {
+        "deltaJ": -0.6187500000000004,
+        "deltaH": -0.0929761093204644,
+        "pctImproved": 95.3125,
+        "pctWorsened": 0
+      },
+      "bellmanVsLegacy": {
+        "deltaJ": 0.018750000000000266,
+        "deltaH": 0.0009992684596183965,
+        "pctImproved": 29.6875,
+        "pctWorsened": 28.125
+      }
+    },
+    {
+      "group": "meshfree",
+      "scenario": "6D_ELM",
+      "seed": 12345,
+      "initial": {
+        "total": 512,
+        "arrivals": 512,
+        "exits": 0,
+        "timeouts": 0,
+        "obstacleHits": 0,
+        "strictStay": 512,
+        "toleratedStay": 512,
+        "meanRealCost": 0.6058400104751489,
+        "meanHarmonic": 0.3328981947523275
+      },
+      "legacy": {
+        "total": 512,
+        "arrivals": 512,
+        "exits": 0,
+        "timeouts": 0,
+        "obstacleHits": 0,
+        "strictStay": 512,
+        "toleratedStay": 512,
+        "meanRealCost": 0.5913894807926768,
+        "meanHarmonic": 0.32580386779919207,
+        "acceptedGens": 3,
+        "totalMs": 3376,
+        "estimatedBytes": 179892
+      },
+      "bellman": {
+        "total": 512,
+        "arrivals": 512,
+        "exits": 0,
+        "timeouts": 0,
+        "obstacleHits": 0,
+        "strictStay": 512,
+        "toleratedStay": 512,
+        "meanRealCost": 0.589148567776984,
+        "meanHarmonic": 0.3252584017254056,
+        "acceptedGens": 2,
+        "totalMs": 4137.4000000003725,
+        "estimatedBytes": 179892
+      },
+      "bellmanVsInit": {
+        "deltaJ": -0.016691442698164916,
+        "deltaH": -0.007639793026921915,
+        "pctImproved": 44.921875,
+        "pctWorsened": 46.875
+      },
+      "bellmanVsLegacy": {
+        "deltaJ": -0.002240913015692847,
+        "deltaH": -0.0005454660737864714,
+        "pctImproved": 54.8828125,
+        "pctWorsened": 36.9140625
+      }
+    },
+    {
+      "group": "meshfree",
+      "scenario": "6D_TS",
+      "seed": 12345,
+      "initial": {
+        "total": 512,
+        "arrivals": 512,
+        "exits": 0,
+        "timeouts": 0,
+        "obstacleHits": 0,
+        "strictStay": 512,
+        "toleratedStay": 512,
+        "meanRealCost": 0.6058400104751489,
+        "meanHarmonic": 0.3328981947523275
+      },
+      "legacy": {
+        "total": 512,
+        "arrivals": 512,
+        "exits": 0,
+        "timeouts": 0,
+        "obstacleHits": 0,
+        "strictStay": 512,
+        "toleratedStay": 512,
+        "meanRealCost": 0.5835383194958863,
+        "meanHarmonic": 0.32441738515807866,
+        "acceptedGens": 2,
+        "totalMs": 3483.5,
+        "estimatedBytes": 179892
+      },
+      "bellman": {
+        "total": 512,
+        "arrivals": 512,
+        "exits": 0,
+        "timeouts": 0,
+        "obstacleHits": 0,
+        "strictStay": 512,
+        "toleratedStay": 512,
+        "meanRealCost": 0.592297393421207,
+        "meanHarmonic": 0.3263511853155071,
+        "acceptedGens": 1,
+        "totalMs": 4387,
+        "estimatedBytes": 179892
+      },
+      "bellmanVsInit": {
+        "deltaJ": -0.013542617053941886,
+        "deltaH": -0.006547009436820406,
+        "pctImproved": 40.8203125,
+        "pctWorsened": 50.9765625
+      },
+      "bellmanVsLegacy": {
+        "deltaJ": 0.008759073925320715,
+        "deltaH": 0.0019338001574284447,
+        "pctImproved": 43.5546875,
+        "pctWorsened": 48.046875
+      }
+    },
+    {
+      "group": "meshfree",
+      "scenario": "12D_ELM",
+      "seed": 12345,
+      "initial": {
+        "total": 512,
+        "arrivals": 512,
+        "exits": 0,
+        "timeouts": 0,
+        "obstacleHits": 0,
+        "strictStay": 511,
+        "toleratedStay": 512,
+        "meanRealCost": 0.6511863973360831,
+        "meanHarmonic": 0.35724231399673484
+      },
+      "legacy": {
+        "total": 512,
+        "arrivals": 512,
+        "exits": 0,
+        "timeouts": 0,
+        "obstacleHits": 0,
+        "strictStay": 512,
+        "toleratedStay": 512,
+        "meanRealCost": 0.6416758895682462,
+        "meanHarmonic": 0.3534433990501215,
+        "acceptedGens": 2,
+        "totalMs": 4346.300000000745,
+        "estimatedBytes": 269740
+      },
+      "bellman": {
+        "total": 512,
+        "arrivals": 512,
+        "exits": 0,
+        "timeouts": 0,
+        "obstacleHits": 0,
+        "strictStay": 511,
+        "toleratedStay": 512,
+        "meanRealCost": 0.6461379006414883,
+        "meanHarmonic": 0.35479502775225535,
+        "acceptedGens": 2,
+        "totalMs": 5823.300000000745,
+        "estimatedBytes": 269740
+      },
+      "bellmanVsInit": {
+        "deltaJ": -0.0050484966945947285,
+        "deltaH": -0.002447286244479485,
+        "pctImproved": 38.28125,
+        "pctWorsened": 57.8125
+      },
+      "bellmanVsLegacy": {
+        "deltaJ": 0.004462011073242178,
+        "deltaH": 0.0013516287021338447,
+        "pctImproved": 51.171875,
+        "pctWorsened": 44.921875
+      }
+    },
+    {
+      "group": "meshfree",
+      "scenario": "20D_ELM",
+      "seed": 12345,
+      "initial": {
+        "total": 512,
+        "arrivals": 512,
+        "exits": 0,
+        "timeouts": 0,
+        "obstacleHits": 0,
+        "strictStay": 509,
+        "toleratedStay": 512,
+        "meanRealCost": 0.9334607859518026,
+        "meanHarmonic": 0.42963954730639853
+      },
+      "legacy": {
+        "total": 512,
+        "arrivals": 512,
+        "exits": 0,
+        "timeouts": 0,
+        "obstacleHits": 0,
+        "strictStay": 510,
+        "toleratedStay": 512,
+        "meanRealCost": 0.9325197540420298,
+        "meanHarmonic": 0.4274930820470704,
+        "acceptedGens": 1,
+        "totalMs": 5862.799999998882,
+        "estimatedBytes": 333708
+      },
+      "bellman": {
+        "total": 512,
+        "arrivals": 512,
+        "exits": 0,
+        "timeouts": 0,
+        "obstacleHits": 0,
+        "strictStay": 511,
+        "toleratedStay": 512,
+        "meanRealCost": 0.9358750236189052,
+        "meanHarmonic": 0.4282748925662996,
+        "acceptedGens": 1,
+        "totalMs": 7993.200000001118,
+        "estimatedBytes": 333708
+      },
+      "bellmanVsInit": {
+        "deltaJ": 0.002414237667102581,
+        "deltaH": -0.0013646547400989473,
+        "pctImproved": 57.03125,
+        "pctWorsened": 41.6015625
+      },
+      "bellmanVsLegacy": {
+        "deltaJ": 0.003355269576875375,
+        "deltaH": 0.0007818105192291536,
+        "pctImproved": 54.6875,
+        "pctWorsened": 43.9453125
+      }
+    },
+    {
+      "group": "meshfree",
+      "scenario": "undamped_6x3_sc1.0",
+      "seed": 12345,
+      "initial": {
+        "total": 512,
+        "arrivals": 502,
+        "exits": 10,
+        "timeouts": 0,
+        "obstacleHits": 0,
+        "strictStay": 472,
+        "toleratedStay": 502,
+        "meanRealCost": 0.5698287342916655,
+        "meanHarmonic": 0.34075894577319726
+      },
+      "legacy": {
+        "total": 512,
+        "arrivals": 502,
+        "exits": 10,
+        "timeouts": 0,
+        "obstacleHits": 0,
+        "strictStay": 472,
+        "toleratedStay": 502,
+        "meanRealCost": 0.5698287342916655,
+        "meanHarmonic": 0.34075894577319726,
+        "acceptedGens": 0,
+        "totalMs": 4493.199999999255,
+        "estimatedBytes": 198924
+      },
+      "bellman": {
+        "total": 512,
+        "arrivals": 502,
+        "exits": 10,
+        "timeouts": 0,
+        "obstacleHits": 0,
+        "strictStay": 472,
+        "toleratedStay": 502,
+        "meanRealCost": 0.5698287342916655,
+        "meanHarmonic": 0.34075894577319726,
+        "acceptedGens": 0,
+        "totalMs": 5045.800000000745,
+        "estimatedBytes": 198924
+      },
+      "bellmanVsInit": {
+        "deltaJ": 0,
+        "deltaH": 0,
+        "pctImproved": 0,
+        "pctWorsened": 0
+      },
+      "bellmanVsLegacy": {
+        "deltaJ": 0,
+        "deltaH": 0,
+        "pctImproved": 0,
+        "pctWorsened": 0
+      }
+    },
+    {
+      "group": "meshfree",
+      "scenario": "undamped_6x3_sc0.5",
+      "seed": 12345,
+      "initial": {
+        "total": 512,
+        "arrivals": 479,
+        "exits": 33,
+        "timeouts": 0,
+        "obstacleHits": 0,
+        "strictStay": 436,
+        "toleratedStay": 478,
+        "meanRealCost": 0.948245223985421,
+        "meanHarmonic": 0.4673073405489074
+      },
+      "legacy": {
+        "total": 512,
+        "arrivals": 501,
+        "exits": 11,
+        "timeouts": 0,
+        "obstacleHits": 0,
+        "strictStay": 458,
+        "toleratedStay": 501,
+        "meanRealCost": 0.718332799926681,
+        "meanHarmonic": 0.38042549025669004,
+        "acceptedGens": 1,
+        "totalMs": 4501.699999999255,
+        "estimatedBytes": 198924
+      },
+      "bellman": {
+        "total": 512,
+        "arrivals": 501,
+        "exits": 11,
+        "timeouts": 0,
+        "obstacleHits": 0,
+        "strictStay": 471,
+        "toleratedStay": 501,
+        "meanRealCost": 0.6754809315000602,
+        "meanHarmonic": 0.37252273331649144,
+        "acceptedGens": 3,
+        "totalMs": 5142.800000000745,
+        "estimatedBytes": 198924
+      },
+      "bellmanVsInit": {
+        "deltaJ": -0.2727642924853608,
+        "deltaH": -0.09478460723241594,
+        "pctImproved": 82.8125,
+        "pctWorsened": 6.640625
+      },
+      "bellmanVsLegacy": {
+        "deltaJ": -0.04285186842662081,
+        "deltaH": -0.007902756940198596,
+        "pctImproved": 47.0703125,
+        "pctWorsened": 42.3828125
+      }
+    }
+  ]
+}

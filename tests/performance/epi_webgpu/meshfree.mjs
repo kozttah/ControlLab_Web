@@ -43,6 +43,8 @@ export const MESHFREE_LIMITS = {
   maxValidationPoints: 40000, // guarantees no u32 overflow in counts[4] (40000 * 100 * 1000 = 4e9 < 2^32-1)
 };
 
+export const MESHFREE_KERNEL_VERSION = "epi16-bellman-envelope-v1";
+
 export function estimateMeshfreeBytes({ d, m, N, B, P, Nval }) {
   const X = 4 * N * d;
   const Xval = 4 * Nval * d;
@@ -59,11 +61,15 @@ export function estimateMeshfreeBytes({ d, m, N, B, P, Nval }) {
   const targetU = 4 * N * m;
   const bestV = 4 * N;
   const fitness = 4 * P;
+  const nSwitchSlots = Math.max(1, Math.floor((P - 2) / 2));
+  const childTargetU = 4 * nSwitchSlots * N * m;
+  const childSwitchTheta = 4 * nSwitchSlots * B * m;
   // Temporary readback staging peak during generation diagnostics (popW + candW + targetU + candTheta)
   const staging = 4 * P * B + 4 * B + 4 * N * m + 4 * B * m;
-  const uniformsAndCounters = 336; // 64*3 + 16*3 + 48 + 4 + 4 + 20 + 20
+  const uniformsAndCounters = 368; // 64*3 + 16*3 + 64 + 16 + 4 + 4 + 20 + 20
   return X + Xval + Phi + Mproj + basisParams + Theta + W + Y
-    + candTheta + incTheta + candW + candY + targetU + bestV + fitness + staging + uniformsAndCounters;
+    + candTheta + incTheta + candW + candY + targetU + bestV + fitness
+    + childTargetU + childSwitchTheta + staging + uniformsAndCounters;
 }
 
 // Deterministic comparison of physical mean vs harmonic mean (Jensen inversion check).
@@ -427,40 +433,259 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 }
 `;
 
-// Policy Switching at collocation points + projection onto shared basis + projection RMSE.
-const SWITCH_AND_PROJECT_SHADER = `
-struct SwCfg { N: u32, P: u32, B: u32, m: u32 };
-@group(0) @binding(0) var<uniform> cfg: SwCfg;
-@group(0) @binding(1) var<storage,read> Phi: array<f32>;      // N * B
-@group(0) @binding(2) var<storage,read> Theta: array<f32>;    // P * B * m
-@group(0) @binding(3) var<storage,read> W: array<f32>;        // P * B
-@group(0) @binding(4) var<storage,read> Mproj: array<f32>;    // B * N
-@group(0) @binding(5) var<storage,read_write> targetU: array<f32>; // N * m
-@group(0) @binding(6) var<storage,read_write> bestV: array<f32>;   // N
+// Policy Switching & Value Switching at collocation points (elite + switching crossover) + projection onto shared basis.
+const SWITCH_AND_PROJECT_SHADER = MESHFREE_COMMON + `
+override legacyArgmin: bool = false;
+struct SwChildCfg { seed: u32, generation: u32, constCount: u32, nSwitchParents: u32 };
+@group(0) @binding(0) var<uniform> cfg: MFConfig;
+@group(0) @binding(1) var<storage,read> Phi: array<f32>;             // N * B
+@group(0) @binding(2) var<storage,read> Theta: array<f32>;           // P * B * m
+@group(0) @binding(3) var<storage,read> W: array<f32>;               // P * B
+@group(0) @binding(4) var<storage,read> Mproj: array<f32>;           // B * N
+@group(0) @binding(5) var<storage,read_write> targetU: array<f32>;   // N * m
+@group(0) @binding(6) var<storage,read_write> bestV: array<f32>;     // N
 @group(0) @binding(7) var<storage,read_write> candTheta: array<f32>; // B * m
-@group(0) @binding(8) var<storage,read_write> fitness: array<f32>; // P
+@group(0) @binding(8) var<storage,read_write> fitness: array<f32>;   // P
+@group(0) @binding(9) var<storage,read> X: array<f32>;               // N * d
+@group(0) @binding(10) var<storage,read> basisParams: array<f32>;    // H * (d + 1)
+@group(0) @binding(11) var<uniform> swc: SwChildCfg;
+@group(0) @binding(12) var<storage,read_write> childTargetU: array<f32>;     // nSwitch * N * m
+@group(0) @binding(13) var<storage,read_write> childSwitchTheta: array<f32>; // nSwitch * B * m
 
+fn eval_basis_vec(x: ptr<function, array<f32, 20>>, phiOut: ptr<function, array<f32, 128>>) {
+  (*phiOut)[0] = 1.0;
+  for (var k = 0u; k < cfg.d; k++) { (*phiOut)[1u + k] = (*x)[k]; }
+  let stride = cfg.d + 1u;
+  if (cfg.basisType == 0u) {
+    for (var h = 0u; h < cfg.H; h++) {
+      let bo = h * stride;
+      var s = basisParams[bo + cfg.d];
+      for (var k = 0u; k < cfg.d; k++) { s += basisParams[bo + k] * (*x)[k]; }
+      (*phiOut)[1u + cfg.d + h] = tanh(s);
+    }
+  } else {
+    var maxLog = -1e30;
+    var logs: array<f32, 96>;
+    for (var h = 0u; h < cfg.H; h++) {
+      let bo = h * stride;
+      let gamma = basisParams[bo + cfg.d];
+      var dist2 = 0.0;
+      for (var k = 0u; k < cfg.d; k++) {
+        let diff = (*x)[k] - basisParams[bo + k];
+        dist2 += diff * diff;
+      }
+      let lp = -gamma * dist2;
+      logs[h] = lp;
+      maxLog = max(maxLog, lp);
+    }
+    var sumExp = 0.0;
+    var wts: array<f32, 96>;
+    for (var h = 0u; h < cfg.H; h++) {
+      let e = exp(logs[h] - maxLog);
+      wts[h] = e;
+      sumExp += e;
+    }
+    let inv = select(0.0, 1.0 / sumExp, sumExp > 0.0);
+    for (var h = 0u; h < cfg.H; h++) {
+      (*phiOut)[1u + cfg.d + h] = wts[h] * inv;
+    }
+  }
+}
+
+fn eval_v_from_phi(phiVec: ptr<function, array<f32, 128>>, p: u32) -> f32 {
+  let wOff = p * cfg.B;
+  var v = 0.0;
+  for (var b = 0u; b < cfg.B; b++) { v += (*phiVec)[b] * W[wOff + b]; }
+  return clamp(v, 0.0, 1.0);
+}
+
+fn sw_hash32(input: u32) -> u32 {
+  var z = input;
+  z = (z ^ (z >> 16u)) * 0x7feb352du;
+  z = (z ^ (z >> 15u)) * 0x846ca68bu;
+  return z ^ (z >> 16u);
+}
+
+fn sw_rnd(index: u32, stream: u32) -> f32 {
+  let key = sw_hash32(swc.seed ^ 0x9e3779b9u) ^ sw_hash32(swc.generation + 1u);
+  let bits = sw_hash32(sw_hash32(index + 0x7f4a7c15u) ^ sw_hash32(stream + 313u) ^ key);
+  return (f32(bits >> 9u) + 0.5) / 8388608.0;
+}
+
+fn sw_tournament(child: u32, s: u32) -> u32 {
+  let a = min(cfg.P - 1u, u32(sw_rnd(child, s) * f32(cfg.P)));
+  let b = min(cfg.P - 1u, u32(sw_rnd(child, s + 1u) * f32(cfg.P)));
+  return select(a, b, fitness[b] < fitness[a] || (fitness[b] == fitness[a] && b < a));
+}
+
+// Elite Policy Switching over all P policies at collocation points.
 @compute @workgroup_size(64)
 fn switch_colloc(@builtin(global_invocation_id) id: vec3u) {
   let i = id.x;
   if (i >= cfg.N) { return; }
   let pBase = i * cfg.B;
-  var best = 2.0;
-  var win = 0u;
+  var minV = 2.0;
+  var argminV = 0u;
   for (var p = 0u; p < cfg.P; p++) {
     let wOff = p * cfg.B;
     var v = 0.0;
     for (var b = 0u; b < cfg.B; b++) { v += Phi[pBase + b] * W[wOff + b]; }
     v = clamp(v, 0.0, 1.0);
-    if (v < best) { best = v; win = p; }
+    if (v < minV) { minV = v; argminV = p; }
   }
-  bestV[i] = best;
-  let tBase = win * cfg.B * cfg.m;
-  for (var c = 0u; c < cfg.m; c++) {
-    var u = 0.0;
-    for (var b = 0u; b < cfg.B; b++) { u += Phi[pBase + b] * Theta[tBase + b * cfg.m + c]; }
-    targetU[i * cfg.m + c] = clamp(u, -1.0, 1.0);
+  if (legacyArgmin) {
+    bestV[i] = minV;
+    let tBase = argminV * cfg.B * cfg.m;
+    for (var c = 0u; c < cfg.m; c++) {
+      var u = 0.0;
+      for (var b = 0u; b < cfg.B; b++) { u += Phi[pBase + b] * Theta[tBase + b * cfg.m + c]; }
+      targetU[i * cfg.m + c] = clamp(u, -1.0, 1.0);
+    }
+    return;
   }
+
+  var x: array<f32, 20>;
+  for (var k = 0u; k < cfg.d; k++) { x[k] = X[i * cfg.d + k]; }
+  if (in_target(&x, cfg.d, cfg.targetR)) {
+    bestV[i] = 0.0;
+    let tBase = argminV * cfg.B * cfg.m;
+    for (var c = 0u; c < cfg.m; c++) {
+      var u = 0.0;
+      for (var b = 0u; b < cfg.B; b++) { u += Phi[pBase + b] * Theta[tBase + b * cfg.m + c]; }
+      targetU[i * cfg.m + c] = clamp(u, -1.0, 1.0);
+    }
+    return;
+  }
+
+  var bestQ = 2.0;
+  var bestU: array<f32, 8>;
+  var found = false;
+  var uCand: array<f32, 8>;
+  var xn: array<f32, 20>;
+  var phiN: array<f32, 128>;
+  let perPol = cfg.B * cfg.m;
+  for (var p = 0u; p < cfg.P; p++) {
+    let tBase = p * perPol;
+    for (var c = 0u; c < cfg.m; c++) {
+      var u = 0.0;
+      for (var b = 0u; b < cfg.B; b++) { u += Phi[pBase + b] * Theta[tBase + b * cfg.m + c]; }
+      uCand[c] = clamp(u, -1.0, 1.0);
+    }
+    if (!step_rk2(&x, &uCand, &xn, cfg)) { continue; }
+    let g = 0.5 * cfg.dt * (cost_rate_fn(&x, &uCand, cfg) + cost_rate_fn(&xn, &uCand, cfg));
+    var wEnv = 0.0;
+    if (!in_target(&xn, cfg.d, cfg.targetR)) {
+      // Reuse phi(x_next) once across all P value functions for direct functional envelope W(x_next) = min_j Vbar_j(x_next).
+      eval_basis_vec(&xn, &phiN);
+      wEnv = 1.0;
+      for (var j = 0u; j < cfg.P; j++) {
+        wEnv = min(wEnv, eval_v_from_phi(&phiN, j));
+      }
+    }
+    let a = (1.0 - wEnv) * g;
+    let qv = (wEnv + a) / (1.0 + a);
+    if (qv >= 0.0 && qv <= 1.0 && qv < bestQ) {
+      bestQ = qv;
+      for (var c = 0u; c < cfg.m; c++) { bestU[c] = uCand[c]; }
+      found = true;
+    }
+  }
+  if (!found) {
+    bestV[i] = minV;
+    let tBase = argminV * perPol;
+    for (var c = 0u; c < cfg.m; c++) {
+      var u = 0.0;
+      for (var b = 0u; b < cfg.B; b++) { u += Phi[pBase + b] * Theta[tBase + b * cfg.m + c]; }
+      targetU[i * cfg.m + c] = clamp(u, -1.0, 1.0);
+    }
+    return;
+  }
+  bestV[i] = bestQ;
+  for (var c = 0u; c < cfg.m; c++) { targetU[i * cfg.m + c] = bestU[c]; }
+}
+
+// Switching crossover at collocation points over each switching child's selected parent subset.
+@compute @workgroup_size(64)
+fn switch_children_colloc(@builtin(global_invocation_id) id: vec3u) {
+  let idx = id.x;
+  let nSwitch = (cfg.P - swc.constCount) / 2u;
+  if (idx >= nSwitch * cfg.N) { return; }
+  let slot = idx / cfg.N;
+  let i = idx % cfg.N;
+  let childP = 2u * slot + 1u;
+  let pBase = i * cfg.B;
+  let perPol = cfg.B * cfg.m;
+
+  var parIds: array<u32, 3>;
+  parIds[0] = sw_tournament(childP, 0u);
+  parIds[1] = sw_tournament(childP, 2u);
+  parIds[2] = select(parIds[0], sw_tournament(childP, 8u), swc.nSwitchParents >= 3u);
+  let nPar = min(swc.nSwitchParents, 3u);
+
+  var minV = 2.0;
+  var argminV = parIds[0];
+  for (var k = 0u; k < nPar; k++) {
+    let wOff = parIds[k] * cfg.B;
+    var v = 0.0;
+    for (var b = 0u; b < cfg.B; b++) { v += Phi[pBase + b] * W[wOff + b]; }
+    v = clamp(v, 0.0, 1.0);
+    if (v < minV) { minV = v; argminV = parIds[k]; }
+  }
+
+  var x: array<f32, 20>;
+  for (var k = 0u; k < cfg.d; k++) { x[k] = X[i * cfg.d + k]; }
+  let outBase = idx * cfg.m;
+  if (in_target(&x, cfg.d, cfg.targetR)) {
+    let tBase = argminV * perPol;
+    for (var c = 0u; c < cfg.m; c++) {
+      var u = 0.0;
+      for (var b = 0u; b < cfg.B; b++) { u += Phi[pBase + b] * Theta[tBase + b * cfg.m + c]; }
+      childTargetU[outBase + c] = clamp(u, -1.0, 1.0);
+    }
+    return;
+  }
+
+  var bestQ = 2.0;
+  var bestU: array<f32, 8>;
+  var found = false;
+  var uCand: array<f32, 8>;
+  var xn: array<f32, 20>;
+  var phiN: array<f32, 128>;
+  for (var k = 0u; k < nPar; k++) {
+    let tBase = parIds[k] * perPol;
+    for (var c = 0u; c < cfg.m; c++) {
+      var u = 0.0;
+      for (var b = 0u; b < cfg.B; b++) { u += Phi[pBase + b] * Theta[tBase + b * cfg.m + c]; }
+      uCand[c] = clamp(u, -1.0, 1.0);
+    }
+    if (!step_rk2(&x, &uCand, &xn, cfg)) { continue; }
+    let g = 0.5 * cfg.dt * (cost_rate_fn(&x, &uCand, cfg) + cost_rate_fn(&xn, &uCand, cfg));
+    var wEnv = 0.0;
+    if (!in_target(&xn, cfg.d, cfg.targetR)) {
+      eval_basis_vec(&xn, &phiN);
+      wEnv = 1.0;
+      for (var j = 0u; j < nPar; j++) {
+        wEnv = min(wEnv, eval_v_from_phi(&phiN, parIds[j]));
+      }
+    }
+    let a = (1.0 - wEnv) * g;
+    let qv = (wEnv + a) / (1.0 + a);
+    if (qv >= 0.0 && qv <= 1.0 && qv < bestQ) {
+      bestQ = qv;
+      for (var c = 0u; c < cfg.m; c++) { bestU[c] = uCand[c]; }
+      found = true;
+    }
+  }
+  if (!found) {
+    let tBase = argminV * perPol;
+    for (var c = 0u; c < cfg.m; c++) {
+      var u = 0.0;
+      for (var b = 0u; b < cfg.B; b++) { u += Phi[pBase + b] * Theta[tBase + b * cfg.m + c]; }
+      childTargetU[outBase + c] = clamp(u, -1.0, 1.0);
+    }
+    return;
+  }
+  for (var c = 0u; c < cfg.m; c++) { childTargetU[outBase + c] = bestU[c]; }
 }
 
 @compute @workgroup_size(64)
@@ -475,6 +700,25 @@ fn project_elite(@builtin(global_invocation_id) id: vec3u) {
     acc += Mproj[mOff + i] * targetU[i * cfg.m + c];
   }
   candTheta[idx] = acc;
+}
+
+@compute @workgroup_size(64)
+fn project_children(@builtin(global_invocation_id) id: vec3u) {
+  let idx = id.x;
+  let nSwitch = (cfg.P - swc.constCount) / 2u;
+  let perPol = cfg.B * cfg.m;
+  if (idx >= nSwitch * perPol) { return; }
+  let slot = idx / perPol;
+  let rem = idx % perPol;
+  let b = rem / cfg.m;
+  let c = rem % cfg.m;
+  var acc = 0.0;
+  let mOff = b * cfg.N;
+  let uBase = slot * cfg.N * cfg.m;
+  for (var i = 0u; i < cfg.N; i++) {
+    acc += Mproj[mOff + i] * childTargetU[uBase + i * cfg.m + c];
+  }
+  childSwitchTheta[idx] = acc;
 }
 
 @compute @workgroup_size(64)
@@ -499,7 +743,7 @@ const AUDIT_MF_SHADER = MESHFREE_COMMON + `
 @group(0) @binding(1) var<storage,read> Xval: array<f32>;        // Nval * d
 @group(0) @binding(2) var<storage,read> basisParams: array<f32>; // H * (d + 1)
 @group(0) @binding(3) var<storage,read> polTheta: array<f32>;    // B * m
-// counts: [0]=arrivals, [1]=exits, [2]=timeouts, [3]=sumHarmonicFixed (scale 1e4)
+// counts: [0]=arrivals, [1]=exits, [2]=timeouts, [3]=sumHarmonicFixed (scale 1e4), [4]=sumPhysicalFixed (scale 1e3)
 @group(0) @binding(4) var<storage,read_write> counts: array<atomic<u32>>;
 
 fn eval_u_at(x: ptr<function, array<f32, 20>>, u: ptr<function, array<f32, 8>>) {
@@ -585,18 +829,20 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 }
 `;
 
-// GPU Breeding of policy weight matrices Theta (P x B x m) with counter PRNG.
+// GPU Breeding of policy weight matrices Theta (P x B x m) with switching crossover + arithmetic crossover + counter PRNG.
 const BREED_MF_SHADER = `
+override legacyArgmin: bool = false;
 struct BreedMFCfg {
   P: u32, B: u32, m: u32, seed: u32,
   generation: u32, accepted: u32, constCount: u32, d: u32,
   rate: f32, sigma: f32, weightClip: f32, _p1: f32,
 };
 @group(0) @binding(0) var<uniform> cfg: BreedMFCfg;
-@group(0) @binding(1) var<storage,read> parents: array<f32>;   // P * B * m
-@group(0) @binding(2) var<storage,read> fitness: array<f32>;   // P
-@group(0) @binding(3) var<storage,read> elite: array<f32>;     // B * m
-@group(0) @binding(4) var<storage,read_write> children: array<f32>; // P * B * m
+@group(0) @binding(1) var<storage,read> parents: array<f32>;          // P * B * m
+@group(0) @binding(2) var<storage,read> fitness: array<f32>;          // P
+@group(0) @binding(3) var<storage,read> elite: array<f32>;            // B * m
+@group(0) @binding(4) var<storage,read_write> children: array<f32>;   // P * B * m
+@group(0) @binding(5) var<storage,read> childSwitchTheta: array<f32>; // nSwitch * B * m
 
 fn hash32(input: u32) -> u32 {
   var z = input;
@@ -627,7 +873,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let b = rem / cfg.m;
   let c = rem % cfg.m;
 
-  // Col 0: protected elite or incumbent
+  // Col 0: protected elite or incumbent (never mutated)
   if (p == 0u) {
     children[idx] = select(parents[idx], elite[rem], cfg.accepted == 1u);
     return;
@@ -643,10 +889,18 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     }
     return;
   }
-  let a = select(tournament(p, 0u), 0u, p <= 3u);
-  let bPar = tournament(p, 2u);
-  let alpha = select(rnd(p, 4u), 0.35 * rnd(p, 4u), p <= 3u);
-  var w = mix(parents[a * perPol + rem], parents[bPar * perPol + rem], alpha);
+  var w = 0.0;
+  if (!legacyArgmin && (p % 2u) == 1u) {
+    // Odd offspring: projected Bellman-envelope switching crossover over selected parent subset
+    let slot = (p - 1u) / 2u;
+    w = childSwitchTheta[slot * perPol + rem];
+  } else {
+    // Even offspring (or legacy mode): arithmetic/convex crossover for diversity
+    let a = select(tournament(p, 0u), 0u, p <= 3u);
+    let bPar = tournament(p, 2u);
+    let alpha = select(rnd(p, 4u), 0.35 * rnd(p, 4u), p <= 3u);
+    w = mix(parents[a * perPol + rem], parents[bPar * perPol + rem], alpha);
+  }
   if (rnd(idx, 5u) < cfg.rate) {
     let u1 = rnd(idx, 6u);
     let u2 = rnd(idx, 7u);
@@ -747,9 +1001,17 @@ export async function solveMeshfreeEPI(device, {
   allowDirectCandidate = true,
   initialIncumbentScale = 1.0,
   corruptCandidateForTest = false,
+  operator = "bellman_envelope",
+  nSwitchParents = 2,
 }) {
   const spec = typeof problem === "string" ? MESHFREE_PROBLEMS[problem] : problem;
   if (!spec) throw RangeError("Problema sem malha desconhecido: " + problem);
+  if (operator !== "bellman_envelope" && operator !== "legacy_argmin") {
+    throw RangeError("Operador inválido: " + operator);
+  }
+  if (!Number.isInteger(nSwitchParents) || nSwitchParents < 2 || nSwitchParents > 3) {
+    throw RangeError("nSwitchParents deve ser 2 ou 3");
+  }
   if (!Number.isInteger(spec.d) || spec.d < MESHFREE_LIMITS.minStateDim || spec.d > MESHFREE_LIMITS.maxStateDim) {
     throw RangeError("Dimensão fora de [6, 20]: " + spec.d);
   }
@@ -783,6 +1045,7 @@ export async function solveMeshfreeEPI(device, {
     throw RangeError("evalTolerance fora de [0, 1)");
   }
   const B = 1 + spec.d + hiddenUnits;
+  if (B > 128) throw RangeError("Dimensão da base B excede limite WGSL (B <= 128): " + B);
   if (B >= collocationPoints) throw RangeError("Número de parâmetros da base deve ser menor que pontos de colocação");
   const estBytes = estimateMeshfreeBytes({ d: spec.d, m: spec.m, N: collocationPoints, B, P: policies, Nval: validationPoints });
   if (!Number.isSafeInteger(estBytes) || estBytes > budgetBytes) {
@@ -814,16 +1077,22 @@ export async function solveMeshfreeEPI(device, {
     PhiValF64.set(evalBasisF64(tmpX, basis), i * B);
   }
 
+  const legacyVal = Number(operator === "legacy_argmin");
+  const constCount = 2;
+  const nSwitchSlots = Math.max(1, Math.floor((policies - constCount) / 2));
+
   const [evalPipe, projWPipe, swMod, auditPipe, breedPipe] = await Promise.all([
     device.createComputePipelineAsync({ layout: "auto", compute: { module: device.createShaderModule({ code: EVAL_STEP_SHADER }), entryPoint: "main" } }),
     device.createComputePipelineAsync({ layout: "auto", compute: { module: device.createShaderModule({ code: PROJECT_W_SHADER }), entryPoint: "main" } }),
     Promise.resolve(device.createShaderModule({ code: SWITCH_AND_PROJECT_SHADER })),
     device.createComputePipelineAsync({ layout: "auto", compute: { module: device.createShaderModule({ code: AUDIT_MF_SHADER }), entryPoint: "main" } }),
-    device.createComputePipelineAsync({ layout: "auto", compute: { module: device.createShaderModule({ code: BREED_MF_SHADER }), entryPoint: "main" } }),
+    device.createComputePipelineAsync({ layout: "auto", compute: { module: device.createShaderModule({ code: BREED_MF_SHADER }), entryPoint: "main", constants: { legacyArgmin: legacyVal } } }),
   ]);
-  const [switchPipe, projElitePipe, scorePipe] = await Promise.all([
-    device.createComputePipelineAsync({ layout: "auto", compute: { module: swMod, entryPoint: "switch_colloc" } }),
+  const [switchPipe, switchChildrenPipe, projElitePipe, projChildrenPipe, scorePipe] = await Promise.all([
+    device.createComputePipelineAsync({ layout: "auto", compute: { module: swMod, entryPoint: "switch_colloc", constants: { legacyArgmin: legacyVal } } }),
+    device.createComputePipelineAsync({ layout: "auto", compute: { module: swMod, entryPoint: "switch_children_colloc" } }),
     device.createComputePipelineAsync({ layout: "auto", compute: { module: swMod, entryPoint: "project_elite" } }),
+    device.createComputePipelineAsync({ layout: "auto", compute: { module: swMod, entryPoint: "project_children" } }),
     device.createComputePipelineAsync({ layout: "auto", compute: { module: swMod, entryPoint: "score_pop" } }),
   ]);
 
@@ -838,7 +1107,7 @@ export async function solveMeshfreeEPI(device, {
     const auditCfgBuf = make(64, U.UNIFORM | U.COPY_DST);
     const projWCfgBuf = make(16, U.UNIFORM | U.COPY_DST);
     const projW1CfgBuf = make(16, U.UNIFORM | U.COPY_DST);
-    const swCfgBuf = make(16, U.UNIFORM | U.COPY_DST);
+    const swChildCfgBuf = make(16, U.UNIFORM | U.COPY_DST);
     const breedCfgBuf = make(48, U.UNIFORM | U.COPY_DST);
 
     device.queue.writeBuffer(mfCfgBuf, 0, packMFConfig(spec, B, hiddenUnits, collocationPoints, policies, basisType));
@@ -846,7 +1115,6 @@ export async function solveMeshfreeEPI(device, {
     device.queue.writeBuffer(auditCfgBuf, 0, packMFConfig(spec, B, hiddenUnits, validationPoints, 1, basisType));
     device.queue.writeBuffer(projWCfgBuf, 0, new Uint32Array([B, collocationPoints, policies, 0]));
     device.queue.writeBuffer(projW1CfgBuf, 0, new Uint32Array([B, collocationPoints, 1, 0]));
-    device.queue.writeBuffer(swCfgBuf, 0, new Uint32Array([collocationPoints, policies, B, spec.m]));
 
     const XBuf = make(X.byteLength, U.STORAGE | U.COPY_DST);
     const XvalBuf = make(Xval.byteLength, U.STORAGE | U.COPY_DST);
@@ -875,6 +1143,8 @@ export async function solveMeshfreeEPI(device, {
     const candWBufs = [0, 1].map(() => make(4 * B, U.STORAGE | U.COPY_SRC | U.COPY_DST));
     const candYBuf = make(4 * collocationPoints, U.STORAGE | U.COPY_SRC);
     const fitnessBuf = make(4 * policies, U.STORAGE | U.COPY_SRC);
+    const childTargetUBuf = make(4 * nSwitchSlots * collocationPoints * spec.m, U.STORAGE | U.COPY_SRC);
+    const childSwitchThetaBuf = make(4 * nSwitchSlots * B * spec.m, U.STORAGE | U.COPY_SRC);
     const auditCounts = make(20, U.STORAGE | U.COPY_SRC | U.COPY_DST);
     const auditRead = make(20, U.MAP_READ | U.COPY_DST);
 
@@ -994,17 +1264,19 @@ export async function solveMeshfreeEPI(device, {
         thetaBufs[curIdx], policies, mfCfgBuf, projWCfgBuf, wBufs, yBuf,
       );
 
-      // 2. Policy Switching + Elite Projection + Fitness scoring on GPU
+      // 2. Policy Switching & Value Switching + Elite Projection + Fitness scoring on GPU
       const swEnc = device.createCommandEncoder();
       const swGroup = device.createBindGroup({
         layout: switchPipe.getBindGroupLayout(0),
         entries: [
-          { binding: 0, resource: { buffer: swCfgBuf } },
+          { binding: 0, resource: { buffer: mfCfgBuf } },
           { binding: 1, resource: { buffer: PhiBuf } },
           { binding: 2, resource: { buffer: thetaBufs[curIdx] } },
           { binding: 3, resource: { buffer: popWBuf } },
           { binding: 5, resource: { buffer: targetUBuf } },
           { binding: 6, resource: { buffer: bestVBuf } },
+          { binding: 9, resource: { buffer: XBuf } },
+          { binding: 10, resource: { buffer: basisBuf } },
         ],
       });
       const sp1 = swEnc.beginComputePass();
@@ -1016,7 +1288,7 @@ export async function solveMeshfreeEPI(device, {
       const peGroup = device.createBindGroup({
         layout: projElitePipe.getBindGroupLayout(0),
         entries: [
-          { binding: 0, resource: { buffer: swCfgBuf } },
+          { binding: 0, resource: { buffer: mfCfgBuf } },
           { binding: 4, resource: { buffer: MprojBuf } },
           { binding: 5, resource: { buffer: targetUBuf } },
           { binding: 7, resource: { buffer: candThetaBuf } },
@@ -1031,7 +1303,7 @@ export async function solveMeshfreeEPI(device, {
       const scGroup = device.createBindGroup({
         layout: scorePipe.getBindGroupLayout(0),
         entries: [
-          { binding: 0, resource: { buffer: swCfgBuf } },
+          { binding: 0, resource: { buffer: mfCfgBuf } },
           { binding: 1, resource: { buffer: PhiBuf } },
           { binding: 3, resource: { buffer: popWBuf } },
           { binding: 8, resource: { buffer: fitnessBuf } },
@@ -1156,16 +1428,55 @@ export async function solveMeshfreeEPI(device, {
         device.queue.writeBuffer(incThetaBuf, 0, bestThetaToInstall);
       }
 
-      // 5. Breed next generation in weight space on GPU (pass spec.d in slot 7!)
+      // 5. Breed next generation on GPU: Bellman switching crossover (projected) + arithmetic crossover + mutation
       const bAb = new ArrayBuffer(48);
       const bu = new Uint32Array(bAb);
       const bf = new Float32Array(bAb);
       bu[0] = policies; bu[1] = B; bu[2] = spec.m; bu[3] = seed >>> 0;
-      bu[4] = g; bu[5] = accepted ? 1 : 0; bu[6] = 2; bu[7] = spec.d;
+      bu[4] = g; bu[5] = accepted ? 1 : 0; bu[6] = constCount; bu[7] = spec.d;
       bf[8] = rate; bf[9] = sigma; bf[10] = 4.0;
       device.queue.writeBuffer(breedCfgBuf, 0, bAb);
 
       const brEnc = device.createCommandEncoder();
+      if (operator === "bellman_envelope") {
+        device.queue.writeBuffer(swChildCfgBuf, 0, new Uint32Array([seed >>> 0, g, constCount, nSwitchParents]));
+        const swcGroup = device.createBindGroup({
+          layout: switchChildrenPipe.getBindGroupLayout(0),
+          entries: [
+            { binding: 0, resource: { buffer: mfCfgBuf } },
+            { binding: 1, resource: { buffer: PhiBuf } },
+            { binding: 2, resource: { buffer: thetaBufs[curIdx] } },
+            { binding: 3, resource: { buffer: popWBuf } },
+            { binding: 8, resource: { buffer: fitnessBuf } },
+            { binding: 9, resource: { buffer: XBuf } },
+            { binding: 10, resource: { buffer: basisBuf } },
+            { binding: 11, resource: { buffer: swChildCfgBuf } },
+            { binding: 12, resource: { buffer: childTargetUBuf } },
+          ],
+        });
+        const pSwc = brEnc.beginComputePass();
+        pSwc.setPipeline(switchChildrenPipe);
+        pSwc.setBindGroup(0, swcGroup);
+        pSwc.dispatchWorkgroups(Math.ceil((nSwitchSlots * collocationPoints) / 64));
+        pSwc.end();
+
+        const pcGroup = device.createBindGroup({
+          layout: projChildrenPipe.getBindGroupLayout(0),
+          entries: [
+            { binding: 0, resource: { buffer: mfCfgBuf } },
+            { binding: 4, resource: { buffer: MprojBuf } },
+            { binding: 11, resource: { buffer: swChildCfgBuf } },
+            { binding: 12, resource: { buffer: childTargetUBuf } },
+            { binding: 13, resource: { buffer: childSwitchThetaBuf } },
+          ],
+        });
+        const pPc = brEnc.beginComputePass();
+        pPc.setPipeline(projChildrenPipe);
+        pPc.setBindGroup(0, pcGroup);
+        pPc.dispatchWorkgroups(Math.ceil((nSwitchSlots * B * spec.m) / 64));
+        pPc.end();
+      }
+
       const brGroup = device.createBindGroup({
         layout: breedPipe.getBindGroupLayout(0),
         entries: [
@@ -1174,6 +1485,7 @@ export async function solveMeshfreeEPI(device, {
           { binding: 2, resource: { buffer: fitnessBuf } },
           { binding: 3, resource: { buffer: incThetaBuf } },
           { binding: 4, resource: { buffer: thetaBufs[1 - curIdx] } },
+          { binding: 5, resource: { buffer: childSwitchThetaBuf } },
         ],
       });
       const bp = brEnc.beginComputePass();
@@ -1221,6 +1533,9 @@ export async function solveMeshfreeEPI(device, {
       d: spec.d,
       m: spec.m,
       basisType,
+      operator,
+      nSwitchParents,
+      kernelVersion: MESHFREE_KERNEL_VERSION,
       acceptanceMetric,
       allowDirectCandidate,
       initialIncumbentScale,

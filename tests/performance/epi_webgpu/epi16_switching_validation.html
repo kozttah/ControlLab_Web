@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="pt-BR"><meta charset="utf-8">
+<title>WP-EPI-16 · Validação de Policy Switching e Value Switching</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 1.5rem; max-width: 1100px; }
+  pre { background: #111827; color: #e5e7eb; padding: 1rem; border-radius: 6px; overflow: auto; font-size: 12px; }
+  .pass { color: #059669; font-weight: 700; }
+  .fail { color: #dc2626; font-weight: 700; }
+</style>
+<h1>WP-EPI-16 · Validação Determinística: Policy Switching e Value Switching (Campos et al., p. 15)</h1>
+<p id="status">Executando…</p>
+<pre id="out"></pre>
+<pre id="json" hidden></pre>
+<script type="module">
+import { buildElite } from "./elite.mjs";
+import { evolve } from "./evolution.mjs";
+import { solveMeshfreeEPI } from "./meshfree.mjs";
+import { compareGridOperatorsF64, interpMinVsMinInterpCheckF64 } from "./switching_oracle_f64.mjs";
+
+function assert(cond, msg) { if (!cond) throw new Error(msg); }
+
+async function readBuf(device, buf, Typed = Float32Array) {
+  const r = device.createBuffer({ size: buf.size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+  try {
+    const enc = device.createCommandEncoder();
+    enc.copyBufferToBuffer(buf, 0, r, 0, buf.size);
+    device.queue.submit([enc.finish()]);
+    await r.mapAsync(GPUMapMode.READ);
+    return new Typed(r.getMappedRange()).slice();
+  } finally { r.destroy(); }
+}
+
+// Deterministic Policy A vs Policy B fixture on nx=4, ny=2, g=1 (absorbing left edge x=0):
+// At x* = (3, 0) [node 3]:
+//   Policy A (p=0): (1,0)->[-1,0], (2,0)->[-1,0], (2,1)->[-2,0] (jumps to (0,1)!), (3,0)->[-1,0] => V_A(3,0) = 3/4 = 0.75
+//   Policy B (p=1): stuck at (2,1), (3,0)->[-1,1] (goes to (2,1)!) => V_B(3,0) = 1.0 > V_A(3,0)
+// Envelope W(2,1) = min(V_A(2,1)=0.5, V_B(2,1)=1.0) = 0.5, W(2,0) = 2/3.
+// Legacy argmin picks A at (3,0) (V_A=0.75 < V_B=1.0), giving T_piS W(3,0) = 0.75.
+// Correct Bellman-envelope picks B at (3,0) (u=[-1,1] -> (2,1), Q = (0.5+0.5)/(1+0.5) = 2/3 < 3/4), giving V_piG(3,0) = 2/3!
+function buildAvsBTable(policies = 2) {
+  const nx = 4, ny = 2, n = nx * ny;
+  const arr = new Float32Array(2 * n * policies);
+  const actA = (x, y) => {
+    if (x === 0) return [0, 0];
+    if (x === 1 && y === 0) return [-1, 0];
+    if (x === 1 && y === 1) return [0, 0];
+    if (x === 2 && y === 0) return [-1, 0];
+    if (x === 2 && y === 1) return [-2, 0]; // fast jump to x=0
+    if (x === 3 && y === 0) return [-1, 0]; // goes to (2,0), V_A(3,0) = 3/4
+    return [-1, 0]; // (3,1) -> (2,1) -> (0,1), V_A(3,1) = 2/3
+  };
+  const actB = (x, y) => {
+    if (x === 0) return [0, 0];
+    if (x === 1 && y === 1) return [-1, 0];
+    if (x === 3 && y === 0) return [-1, 1]; // goes to (2,1)! V_B(3,0)=1.0 because B is stuck at (2,1)
+    if (x === 3 && y === 1) return [-1, 0]; // goes to (2,1)!
+    return [0, 0];
+  };
+  const actC = (x, y) => (x === 0 ? [0, 0] : [0, 0]); // slow saturated policy
+  for (let i = 0; i < n; i++) {
+    const x = i % nx, y = Math.floor(i / nx);
+    arr.set(actA(x, y), 2 * (i * policies + 0));
+    arr.set(actB(x, y), 2 * (i * policies + 1));
+    if (policies >= 3) arr.set(actC(x, y), 2 * (i * policies + 2));
+  }
+  return { arr, nx, ny, n };
+}
+
+async function run() {
+  const adapter = await navigator.gpu?.requestAdapter();
+  if (!adapter) throw new Error("WebGPU indisponível");
+  const device = await adapter.requestDevice();
+  const U = GPUBufferUsage;
+  const report = { schema: "EPI-16-validation/1", checks: {} };
+  const log = [];
+
+  try {
+    // 1. Deterministic A vs B in buildElite + exact f64 oracle + Bellman inequality T_piG W <= T_piS W <= W
+    {
+      const { arr, nx, ny, n } = buildAvsBTable(2);
+      const buf = device.createBuffer({ size: arr.byteLength, usage: U.STORAGE | U.COPY_DST | U.COPY_SRC });
+      device.queue.writeBuffer(buf, 0, arr);
+      let rBell = null, rLeg = null;
+      try {
+        rBell = await buildElite(device, buf, { nx, ny, policies: 2, budgetBytes: 8192, steps: 6, operator: "bellman_envelope" });
+        rLeg = await buildElite(device, buf, { nx, ny, policies: 2, budgetBytes: 8192, steps: 6, operator: "legacy_argmin" });
+        assert(rBell.accepted, "Bellman elite deve ser aceita: " + rBell.reason);
+        const [scores, envGPU, ownBell, actBell, valBell, ownLeg, actLeg, valLeg] = await Promise.all([
+          readBuf(device, rBell.parentValues),
+          readBuf(device, rBell.envelope),
+          readBuf(device, rBell.owners, Int32Array),
+          readBuf(device, rBell.actions),
+          readBuf(device, rBell.values),
+          readBuf(device, rLeg.owners, Int32Array),
+          readBuf(device, rLeg.actions),
+          readBuf(device, rLeg.values),
+        ]);
+        const oracle = compareGridOperatorsF64(scores, arr, { nx, ny, p: 2, g: 1, origin: false });
+        // Check envelope parity
+        let maxEnvDiff = 0;
+        for (let i = 0; i < n; i++) maxEnvDiff = Math.max(maxEnvDiff, Math.abs(envGPU[i] - oracle.W[i]));
+        assert(maxEnvDiff < 1e-6, "Envelope difere do oráculo f64: " + maxEnvDiff);
+
+        // Node 3 = (3,0): V_A = 0.75 < V_B = 1.0
+        const node = 3;
+        const vA = scores[node * 2 + 0], vB = scores[node * 2 + 1];
+        assert(vA < vB - 0.1, `Esperado V_A < V_B em (3,0): ${vA} vs ${vB}`);
+        assert(ownLeg[node] === 0 && actLeg[2 * node] === -1 && actLeg[2 * node + 1] === 0, "Legacy deve escolher A em (3,0)");
+        assert(ownBell[node] === 1 && actBell[2 * node] === -1 && actBell[2 * node + 1] === 1, "Bellman deve escolher B em (3,0)");
+        assert(Math.abs(valBell[node] - 2 / 3) < 2e-5, `V_piG(3,0) esperado 2/3, obtido ${valBell[node]}`);
+        assert(valBell[node] < valLeg[node] - 0.05, `V_piG(${valBell[node]}) deve melhorar estritamente V_piS(${valLeg[node]})`);
+
+        // Check owners exact match with f64 oracle across all 8 nodes
+        for (let i = 0; i < n; i++) {
+          assert(ownBell[i] === oracle.ownersG[i], `Owner Bellman divergiu no nó ${i}: ${ownBell[i]} vs ${oracle.ownersG[i]}`);
+          assert(ownLeg[i] === oracle.ownersS[i], `Owner Legacy divergiu no nó ${i}: ${ownLeg[i]} vs ${oracle.ownersS[i]}`);
+        }
+        // Check Bellman one-step inequality T_piG W <= T_piS W <= W
+        assert(oracle.maxViolationGvsS <= 1e-12, "Violação T_piG W <= T_piS W: " + oracle.maxViolationGvsS);
+        assert(oracle.maxViolationSvsW <= 1e-12, "Violação T_piS W <= W: " + oracle.maxViolationSvsW);
+        assert(oracle.strictImprovements >= 1, "Nenhuma melhoria estrita T_piG W < T_piS W");
+
+        report.checks.deterministic_A_vs_B_elite = {
+          pass: true, node, vA, vB,
+          legacyOwner: ownLeg[node], bellmanOwner: ownBell[node],
+          valLegacy: valLeg[node], valBellman: valBell[node],
+          maxEnvDiff,
+          maxViolationGvsS: oracle.maxViolationGvsS,
+          maxViolationSvsW: oracle.maxViolationSvsW,
+          strictImprovements: oracle.strictImprovements,
+        };
+        log.push(`[OK] 1. A vs B Elite & Bellman inequality: V_A=${vA.toFixed(4)} < V_B=${vB.toFixed(4)} | legacy->A (V=${valLeg[node].toFixed(4)}) vs bellman->B (V=${valBell[node].toFixed(4)}) | maxEnvDiff=${maxEnvDiff.toExponential(2)} | strictImpr=${oracle.strictImprovements}`);
+      } finally { rBell?.destroy(); rLeg?.destroy(); buf.destroy(); }
+    }
+
+    // 2. Switching crossover (2 parents and 3 parents) + arithmetic crossover + elite protection + mutation
+    {
+      const { arr, nx, ny, n } = buildAvsBTable(3);
+      const buf = device.createBuffer({ size: arr.byteLength, usage: U.STORAGE | U.COPY_DST | U.COPY_SRC });
+      device.queue.writeBuffer(buf, 0, arr);
+      const baseOpt = { nx, ny, policies: 3, steps: 6, seed: 52, generations: 1, bounds: [[-2, 1], [-1, 1]], rate: 0, sigma: 0, budgetBytes: 8192 };
+      let rB2 = null, rB3 = null, rLeg = null, rMut = null, rRej = null;
+      try {
+        rB2 = await evolve(device, buf, { ...baseOpt, operator: "bellman_envelope", nSwitchParents: 2 });
+        rB3 = await evolve(device, buf, { ...baseOpt, operator: "bellman_envelope", nSwitchParents: 3 });
+        rLeg = await evolve(device, buf, { ...baseOpt, operator: "legacy_argmin" });
+        rMut = await evolve(device, buf, { ...baseOpt, operator: "bellman_envelope", rate: 1.0, sigma: 0.5 });
+        rRej = await evolve(device, buf, { ...baseOpt, operator: "bellman_envelope", steps: 1, rate: 1.0, sigma: 0.5 });
+
+        const [aB2, aB3, aLeg, aMut, aRej] = await Promise.all([
+          readBuf(device, rB2.actions),
+          readBuf(device, rB3.actions),
+          readBuf(device, rLeg.actions),
+          readBuf(device, rMut.actions),
+          readBuf(device, rRej.actions),
+        ]);
+        const node = 3; // (3,0)
+        // Column 0 (elite): Bellman picks B [-1,1], Legacy picks A [-1,0]
+        assert(aB2[2 * (node * 3 + 0)] === -1 && aB2[2 * (node * 3 + 0) + 1] === 1, "Evolve elite Bellman deve escolher B [-1,1]");
+        assert(aLeg[2 * (node * 3 + 0)] === -1 && aLeg[2 * (node * 3 + 0) + 1] === 0, "Evolve elite Legacy deve escolher A [-1,0]");
+        // Column 1 (switching child j=1): with seed 52, tournament selects parents 0 (A) and 1 (B)!
+        assert(aB2[2 * (node * 3 + 1)] === -1 && aB2[2 * (node * 3 + 1) + 1] === 1, "Crossover switching (2 pais) deve escolher B [-1,1]");
+        assert(aB3[2 * (node * 3 + 1)] === -1 && aB3[2 * (node * 3 + 1) + 1] === 1, "Crossover switching (3 pais) deve escolher B [-1,1]");
+        assert(aLeg[2 * (node * 3 + 1)] === -1 && aLeg[2 * (node * 3 + 1) + 1] === 0, "Crossover legacy deve escolher A [-1,0]");
+        // Column 2 (arithmetic crossover j=2): convex blend between parents 0 and 1 at node 3: [-1, 0] and [-1, 1] => y in (0, 1)
+        const arithX = aB2[2 * (node * 3 + 2)], arithY = aB2[2 * (node * 3 + 2) + 1];
+        assert(Math.abs(arithX - (-1)) < 1e-6 && arithY > 0.01 && arithY < 0.99, `Crossover aritmético inválido em (3,0): [${arithX}, ${arithY}]`);
+        // Elite protection under rate=1 mutation: col 0 identical bit-for-bit to unmutated elite; non-elite mutated & bounded
+        let nonEliteMutated = 0;
+        for (let i = 0; i < n; i++) {
+          assert(aMut[2 * (i * 3)] === aB2[2 * (i * 3)] && aMut[2 * (i * 3) + 1] === aB2[2 * (i * 3) + 1], "Elite sofreu mutação!");
+          for (let j = 1; j < 3; j++) {
+            const idx = 2 * (i * 3 + j);
+            assert(aMut[idx] >= -2 && aMut[idx] <= 1 && aMut[idx + 1] >= -1 && aMut[idx + 1] <= 1, "Mutação violou caixa");
+            if (aMut[idx] !== aB2[idx] || aMut[idx + 1] !== aB2[idx + 1]) nonEliteMutated++;
+          }
+          // Rejected elite preserves incumbent col 0 bit-for-bit
+          assert(aRej[2 * (i * 3)] === arr[2 * (i * 3)] && aRej[2 * (i * 3) + 1] === arr[2 * (i * 3) + 1], "Titular não preservada após rejeição");
+        }
+        assert(!rRej.history[0].accepted && nonEliteMutated > 0, "Mutação ou rejeição não exercida");
+
+        report.checks.crossover_mutation_elitism = {
+          pass: true,
+          switchChild2Par: [aB2[2 * (node * 3 + 1)], aB2[2 * (node * 3 + 1) + 1]],
+          switchChild3Par: [aB3[2 * (node * 3 + 1)], aB3[2 * (node * 3 + 1) + 1]],
+          legacyChild: [aLeg[2 * (node * 3 + 1)], aLeg[2 * (node * 3 + 1) + 1]],
+          arithmeticChild: [arithX, arithY],
+          nonEliteMutated,
+          rejectedPreservedIncumbent: true,
+        };
+        log.push(`[OK] 2. Switching crossover (2 & 3 pais), aritmético (${arithY.toFixed(3)}), mutação limitada (${nonEliteMutated}/16), proteção da elite & titular`);
+      } finally { rB2?.destroy(); rB3?.destroy(); rLeg?.destroy(); rMut?.destroy(); rRej?.destroy(); buf.destroy(); }
+    }
+
+    // 3. Interpolation order check: I(min(V_A, V_B)) != min(I V_A, I V_B)
+    {
+      const chk = interpMinVsMinInterpCheckF64();
+      assert(chk.distinct && chk.interpOfMin === 0 && chk.minOfInterps === 0.5, "Checagem I(min) vs min(I) falhou");
+      // Verify on GPU buildElite: nx=3, ny=2, g=1:
+      // At x=1: Policy A reaches x=0 at y=0 (V_A(1,0)=0.5) and is stuck at y=1 (V_A(1,1)=1.0).
+      //         Policy B is stuck at y=0 (V_B(1,0)=1.0) and reaches x=0 at y=1 (V_B(1,1)=0.5).
+      //         So nodal envelope at x=1 is W(1,0)=0.5, W(1,1)=0.5 => I W(1, 0.5) = 0.5!
+      //         Whereas min(I V_A(1,0.5), I V_B(1,0.5)) = min(0.75, 0.75) = 0.75!
+      // At (2,0): Policy A moves to (1, 0.5) with u=[-1, 0.5] -> I W(1,0.5)=0.5 -> Q = 2/3 = 0.6667!
+      //           Policy B moves to (1, 0) with u=[-1, 0] -> wait: give B a slower detour to (2,0) or compare vs (1.5, 0) where W=0.625!
+      // Let's compare u_A = [-1, 0.5] (lands at (1, 0.5), I W = 0.5, Q = 2/3) vs u_B = [-0.5, 0] (lands at (1.5, 0), W(1,0)=0.5, W(2,0)=0.75 -> I W = 0.625, Q = 1.625/2.375 = 0.6842)!
+      // Note: if the shader computed min(I V_A, I V_B) instead of I(min(V_A, V_B)):
+      //   at (1, 0.5): min(0.75, 0.75) = 0.75 -> Q_wrong = 0.75/1.25 + ... = 0.80 > 0.6842, so it would WRONGLY pick B instead of A!
+      const nx = 3, ny = 2, n = 6, p = 2;
+      const arr = new Float32Array(2 * n * p);
+      for (let i = 0; i < n; i++) {
+        const x = i % nx, y = Math.floor(i / nx);
+        // Policy 0 (A)
+        let uA = [0, 0];
+        if (x === 1 && y === 0) uA = [-1, 0];
+        else if (x === 2 && y === 0) uA = [-1, 0.5]; // lands at (1, 0.5)
+        else if (x === 2 && y === 1) uA = [-1, 0];   // lands at (1, 1)
+        // Policy 1 (B)
+        let uB = [0, 0];
+        if (x === 1 && y === 1) uB = [-1, 0];
+        else if (x === 2 && y === 0) uB = [-0.5, 0]; // lands at (1.5, 0)
+        else if (x === 2 && y === 1) uB = [-1, 0];   // lands at (1, 1) -> V_B(2,1) = 2/3
+        arr.set(uA, 2 * (i * p + 0));
+        arr.set(uB, 2 * (i * p + 1));
+      }
+      const buf = device.createBuffer({ size: arr.byteLength, usage: U.STORAGE | U.COPY_DST });
+      device.queue.writeBuffer(buf, 0, arr);
+      let r = null;
+      try {
+        r = await buildElite(device, buf, { nx, ny, policies: 2, budgetBytes: 8192, steps: 8, operator: "bellman_envelope" });
+        const own = await readBuf(device, r.owners, Int32Array);
+        const env = await readBuf(device, r.envelope);
+        // At node 2 = (2,0): must pick policy 0 (A, u=[-1, 0.5]) because I(W)(1, 0.5) = 0.5 < I(W)(1.5, 0)
+        assert(own[2] === 0, `Ordem de interpolação do envelope incorreta em (2,0): esperava owner 0, obteve ${own[2]}`);
+        report.checks.interp_min_vs_min_interp = {
+          pass: true, ...chk, gpuNode2Owner: own[2], envAtX1: [env[1], env[4]],
+        };
+        log.push(`[OK] 3. Ordem I(min) vs min(I): f64 (${chk.interpOfMin} vs ${chk.minOfInterps}) e GPU owner(2,0)=${own[2]} (interpola envelope nodal W)`);
+      } finally { r?.destroy(); buf.destroy(); }
+    }
+
+    // 4. Terminal states, invalid transitions (out-of-domain), unreachable (-1), and saturated (g=2^26, v=1.0)
+    {
+      const nx = 4, ny = 2, n = 8;
+      const badArr = new Float32Array(2 * n * 2);
+      for (let i = 0; i < n; i++) {
+        badArr.set([1, 0], 2 * (i * 2 + 0));
+        badArr.set([1, 0], 2 * (i * 2 + 1));
+      }
+      const satArr = new Float32Array(2 * n * 2);
+      for (let i = 0; i < n; i++) {
+        satArr.set([-1, 0], 2 * (i * 2 + 0));
+        satArr.set([-1, 0], 2 * (i * 2 + 1));
+      }
+      const bBad = device.createBuffer({ size: badArr.byteLength, usage: U.STORAGE | U.COPY_DST });
+      const bSat = device.createBuffer({ size: satArr.byteLength, usage: U.STORAGE | U.COPY_DST });
+      device.queue.writeBuffer(bBad, 0, badArr);
+      device.queue.writeBuffer(bSat, 0, satArr);
+      let rBad = null, rSat = null;
+      try {
+        rBad = await buildElite(device, bBad, { nx, ny, policies: 2, budgetBytes: 8192, steps: 4, operator: "bellman_envelope" });
+        rSat = await buildElite(device, bSat, { nx, ny, policies: 2, budgetBytes: 8192, steps: 4, g: 2 ** 26, operator: "bellman_envelope" });
+        assert(!rBad.accepted && rBad.missing === 6, "Transições inválidas devem marcar missing=6");
+        assert(rSat.accepted, "Chegada saturada (v=1.0) deve ser aceita sob bellman_envelope");
+        report.checks.terminal_invalid_saturated = { pass: true, invalidMissing: rBad.missing, saturatedAccepted: rSat.accepted };
+        log.push(`[OK] 4. Terminais, transições inválidas (missing=${rBad.missing}) e saturação harmônica (g=2^26, accepted=${rSat.accepted})`);
+      } finally { rBad?.destroy(); rSat?.destroy(); bBad.destroy(); bSat.destroy(); }
+    }
+
+    // 5. Meshfree direct functional envelope (ELM & TS-RBF) + projection + incumbent protection on corruption
+    {
+      const mfElm = await solveMeshfreeEPI(device, {
+        problem: "coupled_6x2", basisType: "elm", hiddenUnits: 20, collocationPoints: 192, validationPoints: 64,
+        policies: 12, generations: 4, seed: 12345, operator: "bellman_envelope", nSwitchParents: 2,
+      });
+      const mfTs = await solveMeshfreeEPI(device, {
+        problem: "coupled_6x2", basisType: "ts", hiddenUnits: 20, collocationPoints: 192, validationPoints: 64,
+        policies: 12, generations: 4, seed: 12345, operator: "bellman_envelope", nSwitchParents: 3,
+      });
+      const mfCorrupt = await solveMeshfreeEPI(device, {
+        problem: "coupled_6x2", basisType: "elm", hiddenUnits: 20, collocationPoints: 192, validationPoints: 64,
+        policies: 12, generations: 3, seed: 12345, operator: "bellman_envelope", corruptCandidateForTest: true,
+      });
+      let maxDiffCorrupt = 0;
+      for (let i = 0; i < mfCorrupt.initialTheta.length; i++) {
+        maxDiffCorrupt = Math.max(maxDiffCorrupt, Math.abs(mfCorrupt.finalTheta[i] - mfCorrupt.initialTheta[i]));
+      }
+      assert(mfElm.operator === "bellman_envelope" && mfTs.operator === "bellman_envelope", "Metadata operator ausente");
+      assert(mfCorrupt.acceptedGenerations === 0 && maxDiffCorrupt === 0, "Candidato corrompido não foi rejeitado ou alterou titular");
+      report.checks.meshfree_direct_envelope = {
+        pass: true,
+        elmAccepted: mfElm.acceptedGenerations,
+        elmFinalPhys: mfElm.finalIncumbentAudit.meanPhysical,
+        tsAccepted: mfTs.acceptedGenerations,
+        tsFinalPhys: mfTs.finalIncumbentAudit.meanPhysical,
+        corruptRejected: mfCorrupt.acceptedGenerations === 0,
+        corruptMaxWeightDiff: maxDiffCorrupt,
+      };
+      log.push(`[OK] 5. Sem malha envelope direto (ELM acc=${mfElm.acceptedGenerations}/4 J=${mfElm.finalIncumbentAudit.meanPhysical.toFixed(4)}; TS-3par acc=${mfTs.acceptedGenerations}/4 J=${mfTs.finalIncumbentAudit.meanPhysical.toFixed(4)}; corruptDiff=${maxDiffCorrupt})`);
+    }
+
+    report.pass = true;
+    document.querySelector("#status").className = "pass";
+    document.querySelector("#status").textContent = "PASS WP-EPI-16 · Validação determinística e desigualdade de Bellman";
+    document.querySelector("#out").textContent = log.join("\n");
+    document.querySelector("#json").textContent = JSON.stringify(report, null, 2);
+  } catch (err) {
+    document.querySelector("#status").className = "fail";
+    document.querySelector("#status").textContent = "FAIL " + (err?.message || err);
+    document.querySelector("#out").textContent = log.join("\n") + "\nERROR: " + (err?.stack || err);
+  } finally {
+    device.destroy();
+  }
+}
+run();
+</script></html>

@@ -194,7 +194,10 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 }
 `;
 
+export const PAPER_KERNEL_VERSION = "epi16-bellman-envelope-v1";
+
 const PAPER_ELITE_SHADER = PAPER_COMMON + `
+override legacyArgmin: bool = false;
 @group(0) @binding(0) var<uniform> cfg: PaperCfg;
 @group(0) @binding(1) var<storage,read> scores: array<f32>;
 @group(0) @binding(2) var<storage,read> source: array<vec4f>;
@@ -202,6 +205,7 @@ const PAPER_ELITE_SHADER = PAPER_COMMON + `
 @group(0) @binding(4) var<storage,read_write> candidate: array<vec4f>;
 @group(0) @binding(5) var<storage,read_write> counts: array<atomic<u32>>;
 @group(0) @binding(6) var<storage,read> updated: array<f32>;
+@group(0) @binding(7) var<storage,read_write> envelope: array<f32>;
 
 fn interp_u(q: vec3f) -> vec3f {
   let gx = clamp((q.x + 1.0) * 0.5 * f32(cfg.nx - 1u), 0.0, f32(cfg.nx - 1u));
@@ -226,19 +230,100 @@ fn interp_u(q: vec3f) -> vec3f {
   return clamp(u, vec3f(-1.0), vec3f(1.0));
 }
 
+fn interp_env(q: vec3f) -> f32 {
+  let gx = clamp((q.x + 1.0) * 0.5 * f32(cfg.nx - 1u), 0.0, f32(cfg.nx - 1u));
+  let gy = clamp((q.y + 1.0) * 0.5 * f32(cfg.ny - 1u), 0.0, f32(cfg.ny - 1u));
+  let ix = min(u32(floor(gx)), cfg.nx - 2u);
+  let iy = min(u32(floor(gy)), cfg.ny - 2u);
+  let fx = gx - f32(ix);
+  let fy = gy - f32(iy);
+  let iz = select(0u, min(u32(floor(clamp((q.z + 1.0) * 0.5 * f32(cfg.nz - 1u), 0.0, f32(cfg.nz - 1u)))), cfg.nz - 2u), cfg.dim == 3u);
+  let fz = select(0.0, clamp((q.z + 1.0) * 0.5 * f32(cfg.nz - 1u), 0.0, f32(cfg.nz - 1u)) - f32(iz), cfg.dim == 3u);
+  let kMax = select(4u, 8u, cfg.dim == 3u);
+  var v = 0.0;
+  for (var k = 0u; k < kMax; k++) {
+    let ox = k & 1u;
+    let oy = (k >> 1u) & 1u;
+    let oz = k >> 2u;
+    let wx = select(1.0 - fx, fx, ox == 1u);
+    let wy = select(1.0 - fy, fy, oy == 1u);
+    let wz = select(1.0, select(1.0 - fz, fz, oz == 1u), cfg.dim == 3u);
+    let w = wx * wy * wz;
+    if (w > 0.0) {
+      let val = envelope[idx3(ix + ox, iy + oy, iz + oz, cfg)];
+      if (val < 0.0) { return -1.0; }
+      v += w * val;
+    }
+  }
+  return clamp(v, 0.0, 1.0);
+}
+
+// Pass 1 (Value Switching): pointwise lower envelope W(x) = min_{p in P} Vbar_p(x).
+@compute @workgroup_size(64)
+fn build_envelope(@builtin(global_invocation_id) id: vec3u) {
+  let i = id.x;
+  if (i >= arrayLength(&envelope)) { return; }
+  var best = 2.0f;
+  for (var j = 0u; j < cfg.p; j++) {
+    let v = scores[i * cfg.p + j];
+    if (v >= 0.0 && v <= 1.0 && v < best) { best = v; }
+  }
+  envelope[i] = select(-1.0f, best, best <= 1.0f);
+}
+
+// Pass 2 (Policy Switching): greedy harmonic Bellman improvement over U_P(x) using I W[x_next].
 @compute @workgroup_size(64)
 fn pick(@builtin(global_invocation_id) id: vec3u) {
   let i = id.x;
   if (i >= arrayLength(&owners)) { return; }
-  var best = 2.0f;
-  var winner = -1i;
+  var minV = 2.0f;
+  var argminV = -1i;
   for (var j = 0u; j < cfg.p; j++) {
     let v = scores[i * cfg.p + j];
-    if (v >= 0.0 && v <= 1.0 && v < best) {
-      best = v;
-      winner = i32(j);
+    if (v >= 0.0 && v <= 1.0 && v < minV) {
+      minV = v;
+      argminV = i32(j);
     }
   }
+  if (legacyArgmin) {
+    owners[i] = argminV;
+    if (argminV < 0) {
+      atomicAdd(&counts[0], 1u);
+      candidate[i] = source[i * cfg.p];
+      return;
+    }
+    candidate[i] = source[i * cfg.p + u32(argminV)];
+    return;
+  }
+  let pos = node_pos(i, cfg);
+  if (in_obstacle(pos, cfg) || in_target(pos, cfg)) {
+    owners[i] = argminV;
+    if (argminV < 0) {
+      atomicAdd(&counts[0], 1u);
+      candidate[i] = source[i * cfg.p];
+      return;
+    }
+    candidate[i] = source[i * cfg.p + u32(argminV)];
+    return;
+  }
+  var bestQ = 2.0f;
+  var winner = -1i;
+  for (var j = 0u; j < cfg.p; j++) {
+    let u = source[i * cfg.p + j].xyz;
+    let step = step_dynamics(pos, u, cfg);
+    if (step.w >= 0.5) {
+      let w = select(interp_env(step.xyz), 0.0, in_target(step.xyz, cfg));
+      if (w >= 0.0) {
+        let g = stage_cost(u, cfg);
+        let qv = harmonic_update(w, g);
+        if (qv >= 0.0 && qv <= 1.0 && qv < bestQ) {
+          bestQ = qv;
+          winner = i32(j);
+        }
+      }
+    }
+  }
+  if (winner < 0) { winner = argminV; }
   owners[i] = winner;
   if (winner < 0) {
     atomicAdd(&counts[0], 1u);
@@ -257,10 +342,9 @@ fn audit(@builtin(global_invocation_id) id: vec3u) {
   let v = updated[i];
   let v_eff = select(v, 1.0, v < 0.0);
   atomicAdd(&counts[5], u32(round(clamp(v_eff, 0.0, 1.0) * 10000.0)));
-  let w = owners[i];
-  if (w >= 0) {
-    let prev_best = scores[i * cfg.p + u32(w)];
-    if (v < 0.0 || v > prev_best + 5e-5) { atomicAdd(&counts[1], 1u); }
+  let env = envelope[i];
+  if (env >= 0.0) {
+    if (v < 0.0 || v > env + 5e-5) { atomicAdd(&counts[1], 1u); }
   }
   var q = pos;
   for (var t = 0u; t < cfg.steps; t++) {
@@ -275,10 +359,11 @@ fn audit(@builtin(global_invocation_id) id: vec3u) {
 }
 `;
 
-const PAPER_BREED_SHADER = `
+const PAPER_BREED_SHADER = PAPER_COMMON + `
+override legacyArgmin: bool = false;
 struct BreedPCfg {
   p: u32, seed: u32, generation: u32, accepted: u32,
-  dim: u32, constCount: u32, nNodes: u32, _p0: u32,
+  dim: u32, constCount: u32, nNodes: u32, nSwitchParents: u32,
   rate: f32, sigma: f32, _p1: f32, _p2: f32,
 };
 @group(0) @binding(0) var<uniform> cfg: BreedPCfg;
@@ -288,6 +373,8 @@ struct BreedPCfg {
 @group(0) @binding(4) var<storage,read> elite: array<vec4f>;
 @group(0) @binding(5) var<storage,read_write> children: array<vec4f>;
 @group(0) @binding(6) var<storage,read> constActions: array<vec4f>;
+@group(0) @binding(7) var<uniform> pcfg: PaperCfg;
+@group(0) @binding(8) var<storage,read_write> childEnv: array<f32>;
 
 var<workgroup> sums: array<f32, 64>;
 @compute @workgroup_size(64)
@@ -326,6 +413,59 @@ fn tournament(child: u32, s: u32) -> u32 {
   return select(a, b, fitness[b] < fitness[a] || (fitness[b] == fitness[a] && b < a));
 }
 
+fn interp_child_env(q: vec3f, child: u32) -> f32 {
+  let gx = clamp((q.x + 1.0) * 0.5 * f32(pcfg.nx - 1u), 0.0, f32(pcfg.nx - 1u));
+  let gy = clamp((q.y + 1.0) * 0.5 * f32(pcfg.ny - 1u), 0.0, f32(pcfg.ny - 1u));
+  let ix = min(u32(floor(gx)), pcfg.nx - 2u);
+  let iy = min(u32(floor(gy)), pcfg.ny - 2u);
+  let fx = gx - f32(ix);
+  let fy = gy - f32(iy);
+  let iz = select(0u, min(u32(floor(clamp((q.z + 1.0) * 0.5 * f32(pcfg.nz - 1u), 0.0, f32(pcfg.nz - 1u)))), pcfg.nz - 2u), pcfg.dim == 3u);
+  let fz = select(0.0, clamp((q.z + 1.0) * 0.5 * f32(pcfg.nz - 1u), 0.0, f32(pcfg.nz - 1u)) - f32(iz), pcfg.dim == 3u);
+  let kMax = select(4u, 8u, pcfg.dim == 3u);
+  var v = 0.0;
+  for (var k = 0u; k < kMax; k++) {
+    let ox = k & 1u;
+    let oy = (k >> 1u) & 1u;
+    let oz = k >> 2u;
+    let wx = select(1.0 - fx, fx, ox == 1u);
+    let wy = select(1.0 - fy, fy, oy == 1u);
+    let wz = select(1.0, select(1.0 - fz, fz, oz == 1u), pcfg.dim == 3u);
+    let w = wx * wy * wz;
+    if (w > 0.0) {
+      let val = childEnv[idx3(ix + ox, iy + oy, iz + oz, pcfg) * cfg.p + child];
+      if (val < 0.0) { return -1.0; }
+      v += w * val;
+    }
+  }
+  return clamp(v, 0.0, 1.0);
+}
+
+@compute @workgroup_size(64)
+fn child_envelope(@builtin(global_invocation_id) id: vec3u) {
+  let i = id.x;
+  if (i >= arrayLength(&childEnv)) { return; }
+  let j = i % cfg.p;
+  if (j == 0u || (cfg.constCount > 0u && j >= cfg.p - cfg.constCount) || (j % 2u) == 0u) {
+    childEnv[i] = -1.0f;
+    return;
+  }
+  let offset = i - j;
+  let pa = tournament(j, 0u);
+  let pb = tournament(j, 2u);
+  var best = 2.0f;
+  let va = costs[offset + pa];
+  if (va >= 0.0 && va <= 1.0 && va < best) { best = va; }
+  let vb = costs[offset + pb];
+  if (vb >= 0.0 && vb <= 1.0 && vb < best) { best = vb; }
+  if (cfg.nSwitchParents >= 3u) {
+    let pc = tournament(j, 10u);
+    let vc = costs[offset + pc];
+    if (vc >= 0.0 && vc <= 1.0 && vc < best) { best = vc; }
+  }
+  childEnv[i] = select(-1.0f, best, best <= 1.0f);
+}
+
 @compute @workgroup_size(64)
 fn breed(@builtin(global_invocation_id) id: vec3u) {
   let i = id.x;
@@ -340,13 +480,58 @@ fn breed(@builtin(global_invocation_id) id: vec3u) {
     children[i] = constActions[j - (cfg.p - cfg.constCount)];
     return;
   }
-  let a = offset + tournament(j, 0u);
-  let b = offset + tournament(j, 2u);
+  let pa = tournament(j, 0u);
+  let pb = tournament(j, 2u);
+  let a = offset + pa;
+  let b = offset + pb;
   var u = parents[a].xyz;
   if (j % 2u == 1u) {
-    let x = costs[a];
-    let y = costs[b];
-    if (y >= 0.0 && (x < 0.0 || y < x)) { u = parents[b].xyz; }
+    if (legacyArgmin) {
+      let x = costs[a];
+      let y = costs[b];
+      if (y >= 0.0 && (x < 0.0 || y < x)) { u = parents[b].xyz; }
+    } else {
+      let node = i / cfg.p;
+      let pos = node_pos(node, pcfg);
+      var parIds: array<u32, 3>;
+      parIds[0] = pa;
+      parIds[1] = pb;
+      parIds[2] = select(pa, tournament(j, 10u), cfg.nSwitchParents >= 3u);
+      let nPar = min(cfg.nSwitchParents, 3u);
+      if (in_obstacle(pos, pcfg) || in_target(pos, pcfg)) {
+        var bestV = 2.0f;
+        for (var k = 0u; k < nPar; k++) {
+          let v = costs[offset + parIds[k]];
+          if (v >= 0.0 && v <= 1.0 && v < bestV) { bestV = v; u = parents[offset + parIds[k]].xyz; }
+        }
+      } else {
+        var bestQ = 2.0f;
+        var found = false;
+        for (var k = 0u; k < nPar; k++) {
+          let candU = parents[offset + parIds[k]].xyz;
+          let step = step_dynamics(pos, candU, pcfg);
+          if (step.w >= 0.5) {
+            let w = select(interp_child_env(step.xyz, j), 0.0, in_target(step.xyz, pcfg));
+            if (w >= 0.0) {
+              let g = stage_cost(candU, pcfg);
+              let qv = harmonic_update(w, g);
+              if (qv >= 0.0 && qv <= 1.0 && qv < bestQ) {
+                bestQ = qv;
+                u = candU;
+                found = true;
+              }
+            }
+          }
+        }
+        if (!found) {
+          var bestV = 2.0f;
+          for (var k = 0u; k < nPar; k++) {
+            let v = costs[offset + parIds[k]];
+            if (v >= 0.0 && v <= 1.0 && v < bestV) { bestV = v; u = parents[offset + parIds[k]].xyz; }
+          }
+        }
+      }
+    }
   } else {
     u = mix(u, parents[b].xyz, rnd(j, 4u));
   }
@@ -398,22 +583,33 @@ export async function solvePaperCaseEPI(device, specName, {
   tolerance = 1e-5,
   maxSweeps = 192,
   block = 32,
+  operator = "bellman_envelope",
+  nSwitchParents = 2,
 } = {}) {
   const spec = typeof specName === "string" ? PAPER_SPECS[specName] : specName;
   if (!spec) throw RangeError("Caso desconhecido: " + specName);
+  if (operator !== "bellman_envelope" && operator !== "legacy_argmin") {
+    throw RangeError("Operador inválido: " + operator);
+  }
+  if (!Number.isInteger(nSwitchParents) || nSwitchParents < 2 || nSwitchParents > 3) {
+    throw RangeError("nSwitchParents deve ser 2 ou 3");
+  }
   const n = spec.nx * spec.ny * spec.nz;
   const rounded = new Float32Array([tolerance === 0 ? 0 : tolerance]);
   const cutoff = new Uint32Array(rounded.buffer)[0] - (rounded[0] > tolerance ? 1 : 0);
+  const legacyVal = Number(operator === "legacy_argmin");
 
   const evalMod = device.createShaderModule({ code: PAPER_EVAL_SHADER });
   const eliteMod = device.createShaderModule({ code: PAPER_ELITE_SHADER });
   const breedMod = device.createShaderModule({ code: PAPER_BREED_SHADER });
-  const [evalPipe, pickPipe, auditPipe, scorePipe, breedPipe] = await Promise.all([
+  const [evalPipe, envPipe, pickPipe, auditPipe, scorePipe, childEnvPipe, breedPipe] = await Promise.all([
     device.createComputePipelineAsync({ layout: "auto", compute: { module: evalMod, entryPoint: "main", constants: { cutoff } } }),
-    device.createComputePipelineAsync({ layout: "auto", compute: { module: eliteMod, entryPoint: "pick" } }),
+    device.createComputePipelineAsync({ layout: "auto", compute: { module: eliteMod, entryPoint: "build_envelope" } }),
+    device.createComputePipelineAsync({ layout: "auto", compute: { module: eliteMod, entryPoint: "pick", constants: { legacyArgmin: legacyVal } } }),
     device.createComputePipelineAsync({ layout: "auto", compute: { module: eliteMod, entryPoint: "audit" } }),
     device.createComputePipelineAsync({ layout: "auto", compute: { module: breedMod, entryPoint: "score" } }),
-    device.createComputePipelineAsync({ layout: "auto", compute: { module: breedMod, entryPoint: "breed" } }),
+    device.createComputePipelineAsync({ layout: "auto", compute: { module: breedMod, entryPoint: "child_envelope" } }),
+    device.createComputePipelineAsync({ layout: "auto", compute: { module: breedMod, entryPoint: "breed", constants: { legacyArgmin: legacyVal } } }),
   ]);
 
   const constList = spec.dim === 2
@@ -455,7 +651,6 @@ export async function solvePaperCaseEPI(device, specName, {
         const c = constList[p - (policies - constList.length)];
         ux = c[0]; uy = c[1]; uz = c[2];
       } else if (p < 6) {
-        // Viable perturbations around heuristic (exploring both sides of obstacle)
         const sgn = p % 2 === 0 ? 1 : -1;
         ux = hx + 0.45 * (2 * rng() - 1) + (spec.obstacleRadius > 0 ? 0.25 * sgn : 0);
         uy = hy + 0.45 * (2 * rng() - 1) - (spec.obstacleRadius > 0 ? 0.25 * sgn : 0);
@@ -483,12 +678,15 @@ export async function solvePaperCaseEPI(device, specName, {
     const popBytes = 16 * n * policies;
     const tables = [0, 1].map(() => make(popBytes, U.STORAGE | U.COPY_SRC | U.COPY_DST));
     device.queue.writeBuffer(tables[0], 0, initArr);
+    const childEnvBuf = make(4 * n * policies, U.STORAGE | U.COPY_SRC);
     const fitnessBuf = make(4 * policies, U.STORAGE | U.COPY_SRC);
     const ownersBuf = make(4 * n, U.STORAGE | U.COPY_SRC | U.COPY_DST);
+    const envBuf = make(4 * n, U.STORAGE | U.COPY_SRC | U.COPY_DST);
     const candBuf = make(16 * n, U.STORAGE | U.COPY_SRC | U.COPY_DST);
     const incBuf = make(16 * n, U.STORAGE | U.COPY_SRC | U.COPY_DST);
     const countsBuf = make(24, U.STORAGE | U.COPY_SRC | U.COPY_DST);
     const countsRead = make(24, U.MAP_READ | U.COPY_DST);
+    const estimatedBytes = 2 * popBytes + 4 * n * policies + 8 * n * policies + 32 * n + 8 * n + 4 * policies + 512;
 
     async function evalBuf(actionsBuf, pCount) {
       const m = n * pCount;
@@ -541,7 +739,7 @@ export async function solvePaperCaseEPI(device, specName, {
       } catch (e) { destroy(); throw e; }
     }
 
-    async function auditBuf(scoresBuf, updatedBuf, polBuf, pCount) {
+    async function auditBuf(envelopeBuf, updatedBuf, polBuf, pCount) {
       device.queue.writeBuffer(cfg1Buf, 0, packPaperCfg(spec, pCount, spec.dt));
       const enc = device.createCommandEncoder();
       enc.clearBuffer(countsBuf);
@@ -549,11 +747,11 @@ export async function solvePaperCaseEPI(device, specName, {
         layout: auditPipe.getBindGroupLayout(0),
         entries: [
           { binding: 0, resource: { buffer: cfg1Buf } },
-          { binding: 1, resource: { buffer: scoresBuf } },
           { binding: 3, resource: { buffer: ownersBuf } },
           { binding: 4, resource: { buffer: polBuf } },
           { binding: 5, resource: { buffer: countsBuf } },
           { binding: 6, resource: { buffer: updatedBuf } },
+          { binding: 7, resource: { buffer: envelopeBuf } },
         ],
       });
       const pass = enc.beginComputePass();
@@ -575,7 +773,13 @@ export async function solvePaperCaseEPI(device, specName, {
     device.queue.writeBuffer(incBuf, 0, initCol0);
     device.queue.writeBuffer(ownersBuf, 0, new Int32Array(n).fill(0));
     let lastEliteEval = await evalBuf(incBuf, 1);
-    let incMetrics = lastEliteEval.converged ? await auditBuf(lastEliteEval.values, lastEliteEval.values, incBuf, 1) : null;
+    let incMetrics = null;
+    if (lastEliteEval.converged) {
+      const ce0 = device.createCommandEncoder();
+      ce0.copyBufferToBuffer(lastEliteEval.values, 0, envBuf, 0, 4 * n);
+      device.queue.submit([ce0.finish()]);
+      incMetrics = await auditBuf(envBuf, lastEliteEval.values, incBuf, 1);
+    }
     let cur = 0;
     const history = [];
 
@@ -590,6 +794,20 @@ export async function solvePaperCaseEPI(device, specName, {
             device.queue.writeBuffer(cfgBuf, 0, packPaperCfg(spec, policies, spec.dt));
             const enc = device.createCommandEncoder();
             enc.clearBuffer(countsBuf);
+            const eGrp = device.createBindGroup({
+              layout: envPipe.getBindGroupLayout(0),
+              entries: [
+                { binding: 0, resource: { buffer: cfgBuf } },
+                { binding: 1, resource: { buffer: pEval.values } },
+                { binding: 7, resource: { buffer: envBuf } },
+              ],
+            });
+            const pEnv = enc.beginComputePass();
+            pEnv.setPipeline(envPipe);
+            pEnv.setBindGroup(0, eGrp);
+            pEnv.dispatchWorkgroups(Math.ceil(n / 64));
+            pEnv.end();
+
             const pGrp = device.createBindGroup({
               layout: pickPipe.getBindGroupLayout(0),
               entries: [
@@ -599,6 +817,7 @@ export async function solvePaperCaseEPI(device, specName, {
                 { binding: 3, resource: { buffer: ownersBuf } },
                 { binding: 4, resource: { buffer: candBuf } },
                 { binding: 5, resource: { buffer: countsBuf } },
+                { binding: 7, resource: { buffer: envBuf } },
               ],
             });
             const pass = enc.beginComputePass();
@@ -613,7 +832,7 @@ export async function solvePaperCaseEPI(device, specName, {
               reason = "elite-truncated";
               eEval.destroy();
             } else {
-              cStats = await auditBuf(pEval.values, eEval.values, candBuf, policies);
+              cStats = await auditBuf(envBuf, eEval.values, candBuf, policies);
               const better = !incMetrics
                 ? (cStats.arrivals > 0 && cStats.exits === 0)
                 : (cStats.arrivals > incMetrics.arrivals && cStats.exits <= incMetrics.exits && cStats.meanValue <= incMetrics.meanValue + 5e-5)
@@ -634,10 +853,11 @@ export async function solvePaperCaseEPI(device, specName, {
           }
 
           // Breed next generation
+          device.queue.writeBuffer(cfgBuf, 0, packPaperCfg(spec, policies, spec.dt));
           const bAb = new ArrayBuffer(48);
           const bu = new Uint32Array(bAb), bf = new Float32Array(bAb);
           bu[0] = policies; bu[1] = seed >>> 0; bu[2] = g; bu[3] = accepted ? 1 : 0;
-          bu[4] = spec.dim; bu[5] = constList.length; bu[6] = n;
+          bu[4] = spec.dim; bu[5] = constList.length; bu[6] = n; bu[7] = nSwitchParents;
           bf[8] = rate; bf[9] = sigma;
           device.queue.writeBuffer(breedCfgBuf, 0, bAb);
           const enc = device.createCommandEncoder();
@@ -651,6 +871,21 @@ export async function solvePaperCaseEPI(device, specName, {
           });
           const p1 = enc.beginComputePass();
           p1.setPipeline(scorePipe); p1.setBindGroup(0, sGrp); p1.dispatchWorkgroups(policies); p1.end();
+
+          if (operator === "bellman_envelope") {
+            const ceGrp = device.createBindGroup({
+              layout: childEnvPipe.getBindGroupLayout(0),
+              entries: [
+                { binding: 0, resource: { buffer: breedCfgBuf } },
+                { binding: 1, resource: { buffer: pEval.values } },
+                { binding: 3, resource: { buffer: fitnessBuf } },
+                { binding: 8, resource: { buffer: childEnvBuf } },
+              ],
+            });
+            const pCe = enc.beginComputePass();
+            pCe.setPipeline(childEnvPipe); pCe.setBindGroup(0, ceGrp); pCe.dispatchWorkgroups(Math.ceil((n * policies) / 64)); pCe.end();
+          }
+
           const bGrp = device.createBindGroup({
             layout: breedPipe.getBindGroupLayout(0),
             entries: [
@@ -661,6 +896,8 @@ export async function solvePaperCaseEPI(device, specName, {
               { binding: 4, resource: { buffer: incBuf } },
               { binding: 5, resource: { buffer: tables[1 - cur] } },
               { binding: 6, resource: { buffer: constBuf } },
+              { binding: 7, resource: { buffer: cfgBuf } },
+              { binding: 8, resource: { buffer: childEnvBuf } },
             ],
           });
           const p2 = enc.beginComputePass();
@@ -676,6 +913,10 @@ export async function solvePaperCaseEPI(device, specName, {
       return {
         spec,
         n,
+        operator,
+        nSwitchParents,
+        kernelVersion: PAPER_KERNEL_VERSION,
+        estimatedBytes,
         converged: lastEliteEval.converged,
         finalResidual: lastEliteEval.residual,
         acceptedGenerations: history.filter(h => h.accepted).length,

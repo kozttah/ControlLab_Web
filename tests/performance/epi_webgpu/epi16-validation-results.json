@@ -1,0 +1,66 @@
+{
+  "schema": "EPI-16-validation/1",
+  "checks": {
+    "deterministic_A_vs_B_elite": {
+      "pass": true,
+      "node": 3,
+      "vA": 0.7500000596046448,
+      "vB": 1,
+      "legacyOwner": 0,
+      "bellmanOwner": 1,
+      "valLegacy": 0.7500000596046448,
+      "valBellman": 0.6666666865348816,
+      "maxEnvDiff": 0,
+      "maxViolationGvsS": 0,
+      "maxViolationSvsW": 0,
+      "strictImprovements": 1
+    },
+    "crossover_mutation_elitism": {
+      "pass": true,
+      "switchChild2Par": [
+        -1,
+        1
+      ],
+      "switchChild3Par": [
+        -1,
+        1
+      ],
+      "legacyChild": [
+        -1,
+        0
+      ],
+      "arithmeticChild": [
+        -1,
+        0.1518154740333557
+      ],
+      "nonEliteMutated": 16,
+      "rejectedPreservedIncumbent": true
+    },
+    "interp_min_vs_min_interp": {
+      "pass": true,
+      "interpOfMin": 0,
+      "minOfInterps": 0.5,
+      "distinct": true,
+      "gpuNode2Owner": 0,
+      "envAtX1": [
+        0.5,
+        0.5
+      ]
+    },
+    "terminal_invalid_saturated": {
+      "pass": true,
+      "invalidMissing": 6,
+      "saturatedAccepted": true
+    },
+    "meshfree_direct_envelope": {
+      "pass": true,
+      "elmAccepted": 2,
+      "elmFinalPhys": 0.6143125,
+      "tsAccepted": 1,
+      "tsFinalPhys": 0.62771875,
+      "corruptRejected": true,
+      "corruptMaxWeightDiff": 0
+    }
+  },
+  "pass": true
+}

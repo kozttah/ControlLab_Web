@@ -205,9 +205,11 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 }
 `;
 
+export const ADAPTIVE_KERNEL_VERSION = "epi16-bellman-envelope-v1";
+
 const ELITE_SHADER = WGSL_COMMON + `
 struct AuditCfg {
-  steps: u32, slack: f32, _pad0: u32, _pad1: u32,
+  steps: u32, slack: f32, opMode: u32, _pad1: u32,
 };
 @group(0) @binding(0) var<uniform> cfg: MeshCfg;
 @group(0) @binding(1) var<uniform> acfg: AuditCfg;
@@ -219,6 +221,7 @@ struct AuditCfg {
 @group(0) @binding(7) var<storage,read_write> candidate: array<vec2f>;
 @group(0) @binding(8) var<storage,read_write> counts: array<atomic<u32>>;
 @group(0) @binding(9) var<storage,read> updated: array<f32>;
+@group(0) @binding(10) var<storage,read_write> envelope: array<f32>;
 
 fn locate_x(val: f32) -> vec2f {
   var lo = 0u;
@@ -266,23 +269,102 @@ fn interp_control(q: vec2f) -> vec2f {
   return u;
 }
 
+fn interp_env(q: vec2f) -> f32 {
+  let lx = locate_x(q.x);
+  let ly = locate_y(q.y);
+  let ix = u32(lx.x);
+  let iy = u32(ly.x);
+  let fx = lx.y;
+  let fy = ly.y;
+  var v = 0.0;
+  for (var k = 0u; k < 4u; k++) {
+    let ox = k & 1u;
+    let oy = k >> 1u;
+    let wx = select(1.0 - fx, fx, ox == 1u);
+    let wy = select(1.0 - fy, fy, oy == 1u);
+    let w = wx * wy;
+    if (w > 0.0) {
+      let val = envelope[(iy + oy) * cfg.nx + (ix + ox)];
+      if (val < 0.0) { return -1.0; }
+      v += w * val;
+    }
+  }
+  return clamp(v, 0.0, 1.0);
+}
+
+// Pass 1 (Value Switching): nodal pointwise lower envelope W(x) = min_{p in P} Vbar_p(x).
+@compute @workgroup_size(64)
+fn build_envelope(@builtin(global_invocation_id) id: vec3u) {
+  let i = id.x;
+  if (i >= arrayLength(&envelope)) { return; }
+  var best = 2.0f;
+  for (var j = 0u; j < cfg.p; j++) {
+    let v = scores[i * cfg.p + j];
+    if (v >= 0.0 && v <= 1.0 && v < best) { best = v; }
+  }
+  envelope[i] = select(-1.0f, best, best <= 1.0f);
+}
+
+// Pass 2 (Policy Switching): greedy harmonic Bellman improvement over U_P(x) using I W[x_next].
 @compute @workgroup_size(64)
 fn pick(@builtin(global_invocation_id) id: vec3u) {
   let i = id.x;
   if (i >= arrayLength(&owners)) { return; }
-  var best = 2.0f;
-  var winner = -1i;
+  var minV = 2.0f;
+  var argminV = -1i;
   for (var j = 0u; j < cfg.p; j++) {
     let v = scores[i * cfg.p + j];
-    if (v >= 0.0 && v <= 1.0 && v < best) {
-      best = v;
-      winner = i32(j);
+    if (v >= 0.0 && v <= 1.0 && v < minV) {
+      minV = v;
+      argminV = i32(j);
     }
+  }
+  if (acfg.opMode == 1u) {
+    owners[i] = argminV;
+    if (argminV < 0) {
+      atomicAdd(&counts[0], 1u);
+      candidate[i] = source[i * cfg.p];
+      return;
+    }
+    candidate[i] = source[i * cfg.p + u32(argminV)];
+    return;
+  }
+  let ix = i % cfg.nx;
+  let iy = i / cfg.nx;
+  let q = vec2f(xs[ix], ys[iy]);
+  if (in_target(q, cfg)) {
+    owners[i] = argminV;
+    if (argminV < 0) {
+      atomicAdd(&counts[0], 1u);
+      candidate[i] = source[i * cfg.p];
+      return;
+    }
+    candidate[i] = source[i * cfg.p + u32(argminV)];
+    return;
+  }
+  var bestQ = 2.0f;
+  var winner = -1i;
+  for (var j = 0u; j < cfg.p; j++) {
+    let u = source[i * cfg.p + j];
+    let step = step_dynamics(q, u, cfg);
+    if (step.z >= 0.5) {
+      let w = select(interp_env(step.xy), 0.0, in_target(step.xy, cfg));
+      if (w >= 0.0) {
+        let g = stage_cost(q, step.xy, u, cfg);
+        let qv = harmonic_update(w, g);
+        if (qv >= 0.0 && qv <= 1.0 && qv < bestQ) {
+          bestQ = qv;
+          winner = i32(j);
+        }
+      }
+    }
+  }
+  if (winner < 0) {
+    winner = argminV;
   }
   owners[i] = winner;
   if (winner < 0) {
     atomicAdd(&counts[0], 1u);
-    // Preserve incumbent action safely instead of indexing -1.
     candidate[i] = source[i * cfg.p];
     return;
   }
@@ -290,18 +372,17 @@ fn pick(@builtin(global_invocation_id) id: vec3u) {
 }
 
 // counts[0]=missing, counts[1]=regressions, counts[2]=exits, counts[3]=timeouts, counts[4]=arrivals
-// counts[5]=sum_v_fixed (fixed-point 1e5 scaled sum for fast GPU reduction)
+// counts[5]=sum_v_fixed (fixed-point 1e4 scaled sum for fast GPU reduction)
 @compute @workgroup_size(64)
 fn audit(@builtin(global_invocation_id) id: vec3u) {
   let i = id.x;
   if (i >= arrayLength(&owners)) { return; }
-  let w = owners[i];
   let v = updated[i];
   let v_eff = select(v, 1.0, v < 0.0);
   atomicAdd(&counts[5], u32(round(clamp(v_eff, 0.0, 1.0) * 10000.0)));
-  if (w >= 0) {
-    let prev_best = scores[i * cfg.p + u32(w)];
-    if (v < 0.0 || v > prev_best + acfg.slack) {
+  let env = envelope[i];
+  if (env >= 0.0) {
+    if (v < 0.0 || v > env + acfg.slack) {
       atomicAdd(&counts[1], 1u);
     }
   }
@@ -329,11 +410,11 @@ fn audit(@builtin(global_invocation_id) id: vec3u) {
 }
 `;
 
-const BREED_SHADER = `
+const BREED_SHADER = WGSL_COMMON + `
 struct BreedCfg {
   p: u32, seed: u32, generation: u32, accepted: u32,
   lo: vec2f, hi: vec2f, rate: f32, sigma: f32,
-  constCount: u32, nNodes: u32, _p0: u32, _p1: u32,
+  constCount: u32, nNodes: u32, opMode: u32, nSwitchParents: u32,
 };
 @group(0) @binding(0) var<uniform> cfg: BreedCfg;
 @group(0) @binding(1) var<storage,read> costs: array<f32>;
@@ -342,6 +423,9 @@ struct BreedCfg {
 @group(0) @binding(4) var<storage,read> elite: array<vec2f>;
 @group(0) @binding(5) var<storage,read_write> children: array<vec2f>;
 @group(0) @binding(6) var<storage,read> constActions: array<vec2f>;
+@group(0) @binding(7) var<uniform> mcfg: MeshCfg;
+@group(0) @binding(8) var<storage,read> axes: array<f32>;
+@group(0) @binding(9) var<storage,read_write> childEnv: array<f32>;
 
 var<workgroup> sums: array<f32, 64>;
 @compute @workgroup_size(64)
@@ -380,6 +464,84 @@ fn tournament(child: u32, s: u32) -> u32 {
   return select(a, b, fitness[b] < fitness[a] || (fitness[b] == fitness[a] && b < a));
 }
 
+fn locate_x_b(val: f32) -> vec2f {
+  var lo = 0u;
+  var hi = mcfg.nx - 1u;
+  if (val <= axes[0]) { return vec2f(0.0, 0.0); }
+  if (val >= axes[hi]) { return vec2f(f32(hi - 1u), 1.0); }
+  while (hi - lo > 1u) {
+    let mid = (lo + hi) >> 1u;
+    if (axes[mid] <= val) { lo = mid; } else { hi = mid; }
+  }
+  let span = axes[hi] - axes[lo];
+  let frac = select(0.0, clamp((val - axes[lo]) / span, 0.0, 1.0), span > 0.0);
+  return vec2f(f32(lo), frac);
+}
+
+fn locate_y_b(val: f32) -> vec2f {
+  let yOff = mcfg.nx;
+  var lo = 0u;
+  var hi = mcfg.ny - 1u;
+  if (val <= axes[yOff]) { return vec2f(0.0, 0.0); }
+  if (val >= axes[yOff + hi]) { return vec2f(f32(hi - 1u), 1.0); }
+  while (hi - lo > 1u) {
+    let mid = (lo + hi) >> 1u;
+    if (axes[yOff + mid] <= val) { lo = mid; } else { hi = mid; }
+  }
+  let span = axes[yOff + hi] - axes[yOff + lo];
+  let frac = select(0.0, clamp((val - axes[yOff + lo]) / span, 0.0, 1.0), span > 0.0);
+  return vec2f(f32(lo), frac);
+}
+
+fn interp_child_env(q: vec2f, child: u32) -> f32 {
+  let lx = locate_x_b(q.x);
+  let ly = locate_y_b(q.y);
+  let ix = u32(lx.x);
+  let iy = u32(ly.x);
+  let fx = lx.y;
+  let fy = ly.y;
+  var v = 0.0;
+  for (var k = 0u; k < 4u; k++) {
+    let ox = k & 1u;
+    let oy = k >> 1u;
+    let wx = select(1.0 - fx, fx, ox == 1u);
+    let wy = select(1.0 - fy, fy, oy == 1u);
+    let w = wx * wy;
+    if (w > 0.0) {
+      let val = childEnv[((iy + oy) * mcfg.nx + (ix + ox)) * cfg.p + child];
+      if (val < 0.0) { return -1.0; }
+      v += w * val;
+    }
+  }
+  return clamp(v, 0.0, 1.0);
+}
+
+// Pass 1 for switching crossover: pointwise lower envelope over each switching child's parent subset.
+@compute @workgroup_size(64)
+fn child_envelope(@builtin(global_invocation_id) id: vec3u) {
+  let i = id.x;
+  if (i >= arrayLength(&childEnv)) { return; }
+  let j = i % cfg.p;
+  if (j == 0u || (cfg.constCount > 0u && j >= cfg.p - cfg.constCount) || (j % 2u) == 0u) {
+    childEnv[i] = -1.0f;
+    return;
+  }
+  let offset = i - j;
+  let pa = tournament(j, 0u);
+  let pb = tournament(j, 2u);
+  var best = 2.0f;
+  let va = costs[offset + pa];
+  if (va >= 0.0 && va <= 1.0 && va < best) { best = va; }
+  let vb = costs[offset + pb];
+  if (vb >= 0.0 && vb <= 1.0 && vb < best) { best = vb; }
+  if (cfg.nSwitchParents >= 3u) {
+    let pc = tournament(j, 8u);
+    let vc = costs[offset + pc];
+    if (vc >= 0.0 && vc <= 1.0 && vc < best) { best = vc; }
+  }
+  childEnv[i] = select(-1.0f, best, best <= 1.0f);
+}
+
 @compute @workgroup_size(64)
 fn breed(@builtin(global_invocation_id) id: vec3u) {
   let i = id.x;
@@ -397,13 +559,60 @@ fn breed(@builtin(global_invocation_id) id: vec3u) {
     children[i] = constActions[cIdx];
     return;
   }
-  let a = offset + tournament(j, 0u);
-  let b = offset + tournament(j, 2u);
+  let pa = tournament(j, 0u);
+  let pb = tournament(j, 2u);
+  let a = offset + pa;
+  let b = offset + pb;
   var u = parents[a];
   if (j % 2u == 1u) {
-    let x = costs[a];
-    let y = costs[b];
-    if (y >= 0.0 && (x < 0.0 || y < x)) { u = parents[b]; }
+    if (cfg.opMode == 1u) {
+      let x = costs[a];
+      let y = costs[b];
+      if (y >= 0.0 && (x < 0.0 || y < x)) { u = parents[b]; }
+    } else {
+      let node = i / cfg.p;
+      let ix = node % mcfg.nx;
+      let iy = node / mcfg.nx;
+      let q = vec2f(axes[ix], axes[mcfg.nx + iy]);
+      var parIds: array<u32, 3>;
+      parIds[0] = pa;
+      parIds[1] = pb;
+      parIds[2] = select(pa, tournament(j, 8u), cfg.nSwitchParents >= 3u);
+      let nPar = min(cfg.nSwitchParents, 3u);
+      if (in_target(q, mcfg)) {
+        var bestV = 2.0f;
+        for (var k = 0u; k < nPar; k++) {
+          let v = costs[offset + parIds[k]];
+          if (v >= 0.0 && v <= 1.0 && v < bestV) { bestV = v; u = parents[offset + parIds[k]]; }
+        }
+      } else {
+        var bestQ = 2.0f;
+        var found = false;
+        for (var k = 0u; k < nPar; k++) {
+          let candU = parents[offset + parIds[k]];
+          let step = step_dynamics(q, candU, mcfg);
+          if (step.z >= 0.5) {
+            let w = select(interp_child_env(step.xy, j), 0.0, in_target(step.xy, mcfg));
+            if (w >= 0.0) {
+              let g = stage_cost(q, step.xy, candU, mcfg);
+              let qv = harmonic_update(w, g);
+              if (qv >= 0.0 && qv <= 1.0 && qv < bestQ) {
+                bestQ = qv;
+                u = candU;
+                found = true;
+              }
+            }
+          }
+        }
+        if (!found) {
+          var bestV = 2.0f;
+          for (var k = 0u; k < nPar; k++) {
+            let v = costs[offset + parIds[k]];
+            if (v >= 0.0 && v <= 1.0 && v < bestV) { bestV = v; u = parents[offset + parIds[k]]; }
+          }
+        }
+      }
+    }
   } else {
     u = mix(u, parents[b], rnd(j, 4u));
   }
@@ -650,8 +859,8 @@ export function estimateAdaptiveMemoryBytes(nx, ny, p, block = 32) {
   const n = nx * ny;
   const popBytes = 8 * n * p;
   const evalBytes = 8 * n * p + 64 + 8 * block;
-  const eliteBytes = 12 * n + 8 * n + 64 + 8 * block;
-  const breedBytes = 2 * popBytes + 4 * p + 64;
+  const eliteBytes = 16 * n + 8 * n + 64 + 8 * block; // includes envelope (4*n)
+  const breedBytes = 2 * popBytes + 4 * n * p + 4 * p + 64; // includes childEnv (4*n*p)
   const defectBytes = 16 * (nx - 1) * (ny - 1);
   const axesBytes = 4 * (nx + ny);
   // Peak overlap: finalPop + finalElite + finalValues live before finally destroys tables[0,1],
@@ -682,10 +891,12 @@ export async function createAdaptiveContext(device) {
   const breedMod = device.createShaderModule({ code: BREED_SHADER });
   const defectMod = device.createShaderModule({ code: DEFECT_SHADER });
   const prolongMod = device.createShaderModule({ code: PROLONG_SHADER });
-  const [pickPipe, auditPipe, scorePipe, breedPipe, defectPipe, prolongPipe] = await Promise.all([
+  const [envPipe, pickPipe, auditPipe, scorePipe, childEnvPipe, breedPipe, defectPipe, prolongPipe] = await Promise.all([
+    device.createComputePipelineAsync({ layout: "auto", compute: { module: eliteMod, entryPoint: "build_envelope" } }),
     device.createComputePipelineAsync({ layout: "auto", compute: { module: eliteMod, entryPoint: "pick" } }),
     device.createComputePipelineAsync({ layout: "auto", compute: { module: eliteMod, entryPoint: "audit" } }),
     device.createComputePipelineAsync({ layout: "auto", compute: { module: breedMod, entryPoint: "score" } }),
+    device.createComputePipelineAsync({ layout: "auto", compute: { module: breedMod, entryPoint: "child_envelope" } }),
     device.createComputePipelineAsync({ layout: "auto", compute: { module: breedMod, entryPoint: "breed" } }),
     device.createComputePipelineAsync({ layout: "auto", compute: { module: defectMod, entryPoint: "main" } }),
     device.createComputePipelineAsync({ layout: "auto", compute: { module: prolongMod, entryPoint: "main" } }),
@@ -702,7 +913,7 @@ export async function createAdaptiveContext(device) {
     }
     return evalCache.get(cutoff);
   }
-  return { device, getEvalPipe, pickPipe, auditPipe, scorePipe, breedPipe, defectPipe, prolongPipe };
+  return { device, getEvalPipe, envPipe, pickPipe, auditPipe, scorePipe, childEnvPipe, breedPipe, defectPipe, prolongPipe };
 }
 
 export async function evaluateMesh(ctx, xsBuf, ysBuf, xs, ys, actionsBuf, {
@@ -771,7 +982,7 @@ export async function evaluateMesh(ctx, xsBuf, ysBuf, xs, ys, actionsBuf, {
   }
 }
 
-async function auditPolicy(ctx, xsBuf, ysBuf, xs, ys, policies, scoresBuf, sourceBuf, ownersBuf, candBuf, updatedBuf, spec, steps, slack) {
+async function auditPolicy(ctx, xsBuf, ysBuf, xs, ys, policies, envelopeBuf, ownersBuf, candBuf, updatedBuf, spec, steps, slack, opMode = 0) {
   const { device } = ctx;
   const n = xs.length * ys.length;
   const U = GPUBufferUsage;
@@ -784,6 +995,7 @@ async function auditPolicy(ctx, xsBuf, ysBuf, xs, ys, policies, scoresBuf, sourc
     const ab = new ArrayBuffer(16);
     new Uint32Array(ab)[0] = steps;
     new Float32Array(ab)[1] = slack;
+    new Uint32Array(ab)[2] = opMode;
     device.queue.writeBuffer(acfg, 0, ab);
     const enc = device.createCommandEncoder();
     enc.clearBuffer(counts);
@@ -794,11 +1006,11 @@ async function auditPolicy(ctx, xsBuf, ysBuf, xs, ys, policies, scoresBuf, sourc
         { binding: 1, resource: { buffer: acfg } },
         { binding: 2, resource: { buffer: xsBuf } },
         { binding: 3, resource: { buffer: ysBuf } },
-        { binding: 4, resource: { buffer: scoresBuf } },
         { binding: 6, resource: { buffer: ownersBuf } },
         { binding: 7, resource: { buffer: candBuf } },
         { binding: 8, resource: { buffer: counts } },
         { binding: 9, resource: { buffer: updatedBuf } },
+        { binding: 10, resource: { buffer: envelopeBuf } },
       ],
     });
     const pass = enc.beginComputePass();
@@ -828,34 +1040,13 @@ export async function runStageEPI(ctx, xs, ys, initialPopBuf, opts) {
   const {
     spec, policies, generations, seed, rate = 0.15, sigma = 0.15,
     steps = 120, slack = 5e-5, tolerance = 1e-5, maxSweeps = 192, block = 32,
-    constActions = [],
+    constActions = [], operator = "bellman_envelope", nSwitchParents = 2,
   } = opts;
+  const opMode = operator === "legacy_argmin" ? 1 : 0;
   const n = xs.length * ys.length;
   const U = GPUBufferUsage;
-  const xsBuf = device.createBuffer({ size: xs.byteLength, usage: U.STORAGE | U.COPY_DST });
-  const ysBuf = device.createBuffer({ size: ys.byteLength, usage: U.STORAGE | U.COPY_DST });
-  device.queue.writeBuffer(xsBuf, 0, xs);
-  device.queue.writeBuffer(ysBuf, 0, ys);
-
-  const constFlat = new Float32Array(Math.max(1, constActions.length) * 2);
-  for (let i = 0; i < constActions.length; i++) {
-    constFlat[2 * i] = constActions[i][0];
-    constFlat[2 * i + 1] = constActions[i][1];
-  }
-  const constBuf = device.createBuffer({ size: constFlat.byteLength, usage: U.STORAGE | U.COPY_DST });
-  device.queue.writeBuffer(constBuf, 0, constFlat);
-
-  const popBytes = 8 * n * policies;
-  const tables = [0, 1].map(() => device.createBuffer({ size: popBytes, usage: U.STORAGE | U.COPY_SRC | U.COPY_DST }));
-  const fitness = device.createBuffer({ size: 4 * policies, usage: U.STORAGE | U.COPY_SRC });
-  const breedCfg = device.createBuffer({ size: 64, usage: U.UNIFORM | U.COPY_DST });
-  const meshParams = device.createBuffer({ size: 64, usage: U.UNIFORM | U.COPY_DST });
-  const owners = device.createBuffer({ size: 4 * n, usage: U.STORAGE | U.COPY_SRC | U.COPY_DST });
-  const candidate = device.createBuffer({ size: 8 * n, usage: U.STORAGE | U.COPY_SRC | U.COPY_DST });
-  const incumbent = device.createBuffer({ size: 8 * n, usage: U.STORAGE | U.COPY_SRC | U.COPY_DST });
-  const pickCounts = device.createBuffer({ size: 24, usage: U.STORAGE | U.COPY_SRC | U.COPY_DST });
-  const pickRead = device.createBuffer({ size: 24, usage: U.MAP_READ | U.COPY_DST });
-
+  const stageOwned = [];
+  const makeBuf = (size, usage) => { const b = device.createBuffer({ size, usage }); stageOwned.push(b); return b; };
   const history = [];
   let parents = initialPopBuf;
   let lastEliteValues = null;
@@ -866,7 +1057,46 @@ export async function runStageEPI(ctx, xs, ys, initialPopBuf, opts) {
   let parentsTruncatedCount = 0, eliteTruncatedCount = 0, fallbackEvalUsed = false;
 
   try {
+    const xsBuf = makeBuf(xs.byteLength, U.STORAGE | U.COPY_DST);
+    const ysBuf = makeBuf(ys.byteLength, U.STORAGE | U.COPY_DST);
+    const axesArr = new Float32Array(xs.length + ys.length);
+    axesArr.set(xs, 0);
+    axesArr.set(ys, xs.length);
+    const axesBuf = makeBuf(axesArr.byteLength, U.STORAGE | U.COPY_DST);
+    device.queue.writeBuffer(xsBuf, 0, xs);
+    device.queue.writeBuffer(ysBuf, 0, ys);
+    device.queue.writeBuffer(axesBuf, 0, axesArr);
+
+    const constFlat = new Float32Array(Math.max(1, constActions.length) * 2);
+    for (let i = 0; i < constActions.length; i++) {
+      constFlat[2 * i] = constActions[i][0];
+      constFlat[2 * i + 1] = constActions[i][1];
+    }
+    const constBuf = makeBuf(constFlat.byteLength, U.STORAGE | U.COPY_DST);
+    device.queue.writeBuffer(constBuf, 0, constFlat);
+
+    const popBytes = 8 * n * policies;
+    const tables = [0, 1].map(() => makeBuf(popBytes, U.STORAGE | U.COPY_SRC | U.COPY_DST));
+    const childEnv = makeBuf(4 * n * policies, U.STORAGE | U.COPY_SRC);
+    const fitness = makeBuf(4 * policies, U.STORAGE | U.COPY_SRC);
+    const breedCfg = makeBuf(64, U.UNIFORM | U.COPY_DST);
+    const meshParams = makeBuf(64, U.UNIFORM | U.COPY_DST);
+    const pickAcfg = makeBuf(16, U.UNIFORM | U.COPY_DST);
+    const owners = makeBuf(4 * n, U.STORAGE | U.COPY_SRC | U.COPY_DST);
+    const envelope = makeBuf(4 * n, U.STORAGE | U.COPY_SRC | U.COPY_DST);
+    const candidate = makeBuf(8 * n, U.STORAGE | U.COPY_SRC | U.COPY_DST);
+    const incumbent = makeBuf(8 * n, U.STORAGE | U.COPY_SRC | U.COPY_DST);
+    const pickCounts = makeBuf(24, U.STORAGE | U.COPY_SRC | U.COPY_DST);
+    const pickRead = makeBuf(24, U.MAP_READ | U.COPY_DST);
+
     device.queue.writeBuffer(meshParams, 0, packMeshCfg(xs, ys, policies, spec));
+    {
+      const ab = new ArrayBuffer(16);
+      new Uint32Array(ab)[0] = steps;
+      new Float32Array(ab)[1] = slack;
+      new Uint32Array(ab)[2] = opMode;
+      device.queue.writeBuffer(pickAcfg, 0, ab);
+    }
 
     // Audit initial incumbent (column 0) before g=0 so generation 0 compares strictly against it.
     {
@@ -889,10 +1119,13 @@ export async function runStageEPI(ctx, xs, ys, initialPopBuf, opts) {
       if (incEval.converged) {
         const zeroIdx = new Int32Array(n).fill(0);
         device.queue.writeBuffer(owners, 0, zeroIdx);
+        const c0 = device.createCommandEncoder();
+        c0.copyBufferToBuffer(incEval.values, 0, envelope, 0, 4 * n);
+        device.queue.submit([c0.finish()]);
         incumbentMetrics = await auditPolicy(
           ctx, xsBuf, ysBuf, xs, ys, 1,
-          incEval.values, incumbent, owners, incumbent, incEval.values,
-          spec, steps, slack,
+          envelope, owners, incumbent, incEval.values,
+          spec, steps, slack, opMode,
         );
         auditWork += n * steps;
         lastEliteValues = incEval;
@@ -921,18 +1154,36 @@ export async function runStageEPI(ctx, xs, ys, initialPopBuf, opts) {
           reason = "parents-truncated";
           parentsTruncatedCount++;
         } else {
-          // Run Policy Switching (pick) on GPU
+          // Pass 1 (Value Switching) + Pass 2 (Policy Switching) on GPU
           const enc = device.createCommandEncoder();
           enc.clearBuffer(pickCounts);
+          const envGroup = device.createBindGroup({
+            layout: ctx.envPipe.getBindGroupLayout(0),
+            entries: [
+              { binding: 0, resource: { buffer: meshParams } },
+              { binding: 4, resource: { buffer: parentEval.values } },
+              { binding: 10, resource: { buffer: envelope } },
+            ],
+          });
+          const pEnv = enc.beginComputePass();
+          pEnv.setPipeline(ctx.envPipe);
+          pEnv.setBindGroup(0, envGroup);
+          pEnv.dispatchWorkgroups(Math.ceil(n / 64));
+          pEnv.end();
+
           const pickGroup = device.createBindGroup({
             layout: ctx.pickPipe.getBindGroupLayout(0),
             entries: [
               { binding: 0, resource: { buffer: meshParams } },
+              { binding: 1, resource: { buffer: pickAcfg } },
+              { binding: 2, resource: { buffer: xsBuf } },
+              { binding: 3, resource: { buffer: ysBuf } },
               { binding: 4, resource: { buffer: parentEval.values } },
               { binding: 5, resource: { buffer: parents } },
               { binding: 6, resource: { buffer: owners } },
               { binding: 7, resource: { buffer: candidate } },
               { binding: 8, resource: { buffer: pickCounts } },
+              { binding: 10, resource: { buffer: envelope } },
             ],
           });
           const pass = enc.beginComputePass();
@@ -963,8 +1214,8 @@ export async function runStageEPI(ctx, xs, ys, initialPopBuf, opts) {
           } else {
             candStats = await auditPolicy(
               ctx, xsBuf, ysBuf, xs, ys, policies,
-              parentEval.values, parents, owners, candidate, eliteEval.values,
-              spec, steps, slack,
+              envelope, owners, candidate, eliteEval.values,
+              spec, steps, slack, opMode,
             );
             auditWork += n * steps;
             const betterThanIncumbent = incumbentMetrics === null
@@ -1007,6 +1258,8 @@ export async function runStageEPI(ctx, xs, ys, initialPopBuf, opts) {
         bf[9] = sigma;
         bu[10] = constActions.length;
         bu[11] = n;
+        bu[12] = opMode;
+        bu[13] = nSwitchParents;
         device.queue.writeBuffer(breedCfg, 0, bcfg);
 
         const enc = device.createCommandEncoder();
@@ -1024,6 +1277,23 @@ export async function runStageEPI(ctx, xs, ys, initialPopBuf, opts) {
         p1.dispatchWorkgroups(policies);
         p1.end();
 
+        if (opMode === 0) {
+          const ceGroup = device.createBindGroup({
+            layout: ctx.childEnvPipe.getBindGroupLayout(0),
+            entries: [
+              { binding: 0, resource: { buffer: breedCfg } },
+              { binding: 1, resource: { buffer: parentEval.values } },
+              { binding: 3, resource: { buffer: fitness } },
+              { binding: 9, resource: { buffer: childEnv } },
+            ],
+          });
+          const pCe = enc.beginComputePass();
+          pCe.setPipeline(ctx.childEnvPipe);
+          pCe.setBindGroup(0, ceGroup);
+          pCe.dispatchWorkgroups(Math.ceil((n * policies) / 64));
+          pCe.end();
+        }
+
         const breedGroup = device.createBindGroup({
           layout: ctx.breedPipe.getBindGroupLayout(0),
           entries: [
@@ -1034,6 +1304,9 @@ export async function runStageEPI(ctx, xs, ys, initialPopBuf, opts) {
             { binding: 4, resource: { buffer: incumbent } },
             { binding: 5, resource: { buffer: nextPop } },
             { binding: 6, resource: { buffer: constBuf } },
+            { binding: 7, resource: { buffer: meshParams } },
+            { binding: 8, resource: { buffer: axesBuf } },
+            { binding: 9, resource: { buffer: childEnv } },
           ],
         });
         const p2 = enc.beginComputePass();
@@ -1175,11 +1448,7 @@ export async function runStageEPI(ctx, xs, ys, initialPopBuf, opts) {
       },
     };
   } finally {
-    xsBuf.destroy(); ysBuf.destroy(); constBuf.destroy();
-    tables.forEach(b => b.destroy());
-    fitness.destroy(); breedCfg.destroy(); meshParams.destroy();
-    owners.destroy(); candidate.destroy(); incumbent.destroy();
-    pickCounts.destroy(); pickRead.destroy();
+    stageOwned.forEach(b => b.destroy());
     lastEliteValues?.destroy();
   }
 }
@@ -1403,9 +1672,17 @@ export async function solveAdaptiveEPI(device, {
   budgetBytes = 8 * 1024 * 1024,
   maxNodes = 450,
   adaptive = true,
+  operator = "bellman_envelope",
+  nSwitchParents = 2,
 }) {
   const spec = typeof problem === "string" ? PROBLEMS[problem] : problem;
   if (!spec) throw RangeError("Problema desconhecido: " + problem);
+  if (operator !== "bellman_envelope" && operator !== "legacy_argmin") {
+    throw RangeError("Operador inválido: " + operator);
+  }
+  if (!Number.isInteger(nSwitchParents) || nSwitchParents < 2 || nSwitchParents > 3) {
+    throw RangeError("nSwitchParents deve ser 2 ou 3");
+  }
   if (![initialNx, initialNy, policies, generationsPerLevel, maxSweeps, steps, budgetBytes].every(
     v => Number.isSafeInteger(v) && v > 0
   )) throw RangeError("Parâmetros inteiros inválidos em solveAdaptiveEPI");
@@ -1470,6 +1747,7 @@ export async function solveAdaptiveEPI(device, {
         spec, policies, generations: generationsPerLevel,
         seed: (seed + level * 1009) >>> 0,
         rate, sigma, steps, slack, tolerance, maxSweeps, block, constActions,
+        operator, nSwitchParents,
       });
       popBuf.destroy();
       popBuf = res.popBuf;
@@ -1579,6 +1857,9 @@ export async function solveAdaptiveEPI(device, {
     adaptive,
     block,
     seed,
+    operator,
+    nSwitchParents,
+    kernelVersion: ADAPTIVE_KERNEL_VERSION,
     converged,
     truncated,
     finalResidual,

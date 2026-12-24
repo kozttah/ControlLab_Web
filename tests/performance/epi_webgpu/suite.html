@@ -1,10 +1,10 @@
 <!doctype html>
 <html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>ControlLab · WebGPU · Suíte EPI 07–09</title>
+<title>ControlLab · WebGPU · Suíte EPI-16 (Policy/Value Switching)</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f0f5f7;color:#112f43;font:16px/1.48 system-ui}main{max-width:780px;margin:auto;padding:24px 14px}
 section{background:white;border:1px solid #d2dfe5;border-radius:16px;padding:16px;margin:14px 0}
-h1,h2,p{margin:0 0 10px}h1{font-size:1.65rem}h2{font-size:1.08rem}
+h1,h2,p{margin:0 0 10px}h1{font-size:1.55rem}h2{font-size:1.08rem}
 small,label{font-size:.86rem;color:#395669}b{color:#056657}select,button{font:inherit;padding:11px;border-radius:9px;border:1px solid #9bb4bf;background:white;color:inherit}
 select{display:block;width:100%;margin:5px 0 12px}button{cursor:pointer;font-weight:600}button:disabled{opacity:.45;cursor:default}
 #go,#save{background:#056657;color:white;border:1px solid #056657;flex:1}
@@ -13,40 +13,48 @@ table{width:100%;border-collapse:collapse;font-size:.84rem;font-variant-numeric:
 th,td{text-align:right;padding:6px 2px;border-bottom:1px solid #dae4ea}td:first-child,th:first-child{text-align:left}#status,#adapter{overflow-wrap:anywhere}
 </style>
 <main>
-<b>ControlLab Web · Controle ótimo</b><h1>WebGPU · Suíte EPI (07B, 07C, 08 e 09)</h1>
-<p>Execute os ensaios de busca, blocos, malha adaptativa (Grüne) e sem malha (6D–20D) em uma única página e salve um JSON por dispositivo. Mantenha em primeiro plano até concluir.</p>
+<b>ControlLab Web · Controle ótimo · ControlLab-suite/4</b>
+<h1>WebGPU · Suíte EPI-16 (Bellman Policy/Value Switching)</h1>
+<p>Execute os ensaios corrigidos (malha adaptativa, sem malha 6D–20D, casos do artigo 2D/3D e base EPI-07) em uma única página e salve um JSON por dispositivo (ARM Valhall, Qualcomm Adreno, Intel Gen 9). Mantenha em primeiro plano até concluir.</p>
 <section>
 <label>Preferência de GPU<select id="power"><option value="default">Automática</option><option value="low-power">Economia</option><option value="high-performance">Alto desempenho</option></select></label>
+<label>Operador de Switching<select id="operator">
+  <option value="bellman_envelope" selected>Corrigido · bellman_envelope (Campos et al., p. 15)</option>
+  <option value="legacy_argmin">Anterior · legacy_argmin (comparação pareada)</option>
+</select></label>
 <label>Ensaios<select id="mode">
-  <option value="both">Ambos · busca WG + EPI completo (07–09)</option>
-  <option value="epi" selected>Só EPI completo · 07B, 07C, 08 (adaptativa) e 09 (sem malha)</option>
-  <option value="epi_adv">Só EPI avançado · 08 (adaptativa) e 09 (sem malha 6D–20D)</option>
+  <option value="epi_adv" selected>EPI-16 Avançado · adaptativa + sem malha (6D–20D) + artigo (2D/3D) [10 casos]</option>
+  <option value="epi">EPI Completo · 07B, 07C, adaptativa, sem malha e casos do artigo</option>
+  <option value="both">Ambos · busca WG + EPI completo</option>
   <option value="search">Só busca WG-search/1</option>
 </select></label>
 <div class="row"><button id="go">Executar testes</button><button id="stop" disabled>Cancelar</button></div>
-<progress id="progress" value="0" max="19"></progress>
+<progress id="progress" value="0" max="10"></progress>
 <p id="status" role="status">Pronto para começar.</p><small id="adapter"></small>
 <button id="save" disabled>Salvar JSON único</button>
 </section>
 <section id="searchPanel" hidden><h2>Busca · mediana em ms</h2>
 <small>Lotes de 16, 256 e 1.024 estados. Tempos menores são melhores.</small>
 <table><thead><tr><th>Lote</th><th>Perfil</th><th>Rust + JS</th><th>GPU híbrida</th></tr></thead><tbody id="wg"></tbody></table></section>
-<section id="epiBasePanel"><h2>EPI 07C · tempo por geração em ms</h2>
+<section id="epiBasePanel" hidden><h2>EPI 07C · tempo por geração em ms</h2>
 <small>Seis gerações por caso. B indica o tamanho do bloco. A mediana exclui a primeira geração.</small>
 <table><thead><tr><th>Malha</th><th>1ª</th><th>Mediana</th><th>Chegadas</th></tr></thead><tbody id="epi"></tbody></table></section>
-<section id="diagPanel"><h2>Diagnóstico de precisão (EPI-07B)</h2>
+<section id="diagPanel" hidden><h2>Diagnóstico de precisão (EPI-07B)</h2>
 <small>Divergências da simulação em precisão dupla com a GPU. Cada malha usa três rodadas.</small>
 <table><thead><tr><th>Malha</th><th>Repetição</th><th>Direta</th><th>Sucessores</th></tr></thead><tbody id="diag"></tbody></table></section>
-<section id="largePanel"><h2>Malhas maiores · mediana em ms</h2>
+<section id="largePanel" hidden><h2>Malhas maiores · mediana em ms</h2>
 <small>Avaliação de duas políticas fixas. Três medições após aquecimento.</small>
 <table><thead><tr><th>Nós</th><th>B1</th><th>B8</th><th>B16</th><th>B32</th></tr></thead><tbody id="large"></tbody></table></section>
-<section id="adaptPanel"><h2>EPI-08 · Malha adaptativa (Grüne, B32)</h2>
+<section id="adaptPanel"><h2>EPI-08/16 · Malha adaptativa (Grüne, B32)</h2>
 <small>Dinâmicas não lineares verificadas em 64 sondas RK4 f64 fora dos nós.</small>
 <table><thead><tr><th>Problema</th><th>Nós</th><th>Tempo (ms)</th><th>Custo real</th><th>Chegadas</th></tr></thead><tbody id="adapt"></tbody></table></section>
-<section id="mfPanel"><h2>EPI-09 · Sem malha (6D–20D, bases compartilhadas)</h2>
-<small>Verificação em 64 estados inéditos RK4 f64.</small>
+<section id="mfPanel"><h2>EPI-09/16 · Sem malha (6D–20D, envelope direto)</h2>
+<small>Verificação em 64 estados inéditos RK4 f64 (ELM e TS-RBF).</small>
 <table><thead><tr><th>Caso</th><th>Base</th><th>Tempo (ms)</th><th>Custo real</th><th>Chegadas</th></tr></thead><tbody id="mf"></tbody></table></section>
-<small>O arquivo inclui navegador, adaptador informado, tempos e diagnósticos. Nenhum dado é enviado. Se interromper, salve os resultados parciais.</small>
+<section id="paperPanel"><h2>EPI-15/16 · Casos do artigo (2D obstáculo e 3D acoplado)</h2>
+<small>Verificação RK4 f64 em 48 condições iniciais com permanência.</small>
+<table><thead><tr><th>Cenário</th><th>Nós</th><th>Tempo (ms)</th><th>Custo real</th><th>Chegadas</th></tr></thead><tbody id="paper"></tbody></table></section>
+<small>O JSON registra operador, versão dos kernels, semente, configuração completa, SHA de referência, adaptador e tempos. Nenhum dado é enviado.</small>
 </main>
 <!--bundle-->
 </html>

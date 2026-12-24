@@ -88,6 +88,7 @@ class Group:
         if not any(slot is s for s in self.slots):
             self.close()
             raise ValidationError("Slot VI obsoleto.")
+        success = False
         try:
             # Preserve original call order even when replay is requested out of order.
             for s in self.slots:
@@ -101,11 +102,13 @@ class Group:
                     self.check()
                     self._cache[s] = tuple(_FrozenArray.capture(a) for a in result)
                 if s is slot:
-                    return Scores(*(a.view() for a in self._cache[s]))
-        except BaseException:
-            self.close()
-            raise
-        raise AssertionError("unreachable")
+                    scores = Scores(*(a.view() for a in self._cache[s]))
+                    success = True
+                    return scores
+            raise AssertionError("unreachable")
+        finally:
+            if not success:
+                self.close()
 
     def close(self):
         self._closed = True

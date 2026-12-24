@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import struct
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Generator, Sequence
 from dataclasses import dataclass
+from typing import cast
 
 import numpy as np
 
@@ -280,7 +281,9 @@ def _train_vi_critic_steps(
     training_states: np.ndarray,
     validation_states: np.ndarray,
     initial_parameters: Sequence[np.ndarray],
-    teacher: Callable[[np.ndarray, tuple[np.ndarray, ...]], VITargets],
+    teacher: Callable[
+        [np.ndarray, tuple[np.ndarray, ...]], VITargets | Generator[object, object, VITargets]
+    ],
     regress: Callable[[np.ndarray, np.ndarray, tuple[np.ndarray, ...]], Sequence[np.ndarray]],
     *,
     epochs: int,
@@ -316,10 +319,15 @@ def _train_vi_critic_steps(
     previous: VITargets | None = None
     history: list[dict[str, float | int | str]] = []
 
-    def evaluate(states: np.ndarray) -> VITargets:
+    def evaluate(states: np.ndarray) -> Generator[object, object, VITargets]:
         if cancel_check is not None and cancel_check():
             raise CancelledError("Época VI cancelada.")
-        targets = (yield from teacher(states, params)) if _continuation else teacher(states, params)
+        result = teacher(states, params)
+        targets = (
+            (yield from cast(Generator[object, object, VITargets], result))
+            if _continuation
+            else cast(VITargets, result)
+        )
         if targets.critic_hash != digest:
             raise ValidationError("Alvos VI não correspondem ao crítico congelado.")
         return targets

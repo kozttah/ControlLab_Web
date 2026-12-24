@@ -280,3 +280,20 @@ def test_shared_training_early_stop():
     assert_targets(actual[2], expected[2])
     for a, b in zip(actual[0], expected[0], strict=True):
         assert a.tobytes() == b.tobytes()
+
+
+def test_replay_closes_after_base_exception(monkeypatch):
+    args, vector, _ = fixture(0.17)
+    iterator = vi_batch_steps(*args, lambda _: vector, evaluation_budget=100)
+    group = next(iterator)
+    slot = group.slots[0]
+
+    def fail(*_args):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(group._batch, "evaluate", fail)
+    with pytest.raises(KeyboardInterrupt):
+        group.replay(slot)
+    with pytest.raises(ValidationError):
+        group.replay(slot)
+    iterator.close()

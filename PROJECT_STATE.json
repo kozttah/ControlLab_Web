@@ -50,7 +50,7 @@
       "2026-12-20": 39,
       "2026-12-21": 26,
       "2026-12-23": 1,
-      "2026-12-24": 9
+      "2026-12-24": 10
     }
   },
   "audit_reference": {
@@ -7544,8 +7544,12 @@
         "WP-P13-WG-MP07-F7-COMPILE"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && npm --prefix web run typecheck && node --test tests/unit/f7/webgpu_mp_residency.test.ts tests/unit/f7/webgpu_mp_worker.test.ts tests/unit/f7/webgpu_mp20_guard.test.ts && npm --prefix web run build",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/FASE_13_WEBGPU_INTEGRACAO.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_INTEGRACAO.md",
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-WG-MP09-F7-RESIDENCY.md",
+      "assessed_commit": "b1d229de8d479420008e9a84e4493883cea21f7d",
+      "acceptance_scope": "private_engineering_only_real_worker_software_adapter_6_12_20d_exact_mp_pairs_20d_original_three_arm_incomplete_coordinator_disposition_no_mp04_physical_speed_public_or_auto_claim"
     },
     {
       "wp_id": "WP-P13-WG-MP10-F9-OPT-DIAG",
@@ -7597,6 +7601,15 @@
       "evidence_ref": "docs/audits/AUDITORIA_FASE_13_RUST_WASM_2026-12-20.md",
       "reviewer": "Codex",
       "notes": "Reabertura autorizada pelo coordenador. Preservados os onze aceites históricos. Nove pacotes corretivos pendentes para sete objetivos. Python segue padrão."
+    },
+    {
+      "date": "2026-12-24",
+      "audit_id": "F9-WG-MP09-ENGINEERING-DISPOSITION",
+      "base_commit": "b1d229de8d479420008e9a84e4493883cea21f7d",
+      "verdict": "accepted_engineering_only",
+      "evidence_ref": "docs/audits/handoffs/WP-P13-WG-MP09-F7-RESIDENCY.md",
+      "reviewer": "F9",
+      "notes": "Disposição explícita do coordenador em 24/12 às 15:22 BRT; 3 pares MP exatos, 20D original triplo incompleto e falhas preservadas; MP04 PENDING, sem velocidade física, rota pública ou Automático."
     }
   ],
   "release_governance": {

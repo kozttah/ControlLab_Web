@@ -48,8 +48,14 @@ export function prepareMP(desc:Descriptor) {
     return `let raw${i}=${rhs}; let ok${i}=finite(raw${i}); invalid=invalid|select(1u,0u,ok${i}); let v${i}=select(0.,raw${i},ok${i});`;
   }).join("\n");
   const outputs=desc.model.ir.outputs.map(o=>{if(!Number.isInteger(o)||o<0||o>=nodes.length)throw Error("output");return "v"+o;});
-  const states=matrix(desc.states,nx),commands=matrix(desc.commands,nu),rows=states.length/nx;
-  if(commands.length!==rows*nu)throw Error("commands");
+  // Validate the same row vectors, but write directly to the final interleaved
+  // input instead of materializing two full temporary flattened matrices.
+  const states=desc.states,commands=desc.commands;
+  if(!Array.isArray(states)||states.length===0||states.length>MAX_ROWS)throw Error("matrix");
+  if(!Array.isArray(commands)||commands.length!==states.length)throw Error("commands");
+  const rows=states.length,input=new Float32Array(rows*(nx+nu)+2);input[0]=rows;
+  states.forEach((row,r)=>input.set(vector(row,nx),2+r*(nx+nu)));
+  commands.forEach((row,r)=>input.set(vector(row,nu),2+r*(nx+nu)+nx));
   let offset=nodes.length;const bounds:Record<string,number>={};
   const modelData:number[]=nodes.map(n=>n.opcode===0?n.c:0);
   for(const k of ["state_lower","state_upper","target_lower","target_upper","center","scale","action_lower","action_upper"]){bounds[k]=offset;const val=vector(desc.model[k],k.startsWith("action")?nu:nx);modelData.push(...val);offset+=val.length;}
@@ -58,7 +64,6 @@ export function prepareMP(desc:Descriptor) {
   const layers=[nx,14,14,1], w:number[]=[],b:number[]=[];
   if(!Array.isArray(desc.model.params)||desc.model.params.length!==6)throw Error("params");
   for(let l=0;l<3;l++){w.push(offset);const p=matrix(desc.model.params[2*l],layers[l+1]);if(p.length!==layers[l]*layers[l+1])throw Error("weights");modelData.push(...p);offset+=p.length;b.push(offset);const q=vector(desc.model.params[2*l+1],layers[l+1]);modelData.push(...q);offset+=q.length;}
-  const input=new Float32Array(rows*(nx+nu)+2);input[0]=rows;for(let r=0;r<rows;r++){input.set(states.subarray(r*nx,(r+1)*nx),2+r*(nx+nu));input.set(commands.subarray(r*nu,(r+1)*nu),2+r*(nx+nu)+nx);}
   const bd=(k:string)=>"model["+bounds[k]+"u+i]";
   const shader=`
 @group(0) @binding(0) var<storage,read> data:array<f32>;
@@ -114,17 +119,21 @@ if(ok){let td=target_dist(y);tm=min(tm,target_margin(y));if(target_dist(x)>=0.){
 if(!ok){y=x;g=0.;wv=0.;score=1.;} if(!f){dm=0.;tm=0.;}
 result[o]=score;result[o+1u]=dm;result[o+2u]=tm;result[o+3u]=select(0.,1.,ok);result[o+4u]=select(0.,1.,f);result[o+5u]=f32(r^u32(data[1u]));result[o+6u]=g;result[o+7u]=wv;for(var i=0u;i<${nx}u;i++){result[o+8u+i]=y[i];}
 }`;
-  return {shader,input,model:new Float32Array(modelData),rows,nx,outputBytes:rows*(8+nx)*4, modelKey:desc.model.ir.digest+":"+desc.critic_hash+":"+Array.from(new Float32Array(modelData)).join(",")};
+  const model=new Float32Array(modelData);
+  return {shader,input,model,rows,nx,outputBytes:rows*(8+nx)*4, modelKey:desc.model.ir.digest+":"+desc.critic_hash+":"+Array.from(model).join(",")};
 }
 function quiet(f:()=>void){try{f();}catch{/* cleanup */}}
 export class MPGpu {
   private device?:Device;private pipeline?:Pipeline;private code="";private key="";
+  // Bind-group layout and buffers remain valid across sequential submissions.
+  // Drop this reference before replacing any constituent GPU object.
+  private bindGroup:unknown=undefined;
   private input?:Buffer;private output?:Buffer;private staging?:Buffer;private weights?:Buffer;
   private inputCap=0;private outputCap=0;private weightCap=0;private lost=false;private stopped=false;private activeLoss?:()=>void;private serial=0;
-  public counters={submissions:0,readbacks:0,rows:0,uploadBytes:0,downloadBytes:0,prepareMs:0,submitMapMs:0,setupMs:0,peakBufferBytes:0};
+  public counters={submissions:0,readbacks:0,rows:0,uploadBytes:0,downloadBytes:0,prepareMs:0,submitMapMs:0,setupMs:0,peakBufferBytes:0,pipelineCreates:0,pipelineReuses:0,bindGroupCreates:0,bindGroupReuses:0,modelUploads:0,modelReuses:0};
   constructor(privateEnv?:WebGpuProbeEnvironment){this.env=privateEnv;}
   private env?:WebGpuProbeEnvironment;
-  close(){if(this.stopped)return;this.stopped=true;for(const buf of [this.input,this.output,this.staging,this.weights])quiet(()=>buf?.destroy());quiet(()=>this.device?.destroy());this.input=this.output=this.staging=this.weights=undefined;this.device=undefined;this.pipeline=undefined;this.inputCap=this.outputCap=this.weightCap=0;}
+  close(){if(this.stopped)return;this.stopped=true;this.bindGroup=undefined;for(const buf of [this.input,this.output,this.staging,this.weights])quiet(()=>buf?.destroy());quiet(()=>this.device?.destroy());this.input=this.output=this.staging=this.weights=undefined;this.device=undefined;this.pipeline=undefined;this.inputCap=this.outputCap=this.weightCap=0;}
   async run(desc:Descriptor,signal:AbortSignal,maxBytes:number,timeoutMs=10000):Promise<{reason:MPReason|null;observation:Float32Array|null;submitted:boolean;readback:boolean}>{
     const fail=(reason:MPReason)=>({reason,observation:null,submitted,readback});
     let submitted=false,readback=false, mapped=false,scopes=0;let phase:MPReason="unsupported_profile";
@@ -150,17 +159,23 @@ export class MPGpu {
       const futureInput=Math.max(this.inputCap,p.input.byteLength),futureOutput=Math.max(this.outputCap,p.outputBytes),futureWeight=Math.max(this.weightCap,p.model.byteLength);
       if(futureInput+2*futureOutput+futureWeight+4*(p.input.byteLength+p.model.byteLength+p.outputBytes)>maxBytes)return fail("resource_limit");
       phase="invalid_readback";for(const scope of ["internal","out-of-memory","validation"] as const){d.pushErrorScope(scope);scopes++;}
-      if(!this.pipeline||this.code!==p.shader){this.pipeline=await wait(d.createComputePipelineAsync({layout:"auto",compute:{module:d.createShaderModule({code:p.shader}),entryPoint:"main"}}));this.code=p.shader;}
+      if(!this.pipeline||this.code!==p.shader){this.bindGroup=undefined;this.pipeline=await wait(d.createComputePipelineAsync({layout:"auto",compute:{module:d.createShaderModule({code:p.shader}),entryPoint:"main"}}));this.code=p.shader;this.counters.pipelineCreates++;}
+      else this.counters.pipelineReuses++;
       const q=d.queue as Device["queue"]&{writeBuffer(b:Buffer,o:number,data:ArrayBuffer):void};
-      if(p.input.byteLength>this.inputCap){quiet(()=>this.input?.destroy());this.input=d.createBuffer({size:p.input.byteLength,usage:0x80|8});this.inputCap=p.input.byteLength;}
-      if(p.outputBytes>this.outputCap){quiet(()=>this.output?.destroy());quiet(()=>this.staging?.destroy());this.output=d.createBuffer({size:p.outputBytes,usage:0x80|4});this.staging=d.createBuffer({size:p.outputBytes,usage:1|8});this.outputCap=p.outputBytes;}
-      if(p.model.byteLength>this.weightCap){quiet(()=>this.weights?.destroy());this.weights=d.createBuffer({size:p.model.byteLength,usage:0x80|8});this.weightCap=p.model.byteLength;this.key="";}
+      if(p.input.byteLength>this.inputCap){this.bindGroup=undefined;quiet(()=>this.input?.destroy());this.input=d.createBuffer({size:p.input.byteLength,usage:0x80|8});this.inputCap=p.input.byteLength;}
+      if(p.outputBytes>this.outputCap){this.bindGroup=undefined;quiet(()=>this.output?.destroy());quiet(()=>this.staging?.destroy());this.output=d.createBuffer({size:p.outputBytes,usage:0x80|4});this.staging=d.createBuffer({size:p.outputBytes,usage:1|8});this.outputCap=p.outputBytes;}
+      if(p.model.byteLength>this.weightCap){this.bindGroup=undefined;quiet(()=>this.weights?.destroy());this.weights=d.createBuffer({size:p.model.byteLength,usage:0x80|8});this.weightCap=p.model.byteLength;this.key="";}
       this.counters.peakBufferBytes=Math.max(this.counters.peakBufferBytes,this.inputCap+2*this.outputCap+this.weightCap);
       if(this.counters.peakBufferBytes+4*(p.input.byteLength+p.model.byteLength+p.outputBytes)>maxBytes)return fail("resource_limit");
-      if(this.key!==p.modelKey){q.writeBuffer(this.weights!,0,p.model.buffer as ArrayBuffer);this.counters.uploadBytes+=p.model.byteLength;this.key=p.modelKey;}
+      if(this.key!==p.modelKey){q.writeBuffer(this.weights!,0,p.model.buffer as ArrayBuffer);this.counters.uploadBytes+=p.model.byteLength;this.key=p.modelKey;this.counters.modelUploads++;}
+      else this.counters.modelReuses++;
       if(++this.serial>=1<<24)return fail("resource_limit");p.input[1]=this.serial;
       q.writeBuffer(this.input!,0,p.input.buffer as ArrayBuffer);this.counters.uploadBytes+=p.input.byteLength;
-      const bind=d.createBindGroup({layout:this.pipeline.getBindGroupLayout(0),entries:[this.input!,this.weights!,this.output!].map((buffer,binding)=>({binding,resource:{buffer}}))});
+      if(this.bindGroup===undefined){
+        this.bindGroup=d.createBindGroup({layout:this.pipeline.getBindGroupLayout(0),entries:[this.input!,this.weights!,this.output!].map((buffer,binding)=>({binding,resource:{buffer}}))});
+        this.counters.bindGroupCreates++;
+      }else this.counters.bindGroupReuses++;
+      const bind=this.bindGroup;
       const encoder=d.createCommandEncoder(),pass=encoder.beginComputePass();pass.setPipeline(this.pipeline);pass.setBindGroup(0,bind);pass.dispatchWorkgroups(Math.ceil(p.rows/64));pass.end();encoder.copyBufferToBuffer(this.output!,0,this.staging!,0,p.outputBytes);
       this.counters.setupMs+=setup()-st;const time=setup();d.queue.submit([encoder.finish()]);submitted=true;this.counters.submissions++;
       await wait(this.staging!.mapAsync(1,0,p.outputBytes));mapped=true;this.counters.submitMapMs+=setup()-time;
@@ -172,6 +187,6 @@ export class MPGpu {
       for(let r=0;r<p.rows;r++)observed[r*(8+p.nx)+5]=r;
       readback=true;this.counters.readbacks++;this.counters.rows+=p.rows;return {reason:null,observation:observed,submitted,readback};
     }catch{phase=this.lost?"device_lost":stopReason??phase;return fail(phase);}
-    finally{this.activeLoss=undefined;if(timer)clearTimeout(timer);signal.removeEventListener("abort",abort);if(mapped)quiet(()=>this.staging?.unmap());while(scopes){scopes--;quiet(()=>{void this.device?.popErrorScope().catch(()=>undefined);});}if(!readback&&(submitted||phase==="device_lost"||stopReason!==undefined))this.close();}
+    finally{this.activeLoss=undefined;if(timer)clearTimeout(timer);signal.removeEventListener("abort",abort);if(mapped)quiet(()=>this.staging?.unmap());while(scopes){scopes--;quiet(()=>{void this.device?.popErrorScope().catch(()=>undefined);});}if(!readback){this.bindGroup=undefined;if(submitted||phase==="device_lost"||stopReason!==undefined)this.close();}}
   }
 }

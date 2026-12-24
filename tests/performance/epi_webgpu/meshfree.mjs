@@ -1003,6 +1003,7 @@ export async function solveMeshfreeEPI(device, {
   corruptCandidateForTest = false,
   operator = "bellman_envelope",
   nSwitchParents = 2,
+  captureArchiveSnapshot = false,
 }) {
   const spec = typeof problem === "string" ? MESHFREE_PROBLEMS[problem] : problem;
   if (!spec) throw RangeError("Problema sem malha desconhecido: " + problem);
@@ -1254,6 +1255,11 @@ export async function solveMeshfreeEPI(device, {
     // Baseline incumbent audit on validation set before generation 0
     let incAudit = await auditValidationGPU(incThetaBuf);
     const initialIncumbentAudit = { ...incAudit };
+    const historicalChampionThetas = captureArchiveSnapshot
+      ? [initTheta.subarray(0, B * spec.m).slice()]
+      : null;
+    let lastEvaluatedTheta = null;
+    let lastEvaluatedW = null;
 
     const history = [];
     let curIdx = 0;
@@ -1428,6 +1434,16 @@ export async function solveMeshfreeEPI(device, {
         device.queue.writeBuffer(incThetaBuf, 0, bestThetaToInstall);
       }
 
+      if (captureArchiveSnapshot) {
+        if (accepted) {
+          historicalChampionThetas.push(await readF32(device, incThetaBuf));
+        }
+        if (g === generations - 1) {
+          lastEvaluatedTheta = await readF32(device, thetaBufs[curIdx]);
+          lastEvaluatedW = await readF32(device, popWBuf);
+        }
+      }
+
       // 5. Breed next generation on GPU: Bellman switching crossover (projected) + arithmetic crossover + mutation
       const bAb = new ArrayBuffer(48);
       const bu = new Uint32Array(bAb);
@@ -1560,6 +1576,17 @@ export async function solveMeshfreeEPI(device, {
       basis,
       initialTheta,
       finalTheta,
+      ...(captureArchiveSnapshot
+        ? {
+            archiveSnapshot: {
+              lastEvaluatedTheta,
+              lastEvaluatedW,
+              historicalChampionThetas,
+              policies,
+              constantTailCount: constCount,
+            },
+          }
+        : {}),
     };
   } finally {
     destroyAll();

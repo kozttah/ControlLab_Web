@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <title>WP-EPI-18 (N1) · Arquivo Reduzido e Congelado (epi-mono-archive/1)</title>
+  <style>
+    body { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; margin: 20px; background: #0f172a; color: #e2e8f0; }
+    .pass { color: #4ade80; font-weight: bold; }
+    .fail { color: #f87171; font-weight: bold; }
+    pre { background: #1e293b; padding: 14px; border-radius: 8px; overflow: auto; }
+  </style>
+</head>
+<body>
+  <h2>WP-EPI-18 (N1) · Arquivo Reduzido e Congelado (epi-mono-archive/1)</h2>
+  <div id="status">Executando...</div>
+  <pre id="out"></pre>
+  <script type="module">
+    import {
+      MESHFREE_PROBLEMS,
+      sampleStates,
+      solveMeshfreeEPI,
+    } from "./meshfree.mjs";
+    import {
+      ARCHIVE_SCHEMA,
+      buildFrozenArchive,
+      getArchiveActorTheta,
+      serializeArchive,
+      deserializeArchive,
+      computeFunctionalSignature,
+    } from "./mono_archive.mjs";
+    import {
+      evalPolicyStrictF64,
+      evaluateTrajectoryStrict,
+    } from "./strict_rollout.mjs";
+
+    const statusEl = document.getElementById("status");
+    const outEl = document.getElementById("out");
+
+    function ok(cond, msg) {
+      if (!cond) throw new Error("ASSERT FAIL: " + msg);
+    }
+
+    async function run() {
+      if (!navigator.gpu) throw new Error("WebGPU indisponível");
+      const adapter = await navigator.gpu.requestAdapter();
+      if (!adapter) throw new Error("Adaptador WebGPU indisponível");
+      const device = await adapter.requestDevice();
+
+      const spec = MESHFREE_PROBLEMS.coupled_6x2;
+      const selectionPoints = 512;
+      const selectionSeed = 318731;
+      const selectionStates = sampleStates(spec.d, selectionPoints, selectionSeed, 0.85, spec.targetRadius);
+      const checkStates = sampleStates(spec.d, 64, 917333, 0.85, spec.targetRadius);
+
+      const results = {
+        package: "WP-EPI-18",
+        schema: ARCHIVE_SCHEMA,
+        problem: spec.name,
+        selectionPoints,
+        selectionSeed,
+        cases: {},
+        guards: {},
+      };
+
+      for (const basisType of ["elm", "ts"]) {
+        const cfg = {
+          problem: "coupled_6x2",
+          basisType,
+          hiddenUnits: 24,
+          collocationPoints: 384,
+          validationPoints: 96,
+          policies: 16,
+          generations: 8,
+          evalSweeps: 12,
+          evalTolerance: 1e-3,
+          seed: 12345,
+          rate: 0.2,
+          sigma: 0.25,
+          ridge: 1e-3,
+          operator: "bellman_envelope",
+          nSwitchParents: 2,
+          acceptanceMetric: "both",
+          allowDirectCandidate: true,
+        };
+
+        // 1. Paridade extensão desligada vs ligada (treino WebGPU FP32 idêntico)
+        const baseRun = await solveMeshfreeEPI(device, { ...cfg, captureArchiveSnapshot: false });
+        ok(baseRun.archiveSnapshot === undefined, `${basisType}: archiveSnapshot deve ser undefined quando desligado`);
+
+        const snapRun = await solveMeshfreeEPI(device, { ...cfg, captureArchiveSnapshot: true });
+        ok(snapRun.archiveSnapshot !== undefined, `${basisType}: archiveSnapshot deve existir quando ligado`);
+        ok(baseRun.finalTheta.length === snapRun.finalTheta.length, `${basisType}: tamanho finalTheta`);
+        let maxThetaDiff = 0;
+        for (let i = 0; i < baseRun.finalTheta.length; i++) {
+          maxThetaDiff = Math.max(maxThetaDiff, Math.abs(baseRun.finalTheta[i] - snapRun.finalTheta[i]));
+        }
+        ok(maxThetaDiff === 0, `${basisType}: maxThetaDiff=${maxThetaDiff} deve ser 0`);
+        ok(
+          baseRun.acceptedGenerations === snapRun.acceptedGenerations,
+          `${basisType}: acceptedGenerations deve ser idêntico`
+        );
+
+        // 2. Construção do arquivo congelado
+        const tArc0 = performance.now();
+        const archive = buildFrozenArchive({
+          spec,
+          basis: snapRun.basis,
+          finalTheta: snapRun.finalTheta,
+          archiveSnapshot: snapRun.archiveSnapshot,
+          selectionStates,
+          selectionCount: selectionPoints,
+          maxRegions: 8,
+          minOccupancy: 8,
+          substeps: 4,
+          precision: "f64",
+        });
+        const archiveMs = performance.now() - tArc0;
+
+        ok(archive.schema === ARCHIVE_SCHEMA, `${basisType}: schema`);
+        ok(archive.actorCount >= 1 && archive.actorCount <= 9, `${basisType}: actorCount=${archive.actorCount}`);
+        ok(archive.actorIds[0] === "C", `${basisType}: índice 0 deve ser C`);
+        ok(archive.regionCount >= 1 && archive.regionCount <= 8, `${basisType}: regionCount=${archive.regionCount}`);
+        for (let r = 0; r < archive.regionCount; r++) {
+          ok(archive.regionCounts[r] >= 8, `${basisType}: ocupação região ${r} = ${archive.regionCounts[r]} < 8`);
+          ok(archive.leader[r] < archive.actorCount, `${basisType}: leader[${r}] fora do limite`);
+          ok(archive.withChamp[r] < archive.actorCount, `${basisType}: withChamp[${r}] fora do limite`);
+        }
+
+        // Verificar unicidade funcional dos atores arquivados
+        const sigs = [];
+        for (let a = 0; a < archive.actorCount; a++) {
+          const th = getArchiveActorTheta(archive, a);
+          const s = computeFunctionalSignature(th, archive.basis, spec.m, selectionStates, selectionPoints);
+          ok(s !== null, `${basisType}: assinatura válida ator ${a}`);
+          for (let prev = 0; prev < sigs.length; prev++) {
+            const same =
+              sigs[prev].hash === s.hash &&
+              sigs[prev].quantized.every((v, idx) => v === s.quantized[idx]);
+            ok(!same, `${basisType}: duplicata funcional entre atores ${prev} e ${a}`);
+          }
+          sigs.push(s);
+        }
+
+        // 3. Serialização JSON + recarga + paridade da campeã em 64 origens
+        const rawJson = JSON.stringify(serializeArchive(archive));
+        ok(!rawJson.includes("NaN") && !rawJson.includes("Infinity"), `${basisType}: JSON sem NaN/Infinity`);
+        const reloaded = deserializeArchive(JSON.parse(rawJson));
+        ok(reloaded.specHash === archive.specHash, `${basisType}: specHash recarga`);
+        ok(reloaded.basisHash === archive.basisHash, `${basisType}: basisHash recarga`);
+
+        const origC = getArchiveActorTheta(archive, 0);
+        const relC = getArchiveActorTheta(reloaded, 0);
+        let maxReloadThetaDiff = 0;
+        for (let i = 0; i < origC.length; i++) {
+          maxReloadThetaDiff = Math.max(maxReloadThetaDiff, Math.abs(origC[i] - relC[i]));
+        }
+        ok(maxReloadThetaDiff === 0, `${basisType}: reload theta diff`);
+
+        let maxChampCostDiff = 0;
+        let checkArrivals = 0;
+        for (let i = 0; i < 64; i++) {
+          const x = checkStates.subarray(i * spec.d, (i + 1) * spec.d);
+          const r1 = evaluateTrajectoryStrict(
+            spec,
+            x,
+            (st) => evalPolicyStrictF64(st, baseRun.finalTheta, baseRun.basis, spec.m),
+            { substeps: 4, precision: "f64" }
+          );
+          const r2 = evaluateTrajectoryStrict(
+            spec,
+            x,
+            (st) => evalPolicyStrictF64(st, relC, reloaded.basis, spec.m),
+            { substeps: 4, precision: "f64" }
+          );
+          ok(r1.status === r2.status, `${basisType}: status recarga origem ${i}`);
+          if (r1.status === "arrived") {
+            checkArrivals++;
+            maxChampCostDiff = Math.max(maxChampCostDiff, Math.abs(r1.cost - r2.cost));
+          }
+        }
+        ok(maxChampCostDiff === 0, `${basisType}: maxChampCostDiff=${maxChampCostDiff}`);
+
+        // Guardas extras no primeiro caso (ELM)
+        if (basisType === "elm") {
+          // 4a. Mistura de base (corrupção de basis.params) deve ser rejeitada
+          const badJson = JSON.parse(rawJson);
+          badJson.basis.params[0] += 0.1;
+          let basisMismatchThrown = false;
+          try {
+            deserializeArchive(badJson);
+          } catch (e) {
+            basisMismatchThrown = e instanceof RangeError;
+          }
+          ok(basisMismatchThrown, "mistura de base deve lançar RangeError");
+
+          // 4b. Amostra insuficiente (4 origens < minOccupancy=8) desativa especialistas
+          const smallArc = buildFrozenArchive({
+            spec,
+            basis: snapRun.basis,
+            finalTheta: snapRun.finalTheta,
+            archiveSnapshot: snapRun.archiveSnapshot,
+            selectionStates: selectionStates.subarray(0, 4 * spec.d),
+            selectionCount: 4,
+            maxRegions: 8,
+            minOccupancy: 8,
+            substeps: 4,
+          });
+          ok(smallArc.actorCount === 1, "amostra insuficiente deve manter apenas C");
+          ok(
+            smallArc.diagnostics.disabledReason === "insufficient_selection_samples",
+            "disabledReason esperado"
+          );
+
+          // 4c. Injeção de candidato com peso NaN deve ser rejeitada
+          const poisonedSnap = {
+            ...snapRun.archiveSnapshot,
+            lastEvaluatedTheta: Float32Array.from(snapRun.archiveSnapshot.lastEvaluatedTheta),
+          };
+          const actorLen = snapRun.basis.B * spec.m;
+          poisonedSnap.lastEvaluatedTheta[1 * actorLen] = NaN;
+          const poisonedArc = buildFrozenArchive({
+            spec,
+            basis: snapRun.basis,
+            finalTheta: snapRun.finalTheta,
+            archiveSnapshot: poisonedSnap,
+            selectionStates,
+            selectionCount: selectionPoints,
+            maxRegions: 8,
+            minOccupancy: 8,
+            substeps: 4,
+          });
+          ok(
+            poisonedArc.diagnostics.rejectedStats.invalidWeightsOrSig >= 1,
+            "candidato com peso NaN deve ser rejeitado"
+          );
+
+          results.guards = {
+            basisMismatchRejected: basisMismatchThrown,
+            insufficientSamplesDisabled: smallArc.diagnostics.disabledReason,
+            insufficientSamplesActorCount: smallArc.actorCount,
+            nanCandidateRejectedCount: poisonedArc.diagnostics.rejectedStats.invalidWeightsOrSig,
+          };
+        }
+
+        results.cases[basisType] = {
+          trainMsOff: baseRun.totalMs,
+          trainMsOn: snapRun.totalMs,
+          archiveMs,
+          maxThetaDiff,
+          acceptedGenerations: snapRun.acceptedGenerations,
+          historicalChampionsCaptured: snapRun.archiveSnapshot.historicalChampionThetas.length,
+          actorCount: archive.actorCount,
+          actorIds: archive.actorIds,
+          regionCount: archive.regionCount,
+          regionCounts: Array.from(archive.regionCounts),
+          leader: Array.from(archive.leader),
+          withChamp: Array.from(archive.withChamp),
+          globalH: Array.from(archive.globalH),
+          specHash: archive.specHash,
+          basisHash: archive.basisHash,
+          jsonBytes: rawJson.length,
+          maxReloadThetaDiff,
+          maxChampCostDiff,
+          checkArrivals64: checkArrivals,
+          diagnostics: archive.diagnostics,
+        };
+      }
+
+      results.status = "PASS";
+      window.__EPI18_RESULTS = results;
+      document.body.dataset.status = "pass";
+      statusEl.innerHTML = `<span class="pass">PASS</span> · WP-EPI-18 (N1) concluído.`;
+      outEl.textContent = JSON.stringify(results, null, 2);
+      device.destroy();
+    }
+
+    run().catch((err) => {
+      document.body.dataset.status = "fail";
+      statusEl.innerHTML = `<span class="fail">FAIL</span> · ${err.message}`;
+      outEl.textContent = err.stack || String(err);
+    });
+  </script>
+</body>
+</html>

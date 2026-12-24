@@ -226,13 +226,14 @@
     },
     {
       "id": "WP-EPI-18",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "depends": [
         "WP-EPI-17"
       ],
       "acceptance": "N1 Arquivo reduzido e congelado (epi-mono-archive/1): capturar de forma optativa a última população avaliada (antes do último cruzamento), a campeã final aceita e a base compartilhada no treino WebGPU FP32 sem alterar a evolução; extrair especialistas regionais por partição max-min (<=8 regiões, ocupação >=8), deduplicação funcional (64 origens, 1e-5) e exclusão de campeãs históricas/constantes; validar recarga do arquivo e paridade da campeã.",
-      "base": "e6ca4f1da619377ea64f4879b4bc75f6a4ae2159",
-      "harness": "epi18_archive.html"
+      "base": "92ba1222195008ef4553997769332193afc8da64",
+      "harness": "epi18_archive.html",
+      "evidence": "2026-12-24 F9 accepted (10/10 Apêndice E). Chromium/SwiftShader PASS epi18_archive.html (consoleWarnings=0): paridade bit-exata extensão desligada vs ligada (maxThetaDiff=0 em ELM e TS, treino WebGPU FP32 inalterado); partição max-min com 8 regiões e ocupação 23..119 (>=8, soma=465 fora do alvo); 4 atores distintos em ELM (C,S8,S4,S2; withChamp=[1,1,0,2,0,0,0,0]) e TS (C,S8,S4,S10; withChamp=[1,1,0,2,0,0,3,0]); recarga JSON epi-mono-archive/1 exata (maxReloadThetaDiff=0, maxChampCostDiff=0, 64/64 chegadas); guardas PASS (mistura de base rejeitada, amostra insuficiente desativa especialistas, peso NaN rejeitado). Ver epi18-results.json."
     },
     {
       "id": "WP-EPI-19",

@@ -1,0 +1,165 @@
+{
+  "package": "WP-EPI-18",
+  "schema": "epi-mono-archive/1",
+  "problem": "coupled_6x2",
+  "selectionPoints": 512,
+  "selectionSeed": 318731,
+  "cases": {
+    "elm": {
+      "trainMsOff": 4483.60000000149,
+      "trainMsOn": 3742.300000000745,
+      "archiveMs": 1207.0999999996275,
+      "maxThetaDiff": 0,
+      "acceptedGenerations": 2,
+      "historicalChampionsCaptured": 3,
+      "actorCount": 4,
+      "actorIds": [
+        "C",
+        "S8",
+        "S4",
+        "S2"
+      ],
+      "regionCount": 8,
+      "regionCounts": [
+        23,
+        51,
+        119,
+        43,
+        81,
+        57,
+        35,
+        56
+      ],
+      "leader": [
+        1,
+        1,
+        1,
+        2,
+        1,
+        2,
+        1,
+        3
+      ],
+      "withChamp": [
+        1,
+        1,
+        0,
+        2,
+        0,
+        0,
+        0,
+        0
+      ],
+      "globalH": [
+        0.3295234693714863,
+        0.3319366066847954,
+        0.33375111728376405,
+        0.336432238881247
+      ],
+      "specHash": "5b7c590c4926dffc",
+      "basisHash": "8cfb4c4958dd9928",
+      "jsonBytes": 10873,
+      "maxReloadThetaDiff": 0,
+      "maxChampCostDiff": 0,
+      "checkArrivals64": 64,
+      "diagnostics": {
+        "selectionCount": 512,
+        "outsideTargetCount": 465,
+        "disabledReason": null,
+        "eligibleSpecialistsCount": 6,
+        "rejectedStats": {
+          "constantTailExcluded": 2,
+          "invalidWeightsOrSig": 0,
+          "historicalChampionDup": 1,
+          "candidateDup": 0,
+          "exitOrInvalidOnSelection": 7
+        },
+        "championSelectionArrivals": 512,
+        "championSelectionExits": 0,
+        "championSelectionTimeouts": 0
+      }
+    },
+    "ts": {
+      "trainMsOff": 3696.800000000745,
+      "trainMsOn": 3724.0999999996275,
+      "archiveMs": 790.0999999996275,
+      "maxThetaDiff": 0,
+      "acceptedGenerations": 1,
+      "historicalChampionsCaptured": 2,
+      "actorCount": 4,
+      "actorIds": [
+        "C",
+        "S8",
+        "S4",
+        "S10"
+      ],
+      "regionCount": 8,
+      "regionCounts": [
+        23,
+        51,
+        119,
+        43,
+        81,
+        57,
+        35,
+        56
+      ],
+      "leader": [
+        1,
+        1,
+        1,
+        2,
+        1,
+        1,
+        3,
+        3
+      ],
+      "withChamp": [
+        1,
+        1,
+        0,
+        2,
+        0,
+        0,
+        3,
+        0
+      ],
+      "globalH": [
+        0.3303061620226249,
+        0.3307443099860309,
+        0.3328754216427703,
+        0.3347892767005081
+      ],
+      "specHash": "5b7c590c4926dffc",
+      "basisHash": "334bb3b8e0f37443",
+      "jsonBytes": 10333,
+      "maxReloadThetaDiff": 0,
+      "maxChampCostDiff": 0,
+      "checkArrivals64": 64,
+      "diagnostics": {
+        "selectionCount": 512,
+        "outsideTargetCount": 465,
+        "disabledReason": null,
+        "eligibleSpecialistsCount": 12,
+        "rejectedStats": {
+          "constantTailExcluded": 2,
+          "invalidWeightsOrSig": 0,
+          "historicalChampionDup": 1,
+          "candidateDup": 0,
+          "exitOrInvalidOnSelection": 1
+        },
+        "championSelectionArrivals": 512,
+        "championSelectionExits": 0,
+        "championSelectionTimeouts": 0
+      }
+    }
+  },
+  "guards": {
+    "basisMismatchRejected": true,
+    "insufficientSamplesDisabled": "insufficient_selection_samples",
+    "insufficientSamplesActorCount": 1,
+    "nanCandidateRejectedCount": 1
+  },
+  "status": "PASS",
+  "consoleWarnings": 0
+}

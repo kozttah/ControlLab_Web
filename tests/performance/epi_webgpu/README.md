@@ -429,6 +429,7 @@ Mesma semente (`12345`), populações iniciais e condições iniciais (RK4 `f64`
 | Sem malha | `undamped_6x3_sc0.5` | 0,9482 | 0,7183 (4502 ms) | **0,6755** (5143 ms) | **−0,0429** | 47,1% / 42,4% | 501/512 · 471/501 |
 
 - **Coletor físico (`ControlLab-suite/4`):** [ControlLab_EPI16_Hardware_Suite.html](ControlLab_EPI16_Hardware_Suite.html) (SHA-256 `378fc86d9cdaef56f4679e4ba78c8cbcdbe4ce675c8c5192c12fbdb46332840e`), pronto para abrir diretamente no navegador em ARM Valhall, Qualcomm Adreno e Intel Gen 9; exporta JSON único com `operatorVersion`, `kernelVersion`, `seed`, `config` e `referenceSha`.
+- **Medições físicas (`24/12/2026`, 3 GPUs reais):** [hardware/2026-12-24/README.md](hardware/2026-12-24/README.md) — ARM Valhall (`10,95 s`), Qualcomm Adreno 7xx (`8,71 s`) e Intel Gen 9 (`8,13 s`), mesmo `scriptHash`, `0` erros, `1.776/1.776` chegadas (`0` colisões/saídas/timeouts), ganhos de `−4,5%` (`static_flow`) e `−3,3%` (`double_integrator`) vs. coleta de 22/12, casos do artigo 2D/3D em `249–542 ms`, concordância `0,00e+0` em 5/10 casos (`max − min = 2,93e−3` em `flow2d_obstacle_energy`).
 - **Regressão e F9:** 13/13 regressões PASS (`0` erros/avisos, incl. `epi11_guards` com `leakedBuffers = 0`). Parecer independente F9 (`f9-integration-qa`): **`accepted`** (10/10 Apêndice E, 24/12/2026). `production_enabled: false` mantido.
 
 

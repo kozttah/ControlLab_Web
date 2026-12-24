@@ -11,8 +11,8 @@ jobs:
       group: wg-mp03-functional-gate
       cancel-in-progress: false
     env:
-      CANDIDATE_SHA: '9d23cc39c3707b521a59b1a42a17c1c0916ee452'
-      CANDIDATE_TREE: '4e711d3b3e3838c248f8c30796bedb617620189f'
+      CANDIDATE_SHA: '028a627e29404fe3172953ea0cef469ba1cb4627'
+      CANDIDATE_TREE: '1581c4a19c7443419f779c86e825d060d5b42a25'
       RUSTUP_TOOLCHAIN: '1.100.1'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -31,7 +31,7 @@ jobs:
           test "$(git hash-object web/worker/optimal_webgpu_mp_session.ts)" = '60b443a46700c248b33bd93a1d908bb2e72550f9'
           test "$(git hash-object web/worker/pyodide_worker.ts)" = '39bd0d2a2d454480f9ff23a6dd92d4f65578b65b'
           test "$(git hash-object tests/unit/f7/webgpu_mp_worker.test.ts)" = '2dfd3b03b28c991aa10f5b90ce2e5a4a05f7191b'
-          test "$(git hash-object tests/wasm/test_webgpu_mp_worker.py)" = '327098b64b748eb0bb33988b7167421f5e5ad573'
+          test "$(git hash-object tests/wasm/test_webgpu_mp_worker.py)" = '64ecee8278320e9925d937da29206721cdcf8244'
           git diff --quiet HEAD
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
@@ -88,7 +88,7 @@ jobs:
           from pathlib import Path
           tmp=Path(os.environ['RUNNER_TEMP']); pub=tmp/'wg-mp03-public'
           roster={'test_mp03_real_native_positive', 'test_mp03_typed_fallback[resource-resource_limit-None]', 'test_mp03_typed_fallback[corrupt-invalid_readback-corruptions]', 'test_mp03_typed_fallback[loss-device_lost-losses]', 'test_mp03_typed_fallback[timeout-timeout-timeoutInjections]', 'test_mp03_cancel_late_and_retry', 'test_mp03_no_public_route'}
-          results={name:{'status':'not_run','class':None} for name in sorted(roster)}
+          results={name:{'status':'not_run','class':None,'stage':None} for name in sorted(roster)}
           valid=True
           try:
               root=X.parse(tmp/'wg-mp03.private.xml').getroot()
@@ -102,14 +102,21 @@ jobs:
                   element=next((e for e in c if e.tag in {'skipped','failure','error'}),None)
                   status={'skipped':'skip','failure':'fail','error':'error'}.get(element.tag,'pass') if element is not None else 'pass'
                   category=None
+                  stage=None
                   if element is not None and status in {'fail','error'}:
                       # Never copy messages, stack traces, paths, or arbitrary types.
                       message=element.attrib.get('message','')
+                      # Recognize exact finite sentinel messages only, including pytest setup wrapper.
+                      stages={'bootstrap-import','runtime-construct','runtime-init','public-reject','native-wrap','training','cancel-retry','post-result','worker-timeout','worker-event-error','page-evaluate','unknown'}
+                      for candidate_stage in stages:
+                          marker='Failed: MP03_STAGE_'+candidate_stage
+                          if message in {marker, 'failed on setup with "'+marker+'"'}:
+                              stage=candidate_stage
                       category=('assertion' if message.startswith(('AssertionError','assert ')) else
                                 'timeout' if message.startswith(('TimeoutError','playwright._impl._errors.TimeoutError')) else
                                 'playwright' if message.startswith(('Error: Page.evaluate','Error: BrowserType.launch','playwright._impl._errors.Error')) else
                                 'runtime' if message.startswith(('RuntimeError','ValueError','TypeError')) else 'other')
-                  results[name]={'status':status,'class':category}
+                  results[name]={'status':status,'class':category,'stage':stage}
           except (OSError,X.ParseError):
               valid=False
           (pub/'browser-summary.json').write_text(json.dumps({'roster_valid':valid,'tests':results},sort_keys=True)+'\n')

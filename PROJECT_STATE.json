@@ -7578,6 +7578,64 @@
       "handoff_ref": "docs/audits/handoffs/WP-P13-WG-MP10-F9-OPT-DIAG.md",
       "assessed_commit": "45a4e2cb2ed8489a07dd444a038cc59757bcc4a5",
       "acceptance_scope": "private_real_worker_software_adapter_composed_diagnostic_10_frozen_cells_7_adversaries_40_vant_updates_original_mp04_inconclusive_no_physical_speed_public_or_auto_claim"
+    },
+    {
+      "wp_id": "WP-P13-WG-MP11-F6-INITIAL-HOLD-CACHE",
+      "front": "f6-optimization-lmi",
+      "phase": "V2.0-Phase-13",
+      "title": "Reutilizar integração inicial exata da VI MP sem mudar decisões",
+      "allowed_paths": [
+        "control_lab/optimization/",
+        "tests/unit/f6/",
+        "docs/audits/handoffs/WP-P13-WG-MP11-F6-INITIAL-HOLD-CACHE.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-MP10-F9-OPT-DIAG"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f6/test_webgpu_mp_science.py tests/unit/f6/test_webgpu_mp_initial_hold_cache.py tests/unit/f1/test_webgpu_mp_contract.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_INTEGRACAO.md"
+    },
+    {
+      "wp_id": "WP-P13-WG-MP12-F1-INITIAL-HOLD-RESERVATION",
+      "front": "f1-core-io",
+      "phase": "V2.0-Phase-13",
+      "title": "Reservar memória privada para cache de integrações sem reduzir o transporte",
+      "allowed_paths": [
+        "control_lab/core/",
+        "control_lab/io/",
+        "control_lab/diagnostics/",
+        "tests/unit/f1/",
+        "docs/audits/handoffs/WP-P13-WG-MP12-F1-INITIAL-HOLD-RESERVATION.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-MP11-F6-INITIAL-HOLD-CACHE"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f1/test_webgpu_mp_contract.py tests/unit/f1/test_webgpu_mp_initial_hold_reservation.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_INTEGRACAO.md"
+    },
+    {
+      "wp_id": "WP-P13-WG-MP13-F9-INITIAL-HOLD-DIAG",
+      "front": "f9-integration-qa",
+      "phase": "V2.0-Phase-13",
+      "title": "Auditar paridade e redução de integrações no Worker privado",
+      "allowed_paths": [
+        "tests/wasm/",
+        "tests/oracles/",
+        "tests/performance/webgpu_product/",
+        "docs/audits/",
+        "docs/architecture/",
+        ".github/workflows/",
+        "docs/audits/handoffs/WP-P13-WG-MP13-F9-INITIAL-HOLD-DIAG.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-MP12-F1-INITIAL-HOLD-RESERVATION",
+        "WP-P13-WG-MP10-F9-OPT-DIAG"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && npm --prefix web run build && python -m pytest -q tests/oracles/test_webgpu_mp04_cases.py tests/oracles/test_webgpu_mp04_compare.py tests/oracles/test_webgpu_mp10_optimization_gate.py tests/oracles/test_webgpu_mp13_initial_hold_gate.py tests/wasm/test_webgpu_mp_initial_hold_cache.py tests/wasm/test_webgpu_mp_worker.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_INTEGRACAO.md"
     }
   ],
   "audit_history": [

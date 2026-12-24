@@ -1,0 +1,565 @@
+{
+  "package": "WP-EPI-21",
+  "stage": "N4",
+  "problem": "coupled_6x2",
+  "basisType": "elm",
+  "selectionPoints": 512,
+  "testPoints": 512,
+  "production_enabled": false,
+  "n4Config": {
+    "problem": "coupled_6x2",
+    "basisType": "elm",
+    "hiddenUnits": 24,
+    "policies": 24,
+    "protectedSlots": 5,
+    "generations": 6,
+    "collocationPoints": 64,
+    "trainSelectionPoints": 64,
+    "seed": 12345,
+    "selectionSeed": 318731,
+    "rate": 0.2,
+    "sigma": 0.25,
+    "ridge": 0.001,
+    "substeps": 4,
+    "precision": "f32"
+  },
+  "arms": {
+    "epi16_control": {
+      "name": "epi16_control",
+      "trainMs": 3797.60000000149,
+      "promotions": 2,
+      "dynamicsRollouts": null,
+      "actorCount": 4,
+      "actorIds": [
+        "C",
+        "S8",
+        "S4",
+        "S2"
+      ],
+      "inequalities": {
+        "memoryLeChampViolations": 0,
+        "switchLeFixedViolations": 0,
+        "firstMemoryViolation": null,
+        "firstSwitchViolation": null
+      },
+      "modes": {
+        "champ": {
+          "J": 0.5796111288022474,
+          "H": 0.3220194364894546,
+          "arrivals": 512,
+          "stayStrict": 512
+        },
+        "memory": {
+          "J": 0.560943803503744,
+          "H": 0.31637947654591825,
+          "arrivals": 512,
+          "stayStrict": 512,
+          "vsChamp": {
+            "better": 318,
+            "equal": 194,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0,
+            "p95DeltaJ": 0,
+            "worstOriginIdx": -1
+          },
+          "meanQueries": 21.302734375
+        },
+        "fixed": {
+          "J": 0.5556700552945052,
+          "H": 0.3142356078302069
+        },
+        "switch": {
+          "J": 0.5534399443237666,
+          "H": 0.31346994094738206,
+          "arrivals": 512,
+          "stayStrict": 511,
+          "vsChamp": {
+            "better": 426,
+            "equal": 86,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0,
+            "p95DeltaJ": 0,
+            "worstOriginIdx": -1
+          },
+          "vsFixed": {
+            "better": 227,
+            "equal": 285,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0,
+            "p95DeltaJ": 0,
+            "worstOriginIdx": -1
+          },
+          "meanQueries": 41.0703125
+        }
+      },
+      "lastGenTelemetry": {
+        "generation": 7,
+        "accepted": false,
+        "rawProjectionAccepted": false,
+        "acceptMode": "rejected",
+        "evalResidual": 0.17371082305908203,
+        "evalConverged": false,
+        "candResidual": 0.1578664779663086,
+        "candEvalConverged": false,
+        "actionProjRMSE": 0.2620215915719756,
+        "meanOutOfSampleProjLoss": 0.00540333497062695,
+        "maxOutOfSampleProjLoss": 0.12400179513146203,
+        "candArrivals": 96,
+        "candExits": 0,
+        "candTimeouts": 0,
+        "candMeanHarmonic": 0.36040625,
+        "candMeanPhysical": 0.7243541666666666,
+        "dampedMeanPhysical": 0.6258645833333333,
+        "directMeanPhysical": 0.6199270833333334,
+        "incArrivals": 96,
+        "incExits": 0,
+        "incMeanHarmonic": 0.3324770833333333,
+        "incMeanPhysical": 0.6130520833333334
+      }
+    },
+    "R8_cool_eta001": {
+      "name": "R8_cool_eta001",
+      "trainMs": 2643.400000002235,
+      "promotions": 0,
+      "dynamicsRollouts": 11008,
+      "actorCount": 7,
+      "actorIds": [
+        "C",
+        "S13",
+        "S6",
+        "S10",
+        "S17",
+        "S8",
+        "S2"
+      ],
+      "inequalities": {
+        "memoryLeChampViolations": 0,
+        "switchLeFixedViolations": 0,
+        "firstMemoryViolation": null,
+        "firstSwitchViolation": null
+      },
+      "modes": {
+        "champ": {
+          "J": 0.5974947997117778,
+          "H": 0.33037606794157964,
+          "arrivals": 512,
+          "stayStrict": 512
+        },
+        "memory": {
+          "J": 0.5603442024301262,
+          "H": 0.31611748799026534,
+          "arrivals": 512,
+          "stayStrict": 511,
+          "vsChamp": {
+            "better": 304,
+            "equal": 208,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0,
+            "p95DeltaJ": 0,
+            "worstOriginIdx": -1
+          },
+          "meanQueries": 21.603515625
+        },
+        "fixed": {
+          "J": 0.5514256017502374,
+          "H": 0.3126709862282255
+        },
+        "switch": {
+          "J": 0.5488896427269199,
+          "H": 0.3117698109802405,
+          "arrivals": 512,
+          "stayStrict": 511,
+          "vsChamp": {
+            "better": 407,
+            "equal": 105,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0,
+            "p95DeltaJ": 0,
+            "worstOriginIdx": -1
+          },
+          "vsFixed": {
+            "better": 318,
+            "equal": 194,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0,
+            "p95DeltaJ": 0,
+            "worstOriginIdx": -1
+          },
+          "meanQueries": 71.599609375
+        }
+      },
+      "lastGenTelemetry": {
+        "generation": 5,
+        "T": 5e-05,
+        "promoted": false,
+        "champGlobalH": 0.34092692107207917,
+        "champMeanPhysical": 0.6385744963772595,
+        "champLG": null,
+        "effectiveK": 5,
+        "meritAdmissions": 0,
+        "thermalAdmissions": 0,
+        "commonViolations": 16,
+        "diversityRatio": 1
+      }
+    },
+    "Top_cool_eta001": {
+      "name": "Top_cool_eta001",
+      "trainMs": 2496.699999999255,
+      "promotions": 0,
+      "dynamicsRollouts": 11008,
+      "actorCount": 8,
+      "actorIds": [
+        "C",
+        "S13",
+        "S3",
+        "S10",
+        "S1",
+        "S2",
+        "S4",
+        "S6"
+      ],
+      "inequalities": {
+        "memoryLeChampViolations": 0,
+        "switchLeFixedViolations": 0,
+        "firstMemoryViolation": null,
+        "firstSwitchViolation": null
+      },
+      "modes": {
+        "champ": {
+          "J": 0.5974947997117778,
+          "H": 0.33037606794157964,
+          "arrivals": 512,
+          "stayStrict": 512
+        },
+        "memory": {
+          "J": 0.560179005396085,
+          "H": 0.3165815463847672,
+          "arrivals": 512,
+          "stayStrict": 511,
+          "vsChamp": {
+            "better": 305,
+            "equal": 207,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0,
+            "p95DeltaJ": 0,
+            "worstOriginIdx": -1
+          },
+          "meanQueries": 21.626953125
+        },
+        "fixed": {
+          "J": 0.5483147760761825,
+          "H": 0.31171792971994294
+        },
+        "switch": {
+          "J": 0.5460765402634445,
+          "H": 0.3109528278160148,
+          "arrivals": 512,
+          "stayStrict": 511,
+          "vsChamp": {
+            "better": 414,
+            "equal": 98,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0,
+            "p95DeltaJ": 0,
+            "worstOriginIdx": -1
+          },
+          "vsFixed": {
+            "better": 324,
+            "equal": 188,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0,
+            "p95DeltaJ": 0,
+            "worstOriginIdx": -1
+          },
+          "meanQueries": 81.28125
+        }
+      },
+      "lastGenTelemetry": {
+        "generation": 5,
+        "T": 5e-05,
+        "promoted": false,
+        "champGlobalH": 0.34092692107207917,
+        "champMeanPhysical": 0.6385744963772595,
+        "champLG": null,
+        "effectiveK": 5,
+        "meritAdmissions": 0,
+        "thermalAdmissions": 0,
+        "commonViolations": 16,
+        "diversityRatio": 1
+      }
+    },
+    "Perm8_cool_eta001": {
+      "name": "Perm8_cool_eta001",
+      "trainMs": 2521.599999997765,
+      "promotions": 0,
+      "dynamicsRollouts": 11008,
+      "actorCount": 7,
+      "actorIds": [
+        "C",
+        "S13",
+        "S6",
+        "S3",
+        "S2",
+        "S15",
+        "S17"
+      ],
+      "inequalities": {
+        "memoryLeChampViolations": 0,
+        "switchLeFixedViolations": 0,
+        "firstMemoryViolation": null,
+        "firstSwitchViolation": null
+      },
+      "modes": {
+        "champ": {
+          "J": 0.5974947997117778,
+          "H": 0.33037606794157964,
+          "arrivals": 512,
+          "stayStrict": 512
+        },
+        "memory": {
+          "J": 0.5609096135528825,
+          "H": 0.316481241444686,
+          "arrivals": 512,
+          "stayStrict": 511,
+          "vsChamp": {
+            "better": 303,
+            "equal": 209,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0,
+            "p95DeltaJ": 0,
+            "worstOriginIdx": -1
+          },
+          "meanQueries": 21.705078125
+        },
+        "fixed": {
+          "J": 0.5495898919921861,
+          "H": 0.31222778909713983
+        },
+        "switch": {
+          "J": 0.5470745410731364,
+          "H": 0.31132586993677497,
+          "arrivals": 512,
+          "stayStrict": 511,
+          "vsChamp": {
+            "better": 406,
+            "equal": 106,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0,
+            "p95DeltaJ": 0,
+            "worstOriginIdx": -1
+          },
+          "vsFixed": {
+            "better": 311,
+            "equal": 201,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0,
+            "p95DeltaJ": 0,
+            "worstOriginIdx": -1
+          },
+          "meanQueries": 71.216796875
+        }
+      },
+      "lastGenTelemetry": {
+        "generation": 5,
+        "T": 5e-05,
+        "promoted": false,
+        "champGlobalH": 0.34092692107207917,
+        "champMeanPhysical": 0.6385744963772595,
+        "champLG": null,
+        "effectiveK": 5,
+        "meritAdmissions": 0,
+        "thermalAdmissions": 0,
+        "commonViolations": 16,
+        "diversityRatio": 0.9545454545454546
+      }
+    },
+    "R8_det_T0": {
+      "name": "R8_det_T0",
+      "trainMs": 2658.10000000149,
+      "promotions": 0,
+      "dynamicsRollouts": 11008,
+      "actorCount": 5,
+      "actorIds": [
+        "C",
+        "S1",
+        "S4",
+        "S3",
+        "S16"
+      ],
+      "inequalities": {
+        "memoryLeChampViolations": 0,
+        "switchLeFixedViolations": 0,
+        "firstMemoryViolation": null,
+        "firstSwitchViolation": null
+      },
+      "modes": {
+        "champ": {
+          "J": 0.5974947997117778,
+          "H": 0.33037606794157964,
+          "arrivals": 512,
+          "stayStrict": 512
+        },
+        "memory": {
+          "J": 0.5580673033179198,
+          "H": 0.31574403472534635,
+          "arrivals": 512,
+          "stayStrict": 512,
+          "vsChamp": {
+            "better": 320,
+            "equal": 192,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0,
+            "p95DeltaJ": 0,
+            "worstOriginIdx": -1
+          },
+          "meanQueries": 21.232421875
+        },
+        "fixed": {
+          "J": 0.5517497666541739,
+          "H": 0.3129383571535548
+        },
+        "switch": {
+          "J": 0.5488176360483088,
+          "H": 0.31194086775205726,
+          "arrivals": 512,
+          "stayStrict": 512,
+          "vsChamp": {
+            "better": 368,
+            "equal": 144,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0,
+            "p95DeltaJ": 0,
+            "worstOriginIdx": -1
+          },
+          "vsFixed": {
+            "better": 312,
+            "equal": 200,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0,
+            "p95DeltaJ": 0,
+            "worstOriginIdx": -1
+          },
+          "meanQueries": 51.103515625
+        }
+      },
+      "lastGenTelemetry": {
+        "generation": 5,
+        "T": 0,
+        "promoted": false,
+        "champGlobalH": 0.34092692107207917,
+        "champMeanPhysical": 0.6385744963772595,
+        "champLG": null,
+        "effectiveK": 5,
+        "meritAdmissions": 0,
+        "thermalAdmissions": 0,
+        "commonViolations": 14,
+        "diversityRatio": 1
+      }
+    },
+    "R8_cool_eta0": {
+      "name": "R8_cool_eta0",
+      "trainMs": 2366.39999999851,
+      "promotions": 0,
+      "dynamicsRollouts": 11008,
+      "actorCount": 7,
+      "actorIds": [
+        "C",
+        "S13",
+        "S6",
+        "S10",
+        "S17",
+        "S8",
+        "S2"
+      ],
+      "inequalities": {
+        "memoryLeChampViolations": 0,
+        "switchLeFixedViolations": 0,
+        "firstMemoryViolation": null,
+        "firstSwitchViolation": null
+      },
+      "modes": {
+        "champ": {
+          "J": 0.5974947997117778,
+          "H": 0.33037606794157964,
+          "arrivals": 512,
+          "stayStrict": 512
+        },
+        "memory": {
+          "J": 0.5603442024301262,
+          "H": 0.31611748799026534,
+          "arrivals": 512,
+          "stayStrict": 511,
+          "vsChamp": {
+            "better": 304,
+            "equal": 208,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0,
+            "p95DeltaJ": 0,
+            "worstOriginIdx": -1
+          },
+          "meanQueries": 21.603515625
+        },
+        "fixed": {
+          "J": 0.5514256017502374,
+          "H": 0.3126709862282255
+        },
+        "switch": {
+          "J": 0.5488896427269199,
+          "H": 0.3117698109802405,
+          "arrivals": 512,
+          "stayStrict": 511,
+          "vsChamp": {
+            "better": 407,
+            "equal": 105,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0,
+            "p95DeltaJ": 0,
+            "worstOriginIdx": -1
+          },
+          "vsFixed": {
+            "better": 318,
+            "equal": 194,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0,
+            "p95DeltaJ": 0,
+            "worstOriginIdx": -1
+          },
+          "meanQueries": 71.599609375
+        }
+      },
+      "lastGenTelemetry": {
+        "generation": 5,
+        "T": 5e-05,
+        "promoted": false,
+        "champGlobalH": 0.34092692107207917,
+        "champMeanPhysical": 0.6385744963772595,
+        "champLG": null,
+        "effectiveK": 5,
+        "meritAdmissions": 0,
+        "thermalAdmissions": 0,
+        "commonViolations": 16,
+        "diversityRatio": 1
+      }
+    }
+  },
+  "status": "PASS",
+  "consoleWarnings": 0
+}

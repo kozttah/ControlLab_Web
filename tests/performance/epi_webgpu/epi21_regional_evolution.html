@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <title>WP-EPI-21 (N4) · Evolução Regional com 3 Papéis (R8 vs Top vs Perm8 vs EPI-16)</title>
+  <style>
+    body { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; margin: 20px; background: #0f172a; color: #e2e8f0; }
+    .pass { color: #4ade80; font-weight: bold; }
+    .fail { color: #f87171; font-weight: bold; }
+    pre { background: #1e293b; padding: 14px; border-radius: 8px; overflow: auto; }
+  </style>
+</head>
+<body>
+  <h2>WP-EPI-21 (N4) · Evolução Regional com 3 Papéis</h2>
+  <div id="status">Executando...</div>
+  <pre id="out"></pre>
+  <script type="module">
+    import { MESHFREE_PROBLEMS, sampleStates, solveMeshfreeEPI } from "./meshfree.mjs";
+    import { buildFrozenArchive } from "./mono_archive.mjs";
+    import { evaluateArchiveModes } from "./closed_loop_selector.mjs";
+    import { trainRegionalEvolution } from "./regional_evolution.mjs";
+
+    const statusEl = document.getElementById("status");
+    const outEl = document.getElementById("out");
+    const ok = (c, m) => { if (!c) throw new Error("ASSERT FAIL: " + m); };
+
+    async function run() {
+      if (!navigator.gpu) throw new Error("WebGPU indisponível");
+      const adapter = await navigator.gpu.requestAdapter();
+      if (!adapter) throw new Error("Adaptador WebGPU indisponível");
+      const device = await adapter.requestDevice();
+
+      const spec = MESHFREE_PROBLEMS.coupled_6x2;
+      const selectionPoints = 512;
+      const selectionSeed = 318731;
+      const testPoints = 512;
+      const testSeed = 917333;
+      const selectionStates = sampleStates(spec.d, selectionPoints, selectionSeed, 0.85, spec.targetRadius);
+      const testStates = sampleStates(spec.d, testPoints, testSeed, 0.85, spec.targetRadius);
+
+      const evaluateArm = (name, trainObj) => {
+        const archive = buildFrozenArchive({
+          spec,
+          basis: trainObj.basis,
+          finalTheta: trainObj.finalTheta,
+          archiveSnapshot: trainObj.archiveSnapshot,
+          selectionStates,
+          selectionCount: selectionPoints,
+          maxRegions: 8,
+          minOccupancy: 8,
+          substeps: 4,
+          precision: "f64",
+        });
+
+        const ev = evaluateArchiveModes(archive, testStates, testPoints, {
+          modes: ["champ", "memory", "fixed", "switch"],
+          substeps: 4,
+          staySteps: 6,
+          precision: "f64",
+        });
+
+        ok(
+          ev.inequalities.memoryLeChampViolations === 0,
+          `${name}: violação memory<=champ`
+        );
+        ok(
+          ev.inequalities.switchLeFixedViolations === 0,
+          `${name}: violação switch<=fixed`
+        );
+
+        return {
+          name,
+          trainMs: trainObj.totalMs ?? trainObj.elapsedMs,
+          promotions: trainObj.acceptedGenerations ?? trainObj.promotionsCount,
+          dynamicsRollouts: trainObj.dynamicsRollouts ?? null,
+          actorCount: archive.actorCount,
+          actorIds: archive.actorIds,
+          inequalities: ev.inequalities,
+          modes: {
+            champ: {
+              J: ev.summary.champ.meanPhysicalCost,
+              H: ev.summary.champ.meanHarmonicAll,
+              arrivals: ev.summary.champ.arrivals,
+              stayStrict: ev.summary.champ.stayStrictCount,
+            },
+            memory: {
+              J: ev.summary.memory.meanPhysicalCost,
+              H: ev.summary.memory.meanHarmonicAll,
+              arrivals: ev.summary.memory.arrivals,
+              stayStrict: ev.summary.memory.stayStrictCount,
+              vsChamp: ev.summary.memory.vsChamp,
+              meanQueries: ev.summary.memory.meanQueries,
+            },
+            fixed: {
+              J: ev.summary.fixed.meanPhysicalCost,
+              H: ev.summary.fixed.meanHarmonicAll,
+            },
+            switch: {
+              J: ev.summary.switch.meanPhysicalCost,
+              H: ev.summary.switch.meanHarmonicAll,
+              arrivals: ev.summary.switch.arrivals,
+              stayStrict: ev.summary.switch.stayStrictCount,
+              vsChamp: ev.summary.switch.vsChamp,
+              vsFixed: ev.summary.switch.vsFixed,
+              meanQueries: ev.summary.switch.meanQueries,
+            },
+          },
+          lastGenTelemetry: trainObj.history ? trainObj.history.at(-1) : null,
+        };
+      };
+
+      // 1. Braço controle: EPI-16 original WebGPU FP32 (inalterado)
+      const epi16Base = await solveMeshfreeEPI(device, {
+        problem: "coupled_6x2",
+        basisType: "elm",
+        hiddenUnits: 24,
+        collocationPoints: 384,
+        validationPoints: 96,
+        policies: 16,
+        generations: 8,
+        evalSweeps: 12,
+        evalTolerance: 1e-3,
+        seed: 12345,
+        rate: 0.2,
+        sigma: 0.25,
+        ridge: 1e-3,
+        operator: "bellman_envelope",
+        nSwitchParents: 2,
+        acceptanceMetric: "both",
+        allowDirectCandidate: true,
+        captureArchiveSnapshot: true,
+      });
+
+      // 2. Braços N4 com orçamento equivalente (P=24, K=5 [C + 4 secundários], 6 gerações, 64 origens de treino)
+      const commonN4 = {
+        problem: "coupled_6x2",
+        basisType: "elm",
+        hiddenUnits: 24,
+        policies: 24,
+        protectedSlots: 5,
+        generations: 6,
+        collocationPoints: 64,
+        trainSelectionPoints: 64,
+        seed: 12345,
+        selectionSeed: 318731,
+        rate: 0.2,
+        sigma: 0.25,
+        ridge: 1e-3,
+        substeps: 4,
+        precision: "f32",
+      };
+
+      const arms = {};
+      arms.epi16_control = evaluateArm("epi16_control", epi16Base);
+
+      const n4Configs = [
+        ["R8_cool_eta001", { ...commonN4, roleMode: "R8", T0: 0.005, etaChamp: 0.01 }],
+        ["Top_cool_eta001", { ...commonN4, roleMode: "Top", T0: 0.005, etaChamp: 0.01 }],
+        ["Perm8_cool_eta001", { ...commonN4, roleMode: "Perm8", T0: 0.005, etaChamp: 0.01 }],
+        ["R8_det_T0", { ...commonN4, roleMode: "R8", T0: 0.0, etaChamp: 0.01 }],
+        ["R8_cool_eta0", { ...commonN4, roleMode: "R8", T0: 0.005, etaChamp: 0.0 }],
+      ];
+
+      for (const [label, cfg] of n4Configs) {
+        const res = trainRegionalEvolution(cfg);
+        arms[label] = evaluateArm(label, res);
+      }
+
+      const report = {
+        package: "WP-EPI-21",
+        stage: "N4",
+        problem: spec.name,
+        basisType: "elm",
+        selectionPoints,
+        testPoints,
+        production_enabled: false,
+        n4Config: commonN4,
+        arms,
+        status: "PASS",
+      };
+
+      window.__EPI21_RESULTS = report;
+      document.body.dataset.status = "pass";
+      statusEl.innerHTML = `<span class="pass">PASS</span> · WP-EPI-21 (N4) concluído.`;
+      outEl.textContent = JSON.stringify(report, null, 2);
+      device.destroy();
+    }
+
+    run().catch((err) => {
+      document.body.dataset.status = "fail";
+      statusEl.innerHTML = `<span class="fail">FAIL</span> · ${err.message}`;
+      outEl.textContent = err.stack || String(err);
+    });
+  </script>
+</body>
+</html>

@@ -259,13 +259,14 @@
     },
     {
       "id": "WP-EPI-21",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "depends": [
         "WP-EPI-20"
       ],
       "acceptance": "N4 Evolução regional com 3 papéis: implementar treino experimental separado (preservando EPI-16 como braço controle) com campeã estrita (L<=eta*G, lostArrivals=0), elite regional secundária (R8 vs Top vs Perm8, rodízio sem duplicatas) e comuns com aceitação térmica (T0=0.005->0.00005 vs T=0); executar comparações pareadas com orçamento equivalente em coupled_6x2 ELM avaliando tanto campeã quanto seletores memory/switch em 512 origens inéditas.",
-      "base": "9412a4911108de72e1e67625496625fc9adae0a2",
-      "harness": "epi21_regional_evolution.html"
+      "base": "b172c73145e680e6b745ce10ac58430eeef236bd",
+      "harness": "epi21_regional_evolution.html",
+      "evidence": "2026-12-24 F9 accepted (10/10 Apêndice E). Chromium/SwiftShader PASS epi21_regional_evolution.html (consoleWarnings=0), meshfree.mjs (EPI-16) preservado como epi16_control; 11008 rollouts exatos em cada um dos 5 braços N4 (P=24, K=5, 6 gens, 64 origens de treino, 512 seleção, 512 teste). 0 violações de memory<=champ e switch<=fixed nos 6 braços. Resultados transparentes (seed=12345): filtro estrito eta<=0.01 teve 0 promoções da campeã em 6D ELM (champJ=0.597495 vs 0.579611 no EPI-16), mas produziu arquivos mais ricos (5-8 atores vs 4) que superaram EPI-16 em memory e switch (Top_cool: switch=0.546077, 8 atores; Perm8_cool: 0.547075, 7 atores; R8_det_T0: memory=0.558067, switch=0.548818, 5 atores; R8_cool: 0.548890, 7 atores vs EPI-16: memory=0.560944, switch=0.553440). Papel da geometria (R8 vs Top/Perm8) permanece aberto para validação multi-semente. Ver epi21-n4-results.json."
     },
     {
       "id": "WP-EPI-22",

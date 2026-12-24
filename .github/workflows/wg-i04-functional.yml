@@ -11,8 +11,8 @@ jobs:
       group: wg-i04-functional-gate
       cancel-in-progress: false
     env:
-      CANDIDATE_SHA: 'd746a6124ef5a290b51f1cc01e6481550b471158'
-      CANDIDATE_TREE: 'bfae3357b889393076ce83996aa6aa7510143cfc'
+      CANDIDATE_SHA: '3cd684ab9ac2f1f56d70780a4768b63fa5dad94e'
+      CANDIDATE_TREE: 'c6faa648a81315039c1243041a608b2c6f3c491f'
       RUSTUP_TOOLCHAIN: '1.100.1'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -29,7 +29,7 @@ jobs:
           test "$(git write-tree)" = "$CANDIDATE_TREE"
           test "$(git hash-object web/worker/optimal_webgpu_async.ts)" = 'b0a531ca85f1a0f208d08c1c157211a632f1996d'
           test "$(git hash-object tests/unit/f7/webgpu_optimal_async.test.ts)" = '7e804a6062580aacd64ec75cfef011ee3f203498'
-          test "$(git hash-object tests/wasm/test_webgpu_optimal_async_worker.py)" = '4a58e1b73c0379651501f41462fbde6877c290eb'
+          test "$(git hash-object tests/wasm/test_webgpu_optimal_async_worker.py)" = 'db1e2c9adf2a3d43dfc9c52127a00cf391cf477b'
           git diff --quiet HEAD
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:

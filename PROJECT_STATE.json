@@ -7235,7 +7235,8 @@
         "docs/audits/handoffs/WP-P13-WG-I05-F8-EXPLICIT.md"
       ],
       "dependencies": [
-        "WP-P13-WG-I04-F7-ASYNC"
+        "WP-P13-WG-I04-F7-ASYNC",
+        "WP-P13-WG-I04E-F9-BATCH-GATE"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && npm --prefix web run typecheck && node --test tests/unit/f8/webgpu_optimal_ui.test.ts && npm --prefix web run build",
       "status": "PENDING",
@@ -7260,6 +7261,99 @@
         "WP-P13-WG-I05-F8-EXPLICIT"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && npm --prefix web run build && python -m pytest -q tests/oracles/test_webgpu_optimal.py tests/wasm/test_webgpu_capability_worker.py tests/wasm/test_webgpu_optimal_worker.py tests/e2e/test_webgpu_optimal_ui.py tests/performance/webgpu_product/test_profile_qualification.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_INTEGRACAO.md"
+    },
+    {
+      "wp_id": "WP-P13-WG-I04A-F6-BATCH-CONTINUATION",
+      "front": "f6-optimization-lmi",
+      "phase": "V2.0-Phase-13",
+      "title": "Continuar VI harmônica em lotes preservando a referência f64",
+      "allowed_paths": [
+        "control_lab/optimization/",
+        "tests/unit/f6/",
+        "docs/audits/handoffs/WP-P13-WG-I04A-F6-BATCH-CONTINUATION.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-I04-F7-ASYNC"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f6/test_webgpu_batch_continuation.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_INTEGRACAO.md"
+    },
+    {
+      "wp_id": "WP-P13-WG-I04B-F6-CRITIC-BOUND",
+      "front": "f6-optimization-lmi",
+      "phase": "V2.0-Phase-13",
+      "title": "Certificar kernel intensivo e reduzir reavaliação integral de slots",
+      "allowed_paths": [
+        "control_lab/optimization/",
+        "tests/unit/f6/",
+        "docs/audits/handoffs/WP-P13-WG-I04B-F6-CRITIC-BOUND.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-I04A-F6-BATCH-CONTINUATION"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f6/test_webgpu_critic_bound.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_INTEGRACAO.md"
+    },
+    {
+      "wp_id": "WP-P13-WG-I04C-F1-TRAINING-BOUNDARY",
+      "front": "f1-core-io",
+      "phase": "V2.0-Phase-13",
+      "title": "Definir sessão privada de treinamento assíncrono com proveniência",
+      "allowed_paths": [
+        "control_lab/core/",
+        "control_lab/io/",
+        "control_lab/diagnostics/",
+        "tests/unit/f1/",
+        "docs/audits/handoffs/WP-P13-WG-I04C-F1-TRAINING-BOUNDARY.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-I04A-F6-BATCH-CONTINUATION",
+        "WP-P13-WG-I04B-F6-CRITIC-BOUND"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f1/test_webgpu_batch_training_contract.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_INTEGRACAO.md"
+    },
+    {
+      "wp_id": "WP-P13-WG-I04D-F7-BATCH-WORKER",
+      "front": "f7-worker-bridge",
+      "phase": "V2.0-Phase-13",
+      "title": "Executar kernel intensivo no Worker real da VI harmônica",
+      "allowed_paths": [
+        "web/worker/",
+        "web/bridge/",
+        "tests/unit/f7/",
+        "docs/audits/handoffs/WP-P13-WG-I04D-F7-BATCH-WORKER.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-I04C-F1-TRAINING-BOUNDARY"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && npm --prefix web run typecheck && node --test tests/unit/f7/webgpu_batch_worker.test.ts && npm --prefix web run build",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_INTEGRACAO.md"
+    },
+    {
+      "wp_id": "WP-P13-WG-I04E-F9-BATCH-GATE",
+      "front": "f9-integration-qa",
+      "phase": "V2.0-Phase-13",
+      "title": "Auditar a VI em lotes e a execução efetiva do kernel WebGPU",
+      "allowed_paths": [
+        "tests/wasm/",
+        "tests/oracles/",
+        "tests/performance/webgpu_product/",
+        "docs/audits/",
+        "docs/architecture/",
+        ".github/workflows/",
+        "docs/audits/handoffs/WP-P13-WG-I04E-F9-BATCH-GATE.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-I04D-F7-BATCH-WORKER"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && npm --prefix web run build && python -m pytest -q tests/wasm/test_webgpu_batch_science.py",
       "status": "PENDING",
       "origin_ref": "docs/architecture/FASE_13_WEBGPU_INTEGRACAO.md"
     }

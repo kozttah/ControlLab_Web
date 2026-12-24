@@ -50,7 +50,7 @@
       "2026-12-20": 39,
       "2026-12-21": 26,
       "2026-12-23": 1,
-      "2026-12-24": 7
+      "2026-12-24": 8
     }
   },
   "audit_reference": {
@@ -7519,8 +7519,12 @@
         "WP-P13-WG-MP03-F7-WORKER"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f6/test_webgpu_mp_science.py tests/unit/f1/test_webgpu_mp_contract.py",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/FASE_13_WEBGPU_INTEGRACAO.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_INTEGRACAO.md",
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-WG-MP08-F6-REPLAY-TRACE.md",
+      "assessed_commit": "cbfdc55383613fb46cca51ca89b1fe3a6b3acd83",
+      "acceptance_scope": "private_cpython_replay_reason_telemetry_only_no_numerical_decision_change_worker_gpu_speed_public_or_auto_claim"
     },
     {
       "wp_id": "WP-P13-WG-MP09-F7-RESIDENCY",

@@ -21,6 +21,41 @@ SCORE_ERROR = 1e-4
 ENDPOINT_ERROR = 1e-4
 
 
+# Private diagnostic roster. Fixed cardinality: no row, action, or sample keys.
+_MP_STAGES = ("initial", "descent")
+_MP_COUNT_FIELDS = (
+    "proposed",
+    "observed",
+    "winner_replays",
+    "row_replays",
+    "group_replays",
+    "groups",
+    "row_fallbacks",
+    "group_fallbacks",
+)
+_MP_ROW_REASONS = ("nonfinite", "no_proposal", "boundary", "near_tie", "discrepancy")
+_MP_GROUP_REASONS = (
+    "unsupported",
+    "unavailable",
+    "invalid_observation",
+    "invalid_composition",
+    "invalid_scores",
+    "unresolved_row",
+)
+
+
+def _empty_stage_counts():
+    return {
+        stage: {
+            "counts": dict.fromkeys(_MP_COUNT_FIELDS, 0),
+            "row_reasons": dict.fromkeys(_MP_ROW_REASONS, 0),
+            "group_reasons": dict.fromkeys(_MP_GROUP_REASONS, 0),
+            "group_reason_rows": dict.fromkeys(_MP_GROUP_REASONS, 0),
+        }
+        for stage in _MP_STAGES
+    }
+
+
 @dataclass
 class MPCounts:
     proposed: int = 0
@@ -32,6 +67,51 @@ class MPCounts:
     row_fallbacks: int = 0
     group_fallbacks: int = 0
     reasons: dict[str, int] = field(default_factory=dict)
+
+    # Private observer only, not included in the RPC/provenance schema.
+    _stage_counts: dict = field(default_factory=_empty_stage_counts, repr=False)
+
+    def stage_add(self, stage, field, amount):
+        self._stage_counts[stage]["counts"][field] += int(amount)
+
+    def stage_reason(self, stage, scope, reason, group_rows=0):
+        self._stage_counts[stage][scope + "_reasons"][reason] += 1
+        if scope == "group":
+            self._stage_counts[stage]["group_reason_rows"][reason] += int(group_rows)
+
+    def replay_telemetry(self):
+        """Detached bounded snapshot; teacher is cumulative across both stages.
+
+        Counts denote requests (as legacy MPCounts), not completed numerical
+        evaluations when a group is interrupted. Compare snapshots around a
+        completed teacher to get that invocation's totals without new hooks.
+        """
+        stages = {
+            stage: {k: dict(v) for k, v in metrics.items()}
+            for stage, metrics in self._stage_counts.items()
+        }
+        teacher = {
+            k: {reason: sum(stages[stage][k][reason] for stage in _MP_STAGES) for reason in v}
+            for k, v in stages["initial"].items()
+        }
+        if any(teacher["counts"][k] != getattr(self, k) for k in _MP_COUNT_FIELDS):
+            raise ValidationError("Telemetria MP: totais inconsistentes.")
+        reasons = {
+            k: teacher[scope + "_reasons"][k]
+            for scope, roster in (("row", _MP_ROW_REASONS), ("group", _MP_GROUP_REASONS))
+            for k in roster
+        }
+        if {k: v for k, v in reasons.items() if v} != self.reasons:
+            raise ValidationError("Telemetria MP: motivos inconsistentes.")
+        for metrics in (*stages.values(), teacher):
+            c = metrics["counts"]
+            if (
+                sum(metrics["row_reasons"].values()) != c["row_fallbacks"]
+                or sum(metrics["group_reasons"].values()) != c["group_fallbacks"]
+                or sum(metrics["group_reason_rows"].values()) != c["group_replays"]
+            ):
+                raise ValidationError("Telemetria MP: replay inconsistente.")
+        return {**stages, "teacher": teacher}
 
     def reason(self, reason):
         self.reasons[reason] = self.reasons.get(reason, 0) + 1
@@ -68,6 +148,8 @@ class MixedGroup(Group):
         self._counts = counts
         self._counts.proposed += len(self._rows)
         self._counts.groups += 1
+        self._counts.stage_add(self.stage, "proposed", len(self._rows))
+        self._counts.stage_add(self.stage, "groups", 1)
         self._observation = None
         self._resumed = False
         self._reason = "unavailable"
@@ -163,6 +245,7 @@ class MixedGroup(Group):
                 return
             self._observation = _owned(r)
             self._counts.observed += n
+            self._counts.stage_add(self.stage, "observed", n)
         except (ValueError, TypeError, OverflowError):
             self._reason = "invalid_observation"
 
@@ -186,8 +269,10 @@ class MixedGroup(Group):
         self._replay_indices.append(int(i))
         if row_replay:
             self._counts.row_replays += 1
+            self._counts.stage_add(self.stage, "row_replays", 1)
         else:
             self._counts.winner_replays += 1
+            self._counts.stage_add(self.stage, "winner_replays", 1)
         result = self._score(self._x[i], self._u[i])
         self.check()
         return result
@@ -263,6 +348,8 @@ class MixedGroup(Group):
             if reason is not None:
                 self._counts.row_fallbacks += 1
                 self._counts.reason(reason)
+                self._counts.stage_add(self.stage, "row_fallbacks", 1)
+                self._counts.stage_reason(self.stage, "row", reason)
                 winner = -1
                 result = None
                 for i in at:  # original slot ordinal, including invalid hints
@@ -296,6 +383,9 @@ class MixedGroup(Group):
         self._counts.group_fallbacks += 1
         self._counts.group_replays += len(self._rows)
         self._counts.reason(reason)
+        self._counts.stage_add(self.stage, "group_fallbacks", 1)
+        self._counts.stage_add(self.stage, "group_replays", len(self._rows))
+        self._counts.stage_reason(self.stage, "group", reason, len(self._rows))
         return None
 
     def close(self):

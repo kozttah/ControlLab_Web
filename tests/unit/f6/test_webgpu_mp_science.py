@@ -217,3 +217,103 @@ def test_true_analytic_tie_ordinal_in_zero_dynamics():
             assert ordinal == desc["slot_ordinals"][at[0]]
     finally:
         it.close()
+
+
+def test_replay_telemetry_conserves_stages_and_discrepancy_opportunity():
+    counts, it, g = _first()
+    try:
+        desc = g.export_descriptor()
+        hint = simulate_fp32(desc)
+        row = int(desc["row_ids"][0])
+        at = np.flatnonzero(desc["row_ids"] == row)
+        good = at[hint[at, 3] == 1]
+        hint[good, 6] += 0.1  # existing discrepancy guard, not a new threshold
+        g.resume(hint)
+        descent = it.send(g)
+        initial = counts.replay_telemetry()["initial"]
+        assert initial["counts"]["proposed"] == len(hint)
+        assert initial["counts"]["observed"] == len(hint)
+        assert initial["row_reasons"]["discrepancy"] >= 1
+        assert initial["counts"]["group_replays"] == 0
+        assert initial["row_reasons"]["discrepancy"] <= min(
+            initial["counts"]["winner_replays"], initial["counts"]["row_replays"]
+        )
+
+        assert descent.stage == "descent"
+        size = sum(len(slot.indices) for slot in descent.slots)
+        descent.resume(None)
+        it.send(descent)
+        snap = counts.replay_telemetry()
+        d = snap["descent"]
+        assert d["group_reasons"]["unavailable"] == 1
+        assert d["group_reason_rows"]["unavailable"] == size
+        assert d["counts"]["group_replays"] == size
+        for section, metrics in snap["teacher"].items():
+            assert metrics == {
+                field: snap["initial"][section][field] + snap["descent"][section][field]
+                for field in metrics
+            }
+        # Sending descent may already open the next initial group. Compare
+        # against a separate fresh snapshot of the same observation boundary.
+        expected_initial = counts.replay_telemetry()["initial"]
+        snap["initial"]["row_reasons"]["discrepancy"] = -100
+        assert counts.replay_telemetry()["initial"] == expected_initial
+        counts.group_replays += 1
+        with pytest.raises(ValidationError, match="totais inconsistentes"):
+            counts.replay_telemetry()
+    finally:
+        it.close()
+
+
+def test_replay_telemetry_late_group_replay_keeps_row_reason_separate():
+    from control_lab.optimization.optimal_control.reverse_gpi_rk4 import AdjointResult
+
+    counts, it, g = _first()
+    try:
+        hint = simulate_fp32(g.export_descriptor())
+        n = len(hint)
+        hint[:, 3] = 0  # no proposal for the first row
+        # Deliberate scalar oracle double to exercise unresolved_row, without
+        # changing the production objective, thresholds, or slot batch shape.
+        g._score = lambda x, u: AdjointResult(
+            x, 1.0, np.zeros_like(x), np.zeros_like(u), False, False
+        )
+        g.resume(hint)
+        assert g.decisions() is None
+        first_row = g._rows[0]
+        first_size = int(np.count_nonzero(g._rows == first_row))
+        snap = counts.replay_telemetry()
+        teacher = snap["teacher"]
+        assert teacher["row_reasons"]["no_proposal"] == 1
+        assert teacher["group_reasons"]["unresolved_row"] == 1
+        assert teacher["group_reason_rows"]["unresolved_row"] == n
+        assert teacher["counts"]["row_replays"] == first_size
+        assert teacher["counts"]["group_replays"] == n
+        assert teacher["counts"]["group_fallbacks"] == 1
+        assert teacher["counts"]["row_fallbacks"] == 1
+        assert teacher["counts"]["winner_replays"] == 0
+    finally:
+        it.close()
+
+
+def test_replay_telemetry_cancellation_counts_requested_not_completed():
+    cancelled = False
+    counts, it, g = _first(cancelled=lambda: cancelled)
+    try:
+        hint = simulate_fp32(g.export_descriptor())
+        g.resume(hint)
+
+        def cancel_score(x, u):
+            nonlocal cancelled
+            cancelled = True
+            raise CancelledError("Fixture interrupted scalar")
+
+        g._score = cancel_score
+        with pytest.raises(CancelledError):
+            g.decisions()
+        snap = counts.replay_telemetry()["teacher"]["counts"]
+        assert snap["winner_replays"] + snap["row_replays"] == 1
+        assert g.choices == ()
+        assert snap["group_replays"] == 0
+    finally:
+        it.close()

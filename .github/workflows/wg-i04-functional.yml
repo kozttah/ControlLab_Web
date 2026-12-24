@@ -11,8 +11,8 @@ jobs:
       group: wg-i04-functional-gate
       cancel-in-progress: false
     env:
-      CANDIDATE_SHA: '3cd684ab9ac2f1f56d70780a4768b63fa5dad94e'
-      CANDIDATE_TREE: 'c6faa648a81315039c1243041a608b2c6f3c491f'
+      CANDIDATE_SHA: '1aa12b0761cc8593b191d70eae72fa55fa6d3aa3'
+      CANDIDATE_TREE: '94621957136bf07933d78ec08aca0a6ab204e0b0'
       RUSTUP_TOOLCHAIN: '1.100.1'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -27,8 +27,8 @@ jobs:
           printf '{"stage":"source","success":false}\n' > "$RUNNER_TEMP/wg-i04-public/status.json"
           test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
           test "$(git write-tree)" = "$CANDIDATE_TREE"
-          test "$(git hash-object web/worker/optimal_webgpu_async.ts)" = 'b0a531ca85f1a0f208d08c1c157211a632f1996d'
-          test "$(git hash-object tests/unit/f7/webgpu_optimal_async.test.ts)" = '7e804a6062580aacd64ec75cfef011ee3f203498'
+          test "$(git hash-object web/worker/optimal_webgpu_async.ts)" = '04690f997f078b2ef34486f77616688199bf2f24'
+          test "$(git hash-object tests/unit/f7/webgpu_optimal_async.test.ts)" = 'dcfdeda2da55c67de8e3f659390c73d9fc9fe451'
           test "$(git hash-object tests/wasm/test_webgpu_optimal_async_worker.py)" = 'db1e2c9adf2a3d43dfc9c52127a00cf391cf477b'
           git diff --quiet HEAD
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
@@ -77,7 +77,45 @@ jobs:
           with sync_playwright() as p: print(p.chromium.executable_path)
           PY
           )"
-          run_stage browser python -m pytest -q tests/wasm/test_webgpu_optimal_async_worker.py --junitxml="$RUNNER_TEMP/wg-i04.private.xml"
+          # Diagnostic revision: same exact candidate and assertions; bounded summary only.
+          printf '{"stage":"browser","success":false}\n' > "$public/status.json"
+          browser_rc=0
+          python -m pytest -q tests/wasm/test_webgpu_optimal_async_worker.py --junitxml="$RUNNER_TEMP/wg-i04.private.xml" > "$RUNNER_TEMP/wg-i04-browser.private.log" 2>&1 || browser_rc=$?
+          python - <<'PY'
+          import json,os,xml.etree.ElementTree as X
+          from pathlib import Path
+          tmp=Path(os.environ['RUNNER_TEMP']); pub=tmp/'wg-i04-public'
+          roster={'test_async_hint_failure_closed[preabort-cancelled]', 'test_async_hint_failure_closed[resource-resource_limit]', 'test_stage_cannot_return_partial_or_async_value[stage-cancel-cancelled-0]', 'test_actual_python_f64_resume_in_dedicated_worker', 'test_stage_actual_resume', 'test_async_hint_failure_closed[timeout-timeout]', 'test_async_hint_failure_closed[absence-adapter_unavailable]', 'test_async_hint_failure_closed[corrupt-read-invalid_readback]', 'test_stage_cannot_return_partial_or_async_value[stage-throw-host_failed-1]', 'test_stage_cannot_return_partial_or_async_value[stage-promise-host_failed-1]', 'test_stage_suppresses_stale_completion', 'test_actual_async_gpu_worker', 'test_async_hint_failure_closed[loss-device_lost]', 'test_async_hint_failure_closed[invalid-batch-unsupported_profile]', 'test_stage_reference_fallback'}
+          results={name:{'status':'not_run','class':None} for name in sorted(roster)}
+          valid=True
+          try:
+              root=X.parse(tmp/'wg-i04.private.xml').getroot()
+              seen=set()
+              for c in root.findall('.//testcase'):
+                  name=c.attrib.get('name')
+                  if name not in roster or name in seen:
+                      valid=False
+                      continue
+                  seen.add(name)
+                  element=next((e for e in c if e.tag in {'skipped','failure','error'}),None)
+                  status={'skipped':'skip','failure':'fail','error':'error'}.get(element.tag,'pass') if element is not None else 'pass'
+                  category=None
+                  if element is not None and status in {'fail','error'}:
+                      # Never copy messages, stack traces, paths, or arbitrary types.
+                      message=element.attrib.get('message','')
+                      category=('assertion' if message.startswith(('AssertionError','assert ')) else
+                                'timeout' if message.startswith(('TimeoutError','playwright._impl._errors.TimeoutError')) else
+                                'playwright' if message.startswith(('Error: Page.evaluate','Error: BrowserType.launch','playwright._impl._errors.Error')) else
+                                'runtime' if message.startswith(('RuntimeError','ValueError','TypeError')) else 'other')
+                  results[name]={'status':status,'class':category}
+          except (OSError,X.ParseError):
+              valid=False
+          (pub/'browser-summary.json').write_text(json.dumps({'roster_valid':valid,'tests':results},sort_keys=True)+'\n')
+          PY
+          if [ "$browser_rc" -ne 0 ]; then
+            printf '{"stage":"browser","returncode":%d,"success":false}\n' "$browser_rc" > "$public/status.json"
+            exit "$browser_rc"
+          fi
           printf '{"stage":"receipt","success":false}\n' > "$public/status.json"
           python - <<'PY'
           import hashlib,json,os,re,xml.etree.ElementTree as X

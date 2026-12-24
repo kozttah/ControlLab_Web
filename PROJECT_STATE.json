@@ -50,7 +50,7 @@
       "2026-12-20": 39,
       "2026-12-21": 26,
       "2026-12-23": 1,
-      "2026-12-24": 10
+      "2026-12-24": 11
     }
   },
   "audit_reference": {
@@ -7572,8 +7572,12 @@
         "WP-P13-WG-MP09-F7-RESIDENCY"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && npm --prefix web run build && python -m pytest -q tests/oracles/test_webgpu_mp04_cases.py tests/oracles/test_webgpu_mp04_compare.py tests/oracles/test_webgpu_mp07_compile_gate.py tests/oracles/test_webgpu_mp09_residency_gate.py tests/oracles/test_webgpu_mp10_optimization_gate.py tests/wasm/test_webgpu_mp_optimization.py tests/wasm/test_webgpu_mp_worker.py",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/FASE_13_WEBGPU_INTEGRACAO.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_INTEGRACAO.md",
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-WG-MP10-F9-OPT-DIAG.md",
+      "assessed_commit": "45a4e2cb2ed8489a07dd444a038cc59757bcc4a5",
+      "acceptance_scope": "private_real_worker_software_adapter_composed_diagnostic_10_frozen_cells_7_adversaries_40_vant_updates_original_mp04_inconclusive_no_physical_speed_public_or_auto_claim"
     }
   ],
   "audit_history": [
@@ -7610,6 +7614,15 @@
       "evidence_ref": "docs/audits/handoffs/WP-P13-WG-MP09-F7-RESIDENCY.md",
       "reviewer": "F9",
       "notes": "Disposição explícita do coordenador em 24/12 às 15:22 BRT; 3 pares MP exatos, 20D original triplo incompleto e falhas preservadas; MP04 PENDING, sem velocidade física, rota pública ou Automático."
+    },
+    {
+      "date": "2026-12-24",
+      "audit_id": "F9-WG-MP10-COMPOSED-DIAG",
+      "base_commit": "45a4e2cb2ed8489a07dd444a038cc59757bcc4a5",
+      "verdict": "accepted_diagnostic_only",
+      "evidence_ref": "docs/audits/handoffs/WP-P13-WG-MP10-F9-OPT-DIAG.md",
+      "reviewer": "F9",
+      "notes": "Run 51644362335: 10 células e 7 adversários completos; MP04 original inconclusivo e PENDING, sem qualificação temporal/física, pública ou Automático."
     }
   ],
   "release_governance": {

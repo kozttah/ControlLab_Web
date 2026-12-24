@@ -242,3 +242,7 @@ Referência científica somente-leitura: `kozttah/pesquisa@71a1c614` (`neon_epi_
 
 
 
+
+### MP10 — diagnóstico composto independente (24/12/2026)
+
+O WP-P13-WG-MP10-F9-OPT-DIAG foi aceito apenas no escopo diagnóstico prospectivo. A campanha Worker real em adaptador de software (run 51644362335, candidato `45a4e2cb2ed8489a07dd444a038cc59757bcc4a5`) completou dez células congeladas e sete adversários, incluindo VANT 6D com as 40 atualizações. Foram 950.772 propostas, 141.964 avaliações f64 líquidas evitadas (14,93%), 541.651 linhas em replay de grupo por unresolved_row inicial e nenhuma repetição integral de grupo na descida. No VANT, 532/532 grupos iniciais foram reavaliados (334.080 linhas). Nos três novos casos 20D, a cobertura anterior MP era incompleta; razão antes/depois ND. Não há medida de aceleração temporal/física ou memória global. MP04 continua PENDING/inconclusivo (0/10 células qualificadas pelo critério de chegada original), preservadas as falhas e aceites históricos. Rota pública, Automático, EPI/MEPI e stable inalterados. A investigação seguinte deve priorizar a reutilização exata da integração já disponível, sem reduzir as guardas numéricas. Ver parecer [F9 MP10](../audits/handoffs/WP-P13-WG-MP10-F9-OPT-DIAG.md).

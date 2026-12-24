@@ -50,7 +50,7 @@
       "2026-12-20": 39,
       "2026-12-21": 26,
       "2026-12-23": 1,
-      "2026-12-24": 6
+      "2026-12-24": 7
     }
   },
   "audit_reference": {
@@ -7421,8 +7421,12 @@
         "WP-P13-WG-I04-F7-ASYNC"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && npm --prefix web run typecheck && node --test tests/unit/f7/webgpu_mp_worker.test.ts && npm --prefix web run build",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/FASE_13_WEBGPU_INTEGRACAO.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_INTEGRACAO.md",
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-WG-MP03-F7-WORKER.md",
+      "assessed_commit": "7e30bfb998e2cd041166cef227cf7cdd170fd100",
+      "acceptance_scope": "private_built_worker_real_pyodide_native_webgpu_calls_software_adapter_functional_short_6D_and_typed_fallback_no_physical_speed_full_science_public_rpc_or_auto_claim"
     },
     {
       "wp_id": "WP-P13-WG-MP04-F9-SCIENCE-GATE",

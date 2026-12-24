@@ -1,3 +1,4 @@
+import { runPrivateMP, type MPOptions } from "./optimal_webgpu_mp_session.ts";
 import { pointCRefitCapability, pointDRefitCapability, pointERefitCapability, pointJointViCapability, pointViTrainIntent, SCIENTIFIC_WASM_PYTHON_ADAPTER, STAGE_KERNELS_PYTHON_ADAPTER } from "./scientific_wasm.ts";
 import { GRID_WASM_PYTHON_ADAPTER } from "./grid_wasm.ts";
 import { isMimoRobustOperation, type MimoRobustProgressEvent } from "../bridge/mimo_robustness.ts";
@@ -409,6 +410,22 @@ export class PyodideWorkerRuntime {
     this.modelStore = new WorkerModelStore(options.storeOptions);
     this.pyproxyRegistry = new PyProxyRegistry();
     this.optimalRust = new OptimalRustDispatcher({ baseUrl: options.optimalWasmBase ?? this.origin });
+  }
+
+  /** Internal experimental entrypoint; never registered in handleMessage or public RPC. */
+  public async runPrivateWebGpuMp(problem: Record<string, unknown>, options: MPOptions = {}): Promise<unknown> {
+    const previous = this.pythonQueue;
+    let release = () => {};
+    this.pythonQueue = new Promise<void>((resolve) => { release = resolve; });
+    await previous;
+    try {
+      if (!this.initialized || !this.pyodide) {
+        throw new ControlLabBridgeError("SOLVER_UNAVAILABLE", "Worker não inicializado.");
+      }
+      return await runPrivateMP(this.pyodide, this.pyproxyRegistry, problem, options);
+    } finally {
+      try { this.pyproxyRegistry.destroyAll(); } finally { release(); }
+    }
   }
 
   public getCapabilities(): CapabilityDescriptor {

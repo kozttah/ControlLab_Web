@@ -1,0 +1,175 @@
+{
+  "status": "PASS",
+  "package": "WP-EPI-17",
+  "referenceCommit": "71a1c6142db488a1c22bd2027850a25baea196f0",
+  "scalarOracle": {
+    "units": "J = sum(1+6u^2)",
+    "origins": "i/128, i=1..1024",
+    "order": [
+      "better",
+      "equal",
+      "worse"
+    ],
+    "summary": [
+      {
+        "mode": "champ",
+        "J": 23.58331298828125,
+        "H": 0.9232656577814271,
+        "vsChamp": [
+          0,
+          1024,
+          0
+        ],
+        "vsFixed": [
+          0,
+          756,
+          268
+        ]
+      },
+      {
+        "mode": "origin",
+        "J": 23.36199951171875,
+        "H": 0.9212562799985173,
+        "vsChamp": [
+          228,
+          737,
+          59
+        ],
+        "vsFixed": [
+          0,
+          850,
+          174
+        ]
+      },
+      {
+        "mode": "region",
+        "J": 23.05804443359375,
+        "H": 0.9208898058692502,
+        "vsChamp": [
+          763,
+          97,
+          164
+        ],
+        "vsFixed": [
+          520,
+          233,
+          271
+        ]
+      },
+      {
+        "mode": "duel",
+        "J": 22.69396209716797,
+        "H": 0.920068317954193,
+        "vsChamp": [
+          878,
+          116,
+          30
+        ],
+        "vsFixed": [
+          662,
+          218,
+          144
+        ]
+      },
+      {
+        "mode": "memory",
+        "J": 22.607765197753906,
+        "H": 0.9199217339803224,
+        "vsChamp": [
+          909,
+          115,
+          0
+        ],
+        "vsFixed": [
+          728,
+          217,
+          79
+        ]
+      },
+      {
+        "mode": "fixed",
+        "J": 23.29986572265625,
+        "H": 0.9206287740722197,
+        "vsChamp": [
+          268,
+          756,
+          0
+        ],
+        "vsFixed": [
+          0,
+          1024,
+          0
+        ]
+      },
+      {
+        "mode": "switch",
+        "J": 22.859344482421875,
+        "H": 0.9197058824792773,
+        "vsChamp": [
+          924,
+          100,
+          0
+        ],
+        "vsFixed": [
+          783,
+          241,
+          0
+        ]
+      }
+    ],
+    "x0": 2.75,
+    "demoCosts": {
+      "champ": 16.875,
+      "origin": 16.625,
+      "region": 17.125,
+      "duel": 17.125,
+      "memory": 16.375,
+      "fixed": 16.625,
+      "switch": 16.375
+    }
+  },
+  "supervisorGuards": {
+    "nanState": "invalid",
+    "badDimState": "invalid:state_dim_mismatch",
+    "nanAction": "invalid",
+    "infAction": "invalid",
+    "shortAction": "invalid",
+    "longAction": "invalid",
+    "horizon16_f64": {
+      "status": "timeout",
+      "steps": 16
+    },
+    "horizon80_f64": {
+      "status": "arrived",
+      "steps": 51,
+      "cost": 2.6827032134243685,
+      "stayStrict": true
+    },
+    "horizon80_f32": {
+      "status": "arrived",
+      "steps": 51,
+      "cost": 2.6827030181884766,
+      "fp32Diff": 1.9523589189773816e-7
+    },
+    "basisParity": {
+      "elm": {
+        "maxPhiDiff": 4.507772638495666e-8,
+        "maxU64Diff": 0,
+        "maxU32Diff": 0,
+        "strict64Cost": 1.4973332321966262,
+        "strict32Cost": 1.49733304977417,
+        "rolloutF32Diff": 1.8242245625188502e-7,
+        "nanWeightsRejected": true
+      },
+      "ts": {
+        "maxPhiDiff": 5.732039606853867e-9,
+        "maxU64Diff": 0,
+        "maxU32Diff": 0,
+        "strict64Cost": 1.4973332321966262,
+        "strict32Cost": 1.49733304977417,
+        "rolloutF32Diff": 1.8242245625188502e-7,
+        "nanWeightsRejected": true
+      }
+    }
+  }
+}

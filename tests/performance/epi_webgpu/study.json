@@ -212,6 +212,37 @@
       "base": "1f9df42",
       "harness": "epi16_switching_validation.html",
       "evidence": "2026-12-24 F9 accepted (10/10 Apêndice E, após reauditoria de 2 correções solicitadas). Chromium/SwiftShader 13/13 regressões PASS + epi16_paired_comparison.html PASS (0 erros/avisos). Validação determinística A vs B: V_A=0.75 < V_B=1.0, legacy->A (0.75) vs bellman->B (0.6667), maxEnvDiff=0, maxViolationGvsS=0, maxViolationSvsW=0, strictImpr=1, I(min)=0 vs min(I)=0.5 (GPU owner=0), crossover 2 e 3 pais + aritmético + mutação + proteção da elite, sem malha envelope direto ELM/TS + corruptDiff=0. Comparação pareada (13 cenários, plantas alinhadas): ganhos em 3/3 casos do artigo (flow2d_obstacle_time 1.0833->1.0042 com 0% pioras, flow2d_obstacle_energy 1.0240->0.9705, coupled3d 0.4106->0.4075), 3/4 malhas (double_integrator_uniform19 2.1422->1.8391, static_flow uniform/adaptive -0.0234), 6D_ELM (-0.0022) e undamped_6x3_sc0.5 (0.7183->0.6755, acc 1->3); empate em undamped_6x3_sc1.0; regressões leves em double_integrator_adaptive (+0.0188), 6D_TS (+0.0088), 12D_ELM (+0.0045) e 20D_ELM (+0.0034). Coletor ControlLab_EPI16_Hardware_Suite.html (ControlLab-suite/4, SHA-256 378fc86d9cdaef56f4679e4ba78c8cbcdbe4ce675c8c5192c12fbdb46332840e) validado (status=complete, errors=0, adapt=2, mf=5, paper=3). production_enabled=false."
+    },
+    {
+      "id": "WP-EPI-17",
+      "status": "ACCEPTED_BY_F9",
+      "depends": [
+        "WP-EPI-16"
+      ],
+      "acceptance": "N0 Paridade & Guardas: portar oráculo escalar mono-objetivo (kozttah/pesquisa@71a1c61) e asserções de 1.024 origens; implementar avaliador estrito f64/f32 com guardas contra estado/ação NaN, dimensão errada e teste de horizonte restante em coupled_6x2 (0.5,...,0.5 com u=0: timeout em 16 passos, chegada em 80); manter EPI-16 e WebGPU FP32 intactos.",
+      "base": "e6ca4f1da619377ea64f4879b4bc75f6a4ae2159",
+      "harness": "verify_mono_oracle.mjs",
+      "evidence": "2026-12-24 F9 accepted (10/10 Apêndice E, após reauditoria alinhando evalBasisFP32 ao contrato meshfree.mjs + maxLog TS-RBF e expandindo testes ELM/TS). verify_mono_oracle.mjs PASS (exit 0): oráculo escalar idêntico a kozttah/pesquisa@71a1c61 (1.024 origens: memory 0 pioras vs C, switch 0 pioras vs C e melhor fixo; x0=2.75 duel=17.125 vs memory/switch=16.375); guardas NaN/Inf/state_dim_mismatch/action_dim_mismatch/pesos NaN -> status=invalid; horizonte coupled_6x2 (0.5,...,0.5) u=0: 16 passos timeout vs 80 passos arrived (51 passos, J=2.682703, f32 diff=1.95e-7); bases reais elm/ts maxPhiDiff<=4.51e-8, rolloutF32Diff=1.82e-7; paridade EPI-16 Chromium/SwiftShader PASS (warns=0). Ver epi17-results.json."
+    },
+    {
+      "id": "WP-EPI-18",
+      "status": "PENDING",
+      "depends": [
+        "WP-EPI-17"
+      ],
+      "acceptance": "N1 Arquivo reduzido e congelado (epi-mono-archive/1): capturar de forma optativa a última população avaliada (antes do último cruzamento), a campeã final aceita e a base compartilhada no treino WebGPU FP32 sem alterar a evolução; extrair especialistas regionais por partição max-min (<=8 regiões, ocupação >=8), deduplicação funcional (64 origens, 1e-5) e exclusão de campeãs históricas/constantes; validar recarga do arquivo e paridade da campeã.",
+      "base": "e6ca4f1da619377ea64f4879b4bc75f6a4ae2159",
+      "harness": "epi18_archive.html"
+    },
+    {
+      "id": "WP-EPI-19",
+      "status": "PENDING",
+      "depends": [
+        "WP-EPI-18"
+      ],
+      "acceptance": "N2 Seletor em malha fechada com memória: implementar os 7 modos (champ, origin, region, duel, memory, fixed, switch) com horizonte decrescente e guardas estritas; comparar sobre o mesmo arquivo congelado em coupled_6x2 ELM e TS (configuração de paridade + 512 origens de teste); verificar memory<=champ e switch<=fixed nas continuações viáveis exatas (substeps=4 e checagem substeps=8 nas origens críticas), medir acordo FP32 vs f64 e exportar JSON por origem e 2 trajetórias explicadas.",
+      "base": "e6ca4f1da619377ea64f4879b4bc75f6a4ae2159",
+      "harness": "epi19_selector_n2.html"
     }
   ],
   "reopening": {

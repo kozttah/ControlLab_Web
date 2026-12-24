@@ -11,8 +11,8 @@ jobs:
       group: wg-mp03-functional-gate
       cancel-in-progress: false
     env:
-      CANDIDATE_SHA: '028a627e29404fe3172953ea0cef469ba1cb4627'
-      CANDIDATE_TREE: '1581c4a19c7443419f779c86e825d060d5b42a25'
+      CANDIDATE_SHA: '145adb256cdf574fc883b32693d61546d597ad75'
+      CANDIDATE_TREE: '610a4d68492a2e7f793ffd6fce57511bd4f06253'
       RUSTUP_TOOLCHAIN: '1.100.1'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -31,7 +31,7 @@ jobs:
           test "$(git hash-object web/worker/optimal_webgpu_mp_session.ts)" = '60b443a46700c248b33bd93a1d908bb2e72550f9'
           test "$(git hash-object web/worker/pyodide_worker.ts)" = '39bd0d2a2d454480f9ff23a6dd92d4f65578b65b'
           test "$(git hash-object tests/unit/f7/webgpu_mp_worker.test.ts)" = '2dfd3b03b28c991aa10f5b90ce2e5a4a05f7191b'
-          test "$(git hash-object tests/wasm/test_webgpu_mp_worker.py)" = '64ecee8278320e9925d937da29206721cdcf8244'
+          test "$(git hash-object tests/wasm/test_webgpu_mp_worker.py)" = 'caf3d55e60d92e020eb60221e05a082f0359b096'
           git diff --quiet HEAD
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:

@@ -469,6 +469,7 @@ Referência científica somente-leitura: `kozttah/pesquisa@71a1c6142db488a1c22bd
     - **`coupled_12x4` ELM** (3 atores, 270 KB): `champ` `0,643666` → `memory` **`0,627991`** (`−2,44%`, 154 melh / 0 pior) → `switch` **`0,624631`** (`−2,96%`, 189 melh / 0 pior) → `switch_screen` `0,634801` (85 melh / 0 pior).
     - **`coupled_20x4` ELM** (5 atores, 334 KB): `champ` `0,942220` → `memory` **`0,936446`** (125 melh / 0 pior) → `switch` **`0,925579`** (`−1,77%`, 204 melh / 0 pior) → `switch_screen` `0,938923` (81 melh / 0 pior).
     - **`undamped_6x3` ELM** (`sc1.0`: `0,529178`, `250/256`; `sc0.5`: `0,609994`, `249/256`): o filtro de segurança rejeitou todos os especialistas com saída do domínio e manteve apenas `C` (`1` ator, `0` violações).
+  - **Medições físicas N5 (`24/12/2026`, em andamento):** [hardware/2026-12-24-n5/README.md](hardware/2026-12-24-n5/README.md) — **ARM Valhall** concluído (`31,63 s`, `fallback: false`, `0` erros, `0` violações em `f64`/`f32`/`screen` nos 6 casos; treino WebGPU FP32 `0,84–1,48 s`, `switch_screen` `3,94×–6,56×` mais rápido que `switch`); Adreno 7xx e Intel Gen 9 pendentes.
 
 ### Medições físicas pós-EPI-15
 

@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <title>WP-EPI-19 (N2) · Seletor em Malha Fechada com Memória (coupled_6x2 ELM & TS)</title>
+  <style>
+    body { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; margin: 20px; background: #0f172a; color: #e2e8f0; }
+    .pass { color: #4ade80; font-weight: bold; }
+    .fail { color: #f87171; font-weight: bold; }
+    pre { background: #1e293b; padding: 14px; border-radius: 8px; overflow: auto; }
+  </style>
+</head>
+<body>
+  <h2>WP-EPI-19 (N2) · Seletor em Malha Fechada com Memória</h2>
+  <div id="status">Executando...</div>
+  <pre id="out"></pre>
+  <script type="module">
+    import {
+      MESHFREE_PROBLEMS,
+      sampleStates,
+      solveMeshfreeEPI,
+      createSharedBasis,
+    } from "./meshfree.mjs";
+    import {
+      ARCHIVE_SCHEMA,
+      buildFrozenArchive,
+      serializeArchive,
+      computeSpecHash,
+      computeBasisHash,
+    } from "./mono_archive.mjs";
+    import {
+      SELECTOR_MODES,
+      simulateClosedLoopEpisode,
+      evaluateArchiveModes,
+    } from "./closed_loop_selector.mjs";
+
+    const statusEl = document.getElementById("status");
+    const outEl = document.getElementById("out");
+
+    function ok(cond, msg) {
+      if (!cond) throw new Error("ASSERT FAIL: " + msg);
+    }
+
+    async function run() {
+      if (!navigator.gpu) throw new Error("WebGPU indisponível");
+      const adapter = await navigator.gpu.requestAdapter();
+      if (!adapter) throw new Error("Adaptador WebGPU indisponível");
+      const device = await adapter.requestDevice();
+
+      const spec = MESHFREE_PROBLEMS.coupled_6x2;
+      const selectionPoints = 512;
+      const selectionSeed = 318731;
+      const testPoints = 512;
+      const testSeed = 917333;
+
+      const selectionStates = sampleStates(spec.d, selectionPoints, selectionSeed, 0.85, spec.targetRadius);
+      const testStates = sampleStates(spec.d, testPoints, testSeed, 0.85, spec.targetRadius);
+
+      // === 1. Guardas do adendo do supervisor no próprio seletor ===
+      // Arquivo sintético com política nula em coupled_6x2 para testar horizonte 16 vs 80 sem reset
+      const zeroBasis = createSharedBasis(spec.d, 24, "elm", 12345);
+      const zeroTheta = new Float32Array(2 * zeroBasis.B * spec.m); // 2 atores nulos (C e S0)
+      const zeroArchive = {
+        schema: ARCHIVE_SCHEMA,
+        spec: { ...spec },
+        specHash: computeSpecHash(spec),
+        basis: zeroBasis,
+        basisHash: computeBasisHash(zeroBasis),
+        actorCount: 2,
+        actorIds: ["C", "S0"],
+        theta: zeroTheta,
+        regionCount: 1,
+        centers: new Float64Array(spec.d),
+        regionCounts: new Uint32Array([16]),
+        leader: new Uint32Array([1]),
+        withChamp: new Uint32Array([0]),
+        globalH: new Float64Array([0.5, 0.5]),
+        regionalH: new Float64Array([0.5, 0.5]),
+      };
+      const xHalf = new Float64Array(spec.d).fill(0.5);
+      const selHor16Champ = simulateClosedLoopEpisode(zeroArchive, xHalf, "champ", {
+        remainingSteps: 16,
+        substeps: 4,
+        staySteps: 6,
+        precision: "f64",
+      });
+      const selHor16Mem = simulateClosedLoopEpisode(zeroArchive, xHalf, "memory", {
+        remainingSteps: 16,
+        substeps: 4,
+        staySteps: 6,
+        precision: "f64",
+      });
+      const selHor50Mem = simulateClosedLoopEpisode(zeroArchive, xHalf, "memory", {
+        remainingSteps: 50,
+        substeps: 4,
+        staySteps: 6,
+        precision: "f64",
+      });
+      const selHor80 = simulateClosedLoopEpisode(zeroArchive, xHalf, "memory", {
+        remainingSteps: 80,
+        substeps: 4,
+        staySteps: 6,
+        precision: "f64",
+      });
+      const selNanState = simulateClosedLoopEpisode(
+        zeroArchive,
+        new Float64Array([NaN, 0, 0, 0, 0, 0]),
+        "memory"
+      );
+      ok(selHor16Champ.status === "timeout" && selHor16Champ.steps === 16, "champ horizonte 16 deve dar timeout em 16 passos");
+      ok(selHor16Mem.status === "timeout" && selHor16Mem.reason === "no_feasible_continuation", "memory horizonte 16 deve detectar inviabilidade");
+      ok(selHor50Mem.status === "timeout", "memory horizonte 50 (1 passo abaixo de 51) deve dar timeout");
+      ok(selHor80.status === "arrived" && selHor80.steps === 51, "seletor horizonte 80 deve chegar em 51 passos");
+      ok(selNanState.status === "invalid" && selNanState.cost === null, "estado NaN deve ser invalid");
+
+      const report = {
+        package: "WP-EPI-19",
+        stage: "N2",
+        schema: ARCHIVE_SCHEMA,
+        problem: spec.name,
+        config: {
+          hiddenUnits: 24,
+          collocationPoints: 384,
+          validationPoints: 96,
+          policies: 16,
+          generations: 8,
+          evalSweeps: 12,
+          ridge: 1e-3,
+          seed: 12345,
+          operator: "bellman_envelope",
+          nSwitchParents: 2,
+          acceptanceMetric: "both",
+          allowDirectCandidate: true,
+          selectionPoints,
+          selectionSeed,
+          testPoints,
+          testSeed,
+          maxRegions: 8,
+          minOccupancy: 8,
+          testSubsteps: 4,
+          refinedSubsteps: 8,
+          staySteps: 6,
+          stayTolRadius: spec.targetRadius * 1.5,
+          stayPolicyMode: "active_at_arrival",
+          production_enabled: false,
+        },
+        selectorGuards: {
+          horizon16Champ: { status: selHor16Champ.status, steps: selHor16Champ.steps },
+          horizon16Memory: { status: selHor16Mem.status, reason: selHor16Mem.reason },
+          horizon50Memory: { status: selHor50Mem.status, reason: selHor50Mem.reason },
+          horizon80: { status: selHor80.status, steps: selHor80.steps, cost: selHor80.cost, stayStrict: selHor80.stayStrict },
+          nanState: { status: selNanState.status, reason: selNanState.reason },
+        },
+        cases: {},
+      };
+
+      const perOriginExport = {
+        package: "WP-EPI-19",
+        problem: spec.name,
+        testPoints,
+        testSeed,
+        cases: {},
+      };
+
+      // === 2. Rodada pareada N2: coupled_6x2 ELM e TS ===
+      for (const basisType of ["elm", "ts"]) {
+        const trainRes = await solveMeshfreeEPI(device, {
+          problem: "coupled_6x2",
+          basisType,
+          hiddenUnits: 24,
+          collocationPoints: 384,
+          validationPoints: 96,
+          policies: 16,
+          generations: 8,
+          evalSweeps: 12,
+          evalTolerance: 1e-3,
+          seed: 12345,
+          rate: 0.2,
+          sigma: 0.25,
+          ridge: 1e-3,
+          operator: "bellman_envelope",
+          nSwitchParents: 2,
+          acceptanceMetric: "both",
+          allowDirectCandidate: true,
+          captureArchiveSnapshot: true,
+        });
+
+        const tArc0 = performance.now();
+        const archive = buildFrozenArchive({
+          spec,
+          basis: trainRes.basis,
+          finalTheta: trainRes.finalTheta,
+          archiveSnapshot: trainRes.archiveSnapshot,
+          selectionStates,
+          selectionCount: selectionPoints,
+          maxRegions: 8,
+          minOccupancy: 8,
+          substeps: 4,
+          precision: "f64",
+        });
+        const archiveMs = performance.now() - tArc0;
+
+        // Avaliar os 7 modos em 512 origens (RK4 f64, substeps=4)
+        const evalF64 = evaluateArchiveModes(archive, testStates, testPoints, {
+          modes: SELECTOR_MODES,
+          substeps: 4,
+          staySteps: 6,
+          precision: "f64",
+        });
+
+        ok(
+          evalF64.inequalities.memoryLeChampViolations === 0,
+          `${basisType}: violação memory<=champ: ${JSON.stringify(evalF64.inequalities.firstMemoryViolation)}`
+        );
+        ok(
+          evalF64.inequalities.switchLeFixedViolations === 0,
+          `${basisType}: violação switch<=fixed: ${JSON.stringify(evalF64.inequalities.firstSwitchViolation)}`
+        );
+
+        // Comparação de precisão FP32 vs f64 nas primeiras 128 origens (preservando foco FP32)
+        const fp32Count = 128;
+        const evalF32 = evaluateArchiveModes(archive, testStates, fp32Count, {
+          modes: ["champ", "memory", "fixed", "switch"],
+          substeps: 4,
+          staySteps: 6,
+          precision: "f32",
+        });
+        ok(
+          evalF32.inequalities.memoryLeChampViolations === 0,
+          `${basisType} f32: violação memory<=champ`
+        );
+        ok(
+          evalF32.inequalities.switchLeFixedViolations === 0,
+          `${basisType} f32: violação switch<=fixed`
+        );
+
+        let maxF32F64CostDiffMemory = 0;
+        let maxF32F64CostDiffSwitch = 0;
+        let memoryPolicySeqMatches = 0;
+        for (let i = 0; i < fp32Count; i++) {
+          const m64 = evalF64.perModeEpisodes.memory[i];
+          const m32 = evalF32.perModeEpisodes.memory[i];
+          if (m64.status === "arrived" && m32.status === "arrived") {
+            maxF32F64CostDiffMemory = Math.max(maxF32F64CostDiffMemory, Math.abs(m32.cost - m64.cost));
+          }
+          if (m64.policySequence.join(",") === m32.policySequence.join(",")) {
+            memoryPolicySeqMatches++;
+          }
+          const s64 = evalF64.perModeEpisodes.switch[i];
+          const s32 = evalF32.perModeEpisodes.switch[i];
+          if (s64.status === "arrived" && s32.status === "arrived") {
+            maxF32F64CostDiffSwitch = Math.max(maxF32F64CostDiffSwitch, Math.abs(s32.cost - s64.cost));
+          }
+        }
+
+        // Selecionar origens críticas para rechecagem RK4 substeps=8 e para as 2 trajetórias explicadas
+        const criticalSet = new Set();
+        for (const m of ["origin", "region", "duel"]) {
+          const wIdx = evalF64.summary[m].vsChamp.worstOriginIdx;
+          if (wIdx >= 0) criticalSet.add(wIdx);
+        }
+        // Maior ganho de memory vs champ e de switch vs fixed
+        let bestMemGainIdx = 0;
+        let bestMemGain = 0;
+        let bestSwitchGainIdx = 0;
+        let bestSwitchGain = 0;
+        for (let i = 0; i < testPoints; i++) {
+          const c = evalF64.perModeEpisodes.champ[i];
+          const mem = evalF64.perModeEpisodes.memory[i];
+          const sw = evalF64.perModeEpisodes.switch[i];
+          const fx = evalF64.perModeEpisodes.fixed[i];
+          if (c.status === "arrived" && mem.status === "arrived") {
+            const g = c.cost - mem.cost;
+            if (g > bestMemGain) {
+              bestMemGain = g;
+              bestMemGainIdx = i;
+            }
+          }
+          if (fx.status === "arrived" && sw.status === "arrived") {
+            const g = fx.cost - sw.cost;
+            if (g > bestSwitchGain) {
+              bestSwitchGain = g;
+              bestSwitchGainIdx = i;
+            }
+          }
+        }
+        criticalSet.add(bestMemGainIdx);
+        criticalSet.add(bestSwitchGainIdx);
+        // Completar até 12 origens críticas com as de maior custo da campeã
+        const byChampCost = Array.from({ length: testPoints }, (_, i) => i)
+          .filter((i) => evalF64.perModeEpisodes.champ[i].status === "arrived")
+          .sort((a, b) => evalF64.perModeEpisodes.champ[b].cost - evalF64.perModeEpisodes.champ[a].cost);
+        for (const idx of byChampCost) {
+          if (criticalSet.size >= 12) break;
+          criticalSet.add(idx);
+        }
+
+        const criticalIndices = Array.from(criticalSet);
+        let sub8MemViol = 0;
+        let sub8SwViol = 0;
+        let maxSub8Sub4Diff = 0;
+        for (const idx of criticalIndices) {
+          const x0 = testStates.subarray(idx * spec.d, (idx + 1) * spec.d);
+          const c8 = simulateClosedLoopEpisode(archive, x0, "champ", { substeps: 8, staySteps: 6, precision: "f64" });
+          const m8 = simulateClosedLoopEpisode(archive, x0, "memory", { substeps: 8, staySteps: 6, precision: "f64" });
+          const f8 = simulateClosedLoopEpisode(archive, x0, "fixed", { substeps: 8, staySteps: 6, precision: "f64" });
+          const s8 = simulateClosedLoopEpisode(archive, x0, "switch", { substeps: 8, staySteps: 6, precision: "f64" });
+          if (c8.status === "arrived" && (m8.status !== "arrived" || m8.cost > c8.cost + 1e-11)) sub8MemViol++;
+          if (f8.status === "arrived" && (s8.status !== "arrived" || s8.cost > f8.cost + 1e-11)) sub8SwViol++;
+          const m4 = evalF64.perModeEpisodes.memory[idx];
+          if (m8.status === "arrived" && m4.status === "arrived") {
+            maxSub8Sub4Diff = Math.max(maxSub8Sub4Diff, Math.abs(m8.cost - m4.cost));
+          }
+        }
+        ok(sub8MemViol === 0, `${basisType} substeps=8: violação memory<=champ`);
+        ok(sub8SwViol === 0, `${basisType} substeps=8: violação switch<=fixed`);
+
+        // Duas trajetórias explicadas: (A) pior regressão de region/duel vs champ; (B) maior ganho de memory vs champ
+        const worstHeuristicIdx =
+          evalF64.summary.region.vsChamp.worstOriginIdx >= 0
+            ? evalF64.summary.region.vsChamp.worstOriginIdx
+            : evalF64.summary.duel.vsChamp.worstOriginIdx >= 0
+              ? evalF64.summary.duel.vsChamp.worstOriginIdx
+              : 0;
+
+        const explainOrigin = (label, idx) => {
+          const x0 = testStates.subarray(idx * spec.d, (idx + 1) * spec.d);
+          const modesToTrace = ["champ", "region", "duel", "memory", "switch"];
+          const traces = {};
+          for (const m of modesToTrace) {
+            const ep = simulateClosedLoopEpisode(archive, x0, m, {
+              substeps: 4,
+              staySteps: 6,
+              precision: "f64",
+              recordTrace: true,
+            });
+            traces[m] = {
+              status: ep.status,
+              cost: ep.cost,
+              harmonicCost: ep.harmonicCost,
+              steps: ep.steps,
+              queries: ep.queries,
+              switches: ep.switches,
+              stayStrict: ep.stayStrict,
+              policySequence: ep.policySequence.join(" "),
+              firstSteps: ep.trace.slice(0, 8),
+            };
+          }
+          return { label, originIdx: idx, x0: Array.from(x0), traces };
+        };
+
+        const explainedTrajectories = [
+          explainOrigin("worst_region_or_duel_vs_champ", worstHeuristicIdx),
+          explainOrigin("best_memory_gain_vs_champ", bestMemGainIdx),
+        ];
+
+        report.cases[basisType] = {
+          trainMs: trainRes.totalMs,
+          archiveMs,
+          archive: {
+            actorCount: archive.actorCount,
+            actorIds: archive.actorIds,
+            regionCount: archive.regionCount,
+            regionCounts: Array.from(archive.regionCounts),
+            leader: Array.from(archive.leader),
+            withChamp: Array.from(archive.withChamp),
+            globalH: Array.from(archive.globalH),
+            specHash: archive.specHash,
+            basisHash: archive.basisHash,
+          },
+          f64_512: {
+            summary: evalF64.summary,
+            inequalities: evalF64.inequalities,
+          },
+          fp32_vs_f64_128: {
+            count: fp32Count,
+            inequalities: evalF32.inequalities,
+            maxCostDiffMemory: maxF32F64CostDiffMemory,
+            maxCostDiffSwitch: maxF32F64CostDiffSwitch,
+            memoryPolicySeqAgreementRate: memoryPolicySeqMatches / fp32Count,
+            summaryF32: evalF32.summary,
+          },
+          refinedSubsteps8: {
+            criticalCount: criticalIndices.length,
+            criticalIndices,
+            memoryLeChampViolations: sub8MemViol,
+            switchLeFixedViolations: sub8SwViol,
+            maxSub8Sub4CostDiffMemory: maxSub8Sub4Diff,
+          },
+          explainedTrajectories,
+        };
+
+        perOriginExport.cases[basisType] = {
+          archive: serializeArchive(archive),
+          perOrigin: evalF64.perOrigin,
+        };
+      }
+
+      report.status = "PASS";
+      window.__EPI19_RESULTS = report;
+      window.__EPI19_PER_ORIGIN = perOriginExport;
+      document.body.dataset.status = "pass";
+      statusEl.innerHTML = `<span class="pass">PASS</span> · WP-EPI-19 (N2) concluído.`;
+      outEl.textContent = JSON.stringify(report, null, 2);
+      device.destroy();
+    }
+
+    run().catch((err) => {
+      document.body.dataset.status = "fail";
+      statusEl.innerHTML = `<span class="fail">FAIL</span> · ${err.message}`;
+      outEl.textContent = err.stack || String(err);
+    });
+  </script>
+</body>
+</html>

@@ -432,13 +432,28 @@ Mesma semente (`12345`), populações iniciais e condições iniciais (RK4 `f64`
 - **Medições físicas (`24/12/2026`, 3 GPUs reais):** [hardware/2026-12-24/README.md](hardware/2026-12-24/README.md) — ARM Valhall (`10,95 s`), Qualcomm Adreno 7xx (`8,71 s`) e Intel Gen 9 (`8,13 s`), mesmo `scriptHash`, `0` erros, `1.776/1.776` chegadas (`0` colisões/saídas/timeouts), ganhos de `−4,5%` (`static_flow`) e `−3,3%` (`double_integrator`) vs. coleta de 22/12, casos do artigo 2D/3D em `249–542 ms`, concordância `0,00e+0` em 5/10 casos (`max − min = 2,93e−3` em `flow2d_obstacle_energy`).
 - **Regressão e F9:** 13/13 regressões PASS (`0` erros/avisos, incl. `epi11_guards` com `leakedBuffers = 0`). Parecer independente F9 (`f9-integration-qa`): **`accepted`** (10/10 Apêndice E, 24/12/2026). `production_enabled: false` mantido.
 
+### WP-EPI-17 a WP-EPI-19 (N0–N2 · Arquivo Congelado e Seletor em Malha Fechada com Memória, 24/12/2026)
 
+Referência científica somente-leitura: `kozttah/pesquisa@71a1c6142db488a1c22bd2027850a25baea196f0` (`Agentic Developments/ControleOtimo_EPI_MEPI/neon_epi_mono/`) + adendo de guardas estritas contra `NaN`, dimensão errada e reinicialização de horizonte. O treino WebGPU FP32 e `evaluateTestSetF64` (EPI-16) permanecem intactos.
 
+- **`WP-EPI-17` (N0 — Paridade & Guardas, `92ba1222`, F9 `accepted` 10/10):**
+  - Módulos: `mono_archive_oracle.mjs`, `strict_rollout.mjs`, `verify_mono_oracle.mjs`, evidência `epi17-results.json`.
+  - Oráculo escalar determinístico (1.024 origens e $x_0 = 2{,}75$) idêntico a `kozttah/pesquisa@71a1c614`; guardas de estado/ação/peso `NaN`, `Infinity`, `state_dim_mismatch` e `action_dim_mismatch` retornam `status: "invalid"`, `cost: null`; horizonte restante em `coupled_6x2` partindo de `(0.5,...,0.5)` com `u=0`: `16` passos `timeout` vs. `80` passos `arrived` em 51 passos (`J = 2,682703`, dif `f32` `1,95e−7`); paridade `evalBasisFP32`/`evalPolicyStrictF32` em `elm` (`4,51e−8`) e `ts` (`5,73e−9`).
+- **`WP-EPI-18` (N1 — Arquivo Reduzido e Congelado `epi-mono-archive/1`, `a4d84bb5`, F9 `accepted` 10/10):**
+  - Módulos: captura optativa `captureArchiveSnapshot = false` em `meshfree.mjs` (no-op estrito quando desligada, `maxThetaDiff = 0`), `mono_archive.mjs`, `epi18_archive.html`, evidência `epi18-results.json`.
+  - Partição max-min (`maxRegions = 8`, `minOccupancy = 8`, ocupações `23..119`, soma `465`), deduplicação funcional (64 origens, `1e−5`), exclusão de campeãs históricas, sondas constantes e candidatos inválidos/com saída. Extrai 4 atores distintos em `coupled_6x2` ELM (`C, S8, S4, S2`) e TS (`C, S8, S4, S10`), com recarga JSON bit-exata (`maxChampCostDiff = 0`, 64/64 chegadas) e guardas contra mistura de base, amostra insuficiente e pesos `NaN`.
+- **`WP-EPI-19` (N2 — Seletor em Malha Fechada com Memória, F9 `accepted` 10/10):**
+  - Módulos: `closed_loop_selector.mjs`, `epi19_selector_n2.html`, evidências `epi19-n2-results.json` e `epi19-per-origin.json` (512 origens inéditas, `testSeed = 917333`, `substeps = 4`, `staySteps = 6`).
+  - **Guardas no seletor:** `horizon16Champ` (`timeout` em 16 passos), `horizon16Memory` e `horizon50Memory` (`timeout: no_feasible_continuation`), `horizon80` (`arrived` em 51 passos), `nanState` (`invalid`).
+  - **Desigualdades exatas:** **0 violações** de `memory <= champ` e `switch <= fixed` em `f64/512`, `f32/128` e `substeps = 8` (12 origens críticas, `maxSub8Sub4CostDiff <= 2,44e−10`).
 
+| Caso (`coupled_6x2`, 512 origens) | `champ` | `origin` (pioras) | `region` (pioras) | `duel` (pioras) | **`memory`** (melh / **pior**) | `fixed` | **`switch`** (vs C / vs fixed / **pior**) | Acordo `f32`/`f64` (128) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **ELM** `[C, S8, S4, S2]` | 0,579611 | 0,574649 (48) | 0,577098 (84) | 0,562323 (11) | **0,560944** (318 / **0**) | 0,555670 | **0,553440** (426 / 227 / **0**) | 100% (`1,61e−7`) |
+| **TS** `[C, S8, S4, S10]` | 0,582227 | 0,578425 (47) | 0,579249 (81) | 0,568989 (8) | **0,566680** (385 / **0**) | 0,563350 | **0,561794** (448 / 257 / **0**) | 99,22% (`9,13e−5`) |
 
-
-
-
+- **Observação honesta de permanência:** todas as 7 modalidades alcançaram `512/512` chegadas e `512/512` permanência tolerada; em ELM `switch`, `stayStrict = 511/512` (1 origem saiu do raio estrito durante os 6 passos extras mantendo-se no raio tolerado, pois o seletor minimiza o custo até a chegada).
+- **Reprodução:** `node tests/performance/epi_webgpu/verify_mono_oracle.mjs` (N0) e abrir `epi18_archive.html` (N1) / `epi19_selector_n2.html` (N2) via servidor HTTP local em navegador com WebGPU.
 
 ### Medições físicas pós-EPI-15
 

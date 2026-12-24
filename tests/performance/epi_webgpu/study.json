@@ -237,13 +237,14 @@
     },
     {
       "id": "WP-EPI-19",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "depends": [
         "WP-EPI-18"
       ],
       "acceptance": "N2 Seletor em malha fechada com memória: implementar os 7 modos (champ, origin, region, duel, memory, fixed, switch) com horizonte decrescente e guardas estritas; comparar sobre o mesmo arquivo congelado em coupled_6x2 ELM e TS (configuração de paridade + 512 origens de teste); verificar memory<=champ e switch<=fixed nas continuações viáveis exatas (substeps=4 e checagem substeps=8 nas origens críticas), medir acordo FP32 vs f64 e exportar JSON por origem e 2 trajetórias explicadas.",
-      "base": "e6ca4f1da619377ea64f4879b4bc75f6a4ae2159",
-      "harness": "epi19_selector_n2.html"
+      "base": "a4d84bb52c412ed7669812e7394461627a3976a2",
+      "harness": "epi19_selector_n2.html",
+      "evidence": "2026-12-24 F9 accepted (10/10 Apêndice E). Chromium/SwiftShader PASS epi19_selector_n2.html (consoleWarnings=0) + 3 endurecimentos F9 aplicados em mono_archive.mjs. Guardas de horizonte (16/50 timeout vs 80 arrived em 51 passos) e NaN (status=invalid) PASS no próprio seletor. 0 violações de memory<=champ e switch<=fixed em f64/512, f32/128 e substeps=8/12 em ELM e TS. ELM (512 origens, [C,S8,S4,S2]): champ 0.579611 -> duel 0.562323 (11 pioras) -> memory 0.560944 (318 melhoras, 0 pioras, -3.22%) -> switch 0.553440 (426 melhoras vs C, 227 vs fixed, 0 pioras, -4.52%, stayStrict=511/512, stayTol=512/512); acordo f32/f64=100% (128/128, maxDiff=1.61e-7); substeps=8 maxDiff=2.44e-10. TS (512 origens, [C,S8,S4,S10]): champ 0.582227 -> duel 0.568989 (8 pioras) -> memory 0.566680 (385 melhoras, 0 pioras, -2.67%) -> switch 0.561794 (448 melhoras vs C, 257 vs fixed, 0 pioras, -3.51%, stayStrict=512/512); acordo f32/f64=99.22% (127/128, maxDiff=9.13e-5); substeps=8 maxDiff=1.53e-10. Ver epi19-n2-results.json e epi19-per-origin.json."
     }
   ],
   "reopening": {

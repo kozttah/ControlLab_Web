@@ -13,6 +13,7 @@ import {
   isInTargetStrict,
   isInDomainStrict,
   evalPolicyStrictF64,
+  evalPolicyStrictF32,
   evaluateTrajectoryStrict,
 } from "./strict_rollout.mjs";
 
@@ -48,6 +49,7 @@ export function computeSpecHash(spec) {
     targetRadius: spec.targetRadius,
     horizonSteps: spec.horizonSteps,
     costParams: spec.costParams,
+    costMode: spec.costMode ?? null,
     chainMode: spec.chainMode,
   });
   return fnv1aHex(payload);
@@ -357,7 +359,10 @@ export function buildFrozenArchive({
       const res = evaluateTrajectoryStrict(
         spec,
         x,
-        (st) => evalPolicyStrictF64(st, theta, basis, m),
+        (st) =>
+          precision === "f32"
+            ? evalPolicyStrictF32(st, theta, basis, m)
+            : evalPolicyStrictF64(st, theta, basis, m),
         { substeps, staySteps: 0, precision }
       );
       statuses[s] = res.status;
@@ -609,6 +614,20 @@ export function deserializeArchive(jsonObj) {
   if (!jsonObj || jsonObj.schema !== ARCHIVE_SCHEMA) {
     throw new RangeError(`Schema inválido: ${jsonObj?.schema}`);
   }
+  const checkNumArray = (arr, name, expectedLen) => {
+    if (!Array.isArray(arr) || (expectedLen !== undefined && arr.length !== expectedLen)) {
+      throw new RangeError(`${name} com dimensão inválida na recarga do arquivo`);
+    }
+    for (let i = 0; i < arr.length; i++) {
+      if (typeof arr[i] !== "number" || !Number.isFinite(arr[i])) {
+        throw new RangeError(`${name}[${i}] não finito na recarga do arquivo`);
+      }
+    }
+  };
+  if (!Array.isArray(jsonObj.actorIds) || jsonObj.actorIds[0] !== "C") {
+    throw new RangeError("actorIds inválido: índice 0 deve ser 'C'");
+  }
+  checkNumArray(jsonObj.basis?.params, "basis.params");
   const basis = {
     basisType: jsonObj.basis.basisType,
     d: jsonObj.basis.d,
@@ -622,14 +641,21 @@ export function deserializeArchive(jsonObj) {
   if (computeBasisHash(basis) !== jsonObj.basisHash) {
     throw new RangeError("basisHash divergente na recarga do arquivo");
   }
-  const theta = Float32Array.from(jsonObj.theta);
   const expectedThetaLen = jsonObj.actorCount * basis.B * jsonObj.spec.m;
-  if (!isFiniteVector(theta, expectedThetaLen)) {
-    throw new RangeError("Pesos theta inválidos ou não finitos na recarga do arquivo");
-  }
+  checkNumArray(jsonObj.theta, "theta", expectedThetaLen);
+  const theta = Float32Array.from(jsonObj.theta);
+  const expectedCentersLen = jsonObj.regionCount * jsonObj.spec.d;
+  checkNumArray(jsonObj.centers, "centers", expectedCentersLen);
   const centers = Float64Array.from(jsonObj.centers);
-  if (!isFiniteVector(centers, jsonObj.regionCount * jsonObj.spec.d)) {
-    throw new RangeError("Centros regionais inválidos na recarga do arquivo");
+  checkNumArray(jsonObj.leader, "leader", jsonObj.regionCount);
+  checkNumArray(jsonObj.withChamp, "withChamp", jsonObj.regionCount);
+  for (let r = 0; r < jsonObj.regionCount; r++) {
+    if (jsonObj.leader[r] < 0 || jsonObj.leader[r] >= jsonObj.actorCount) {
+      throw new RangeError(`leader[${r}] fora do intervalo`);
+    }
+    if (jsonObj.withChamp[r] < 0 || jsonObj.withChamp[r] >= jsonObj.actorCount) {
+      throw new RangeError(`withChamp[${r}] fora do intervalo`);
+    }
   }
   return {
     schema: jsonObj.schema,

@@ -11,8 +11,8 @@ jobs:
       group: wg-mp04-science-pilot
       cancel-in-progress: false
     env:
-      CANDIDATE_SHA: '63885d57eab3d8eae7f47059f18134cf66b13ced'
-      CANDIDATE_TREE: '08a36b657f220ec2c323284b5d95008eb12c00ae'
+      CANDIDATE_SHA: 'f8887cb22510973b2d849677f2db1c27a0cd99e1'
+      CANDIDATE_TREE: '5e0daf0623641cd845a5e86a1e4ca22879ac7569'
       RUSTUP_TOOLCHAIN: '1.100.1'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -33,9 +33,9 @@ jobs:
           test "$(git hash-object tests/unit/f7/webgpu_mp_worker.test.ts)" = '1de1dda8cb5674931dc1e4467071ad3d05a86527'
           test "$(git hash-object tests/wasm/test_webgpu_mp_worker.py)" = 'e2d0716849f4083652397073706330b4760bc349'
           test "$(git hash-object tests/oracles/test_webgpu_mp04_cases.py)" = '25caf46ce8679ec7afedb854e827fade246b6254'
-          test "$(git hash-object tests/oracles/test_webgpu_mp04_compare.py)" = 'f477591e989d8ee36bbfd684ab036067ca5853ed'
-          test "$(git hash-object tests/oracles/test_webgpu_mp_science.py)" = '58a6fed7c7cac0de02b3f759fadb7b71debdc4a0'
-          test "$(git hash-object tests/performance/webgpu_product/mp04_browser.py)" = '9bceaeb000439335907696b9db7e49cff47ba0b0'
+          test "$(git hash-object tests/oracles/test_webgpu_mp04_compare.py)" = '388aacba93157305fec4b9105810c324a981d696'
+          test "$(git hash-object tests/oracles/test_webgpu_mp_science.py)" = '04e27faec0154a474f623df2afa8771b11ecaab8'
+          test "$(git hash-object tests/performance/webgpu_product/mp04_browser.py)" = 'd6bb324f68e96f24b785563551205edafe9ab7f1'
           test "$(git hash-object tests/performance/webgpu_product/mp04_cases.py)" = '4e859b6998835ffe97427a8ffa1d147b8335aa6e'
           test "$(git hash-object tests/performance/webgpu_product/mp04_compare.py)" = '25d30350feecdcf7b2d07a07d5facbd78b691119'
           test "$(git hash-object tests/performance/webgpu_product/mp04_frozen_manifest.json)" = '596707ab8515b28988c805363528c2c92f0f2edd'
@@ -82,7 +82,7 @@ jobs:
           t=Path(os.environ['RUNNER_TEMP'])
           x=X.parse(t/'mp04-offline.private.xml').getroot()
           names=[(c.attrib['classname'],c.attrib['name']) for c in x.findall('.//testcase')]
-          assert len(names)==len(set(names))==20
+          assert len(names)==len(set(names))==21
           assert not any(x.findall('.//'+tag) for tag in ('failure','error','skipped'))
           expected={f'tests/oracles/test_webgpu_mp_science.py::test_mp04_frozen_cell[n{n}-s{s}-u2]' for n in (6,12,20) for s in (0,9,17)}
           expected.add('tests/oracles/test_webgpu_mp_science.py::test_mp04_frozen_cell[n6-s0-u40]')
@@ -99,7 +99,7 @@ jobs:
           records=[a for a in state['work_packages'] if a['wp_id']=='WP-P13-WG-MP04-F9-SCIENCE-GATE']
           assert len(records)==1 and records[0]['status']=='PENDING'
           assert records[0]['acceptance_cmd']=='python scripts/project_governance.py && npm --prefix web run build && python -m pytest -q tests/oracles/test_webgpu_mp_science.py tests/wasm/test_webgpu_mp_worker.py'
-          (t/'wg-mp04-public/preflight.json').write_text(json.dumps({'offline_pass':20,'literal_collection':17,'mp04_registered_cells':10,'mp03_adversary_cases':7,'pilot_planned_cells':1,'literal_acceptance_executed':False},sort_keys=True)+'\n')
+          (t/'wg-mp04-public/preflight.json').write_text(json.dumps({'offline_pass':21,'literal_collection':17,'mp04_registered_cells':10,'mp03_adversary_cases':7,'pilot_planned_cells':1,'literal_acceptance_executed':False},sort_keys=True)+'\n')
           PY
           run_stage governance python scripts/project_governance.py
           run_stage typecheck npm --prefix web run typecheck
@@ -223,7 +223,7 @@ jobs:
               assert set(s['arms'])=={'python','rust','mp'}
               arms={}
               for engine,a in s['arms'].items():
-                  shared={'status'}; meta={'trace_sha256','reply_sha256','trace_meta','observed_native_counts','observer_stock_identity'}
+                  shared={'status'}; meta={'trace_sha256','reply_sha256','trace_meta','observed_native_counts','observer_stock_identity','observer_stock_checks'}
                   audited={'criteria_ok','observations','teacher_metrics','updates','rollout_arrivals','regression_summary'}
                   fail={'stage','error_class','error_site'}
                   fields(a,shared,meta|audited|fail)
@@ -238,6 +238,21 @@ jobs:
                       native={'dispatch','submit','map','read','bufferCreate','bufferDestroy','deviceDestroy','liveProxyAtNative','corruptions','losses','timeoutInjections','cancelInjections','pipelineFulfilled','pipelineRejected','errorScopeValidation','errorScopeOOM','errorScopeInternal','errorScopeOther'}
                       out['observed_native_counts']=number_map(a['observed_native_counts'],native)
                       out['observer_stock_identity']=None if a['observer_stock_identity'] is None else boolean(a['observer_stock_identity'])
+                      checks=a['observer_stock_checks']
+                      if checks is None:
+                          assert out['observer_stock_identity'] is None
+                          out['observer_stock_checks']=None
+                      else:
+                          fields(checks,{'equal','fields','timing_telemetry_present','timing_telemetry_differs'})
+                          required={'critic','vi_history','validation','provenance','native'} if engine=='mp' else {'critic_snapshot','vi_history','validation','operation_counts'}
+                          fields(checks['fields'],required)
+                          field_equal={k:boolean(v) for k,v in checks['fields'].items()}
+                          equal=boolean(checks['equal'])
+                          timing_present=boolean(checks['timing_telemetry_present'])
+                          timing_differs=boolean(checks['timing_telemetry_differs'])
+                          assert equal==all(field_equal.values())==out['observer_stock_identity']
+                          assert timing_present==(engine=='rust') and (timing_present or not timing_differs)
+                          out['observer_stock_checks']={'equal':equal,'fields':field_equal,'timing_telemetry_present':timing_present,'timing_telemetry_differs':timing_differs}
                   if status=='failed':
                       out.update(stage=enum(a['stage'],{'acquire','observer_identity','normalize','independent_oracle'}),**failure(a))
                   elif status=='audited':

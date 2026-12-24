@@ -7571,7 +7571,7 @@
         "WP-P13-WG-MP08-F6-REPLAY-TRACE",
         "WP-P13-WG-MP09-F7-RESIDENCY"
       ],
-      "acceptance_cmd": "python scripts/project_governance.py && npm --prefix web run build && python -m pytest -q tests/oracles/test_webgpu_mp_science.py tests/wasm/test_webgpu_mp_worker.py tests/wasm/test_webgpu_mp_optimization.py",
+      "acceptance_cmd": "python scripts/project_governance.py && npm --prefix web run build && python -m pytest -q tests/oracles/test_webgpu_mp04_cases.py tests/oracles/test_webgpu_mp04_compare.py tests/oracles/test_webgpu_mp07_compile_gate.py tests/oracles/test_webgpu_mp09_residency_gate.py tests/oracles/test_webgpu_mp10_optimization_gate.py tests/wasm/test_webgpu_mp_optimization.py tests/wasm/test_webgpu_mp_worker.py",
       "status": "PENDING",
       "origin_ref": "docs/architecture/FASE_13_WEBGPU_INTEGRACAO.md"
     }

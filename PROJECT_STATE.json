@@ -7360,6 +7360,119 @@
       "acceptance_cmd": "python scripts/project_governance.py && npm --prefix web run build && python -m pytest -q tests/wasm/test_webgpu_batch_science.py",
       "status": "PENDING",
       "origin_ref": "docs/architecture/FASE_13_WEBGPU_INTEGRACAO.md"
+    },
+    {
+      "wp_id": "WP-P13-WG-MP01-F6-SCIENCE",
+      "front": "f6-optimization-lmi",
+      "phase": "V2.0-Phase-13",
+      "title": "Implementar decisão experimental MP e referência científica privada",
+      "allowed_paths": [
+        "control_lab/optimization/",
+        "tests/unit/f6/",
+        "docs/audits/handoffs/WP-P13-WG-MP01-F6-SCIENCE.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-I04A-F6-BATCH-CONTINUATION"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f6/test_webgpu_mp_science.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_INTEGRACAO.md"
+    },
+    {
+      "wp_id": "WP-P13-WG-MP02-F1-SESSION",
+      "front": "f1-core-io",
+      "phase": "V2.0-Phase-13",
+      "title": "Definir sessão privada de precisão mista e proveniência",
+      "allowed_paths": [
+        "control_lab/core/",
+        "control_lab/io/",
+        "control_lab/diagnostics/",
+        "tests/unit/f1/",
+        "docs/audits/handoffs/WP-P13-WG-MP02-F1-SESSION.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-MP01-F6-SCIENCE"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f1/test_webgpu_mp_contract.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_INTEGRACAO.md"
+    },
+    {
+      "wp_id": "WP-P13-WG-MP03-F7-WORKER",
+      "front": "f7-worker-bridge",
+      "phase": "V2.0-Phase-13",
+      "title": "Integrar kernels intensivos MP na VI real do Worker",
+      "allowed_paths": [
+        "web/worker/",
+        "web/bridge/",
+        "tests/unit/f7/",
+        "docs/audits/handoffs/WP-P13-WG-MP03-F7-WORKER.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-MP02-F1-SESSION",
+        "WP-P13-WG-I04-F7-ASYNC"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && npm --prefix web run typecheck && node --test tests/unit/f7/webgpu_mp_worker.test.ts && npm --prefix web run build",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_INTEGRACAO.md"
+    },
+    {
+      "wp_id": "WP-P13-WG-MP04-F9-SCIENCE-GATE",
+      "front": "f9-integration-qa",
+      "phase": "V2.0-Phase-13",
+      "title": "Auditar qualidade MP e execução efetiva no Worker",
+      "allowed_paths": [
+        "tests/wasm/",
+        "tests/oracles/",
+        "tests/performance/webgpu_product/",
+        "docs/audits/",
+        "docs/architecture/",
+        ".github/workflows/",
+        "docs/audits/handoffs/WP-P13-WG-MP04-F9-SCIENCE-GATE.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-MP03-F7-WORKER"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && npm --prefix web run build && python -m pytest -q tests/oracles/test_webgpu_mp_science.py tests/wasm/test_webgpu_mp_worker.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_INTEGRACAO.md"
+    },
+    {
+      "wp_id": "WP-P13-WG-MP05-F9-PHYSICAL",
+      "front": "f9-integration-qa",
+      "phase": "V2.0-Phase-13",
+      "title": "Qualificar desempenho físico por célula MP",
+      "allowed_paths": [
+        "tests/performance/webgpu_product/",
+        "docs/audits/",
+        "docs/architecture/",
+        "docs/audits/handoffs/WP-P13-WG-MP05-F9-PHYSICAL.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-MP04-F9-SCIENCE-GATE"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python -m pytest -q tests/performance/webgpu_product/test_mp_physical_receipt.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_INTEGRACAO.md"
+    },
+    {
+      "wp_id": "WP-P13-WG-MP06-F8-EXPLICIT",
+      "front": "f8-ui-charts",
+      "phase": "V2.0-Phase-13",
+      "title": "Expor precisão mista somente em células qualificadas",
+      "allowed_paths": [
+        "web/features/optimal_control/",
+        "web/app/",
+        "tests/unit/f8/",
+        "docs/audits/handoffs/WP-P13-WG-MP06-F8-EXPLICIT.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-MP04-F9-SCIENCE-GATE",
+        "WP-P13-WG-MP05-F9-PHYSICAL"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && npm --prefix web run typecheck && node --test tests/unit/f8/webgpu_mp_ui.test.ts && npm --prefix web run build",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_INTEGRACAO.md"
     }
   ],
   "audit_history": [

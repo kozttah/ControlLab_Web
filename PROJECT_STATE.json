@@ -50,7 +50,7 @@
       "2026-12-20": 39,
       "2026-12-21": 26,
       "2026-12-23": 1,
-      "2026-12-24": 8
+      "2026-12-24": 9
     }
   },
   "audit_reference": {
@@ -7500,8 +7500,12 @@
         "WP-P13-WG-MP03-F7-WORKER"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && npm --prefix web run typecheck && node --test tests/unit/f7/webgpu_mp20_guard.test.ts tests/unit/f7/webgpu_mp_worker.test.ts && npm --prefix web run build",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/FASE_13_WEBGPU_INTEGRACAO.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_INTEGRACAO.md",
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-WG-MP07-F7-COMPILE.md",
+      "assessed_commit": "bd9e08a5a5c7d7c77fa20bb7d5fcc3d9f5ab2ed3",
+      "acceptance_scope": "private_real_worker_software_adapter_20D_seed0_u2_native_shader_repair_strict_numeric_comparison_positive_net_no_MP04_arrival_qualification_physical_speed_public_or_auto_claim"
     },
     {
       "wp_id": "WP-P13-WG-MP08-F6-REPLAY-TRACE",

@@ -36,7 +36,17 @@ export function prepareMP(desc:Descriptor) {
   const nx=desc.model.ir.outputs.length,nu=desc.model.ir.symbols.length-nx;
   if(![[6,2],[12,4],[20,8]].some(([a,b])=>nx===a&&nu===b)||desc.model.substeps!==1||!Number.isFinite(desc.model.dt)||desc.model.dt<=0||desc.model.dt>1)throw Error("profile");
   const nodes=desc.model.ir.nodes; if(!Array.isArray(nodes)||!nodes.length||nodes.length>512)throw Error("nodes");
-  const flow=nodes.map((node,i)=>"let v"+i+"="+expr(node,i,nodes,nx,nu)+"; if(!finite(v"+i+")){ return bad_state(); }").join("\n");
+  // Large expression graphs produced hundreds of inlined early exits in RK4.
+  // For the 20-state profile only, retain *every* node's finite check while
+  // accumulating an integer invalid flag and sanitizing an invalid value
+  // before downstream nodes consume it. The final guard rejects the stage.
+  // Finite values, including signed zero, are passed through unchanged.
+  const deferredGuard=nx===20;
+  const flow=nodes.map((node,i)=>{
+    const rhs=expr(node,i,nodes,nx,nu);
+    if(!deferredGuard)return "let v"+i+"="+rhs+"; if(!finite(v"+i+")){ return bad_state(); }";
+    return `let raw${i}=${rhs}; let ok${i}=finite(raw${i}); invalid=invalid|select(1u,0u,ok${i}); let v${i}=select(0.,raw${i},ok${i});`;
+  }).join("\n");
   const outputs=desc.model.ir.outputs.map(o=>{if(!Number.isInteger(o)||o<0||o>=nodes.length)throw Error("output");return "v"+o;});
   const states=matrix(desc.states,nx),commands=matrix(desc.commands,nu),rows=states.length/nx;
   if(commands.length!==rows*nu)throw Error("commands");
@@ -60,7 +70,7 @@ struct TailResult { value:f32, valid:bool, }
 fn finite(v:f32)->bool{return (bitcast<u32>(v)&0x7f800000u)!=0x7f800000u;}
 // Invalid arithmetic is carried explicitly, never by a constant NaN/Inf.
 fn bad_state()->FlowResult {var a:State;return FlowResult(a,false);}
-fn flow(x:State,u:Action)->FlowResult{${flow}\nreturn FlowResult(State(${outputs.join(",")}),true);}
+fn flow(x:State,u:Action)->FlowResult{${deferredGuard?"var invalid=0u;\n":""}${flow}\n${deferredGuard?"if(invalid!=0u){return bad_state();}\n":""}return FlowResult(State(${outputs.join(",")}),true);}
 fn advance(x:State,k:State,h:f32)->State{var z:State;for(var i=0u;i<${nx}u;i++){z[i]=x[i]+h*k[i];}return z;}
 fn distance(x:State)->f32{var d=1e20;for(var i=0u;i<${nx}u;i++){if(!finite(x[i])){return -1e20;}d=min(d,min(x[i]-${bd("state_lower")},${bd("state_upper")}-x[i])/${bd("scale")});}return d;}
 fn state_margin(x:State)->f32{var d=1e20;for(var i=0u;i<${nx}u;i++){if(!finite(x[i])){return 0.;}d=min(d,min(abs(x[i]-${bd("state_lower")}),abs(${bd("state_upper")}-x[i]))/${bd("scale")});}return d;}

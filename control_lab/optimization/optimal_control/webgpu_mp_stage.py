@@ -70,6 +70,7 @@ class MPCounts:
 
     # Private observer only, not included in the RPC/provenance schema.
     _stage_counts: dict = field(default_factory=_empty_stage_counts, repr=False)
+    _initial_hold_cache: object = field(default=None, init=False, repr=False, compare=False)
 
     def stage_add(self, stage, field, amount):
         self._stage_counts[stage]["counts"][field] += int(amount)
@@ -158,6 +159,7 @@ class MixedGroup(Group):
         self._replay_indices: list[int] = []
         self.group_replayed = False
         self._supported = self._support()
+        self._initial_hold_cache = counts._initial_hold_cache if self._supported else None
         self._reason = "unsupported" if not self._supported else self._reason
 
     def _support(self):

@@ -61,6 +61,7 @@ class Group:
         self._batch = batch
         self._cancel = cancel
         self._cache = {}
+        self._initial_hold_cache = None
         self._closed = False
 
     @property
@@ -91,12 +92,17 @@ class Group:
         success = False
         try:
             # Preserve original call order even when replay is requested out of order.
-            for s in self.slots:
+            for position, s in enumerate(self.slots):
                 if s not in self._cache:
                     self.check()
                     if self.stage == "descent":
                         with np.errstate(over="ignore", invalid="ignore"):
                             result = self._batch.evaluate(self._score, s.states, s.commands)
+                    elif self._initial_hold_cache is not None and self.stage == "initial":
+                        request = self._initial_hold_cache.request(self._batch, s, position)
+                        result = self._batch.evaluate(
+                            self._score, s.states, s.commands, _hold_request=request
+                        )
                     else:
                         result = self._batch.evaluate(self._score, s.states, s.commands)
                     self.check()

@@ -50,7 +50,7 @@
       "2026-12-20": 39,
       "2026-12-21": 26,
       "2026-12-23": 1,
-      "2026-12-24": 11
+      "2026-12-24": 12
     }
   },
   "audit_reference": {
@@ -7593,8 +7593,12 @@
         "WP-P13-WG-MP10-F9-OPT-DIAG"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f6/test_webgpu_mp_science.py tests/unit/f6/test_webgpu_mp_initial_hold_cache.py tests/unit/f1/test_webgpu_mp_contract.py",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/FASE_13_WEBGPU_INTEGRACAO.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_INTEGRACAO.md",
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-WG-MP11-F6-INITIAL-HOLD-CACHE.md",
+      "assessed_commit": "a35a344130e6912dce36cfcac3481e8e1f963cc3",
+      "acceptance_scope": "private_cpython_exact_initial_hold_cache_default_off_frozen_6d_bitwise_trace_and_adam_66percent_initial_forward_rows_avoided_modeled_cap_no_worker_speed_public_or_auto_claim"
     },
     {
       "wp_id": "WP-P13-WG-MP12-F1-INITIAL-HOLD-RESERVATION",
@@ -7681,6 +7685,15 @@
       "evidence_ref": "docs/audits/handoffs/WP-P13-WG-MP10-F9-OPT-DIAG.md",
       "reviewer": "F9",
       "notes": "Run 51644362335: 10 células e 7 adversários completos; MP04 original inconclusivo e PENDING, sem qualificação temporal/física, pública ou Automático."
+    },
+    {
+      "date": "2026-12-24",
+      "audit_id": "F9-WG-MP11-V3-EXACT-HOLD",
+      "base_commit": "a35a344130e6912dce36cfcac3481e8e1f963cc3",
+      "verdict": "accepted_private_cpython_engineering",
+      "evidence_ref": "docs/audits/handoffs/WP-P13-WG-MP11-F6-INITIAL-HOLD-CACHE.md",
+      "reviewer": "F9",
+      "notes": "52/52 testes; traço e Adam bit a bit, 190→65 integrações iniciais; MP12/MP13 pendentes, sem desempenho temporal/físico ou promoção."
     }
   ],
   "release_governance": {

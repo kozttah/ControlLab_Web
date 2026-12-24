@@ -174,11 +174,14 @@ class BatchObjective:
             x[ids] = successor
         return x, valid, path
 
-    def score(self, x, u, tail=None):
+    def score(self, x, u, tail=None, *, _hold_request=None):
         """Physical adjoints for nonterminal origins, including any supplied future VJP."""
         if self.rust_context is not None:
             return self._score_rust(x, u, tail=tail)
-        y, g, ok, (saved, x0, u0, x1, u1) = self.hold(x, u, reverse=True)
+        if _hold_request is None or getattr(_hold_request, "batch", None) is not self:
+            y, g, ok, (saved, x0, u0, x1, u1) = self.hold(x, u, reverse=True)
+        else:
+            y, g, ok, (saved, x0, u0, x1, u1) = _hold_request.hold(x, u)
         w, b = self.tail(y) if tail is None else tail
         inv = 1 / (1 + g * (1 - w))
         weight = (((1 - w) * inv) ** 2 * (self.model.dt / 2))[:, None]
@@ -285,7 +288,7 @@ class BatchObjective:
             ok,
         )
 
-    def evaluate(self, scalar, x, u):
+    def evaluate(self, scalar, x, u, *, _hold_request=None):
         """Isolate expression singularities and preserve scalar terminal semantics."""
         self.check()
         if len(x) > self.width:
@@ -298,10 +301,20 @@ class BatchObjective:
         inside = ((x >= m.state_lower) & (x <= m.state_upper)).all()
         legal = ((u >= m.action_lower) & (u <= m.action_upper)).all()
         eligible = inside and legal and not self.target(x).any()
+        if _hold_request is not None and getattr(_hold_request, "batch", None) is not self:
+            _hold_request = None
         if eligible:
             try:
                 with np.errstate(over="raise", invalid="raise", divide="raise"):
-                    return self.score(x, u)
+                    if _hold_request is None:
+                        return self.score(x, u)
+                    success = False
+                    try:
+                        result = self.score(x, u, _hold_request=_hold_request)
+                        success = True
+                        return result
+                    finally:
+                        _hold_request.finish(success)
             except CancelledError:
                 raise
             except (ValidationError, ArithmeticError, ValueError):

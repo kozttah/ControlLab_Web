@@ -895,13 +895,15 @@ def harmonic_vi_batch_training(problem, *, progress=None, cancelled=None):
     )
 
 
-def harmonic_vi_mp_training(problem, counts, *, progress=None, cancelled=None):
+def harmonic_vi_mp_training(
+    problem, counts, *, progress=None, cancelled=None, initial_hold_cache_bytes=0
+):
     """Private experimental MP critic continuation; not an engine selector."""
     from .webgpu_mp_stage import MPCounts
 
     if not isinstance(counts, MPCounts):
         raise ValidationError("Contadores MP privados inválidos.")
-    return _train_harmonic_vi_steps(
+    driver = _train_harmonic_vi_steps(
         problem,
         critic_only=True,
         progress=progress,
@@ -909,3 +911,25 @@ def harmonic_vi_mp_training(problem, counts, *, progress=None, cancelled=None):
         _continuation=True,
         _mixed_precision=counts,
     )
+    if type(initial_hold_cache_bytes) is not int or initial_hold_cache_bytes < 0:
+        raise ValidationError("Cache MP privado inválido.")
+    if not initial_hold_cache_bytes:
+        return driver
+    from .webgpu_initial_hold_cache import InitialHoldCache
+
+    try:
+        _initial_hold_cache = InitialHoldCache(initial_hold_cache_bytes)
+    except MemoryError:
+        return driver
+
+    def retained_driver():
+        if counts._initial_hold_cache is not None or _initial_hold_cache._closed:
+            raise ValidationError("Cache MP privado já usado.")
+        counts._initial_hold_cache = _initial_hold_cache
+        try:
+            return (yield from driver)
+        finally:
+            counts._initial_hold_cache = None
+            _initial_hold_cache.close()
+
+    return retained_driver()

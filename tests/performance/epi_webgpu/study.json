@@ -245,6 +245,37 @@
       "base": "a4d84bb52c412ed7669812e7394461627a3976a2",
       "harness": "epi19_selector_n2.html",
       "evidence": "2026-12-24 F9 accepted (10/10 Apêndice E). Chromium/SwiftShader PASS epi19_selector_n2.html (consoleWarnings=0) + 3 endurecimentos F9 aplicados em mono_archive.mjs. Guardas de horizonte (16/50 timeout vs 80 arrived em 51 passos) e NaN (status=invalid) PASS no próprio seletor. 0 violações de memory<=champ e switch<=fixed em f64/512, f32/128 e substeps=8/12 em ELM e TS. ELM (512 origens, [C,S8,S4,S2]): champ 0.579611 -> duel 0.562323 (11 pioras) -> memory 0.560944 (318 melhoras, 0 pioras, -3.22%) -> switch 0.553440 (426 melhoras vs C, 227 vs fixed, 0 pioras, -4.52%, stayStrict=511/512, stayTol=512/512); acordo f32/f64=100% (128/128, maxDiff=1.61e-7); substeps=8 maxDiff=2.44e-10. TS (512 origens, [C,S8,S4,S10]): champ 0.582227 -> duel 0.568989 (8 pioras) -> memory 0.566680 (385 melhoras, 0 pioras, -2.67%) -> switch 0.561794 (448 melhoras vs C, 257 vs fixed, 0 pioras, -3.51%, stayStrict=512/512); acordo f32/f64=99.22% (127/128, maxDiff=9.13e-5); substeps=8 maxDiff=1.53e-10. Ver epi19-n2-results.json e epi19-per-origin.json."
+    },
+    {
+      "id": "WP-EPI-20",
+      "status": "ACCEPTED_BY_F9",
+      "depends": [
+        "WP-EPI-19"
+      ],
+      "acceptance": "N3 Aproximação por críticos FP32: recalcular críticos w_a para os atores efetivamente arquivados; comparar críticos puros (memory_critic, switch_critic), triagem por crítico + confirmação por simulação (memory_screen, switch_screen) e oráculo exato (memory, switch) em coupled_6x2 ELM e TS (512 origens); medir inversões de ranking, saturação, consultas, latência, regressões e confirmar 0 violações de memory_screen<=champ e switch_screen<=champ.",
+      "base": "9412a4911108de72e1e67625496625fc9adae0a2",
+      "harness": "epi20_critic_n3.html",
+      "evidence": "2026-12-24 F9 accepted (10/10 Apêndice E). Chromium/SwiftShader PASS epi20_critic_n3.html (consoleWarnings=0). Críticos FP32 recalculados sobre os 4 atores arquivados (buildProjectionMatrix + evalBasisFP32): 0 violações de memory_screen<=champ e switch_screen<=champ em f64/512 e f32/128 para ELM e TS. ELM: inversões 37.6% (top-1 misrank 66.9%), memory_critic/switch_critic (approximate=true) têm 98/162 pioras vs C (16.2x speedup); memory_screen/switch_screen reduzem consultas em 75%/78% (3.09x/3.66x speedup) com 0 pioras (J=0.568243/0.564002, 125/215 melhoras). TS: inversões 47.0% (top-1 misrank 63.6%), memory_critic/switch_critic têm 69/91 pioras vs C (17.1x speedup); memory_screen/switch_screen reduzem consultas em 82%/87% (3.42x/5.16x speedup) com 0 pioras (J=0.571821/0.570195, 155/196 melhoras). Ver epi20-n3-results.json."
+    },
+    {
+      "id": "WP-EPI-21",
+      "status": "PENDING",
+      "depends": [
+        "WP-EPI-20"
+      ],
+      "acceptance": "N4 Evolução regional com 3 papéis: implementar treino experimental separado (preservando EPI-16 como braço controle) com campeã estrita (L<=eta*G, lostArrivals=0), elite regional secundária (R8 vs Top vs Perm8, rodízio sem duplicatas) e comuns com aceitação térmica (T0=0.005->0.00005 vs T=0); executar comparações pareadas com orçamento equivalente em coupled_6x2 ELM avaliando tanto campeã quanto seletores memory/switch em 512 origens inéditas.",
+      "base": "9412a4911108de72e1e67625496625fc9adae0a2",
+      "harness": "epi21_regional_evolution.html"
+    },
+    {
+      "id": "WP-EPI-22",
+      "status": "PENDING",
+      "depends": [
+        "WP-EPI-21"
+      ],
+      "acceptance": "N5 Escala e Suíte Física: expandir arquivo congelado + seletores exatos/triagem/críticos para coupled_12x4 ELM, coupled_20x4 ELM e undamped_6x3 ELM (escalas 1.0 e 0.5 em separado); verificar 0 violações de memory<=champ, switch<=fixed e memory_screen<=champ, acordo FP32 vs f64 e rechecagem RK4 substeps=8; gerar coletor portátil autocontido ControlLab_EPI_N5_Hardware_Suite.html (ControlLab-suite/5) pronto para ARM Valhall, Qualcomm Adreno 7xx e Intel Gen 9.",
+      "base": "9412a4911108de72e1e67625496625fc9adae0a2",
+      "harness": "epi22_scale_n5.html"
     }
   ],
   "reopening": {

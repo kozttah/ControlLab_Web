@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <title>WP-EPI-20 (N3) · Críticos FP32, Triagem e Confirmação</title>
+  <style>
+    body { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; margin: 20px; background: #0f172a; color: #e2e8f0; }
+    .pass { color: #4ade80; font-weight: bold; }
+    .fail { color: #f87171; font-weight: bold; }
+    pre { background: #1e293b; padding: 14px; border-radius: 8px; overflow: auto; }
+  </style>
+</head>
+<body>
+  <h2>WP-EPI-20 (N3) · Críticos FP32, Triagem e Confirmação</h2>
+  <div id="status">Executando...</div>
+  <pre id="out"></pre>
+  <script type="module">
+    import { MESHFREE_PROBLEMS, sampleStates, solveMeshfreeEPI } from "./meshfree.mjs";
+    import { buildFrozenArchive } from "./mono_archive.mjs";
+    import { evaluateArchiveModes } from "./closed_loop_selector.mjs";
+    import {
+      fitArchiveCriticsFP32,
+      auditCriticRanking,
+      evaluateCriticModes,
+    } from "./critic_selector.mjs";
+
+    const statusEl = document.getElementById("status");
+    const outEl = document.getElementById("out");
+    const ok = (c, m) => { if (!c) throw new Error("ASSERT FAIL: " + m); };
+
+    async function run() {
+      if (!navigator.gpu) throw new Error("WebGPU indisponível");
+      const adapter = await navigator.gpu.requestAdapter();
+      if (!adapter) throw new Error("Adaptador WebGPU indisponível");
+      const device = await adapter.requestDevice();
+
+      const spec = MESHFREE_PROBLEMS.coupled_6x2;
+      const selectionPoints = 512;
+      const selectionSeed = 318731;
+      const testPoints = 512;
+      const testSeed = 917333;
+      const selectionStates = sampleStates(spec.d, selectionPoints, selectionSeed, 0.85, spec.targetRadius);
+      const testStates = sampleStates(spec.d, testPoints, testSeed, 0.85, spec.targetRadius);
+
+      const report = {
+        package: "WP-EPI-20",
+        stage: "N3",
+        problem: spec.name,
+        selectionPoints,
+        testPoints,
+        production_enabled: false,
+        cases: {},
+      };
+
+      for (const basisType of ["elm", "ts"]) {
+        const trainRes = await solveMeshfreeEPI(device, {
+          problem: "coupled_6x2",
+          basisType,
+          hiddenUnits: 24,
+          collocationPoints: 384,
+          validationPoints: 96,
+          policies: 16,
+          generations: 8,
+          evalSweeps: 12,
+          evalTolerance: 1e-3,
+          seed: 12345,
+          rate: 0.2,
+          sigma: 0.25,
+          ridge: 1e-3,
+          operator: "bellman_envelope",
+          nSwitchParents: 2,
+          acceptanceMetric: "both",
+          allowDirectCandidate: true,
+          captureArchiveSnapshot: true,
+        });
+
+        const archive = buildFrozenArchive({
+          spec,
+          basis: trainRes.basis,
+          finalTheta: trainRes.finalTheta,
+          archiveSnapshot: trainRes.archiveSnapshot,
+          selectionStates,
+          selectionCount: selectionPoints,
+          maxRegions: 8,
+          minOccupancy: 8,
+          substeps: 4,
+          precision: "f64",
+        });
+
+        // Recalcular críticos FP32 sincronizados para os atores arquivados
+        const tFit0 = performance.now();
+        const { wPacked, fitDiagnostics } = fitArchiveCriticsFP32(
+          archive,
+          selectionStates,
+          selectionPoints,
+          { ridge: 1e-3, substeps: 4, precision: "f64" }
+        );
+        const criticFitMs = performance.now() - tFit0;
+
+        // Auditoria de ranking dos críticos FP32 em 128 origens inéditas
+        const rankingAudit = auditCriticRanking(archive, wPacked, testStates, 128, {
+          substeps: 4,
+          precision: "f64",
+        });
+
+        // Linha de base exata (champ, fixed, memory, switch) nas 512 origens
+        const exactEval = evaluateArchiveModes(archive, testStates, testPoints, {
+          modes: ["champ", "fixed", "memory", "switch"],
+          substeps: 4,
+          staySteps: 6,
+          precision: "f64",
+        });
+
+        // Modos de crítico puro e triagem + confirmação nas mesmas 512 origens
+        const criticEval = evaluateCriticModes(archive, wPacked, testStates, testPoints, exactEval, {
+          substeps: 4,
+          staySteps: 6,
+          precision: "f64",
+        });
+
+        // Triagem + confirmação preserva garantia pontual contra a campeã C (0 violações!)
+        ok(
+          criticEval.screenViolations.memory_screen === 0,
+          `${basisType}: memory_screen violou <= champ (${criticEval.screenViolations.memory_screen})`
+        );
+        ok(
+          criticEval.screenViolations.switch_screen === 0,
+          `${basisType}: switch_screen violou <= champ (${criticEval.screenViolations.switch_screen})`
+        );
+        ok(
+          criticEval.summary.memory_critic.approximate === true &&
+          criticEval.summary.switch_critic.approximate === true,
+          `${basisType}: modos puros devem estar marcados approximate=true`
+        );
+
+        // Checagem FP32 de triagem + confirmação em 128 origens
+        const exactF32 = evaluateArchiveModes(archive, testStates, 128, {
+          modes: ["champ", "fixed", "memory", "switch"],
+          substeps: 4,
+          staySteps: 6,
+          precision: "f32",
+        });
+        const criticF32 = evaluateCriticModes(archive, wPacked, testStates, 128, exactF32, {
+          substeps: 4,
+          staySteps: 6,
+          precision: "f32",
+        });
+        ok(
+          criticF32.screenViolations.memory_screen === 0 &&
+          criticF32.screenViolations.switch_screen === 0,
+          `${basisType} f32: screen violou <= champ`
+        );
+
+        report.cases[basisType] = {
+          actorIds: archive.actorIds,
+          criticFitMs,
+          fitDiagnostics,
+          rankingAudit128: rankingAudit,
+          screenViolationsF64: criticEval.screenViolations,
+          screenViolationsF32_128: criticF32.screenViolations,
+          exactBaseline: exactEval.summary,
+          criticModes: criticEval.summary,
+          speedups: {
+            memoryScreenVsExactQueryRatio:
+              exactEval.summary.memory.meanQueries > 0
+                ? criticEval.summary.memory_screen.meanQueries / exactEval.summary.memory.meanQueries
+                : 0,
+            switchScreenVsExactQueryRatio:
+              exactEval.summary.switch.meanQueries > 0
+                ? criticEval.summary.switch_screen.meanQueries / exactEval.summary.switch.meanQueries
+                : 0,
+            memoryScreenTimeSpeedup:
+              criticEval.summary.memory_screen.elapsedMs > 0
+                ? exactEval.summary.memory.elapsedMs / criticEval.summary.memory_screen.elapsedMs
+                : null,
+            switchScreenTimeSpeedup:
+              criticEval.summary.switch_screen.elapsedMs > 0
+                ? exactEval.summary.switch.elapsedMs / criticEval.summary.switch_screen.elapsedMs
+                : null,
+            switchCriticTimeSpeedup:
+              criticEval.summary.switch_critic.elapsedMs > 0
+                ? exactEval.summary.switch.elapsedMs / criticEval.summary.switch_critic.elapsedMs
+                : null,
+          },
+        };
+      }
+
+      report.status = "PASS";
+      window.__EPI20_RESULTS = report;
+      document.body.dataset.status = "pass";
+      statusEl.innerHTML = `<span class="pass">PASS</span> · WP-EPI-20 (N3) concluído.`;
+      outEl.textContent = JSON.stringify(report, null, 2);
+      device.destroy();
+    }
+
+    run().catch((err) => {
+      document.body.dataset.status = "fail";
+      statusEl.innerHTML = `<span class="fail">FAIL</span> · ${err.message}`;
+      outEl.textContent = err.stack || String(err);
+    });
+  </script>
+</body>
+</html>

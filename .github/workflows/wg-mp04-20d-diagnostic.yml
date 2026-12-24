@@ -1,0 +1,201 @@
+name: WG MP04 one 20D compile diagnostic
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 'kozttah/ControlLab_Web' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    concurrency:
+      group: wg-mp04-20d-compile-diagnostic
+      cancel-in-progress: false
+    env:
+      CANDIDATE_SHA: '0d190529e59649a22ca9da8ffa62a512f41e8b51'
+      CANDIDATE_TREE: 'd1a0961992e847d5a3408a0094d6b288ec5ca6c1'
+      RUSTUP_TOOLCHAIN: '1.100.1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ env.CANDIDATE_SHA }}
+          persist-credentials: false
+      - name: Verify exact source
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/wg-mp04-20diag-public"
+          printf '{"stage":"source","success":false,"diagnostic_only":true}\n' > "$RUNNER_TEMP/wg-mp04-20diag-public/status.json"
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          test "$(git write-tree)" = "$CANDIDATE_TREE"
+          test "$(git hash-object web/worker/optimal_webgpu_mp_kernel.ts)" = '611534c39c8ae219dc70f3b8e7b2e2abdf65eb96'
+          test "$(git hash-object web/worker/optimal_webgpu_mp_session.ts)" = '60b443a46700c248b33bd93a1d908bb2e72550f9'
+          test "$(git hash-object web/worker/pyodide_worker.ts)" = '39bd0d2a2d454480f9ff23a6dd92d4f65578b65b'
+          test "$(git hash-object tests/unit/f7/webgpu_mp_worker.test.ts)" = '1de1dda8cb5674931dc1e4467071ad3d05a86527'
+          test "$(git hash-object tests/wasm/test_webgpu_mp_worker.py)" = 'e2d0716849f4083652397073706330b4760bc349'
+          test "$(git hash-object tests/oracles/test_webgpu_mp04_cases.py)" = '25caf46ce8679ec7afedb854e827fade246b6254'
+          test "$(git hash-object tests/oracles/test_webgpu_mp04_compare.py)" = '388aacba93157305fec4b9105810c324a981d696'
+          test "$(git hash-object tests/oracles/test_webgpu_mp_science.py)" = '04e27faec0154a474f623df2afa8771b11ecaab8'
+          test "$(git hash-object tests/performance/webgpu_product/mp04_browser.py)" = '9025a82530de4b15cb81f7fc7b7e32d189897ec2'
+          test "$(git hash-object tests/performance/webgpu_product/mp04_cases.py)" = '4e859b6998835ffe97427a8ffa1d147b8335aa6e'
+          test "$(git hash-object tests/performance/webgpu_product/mp04_compare.py)" = '25d30350feecdcf7b2d07a07d5facbd78b691119'
+          test "$(git hash-object tests/performance/webgpu_product/mp04_frozen_manifest.json)" = '596707ab8515b28988c805363528c2c92f0f2edd'
+          test "$(git hash-object tests/performance/webgpu_product/mp04_normalize.py)" = '979a759a08db28550337cdbbfe5d884271a84294'
+          test "$(git hash-object tests/performance/webgpu_product/mp04_observer.py)" = '6f50e3bc81e0409c368cad415273219a377cd703'
+          test "$(git hash-object tests/wasm/test_webgpu_mp04_20d_diagnostic.py)" = 'dc391e4ef86ab02e8aaa22a60ba6533c39598e1f'
+          test "$(git hash-object tests/oracles/test_webgpu_mp04_20d_diagnostic.py)" = '3d8f6b7ebacf06e3f53280bfb79536ccbaf8a991'
+          git diff --quiet HEAD
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.22.1'
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12.14'
+      - name: One registered 20D MP diagnostic, unchanged guard
+        shell: bash
+        run: |
+          set -euo pipefail
+          public="$RUNNER_TEMP/wg-mp04-20diag-public"
+          run_stage() {
+            local stage="$1"; shift
+            local rc=0
+            printf '{"stage":"%s","success":false,"diagnostic_only":true}\n' "$stage" > "$public/status.json"
+            "$@" > "$RUNNER_TEMP/wg-mp04-20diag-$stage.private.log" 2>&1 || rc=$?
+            if [ "$rc" -ne 0 ]; then
+              printf '{"stage":"%s","returncode":%d,"success":false,"diagnostic_only":true}\n' "$stage" "$rc" > "$public/status.json"
+              echo "Diagnostic substage $stage failed; private log withheld"
+              exit "$rc"
+            fi
+          }
+          run_stage dependencies python -m pip install -r scripts/requirements-ci.lock -r scripts/requirements-browser.lock
+          run_stage browser-install python -m playwright install --with-deps chromium
+          run_stage rustup rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target wasm32-unknown-unknown
+          run_stage npm-ci npm --prefix web ci
+          run_stage format python scripts/check_python_format.py
+          run_stage lint ruff check tests/oracles/test_webgpu_mp04_20d_diagnostic.py tests/wasm/test_webgpu_mp04_20d_diagnostic.py tests/performance/webgpu_product
+          run_stage freeze python -m tests.performance.webgpu_product.mp04_cases --verify-freeze tests/performance/webgpu_product/mp04_frozen_manifest.json --source "$CANDIDATE_SHA"
+          run_stage offline python -m pytest -q tests/oracles/test_webgpu_mp04_cases.py tests/oracles/test_webgpu_mp04_compare.py tests/oracles/test_webgpu_mp04_20d_diagnostic.py --junitxml="$RUNNER_TEMP/mp04-20diag-offline.private.xml"
+          run_stage collection python -m pytest --collect-only -q tests/wasm/test_webgpu_mp04_20d_diagnostic.py
+          printf '{"stage":"roster","success":false,"diagnostic_only":true}\n' > "$public/status.json"
+          python - <<'PY'
+          import json,os,re,xml.etree.ElementTree as X
+          from pathlib import Path
+          t=Path(os.environ['RUNNER_TEMP']);root=X.parse(t/'mp04-20diag-offline.private.xml').getroot()
+          names=[(c.attrib['classname'],c.attrib['name']) for c in root.findall('.//testcase')]
+          assert len(names)==len(set(names))==27
+          assert not any(root.findall('.//'+k) for k in ('failure','error','skipped'))
+          lines=(t/'wg-mp04-20diag-collection.private.log').read_text().splitlines()
+          assert [x for x in lines if re.fullmatch(r'tests/wasm/test_webgpu_mp04_20d_diagnostic\.py::\S+',x)]==['tests/wasm/test_webgpu_mp04_20d_diagnostic.py::test_mp04_20d_s0_compile_diagnostic']
+          (t/'wg-mp04-20diag-public/preflight.json').write_text(json.dumps({'offline_pass':27,'registered_frozen_cases_verified':10,'diagnostic_case':'n20-s0-u2','diagnostic_arms':['mp'],'diagnostic_only':True,'mp04_accepted':False},sort_keys=True)+'\n')
+          PY
+          run_stage governance python scripts/project_governance.py
+          run_stage typecheck npm --prefix web run typecheck
+          run_stage build npm --prefix web run build
+          run_stage verify-release python scripts/build_release.py --verify
+          test "$(sha256sum web/dist/release-manifest.json | cut -d' ' -f1)" = '7cf749132fe74fb14a5df9ca9984e76eee4052afc000901b5e9d88e376f9406d'
+          export CONTROLLAB_CHROMIUM="$(python - <<'PY'
+          from playwright.sync_api import sync_playwright
+          with sync_playwright() as p: print(p.chromium.executable_path)
+          PY
+          )"
+          run_stage trace-disk-headroom python -c 'import os,shutil; assert shutil.disk_usage(os.environ["RUNNER_TEMP"]).free>=3*1024**3'
+          printf '{"stage":"browser","success":false,"diagnostic_only":true}\n' > "$public/status.json"
+          rc=0
+          python -m pytest -q tests/wasm/test_webgpu_mp04_20d_diagnostic.py::test_mp04_20d_s0_compile_diagnostic --junitxml="$RUNNER_TEMP/mp04-20diag.private.xml" > "$RUNNER_TEMP/mp04-20diag.private.log" 2>&1 || rc=$?
+          export MP04_20DIAG_RC="$rc"
+          python - <<'PY'
+          import ast,hashlib,json,os,re,xml.etree.ElementTree as X
+          from pathlib import Path
+          from playwright.sync_api import sync_playwright
+          t=Path(os.environ['RUNNER_TEMP']);p=t/'wg-mp04-20diag-public';dist=Path('web/dist')
+          rc=int(os.environ['MP04_20DIAG_RC'])
+          manifest=(dist/'release-manifest.json').read_bytes()
+          msha=hashlib.sha256(manifest).hexdigest()
+          assert msha=='7cf749132fe74fb14a5df9ca9984e76eee4052afc000901b5e9d88e376f9406d'
+          assets=json.loads(manifest)['assets'];assert len(assets)==len({a['path'] for a in assets})==48
+          for a in assets:
+              b=(dist/a['path']).read_bytes()
+              assert len(b)==a['size'] and hashlib.sha256(b).hexdigest()==a['sha256']
+          with sync_playwright() as q:
+              browser=q.chromium.launch(executable_path=os.environ['CONTROLLAB_CHROMIUM'])
+              version=browser.version;browser.close()
+          assert version=='151.0.7922.34'
+          def fields(v,keys): assert isinstance(v,dict) and set(v)==set(keys)
+          def num(v,signed=False):
+              assert type(v) is int and (-(2**53) if signed else 0)<=v<=2**53
+              return v
+          def boolv(v): assert type(v) is bool;return v
+          def enum(v,allowed): assert isinstance(v,str) and v in allowed;return v
+          def sanitize(v):
+              assert isinstance(v,dict)
+              known_stages={'bootstrap-import','runtime-construct','runtime-init','public-reject','native-wrap','observer-init','training','observer-stop','post-result','unknown','diagnostic_schema_invalid'}
+              if v.get('stage') in known_stages:
+                  fields(v,{'stage'})
+                  return {'stage':enum(v['stage'],known_stages)}
+              fields(v,{'stage','counters','shaderModuleCount','compilation','pipeline_rejected_zero','compilation_empty','terminal_done','typed_error','native','provenance','ticketReasons'})
+              assert v['stage']=='returned'
+              keys={'dispatch','submit','map','read','bufferCreate','bufferDestroy','deviceDestroy','liveProxyAtNative','corruptions','losses','timeoutInjections','cancelInjections','pipelineFulfilled','pipelineRejected','errorScopeValidation','errorScopeOOM','errorScopeInternal','errorScopeOther'}
+              c=v['counters'];fields(c,keys)
+              c={k:num(x) for k,x in c.items()}
+              msgs=v['compilation'];assert isinstance(msgs,list) and len(msgs)<=16
+              clean=[]
+              for m in msgs:
+                  fields(m,{'kind','line','column'})
+                  clean.append({'kind':enum(m['kind'],{'reserved','syntax','type','other','unavailable'}),'line':num(m['line']),'column':num(m['column'])})
+              assert boolv(v['pipeline_rejected_zero'])==(c['pipelineRejected']==0)
+              assert boolv(v['compilation_empty'])==(len(clean)==0)
+              out={'stage':'returned','counters':c,'shaderModuleCount':num(v['shaderModuleCount']),'compilation':clean,
+                  'pipeline_rejected_zero':v['pipeline_rejected_zero'],'compilation_empty':v['compilation_empty'],
+                  'terminal_done':boolv(v['terminal_done']),'typed_error':None,'native':None,'provenance':None,'ticketReasons':None}
+              if v['typed_error'] is not None:
+                  out['typed_error']=enum(v['typed_error'],{'CANCELLED','RESOURCE_LIMIT','VALIDATION_ERROR','INTERNAL_ERROR','other'})
+              if out['terminal_done']:
+                  n=v['native'];fields(n,{'submissions','readbacks','rows','uploadBytes','downloadBytes','peakBufferBytes'})
+                  out['native']={k:num(x) for k,x in n.items()}
+                  pv=v['provenance']; keys={'reported_gpu_submissions','reported_gpu_readbacks','accepted_observation_readbacks','accepted_observation_candidates','proposed','winner_replays','row_replays','group_replays','row_fallbacks','group_fallbacks'}
+                  fields(pv,keys|{'net_avoided_f64_candidates','transport_fallback_reasons'})
+                  reasons={'adapter_unavailable','unsupported_profile','resource_limit','device_lost','timeout','invalid_readback'}
+                  f=pv['transport_fallback_reasons'];assert isinstance(f,dict) and set(f)<=reasons
+                  out['provenance']={**{k:num(pv[k]) for k in keys},'net_avoided_f64_candidates':num(pv['net_avoided_f64_candidates'],True),'transport_fallback_reasons':{k:num(x) for k,x in f.items()}}
+                  tr=v['ticketReasons'];fields(tr,reasons|{'none'})
+                  out['ticketReasons']={k:num(x) for k,x in tr.items()}
+              else:
+                  assert v['native'] is None and v['provenance'] is None and v['ticketReasons'] is None
+              return out
+          source=Path('tests/performance/webgpu_product/mp04_browser.py')
+          assertions={n.lineno:ast.unparse(n.test) for n in ast.walk(ast.parse(source.read_text())) if isinstance(n,ast.Assert)}
+          guard=[n for n,s in assertions.items() if s=="c['pipelineRejected'] == 0 and reply['compilation'] == []"]
+          assert len(guard)==1
+          roster=False;status='not_run';diagnostic=None;schema=False;site=None
+          try:
+              root=X.parse(t/'mp04-20diag.private.xml').getroot();cases=root.findall('.//testcase')
+              roster=len(cases)==1 and cases[0].attrib.get('name')=='test_mp04_20d_s0_compile_diagnostic'
+              if roster:
+                  c=cases[0];failure=next((a for a in c if a.tag in ('error','failure','skipped')),None)
+                  status={'error':'error','failure':'fail','skipped':'skip'}[failure.tag] if failure is not None else 'pass'
+                  if failure is not None:
+                      matches=re.findall(r'(?:^|\n)tests/performance/webgpu_product/mp04_browser\.py:(\d+): AssertionError(?:\n|$)',failure.text or '')
+                      found=[int(n) for n in matches if int(n) in assertions]
+                      if found:site=found[-1]
+                  props=[a.attrib.get('value','') for a in c.findall('./properties/property') if a.attrib.get('name')=='mp04_native_diagnostic']
+                  if len(props)==1 and len(props[0])<=15000:
+                      diagnostic=sanitize(json.loads(props[0]));schema=True
+          except (OSError,X.ParseError,TypeError,ValueError,KeyError,AssertionError):pass
+          reached=status=='pass' or site==guard[0]
+          complete=bool(roster and schema and diagnostic and diagnostic.get('stage')=='returned' and diagnostic.get('terminal_done') and reached)
+          passed=bool(rc==0 and complete and status=='pass' and diagnostic['pipeline_rejected_zero'] and diagnostic['compilation_empty'])
+          report={'identity':{'candidate_sha':os.environ['CANDIDATE_SHA'],'candidate_tree':os.environ['CANDIDATE_TREE'],'manifest_sha256':msha,'asset_count':48,'browser':version},
+              'case':'n20-s0-u2','engine':'mp','diagnostic_only':True,'mp04_accepted':False,'physical_performance':False,
+              'roster_valid':roster,'schema_valid':schema,'test_status':status,'guard_line':guard[0],'assertion_line':site,
+              'guard_reached':reached,'diagnostic_complete':complete,'native_diagnostic':diagnostic}
+          (p/'diagnostic-summary.json').write_text(json.dumps(report,sort_keys=True,allow_nan=False)+'\n')
+          (p/'status.json').write_text(json.dumps({'stage':'diagnostic_complete' if complete else 'browser','success':passed,
+              'diagnostic_only':True,'mp04_accepted':False,'returncode':rc},sort_keys=True)+'\n')
+          if rc==0:assert passed
+          PY
+          exit "$rc"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: wg-mp04-20diag-sanitized-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/wg-mp04-20diag-public/
+          if-no-files-found: error

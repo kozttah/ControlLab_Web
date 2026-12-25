@@ -1,4 +1,4 @@
-name: WG MP13 private initial hold pair
+name: WG MP13 V3 bounded literal outcome diagnostic
 on: workflow_dispatch
 permissions:
   contents: read
@@ -121,7 +121,155 @@ jobs:
           PY
           run_stage trace-disk-headroom python -c 'import os,shutil; assert shutil.disk_usage(os.environ["RUNNER_TEMP"]).free>=6*1024**3'
           export CONTROLLAB_MP04_EVIDENCE_DIR="$RUNNER_TEMP/mp13-private-evidence"
-          run_stage literal-tests python -m pytest -q tests/oracles/test_webgpu_mp04_cases.py tests/oracles/test_webgpu_mp04_compare.py tests/oracles/test_webgpu_mp10_optimization_gate.py tests/oracles/test_webgpu_mp13_initial_hold_gate.py tests/wasm/test_webgpu_mp_initial_hold_cache.py tests/wasm/test_webgpu_mp_worker.py --junitxml="$RUNNER_TEMP/mp13.private.xml"
+          printf '{"stage":"literal-tests","success":false}\n' > "$public/status.json"
+          rc=0
+          python -m pytest -q tests/oracles/test_webgpu_mp04_cases.py tests/oracles/test_webgpu_mp04_compare.py tests/oracles/test_webgpu_mp10_optimization_gate.py tests/oracles/test_webgpu_mp13_initial_hold_gate.py tests/wasm/test_webgpu_mp_initial_hold_cache.py tests/wasm/test_webgpu_mp_worker.py --junitxml="$RUNNER_TEMP/mp13.private.xml" > "$RUNNER_TEMP/mp13-literal-tests.private.log" 2>&1 || rc=$?
+          export MP13_LITERAL_RC="$rc"
+          # Publish only a fixed numerical/outcome projection, even if pytest fails.
+          diag_rc=0
+          python - > "$RUNNER_TEMP/mp13-outcomes.private.log" 2>&1 <<'PY' || diag_rc=$?
+          """Workflow-only bounded JUnit projection; no raw XML, messages or traceback publication."""
+          from pathlib import Path
+          import json
+          import os
+          import re
+          import xml.etree.ElementTree as ET
+          
+          # Fixed exact node roster from the immutable V3 source; no arbitrary names are emitted.
+          ROSTER = {
+              "tests.oracles.test_webgpu_mp04_cases": [
+                  "test_all_ten_prospective_cells_reproduce_identity",
+                  "test_full_vant_unchanged_samples_but_distinct_dto",
+                  "test_each_arm_gets_fresh_raw_dto_and_ordered_arrays",
+                  *[f"test_unregistered_cells_refused[{x}]" for x in ("n6-s0-u1","n6-s1-u2","n20-s17-u40")],
+                  "test_mutated_case_identity_refused","test_manifest_tamper_refused",
+                  "test_unpinned_dependency_refused","test_anchor_tamper_refused",
+              ],
+              "tests.oracles.test_webgpu_mp04_compare": [
+                  "test_original_oracle_cross_checks_actual_teacher",
+                  *[f"test_reject_trace_corruption[{x}]" for x in ("order","candidate","terminal","output","missing","no_replay")],
+                  "test_checkpoint_split_w_regret_not_hidden","test_no_reference_arrival_fails_and_rollout_thresholds",
+                  "test_regression_observability","test_observer_identity_excludes_only_documented_bridge_duration",
+              ],
+              "tests.oracles.test_webgpu_mp10_optimization_gate": [
+                  "test_full_40_update_81_teacher_schema_and_cap",
+                  *[f"test_replay_side_fails_closed[{x}]" for x in ("missing","unknown_reason","negative","bool","sum","group_rows","ordinal","duplicate","teacher_count","observed","proposed","group_count","net","total","incomplete")],
+                  "test_snapshot_delta_and_late_group_overlap","test_cpu_full_frozen_observer_preserves_original_records",
+                  *[f"test_early_tolerance_roster_obeys_original_gate[{x}]" for x in ("1-2","17-40","39-40")],
+                  "test_final_and_early_roster_cannot_be_laundered",
+              ],
+              "tests.oracles.test_webgpu_mp13_initial_hold_gate": [
+                  "test_reservation_missing_cleanup","test_cache_rejects_nonconserving_peak","test_pair_conservation_positive",
+                  *[f"test_pair_rejects_diagnostic_drift[{x}]" for x in ("native","kernel","replay","projection","identity","browser","scientific_status")],
+                  *[f"test_pair_rejects_cache_drift[{x}]" for x in ("hits-4","misses-4","skipped_rows-40","retained_bytes-1","refusals-1")],
+                  "test_zero_native_rejects_partial",
+              ],
+              "tests.wasm.test_webgpu_mp_initial_hold_cache": [
+                  "test_mp13_short_pair[n6-s0-u2]","test_mp13_enabled_adversaries","test_mp13_cap_zero_diagnostic",
+              ],
+              "tests.wasm.test_webgpu_mp_worker": [
+                  "test_mp03_real_native_positive",
+                  *[f"test_mp03_typed_fallback[{x}]" for x in ("resource-resource_limit-None","corrupt-invalid_readback-corruptions","loss-device_lost-losses","timeout-timeout-timeoutInjections")],
+                  "test_mp03_cancel_late_and_retry","test_mp03_no_public_route",
+              ],
+          }
+          ALLOWED = {(module, node) for module, nodes in ROSTER.items() for node in nodes}
+          MODULES = {module.replace(".","/")+".py": module for module in ROSTER}
+          TYPES = ("AssertionError","ValueError","TypeError","KeyError","TimeoutError","RuntimeError","ModuleNotFoundError","ImportError","FileNotFoundError","MemoryError","OSError","Error")
+          FIXED = {
+              "MP04_OUTER_TIMEOUT": "outer_timeout",
+              "MP04_WORKER_ERROR": "worker_error",
+              "MP04 fixed stage": "worker_fatal_stage",
+              "MP04 typed training error": "typed_training_error",
+              "MP10 incomplete original gate": "incomplete_original_gate",
+              "MP10 independent reason/native conservation invalid": "native_or_replay_conservation",
+              "Observer changed deterministic engine result": "observer_identity",
+              "missing actual endpoint/terminal classification": "terminal_observer",
+              "MP03_STAGE_worker-timeout": "worker_timeout",
+              "MP03_STAGE_worker-event-error": "worker_error",
+          }
+          LIMIT = 16 * 1024**2
+          
+          
+          def category(tag):
+              # Derive only one fixed enum; never copy strings from the XML.
+              message = tag.get("message", "")
+              body = "\n".join(line for line in (tag.text or "").splitlines() if re.match(r"^E\s{2,}", line))
+              for needle, label in FIXED.items():
+                  if needle in message or needle in body:
+                      return label
+              for typ in TYPES:
+                  if re.match(r"^" + typ + r"(?::|$)", message):
+                      return typ
+              if message.startswith("assert "):
+                  return "AssertionError"
+              return "other"
+          
+          
+          def project(xml_path, rc):
+              result = {
+                  "schema": 1, "returncode": rc, "xml_state": "missing",
+                  "expected": len(ALLOWED), "reported": 0, "unknown": 0,
+                  "duplicates": 0, "collection_errors": [], "nodes": [],
+              }
+              path = Path(xml_path)
+              if not path.is_file():
+                  return result
+              if path.stat().st_size > LIMIT:
+                  result["xml_state"] = "oversize"
+                  return result
+              try:
+                  root = ET.fromstring(path.read_bytes())
+              except (ET.ParseError, OSError):
+                  result["xml_state"] = "malformed"
+                  return result
+              result["xml_state"] = "parsed"
+              seen = {}
+              collection = set()
+              for tc in root.findall(".//testcase"):
+                  key = (tc.get("classname", ""), tc.get("name", ""))
+                  tags = [e for e in tc if e.tag in ("failure","error","skipped")]
+                  if key not in ALLOWED:
+                      # Pytest's collection reports may use only the known source path.
+                      module = MODULES.get(tc.get("name", ""))
+                      if module is not None and any(tag.tag == "error" for tag in tags):
+                          collection.add(module)
+                      else:
+                          result["unknown"] += 1
+                      continue
+                  if key in seen:
+                      result["duplicates"] += 1
+                      continue
+                  if not tags:
+                      outcome, cat = "passed", None
+                  elif len(tags) == 1:
+                      tag = tags[0]
+                      outcome = {"failure":"failed","error":"errored","skipped":"skipped"}[tag.tag]
+                      cat = category(tag) if tag.tag != "skipped" else None
+                  else:
+                      outcome, cat = "invalid", "other"
+                  seen[key] = {"file":key[0].replace(".","/")+".py","node":key[1],"outcome":outcome,"category":cat}
+              result["reported"] = len(seen)
+              result["collection_errors"] = sorted(module.replace(".","/")+".py" for module in collection)
+              result["nodes"] = [seen[key] for key in sorted(seen)]
+              return result
+          
+          
+          if __name__ == "__main__":
+              tmp = Path(os.environ["RUNNER_TEMP"])
+              result = project(tmp/"mp13.private.xml", int(os.environ["MP13_LITERAL_RC"]))
+              payload = json.dumps(result, sort_keys=True, allow_nan=False)
+              assert len(payload.encode()) <= 32768
+              (tmp/"mp13-public/literal-outcomes.json").write_text(payload)
+          PY
+          if [ "$rc" -ne 0 ]; then
+            printf '{"stage":"literal-tests","returncode":%d,"success":false}\n' "$rc" > "$public/status.json"
+            exit "$rc"
+          fi
+          if [ "$diag_rc" -ne 0 ]; then
+            printf '{"stage":"outcome-projection","returncode":%d,"success":false}\n' "$diag_rc" > "$public/status.json"
+            exit "$diag_rc"
+          fi
           # Copy only numerical bounded receipts; never publish traces/private outputs.
           python - <<'PY'
           import json,os,xml.etree.ElementTree as X

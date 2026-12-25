@@ -1,19 +1,25 @@
-name: WG MP13 V4 native ABI corrected diagnostic
+name: WG MP13 continuation frozen VANT40 and cap-zero
 on: workflow_dispatch
 permissions:
   contents: read
 env:
-  CANDIDATE_SHA: '76c9defebb4db527a729a7e67372d201ac13092b'
-  CANDIDATE_TREE: '1178e7ca8ca6e5db13211e42ea21c626fcbcd94a'
+  CANDIDATE_SHA: 'e0d154b7a9dff2dc9e17ace633e1ea94bac19ef5'
+  CANDIDATE_TREE: 'd137d5b758614c837e1506fefba625af3d9ecf3a'
   RUSTUP_TOOLCHAIN: '1.100.1'
 concurrency:
   group: wg-mp13-initial-hold-gate
   cancel-in-progress: false
 jobs:
-  short-pair:
+  continuation:
     if: github.repository == 'kozttah/ControlLab_Web' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 210
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [n6-s0-u40, n12-s0-u2, n20-s0-u2]
+    env:
+      CASE_ID: ${{ matrix.case }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -71,6 +77,7 @@ jobs:
           test "$(git hash-object web/worker/optimal_webgpu_mp_kernel.ts)" = '1209373e4131106989f5cfa65d409da83d3dac79'
           test "$(git hash-object web/worker/optimal_webgpu_mp_session.ts)" = '60b443a46700c248b33bd93a1d908bb2e72550f9'
           test "$(git hash-object web/worker/pyodide_worker.ts)" = '39bd0d2a2d454480f9ff23a6dd92d4f65578b65b'
+          test "$(git hash-object tests/wasm/test_webgpu_mp_initial_hold_continuation.py)" = '56416941f02502b5778ff2bcbc2fe29b5d699a3d'
           git diff --quiet HEAD
           run_stage() {
             local stage="$1"; shift
@@ -87,7 +94,7 @@ jobs:
           run_stage rustup rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target wasm32-unknown-unknown
           run_stage npm-ci npm --prefix web ci
           run_stage format python scripts/check_python_format.py
-          run_stage lint ruff check tests/performance/webgpu_product tests/oracles/test_webgpu_mp13_initial_hold_gate.py tests/wasm/test_webgpu_mp_initial_hold_cache.py
+          run_stage lint ruff check tests/performance/webgpu_product tests/oracles/test_webgpu_mp13_initial_hold_gate.py tests/wasm/test_webgpu_mp_initial_hold_cache.py tests/wasm/test_webgpu_mp_initial_hold_continuation.py
           run_stage governance python scripts/project_governance.py
           run_stage build npm --prefix web run build
           run_stage verify-release python scripts/build_release.py --verify
@@ -124,7 +131,7 @@ jobs:
           export CONTROLLAB_MP04_EVIDENCE_DIR="$RUNNER_TEMP/mp13-private-evidence"
           printf '{"stage":"literal-tests","success":false}\n' > "$public/status.json"
           rc=0
-          python -m pytest -q tests/oracles/test_webgpu_mp04_cases.py tests/oracles/test_webgpu_mp04_compare.py tests/oracles/test_webgpu_mp10_optimization_gate.py tests/oracles/test_webgpu_mp13_initial_hold_gate.py tests/wasm/test_webgpu_mp_initial_hold_cache.py tests/wasm/test_webgpu_mp_worker.py --junitxml="$RUNNER_TEMP/mp13.private.xml" > "$RUNNER_TEMP/mp13-literal-tests.private.log" 2>&1 || rc=$?
+          python -m pytest -q "tests/wasm/test_webgpu_mp_initial_hold_continuation.py::test_mp13_continuation[$CASE_ID]" --junitxml="$RUNNER_TEMP/mp13.private.xml" > "$RUNNER_TEMP/mp13-literal-tests.private.log" 2>&1 || rc=$?
           export MP13_LITERAL_RC="$rc"
           # Publish only a fixed numerical/outcome projection, even if pytest fails.
           diag_rc=0
@@ -137,42 +144,12 @@ jobs:
           import xml.etree.ElementTree as ET
           
           # Fixed exact node roster from the immutable V3 source; no arbitrary names are emitted.
+          case=os.environ["CASE_ID"]
+          assert case in ("n6-s0-u40","n12-s0-u2","n20-s0-u2")
           ROSTER = {
-              "tests.oracles.test_webgpu_mp04_cases": [
-                  "test_all_ten_prospective_cells_reproduce_identity",
-                  "test_full_vant_unchanged_samples_but_distinct_dto",
-                  "test_each_arm_gets_fresh_raw_dto_and_ordered_arrays",
-                  *[f"test_unregistered_cells_refused[{x}]" for x in ("n6-s0-u1","n6-s1-u2","n20-s17-u40")],
-                  "test_mutated_case_identity_refused","test_manifest_tamper_refused",
-                  "test_unpinned_dependency_refused","test_anchor_tamper_refused",
-              ],
-              "tests.oracles.test_webgpu_mp04_compare": [
-                  "test_original_oracle_cross_checks_actual_teacher",
-                  *[f"test_reject_trace_corruption[{x}]" for x in ("order","candidate","terminal","output","missing","no_replay")],
-                  "test_checkpoint_split_w_regret_not_hidden","test_no_reference_arrival_fails_and_rollout_thresholds",
-                  "test_regression_observability","test_observer_identity_excludes_only_documented_bridge_duration",
-              ],
-              "tests.oracles.test_webgpu_mp10_optimization_gate": [
-                  "test_full_40_update_81_teacher_schema_and_cap",
-                  *[f"test_replay_side_fails_closed[{x}]" for x in ("missing","unknown_reason","negative","bool","sum","group_rows","ordinal","duplicate","teacher_count","observed","proposed","group_count","net","total","incomplete")],
-                  "test_snapshot_delta_and_late_group_overlap","test_cpu_full_frozen_observer_preserves_original_records",
-                  *[f"test_early_tolerance_roster_obeys_original_gate[{x}]" for x in ("1-2","17-40","39-40")],
-                  "test_final_and_early_roster_cannot_be_laundered",
-              ],
-              "tests.oracles.test_webgpu_mp13_initial_hold_gate": [
-                  "test_reservation_missing_cleanup","test_cache_rejects_nonconserving_peak","test_pair_conservation_positive",
-                  *[f"test_pair_rejects_diagnostic_drift[{x}]" for x in ("native","kernel","replay","projection","identity","browser","scientific_status")],
-                  *[f"test_pair_rejects_cache_drift[{x}]" for x in ("hits-4","misses-4","skipped_rows-40","retained_bytes-1","refusals-1")],
-                  "test_zero_native_rejects_partial",
-              ],
-              "tests.wasm.test_webgpu_mp_initial_hold_cache": [
-                  "test_mp13_short_pair[n6-s0-u2]","test_mp13_enabled_adversaries","test_mp13_cap_zero_diagnostic",
-              ],
-              "tests.wasm.test_webgpu_mp_worker": [
-                  "test_mp03_real_native_positive",
-                  *[f"test_mp03_typed_fallback[{x}]" for x in ("resource-resource_limit-None","corrupt-invalid_readback-corruptions","loss-device_lost-losses","timeout-timeout-timeoutInjections")],
-                  "test_mp03_cancel_late_and_retry","test_mp03_no_public_route",
-              ],
+              "tests.wasm.test_webgpu_mp_initial_hold_continuation": [
+                  f"test_mp13_continuation[{case}]",
+              ]
           }
           ALLOWED = {(module, node) for module, nodes in ROSTER.items() for node in nodes}
           MODULES = {module.replace(".","/")+".py": module for module in ROSTER}
@@ -271,31 +248,34 @@ jobs:
             printf '{"stage":"outcome-projection","returncode":%d,"success":false}\n' "$diag_rc" > "$public/status.json"
             exit "$diag_rc"
           fi
-          # Copy only numerical bounded receipts; never publish traces/private outputs.
+          # Publish only the finite per-cell numerical arm receipts.
           python - <<'PY'
           import json,os,xml.etree.ElementTree as X
           from pathlib import Path
           t=Path(os.environ['RUNNER_TEMP']); p=t/'mp13-public'
+          case=os.environ["CASE_ID"]
+          assert case in ("n6-s0-u40","n12-s0-u2","n20-s0-u2")
           root=X.parse(t/'mp13.private.xml').getroot()
           assert not any(root.findall('.//'+tag) for tag in ('failure','error','skipped'))
           cases=root.findall('.//testcase')
           names=[(c.attrib['classname'],c.attrib['name']) for c in cases]
-          assert len(names)==len(set(names))
-          assert sum('test_webgpu_mp_worker' in k for k,n in names)==7
-          assert sum('test_webgpu_mp_initial_hold_cache' in k for k,n in names)==3
-          for name, keys in (
-              ('mp13-diagnostic.json', {'schema','diagnostic_complete','mp04_accepted','physical_performance','arms'}),
-              ('mp13-adverse.json',{'resource','cancel'}),
-              ('mp13-capzero.json',{'diagnostic_only','cache_gain','arms','profile','frozen_hashes','mobile_raw_sha256'})):
+          assert names==[("tests.wasm.test_webgpu_mp_initial_hold_continuation",f"test_mp13_continuation[{case}]")]
+          for label in ("off","on"):
+              name=f"mp13-{case}-{label}.json"
               raw=(t/'mp13-private-evidence'/name).read_bytes()
               assert len(raw)<=256*1024
-              data=json.loads(raw); assert set(data)==keys
-              (p/name).write_text(json.dumps(data,sort_keys=True,allow_nan=False))
-          (p/'status.json').write_text(json.dumps({'stage':'short_pair_complete','success':True,'mp13_accepted':False,'test_count':len(names),'stock_adversaries':7,'new_diagnostics':3,'physical_performance':False}))
+              d=json.loads(raw)
+              assert set(d)=={"reservation","cache","stock_checks","native","kernel","replay","projection","identity","browser","scientific_status","arrivals","updates","frozen_hashes"}
+              (p/name).write_text(json.dumps(d,sort_keys=True,allow_nan=False))
+          name=f"mp13-{case}-complete.json"
+          d=json.loads((t/'mp13-private-evidence'/name).read_text())
+          assert d=={"schema":1,"case":case,"diagnostic_complete":True,"cache_gain":case=="n6-s0-u40","mp04_accepted":False,"physical_performance":False}
+          (p/name).write_text(json.dumps(d,sort_keys=True,allow_nan=False))
+          (p/'status.json').write_text(json.dumps({"stage":"continuation_cell_complete","case":case,"success":True,"mp13_accepted":False,"physical_performance":False,"test_count":1}))
           PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: wg-mp13-short-${{ github.run_attempt }}
+          name: wg-mp13-continuation-${{ matrix.case }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/mp13-public/
           if-no-files-found: error

@@ -7640,11 +7640,35 @@
       ],
       "dependencies": [
         "WP-P13-WG-MP12-F1-INITIAL-HOLD-RESERVATION",
-        "WP-P13-WG-MP10-F9-OPT-DIAG"
+        "WP-P13-WG-MP10-F9-OPT-DIAG",
+        "WP-P13-WG-MP14-F6-INITIAL-HOLD-INDEX-ABI"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && npm --prefix web run build && python -m pytest -q tests/oracles/test_webgpu_mp04_cases.py tests/oracles/test_webgpu_mp04_compare.py tests/oracles/test_webgpu_mp10_optimization_gate.py tests/oracles/test_webgpu_mp13_initial_hold_gate.py tests/wasm/test_webgpu_mp_initial_hold_cache.py tests/wasm/test_webgpu_mp_worker.py",
       "status": "PENDING",
       "origin_ref": "docs/architecture/FASE_13_WEBGPU_INTEGRACAO.md"
+    },
+    {
+      "wp_id": "WP-P13-WG-MP14-F6-INITIAL-HOLD-INDEX-ABI",
+      "front": "f6-optimization-lmi",
+      "phase": "V2.0-Phase-13",
+      "title": "Corrigir a elegibilidade de índices nativos do cache MP11 em WASM32",
+      "allowed_paths": [
+        "control_lab/optimization/optimal_control/webgpu_initial_hold_cache.py",
+        "tests/unit/f6/test_webgpu_mp_initial_hold_cache.py",
+        "docs/audits/handoffs/WP-P13-WG-MP14-F6-INITIAL-HOLD-INDEX-ABI.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-MP11-F6-INITIAL-HOLD-CACHE",
+        "WP-P13-WG-MP12-F1-INITIAL-HOLD-RESERVATION"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f6/test_webgpu_mp_science.py tests/unit/f6/test_webgpu_mp_initial_hold_cache.py tests/unit/f1/test_webgpu_mp_contract.py tests/unit/f1/test_webgpu_mp_initial_hold_reservation.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_INTEGRACAO.md",
+      "acceptance_requirements": [
+        "Permitir exclusivamente o dtype nativo np.intp (int32 em WASM32 ou int64 no processo CPython de 64 bits), formato unidimensional e comprimento em bytes coerente com dtype e shape, sem conversão de dtype, sem mudança da seleção ou ordem. Rejeitar largura incompatível, endian não nativo, tipos/bytes/shape inválidos conforme as guardas de elegibilidade originais antes da construção de chaves. Conservar a distinção exata das chaves por dtype/shape/strides/bytes, estados/ações f64 e as guardas anteriores. Não ampliar a aceitação a representações não nativas.",
+        "Os testes novos no arquivo F6 existente devem exercitar miss/hit nos dois ABIs simulados np.intp int32/int64, recusa de largura incompatível e storage malformado, sem alterar os testes prévios de MP11/MP12. Verificar retenção após primeiro grupo e limpeza de cancelamento; confrontar paridade bit a bit com trace independente, scores, decisões, Adam, RNG, contadores e integração efetiva no ensaio congelado CPython, sem alterar carga/split/seed, e distinguir memória modelada de RSS/tempo.",
+        "F9 deve observar o dtype e a recusa no NumPy/Pyodide WASM32 real do release pinado e confirmar a aceitação de slot idêntico na implementação corrigida, com hashes exatos do produto, runtime e testemunho Node. Este testemunho de ABI não é execução WebGPU/Worker integrada, nem qualificação temporal ou física. A prova real de cache on/off no Worker e os adversários completos permanecem no MP13, sem alteração de seu comando ou critérios."
+      ]
     }
   ],
   "audit_history": [

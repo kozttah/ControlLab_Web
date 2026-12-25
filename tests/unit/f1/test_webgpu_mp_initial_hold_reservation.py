@@ -1,6 +1,7 @@
 """Private MP12 modeled capacity; no GPU, science or RSS claim."""
 
 from copy import deepcopy
+from pathlib import Path
 
 import pytest
 
@@ -12,6 +13,22 @@ from control_lab.optimization.optimal_control import actor_loss_train
 from tests.unit.f6.test_webgpu_mp_science import _problem
 
 MIB = 1024**2
+
+
+def _frozen_vant_short():
+    """Load the browser benchmark's frozen 6D case without importing Playwright."""
+    import json
+
+    root = Path(__file__).resolve().parents[3]
+    p = json.loads(
+        (root / "docs/audits/FASE_13_PERF_RUST.md")
+        .read_text()
+        .split("```json\n")[1]
+        .split("```")[0]
+    )
+    p.update(training_method="harmonic_vi", use_gauss_newton=False)
+    p["training"].update(updates=2, warmup=0, seed=0)
+    return p
 
 
 def raw6():
@@ -174,9 +191,8 @@ def test_frozen_vant_all_descriptors_fit_static_worst_case(record_driver):
         compile_expression_graph,
         validate_expression_graph,
     )
-    from tests.performance.meshless_worker_perf import fixture
 
-    raw = fixture(6, False, False, 0)
+    raw = _frozen_vant_short()
     p = MeshlessProblem.from_dict(raw)
     ir = validate_expression_graph(
         compile_expression_graph(p.dynamics, [v.name for v in (*p.states, *p.actions)])
@@ -206,9 +222,7 @@ def test_frozen_vant_all_descriptors_fit_static_worst_case(record_driver):
 
 def test_private_session_uses_real_mp11_cache_and_preserves_transport_science():
     """Integration witness; MP11 is a prerequisite of this MP12 gate."""
-    from tests.performance.meshless_worker_perf import fixture
-
-    raw = fixture(6, False, False, 0)
+    raw = _frozen_vant_short()
     outputs = []
     ledger = []
     for ask in (0, 256 * MIB):

@@ -51,7 +51,7 @@
       "2026-12-21": 26,
       "2026-12-23": 1,
       "2026-12-24": 12,
-      "2026-12-25": 3
+      "2026-12-25": 4
     }
   },
   "audit_reference": {
@@ -7691,8 +7691,12 @@
         "WP-P13-WG-MP13-F9-INITIAL-HOLD-DIAG"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && npm --prefix web run build && python -m pytest -q tests/performance/webgpu_product/test_mp_physical_harness_gate.py",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/FASE_13_WEBGPU_INTEGRACAO.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_INTEGRACAO.md",
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-WG-MP15-F7-PHYSICAL-HARNESS.md",
+      "assessed_commit": "c0e4fceebd302bb6b814f8f2a8054c95a6d43a7f",
+      "acceptance_scope": "private_software_worker_physical_smoke_harness_engineering_local_loopback_exact_package_not_physical_performance_science_mp05_public_auto"
     },
     {
       "wp_id": "WP-P13-WG-MP16-F9-PHYSICAL-DIAG",

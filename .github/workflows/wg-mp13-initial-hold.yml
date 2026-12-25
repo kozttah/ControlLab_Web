@@ -3,8 +3,8 @@ on: workflow_dispatch
 permissions:
   contents: read
 env:
-  CANDIDATE_SHA: '36301cc12e62191595252b22a02b6ecb60ac44f2'
-  CANDIDATE_TREE: '69a8d494bafb7be56761d4e0705aeae67463321f'
+  CANDIDATE_SHA: 'a53ae1b179baa9b64c590ee206a5e5fc42644bc9'
+  CANDIDATE_TREE: '7c9409a1b7b58db2a91f8b9033da68fc7afb8503'
   RUSTUP_TOOLCHAIN: '1.100.1'
 concurrency:
   group: wg-mp13-initial-hold-gate
@@ -42,7 +42,7 @@ jobs:
           test "$(git hash-object tests/oracles/test_webgpu_mp07_compile_gate.py)" = 'b05a0cb367dd3c9de4a75a85ba65c3bd6ec0b57a'
           test "$(git hash-object tests/oracles/test_webgpu_mp09_residency_gate.py)" = '632d38fd8af14c77afd6fd8bdf6bc4848aca0221'
           test "$(git hash-object tests/oracles/test_webgpu_mp10_optimization_gate.py)" = '5949b8ee55c4658ecdfc2ed9e9186037132528dc'
-          test "$(git hash-object tests/oracles/test_webgpu_mp13_initial_hold_gate.py)" = '7d34b73a1f2c6a3ad33a7220395b4bafea21ff2d'
+          test "$(git hash-object tests/oracles/test_webgpu_mp13_initial_hold_gate.py)" = '4ffb94a65512d3afba981a52d84735df8979b6d5'
           test "$(git hash-object tests/oracles/test_webgpu_mp_science.py)" = '04e27faec0154a474f623df2afa8771b11ecaab8'
           test "$(git hash-object tests/performance/webgpu_product/mp04_browser.py)" = 'd6bb324f68e96f24b785563551205edafe9ab7f1'
           test "$(git hash-object tests/performance/webgpu_product/mp04_cases.py)" = '4e859b6998835ffe97427a8ffa1d147b8335aa6e'
@@ -55,11 +55,11 @@ jobs:
           test "$(git hash-object tests/performance/webgpu_product/mp09_residency.js)" = '9bfaec9cdd2bbc92194944df6a6c82dd4c2edf75'
           test "$(git hash-object tests/performance/webgpu_product/mp10_browser.py)" = '7730d0a11dd511a572e0795b283399ba0da2713d'
           test "$(git hash-object tests/performance/webgpu_product/mp10_observer.py)" = '8fcf4955a1ec8dffb5b4c98ec2c30eade547c067'
-          test "$(git hash-object tests/performance/webgpu_product/mp13_browser.py)" = '413706c177d8c5c5ee8e6bb6395d675134b63502'
-          test "$(git hash-object tests/performance/webgpu_product/mp13_observer.py)" = 'e2123ccae8ac8212acd62aa8f8858c87bba33bfa'
+          test "$(git hash-object tests/performance/webgpu_product/mp13_browser.py)" = 'bed1172612b8040a4ed3b9634be64e0d4f86904c'
+          test "$(git hash-object tests/performance/webgpu_product/mp13_observer.py)" = '07e18882fc1416b97d300990c60824d4fded644d'
           test "$(git hash-object tests/wasm/test_webgpu_mp07_compile.py)" = '00b75d37f0a1fdb091200b4fcae1398228aa1470'
           test "$(git hash-object tests/wasm/test_webgpu_mp09_residency.py)" = 'bde8326dfa5fc0d0e80ef64c5e086de32a745c37'
-          test "$(git hash-object tests/wasm/test_webgpu_mp_initial_hold_cache.py)" = '419f53b40a81c3ae35450aa7379020adaae1ae26'
+          test "$(git hash-object tests/wasm/test_webgpu_mp_initial_hold_cache.py)" = 'ca24c18e86e39064d9bdd9f81aef8900a14f656e'
           test "$(git hash-object tests/wasm/test_webgpu_mp_optimization.py)" = 'c45afd2a718592a670ff3414acb69bb779e408fd'
           test "$(git hash-object tests/wasm/test_webgpu_mp_worker.py)" = 'e2d0716849f4083652397073706330b4760bc349'
           test "$(git hash-object control_lab/optimization/optimal_control/actor_loss_train.py)" = '25985bbcf61a9c36e4583a7221b52206a9b225b6'

@@ -7677,6 +7677,42 @@
       "handoff_ref": "docs/audits/handoffs/WP-P13-WG-MP14-F6-INITIAL-HOLD-INDEX-ABI.md",
       "assessed_commit": "c80a172c03202d0ecdfa3481a8c98203f5e4af4a",
       "acceptance_scope": "private_native_intp_abi_cache_correction_bitwise_cpython_and_pinned_node_pyodide_no_worker_speed_public_or_auto_claim"
+    },
+    {
+      "wp_id": "WP-P13-WG-MP15-F7-PHYSICAL-HARNESS",
+      "front": "f7-worker-bridge",
+      "phase": "V2.0-Phase-13",
+      "title": "Preparar harness privado de diagnóstico físico com quatro braços",
+      "allowed_paths": [
+        "tests/performance/webgpu_product/physical/",
+        "docs/audits/handoffs/WP-P13-WG-MP15-F7-PHYSICAL-HARNESS.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-MP13-F9-INITIAL-HOLD-DIAG"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && npm --prefix web run build && python -m pytest -q tests/performance/webgpu_product/test_mp_physical_harness_gate.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_INTEGRACAO.md"
+    },
+    {
+      "wp_id": "WP-P13-WG-MP16-F9-PHYSICAL-DIAG",
+      "front": "f9-integration-qa",
+      "phase": "V2.0-Phase-13",
+      "title": "Auditar recibo diagnóstico físico sem qualificar MP05",
+      "allowed_paths": [
+        "tests/performance/webgpu_product/test_mp_physical_harness_gate.py",
+        "tests/performance/webgpu_product/test_mp_physical_diagnostic_receipt.py",
+        "docs/audits/",
+        "docs/architecture/",
+        "docs/audits/handoffs/WP-P13-WG-MP16-F9-PHYSICAL-DIAG.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-MP13-F9-INITIAL-HOLD-DIAG",
+        "WP-P13-WG-MP15-F7-PHYSICAL-HARNESS"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python -m pytest -q tests/performance/webgpu_product/test_mp_physical_diagnostic_receipt.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_INTEGRACAO.md"
     }
   ],
   "audit_history": [

@@ -51,7 +51,7 @@
       "2026-12-21": 26,
       "2026-12-23": 1,
       "2026-12-24": 12,
-      "2026-12-25": 1
+      "2026-12-25": 2
     }
   },
   "audit_reference": {
@@ -7662,13 +7662,17 @@
         "WP-P13-WG-MP12-F1-INITIAL-HOLD-RESERVATION"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f6/test_webgpu_mp_science.py tests/unit/f6/test_webgpu_mp_initial_hold_cache.py tests/unit/f1/test_webgpu_mp_contract.py tests/unit/f1/test_webgpu_mp_initial_hold_reservation.py",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/FASE_13_WEBGPU_INTEGRACAO.md",
       "acceptance_requirements": [
         "Permitir exclusivamente o dtype nativo np.intp (int32 em WASM32 ou int64 no processo CPython de 64 bits), formato unidimensional e comprimento em bytes coerente com dtype e shape, sem conversão de dtype, sem mudança da seleção ou ordem. Rejeitar largura incompatível, endian não nativo, tipos/bytes/shape inválidos conforme as guardas de elegibilidade originais antes da construção de chaves. Conservar a distinção exata das chaves por dtype/shape/strides/bytes, estados/ações f64 e as guardas anteriores. Não ampliar a aceitação a representações não nativas.",
         "Os testes novos no arquivo F6 existente devem exercitar miss/hit nos dois ABIs simulados np.intp int32/int64, recusa de largura incompatível e storage malformado, sem alterar os testes prévios de MP11/MP12. Verificar retenção após primeiro grupo e limpeza de cancelamento; confrontar paridade bit a bit com trace independente, scores, decisões, Adam, RNG, contadores e integração efetiva no ensaio congelado CPython, sem alterar carga/split/seed, e distinguir memória modelada de RSS/tempo.",
         "F9 deve observar o dtype e a recusa no NumPy/Pyodide WASM32 real do release pinado e confirmar a aceitação de slot idêntico na implementação corrigida, com hashes exatos do produto, runtime e testemunho Node. Este testemunho de ABI não é execução WebGPU/Worker integrada, nem qualificação temporal ou física. A prova real de cache on/off no Worker e os adversários completos permanecem no MP13, sem alteração de seu comando ou critérios."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-WG-MP14-F6-INITIAL-HOLD-INDEX-ABI.md",
+      "assessed_commit": "c80a172c03202d0ecdfa3481a8c98203f5e4af4a",
+      "acceptance_scope": "private_native_intp_abi_cache_correction_bitwise_cpython_and_pinned_node_pyodide_no_worker_speed_public_or_auto_claim"
     }
   ],
   "audit_history": [

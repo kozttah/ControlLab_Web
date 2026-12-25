@@ -448,3 +448,51 @@ def test_malformed_physical_array_refused_before_serialization(monkeypatch, kind
         c.close()
     finally:
         it.close()
+
+
+@pytest.mark.parametrize("native_width", [32, 64])
+def test_native_index_width_preserves_exact_hold_and_rejects_wrong_storage(
+    monkeypatch, native_width
+):
+    """Simulate both np.intp widths without mutating global NumPy or slot construction."""
+    from control_lab.optimization.optimal_control import webgpu_initial_hold_cache as module
+
+    class NativeWidth:
+        intp = np.dtype(f"int{native_width}")
+
+        def __getattr__(self, name):
+            return getattr(np, name)
+
+    counts = MPCounts()
+    it = harmonic_vi_mp_training(_problem(), counts)
+    group = next(it)
+    try:
+        b, slot = group._batch, group.slots[0]
+        indices = slot.indices.astype(f"int{native_width}")
+        storage = type(slot._indices).capture(indices)
+        slot = replace(slot, _indices=storage)
+        assert len(storage.data) == len(indices) * indices.dtype.itemsize
+        monkeypatch.setattr(module, "np", NativeWidth())
+        c = InitialHoldCache(4 * 1024**2)
+        baseline = b.evaluate(group._score, slot.states, slot.commands)
+        for _ in range(2):
+            req = c.request(b, slot, 0)
+            assert req is not None
+            _same(baseline, b.evaluate(group._score, slot.states, slot.commands, _hold_request=req))
+        assert (c.hits, c.misses, c.refusals, c.skipped_rows) == (1, 1, 0, len(indices))
+        assert 0 < c.retained_bytes <= c.peak_bytes <= c.cap
+        # Exact native dtype and its physical length remain mandatory.
+        wrong_width = indices.astype(f"int{96 - native_width}")
+        for bad in (
+            type(storage).capture(wrong_width),
+            replace(storage, data=storage.data[:-1]),
+            replace(storage, data=storage.data + b"\0"),
+            replace(storage, shape=(len(indices), 1)),
+        ):
+            assert c.request(b, replace(slot, _indices=bad), 0) is None
+            assert c.retained_bytes == 0
+        assert c.refusals == 4
+        c.close()
+        assert c._closed and not c._entries
+    finally:
+        it.close()

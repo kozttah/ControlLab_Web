@@ -123,10 +123,15 @@ def _scratch_fits(batch, rows):
 def _slot_fits(batch, slot):
     rows = slot._indices.shape[0]
     n, nu = len(batch.model.state_lower), len(batch.model.action_lower)
+    # _slot_rows uses np.flatnonzero, whose indices have native np.intp
+    # width (32 bits in wasm32). Preserve their original bytes; the scratch
+    # bound still conservatively reserves eight bytes per index.
     return _scratch_fits(batch, rows) and all(
-        a.shape == shape and a.dtype == dtype and len(a.data) == 8 * int(np.prod(shape))
+        a.shape == shape
+        and a.dtype == dtype
+        and len(a.data) == dtype.itemsize * int(np.prod(shape))
         for a, shape, dtype in (
-            (slot._indices, (rows,), np.dtype("int64")),
+            (slot._indices, (rows,), np.dtype(np.intp)),
             (slot._states, (rows, n), np.dtype("float64")),
             (slot._commands, (rows, nu), np.dtype("float64")),
         )

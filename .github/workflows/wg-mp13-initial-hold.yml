@@ -1,10 +1,10 @@
-name: WG MP13 V3 bounded literal outcome diagnostic
+name: WG MP13 V4 native ABI corrected diagnostic
 on: workflow_dispatch
 permissions:
   contents: read
 env:
-  CANDIDATE_SHA: 'a53ae1b179baa9b64c590ee206a5e5fc42644bc9'
-  CANDIDATE_TREE: '7c9409a1b7b58db2a91f8b9033da68fc7afb8503'
+  CANDIDATE_SHA: '76c9defebb4db527a729a7e67372d201ac13092b'
+  CANDIDATE_TREE: '1178e7ca8ca6e5db13211e42ea21c626fcbcd94a'
   RUSTUP_TOOLCHAIN: '1.100.1'
 concurrency:
   group: wg-mp13-initial-hold-gate
@@ -34,8 +34,8 @@ jobs:
           printf '{"stage":"source","success":false}\n' > "$public/status.json"
           test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
           test "$(git write-tree)" = "$CANDIDATE_TREE"
-          test "$(sha256sum PROJECT_STATE.json | cut -d' ' -f1)" = 'bc056f4a6bbaf5898b94cb41365352a25a7182684685887d796634f45d328c8a'
-          test "$(sha256sum docs/architecture/FASE_13_WEBGPU_INTEGRACAO.md | cut -d' ' -f1)" = '23c5f489d8b23991e5db758fe0b8d2c1f982a96576ecebe0de698e28b884eda3'
+          test "$(sha256sum PROJECT_STATE.json | cut -d' ' -f1)" = '2727a9d057ea69dfb62a0848468127d019f63bf7b79e700e96016030da5d7720'
+          test "$(sha256sum docs/architecture/FASE_13_WEBGPU_INTEGRACAO.md | cut -d' ' -f1)" = '3a2065a977947fb7e56540d618a537ce79b67ef73663e3c1ea5c666e8c731f4c'
           test "$(sha256sum docs/audits/FASE_13_WEBGPU_MP04_RESULTADO_INCONCLUSIVO.md | cut -d' ' -f1)" = 'c91d3fe1424fab219a1ddcac0b955e4cf9e63203469a73b8757b9dca707ab0c0'
           test "$(git hash-object tests/oracles/test_webgpu_mp04_cases.py)" = '25caf46ce8679ec7afedb854e827fade246b6254'
           test "$(git hash-object tests/oracles/test_webgpu_mp04_compare.py)" = '388aacba93157305fec4b9105810c324a981d696'
@@ -65,7 +65,7 @@ jobs:
           test "$(git hash-object control_lab/optimization/optimal_control/actor_loss_train.py)" = '25985bbcf61a9c36e4583a7221b52206a9b225b6'
           test "$(git hash-object control_lab/optimization/optimal_control/harmonic_batch.py)" = '35beb3283bde818b9a14326742fb93e0c8dd2fad'
           test "$(git hash-object control_lab/optimization/optimal_control/webgpu_batch_continuation.py)" = '60dde6a881d9b5fb78bcfbd8c9bcb8b3251ca0da'
-          test "$(git hash-object control_lab/optimization/optimal_control/webgpu_initial_hold_cache.py)" = '9e0796b57b86295bf9a154c362dc54037c770436'
+          test "$(git hash-object control_lab/optimization/optimal_control/webgpu_initial_hold_cache.py)" = 'a37d6262b000b43c98dcf3bb749addd92f7509dd'
           test "$(git hash-object control_lab/optimization/optimal_control/webgpu_mp_stage.py)" = 'de8a632537aab59a3e03cfb199466e87438dc8cd'
           test "$(git hash-object control_lab/core/optimal_webgpu_mp_session.py)" = '955d06452d2b19b81fd9d7e99e4a3b78ad886142'
           test "$(git hash-object web/worker/optimal_webgpu_mp_kernel.ts)" = '1209373e4131106989f5cfa65d409da83d3dac79'
@@ -116,6 +116,7 @@ jobs:
           state=json.load(open('PROJECT_STATE.json'))
           records={a['wp_id']:a for a in state['work_packages']}
           assert records['WP-P13-WG-MP13-F9-INITIAL-HOLD-DIAG']['status']=='PENDING'
+          assert records['WP-P13-WG-MP14-F6-INITIAL-HOLD-INDEX-ABI']['status']=='ACCEPTED_BY_F9'
           assert records['WP-P13-WG-MP04-F9-SCIENCE-GATE']['status']=='PENDING'
           (Path(os.environ['RUNNER_TEMP'])/'mp13-public/identity.json').write_text(json.dumps({'source_sha':os.environ['CANDIDATE_SHA'],'source_tree':os.environ['CANDIDATE_TREE'],'manifest_sha256':hashlib.sha256(raw).hexdigest(),'assets':48,'browser':version}))
           PY

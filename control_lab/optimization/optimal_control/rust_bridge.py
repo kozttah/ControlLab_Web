@@ -1155,3 +1155,345 @@ def eval_sim_rk4_batch_native(graph, x, u, duration, *, mode, substeps, bounds):
     if rc != 0:
         raise InternalError(f"Erro na ABI Rust de simulação (código {rc}).")
     return y, stages, status
+
+
+_GPI_GN_REASONS = (
+    "accepted",
+    "no_admissible",
+    "no_free_coordinate",
+    "nonfinite_residual",
+    "stencil_inadmissible",
+    "flat_derivative",
+    "nonfinite_step",
+    "numerical_refinement_failure",
+    "backtracking_rejected",
+)
+_GPI_GN_REJECT_KEYS = (
+    "invalid_action",
+    "inadmissible_transition",
+    "invalid_cost",
+    "nonfinite_transition",
+    "invalid_critic",
+    "numerical_failure",
+    "no_q_improvement",
+)
+
+
+def eval_critic_mlp_forward_native(
+    widths: np.ndarray,
+    params: np.ndarray,
+    states: np.ndarray,
+    *,
+    state_lo: np.ndarray | None = None,
+    state_hi: np.ndarray | None = None,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Evaluate critic MLP forward in batch via Rust (`w = expit(logit)`, `logit`)."""
+    w_arr = np.ascontiguousarray(widths, dtype=np.int32)
+    p_arr = np.ascontiguousarray(params, dtype=np.float64)
+    x_arr = np.ascontiguousarray(states, dtype=np.float64)
+    if (
+        w_arr.ndim != 1
+        or w_arr.size < 2
+        or p_arr.ndim != 1
+        or x_arr.ndim != 2
+        or x_arr.shape[0] == 0
+        or x_arr.shape[1] != int(w_arr[0])
+        or int(w_arr[-1]) != 1
+    ):
+        raise ValidationError("Dimensões inválidas para lote do crítico MLP Rust.")
+    n, d = x_arr.shape
+    if (state_lo is None) != (state_hi is None):
+        raise ValidationError("Limites de estado parciais para o crítico MLP Rust.")
+    lo_c = np.ascontiguousarray(state_lo, dtype=np.float64) if state_lo is not None else None
+    hi_c = np.ascontiguousarray(state_hi, dtype=np.float64) if state_hi is not None else None
+    if lo_c is not None and hi_c is not None and (lo_c.shape != (d,) or hi_c.shape != (d,)):
+        raise ValidationError("Formato inválido dos limites de estado do crítico MLP Rust.")
+    f64p = ctypes.POINTER(ctypes.c_double)
+    i32p = ctypes.POINTER(ctypes.c_int32)
+    usize = ctypes.c_size_t
+    fn = load_native_lib().cl_critic_mlp_forward_batch
+    fn.argtypes = [usize, usize, usize, i32p, usize, f64p, f64p, f64p, f64p, f64p, f64p]
+    fn.restype = ctypes.c_int32
+    out_w = np.empty(n, dtype=np.float64)
+    out_l = np.empty(n, dtype=np.float64)
+    rc = fn(
+        n,
+        d,
+        len(w_arr),
+        w_arr.ctypes.data_as(i32p),
+        p_arr.size,
+        p_arr.ctypes.data_as(f64p),
+        lo_c.ctypes.data_as(f64p) if lo_c is not None else ctypes.cast(0, f64p),
+        hi_c.ctypes.data_as(f64p) if hi_c is not None else ctypes.cast(0, f64p),
+        x_arr.ctypes.data_as(f64p),
+        out_w.ctypes.data_as(f64p),
+        out_l.ctypes.data_as(f64p),
+    )
+    if rc != 0:
+        raise ValidationError(f"Forward do crítico MLP Rust falhou (código {rc}).")
+    return out_w, out_l
+
+
+def gpi_gn_propose_batch_native(
+    *,
+    lo: np.ndarray,
+    hi: np.ndarray,
+    origins: np.ndarray,
+    inc_actions: np.ndarray,
+    inc_y: np.ndarray,
+    inc_g: np.ndarray,
+    inc_w: np.ndarray,
+    inc_logit: np.ndarray,
+    inc_terminal: np.ndarray,
+    inc_valid: np.ndarray,
+    has_logit: bool,
+    eval_transitions: Any,
+    quad_stage: tuple[float, float, np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None = None,
+    critic_mlp: tuple[np.ndarray, np.ndarray, np.ndarray | None, np.ndarray | None] | None = None,
+    cancel: Any = None,
+    base_evals: np.ndarray | None = None,
+    base_rejects: list[dict[str, int]] | None = None,
+) -> tuple[list[Any], dict[str, int]]:
+    """Run full conventional GPI Gauss-Newton batch proposal natively in Rust."""
+    from .meshless_greedy import GreedyResult
+
+    lo_a = np.ascontiguousarray(lo, dtype=np.float64)
+    hi_a = np.ascontiguousarray(hi, dtype=np.float64)
+    orig_a = np.ascontiguousarray(origins, dtype=np.float64)
+    act_a = np.ascontiguousarray(inc_actions, dtype=np.float64)
+    y_a = np.ascontiguousarray(inc_y, dtype=np.float64)
+    g_a = np.ascontiguousarray(inc_g, dtype=np.float64)
+    w_a = np.ascontiguousarray(inc_w, dtype=np.float64)
+    l_a = np.ascontiguousarray(inc_logit, dtype=np.float64)
+    t_a = np.ascontiguousarray(inc_terminal, dtype=np.int32)
+    v_a = np.ascontiguousarray(inc_valid, dtype=np.int32)
+
+    if lo_a.ndim != 1 or hi_a.shape != lo_a.shape or orig_a.ndim != 2:
+        raise ValidationError("Buffers incompatíveis com a ABI Rust da proposta GN GPI.")
+    n, d = orig_a.shape
+    m = len(lo_a)
+    if (
+        not (1 <= n <= 128)
+        or not (1 <= d <= 20)
+        or not (1 <= m <= 8)
+        or act_a.shape != (n, m)
+        or y_a.shape != (n, d)
+        or g_a.shape != (n,)
+        or w_a.shape != (n,)
+        or l_a.shape != (n,)
+        or t_a.shape != (n,)
+        or v_a.shape != (n,)
+    ):
+        raise ValidationError("Buffers incompatíveis com a ABI Rust da proposta GN GPI.")
+
+    f64p = ctypes.POINTER(ctypes.c_double)
+    i32p = ctypes.POINTER(ctypes.c_int32)
+    usize = ctypes.c_size_t
+    null_f64 = ctypes.cast(0, f64p)
+    null_i32 = ctypes.cast(0, i32p)
+
+    callback_t = ctypes.CFUNCTYPE(
+        ctypes.c_int32,
+        ctypes.c_int32,
+        usize,
+        i32p,
+        f64p,
+        f64p,
+        f64p,
+        i32p,
+        f64p,
+        f64p,
+        i32p,
+    )
+
+    def callback(phase, k, ids_ptr, cmds_ptr, out_y, out_g, out_term, out_w, out_logit, out_status):
+        if cancel is not None and cancel():
+            from control_lab.diagnostics import CancelledError
+
+            raise CancelledError("Proposta GN GPI cancelada.")
+        if k == 0:
+            return 0
+        ids = np.ctypeslib.as_array(ids_ptr, shape=(k,)).copy()
+        cmds = np.ctypeslib.as_array(cmds_ptr, shape=(k * m,)).reshape(k, m).copy()
+        y_buf = np.ctypeslib.as_array(out_y, shape=(k * d,)).reshape(k, d)
+        g_buf = np.ctypeslib.as_array(out_g, shape=(k,))
+        term_buf = np.ctypeslib.as_array(out_term, shape=(k,))
+        w_buf = np.ctypeslib.as_array(out_w, shape=(k,))
+        l_buf = np.ctypeslib.as_array(out_logit, shape=(k,))
+        st_buf = np.ctypeslib.as_array(out_status, shape=(k,))
+        eval_transitions(phase, ids, cmds, y_buf, g_buf, term_buf, w_buf, l_buf, st_buf)
+        return 0
+
+    guarded, errors = _ffi_callback_firewall(callback)
+    native_cb = callback_t(guarded)
+
+    if quad_stage is not None:
+        dt_val, floor_val, lq, lr, x_ref, u_ref = quad_stage
+        lq_a = np.ascontiguousarray(lq, dtype=np.float64)
+        lr_a = np.ascontiguousarray(lr, dtype=np.float64)
+        xr_a = np.ascontiguousarray(x_ref, dtype=np.float64)
+        ur_a = np.ascontiguousarray(u_ref, dtype=np.float64)
+        if lq_a.shape != (d, d) or lr_a.shape != (m, m) or xr_a.shape != (d,) or ur_a.shape != (m,):
+            raise ValidationError("Fatores quadráticos incompatíveis com a ABI Rust GN GPI.")
+        has_quad = 1
+    else:
+        dt_val, floor_val = 0.0, 0.0
+        lq_a = lr_a = xr_a = ur_a = None
+        has_quad = 0
+
+    if critic_mlp is not None:
+        cw, cp, slo, shi = critic_mlp
+        cw_a = np.ascontiguousarray(cw, dtype=np.int32)
+        cp_a = np.ascontiguousarray(cp, dtype=np.float64)
+        if (slo is None) != (shi is None):
+            raise ValidationError("Limites de estado parciais para o crítico MLP na ABI GN GPI.")
+        slo_a = np.ascontiguousarray(slo, dtype=np.float64) if slo is not None else None
+        shi_a = np.ascontiguousarray(shi, dtype=np.float64) if shi is not None else None
+        if (
+            cw_a.ndim != 1
+            or not (2 <= len(cw_a) <= 10)
+            or int(cw_a[0]) != d
+            or int(cw_a[-1]) != 1
+            or cp_a.ndim != 1
+            or (
+                slo_a is not None
+                and shi_a is not None
+                and (slo_a.shape != (d,) or shi_a.shape != (d,))
+            )
+        ):
+            raise ValidationError("Descritor do crítico MLP incompatível com a ABI Rust GN GPI.")
+        c_layers = len(cw_a)
+        c_count = cp_a.size
+    else:
+        cw_a = cp_a = slo_a = shi_a = None
+        c_layers = 0
+        c_count = 0
+
+    out_actions = np.empty((n, m), dtype=np.float64)
+    out_scores = np.empty(n, dtype=np.float64)
+    out_gains = np.empty(n, dtype=np.float64)
+    out_reasons = np.empty(n, dtype=np.int32)
+    out_evals = np.empty(n, dtype=np.int32)
+    out_rejects = np.empty((n, len(_GPI_GN_REJECT_KEYS)), dtype=np.int32)
+    out_telemetry = np.empty(8, dtype=np.int32)
+
+    fn = load_native_lib().cl_gpi_gn_propose_batch
+    fn.argtypes = [
+        usize,
+        usize,
+        usize,
+        f64p,
+        f64p,
+        f64p,
+        f64p,
+        f64p,
+        f64p,
+        f64p,
+        f64p,
+        i32p,
+        i32p,
+        ctypes.c_int32,
+        ctypes.c_int32,
+        ctypes.c_double,
+        ctypes.c_double,
+        f64p,
+        f64p,
+        f64p,
+        f64p,
+        usize,
+        i32p,
+        usize,
+        f64p,
+        f64p,
+        f64p,
+        callback_t,
+        f64p,
+        f64p,
+        f64p,
+        i32p,
+        i32p,
+        i32p,
+        i32p,
+    ]
+    fn.restype = ctypes.c_int32
+
+    rc = fn(
+        n,
+        d,
+        m,
+        lo_a.ctypes.data_as(f64p),
+        hi_a.ctypes.data_as(f64p),
+        orig_a.ctypes.data_as(f64p),
+        act_a.ctypes.data_as(f64p),
+        y_a.ctypes.data_as(f64p),
+        g_a.ctypes.data_as(f64p),
+        w_a.ctypes.data_as(f64p),
+        l_a.ctypes.data_as(f64p),
+        t_a.ctypes.data_as(i32p),
+        v_a.ctypes.data_as(i32p),
+        1 if has_logit else 0,
+        has_quad,
+        float(dt_val),
+        float(floor_val),
+        lq_a.ctypes.data_as(f64p) if lq_a is not None else null_f64,
+        lr_a.ctypes.data_as(f64p) if lr_a is not None else null_f64,
+        xr_a.ctypes.data_as(f64p) if xr_a is not None else null_f64,
+        ur_a.ctypes.data_as(f64p) if ur_a is not None else null_f64,
+        c_layers,
+        cw_a.ctypes.data_as(i32p) if cw_a is not None else null_i32,
+        c_count,
+        cp_a.ctypes.data_as(f64p) if cp_a is not None else null_f64,
+        slo_a.ctypes.data_as(f64p) if slo_a is not None else null_f64,
+        shi_a.ctypes.data_as(f64p) if shi_a is not None else null_f64,
+        native_cb,
+        out_actions.ctypes.data_as(f64p),
+        out_scores.ctypes.data_as(f64p),
+        out_gains.ctypes.data_as(f64p),
+        out_reasons.ctypes.data_as(i32p),
+        out_evals.ctypes.data_as(i32p),
+        out_rejects.ctypes.data_as(i32p),
+        out_telemetry.ctypes.data_as(i32p),
+    )
+    if errors:
+        raise errors[0]
+    if rc != 0:
+        raise ValidationError(f"Falha na proposta GN GPI completa em Rust (código {rc}).")
+
+    results: list[Any] = []
+    for r in range(n):
+        reason_idx = int(out_reasons[r])
+        reason = (
+            _GPI_GN_REASONS[reason_idx]
+            if 0 <= reason_idx < len(_GPI_GN_REASONS)
+            else "numerical_refinement_failure"
+        )
+        valid_inc = bool(v_a[r])
+        rejs: dict[str, int] = dict(base_rejects[r]) if base_rejects is not None else {}
+        for j, key in enumerate(_GPI_GN_REJECT_KEYS):
+            val = int(out_rejects[r, j])
+            if val:
+                rejs[key] = rejs.get(key, 0) + val
+        prev_ev = int(base_evals[r]) if base_evals is not None else 0
+        results.append(
+            GreedyResult(
+                out_actions[r].copy() if valid_inc else None,
+                float(out_scores[r]),
+                prev_ev + int(out_evals[r]),
+                valid_inc,
+                reason,
+                float(out_gains[r]),
+                rejs,
+            )
+        )
+
+    telemetry = {
+        "gn_full_proposal_stencil_batches": int(out_telemetry[0]),
+        "gn_full_proposal_stencil_evals": int(out_telemetry[1]),
+        "gn_full_proposal_trial_batches": int(out_telemetry[2]),
+        "gn_full_proposal_trial_evals": int(out_telemetry[3]),
+        "gn_full_proposal_j_solve_rows": int(out_telemetry[4]),
+        "gn_full_proposal_accepted_rows": int(out_telemetry[5]),
+        "gn_full_proposal_native_critic_rows": int(out_telemetry[6]),
+        "gn_full_proposal_callback_batches": int(out_telemetry[7]),
+    }
+    return results, telemetry

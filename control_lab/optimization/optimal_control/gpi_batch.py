@@ -1,5 +1,7 @@
 """Internal, bounded Rust adapter for the conventional GPI held-step schedule."""
 
+from time import perf_counter_ns
+
 import numpy as np
 
 from control_lab.core.optimal_rust_contract import compile_expression_graph
@@ -35,6 +37,7 @@ class GPIBatch:
         )
         self.unit_cost = problem.cost is None
         self.counters: dict[str, int] = {}
+        self.trace: dict[str, int] | None = {} if kernels.get("trace_breakdown") is True else None
         faces = (model.target_lower, model.target_upper, model.state_lower, model.state_upper)
         self.faces = np.asarray(faces)
         self.face_tol = (
@@ -67,6 +70,7 @@ class GPIBatch:
             observed = self._gn_observer
             if gn_trial_or_stencil is True and callable(observed):
                 kernel = observed
+            t_k0 = perf_counter_ns() if self.trace is not None else 0
             y, _, valid, terminal = kernel(
                 self.graph,
                 None,  # Keep the conventional GPI's scalar cost evaluator for nonunit costs.
@@ -79,6 +83,10 @@ class GPIBatch:
                 t_lo=m.target_lower,
                 t_hi=m.target_upper,
             )
+            if self.trace is not None:
+                self.trace["rust_kernel_ns"] = (
+                    self.trace.get("rust_kernel_ns", 0) + perf_counter_ns() - t_k0
+                )
             if (
                 y.shape != x[ids].shape
                 or valid.shape != (len(ids),)
@@ -102,6 +110,7 @@ class GPIBatch:
             self.record("rust_rk4_rows", len(ids))
             # Roundoff in compiled expressions must not decide a grazing
             # terminal/domain endpoint. Batch face screening is conservative.
+            t_c0 = perf_counter_ns() if self.trace is not None else 0
             edge = np.zeros(len(ids), dtype=bool)
             for face in self.faces:
                 edge |= (np.abs(y - face) <= self.face_tol).any(1)
@@ -135,10 +144,19 @@ class GPIBatch:
                         results[i] = Transition(row, None, "invalid_cost", bool(hit))
                     else:
                         results[i] = Transition(row, cost, "ok", bool(hit))
+            if self.trace is not None:
+                self.trace["classification_cost_ns"] = (
+                    self.trace.get("classification_cost_ns", 0) + perf_counter_ns() - t_c0
+                )
         for i, result in enumerate(results):
             if result is None:
                 self.check()
+                t_c1 = perf_counter_ns() if self.trace is not None else 0
                 self.record("python_rk4_classification_rows", 1)
                 results[i] = m.transition(x[i], u[i], cancel_check=self.cancel)
+                if self.trace is not None:
+                    self.trace["classification_cost_ns"] = (
+                        self.trace.get("classification_cost_ns", 0) + perf_counter_ns() - t_c1
+                    )
         self.check()
         return results

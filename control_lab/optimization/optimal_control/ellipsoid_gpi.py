@@ -1,5 +1,7 @@
 """Conventional GPI: domain integration with a separately evaluated LQR region."""
 
+from time import perf_counter_ns
+
 import numpy as np
 
 from control_lab.core.optimal_rust_contract import compile_expression_graph
@@ -30,6 +32,7 @@ class EllipsoidGPI(GPIBatch):
         self.model, self.cancel = model, cancel
         self.terminal = problem.terminal_controller
         self.counters: dict[str, int] = {} if counters is None else counters
+        self.trace: dict[str, int] | None = {} if kernels.get("trace_breakdown") is True else None
         self.kernel = checked_domain_hold(kernels["domain_vi_fn"], self.counters)
         self.graph = compile_expression_graph(
             problem.dynamics, [v.name for v in (*problem.states, *problem.actions)]
@@ -60,6 +63,7 @@ class EllipsoidGPI(GPIBatch):
             self.check()
             selected = ids[begin : begin + width]
             retained = np.empty((len(selected), m.substeps, 4, len(m.state_lower)))
+            t_k0 = perf_counter_ns() if self.trace is not None else 0
             y, _, valid, _ = self.kernel(
                 self.graph,
                 None,
@@ -73,8 +77,13 @@ class EllipsoidGPI(GPIBatch):
                 t_hi=m.target_upper,
                 retained=retained,
             )
+            if self.trace is not None:
+                self.trace["rust_kernel_ns"] = (
+                    self.trace.get("rust_kernel_ns", 0) + perf_counter_ns() - t_k0
+                )
             self.record("rust_rk4_batches", 1)
             self.record("rust_rk4_rows", len(selected))
+            t_c0 = perf_counter_ns() if self.trace is not None else 0
             endpoint = y[valid]
             hits, close_to_terminal = self.terminal.classify_many(endpoint)
             # Keep the original domain result near machine-rounding faces.
@@ -114,10 +123,19 @@ class EllipsoidGPI(GPIBatch):
                 else:
                     rows[i] = Transition(row, cost, "ok", bool(hit))
                     self.accepted_hold()
+            if self.trace is not None:
+                self.trace["classification_cost_ns"] = (
+                    self.trace.get("classification_cost_ns", 0) + perf_counter_ns() - t_c0
+                )
         for i, row in enumerate(rows):
             if row is None:
                 self.check()
+                t_c1 = perf_counter_ns() if self.trace is not None else 0
                 self.record("python_rk4_classification_rows", 1)
                 rows[i] = m.transition(x[i], u[i], cancel_check=self.cancel)
+                if self.trace is not None:
+                    self.trace["classification_cost_ns"] = (
+                        self.trace.get("classification_cost_ns", 0) + perf_counter_ns() - t_c1
+                    )
         self.check()
         return rows

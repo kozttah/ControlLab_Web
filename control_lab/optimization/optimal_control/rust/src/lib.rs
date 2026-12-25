@@ -1,6 +1,7 @@
 //! ControlLab Web Phase 13 generic optimal-control numerical kernel.
 
 pub mod actor;
+pub mod gpi_gn;
 mod greedy_abi;
 pub mod howard;
 mod network;

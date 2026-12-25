@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from itertools import product
 from math import ceil
-from time import perf_counter
+from time import perf_counter, perf_counter_ns
 
 import numpy as np
 from scipy.special import expit
@@ -571,13 +571,21 @@ def train_meshless_gpi(
         from .ellipsoid_gpi import ELLIPSOID_RETAIN_BYTES
 
         gpi_batch_bytes += 3 * ELLIPSOID_RETAIN_BYTES
+    full_gn_requested = (
+        rust_gpi_kernels is not None
+        and rust_gpi_kernels.get("conventional_gn_full_proposal") is True
+    )
+    if full_gn_requested and not callable(rust_gpi_kernels.get("gpi_gn_propose_fn")):
+        raise ValidationError("Proposta GN GPI completa em Rust requer gpi_gn_propose_fn.")
+    full_gn = full_gn_requested and problem.use_gauss_newton
     batch_gn = (
         rust_gpi_kernels is not None
+        and not full_gn
         and rust_gpi_kernels.get("conventional_gn_batches") is True
         and problem.use_gauss_newton
     )
-    if batch_gn:
-        # Live suspended stencils retain their Jacobian, residuals and inputs.
+    if batch_gn or full_gn:
+        # Live suspended stencils or Rust GN scratch retain Jacobian, residuals and inputs.
         n, m = len(problem.states), len(problem.actions)
         gpi_batch_bytes += min(spec.batch_size, GPI_BATCH_ROWS) * (
             16_384 + 8 * 3 * (2 * n + m + 3) * m
@@ -610,6 +618,14 @@ def train_meshless_gpi(
     else:
         batch = None
         actor_kernels = None
+    trace_breakdown = (
+        rust_gpi_kernels is not None and rust_gpi_kernels.get("trace_breakdown") is True
+    )
+    trace_state: dict[str, int] | None = (
+        batch.trace
+        if (batch is not None and getattr(batch, "trace", None) is not None)
+        else ({} if trace_breakdown else None)
+    )
     rng = np.random.default_rng(spec.seed)
     samples = model.sample_splits(spec.points, spec.validation_points, 1, spec.seed)
     x, val = np.asarray(samples["train"]), np.asarray(samples["validation"])
@@ -634,7 +650,7 @@ def train_meshless_gpi(
             {
                 **actor_kernels,
                 "counters": batch.counters,
-                "ellipsoid_pre_adam_guard": ellipsoid or batch_gn,
+                "ellipsoid_pre_adam_guard": ellipsoid or batch_gn or full_gn,
             },
             cancel,
         )
@@ -727,6 +743,7 @@ def train_meshless_gpi(
 
     cost = problem.cost
     stage_factor = None
+    quad_stage_tuple = None
     if all(
         hasattr(cost, name)
         for name in ("q", "r", "constant", "state_reference", "action_reference")
@@ -738,6 +755,7 @@ def train_meshless_gpi(
 
         lq, lr = factor(cost.q), factor(cost.r)
         xr, ur = np.asarray(cost.state_reference), np.asarray(cost.action_reference)
+        quad_stage_tuple = (problem.dt, float(cost.constant), lq, lr, xr, ur)
 
         def stage_factor(xi, u, yi, integrated):
             h = problem.dt
@@ -858,26 +876,37 @@ def train_meshless_gpi(
                 return None
             return lambda u, y, g: stage_factor(xi, u, y, g)
 
-        if not batch_gn:
+        if not batch_gn and not full_gn:
             for xi, old, candidates, score_step in rows:
-                yield (
-                    old,
-                    greedy_action(
-                        model.action_lower,
-                        model.action_upper,
-                        old,
-                        candidates,
-                        score_step,
-                        value,
-                        use_gauss_newton=problem.use_gauss_newton,
-                        logit=logit,
-                        stage_residual=residual_for(xi),
-                    ),
+                t_g0 = (
+                    perf_counter_ns()
+                    if (trace_state is not None and problem.use_gauss_newton)
+                    else 0
                 )
+                res = greedy_action(
+                    model.action_lower,
+                    model.action_upper,
+                    old,
+                    candidates,
+                    score_step,
+                    value,
+                    use_gauss_newton=problem.use_gauss_newton,
+                    logit=logit,
+                    stage_residual=residual_for(xi),
+                )
+                if trace_state is not None and problem.use_gauss_newton:
+                    trace_state["host_gn_j_solve_ns"] = (
+                        trace_state.get("host_gn_j_solve_ns", 0) + perf_counter_ns() - t_g0
+                    )
+                yield old, res
             return
         from itertools import islice
 
-        from .conventional_gn_batch import drive_gn_requests
+        from .conventional_gn_batch import (
+            drive_gn_requests,
+            pack_critic_mlp,
+            run_full_gpi_gn_batch,
+        )
         from .meshless_greedy import greedy_action_requests
 
         def transitions(x, u):
@@ -899,6 +928,42 @@ def train_meshless_gpi(
                 batch.record("gn_batched_rk4_batches", native_batches)
             return [greedy_terminal(record_transition(tr, "greedy")) for tr in results]
 
+        if full_gn:
+            critic_mlp_packed = pack_critic_mlp(critic, model)
+            gn_propose_fn = rust_gpi_kernels["gpi_gn_propose_fn"]
+
+            def terminal_override(y):
+                if hasattr(problem, "terminal_controller") and _inside(problem, y):
+                    return (
+                        float(problem.terminal_value(y)),
+                        float(np.log(max(problem.terminal_controller.value(y), 1e-300))),
+                    )
+                return None
+
+            while chunk := list(islice(rows, block)):
+                outcomes = run_full_gpi_gn_batch(
+                    lo=model.action_lower,
+                    hi=model.action_upper,
+                    chunk=chunk,
+                    transitions=transitions,
+                    value=value,
+                    logit=logit,
+                    gn_propose_fn=gn_propose_fn,
+                    check=batch.check,
+                    quad_stage=quad_stage_tuple,
+                    critic_mlp=critic_mlp_packed,
+                    terminal_override=terminal_override
+                    if hasattr(problem, "terminal_controller")
+                    else None,
+                    record=batch.record,
+                    trace=trace_state,
+                )
+                accepted = sum(result.gn_accepted for result in outcomes)
+                if accepted:
+                    batch.record("gn_accepted_rows", accepted)
+                yield from zip((row[1] for row in chunk), outcomes, strict=True)
+            return
+
         while chunk := list(islice(rows, block)):
             sessions = [
                 greedy_action_requests(
@@ -914,12 +979,15 @@ def train_meshless_gpi(
                 )
                 for xi, old, candidates, score_step in chunk
             ]
+            driver_kwargs = {"record": batch.record}
+            if trace_state is not None:
+                driver_kwargs["trace"] = trace_state
             outcomes = drive_gn_requests(
                 np.asarray([row[0] for row in chunk]),
                 sessions,
                 transitions,
                 batch.check,
-                record=batch.record,
+                **driver_kwargs,
             )
             accepted = sum(result.gn_accepted for result in outcomes)
             if accepted:
@@ -1112,6 +1180,7 @@ def train_meshless_gpi(
             }
     else:
         diagnostic_problem = problem
+    t_diag = perf_counter_ns() if trace_state is not None else 0
     battery = (
         dict(
             status="incomplete",
@@ -1130,8 +1199,53 @@ def train_meshless_gpi(
             sim_kernels=None if ellipsoid else sim_kernels,
         )
     )
+    if trace_state is not None:
+        trace_state["diagnose_ns"] = trace_state.get("diagnose_ns", 0) + perf_counter_ns() - t_diag
+    trace_payload = {}
+    if trace_breakdown and trace_state is not None:
+        has_host_cost = bool(problem.cost is not None)
+        has_host_terminal = ellipsoid
+        executed_full_gn = bool(
+            batch is not None and batch.counters.get("gn_full_proposal_j_solve_rows", 0) > 0
+        )
+        if not problem.use_gauss_newton:
+            gn_mode = "off"
+            full_signed = False
+        elif full_gn:
+            if stopped or not executed_full_gn:
+                gn_mode = "incomplete_cancelled"
+            elif has_host_cost and has_host_terminal:
+                gn_mode = "partial_native_with_host_cost_and_terminal"
+            elif has_host_cost:
+                gn_mode = "partial_native_with_host_cost"
+            elif has_host_terminal:
+                gn_mode = "partial_native_with_host_terminal"
+            else:
+                gn_mode = "native_j_solve_with_host_callbacks"
+            # Per FASE_13_RUST_MAX (06-F6-TRACE), incumbent selection and transition
+            # callbacks still traverse host Python until resident integration (08-10),
+            # so full capability is not signed while any host parcel remains.
+            full_signed = False
+        elif batch_gn:
+            gn_mode = "batched_rk4_host_j_solve"
+            full_signed = False
+        else:
+            gn_mode = "scalar_host"
+            full_signed = False
+        gn_rust_only_ns = int(trace_state.get("rust_gn_proposal_only_ns", 0)) if full_gn else 0
+        trace_payload["gpi_trace_breakdown"] = {
+            "rust_kernel_ns": int(trace_state.get("rust_kernel_ns", 0)) + gn_rust_only_ns,
+            "rust_gn_proposal_ns": gn_rust_only_ns,
+            "classification_cost_ns": int(trace_state.get("classification_cost_ns", 0)),
+            "callbacks_ns": int(trace_state.get("callbacks_ns", 0)),
+            "diagnose_ns": int(trace_state.get("diagnose_ns", 0)),
+            "host_gn_j_solve_ns": int(trace_state.get("host_gn_j_solve_ns", 0)),
+            "gn_proposal_mode": gn_mode,
+            "full_capability_signed": full_signed,
+        }
     return dict(
         **terminal_evidence,
+        **trace_payload,
         status="cancelled" if stopped or battery["status"] == "incomplete" else "completed",
         use_gauss_newton=problem.use_gauss_newton,
         seed=spec.seed,

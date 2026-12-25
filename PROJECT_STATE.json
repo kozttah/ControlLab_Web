@@ -50,7 +50,8 @@
       "2026-12-20": 39,
       "2026-12-21": 26,
       "2026-12-23": 1,
-      "2026-12-24": 12
+      "2026-12-24": 12,
+      "2026-12-25": 1
     }
   },
   "audit_reference": {
@@ -7616,8 +7617,12 @@
         "WP-P13-WG-MP11-F6-INITIAL-HOLD-CACHE"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f1/test_webgpu_mp_contract.py tests/unit/f1/test_webgpu_mp_initial_hold_reservation.py",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/FASE_13_WEBGPU_INTEGRACAO.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_INTEGRACAO.md",
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-WG-MP12-F1-INITIAL-HOLD-RESERVATION.md",
+      "assessed_commit": "f7ef829db0e2d5888a9ba6644134969ab4b3c795",
+      "acceptance_scope": "private_cpython_exact_initial_hold_cache_modelled_reservation_desktop_6d2_default_off_preserve_original_transport_no_worker_speed_public_or_auto_claim"
     },
     {
       "wp_id": "WP-P13-WG-MP13-F9-INITIAL-HOLD-DIAG",
@@ -7694,6 +7699,15 @@
       "evidence_ref": "docs/audits/handoffs/WP-P13-WG-MP11-F6-INITIAL-HOLD-CACHE.md",
       "reviewer": "F9",
       "notes": "52/52 testes; traço e Adam bit a bit, 190→65 integrações iniciais; MP12/MP13 pendentes, sem desempenho temporal/físico ou promoção."
+    },
+    {
+      "date": "2026-12-24",
+      "audit_id": "F9-WG-MP12-V2-PRIVATE-RESERVATION",
+      "base_commit": "f7ef829db0e2d5888a9ba6644134969ab4b3c795",
+      "verdict": "accepted_private_cpython_engineering",
+      "evidence_ref": "docs/audits/handoffs/WP-P13-WG-MP12-F1-INITIAL-HOLD-RESERVATION.md",
+      "reviewer": "F9",
+      "notes": "58/58 testes; reserva modelada e sessão privada CPython par exato, cap 40.349.864 bytes; sem alterar transporte; MP13 pendente, sem desempenho temporal/físico ou promoção."
     }
   ],
   "release_governance": {

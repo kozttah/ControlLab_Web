@@ -17,6 +17,8 @@ from .optimal_rust_contract import validate_expression_graph
 VERSION = "optimal-webgpu-mp-session/1.0"
 _MAX_BYTES = 256 * 1024**2
 _MAX_ROWS = 1 << 24
+# Match the reviewed MP11 preflight model; any changed bound requires re-review.
+_HOLD_TRANSIENT_V1 = 2 * 1024**2
 _REASONS = frozenset(
     {
         "adapter_unavailable",
@@ -82,6 +84,90 @@ def _array(value: Any, dtype: Any, shape: tuple[int, ...]) -> bool:
         and value.shape == shape
         and value.flags.c_contiguous
     )
+
+
+def _transport_estimate(raw_bytes: int, rows: int, nx: int) -> int:
+    return 8 * (raw_bytes + rows * (8 + nx) * 4 + rows * 32) + 4096
+
+
+def _hold_cache_reservation(
+    parsed: Any, reference_bytes: int, limit: int, caller_transport_bytes: int, requested: int
+) -> int:
+    """Modeled additional retained bytes, never a measurement or a route decision.
+
+    Reserve the original (unclipped) bridge allowance twice for old and new
+    stages coexisting through resume, including persistent native buffers.
+    Reserve two worst structural descriptors as well: export happens before
+    the transport guard and an oversized export must retain its old fallback.
+    The independent scratch allowance covers flattened f64 slots, masks,
+    seen/candidate/score arrays and their transient copies for both stages.
+    Ledger allowance follows the unchanged F7 receipt cap, plus one receipt.
+    The reference budget includes the ordinary live reverse tape, so the F6
+    retained cache must fit independently, even during a fresh hold miss.
+    Reserve the MP11-owned bound for transient key construction/validation,
+    accounting and masks, separately from committed retained bytes. Reserve
+    another full cache cap for admission and dictionary resize coexistence.
+    Without a valid version-matched bound do not enable the experiment.
+    These are modeled conservative byte terms, not a physical heap/RSS bound.
+    """
+    if (
+        not requested
+        or parsed.profile != "desktop"
+        or (len(parsed.states), len(parsed.actions)) != (6, 2)
+        or parsed.substeps != 1
+        or not 0 < parsed.dt <= 1
+    ):
+        return 0
+    from .optimal_rust_contract import compile_expression_graph
+
+    # The original harmonic width is bounded by 512, regardless of graph.
+    width = min(512, max(parsed.training.points, parsed.training.validation_points))
+    try:
+        from control_lab.optimization.optimal_control.webgpu_initial_hold_cache import (
+            INITIAL_HOLD_TRANSIENT_BUDGET,
+            initial_hold_cache_transient_bytes,
+        )
+
+        transient = initial_hold_cache_transient_bytes(parsed, width)
+        if (
+            type(INITIAL_HOLD_TRANSIENT_BUDGET) is not int
+            or INITIAL_HOLD_TRANSIENT_BUDGET != _HOLD_TRANSIENT_V1
+            or type(transient) is not int
+            or transient != _HOLD_TRANSIENT_V1
+        ):
+            return 0
+        symbols = [v.name for v in (*parsed.states, *parsed.actions)]
+        ir = validate_expression_graph(compile_expression_graph(parsed.dynamics, symbols))
+        ir_bytes = len(_json(ir))
+    except (
+        ImportError,
+        ResourceLimitError,
+        ValidationError,
+        MemoryError,
+        TypeError,
+        ValueError,
+        OverflowError,
+    ):
+        # The cache is optional; unsupported estimation cannot change admission.
+        return 0
+    nx, nu = 6, 2
+    # The original harmonic width is <=512; five initial and three descent
+    # slots can each contain every row, independent of duplicates/validity.
+    rows = width * max(1 + 2 * nu, 3)
+    parameter_elements = nx * 14 + 14 + 14 * 14 + 14 + 14 + 1
+    raw_bytes = 4 * (rows * (nx + nu + 2) + 6 * nx + 2 * nu + parameter_elements) + ir_bytes
+    descriptor = _transport_estimate(raw_bytes, rows, nx)
+    stage_scratch = 32 * width * (1 + 2 * nu + 3) * (nx + nu + 8) * 8
+    ledger = min(100_000 * 512, caller_transport_bytes // 4 + 512)
+    residual = limit - (
+        reference_bytes
+        + 2 * caller_transport_bytes
+        + 2 * descriptor
+        + stage_scratch
+        + ledger
+        + transient
+    )
+    return min(requested, max(0, residual // 2))
 
 
 def _snapshot(raw: dict[str, Any], max_bytes: int) -> tuple[dict[str, Any], int, str]:
@@ -161,7 +247,7 @@ def _snapshot(raw: dict[str, Any], max_bytes: int) -> tuple[dict[str, Any], int,
     # Explicit conservative transport plan: resident descriptor, export copies,
     # JS/GPU/staging buffers, readback copies and validation scratch. Not RSS.
     raw_bytes = sum(a.nbytes for a in arrays) + len(ir_bytes)
-    estimated = 8 * (raw_bytes + n * (8 + nx) * 4 + n * 32) + 4096
+    estimated = _transport_estimate(raw_bytes, n, nx)
     if estimated > max_bytes:
         raise ResourceLimitError(
             "Limite de transporte MP excedido.", parameters={"estimated_bytes": estimated}
@@ -210,6 +296,7 @@ class _Session:
     avoided: int = 0
     _accepted_readback: bool = False
     fallback_reasons: dict[str, int] = field(default_factory=dict)
+    initial_hold_cache_bytes: int = 0
 
 
 _sessions: dict[str, _Session] = {}
@@ -238,7 +325,13 @@ def _cancel(session: str, s: _Session) -> None:
 
 
 def begin_mp_vi(
-    owner: str, problem: dict[str, Any], max_bytes: int, progress: Any = None, cancelled: Any = None
+    owner: str,
+    problem: dict[str, Any],
+    max_bytes: int,
+    progress: Any = None,
+    cancelled: Any = None,
+    *,
+    initial_hold_cache_bytes: int = 0,
 ) -> str:
     """Trusted private Worker call, not a RPC preference or GPU attestation."""
     from .meshless import MeshlessProblem
@@ -250,6 +343,8 @@ def begin_mp_vi(
     _require(type(owner) is str and 0 < len(owner) <= 128, "Proprietário MP inválido.")
     _require(not _sessions and not _opening, "Já existe uma sessão MP ativa.")
     _require(_integer(max_bytes, _MAX_BYTES) and max_bytes > 0, "Limite MP inválido.")
+    _require(_integer(initial_hold_cache_bytes, _MAX_BYTES), "Limite privado do cache MP inválido.")
+    caller_transport_bytes = max_bytes
     _opening = True
     try:
         if cancelled is not None and cancelled():
@@ -266,11 +361,23 @@ def begin_mp_vi(
         )
         reference = budget(parsed, critic_only=True)
         limit = (64 if parsed.profile == "mobile" else 256) * 1024**2
-        max_bytes = min(max_bytes, max(0, limit - int(reference["estimated_bytes"])))
+        reference_bytes = int(reference["estimated_bytes"])
+        max_bytes = min(max_bytes, max(0, limit - reference_bytes))
+        cache_bytes = _hold_cache_reservation(
+            parsed, reference_bytes, limit, caller_transport_bytes, initial_hold_cache_bytes
+        )
         counts = MPCounts()
-        driver = harmonic_vi_mp_training(parsed, counts, progress=progress, cancelled=cancelled)
+        driver = harmonic_vi_mp_training(
+            parsed,
+            counts,
+            progress=progress,
+            cancelled=cancelled,
+            **({"initial_hold_cache_bytes": cache_bytes} if cache_bytes else {}),
+        )
         token = secrets.token_hex(32)
-        _sessions[token] = _Session(owner, driver, counts, cancelled, max_bytes)
+        _sessions[token] = _Session(
+            owner, driver, counts, cancelled, max_bytes, initial_hold_cache_bytes=cache_bytes
+        )
         return token
     finally:
         _opening = False

@@ -7781,14 +7781,17 @@
         "WP-P13-WG-MP17-F6-DESCENT-REPLAY"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && npm --prefix web run build && python -m pytest -q tests/oracles/test_webgpu_mp_descent_replay_gate.py",
-      "status": "PENDING",
+      "status": "BLOCKED_NEEDS_ARGON",
       "origin_ref": "docs/architecture/FASE_13_WEBGPU_INTEGRACAO.md",
       "acceptance_requirements": [
         "Prospectivamente fixar source/tree, release manifest, wheel/NumPy/Pyodide/Node exatos, corpus e hashes raw/typed/splits/seed antes de execução; baseline privado OFF independente e candidato ON mesmos dados/callbacks. Gate pytest deve exigir execuções reais CPython e Node/Pyodide WASM32, não apenas mocks, sem skips. Frozen VANT mobile 6D s0/u2 (raw 7abc228e..., typed d95ac267...), sementes adicionais 9/17, corpus 6D de empate/boundary/no-proposal/unresolved, singularidade/invalid/terminal/stale/zero/overflow, testes de cancelamento antes e durante blocos, capzero/limite/recusa e restantes perfis (12/20 negativos: rota original não acelerada). Nenhum requisito científico de 12/20 positivo.",
         "Comparar bitwise todos scores/sucessor/gradientes/flags efetivamente consumidos e amostras elegíveis descartadas, decisão/ordem/trace lógico, valores/critico/Adam/RNG/resíduos/ações/trajetórias/chegada/permanência/admissibilidade, resultados e contadores originais; excluir somente campos temporais conhecidos, sem novas tolerâncias ou oracle gerado pelo candidato. Testar adversários e cancelamento/tape/proxy/memória/liberação independentes. Contabilizar precompute efetivo inclusive descartes, integração/ref/exatos; registrar bytes modelados e pico, não chamar de RSS.",
         "Local Node CPython timing exploratório após prova, 5 pares alternados, warm/cold separados, mediana/IQR e mesma carga/seed; meta de engenharia 3x mas gate de decisão de prosseguir exige ganho mediano >1,5× sobre MP OFF local e IQR/consistência não contraditórios. Se não houver ganho ou paridade, registrar negativo, não iniciar MP19 sem decisão. Não há qualificação física/Worker/MP04/MP05/Auto. Manter originais; nenhum recibo de usuário bruto publicado.",
         "F9 testa granularidade/limites e lifetime da reserva tape 8.384.000 B, recusa de grafo/width não-pinado, counters 103 chunks/max63 lanes/5.472 tentativas/3.842 válidas/2.948 consumidas como evidência histórica do scratch, sem torná-los golden universal ou impor contagens artificiais. Testar cap0, limite inferior, cancelamento durante lote, cleanup e não coexistência de tape com replay integral. Tracemalloc CPython F6 de todos 103 blocos: pico máximo 308.222 B, retido 74.688 B; não equivale à memória física/WASM32 nem prova cota. 12D exploratório 1,47× (6.482 checks exatos), 20D parcial; não ampliar piloto."
-      ]
+      ],
+      "f9_review": "blocked_by_gate",
+      "assessed_commit": "3f4ad1152d832daf9dd663001db4a6a9b5892bcb",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-WG-MP18-F9-DESCENT-REPLAY-GATE.md"
     },
     {
       "wp_id": "WP-P13-WG-MP19-F1-DESCENT-REPLAY-SESSION",

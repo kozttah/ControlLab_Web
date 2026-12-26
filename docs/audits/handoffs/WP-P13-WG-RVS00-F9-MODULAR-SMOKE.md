@@ -1,0 +1,32 @@
+# Parecer independente F9 — WP-P13-WG-RVS00 (primeira execução isolada)
+
+## Decisão
+**PASS funcional experimental no adaptador WebGPU de software, sem aceite formal do WP.** A composição modular residente executou efetivamente os dois perfis sintéticos congelados, com os quatro fixtures completos, na primeira tentativa. Não é medição de ganho, teste em GPU física, validação do Worker de produção, qualificação de política de controle, promoção do Automático nem autorização para publicar a implementação. O pacote permanece PENDING: o comando literal de aceite não passa pelo formatador global, por dívida externa à frente.
+
+## Identidade e origem da prova
+- GitHub Actions, execução 51966404686, job 160671050723: todos os 13 passos concluídos com sucesso; checkout imutável main commit 4f6ec4ccae5c8dd5b004dcafe745aa863ab549d2, tree 838043831bf29c049b5b3d53399f30dc7f464ac5. Verificados diretamente os metadados e logs do job e a identidade atual da main.
+- Artefato 17919341688, ZIP 1.845 bytes, SHA256 db4af0bb5576c93510b0b3684928556611d829d08b541142b865a786bde7dd90. Teste CRC íntegro, membro único receipt.json (7.326 bytes), SHA256 1ec170e49a079003f275141f6ac4eb201472488041eda83207b56f33aac57d4d. JSON completo, success=true, software=true, normal_refusal=true, identidade de commit/tree exata.
+- Manifesto fonte 33327b6cdf978bd856ac0e8f6fc7c4f0f5d0dbcab11989db8da394950042c19f (12 entradas verificadas); browser_gate.py 800cb425f04bd4f73853965dcbca80529fae3fb9dd9ec2340bcb9d24e53daa85. Chromium 151.0.7922.34. Os testes estático (host mock), CPU de ordenação e adversários CPU foram executados antes do browser; os quatro fixtures/oráculos não foram alterados. Preservados os três insucessos históricos de RVI00 e seus limites; nova arquitetura e novos contadores foram congelados antes do despacho real.
+
+## Evidência numérica independente
+Valores máximos por fixture na comparação all_vjp com a referência congelada (p95 relativo na quinta coluna):
+| Fixture | score | endpoint | gradiente | rel95 | regret máx./p95 |
+|---|---:|---:|---:|---:|---:|
+| ring inicial | 1,21027e-7 | 4,47504e-7 | 1,36661e-7 | 1,57537e-6 | 0 / 0 |
+| ring descida | 1,19209e-7 | 4,38078e-7 | 1,34110e-7 | 1,44041e-6 | 0 / 0 |
+| VANT inicial | 2,38419e-7 | 6,31809e-6 | 2,71946e-7 | 3,02632e-6 | 0 / 0 |
+| VANT descida | 2,38419e-7 | 6,29900e-6 | 2,38818e-7 | 3,36936e-6 | 0 / 0 |
+
+Todos abaixo dos limites congelados (1e-4, e regret95 1e-5); regret local à etapa, sem incumbente. A busca residente reproduziu exatamente ação, score e gradiente da busca estrita independente no mesmo shader FP32 (erro zero em ambas as fixtures iniciais). Ring: 81 origens, 405 candidatos iniciais válidos, 162 candidatos de descida, 81 VJPs iniciais e 81 finais, 17 empates iniciais e 17 finais verificados. VANT: 131 origens, 655 candidatos iniciais (257 válidos), 69 origens com candidato válido, 150 candidatos de descida (114 válidos em 48 origens), 69 VJPs iniciais e 69 finais, 11 empates iniciais e 12 finais. Os contadores científicos coincidem com a reconstrução independente por all_vjp, incluindo ausência de candidato. Os adversários CPU demonstram a regra de comparação estrita, empates, ausência de proposta e seleção de score válido com gradiente não finito sem fallback ao segundo candidato. O último é testemunho CPU, não novo ensaio WGSL.
+
+## Prova física de chamadas da API nativa no browser de software (não GPU física)
+A testemunha interceptou métodos WebGPU reais e validou 116 eventos, ordem exata e ausência de leitura intermediária. Cada greedy executou seis passes (score inicial y=5, redução inicial, VJP inicial, score descida y=3, redução final, VJP final) em um encoder, um submit, uma cópia e um map/getMappedRange/unmap. Em cada perfil houve cinco pipelines assíncronos, três módulos e cinco buffers residentes, com reuso na descida. Os dois perfis somaram 20 dispatches, 10 submits/cópias/maps/getMappedRange/unmaps, 14 writeBuffer, 10 createBuffer/10 destroy, 10 pipelines assíncronos e zero síncronos/indiretos, 6 módulos e 6 consultas de compilação, 2 bind groups/layouts, exatamente conforme a arquitetura registrada. Alocação ring 1.787.640 B, VANT 1.787.604 B (limite experimental 32 MiB; não é memória total do browser); uploads/downloads ring 41.812/117.936 B, VANT 58.172/169.232 B; estes incluem chamadas de oráculo/controle. Não inferir redução percentual de tempo a partir de contadores.
+- Compilação: zero erros, avisos e mensagens informativas em ambos. Inicialização 23.182 ms ring e 26.386 ms VANT sob limite diagnóstico de 75.000 ms, sem perda de dispositivo na execução positiva. Esses tempos incluem compilação em software e não são benchmark de desempenho; não comparar com tempo interrompido da V3.
+- Todos os oito negativos reais aprovados (limite de memória, cancelamento pré-init, reinicialização, entrada não finita, cancelamento de execução, perda de dispositivo deliberada, fechamento e tentativa de executar fechado); zero erros page/console/uncaptured nos positivos e negativos.
+
+## Bloqueio formal e encaminhamento
+O comando literal registrado inclui python scripts/project_governance.py e python scripts/check_python_format.py antes do diagnóstico. Com Ruff 0.11.13, o formatador retorna exit 1, exclusivamente:
+`tests/performance/epi_webgpu/verify_epi24_python_oracle.py: 8 unbaselined formatting block(s)`.
+Para eliminar dúvida de versão, o EPI blob remoto da main 4f6ec4cc é b346df66808391f6d2e460b245b6d95ec36f5e54, idêntico ao local testado; script de formatação a603c6410aad701fc605021345bf95f620aef9c3, baseline 9c1978548b02c71cf7ba46958331f378aa6904ad e pyproject da41a1b299c08d5c9027a85aa803d7980cbcd5b3 também idênticos. Nenhum erro de formatação RVS. Não editar EPI, não alterar baseline para absorver dívida nova, não desabilitar o gate. Encaminhar aos responsáveis Work/Neon: correção somente de formatação Ruff no próprio arquivo, com revisão do diff e push main, sem efeito semântico; comunicar SHA. F9 deve verificar a mesma literal completa em main com correção externa e fonte experimental intacta antes de aceitar RVS00. Nenhuma repetição do diagnóstico isolado é necessária agora. Próximo passo após o aceite formal: prospectar pacote distinto de medida física experimental alinhada e comparação em dispositivo real, sem antecipar cobertura de Worker ou Auto.
+
+F9 independente da implementação; nenhum arquivo de produção, EPI, stable ou configuração Automático modificado na auditoria.

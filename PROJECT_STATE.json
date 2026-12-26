@@ -52,7 +52,7 @@
       "2026-12-23": 1,
       "2026-12-24": 12,
       "2026-12-25": 4,
-      "2026-12-26": 4
+      "2026-12-26": 5
     }
   },
   "audit_reference": {
@@ -7905,13 +7905,17 @@
         "WP-P13-WG-MP10-F9-OPT-DIAG"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f6/test_webgpu_rvi_reference.py tests/unit/f6/test_webgpu_mp_science.py",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/FASE_13_WEBGPU_VI_RESIDENTE.md",
       "acceptance_requirements": [
         "Definir semântica inicial 6D/2u caixa, unitário, RK4 substeps1, MLP14–14, busca gulosa nominal, bordas e descida normalizada conforme método atual, sem GN neste piloto, score harmônico, VJP, redução/Adam, inicialização, etapas, ordem de redução e desempate explícitos; oráculo analítico independente F9 para limites, tie, singularidade/nonfinite, score e gradiente; congelar tolerâncias antes dos resultados. Separar f32 aproximado de f64 exato, não alterar funções históricas.",
         "Referencia CPU FP64 e FP32 distinta para atualização completa determinística, cópia/checkpoint do crítico e ator opcional, preservação do split e ordem/RNG. Especificar critério de qualidade em malha fechada, perdas de ator suportadas via funções F6 existentes e limites de refino f64 opcional; não implementar GPU nem prometer ganho.",
         "Referência fixada prospectivamente para os seis passes modulares aceitos em RVS00, sem reabrir RVI00. F6 explicita e F9 congela sementes 0/9/17, modelos e parâmetros, dados de treino/validação held-out, inicialização comum, dtype/ordem de soma, minibatches, LR/β1/β2/ε e relógio Adam, duas atualizações, comparação completa passo a passo (scores/VJP/seleção, targets congelados, loss, gradientes, pesos/momentos/relógio, máscaras e contagens). Preservar predicados RVS00 para fixtures históricas. Nos novos perfis comparáveis, exigir flags/ordem/admissibilidade e contagens exatas, zero nonfinite, max erro absoluto score/VJP/target ≤1e−4, p95 grad relativo ≤1e−4 (denominador/limiar pequeno predefinido), regret local máximo ≤1e−4/p95≤1e−5; não exigir bitwise FP64 nem comando idêntico em empates numéricos entre precisões distintas, mas desempate estrito por precisão e regret/qualidade validados. F9 fixa limites de erro de pesos/momentos/loss por etapa antes de executar (proposta atol1e−5, rtol1e−4 por componente para GPU FP32 contra referência FP32), escala/unidades e denominadores; tolerâncias independentes não podem crescer após resultados. Qualidade externa em FP64: referência controlável elegível e starts fixos treino/held-out, chegada/permanência não piores nos mesmos starts, nenhuma nova violação/admissibilidade, custo mediano e max/quantis acordados antes dos resultados ≤1,05 vezes a referência + atol por unidade prospectivamente definido; preservar falhas e ND. Sem execução GPU ou nova função de perda neste WP."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-WG-RVI01-F6-SCIENCE.md",
+      "assessed_commit": "6fba97e5e6a904172998a7caf64b607f25d962fa",
+      "acceptance_scope": "private_cpu_reference_rvi01_fp32_fp64_cpython_6d_2u_unit_box_gn_off_two_updates_numerical_only_quality_nd_no_gpu_worker_physical_auto"
     },
     {
       "wp_id": "WP-P13-WG-RVI02-F1-SESSION",

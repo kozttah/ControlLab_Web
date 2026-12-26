@@ -1,0 +1,362 @@
+{
+  "status": "PASS",
+  "package": "WP-EPI-25-node",
+  "n4Reproduction": {
+    "actorIds": [
+      "C",
+      "S13",
+      "S6",
+      "S10",
+      "S17",
+      "S8",
+      "S2"
+    ],
+    "initialChampionSubstitutions": 0,
+    "generationalPromotions": 0,
+    "switchMeanJ": 0.5488896427269199,
+    "switchOptMeanJ": 0.5488896427269199,
+    "switchOptDivergences": 0,
+    "maxSwitchOptCostDiff": 0,
+    "continuationsReused": 4766,
+    "earlyPrunes": 8199,
+    "periodsSwitch": 325879,
+    "periodsSwitchOpt": 278722,
+    "periodsReductionPct": 14.470708453137515,
+    "fixedMeanJ": 0.5514256017502374,
+    "switchScreenMeanJ": 0.5614518938427282,
+    "rawSpeedupSwitchOptVsSwitch": 1.0382650035953467,
+    "rawSpeedupFixedVsSwitch": 2.564190097870828,
+    "stepLatencyMsSwitchOpt": {
+      "samples": 5237,
+      "p50": 0.3562710000005609,
+      "p95": 1.0435510000006616,
+      "max": 3.0079729999997653
+    }
+  },
+  "origin289Permanence": {
+    "champ": {
+      "steps": 21,
+      "cost": 1.111707232314981,
+      "stayStrict": true
+    },
+    "switchArrivalOnly": {
+      "steps": 13,
+      "cost": 0.7386126354167818,
+      "stayStrict": false
+    },
+    "switchWithStay": {
+      "steps": 13,
+      "cost": 0.7406402120164913,
+      "stayStrict": true
+    },
+    "switchOptWithStay": {
+      "steps": 13,
+      "cost": 0.7406402120164913,
+      "stayStrict": true
+    },
+    "switchOptIncludeStayCost": {
+      "steps": 13,
+      "cost": 1.0349813579704774,
+      "stayCost": 0.294341145953986
+    },
+    "battery512StrictStayCount": 512,
+    "battery512MeanDeltaJ": 0.000003960110546152862
+  },
+  "cacheInvalidationTriggersVerified": [
+    "state_divergence",
+    "model_dt_changed",
+    "target_changed",
+    "cost_changed",
+    "horizon_changed",
+    "actor_weights_changed",
+    "basis_changed",
+    "closed_loop_disturbance"
+  ],
+  "fixedVsScreenAcrossEpi24": {
+    "multiActorCases": 5,
+    "fixedBeatScreenCount": 5,
+    "cases": [
+      {
+        "file": "coupled_6x2_elm.json",
+        "actors": 4,
+        "meanJ": {
+          "champ": 0.5350121118692236,
+          "fixed": 0.5131157250550287,
+          "memory": 0.518905535236655,
+          "switch": 0.5099820747380583,
+          "switch_opt": 0.5099820747380583,
+          "switch_screen": 0.5246818677580857,
+          "switch_critic": 0.5336998414477825
+        },
+        "fixedGainCaptureRatio": 0.874804407977942,
+        "medianMs": {
+          "champ": 9.929007999999158,
+          "fixed": 31.164410999999745,
+          "memory": 92.19642000000022,
+          "switch": 161.55901500000073,
+          "switch_opt": 144.01418700000067,
+          "switch_screen": 42.599694000000454,
+          "switch_critic": 11.167382999999973
+        },
+        "rawSpeedupVsSwitch": {
+          "fixed": 5.18408690605454,
+          "memory": 1.7523350147435264,
+          "switch_opt": 1.1218270808278075,
+          "switch_screen": 3.79249238269174
+        },
+        "switchOptStats": {
+          "divergences": 0,
+          "maxCostDiffF64": 0,
+          "periodsSwitch": 20501,
+          "periodsOpt": 15794,
+          "periodsReductionPct": 22.959855616799178,
+          "continuationsReused": 547,
+          "earlyPrunes": 447
+        }
+      },
+      {
+        "file": "coupled_6x2_ts.json",
+        "actors": 5,
+        "meanJ": {
+          "champ": 0.5406982007317063,
+          "fixed": 0.5226786045528788,
+          "memory": 0.5302388864335329,
+          "switch": 0.5205436877448353,
+          "switch_opt": 0.5205436877448353,
+          "switch_screen": 0.5315306227883577,
+          "switch_critic": 0.5384127249734306
+        },
+        "fixedGainCaptureRatio": 0.8940725181782221,
+        "medianMs": {
+          "champ": 10.829703999999765,
+          "fixed": 36.41855399999986,
+          "memory": 95.40416899999764,
+          "switch": 225.64216399999714,
+          "switch_opt": 202.86712700000135,
+          "switch_screen": 36.37797599999976,
+          "switch_critic": 10.203703999999561
+        },
+        "rawSpeedupVsSwitch": {
+          "fixed": 6.195802392373898,
+          "memory": 2.3651184886899723,
+          "switch_opt": 1.1122657837018397,
+          "switch_screen": 6.202713531945775
+        },
+        "switchOptStats": {
+          "divergences": 0,
+          "maxCostDiffF64": 0,
+          "periodsSwitch": 26435,
+          "periodsOpt": 21642,
+          "periodsReductionPct": 18.131265367883486,
+          "continuationsReused": 565,
+          "earlyPrunes": 431
+        }
+      },
+      {
+        "file": "coupled_12x4_elm.json",
+        "actors": 3,
+        "meanJ": {
+          "champ": 0.569143318056684,
+          "fixed": 0.5601781737895527,
+          "memory": 0.560699805758276,
+          "switch": 0.5587207908148513,
+          "switch_opt": 0.5587207908148513,
+          "switch_screen": 0.5647434303614619,
+          "switch_critic": 0.5738653282884352
+        },
+        "fixedGainCaptureRatio": 0.8601699049677746,
+        "medianMs": {
+          "champ": 29.164732000001095,
+          "fixed": 123.77212700000018,
+          "memory": 516.0135330000012,
+          "switch": 739.1064439999973,
+          "switch_opt": 556.4041560000005,
+          "switch_screen": 224.36706799999956,
+          "switch_critic": 52.428202999999485
+        },
+        "rawSpeedupVsSwitch": {
+          "fixed": 5.971509595209559,
+          "memory": 1.4323392638618948,
+          "switch_opt": 1.3283625509080428,
+          "switch_screen": 3.2941841714488986
+        },
+        "switchOptStats": {
+          "divergences": 0,
+          "maxCostDiffF64": 0,
+          "periodsSwitch": 17358,
+          "periodsOpt": 12565,
+          "periodsReductionPct": 27.61262818297039,
+          "continuationsReused": 614,
+          "earlyPrunes": 177
+        }
+      },
+      {
+        "file": "coupled_20x4_elm.json",
+        "actors": 5,
+        "meanJ": {
+          "champ": 0.8607577707161986,
+          "fixed": 0.8287807243465067,
+          "memory": 0.8420496027238681,
+          "switch": 0.8252675321279762,
+          "switch_opt": 0.8252675321279762,
+          "switch_screen": 0.8474941290851644,
+          "switch_critic": 0.9027504155132411
+        },
+        "fixedGainCaptureRatio": 0.9010096195944878,
+        "medianMs": {
+          "champ": 132.7797569999966,
+          "fixed": 671.4506150000016,
+          "memory": 2688.664649999999,
+          "switch": 6460.364215000001,
+          "switch_opt": 5234.451180000004,
+          "switch_screen": 1725.0530379999982,
+          "switch_critic": 156.38049799999862
+        },
+        "rawSpeedupVsSwitch": {
+          "fixed": 9.621503161479696,
+          "memory": 2.402815172580189,
+          "switch_opt": 1.234200872802867,
+          "switch_screen": 3.7450235283722377
+        },
+        "switchOptStats": {
+          "divergences": 0,
+          "maxCostDiffF64": 0,
+          "periodsSwitch": 63044,
+          "periodsOpt": 49972,
+          "periodsReductionPct": 20.73472495400038,
+          "continuationsReused": 947,
+          "earlyPrunes": 1030
+        }
+      },
+      {
+        "file": "undamped_6x3_elm.json",
+        "actors": 1,
+        "meanJ": {
+          "champ": 0.5085296383327477,
+          "fixed": 0.5085296383327477,
+          "memory": 0.5085296383327477,
+          "switch": 0.5085296383327477,
+          "switch_opt": 0.5085296383327477,
+          "switch_screen": 0.5085296383327477,
+          "switch_critic": 0.5085296383327477
+        },
+        "fixedGainCaptureRatio": null,
+        "medianMs": {
+          "champ": 10.75204500000109,
+          "fixed": 10.991441999998642,
+          "memory": 9.807377999997698,
+          "switch": 10.20386100000178,
+          "switch_opt": 10.10155200000736,
+          "switch_screen": 10.527220999996644,
+          "switch_critic": 9.903518999999505
+        },
+        "rawSpeedupVsSwitch": {
+          "fixed": 0.9283459804457905,
+          "memory": 1.0404270132143552,
+          "switch_opt": 1.01012804764994,
+          "switch_screen": 0.9692834414709288
+        },
+        "switchOptStats": {
+          "divergences": 0,
+          "maxCostDiffF64": 0,
+          "periodsSwitch": 1279,
+          "periodsOpt": 1279,
+          "periodsReductionPct": 0,
+          "continuationsReused": 0,
+          "earlyPrunes": 0
+        }
+      },
+      {
+        "file": "workbench_thermal_6x2_elm.json",
+        "actors": 4,
+        "meanJ": {
+          "champ": 0.4969594827886336,
+          "fixed": 0.46569591604694766,
+          "memory": 0.4721347065389281,
+          "switch": 0.4636007624024776,
+          "switch_opt": 0.4636007624024776,
+          "switch_screen": 0.47340489597931856,
+          "switch_critic": 0.48417427237713595
+        },
+        "fixedGainCaptureRatio": 0.9371932250333096,
+        "medianMs": {
+          "champ": 56.81287800001155,
+          "fixed": 148.74397199999657,
+          "memory": 205.54500800000096,
+          "switch": 365.1937459999899,
+          "switch_opt": 303.6411619999999,
+          "switch_screen": 141.32713700000022,
+          "switch_critic": 57.37006800000381
+        },
+        "rawSpeedupVsSwitch": {
+          "fixed": 2.455183501486691,
+          "memory": 1.7767093910643075,
+          "switch_opt": 1.2027148875157778,
+          "switch_screen": 2.5840313032025075
+        },
+        "switchOptStats": {
+          "divergences": 0,
+          "maxCostDiffF64": 0,
+          "periodsSwitch": 4149,
+          "periodsOpt": 3608,
+          "periodsReductionPct": 13.039286575078332,
+          "continuationsReused": 214,
+          "earlyPrunes": 0
+        }
+      }
+    ]
+  },
+  "researchExportV2": {
+    "zipBytes": 1392282,
+    "zipSha256": "7bf5130f5d26c2c2c568af266d8a4e97496254f401a1fdc4e566a9e26c4e138c",
+    "pythonValidator": {
+      "status": "PASS",
+      "verifier": "epi25_python_research_validator",
+      "files": [
+        {
+          "file": "n4_research_export_v2.json",
+          "schema": "epi-mono-scientific-export/2",
+          "problem": "coupled_6x2",
+          "basisType": "elm",
+          "d": 6,
+          "m": 2,
+          "actorCount": 7,
+          "regionCount": 8,
+          "criticsPresent": true,
+          "rejectedCandidatesCount": 18,
+          "rejectedWithWeights": 18,
+          "trajectoriesCount": 4,
+          "stepsIndependentlyVerified": 239,
+          "maxActionDiffF64": 0,
+          "regionMismatches": 0,
+          "campaignId": "wp_epi25_n4_research_bundle",
+          "codeSha": "wp-epi-25-local-verify",
+          "container": "json"
+        },
+        {
+          "file": "n4_research_bundle.zip",
+          "schema": "epi-mono-scientific-export/2",
+          "problem": "coupled_6x2",
+          "basisType": "elm",
+          "d": 6,
+          "m": 2,
+          "actorCount": 7,
+          "regionCount": 8,
+          "criticsPresent": true,
+          "rejectedCandidatesCount": 18,
+          "rejectedWithWeights": 18,
+          "trajectoriesCount": 4,
+          "stepsIndependentlyVerified": 239,
+          "maxActionDiffF64": 0,
+          "regionMismatches": 0,
+          "campaignId": "wp_epi25_n4_research_bundle",
+          "codeSha": "wp-epi-25-local-verify",
+          "container": "zip",
+          "zipMembers": 4,
+          "zipSha256": "7bf5130f5d26c2c2c568af266d8a4e97496254f401a1fdc4e566a9e26c4e138c"
+        }
+      ]
+    },
+    "sampleExportFile": "exports_v2/n4_r8_coupled_6x2_elm_research_v2.json"
+  }
+}

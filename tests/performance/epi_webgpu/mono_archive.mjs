@@ -95,6 +95,24 @@ export function computeBasisHash(basis) {
 }
 
 /**
+ * Hash determinístico dos pesos FP32 de um especialista (para invalidação de cache de continuação).
+ */
+export function computeActorThetaHash(theta) {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  const f32Buf = new ArrayBuffer(4);
+  const f32View = new Float32Array(f32Buf);
+  const u32View = new Uint32Array(f32Buf);
+  for (let i = 0; i < theta.length; i++) {
+    f32View[0] = Math.fround(theta[i]);
+    const bits = u32View[0];
+    h1 = Math.imul(h1 ^ (bits & 0xffff), 0x01000193) >>> 0;
+    h2 = Math.imul(h2 ^ ((bits >>> 16) & 0xffff), 0x85ebca6b) >>> 0;
+  }
+  return h1.toString(16).padStart(8, "0") + h2.toString(16).padStart(8, "0");
+}
+
+/**
  * Assinatura funcional de um ator nas primeiras `sigCount` origens de seleção.
  * Quantiza ações saturadas em f64 a 1e-5; retorna null se alguma ação for não finita.
  */
@@ -369,10 +387,13 @@ export function buildFrozenArchive({
   selectionCount,
   maxRegions = 8,
   minOccupancy = 8,
+  maxSpecialists = Infinity,
   substeps = 4,
   precision = "f64",
   regionLabelsOverride = null,
+  captureRejectedWeights = false,
 }) {
+  const tBuildStart = performance.now();
   const { d, m } = spec;
   const B = basis.B;
   const actorLen = B * m;
@@ -390,7 +411,7 @@ export function buildFrozenArchive({
   const effectiveLabels = regionLabelsOverride || partition.labels;
   const R = partition.regionCount;
 
-  // Avaliar uma política em todas as origens de seleção
+  // Avaliar uma política em todas as origens de seleção (registrando origem/passo da 1ª falha)
   const evalOnSelection = (theta) => {
     const statuses = new Array(selectionCount);
     const J = new Array(selectionCount);
@@ -400,6 +421,9 @@ export function buildFrozenArchive({
     let timeoutCount = 0;
     let arrivalCount = 0;
     let sumH = 0;
+    let firstFailOriginIdx = -1;
+    let firstFailStep = -1;
+    let firstFailReason = null;
     const regSum = new Float64Array(R);
     const regCnt = new Uint32Array(R);
     const x = new Float64Array(d);
@@ -417,9 +441,23 @@ export function buildFrozenArchive({
       H[s] = res.harmonicCost;
       sumH += res.harmonicCost;
       if (res.status === "arrived") arrivalCount++;
-      else if (res.status === "exit" || res.status === "collision") exitCount++;
-      else if (res.status === "timeout") timeoutCount++;
-      else invalidCount++;
+      else if (res.status === "exit" || res.status === "collision") {
+        exitCount++;
+        if (firstFailOriginIdx === -1) {
+          firstFailOriginIdx = s;
+          firstFailStep = res.steps;
+          firstFailReason = res.reason || res.status;
+        }
+      } else if (res.status === "timeout") {
+        timeoutCount++;
+      } else {
+        invalidCount++;
+        if (firstFailOriginIdx === -1) {
+          firstFailOriginIdx = s;
+          firstFailStep = res.steps;
+          firstFailReason = res.reason || "invalid";
+        }
+      }
       const r = effectiveLabels[s];
       if (r >= 0 && r < R) {
         regSum[r] += res.harmonicCost;
@@ -441,6 +479,9 @@ export function buildFrozenArchive({
       exitCount,
       timeoutCount,
       invalidCount,
+      firstFailOriginIdx,
+      firstFailStep,
+      firstFailReason,
     };
   };
 
@@ -468,13 +509,49 @@ export function buildFrozenArchive({
   const poolLimit = Math.max(0, P - constTail);
   const seenCandidates = new Map();
   const eligible = [];
+  const rejectedCandidates = [];
   const rejectedStats = {
     constantTailExcluded: P - poolLimit,
     invalidWeightsOrSig: 0,
     historicalChampionDup: 0,
     candidateDup: 0,
     exitOrInvalidOnSelection: 0,
+    notRegionalLeader: 0,
+    specialistCapExcluded: 0,
   };
+
+  const pairedGainLossVsChamp = (ev) => {
+    let losses = 0;
+    let gains = 0;
+    let lostArrivals = 0;
+    for (let s = 0; s < selectionCount; s++) {
+      const diff = ev.H[s] - champEval.H[s];
+      if (diff > 0) losses += diff;
+      else gains += -diff;
+      if (champEval.statuses[s] === "arrived" && ev.statuses[s] !== "arrived") {
+        lostArrivals++;
+      }
+    }
+    return {
+      L: losses / selectionCount,
+      G: gains / selectionCount,
+      lostArrivals,
+    };
+  };
+
+  for (let p = poolLimit; p < P; p++) {
+    const pTheta = archiveSnapshot.lastEvaluatedTheta.subarray(p * actorLen, (p + 1) * actorLen);
+    rejectedCandidates.push({
+      popIndex: p,
+      id: `S${p}`,
+      reason: "constant_tail_probe",
+      sigHash: null,
+      firstFailOriginIdx: null,
+      firstFailStep: null,
+      firstFailReason: null,
+      ...(captureRejectedWeights ? { theta: Float32Array.from(pTheta) } : {}),
+    });
+  }
 
   if (!partition.disabledReason && R > 0) {
     for (let p = 0; p < poolLimit; p++) {
@@ -482,20 +559,68 @@ export function buildFrozenArchive({
       const sig = computeFunctionalSignature(pTheta, basis, m, selectionStates, selectionCount, 64, spec);
       if (!sig) {
         rejectedStats.invalidWeightsOrSig++;
+        rejectedCandidates.push({
+          popIndex: p,
+          id: `S${p}`,
+          reason: "invalid_weights_or_signature",
+          sigHash: null,
+          firstFailOriginIdx: null,
+          firstFailStep: null,
+          firstFailReason: "non_finite_policy",
+          ...(captureRejectedWeights ? { theta: Float32Array.from(pTheta) } : {}),
+        });
         continue;
       }
       if (signatureSetHas(excludedSigs, sig)) {
         rejectedStats.historicalChampionDup++;
+        rejectedCandidates.push({
+          popIndex: p,
+          id: `S${p}`,
+          reason: "historical_champion_duplicate",
+          sigHash: sig.hash,
+          firstFailOriginIdx: null,
+          firstFailStep: null,
+          firstFailReason: null,
+          ...(captureRejectedWeights ? { theta: Float32Array.from(pTheta) } : {}),
+        });
         continue;
       }
       if (!signatureSetAdd(seenCandidates, sig)) {
         rejectedStats.candidateDup++;
+        rejectedCandidates.push({
+          popIndex: p,
+          id: `S${p}`,
+          reason: "functional_duplicate",
+          sigHash: sig.hash,
+          firstFailOriginIdx: null,
+          firstFailStep: null,
+          firstFailReason: null,
+          ...(captureRejectedWeights ? { theta: Float32Array.from(pTheta) } : {}),
+        });
         continue;
       }
       const ev = evalOnSelection(pTheta);
-      // Adendo do supervisor + Seção 6.3: rejeitar especialistas inválidos ou com saída do domínio
+      const lgVsChamp = pairedGainLossVsChamp(ev);
+      // Regra de admissão global preservada integralmente (Seção 2.8: não alterar ainda)
       if (ev.invalidCount > 0 || ev.exitCount > 0) {
         rejectedStats.exitOrInvalidOnSelection++;
+        rejectedCandidates.push({
+          popIndex: p,
+          id: `S${p}`,
+          reason: ev.invalidCount > 0 ? "invalid_on_selection" : "domain_exit_on_selection",
+          sigHash: sig.hash,
+          firstFailOriginIdx: ev.firstFailOriginIdx,
+          firstFailStep: ev.firstFailStep,
+          firstFailReason: ev.firstFailReason,
+          arrivalCount: ev.arrivalCount,
+          exitCount: ev.exitCount,
+          timeoutCount: ev.timeoutCount,
+          invalidCount: ev.invalidCount,
+          globalH: ev.globalH,
+          regionalH: Array.from(ev.regionalH),
+          vsChampLG: lgVsChamp,
+          ...(captureRejectedWeights ? { theta: Float32Array.from(pTheta) } : {}),
+        });
         continue;
       }
       eligible.push({
@@ -507,6 +632,7 @@ export function buildFrozenArchive({
         regionalH: ev.regionalH,
         arrivalCount: ev.arrivalCount,
         timeoutCount: ev.timeoutCount,
+        vsChampLG: lgVsChamp,
       });
     }
   }
@@ -525,8 +651,9 @@ export function buildFrozenArchive({
   const leader = new Uint32Array(R);
   const withChamp = new Uint32Array(R);
   const popToArchiveIdx = new Map();
+  const maxSpecCap = Number.isFinite(maxSpecialists) ? Math.max(0, Math.floor(maxSpecialists)) : Infinity;
 
-  if (eligible.length > 0 && R > 0) {
+  if (eligible.length > 0 && R > 0 && maxSpecCap > 0) {
     for (let r = 0; r < R; r++) {
       // Ordenar ascendentemente por regionalH[r] (14 casas), depois globalH (14 casas), depois índice estável
       let best = eligible[0];
@@ -542,11 +669,47 @@ export function buildFrozenArchive({
       }
       let arcIdx = popToArchiveIdx.get(best.popIndex);
       if (arcIdx === undefined) {
-        arcIdx = archivedActors.length;
-        popToArchiveIdx.set(best.popIndex, arcIdx);
-        archivedActors.push(best);
+        if (archivedActors.length - 1 < maxSpecCap) {
+          arcIdx = archivedActors.length;
+          popToArchiveIdx.set(best.popIndex, arcIdx);
+          archivedActors.push(best);
+        } else {
+          // Limite de especialistas atingido: apontar para melhor já arquivado nessa região
+          let fallbackIdx = 0;
+          for (let a = 1; a < archivedActors.length; a++) {
+            if (round14(archivedActors[a].regionalH[r]) < round14(archivedActors[fallbackIdx].regionalH[r])) {
+              fallbackIdx = a;
+            }
+          }
+          arcIdx = fallbackIdx;
+          rejectedStats.specialistCapExcluded++;
+        }
       }
       leader[r] = arcIdx;
+    }
+  }
+
+  // Registrar elegíveis que não foram líderes regionais (para auditoria Grupo B)
+  for (const cand of eligible) {
+    if (!popToArchiveIdx.has(cand.popIndex)) {
+      rejectedStats.notRegionalLeader++;
+      rejectedCandidates.push({
+        popIndex: cand.popIndex,
+        id: cand.id,
+        reason: "not_regional_leader",
+        sigHash: cand.sigHash,
+        firstFailOriginIdx: null,
+        firstFailStep: null,
+        firstFailReason: null,
+        arrivalCount: cand.arrivalCount,
+        exitCount: 0,
+        timeoutCount: cand.timeoutCount,
+        invalidCount: 0,
+        globalH: cand.globalH,
+        regionalH: Array.from(cand.regionalH),
+        vsChampLG: cand.vsChampLG,
+        ...(captureRejectedWeights ? { theta: Float32Array.from(cand.theta) } : {}),
+      });
     }
   }
 
@@ -574,14 +737,18 @@ export function buildFrozenArchive({
   const globalH = new Float64Array(A);
   const regionalH = new Float64Array(A * R);
   const actorIds = new Array(A);
+  const actorThetaHashes = new Array(A);
   for (let a = 0; a < A; a++) {
     actorIds[a] = archivedActors[a].id;
     thetaPacked.set(archivedActors[a].theta, a * actorLen);
+    actorThetaHashes[a] = computeActorThetaHash(archivedActors[a].theta);
     globalH[a] = archivedActors[a].globalH;
     for (let r = 0; r < R; r++) {
       regionalH[a * R + r] = archivedActors[a].regionalH[r];
     }
   }
+
+  const archiveBuildMs = performance.now() - tBuildStart;
 
   return {
     schema: ARCHIVE_SCHEMA,
@@ -597,6 +764,7 @@ export function buildFrozenArchive({
     basisHash: computeBasisHash(basis),
     actorCount: A,
     actorIds,
+    actorThetaHashes,
     theta: thetaPacked,
     regionCount: R,
     centers: partition.centers,
@@ -611,16 +779,24 @@ export function buildFrozenArchive({
       disabledReason: partition.disabledReason,
       eligibleSpecialistsCount: eligible.length,
       rejectedStats,
+      rejectedCandidates: rejectedCandidates.map(({ theta: _ignored, ...rest }) => rest),
       championSelectionArrivals: champEval.arrivalCount,
       championSelectionExits: champEval.exitCount,
       championSelectionTimeouts: champEval.timeoutCount,
+      archiveBuildMs,
     },
+    ...(captureRejectedWeights ? { rejectedCandidatesWithWeights: rejectedCandidates } : {}),
   };
 }
 
 export function getArchiveActorTheta(archive, actorIdx) {
   const actorLen = archive.basis.B * archive.spec.m;
   return archive.theta.subarray(actorIdx * actorLen, (actorIdx + 1) * actorLen);
+}
+
+export function getArchiveActorThetaHash(archive, actorIdx) {
+  const theta = getArchiveActorTheta(archive, actorIdx);
+  return computeActorThetaHash(theta);
 }
 
 /**
@@ -642,6 +818,10 @@ export function serializeArchive(archive) {
     basisHash: archive.basisHash,
     actorCount: archive.actorCount,
     actorIds: archive.actorIds.slice(),
+    actorThetaHashes:
+      Array.isArray(archive.actorThetaHashes) && archive.actorThetaHashes.length === archive.actorCount
+        ? archive.actorThetaHashes.slice()
+        : Array.from({ length: archive.actorCount }, (_, a) => getArchiveActorThetaHash(archive, a)),
     theta: Array.from(archive.theta, safeNum),
     regionCount: archive.regionCount,
     centers: Array.from(archive.centers, safeNum),
@@ -695,6 +875,10 @@ export function deserializeArchive(jsonObj) {
   const expectedThetaLen = jsonObj.actorCount * basis.B * spec.m;
   checkNumArray(jsonObj.theta, "theta", expectedThetaLen);
   const theta = Float32Array.from(jsonObj.theta);
+  const actorLen = basis.B * spec.m;
+  const actorThetaHashes = Array.from({ length: jsonObj.actorCount }, (_, a) =>
+    computeActorThetaHash(theta.subarray(a * actorLen, (a + 1) * actorLen))
+  );
   const expectedCentersLen = jsonObj.regionCount * spec.d;
   checkNumArray(jsonObj.centers, "centers", expectedCentersLen);
   const centers = Float64Array.from(jsonObj.centers);
@@ -716,6 +900,7 @@ export function deserializeArchive(jsonObj) {
     basisHash: jsonObj.basisHash,
     actorCount: jsonObj.actorCount,
     actorIds: jsonObj.actorIds.slice(),
+    actorThetaHashes,
     theta,
     regionCount: jsonObj.regionCount,
     centers,

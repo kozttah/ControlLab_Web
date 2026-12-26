@@ -345,6 +345,8 @@ export function trainRegionalEvolution({
 
   // Campeã inicial e lista de exclusão de campeãs históricas
   let champ = pop[0];
+  let initialChampionSubstitutions = 0;
+  let initialChampLG = null;
   const historicalChampionThetas = [Float32Array.from(initialTheta)];
   const excludedSigs = new Map();
   if (champ.sig) sigSetAdd(excludedSigs, champ.sig);
@@ -356,6 +358,8 @@ export function trainRegionalEvolution({
     const lg = pairedLG(champ.H, champ.statuses, cand.H, cand.statuses);
     if (lg.lostArrivals === 0 && lg.L <= etaChamp * lg.G + 1e-14 && lg.G - lg.L > 1e-12) {
       champ = cand;
+      initialChampionSubstitutions++;
+      initialChampLG = lg;
     }
   }
   if (champ !== pop[0]) {
@@ -581,6 +585,7 @@ export function trainRegionalEvolution({
   lastEvaluatedTheta.set(probes[0], Pe * actorLen);
   lastEvaluatedTheta.set(probes[1], (Pe + 1) * actorLen);
 
+  const generationalPromotions = history.filter((h) => h.promoted).length;
   return {
     problem: spec.name,
     basisType,
@@ -591,6 +596,7 @@ export function trainRegionalEvolution({
     K,
     generations,
     seed,
+    selectionSeed,
     dynamicsRollouts,
     elapsedMs: performance.now() - tStart,
     basis,
@@ -600,10 +606,21 @@ export function trainRegionalEvolution({
       lastEvaluatedTheta,
       lastEvaluatedW: null,
       historicalChampionThetas,
+      initialPopulationTheta: Float32Array.from(initPop),
+      collocationStates: Float32Array.from(collocStates),
+      validationStates: Float32Array.from(trainSelStates),
+      projectionMatrixShape: [B, collocationPoints],
+      ridge,
+      rate,
+      sigma,
       policies,
       constantTailCount: 2,
     },
-    promotionsCount: history.filter((h) => h.promoted).length,
+    initialChampionSubstitutions,
+    initialChampLG,
+    generationalPromotions,
+    promotionsCount: generationalPromotions,
+    totalChampionChanges: initialChampionSubstitutions + generationalPromotions,
     history,
   };
 }

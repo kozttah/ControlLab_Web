@@ -1027,6 +1027,7 @@ export async function solveMeshfreeEPI(device, {
   nSwitchParents = 2,
   captureArchiveSnapshot = false,
   signal = null,
+  onProgress = null,
 }) {
   if (userProblem !== null && userProblem !== undefined && problem !== null && problem !== undefined) {
     throw RangeError(
@@ -1609,6 +1610,21 @@ export async function solveMeshfreeEPI(device, {
         incMeanHarmonic: incAudit.meanHarmonic,
         incMeanPhysical: incAudit.meanPhysical,
       });
+      if (typeof onProgress === "function") {
+        onProgress({
+          stage: "train",
+          generation: g + 1,
+          totalGenerations: generations,
+          accepted,
+          acceptMode,
+          incArrivals: incAudit.arrivals,
+          validationPoints,
+          incMeanPhysical: incAudit.meanPhysical,
+          incMeanHarmonic: incAudit.meanHarmonic,
+          acceptedGenerations: history.filter(h => h.accepted).length,
+          elapsedMs: performance.now() - t0,
+        });
+      }
     }
 
     const finalTheta = await readF32(device, incThetaBuf);
@@ -1654,6 +1670,13 @@ export async function solveMeshfreeEPI(device, {
               lastEvaluatedTheta,
               lastEvaluatedW,
               historicalChampionThetas,
+              initialPopulationTheta: Float32Array.from(initTheta),
+              collocationStates: Float32Array.from(X),
+              validationStates: Float32Array.from(Xval),
+              projectionMatrixShape: [B, collocationPoints],
+              ridge,
+              rate,
+              sigma,
               policies,
               constantTailCount: constCount,
             },

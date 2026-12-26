@@ -14,6 +14,7 @@ import {
   computeBasisHash,
   assignRegionForSpec,
   getArchiveActorTheta,
+  serializeArchive,
 } from "./mono_archive.mjs";
 import {
   isUserAstSpec,
@@ -27,12 +28,15 @@ import {
   evaluateTrajectoryStrict,
   integrateControlPeriodStrict,
 } from "./strict_rollout.mjs";
-import { simulateClosedLoopEpisode } from "./closed_loop_selector.mjs";
-import { evalCriticValuesForSpec, simulateCriticEpisode } from "./critic_selector.mjs";
+import { simulateClosedLoopEpisode, ALL_EXACT_SELECTOR_MODES } from "./closed_loop_selector.mjs";
+import { evalCriticValuesForSpec, simulateCriticEpisode, CRITIC_MODES } from "./critic_selector.mjs";
 import { MESHFREE_PROBLEMS, MESHFREE_KERNEL_VERSION } from "./meshfree.mjs";
+import { buildZipStore, parseZipStore, sha256Hex } from "./ctrlab_archive_io.mjs";
 
 export const SCIENTIFIC_EXPORT_SCHEMA = "epi-mono-scientific-export/1";
 export const SCIENTIFIC_EXPORT_CONTRACT_VERSION = "1.0.0";
+export const SCIENTIFIC_RESEARCH_EXPORT_SCHEMA = "epi-mono-scientific-export/2";
+export const SCIENTIFIC_RESEARCH_CONTRACT_VERSION = "2.0.0";
 
 const _f32Buf = new ArrayBuffer(4);
 const _f32View = new Float32Array(_f32Buf);
@@ -652,4 +656,415 @@ export function verifyScientificExportEquivalence(jsonObj, { tolF64 = 1e-12, tol
     maxCriticDiffF32,
     maxCostDiffF64,
   };
+}
+
+function encodeOptionalFloat32(arr) {
+  if (!arr || typeof arr.length !== "number" || arr.length === 0) return null;
+  return encodeFloat32ArrayLossless(arr);
+}
+
+function encodeFloatArrayFlat(arr) {
+  if (!arr || typeof arr.length !== "number") return null;
+  if (arr instanceof Float32Array) return encodeFloat32ArrayLossless(arr);
+  return {
+    dtype: "float64",
+    values: Array.from(arr, (v) => (Number.isFinite(v) ? v : null)),
+  };
+}
+
+/**
+ * Modo detalhado de exportação científica para pesquisa (`epi-mono-scientific-export/2`, Grupos A–E).
+ * Permite reproduzir treinamento, filtros pré-arquivo e decisões passo-a-passo fora do ControlLab,
+ * preservando compatibilidade total com `epi-mono-scientific-export/1`.
+ */
+export function buildDetailedResearchExport({
+  archive,
+  criticsW = null,
+  criticFitDiagnostics = null,
+  criticRidge = 1e-3,
+  trainingResult = null,
+  selectionStates = null,
+  testStates = null,
+  detailOriginIndices = null,
+  maxDetailedOrigins = 16,
+  detailModes = ["champ", "fixed", "memory", "switch", "switch_opt", "switch_screen"],
+  substeps = 4,
+  staySteps = 6,
+  permanenceMode = "arrival_only",
+  stayLevel = "strict",
+  stayCostInclusion = "admissibility_only",
+  precision = "f64",
+  tieTol = null,
+  includeProjectionMatrix = false,
+  projectionMatrixF32 = null,
+  provenance = {},
+}) {
+  const { spec, basis, actorCount, actorIds, regionCount } = archive;
+  const d = spec.d;
+  const m = spec.m;
+  const B = basis.B;
+  const effectiveTieTol = tieTol ?? (precision === "f32" ? 1e-6 : 1e-13);
+
+  // Construir exportação padrão v1 compatível como base canônica
+  const standardV1 = buildScientificExport({
+    archive,
+    criticsW,
+    criticFitDiagnostics,
+    criticRidge,
+    referenceStates: testStates || selectionStates,
+    referenceCount: Math.min(8, maxDetailedOrigins),
+    substeps,
+    staySteps,
+    provenance,
+  });
+
+  // GRUPO A — Arquivo congelado imediatamente após buildFrozenArchive
+  const groupA_frozenArchive = {
+    serializedArchive: serializeArchive(archive),
+    systemMath: standardV1.system,
+    basisLosslessF32: standardV1.basis,
+    actorsLosslessF32: standardV1.actors,
+    criticsLosslessF32: standardV1.critics,
+    regions: standardV1.regions,
+    hashes: {
+      specHash: archive.specHash,
+      basisHash: archive.basisHash,
+      actorThetaHashes: archive.actorThetaHashes ? archive.actorThetaHashes.slice() : null,
+    },
+    diagnostics: archive.diagnostics ?? {},
+  };
+
+  // GRUPO B — População anterior aos filtros (preservando rejeitados p/ estudo de admissibilidade local §2.8)
+  const snap = trainingResult?.archiveSnapshot ?? null;
+  const rejectedRaw =
+    archive.rejectedCandidatesWithWeights ?? archive.diagnostics?.rejectedCandidates ?? [];
+  const rejectedCandidates = rejectedRaw.map((cand) => {
+    const out = { ...cand };
+    if (cand.theta) {
+      out.thetaLosslessF32 = encodeFloat32ArrayLossless(cand.theta);
+      delete out.theta;
+    }
+    return out;
+  });
+
+  const groupB_preFilterPopulation = {
+    present: Boolean(snap || rejectedCandidates.length > 0),
+    policies: snap?.policies ?? null,
+    constantTailCount: snap?.constantTailCount ?? null,
+    finalTheta: encodeOptionalFloat32(trainingResult?.finalTheta ?? getArchiveActorTheta(archive, 0)),
+    lastEvaluatedTheta: encodeOptionalFloat32(snap?.lastEvaluatedTheta),
+    lastEvaluatedW: encodeOptionalFloat32(snap?.lastEvaluatedW),
+    historicalChampionThetas: Array.isArray(snap?.historicalChampionThetas)
+      ? snap.historicalChampionThetas.map((th) => encodeFloat32ArrayLossless(th))
+      : [],
+    rejectedStats: archive.diagnostics?.rejectedStats ?? null,
+    rejectedCandidates,
+    globalAdmissionRulePreserved: true,
+    localAdmissibilityNote:
+      "Candidatos rejeitados globalmente por saída de domínio são preservados aqui exclusivamente para pesquisa de admissibilidade local (§2.8); a admissão global do arquivo principal permanece inalterada.",
+  };
+
+  // GRUPO C — Reprodução do treinamento
+  const groupC_trainingReproduction = {
+    present: Boolean(trainingResult || selectionStates || testStates),
+    initialPopulationTheta: encodeOptionalFloat32(snap?.initialPopulationTheta),
+    collocationPoints: encodeOptionalFloat32(snap?.collocationStates),
+    validationPoints: encodeOptionalFloat32(snap?.validationStates),
+    selectionPoints: encodeFloatArrayFlat(selectionStates),
+    testPoints: encodeFloatArrayFlat(testStates),
+    projectionMatrix: {
+      shape: snap?.projectionMatrixShape ?? [B, trainingResult?.collocationPoints ?? null],
+      ridge: snap?.ridge ?? criticRidge,
+      included: Boolean(includeProjectionMatrix && projectionMatrixF32),
+      valuesLosslessF32:
+        includeProjectionMatrix && projectionMatrixF32
+          ? encodeFloat32ArrayLossless(projectionMatrixF32)
+          : null,
+    },
+    basisParamsLosslessF32: standardV1.basis.params,
+    seeds: {
+      trainSeed: trainingResult?.seed ?? provenance.seeds?.trainSeed ?? null,
+      selectionSeed: trainingResult?.selectionSeed ?? provenance.seeds?.selectionSeed ?? null,
+      testSeed: provenance.seeds?.testSeed ?? null,
+      basisSeedXor: "seed ^ 0x51f15e3",
+      initThetaSeedXor: "seed ^ 0xabcdef1",
+    },
+    randomProcessSpecification: {
+      cpuPrng: "LCG_1664525_1013904223_shift8_div_16777216",
+      gpuCounterRng: "pcg_hash(seed, generation, index)",
+      regionalPrng: "mulberry32_0x6d2b79f5",
+      deterministicReconstructibleFromSeeds: true,
+      note: "As sequências de doadores, mutações e decisões aleatórias do motor WebGPU/regional são deterministicamente derivadas das sementes acima e do contador por geração/índice.",
+    },
+    hyperparameters: {
+      problem: trainingResult?.problem ?? spec.name,
+      basisType: basis.basisType,
+      d,
+      m,
+      H: basis.H,
+      B,
+      policies: trainingResult?.policies ?? snap?.policies ?? null,
+      generations: trainingResult?.generations ?? null,
+      evalSweeps: trainingResult?.evalSweeps ?? null,
+      evalTolerance: trainingResult?.evalTolerance ?? null,
+      collocationPoints: trainingResult?.collocationPoints ?? null,
+      validationPoints: trainingResult?.validationPoints ?? null,
+      ridge: snap?.ridge ?? criticRidge,
+      rate: snap?.rate ?? null,
+      sigma: snap?.sigma ?? null,
+      operator: trainingResult?.operator ?? "bellman_envelope",
+      nSwitchParents: trainingResult?.nSwitchParents ?? 2,
+      acceptanceMetric: trainingResult?.acceptanceMetric ?? "both",
+      allowDirectCandidate: trainingResult?.allowDirectCandidate ?? true,
+      initialIncumbentScale: trainingResult?.initialIncumbentScale ?? 1.0,
+      roleMode: trainingResult?.roleMode ?? null,
+      etaChamp: trainingResult?.etaChamp ?? null,
+      T0: trainingResult?.T0 ?? null,
+      initialChampionSubstitutions: trainingResult?.initialChampionSubstitutions ?? null,
+      generationalPromotions: trainingResult?.generationalPromotions ?? trainingResult?.acceptedGenerations ?? null,
+    },
+    trainingHistory: trainingResult?.history ?? [],
+  };
+
+  // GRUPO D — Execução por trajetória (limitável a um subconjunto de origens para controlar RAM)
+  const sourceStates = testStates || selectionStates;
+  const availableOrigins = sourceStates ? Math.floor(sourceStates.length / d) : 0;
+  let chosenIndices = [];
+  if (Array.isArray(detailOriginIndices) && detailOriginIndices.length > 0) {
+    chosenIndices = detailOriginIndices
+      .filter((idx) => Number.isInteger(idx) && idx >= 0 && idx < availableOrigins)
+      .slice(0, Math.max(1, maxDetailedOrigins));
+  } else {
+    const nTake = Math.min(availableOrigins, Math.max(0, maxDetailedOrigins));
+    for (let i = 0; i < nTake; i++) chosenIndices.push(i);
+  }
+
+  const trajectories = [];
+  for (const originIdx of chosenIndices) {
+    const x0 = Float64Array.from(sourceStates.subarray(originIdx * d, (originIdx + 1) * d));
+    const perMode = {};
+    for (const mode of detailModes) {
+      let ep = null;
+      if (ALL_EXACT_SELECTOR_MODES.includes(mode)) {
+        ep = simulateClosedLoopEpisode(archive, x0, mode, {
+          substeps,
+          staySteps,
+          precision,
+          tieTol: effectiveTieTol,
+          permanenceMode,
+          stayLevel,
+          stayCostInclusion,
+          criticsW: mode === "switch_opt" ? criticsW : null,
+          recordDetailedTrace: true,
+        });
+      } else if (CRITIC_MODES.includes(mode) && criticsW) {
+        ep = simulateCriticEpisode(archive, criticsW, x0, mode, {
+          substeps,
+          staySteps,
+          precision,
+          tieTol: effectiveTieTol,
+          permanenceMode,
+          stayLevel,
+          stayCostInclusion,
+          recordDetailedTrace: true,
+        });
+      }
+      if (!ep) continue;
+      perMode[mode] = {
+        mode,
+        finalStatus: ep.status,
+        outcomeClass: ep.outcomeClass,
+        reason: ep.reason,
+        arrived: ep.status === "arrived",
+        stayStrict: ep.stayStrict,
+        stayTolerated: ep.stayTolerated,
+        cost: ep.cost,
+        arrivalCost: ep.arrivalCost ?? ep.cost,
+        stayCost: ep.stayCost ?? null,
+        harmonicCost: ep.harmonicCost,
+        steps: ep.steps,
+        initialChanged: ep.initialChanged ?? false,
+        switches: ep.switches ?? 0,
+        queries: ep.queries ?? 0,
+        criticCalls: ep.criticCalls ?? 0,
+        periodsIntegrated: ep.periodsIntegrated ?? 0,
+        periodsSavedByReuse: ep.periodsSavedByReuse ?? 0,
+        continuationsReused: ep.continuationsReused ?? 0,
+        earlyPrunes: ep.earlyPrunes ?? 0,
+        controlTotalVariation: ep.controlTotalVariation ?? 0,
+        policySequence: ep.policySequence ?? [],
+        stepTrace: ep.trace ?? [],
+      };
+    }
+    trajectories.push({
+      originIdx,
+      initialState: Array.from(x0),
+      modes: perMode,
+    });
+  }
+
+  const groupD_trajectoryExecutions = {
+    source: testStates ? "testStates" : selectionStates ? "selectionStates" : "none",
+    totalAvailableOrigins: availableOrigins,
+    collectedOriginsCount: trajectories.length,
+    collectedOriginIndices: chosenIndices,
+    maxDetailedOrigins,
+    modesRecorded: detailModes.filter(
+      (mode) => ALL_EXACT_SELECTOR_MODES.includes(mode) || (CRITIC_MODES.includes(mode) && Boolean(criticsW))
+    ),
+    evaluationConfig: {
+      substeps,
+      staySteps,
+      permanenceMode,
+      stayLevel,
+      stayCostInclusion,
+      precision,
+      tieTol: effectiveTieTol,
+      asymptoticInvarianceCertified: false,
+    },
+    trajectories,
+  };
+
+  // GRUPO E — Proveniência completa
+  const groupE_provenance = {
+    codeSha: provenance.codeSha ?? provenance.referenceSha ?? "unknown",
+    kernelVersion: provenance.kernelVersion ?? trainingResult?.kernelVersion ?? MESHFREE_KERNEL_VERSION,
+    hardware: provenance.hardware ?? provenance.hardwareEnvironment ?? "unspecified",
+    browser: provenance.browser ?? (typeof navigator !== "undefined" ? navigator.userAgent : "node"),
+    precisionByStage: provenance.precisionByStage ?? {
+      training: trainingResult?.dynamicSource === "user_ast_wgsl" || trainingResult?.kernelVersion ? "fp32_native_gpu_with_f64_host_projection" : "fp64_reference",
+      archiveBuild: precision === "f32" ? "fp32_partial_emulation" : "fp64_reference",
+      criticFit: "fp64_targets_fp32_weights",
+      selectorEvaluation: precision === "f32" ? "fp32_partial_emulation" : "fp64_reference",
+      integratorClosedLoop: precision === "f32" ? "rk4_fp32_partial_emulation" : "rk4_fp64_reference",
+    },
+    tolerances: {
+      tieTol: effectiveTieTol,
+      reportTol: 1e-6,
+      inequalityTol: precision === "f32" ? 1e-4 : 1e-11,
+      evalTolerance: trainingResult?.evalTolerance ?? 1e-3,
+    },
+    formatVersion: SCIENTIFIC_RESEARCH_CONTRACT_VERSION,
+    schema: SCIENTIFIC_RESEARCH_EXPORT_SCHEMA,
+    campaignId: provenance.campaignId ?? provenance.campaignKind ?? "epi25_research_campaign",
+    reproducesHistoricalPhysicalBitForBit: false,
+    exportedAt: new Date().toISOString(),
+  };
+
+  return {
+    schema: SCIENTIFIC_RESEARCH_EXPORT_SCHEMA,
+    contractVersion: SCIENTIFIC_RESEARCH_CONTRACT_VERSION,
+    compatibleStandardSchema: SCIENTIFIC_EXPORT_SCHEMA,
+    groupA_frozenArchive,
+    groupB_preFilterPopulation,
+    groupC_trainingReproduction,
+    groupD_trajectoryExecutions,
+    groupE_provenance,
+    standardExportV1: standardV1,
+  };
+}
+
+/**
+ * Reimporta e valida estruturalmente um pacote `epi-mono-scientific-export/2` (Grupos A–E).
+ */
+export function importDetailedResearchExport(jsonObj) {
+  if (!jsonObj || jsonObj.schema !== SCIENTIFIC_RESEARCH_EXPORT_SCHEMA) {
+    throw new RangeError(`Schema detalhado inválido: ${jsonObj?.schema}`);
+  }
+  const requiredGroups = [
+    "groupA_frozenArchive",
+    "groupB_preFilterPopulation",
+    "groupC_trainingReproduction",
+    "groupD_trajectoryExecutions",
+    "groupE_provenance",
+    "standardExportV1",
+  ];
+  for (const g of requiredGroups) {
+    if (!jsonObj[g] || typeof jsonObj[g] !== "object") {
+      throw new RangeError(`Grupo obrigatório ausente na exportação detalhada: ${g}`);
+    }
+  }
+  const importedV1 = importScientificExport(jsonObj.standardExportV1);
+  if (jsonObj.groupE_provenance.reproducesHistoricalPhysicalBitForBit === true) {
+    throw new RangeError("Proveniência não pode reivindicar reprodução bit-a-bit de campanhas físicas históricas sem evidência original.");
+  }
+  return {
+    ...importedV1,
+    groups: {
+      A: jsonObj.groupA_frozenArchive,
+      B: jsonObj.groupB_preFilterPopulation,
+      C: jsonObj.groupC_trainingReproduction,
+      D: jsonObj.groupD_trajectoryExecutions,
+      E: jsonObj.groupE_provenance,
+    },
+  };
+}
+
+/**
+ * Empacota todos os artefatos científicos (Grupos A–E + exportação v1 + arquivo congelado +
+ * manifesto com SHA-256 de cada membro) em um único arquivo ZIP padrão (STORE).
+ */
+export async function buildResearchExportZip(researchExport, { extraFiles = {} } = {}) {
+  if (!researchExport || researchExport.schema !== SCIENTIFIC_RESEARCH_EXPORT_SCHEMA) {
+    throw new RangeError("buildResearchExportZip exige objeto epi-mono-scientific-export/2");
+  }
+  const enc = new TextEncoder();
+  const rawMembers = {
+    "scientific_export_v1.json": enc.encode(JSON.stringify(researchExport.standardExportV1, null, 2)),
+    "frozen_archive.json": enc.encode(JSON.stringify(researchExport.groupA_frozenArchive.serializedArchive, null, 2)),
+    "research_export_v2.json": enc.encode(JSON.stringify(researchExport, null, 2)),
+  };
+  for (const [name, content] of Object.entries(extraFiles)) {
+    rawMembers[name] =
+      content instanceof Uint8Array
+        ? content
+        : enc.encode(typeof content === "string" ? content : JSON.stringify(content, null, 2));
+  }
+
+  const hashes = {};
+  for (const [name, bytes] of Object.entries(rawMembers)) {
+    hashes[name] = await sha256Hex(bytes);
+  }
+  const manifest = {
+    schema: "epi-research-bundle-zip/1",
+    formatVersion: SCIENTIFIC_RESEARCH_CONTRACT_VERSION,
+    campaignId: researchExport.groupE_provenance.campaignId,
+    codeSha: researchExport.groupE_provenance.codeSha,
+    createdAt: researchExport.groupE_provenance.exportedAt,
+    hashes,
+  };
+  const entries = {
+    "manifest.json": enc.encode(JSON.stringify(manifest, null, 2)),
+    ...rawMembers,
+  };
+  const zipBytes = buildZipStore(entries);
+  const zipSha256 = await sha256Hex(zipBytes);
+  return { zipBytes, zipSha256, manifest, memberCount: Object.keys(entries).length };
+}
+
+/**
+ * Lê e valida a integridade SHA-256 de todos os membros de um ZIP `epi-research-bundle-zip/1`.
+ */
+export async function parseResearchExportZip(zipBytes) {
+  const dec = new TextDecoder("utf-8", { fatal: true });
+  const files = parseZipStore(zipBytes, { maxMembers: 64, maxUncompressedBytes: 64 * 1024 * 1024 });
+  if (!files["manifest.json"]) throw new RangeError("manifest.json ausente no pacote ZIP científico");
+  const manifest = JSON.parse(dec.decode(files["manifest.json"]));
+  if (manifest.schema !== "epi-research-bundle-zip/1" || !manifest.hashes) {
+    throw new RangeError("Manifesto do pacote ZIP científico inválido");
+  }
+  const memberNames = Object.keys(files).filter((k) => k !== "manifest.json").sort();
+  const hashNames = Object.keys(manifest.hashes).sort();
+  if (memberNames.length !== hashNames.length || memberNames.some((n, i) => n !== hashNames[i])) {
+    throw new RangeError("Cobertura SHA-256 1-para-1 violada no pacote ZIP científico");
+  }
+  for (const name of memberNames) {
+    const actual = await sha256Hex(files[name]);
+    if (actual !== manifest.hashes[name]) {
+      throw new RangeError(`SHA-256 divergente para membro ${name}`);
+    }
+  }
+  const researchExport = JSON.parse(dec.decode(files["research_export_v2.json"]));
+  const imported = importDetailedResearchExport(researchExport);
+  return { manifest, researchExport, imported, files };
 }

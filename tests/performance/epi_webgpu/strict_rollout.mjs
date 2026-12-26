@@ -276,9 +276,106 @@ export function integrateControlPeriodStrict(spec, xIn, uIn, substeps = 4, preci
   return { status: "ok", reason: null, next: x, stageCost: g };
 }
 
+function isSymmetricPsdMatrix(mat, eps = 1e-12) {
+  if (!Array.isArray(mat) || mat.length === 0) return false;
+  const n = mat.length;
+  const A = new Float64Array(n * n);
+  for (let i = 0; i < n; i++) {
+    if (!Array.isArray(mat[i]) || mat[i].length !== n) return false;
+    for (let j = 0; j < n; j++) {
+      const v = mat[i][j];
+      if (!Number.isFinite(v)) return false;
+      if (Math.abs(v - mat[j][i]) > 1e-10 * Math.max(1, Math.abs(v), Math.abs(mat[j][i]))) {
+        return false;
+      }
+      A[i * n + j] = 0.5 * (v + mat[j][i]);
+    }
+    if (A[i * n + i] < -eps) return false;
+  }
+  // Cholesky semidefinida positiva com shift zero (eliminação de pivôs positivos)
+  const L = new Float64Array(n * n);
+  for (let i = 0; i < n; i++) {
+    for (let j = 0; j <= i; j++) {
+      let s = A[i * n + j];
+      for (let k = 0; k < j; k++) s -= L[i * n + k] * L[j * n + k];
+      if (i === j) {
+        if (s < -eps) return false;
+        L[i * n + j] = s > 0 ? Math.sqrt(s) : 0;
+      } else {
+        const djj = L[j * n + j];
+        if (djj <= 1e-15) {
+          if (Math.abs(s) > eps) return false;
+          L[i * n + j] = 0;
+        } else {
+          L[i * n + j] = s / djj;
+        }
+      }
+    }
+  }
+  return true;
+}
+
+/**
+ * Estabelece rigorosamente se a taxa de custo de etapa é garantidamente não negativa (>= 0)
+ * para todo (x, u) admissível. Jamais assume positividade para expressões simbólicas arbitrárias.
+ */
+export function canEstablishNonNegativeStageCost(spec) {
+  if (!spec || typeof spec !== "object") return false;
+  if (!Number.isFinite(spec.dt) || spec.dt < 0) return false;
+  if (!isUserAstSpec(spec)) {
+    const cp = spec.costParams;
+    return (
+      Array.isArray(cp) &&
+      cp.length >= 3 &&
+      Number.isFinite(cp[0]) &&
+      cp[0] >= 0 &&
+      Number.isFinite(cp[1]) &&
+      cp[1] >= 0 &&
+      Number.isFinite(cp[2]) &&
+      cp[2] >= 0
+    );
+  }
+  if (spec.costKind === "minimum_time") return true;
+  if (spec.costKind === "quadratic" && spec.costSpec && typeof spec.costSpec === "object") {
+    const { constant, q, r } = spec.costSpec;
+    if (!Number.isFinite(constant) || constant < 0) return false;
+    return isSymmetricPsdMatrix(q) && isSymmetricPsdMatrix(r);
+  }
+  // Expressão simbólica arbitrária: não assumir não-negatividade para poda
+  return false;
+}
+
+/**
+ * Classificação explícita e mutuamente exclusiva do desfecho de uma trajetória.
+ */
+export function classifyOutcome({ status, stayStrict = null, stayTolerated = null, reason = null }) {
+  if (status === "arrived") {
+    if (stayStrict === true) return "arrived_stay_strict";
+    if (stayTolerated === true) return "arrived_stay_tolerated";
+    return "arrived_no_stay";
+  }
+  if (status === "arrived_no_stay") return "arrived_no_stay";
+  if (status === "infeasible_continuation" || reason === "no_feasible_continuation") {
+    return "infeasible_continuation";
+  }
+  if (status === "exit" || status === "collision") return "exit";
+  if (status === "timeout") return "timeout";
+  if (status === "pruned") return "pruned";
+  return "invalid";
+}
+
 /**
  * Simula uma política fixa a partir de `x0` com horizonte restante explícito `remainingSteps`.
  * Nunca conta NaN/Inf/dimensão errada como chegada.
+ *
+ * Recursos WP-EPI-25 (100% opt-in; defaults preservam comportamento N0–N6):
+ *  - `enableEarlyPrune` + `costBound`: poda exata quando custo parcial > `costBound` e
+ *    não-negatividade de etapa é matematicamente estabelecida (`canEstablishNonNegativeStageCost`);
+ *  - `recordContinuation`: grava estados, ações, custos de etapa e custos acumulados restantes
+ *    por soma reversa (evitando erro acumulado de subtrações sucessivas);
+ *  - `permanenceMode`: `"arrival_only"` (Modalidade A) ou `"arrival_with_stay"` (Modalidade B),
+ *    com `stayLevel` (`"strict"` | `"tolerated"`) e `stayCostInclusion`
+ *    (`"admissibility_only"` | `"include_in_objective"`).
  */
 export function evaluateTrajectoryStrict(spec, x0, policyFn, opts = {}) {
   const { d, horizonSteps } = spec;
@@ -288,33 +385,68 @@ export function evaluateTrajectoryStrict(spec, x0, policyFn, opts = {}) {
   const stayTolFactor = opts.stayTolFactor ?? 1.5;
   const precision = opts.precision ?? "f64";
   const recordTrace = !!opts.recordTrace;
+  const recordContinuation = !!opts.recordContinuation;
+  const permanenceMode = opts.permanenceMode ?? "arrival_only";
+  const stayLevel = opts.stayLevel ?? "strict";
+  const stayCostInclusion = opts.stayCostInclusion ?? "admissibility_only";
+  const costBound = opts.costBound !== undefined ? opts.costBound : Infinity;
+  const canPrune =
+    Boolean(opts.enableEarlyPrune) &&
+    Number.isFinite(costBound) &&
+    canEstablishNonNegativeStageCost(spec);
 
   if (!Number.isInteger(remainingSteps) || remainingSteps < 0) {
     throw new RangeError(`remainingSteps inválido: ${remainingSteps}`);
   }
+  if (permanenceMode !== "arrival_only" && permanenceMode !== "arrival_with_stay") {
+    throw new RangeError(`permanenceMode inválido: ${permanenceMode}`);
+  }
+  if (stayLevel !== "strict" && stayLevel !== "tolerated") {
+    throw new RangeError(`stayLevel inválido: ${stayLevel}`);
+  }
+  if (stayCostInclusion !== "admissibility_only" && stayCostInclusion !== "include_in_objective") {
+    throw new RangeError(`stayCostInclusion inválido: ${stayCostInclusion}`);
+  }
+
+  const rhsPerPeriod = 4 * substeps;
+  const baseMeta = (periodsIntegrated, status, reason, stayStrict, stayTolerated) => ({
+    periodsIntegrated,
+    dynamicsEvaluations: periodsIntegrated * rhsPerPeriod,
+    outcomeClass: classifyOutcome({ status, stayStrict, stayTolerated, reason }),
+    asymptoticInvarianceCertified: false,
+  });
+
   if (!isFiniteVector(x0, d)) {
     const reason = !x0 || x0.length !== d ? "state_dim_mismatch" : "nan_state";
     return {
       status: "invalid",
       reason,
+      feasible: false,
       cost: null,
+      arrivalCost: null,
+      stayCost: null,
       harmonicCost: 1,
       steps: 0,
       stayStrict: false,
       stayTolerated: false,
       trace: recordTrace ? [] : undefined,
+      ...baseMeta(0, "invalid", reason, false, false),
     };
   }
   if (!isInDomainStrictSpec(spec, x0)) {
     return {
       status: "exit",
       reason: "initial_out_of_domain",
+      feasible: false,
       cost: null,
+      arrivalCost: null,
+      stayCost: null,
       harmonicCost: 1,
       steps: 0,
       stayStrict: false,
       stayTolerated: false,
       trace: recordTrace ? [] : undefined,
+      ...baseMeta(0, "exit", "initial_out_of_domain", false, false),
     };
   }
 
@@ -322,47 +454,171 @@ export function evaluateTrajectoryStrict(spec, x0, policyFn, opts = {}) {
   let x = useF32 ? Float32Array.from(x0, f32) : Float64Array.from(x0);
   let J = 0;
   let steps = 0;
+  let periodsIntegrated = 0;
   const trace = recordTrace ? [] : undefined;
+  const predictedStates = recordContinuation ? [useF32 ? Float32Array.from(x) : Float64Array.from(x)] : null;
+  const predictedActions = recordContinuation ? [] : null;
+  const stageCosts = recordContinuation ? [] : null;
 
-  if (isInTargetStrictSpec(spec, x, 1.0)) {
-    const stay = measureStay(spec, x, policyFn, staySteps, stayTolFactor, substeps, precision);
+  const finalizeArrival = (xArr, arrivalJ, arrivalSteps) => {
+    const effStaySteps =
+      permanenceMode === "arrival_with_stay" ? Math.max(0, staySteps) : staySteps;
+    const stay = measureStay(
+      spec,
+      xArr,
+      policyFn,
+      effStaySteps,
+      stayTolFactor,
+      substeps,
+      precision,
+      arrivalJ,
+      stayCostInclusion === "include_in_objective" && canPrune ? costBound : Infinity
+    );
+    periodsIntegrated += stay.periodsIntegrated;
+
+    const requireStay = permanenceMode === "arrival_with_stay" && effStaySteps > 0;
+    const stayPassed =
+      !requireStay ||
+      (stayLevel === "tolerated" ? stay.stayTolerated === true : stay.stayStrict === true);
+
+    if (stay.pruned) {
+      return {
+        status: "pruned",
+        reason: "cost_bound_exceeded_during_stay",
+        feasible: false,
+        cost: null,
+        arrivalCost: arrivalJ,
+        stayCost: stay.stayCost,
+        lowerBound: arrivalJ + (stay.stayCost ?? 0),
+        harmonicCost: 1,
+        steps: arrivalSteps,
+        stayStrict: false,
+        stayTolerated: false,
+        trace,
+        ...baseMeta(periodsIntegrated, "pruned", "cost_bound_exceeded_during_stay", false, false),
+      };
+    }
+
+    if (!stayPassed) {
+      const failReason = stay.failureReason || "stay_requirement_failed";
+      return {
+        status: "arrived_no_stay",
+        reason: failReason,
+        feasible: false,
+        arrived: true,
+        cost: null,
+        arrivalCost: arrivalJ,
+        stayCost: stay.stayCost,
+        harmonicCost: 1,
+        steps: arrivalSteps,
+        stayStrict: stay.stayStrict,
+        stayTolerated: stay.stayTolerated,
+        trace,
+        ...baseMeta(periodsIntegrated, "arrived_no_stay", failReason, stay.stayStrict, stay.stayTolerated),
+      };
+    }
+
+    const addedStayCost =
+      stayCostInclusion === "include_in_objective" && Number.isFinite(stay.stayCost)
+        ? stay.stayCost
+        : 0;
+    const totalCost = useF32 ? f32(arrivalJ + f32(addedStayCost)) : arrivalJ + addedStayCost;
+    if (!Number.isFinite(totalCost) || totalCost < 0) {
+      return {
+        status: "invalid",
+        reason: "non_finite_cost",
+        feasible: false,
+        cost: null,
+        arrivalCost: arrivalJ,
+        stayCost: stay.stayCost,
+        harmonicCost: 1,
+        steps: arrivalSteps,
+        stayStrict: false,
+        stayTolerated: false,
+        trace,
+        ...baseMeta(periodsIntegrated, "invalid", "non_finite_cost", false, false),
+      };
+    }
+
+    let continuation = undefined;
+    if (recordContinuation) {
+      const K = stageCosts.length;
+      const remainingCosts = useF32 ? new Float32Array(K + 1) : new Float64Array(K + 1);
+      remainingCosts[K] = 0;
+      for (let k = K - 1; k >= 0; k--) {
+        remainingCosts[k] = useF32
+          ? f32(stageCosts[k] + remainingCosts[k + 1])
+          : stageCosts[k] + remainingCosts[k + 1];
+      }
+      continuation = {
+        predictedStates,
+        predictedActions,
+        stageCosts: useF32 ? Float32Array.from(stageCosts) : Float64Array.from(stageCosts),
+        remainingCosts,
+        stayCost: addedStayCost,
+        stayStrict: stay.stayStrict,
+        stayTolerated: stay.stayTolerated,
+        initialRemaining: remainingSteps,
+        stepsToArrival: arrivalSteps,
+      };
+    }
+
     return {
       status: "arrived",
       reason: null,
-      cost: 0,
-      harmonicCost: 0,
-      steps: 0,
+      feasible: true,
+      arrived: true,
+      cost: totalCost,
+      arrivalCost: arrivalJ,
+      stayCost: stay.stayCost,
+      harmonicCost: totalCost / (1 + totalCost),
+      steps: arrivalSteps,
       stayStrict: stay.stayStrict,
       stayTolerated: stay.stayTolerated,
       trace,
+      ...(continuation ? { continuation } : {}),
+      ...baseMeta(periodsIntegrated, "arrived", null, stay.stayStrict, stay.stayTolerated),
     };
+  };
+
+  if (isInTargetStrictSpec(spec, x, 1.0)) {
+    return finalizeArrival(x, 0, 0);
   }
 
   for (let step = 0; step < remainingSteps; step++) {
     const u = policyFn(x);
     const res = integrateControlPeriodStrict(spec, x, u, substeps, precision);
+    periodsIntegrated++;
     if (res.status === "invalid") {
       return {
         status: "invalid",
         reason: res.reason,
+        feasible: false,
         cost: null,
+        arrivalCost: null,
+        stayCost: null,
         harmonicCost: 1,
         steps,
         stayStrict: false,
         stayTolerated: false,
         trace,
+        ...baseMeta(periodsIntegrated, "invalid", res.reason, false, false),
       };
     }
     if (res.status === "exit") {
       return {
         status: "exit",
         reason: res.reason,
+        feasible: false,
         cost: null,
+        arrivalCost: null,
+        stayCost: null,
         harmonicCost: 1,
         steps: steps + 1,
         stayStrict: false,
         stayTolerated: false,
         trace,
+        ...baseMeta(periodsIntegrated, "exit", res.reason, false, false),
       };
     }
     J = useF32 ? f32(J + res.stageCost) : J + res.stageCost;
@@ -370,12 +626,16 @@ export function evaluateTrajectoryStrict(spec, x0, policyFn, opts = {}) {
       return {
         status: "invalid",
         reason: "non_finite_cost",
+        feasible: false,
         cost: null,
+        arrivalCost: null,
+        stayCost: null,
         harmonicCost: 1,
         steps: steps + 1,
         stayStrict: false,
         stayTolerated: false,
         trace,
+        ...baseMeta(periodsIntegrated, "invalid", "non_finite_cost", false, false),
       };
     }
     if (recordTrace) {
@@ -387,19 +647,32 @@ export function evaluateTrajectoryStrict(spec, x0, policyFn, opts = {}) {
         next: Array.from(res.next),
       });
     }
+    if (recordContinuation) {
+      predictedActions.push(useF32 ? Float32Array.from(u, f32) : Float64Array.from(u));
+      stageCosts.push(res.stageCost);
+      predictedStates.push(useF32 ? Float32Array.from(res.next) : Float64Array.from(res.next));
+    }
     x = res.next;
     steps++;
     if (isInTargetStrictSpec(spec, x, 1.0)) {
-      const stay = measureStay(spec, x, policyFn, staySteps, stayTolFactor, substeps, precision);
+      return finalizeArrival(x, J, steps);
+    }
+    // Poda antecipada exata (somente se não-negatividade foi estabelecida e J > costBound estritamente)
+    if (canPrune && J > costBound) {
       return {
-        status: "arrived",
-        reason: null,
-        cost: J,
-        harmonicCost: J / (1 + J),
+        status: "pruned",
+        reason: "cost_bound_exceeded",
+        feasible: false,
+        cost: null,
+        arrivalCost: null,
+        stayCost: null,
+        lowerBound: J,
+        harmonicCost: 1,
         steps,
-        stayStrict: stay.stayStrict,
-        stayTolerated: stay.stayTolerated,
+        stayStrict: false,
+        stayTolerated: false,
         trace,
+        ...baseMeta(periodsIntegrated, "pruned", "cost_bound_exceeded", false, false),
       };
     }
   }
@@ -407,32 +680,81 @@ export function evaluateTrajectoryStrict(spec, x0, policyFn, opts = {}) {
   return {
     status: "timeout",
     reason: "horizon_exhausted",
+    feasible: false,
     cost: null,
+    arrivalCost: null,
+    stayCost: null,
     harmonicCost: 1,
     steps,
     stayStrict: false,
     stayTolerated: false,
     trace,
+    ...baseMeta(periodsIntegrated, "timeout", "horizon_exhausted", false, false),
   };
 }
 
-function measureStay(spec, xArrived, policyFn, staySteps, stayTolFactor, substeps, precision) {
-  if (staySteps <= 0) return { stayStrict: null, stayTolerated: null };
+function measureStay(
+  spec,
+  xArrived,
+  policyFn,
+  staySteps,
+  stayTolFactor,
+  substeps,
+  precision,
+  arrivalJ = 0,
+  totalCostBound = Infinity
+) {
+  if (staySteps <= 0) {
+    return {
+      stayStrict: null,
+      stayTolerated: null,
+      stayCost: 0,
+      periodsIntegrated: 0,
+      failureReason: null,
+      pruned: false,
+    };
+  }
   const useF32 = precision === "f32";
   let x = useF32 ? Float32Array.from(xArrived, f32) : Float64Array.from(xArrived);
   let stayStrict = true;
   let stayTolerated = true;
+  let stayCost = 0;
+  let periodsIntegrated = 0;
+  let failureReason = null;
+  const checkBound = Number.isFinite(totalCostBound) && canEstablishNonNegativeStageCost(spec);
+
   for (let s = 0; s < staySteps; s++) {
     const u = policyFn(x);
     const res = integrateControlPeriodStrict(spec, x, u, substeps, precision);
+    periodsIntegrated++;
     if (res.status !== "ok") {
       stayStrict = false;
       stayTolerated = false;
+      failureReason = res.status === "exit" ? "stay_domain_exit" : "stay_numerical_invalid";
+      stayCost = null;
       break;
     }
+    stayCost = useF32 ? f32(stayCost + res.stageCost) : stayCost + res.stageCost;
     x = res.next;
-    if (!isInTargetStrictSpec(spec, x, 1.0)) stayStrict = false;
-    if (!isInTargetStrictSpec(spec, x, stayTolFactor)) stayTolerated = false;
+    if (!isInTargetStrictSpec(spec, x, 1.0)) {
+      stayStrict = false;
+      if (!failureReason) failureReason = "stay_left_strict_target";
+    }
+    if (!isInTargetStrictSpec(spec, x, stayTolFactor)) {
+      stayTolerated = false;
+      failureReason = "stay_left_tolerated_target";
+    }
+    const totalPartial = useF32 ? f32(arrivalJ + f32(stayCost)) : arrivalJ + stayCost;
+    if (checkBound && totalPartial > totalCostBound) {
+      return {
+        stayStrict: false,
+        stayTolerated: false,
+        stayCost,
+        periodsIntegrated,
+        failureReason: "cost_bound_exceeded_during_stay",
+        pruned: true,
+      };
+    }
   }
-  return { stayStrict, stayTolerated };
+  return { stayStrict, stayTolerated, stayCost, periodsIntegrated, failureReason, pruned: false };
 }

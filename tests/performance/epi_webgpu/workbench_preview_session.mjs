@@ -16,6 +16,11 @@ import { evaluateArchiveModes } from "./closed_loop_selector.mjs";
 import { fitArchiveCriticsFP32, evaluateCriticModes } from "./critic_selector.mjs";
 import { saveEpiArchiveToCtrlab, loadEpiArchiveFromCtrlab } from "./ctrlab_archive_io.mjs";
 import { compileUserSystemToWGSL } from "./ast_wgsl_compiler.mjs";
+import {
+  createUserProblemSpec,
+  isUserAstSpec,
+  sampleUserStates,
+} from "./user_problem_contract.mjs";
 
 const SOFTWARE_HINTS = ["swiftshader", "llvmpipe", "lavapipe", "software", "warp", "basic render"];
 
@@ -122,6 +127,7 @@ export async function probeEpiPreviewCapability({
       available: false,
       reason: "software_adapter_rejected",
       isSoftwareAdapter: true,
+      isUnidentifiedAdapter: false,
       fallbackAdapter: fallbackFlag,
       fallbackRequired: true,
       adapterSummary,
@@ -132,6 +138,7 @@ export async function probeEpiPreviewCapability({
       available: false,
       reason: "adapter_unidentified",
       isSoftwareAdapter: null,
+      isUnidentifiedAdapter: true,
       fallbackAdapter: null,
       fallbackRequired: true,
       adapterSummary,
@@ -140,8 +147,13 @@ export async function probeEpiPreviewCapability({
 
   return {
     available: true,
-    reason: isSoftware ? "software_adapter_functional_only" : null,
+    reason: isSoftware
+      ? "software_adapter_functional_only"
+      : isUnidentified
+        ? "adapter_unidentified_not_verified_physical"
+        : null,
     isSoftwareAdapter: isSoftware,
+    isUnidentifiedAdapter: isUnidentified,
     fallbackAdapter: fallbackFlag,
     fallbackRequired: false,
     adapterSummary,
@@ -331,23 +343,36 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
 
 /**
  * Executa uma sessão completa de prévia cancelável:
- *  sonda WebGPU -> treino FP32 -> arquivo congelado -> críticos FP32 -> salvar/reabrir .ctrlab -> replay.
+ *  sonda WebGPU -> treino FP32 (benchmark ou AST do usuário) -> arquivo congelado ->
+ *  críticos FP32 -> salvar/reabrir .ctrlab -> replay exato em malha fechada.
  */
 export async function runEpiPreviewSession({
-  problem = "coupled_6x2",
+  problem = null,
+  userProblem = null,
   basisType = "elm",
   hiddenUnits = 24,
+  collocationPoints = 384,
+  validationPoints = 96,
   policies = 16,
   generations = 8,
+  evalSweeps = 12,
+  evalTolerance = 1e-3,
   selectionPoints = 128,
   testPoints = 64,
   seed = 12345,
   selectionSeed = 318731,
   testSeed = 917333,
+  rate = 0.2,
+  sigma = 0.25,
+  ridge = 1e-3,
+  substeps = 4,
+  staySteps = 6,
+  acceptanceMetric = "both",
   requirePhysicalGpu = false,
   signal = null,
   gpu = globalThis.navigator?.gpu,
   onProgress = null,
+  returnArtifacts = false,
 } = {}) {
   const t0 = performance.now();
   const checkCancelled = (stage) => {
@@ -358,6 +383,28 @@ export async function runEpiPreviewSession({
       throw err;
     }
   };
+
+  // Guarda anti-fallback silencioso (Teste G): jamais resolver MESHFREE_PROBLEMS se userProblem foi fornecido
+  if (userProblem !== null && userProblem !== undefined && problem !== null && problem !== undefined) {
+    throw new RangeError(
+      `Configuração ambígua: não forneça simultaneamente 'userProblem' e benchmark predefinido 'problem=${problem}'.`
+    );
+  }
+
+  let spec;
+  let isUser = false;
+  let problemKey = null;
+  if (userProblem !== null && userProblem !== undefined) {
+    spec = isUserAstSpec(userProblem) ? userProblem : createUserProblemSpec(userProblem);
+    isUser = true;
+    problemKey = spec.name;
+  } else {
+    problemKey = problem ?? "coupled_6x2";
+    if (!Object.prototype.hasOwnProperty.call(MESHFREE_PROBLEMS, problemKey)) {
+      throw new RangeError(`Problema desconhecido: ${problemKey}`);
+    }
+    spec = MESHFREE_PROBLEMS[problemKey];
+  }
 
   let device = null;
   let deviceDestroyed = false;
@@ -373,6 +420,8 @@ export async function runEpiPreviewSession({
         fallbackRequired: true,
         isSoftwareAdapter: probe.isSoftwareAdapter,
         adapterSummary: probe.adapterSummary,
+        dynamicSource: isUser ? "user_ast_wgsl" : "builtin_chain",
+        problemName: spec.name,
         deviceDestroyed: true,
         elapsedMs: performance.now() - t0,
       };
@@ -382,35 +431,41 @@ export async function runEpiPreviewSession({
     checkCancelled("device_ready");
     onProgress?.({ stage: "train_start" });
 
-    const spec = MESHFREE_PROBLEMS[problem];
-    if (!spec) throw new RangeError(`Problema desconhecido: ${problem}`);
-
     const train = await solveMeshfreeEPI(device, {
-      problem,
+      ...(isUser ? { userProblem: spec } : { problem: problemKey }),
       basisType,
       hiddenUnits,
-      collocationPoints: 384,
-      validationPoints: 96,
+      collocationPoints,
+      validationPoints,
       policies,
       generations,
-      evalSweeps: 12,
-      evalTolerance: 1e-3,
+      evalSweeps,
+      evalTolerance,
       seed,
-      rate: 0.2,
-      sigma: 0.25,
-      ridge: 1e-3,
+      rate,
+      sigma,
+      ridge,
       operator: "bellman_envelope",
       nSwitchParents: 2,
-      acceptanceMetric: "both",
+      acceptanceMetric,
       allowDirectCandidate: true,
       captureArchiveSnapshot: true,
+      signal,
     });
+
+    if (isUser && train.dynamicSource !== "user_ast_wgsl") {
+      throw new Error("Violação de integridade: treino personalizado não utilizou kernel AST -> WGSL");
+    }
 
     checkCancelled("after_train");
     onProgress?.({ stage: "archive_start" });
 
-    const selStates = sampleStates(spec.d, selectionPoints, selectionSeed, 0.85, spec.targetRadius);
-    const tstStates = sampleStates(spec.d, testPoints, testSeed, 0.85, spec.targetRadius);
+    const selStates = isUser
+      ? sampleUserStates(spec, selectionPoints, selectionSeed, 0.85).physicalF64
+      : sampleStates(spec.d, selectionPoints, selectionSeed, 0.85, spec.targetRadius);
+    const tstStates = isUser
+      ? sampleUserStates(spec, testPoints, testSeed, 0.85).physicalF64
+      : sampleStates(spec.d, testPoints, testSeed, 0.85, spec.targetRadius);
 
     const archive = buildFrozenArchive({
       spec,
@@ -421,16 +476,16 @@ export async function runEpiPreviewSession({
       selectionCount: selectionPoints,
       maxRegions: 8,
       minOccupancy: 8,
-      substeps: 4,
+      substeps,
       precision: "f64",
     });
 
     checkCancelled("after_archive");
     onProgress?.({ stage: "critics_start" });
 
-    const { wPacked } = fitArchiveCriticsFP32(archive, selStates, selectionPoints, {
-      ridge: 1e-3,
-      substeps: 4,
+    const { wPacked, fitDiagnostics } = fitArchiveCriticsFP32(archive, selStates, selectionPoints, {
+      ridge,
+      substeps,
       precision: "f64",
     });
 
@@ -440,10 +495,12 @@ export async function runEpiPreviewSession({
     const saved = await saveEpiArchiveToCtrlab({
       archive,
       criticsW: wPacked,
-      projectId: `preview-${problem}-${basisType}`,
+      projectId: `preview-${spec.name}-${basisType}`,
       projectRevision: 1,
       provenance: {
-        problem,
+        problem: spec.name,
+        dynamicSource: train.dynamicSource,
+        userWgslCommonHash: train.userWgslCommonHash,
         basisType,
         seed,
         isSoftwareAdapter: probe.isSoftwareAdapter,
@@ -457,14 +514,14 @@ export async function runEpiPreviewSession({
 
     const exactOrig = evaluateArchiveModes(archive, tstStates, testPoints, {
       modes: ["champ", "memory", "fixed", "switch"],
-      substeps: 4,
-      staySteps: 6,
+      substeps,
+      staySteps,
       precision: "f64",
     });
     const exactReopened = evaluateArchiveModes(reopened.archive, tstStates, testPoints, {
       modes: ["champ", "memory", "fixed", "switch"],
-      substeps: 4,
-      staySteps: 6,
+      substeps,
+      staySteps,
       precision: "f64",
     });
     const criticReopened = evaluateCriticModes(
@@ -473,7 +530,7 @@ export async function runEpiPreviewSession({
       tstStates,
       testPoints,
       exactReopened,
-      { substeps: 4, staySteps: 6, precision: "f64" }
+      { substeps, staySteps, precision: "f64" }
     );
 
     let maxRoundtripDiff = 0;
@@ -490,14 +547,19 @@ export async function runEpiPreviewSession({
       }
     }
 
-    return {
+    const result = {
       status: "completed",
       reason: probe.reason,
       production_enabled: false,
       fallbackRequired: false,
       isSoftwareAdapter: probe.isSoftwareAdapter,
       adapterSummary: probe.adapterSummary,
+      problemName: spec.name,
+      dynamicSource: train.dynamicSource,
+      userWgslCommonHash: train.userWgslCommonHash,
+      kernelVersion: train.kernelVersion,
       trainMs: train.totalMs,
+      acceptedGenerations: train.acceptedGenerations,
       estimatedBytes: train.estimatedBytes,
       actorCount: reopened.archive.actorCount,
       actorIds: reopened.archive.actorIds,
@@ -507,6 +569,7 @@ export async function runEpiPreviewSession({
       maxRoundtripDiff,
       inequalities: exactReopened.inequalities,
       screenViolations: criticReopened.screenViolations,
+      criticFitDiagnostics: fitDiagnostics,
       modes: {
         champ: exactReopened.summary.champ,
         memory: exactReopened.summary.memory,
@@ -517,13 +580,28 @@ export async function runEpiPreviewSession({
       deviceDestroyed: true,
       elapsedMs: performance.now() - t0,
     };
+    if (returnArtifacts) {
+      result.artifacts = {
+        train,
+        archive: reopened.archive,
+        criticsW: reopened.criticsW,
+        selectionStates: selStates,
+        testStates: tstStates,
+        ctrlabZipBytes: saved.zipBytes,
+        exactEval: exactReopened,
+        criticEval: criticReopened,
+      };
+    }
+    return result;
   } catch (err) {
-    if (err && err.code === "EPI_PREVIEW_CANCELLED") {
+    if (err && (err.code === "EPI_PREVIEW_CANCELLED" || err.name === "AbortError")) {
       return {
         status: "cancelled",
-        reason: `cancelled_at_${err.stage}`,
+        reason: err.stage ? `cancelled_at_${err.stage}` : "cancelled_during_train",
         production_enabled: false,
         fallbackRequired: false,
+        dynamicSource: isUser ? "user_ast_wgsl" : "builtin_chain",
+        problemName: spec.name,
         deviceDestroyed: true,
         elapsedMs: performance.now() - t0,
       };

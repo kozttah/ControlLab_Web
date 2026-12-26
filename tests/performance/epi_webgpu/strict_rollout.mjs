@@ -11,6 +11,12 @@
  *  - suporte a execução f64 (referência) e f32 (paridade com aritmética WebGPU).
  */
 import { evalBasisF64 } from "./meshfree.mjs";
+import {
+  isUserAstSpec,
+  normalizeState,
+  normalizeStateF32,
+  denormalizeAction,
+} from "./user_problem_contract.mjs";
 
 const f32 = Math.fround;
 
@@ -71,6 +77,32 @@ export function isInDomainStrict(x, d) {
   if (!isFiniteVector(x, d)) return false;
   for (let k = 0; k < d; k++) {
     if (!(Math.abs(x[k]) <= 1.0)) return false;
+  }
+  return true;
+}
+
+export function isInTargetStrictSpec(spec, x, tolFactor = 1.0) {
+  const d = spec.d;
+  if (!isFiniteVector(x, d)) return false;
+  if (!isUserAstSpec(spec)) {
+    return isInTargetStrict(x, d, spec.targetRadius * tolFactor);
+  }
+  for (let k = 0; k < d; k++) {
+    const mid = 0.5 * (spec.targetLower[k] + spec.targetUpper[k]);
+    const half = 0.5 * (spec.targetUpper[k] - spec.targetLower[k]) * tolFactor;
+    if (!(x[k] >= mid - half - 1e-12 && x[k] <= mid + half + 1e-12)) return false;
+  }
+  return true;
+}
+
+export function isInDomainStrictSpec(spec, x) {
+  const d = spec.d;
+  if (!isFiniteVector(x, d)) return false;
+  if (!isUserAstSpec(spec)) {
+    return isInDomainStrict(x, d);
+  }
+  for (let k = 0; k < d; k++) {
+    if (!(x[k] >= spec.stateLower[k] - 1e-12 && x[k] <= spec.stateUpper[k] + 1e-12)) return false;
   }
   return true;
 }
@@ -144,25 +176,46 @@ export function evalPolicyStrictF32(x, theta, basis, m) {
   return u;
 }
 
-function rhsStep(x, u, d, m, chainMode, useF32) {
-  const dx = rhsMF64(x, u, d, m, chainMode);
+/**
+ * Avalia uma política em coordenadas físicas: normaliza x -> z, avalia a_norm em [-1,1]^m
+ * e desnormaliza a_norm -> u_phys em [actionLower, actionUpper] quando `spec.kind === "user_ast"`.
+ */
+export function evalPolicyForSpec(spec, xPhys, theta, basis, precision = "f64") {
+  if (!isUserAstSpec(spec)) {
+    return precision === "f32"
+      ? evalPolicyStrictF32(xPhys, theta, basis, spec.m)
+      : evalPolicyStrictF64(xPhys, theta, basis, spec.m);
+  }
+  const z = precision === "f32" ? normalizeStateF32(spec, xPhys) : normalizeState(spec, xPhys);
+  const aNorm =
+    precision === "f32"
+      ? evalPolicyStrictF32(z, theta, basis, spec.m)
+      : evalPolicyStrictF64(z, theta, basis, spec.m);
+  return denormalizeAction(spec, aNorm, precision);
+}
+
+function rhsStep(spec, x, u, useF32) {
+  const dx = isUserAstSpec(spec)
+    ? spec.evalRhsF64(x, u)
+    : rhsMF64(x, u, spec.d, spec.m, spec.chainMode);
   if (!useF32) return dx;
-  const out = new Float32Array(d);
-  for (let k = 0; k < d; k++) out[k] = f32(dx[k]);
+  const out = new Float32Array(spec.d);
+  for (let k = 0; k < spec.d; k++) out[k] = f32(dx[k]);
   return out;
 }
 
 function costRateStep(x, u, spec, useF32) {
-  const r = costRateMF64(x, u, spec);
+  const r = isUserAstSpec(spec) ? spec.evalCostRateF64(x, u) : costRateMF64(x, u, spec);
   return useF32 ? f32(r) : r;
 }
 
 /**
  * Integra um período de controle `dt` com RK4 (`substeps` subpassos) mantendo `u` fixo.
- * Verifica domínio e finitude em cada subpasso.
+ * Verifica domínio físico e finitude em cada subpasso.
  */
 export function integrateControlPeriodStrict(spec, xIn, uIn, substeps = 4, precision = "f64") {
-  const { d, m, dt, chainMode } = spec;
+  const { d, m, dt } = spec;
+  const userAst = isUserAstSpec(spec);
   const useF32 = precision === "f32";
   if (!isFiniteVector(xIn, d)) {
     const reason = !xIn || xIn.length !== d ? "state_dim_mismatch" : "nan_state";
@@ -178,7 +231,9 @@ export function integrateControlPeriodStrict(spec, xIn, uIn, substeps = 4, preci
     if (!Number.isFinite(vc)) {
       return { status: "invalid", reason: "nan_action", next: null, stageCost: null };
     }
-    u[c] = useF32 ? f32(Math.max(-1, Math.min(1, vc))) : Math.max(-1, Math.min(1, vc));
+    const lo = userAst ? (useF32 ? f32(spec.actionLower[c]) : spec.actionLower[c]) : -1;
+    const hi = userAst ? (useF32 ? f32(spec.actionUpper[c]) : spec.actionUpper[c]) : 1;
+    u[c] = useF32 ? f32(Math.max(lo, Math.min(hi, vc))) : Math.max(lo, Math.min(hi, vc));
   }
 
   const x = useF32 ? new Float32Array(d) : new Float64Array(d);
@@ -191,16 +246,16 @@ export function integrateControlPeriodStrict(spec, xIn, uIn, substeps = 4, preci
 
   const h = useF32 ? f32(dt / substeps) : dt / substeps;
   for (let s = 0; s < substeps; s++) {
-    const k1 = rhsStep(x, u, d, m, chainMode, useF32);
+    const k1 = rhsStep(spec, x, u, useF32);
     const x2 = useF32 ? new Float32Array(d) : new Float64Array(d);
     for (let k = 0; k < d; k++) x2[k] = useF32 ? f32(x[k] + f32(0.5 * h * k1[k])) : x[k] + 0.5 * h * k1[k];
-    const k2 = rhsStep(x2, u, d, m, chainMode, useF32);
+    const k2 = rhsStep(spec, x2, u, useF32);
     const x3 = useF32 ? new Float32Array(d) : new Float64Array(d);
     for (let k = 0; k < d; k++) x3[k] = useF32 ? f32(x[k] + f32(0.5 * h * k2[k])) : x[k] + 0.5 * h * k2[k];
-    const k3 = rhsStep(x3, u, d, m, chainMode, useF32);
+    const k3 = rhsStep(spec, x3, u, useF32);
     const x4 = useF32 ? new Float32Array(d) : new Float64Array(d);
     for (let k = 0; k < d; k++) x4[k] = useF32 ? f32(x[k] + f32(h * k3[k])) : x[k] + h * k3[k];
-    const k4 = rhsStep(x4, u, d, m, chainMode, useF32);
+    const k4 = rhsStep(spec, x4, u, useF32);
     for (let k = 0; k < d; k++) {
       const inc = (h / 6) * (k1[k] + 2 * k2[k] + 2 * k3[k] + k4[k]);
       x[k] = useF32 ? f32(x[k] + f32(inc)) : x[k] + inc;
@@ -208,7 +263,7 @@ export function integrateControlPeriodStrict(spec, xIn, uIn, substeps = 4, preci
     if (!isFiniteVector(x, d)) {
       return { status: "invalid", reason: "nan_integration", next: null, stageCost: null };
     }
-    if (!isInDomainStrict(x, d)) {
+    if (!isInDomainStrictSpec(spec, x)) {
       return { status: "exit", reason: "domain_exit", next: x, stageCost: null };
     }
   }
@@ -226,11 +281,11 @@ export function integrateControlPeriodStrict(spec, xIn, uIn, substeps = 4, preci
  * Nunca conta NaN/Inf/dimensão errada como chegada.
  */
 export function evaluateTrajectoryStrict(spec, x0, policyFn, opts = {}) {
-  const { d, targetRadius, horizonSteps } = spec;
+  const { d, horizonSteps } = spec;
   const remainingSteps = opts.remainingSteps !== undefined ? opts.remainingSteps : horizonSteps;
   const substeps = opts.substeps ?? 4;
   const staySteps = opts.staySteps ?? 0;
-  const stayTolRadius = opts.stayTolRadius ?? targetRadius * 1.5;
+  const stayTolFactor = opts.stayTolFactor ?? 1.5;
   const precision = opts.precision ?? "f64";
   const recordTrace = !!opts.recordTrace;
 
@@ -250,7 +305,7 @@ export function evaluateTrajectoryStrict(spec, x0, policyFn, opts = {}) {
       trace: recordTrace ? [] : undefined,
     };
   }
-  if (!isInDomainStrict(x0, d)) {
+  if (!isInDomainStrictSpec(spec, x0)) {
     return {
       status: "exit",
       reason: "initial_out_of_domain",
@@ -269,8 +324,8 @@ export function evaluateTrajectoryStrict(spec, x0, policyFn, opts = {}) {
   let steps = 0;
   const trace = recordTrace ? [] : undefined;
 
-  if (isInTargetStrict(x, d, targetRadius)) {
-    const stay = measureStay(spec, x, policyFn, staySteps, stayTolRadius, substeps, precision);
+  if (isInTargetStrictSpec(spec, x, 1.0)) {
+    const stay = measureStay(spec, x, policyFn, staySteps, stayTolFactor, substeps, precision);
     return {
       status: "arrived",
       reason: null,
@@ -334,8 +389,8 @@ export function evaluateTrajectoryStrict(spec, x0, policyFn, opts = {}) {
     }
     x = res.next;
     steps++;
-    if (isInTargetStrict(x, d, targetRadius)) {
-      const stay = measureStay(spec, x, policyFn, staySteps, stayTolRadius, substeps, precision);
+    if (isInTargetStrictSpec(spec, x, 1.0)) {
+      const stay = measureStay(spec, x, policyFn, staySteps, stayTolFactor, substeps, precision);
       return {
         status: "arrived",
         reason: null,
@@ -361,9 +416,8 @@ export function evaluateTrajectoryStrict(spec, x0, policyFn, opts = {}) {
   };
 }
 
-function measureStay(spec, xArrived, policyFn, staySteps, stayTolRadius, substeps, precision) {
+function measureStay(spec, xArrived, policyFn, staySteps, stayTolFactor, substeps, precision) {
   if (staySteps <= 0) return { stayStrict: null, stayTolerated: null };
-  const { d, targetRadius } = spec;
   const useF32 = precision === "f32";
   let x = useF32 ? Float32Array.from(xArrived, f32) : Float64Array.from(xArrived);
   let stayStrict = true;
@@ -377,8 +431,8 @@ function measureStay(spec, xArrived, policyFn, staySteps, stayTolRadius, substep
       break;
     }
     x = res.next;
-    if (!isInTargetStrict(x, d, targetRadius)) stayStrict = false;
-    if (!isInTargetStrict(x, d, stayTolRadius)) stayTolerated = false;
+    if (!isInTargetStrictSpec(spec, x, 1.0)) stayStrict = false;
+    if (!isInTargetStrictSpec(spec, x, stayTolFactor)) stayTolerated = false;
   }
   return { stayStrict, stayTolerated };
 }

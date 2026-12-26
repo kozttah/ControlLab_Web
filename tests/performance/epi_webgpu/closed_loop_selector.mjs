@@ -9,13 +9,12 @@
  *  - nunca aceita continuação com estado/ação NaN, dimensão errada ou saída do domínio;
  *  - suporta execução f64 (referência) e f32 (paridade com aritmética WebGPU).
  */
-import { assignRegion, getArchiveActorTheta } from "./mono_archive.mjs";
+import { assignRegionForSpec, getArchiveActorTheta } from "./mono_archive.mjs";
 import {
   isFiniteVector,
-  isInTargetStrict,
-  isInDomainStrict,
-  evalPolicyStrictF64,
-  evalPolicyStrictF32,
+  isInTargetStrictSpec,
+  isInDomainStrictSpec,
+  evalPolicyForSpec,
   integrateControlPeriodStrict,
   evaluateTrajectoryStrict,
 } from "./strict_rollout.mjs";
@@ -32,9 +31,7 @@ export const SELECTOR_MODES = [
 
 function evalActor(archive, actorIdx, x, precision) {
   const theta = getArchiveActorTheta(archive, actorIdx);
-  return precision === "f32"
-    ? evalPolicyStrictF32(x, theta, archive.basis, archive.spec.m)
-    : evalPolicyStrictF64(x, theta, archive.basis, archive.spec.m);
+  return evalPolicyForSpec(archive.spec, x, theta, archive.basis, precision);
 }
 
 /**
@@ -132,7 +129,7 @@ export function createTrajectorySelector(archive, mode = "memory", opts = {}) {
 
       const r =
         archive.regionCount > 0
-          ? assignRegion(x, archive.centers, archive.regionCount, d)
+          ? assignRegionForSpec(archive.spec, x, archive.centers, archive.regionCount)
           : -1;
       let chosen = active;
       let queries = 0;
@@ -236,7 +233,11 @@ export function simulateClosedLoopEpisode(archive, x0, mode = "memory", opts = {
   const maxSteps = opts.remainingSteps !== undefined ? opts.remainingSteps : horizonSteps;
   const substeps = opts.substeps ?? 4;
   const staySteps = opts.staySteps ?? 6;
-  const stayTolRadius = opts.stayTolRadius ?? targetRadius * 1.5;
+  const stayTolFactor =
+    opts.stayTolFactor ??
+    (opts.stayTolRadius !== undefined && Number.isFinite(targetRadius) && targetRadius > 0
+      ? opts.stayTolRadius / targetRadius
+      : 1.5);
   const precision = opts.precision ?? "f64";
   const recordTrace = !!opts.recordTrace;
   const f32 = Math.fround;
@@ -259,7 +260,7 @@ export function simulateClosedLoopEpisode(archive, x0, mode = "memory", opts = {
       trace: recordTrace ? [] : undefined,
     };
   }
-  if (!isInDomainStrict(x0, d)) {
+  if (!isInDomainStrictSpec(spec, x0)) {
     return {
       mode,
       status: "exit",
@@ -308,13 +309,13 @@ export function simulateClosedLoopEpisode(archive, x0, mode = "memory", opts = {
         break;
       }
       xs = stepRes.next;
-      if (!isInTargetStrict(xs, d, targetRadius)) stayStrict = false;
-      if (!isInTargetStrict(xs, d, stayTolRadius)) stayTolerated = false;
+      if (!isInTargetStrictSpec(spec, xs, 1.0)) stayStrict = false;
+      if (!isInTargetStrictSpec(spec, xs, stayTolFactor)) stayTolerated = false;
     }
     return { stayStrict, stayTolerated };
   };
 
-  if (isInTargetStrict(x, d, targetRadius)) {
+  if (isInTargetStrictSpec(spec, x, 1.0)) {
     const stay = measurePostArrivalStay(x, 0);
     return {
       mode,
@@ -430,7 +431,7 @@ export function simulateClosedLoopEpisode(archive, x0, mode = "memory", opts = {
 
     x = stepRes.next;
     steps++;
-    if (isInTargetStrict(x, d, targetRadius)) {
+    if (isInTargetStrictSpec(spec, x, 1.0)) {
       const stay = measurePostArrivalStay(x, lastActor);
       return {
         mode,

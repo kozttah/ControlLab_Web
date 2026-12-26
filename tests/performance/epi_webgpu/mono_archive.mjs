@@ -10,12 +10,18 @@
  */
 import {
   isFiniteVector,
-  isInTargetStrict,
-  isInDomainStrict,
+  isInTargetStrictSpec,
+  isInDomainStrictSpec,
+  evalPolicyForSpec,
   evalPolicyStrictF64,
-  evalPolicyStrictF32,
   evaluateTrajectoryStrict,
 } from "./strict_rollout.mjs";
+import {
+  isUserAstSpec,
+  normalizeState,
+  serializeUserProblemSpec,
+  deserializeUserProblemSpec,
+} from "./user_problem_contract.mjs";
 
 export const ARCHIVE_SCHEMA = "epi-mono-archive/1";
 
@@ -41,6 +47,27 @@ function makeLocalRng(seed) {
 }
 
 export function computeSpecHash(spec) {
+  if (isUserAstSpec(spec)) {
+    const ser = serializeUserProblemSpec(spec);
+    const payload = JSON.stringify({
+      kind: ser.kind,
+      contractVersion: ser.contractVersion,
+      name: ser.name,
+      d: ser.d,
+      m: ser.m,
+      dt: ser.dt,
+      horizonSteps: ser.horizonSteps,
+      substeps: ser.substeps,
+      costKind: ser.costKind,
+      costExpr: ser.costExpr,
+      dynamics: ser.dynamics,
+      states: ser.states,
+      actions: ser.actions,
+      target: ser.target,
+      nominal_action: ser.nominal_action,
+    });
+    return fnv1aHex(payload);
+  }
   const payload = JSON.stringify({
     name: spec.name,
     d: spec.d,
@@ -71,15 +98,26 @@ export function computeBasisHash(basis) {
  * Assinatura funcional de um ator nas primeiras `sigCount` origens de seleção.
  * Quantiza ações saturadas em f64 a 1e-5; retorna null se alguma ação for não finita.
  */
-export function computeFunctionalSignature(theta, basis, m, selectionStates, selectionCount, sigCount = 64) {
+export function computeFunctionalSignature(
+  theta,
+  basis,
+  m,
+  selectionStates,
+  selectionCount,
+  sigCount = 64,
+  spec = null
+) {
   if (!isFiniteVector(theta, basis.B * m)) return null;
   const n = Math.min(sigCount, selectionCount);
   const q = new Int32Array(n * m);
   const d = basis.d;
   const x = new Float64Array(d);
+  const useSpec = spec && isUserAstSpec(spec);
   for (let i = 0; i < n; i++) {
     for (let k = 0; k < d; k++) x[k] = selectionStates[i * d + k];
-    const u = evalPolicyStrictF64(x, theta, basis, m);
+    const u = useSpec
+      ? evalPolicyForSpec(spec, x, theta, basis, "f64")
+      : evalPolicyStrictF64(x, theta, basis, m);
     if (!isFiniteVector(u, m)) return null;
     for (let c = 0; c < m; c++) {
       q[i * m + c] = Math.round(u[c] * 1e5);
@@ -126,14 +164,20 @@ function round14(v) {
 
 /**
  * Partição regional max-min sobre origens de seleção fora do alvo (Seção 4).
- * Coordenadas normalizadas pelos limites físicos [-1, 1]^d (escala 1.0).
+ * Coordenadas normalizadas pelos limites físicos em [-1, 1]^d (para built-ins equivale à identidade).
  */
 export function buildMaxMinRegions(spec, selectionStates, count, { maxRegions = 8, minOccupancy = 8 } = {}) {
-  const { d, targetRadius } = spec;
+  const { d } = spec;
+  const isUser = isUserAstSpec(spec);
+  const normStates = isUser ? new Float64Array(count * d) : selectionStates;
   const outsideIdx = [];
   for (let i = 0; i < count; i++) {
     const x = selectionStates.subarray(i * d, (i + 1) * d);
-    if (isInDomainStrict(x, d) && !isInTargetStrict(x, d, targetRadius)) {
+    if (isUser) {
+      const z = normalizeState(spec, x);
+      normStates.set(z, i * d);
+    }
+    if (isInDomainStrictSpec(spec, x) && !isInTargetStrictSpec(spec, x, 1.0)) {
       outsideIdx.push(i);
     }
   }
@@ -149,10 +193,10 @@ export function buildMaxMinRegions(spec, selectionStates, count, { maxRegions = 
     };
   }
 
-  // Média das origens fora do alvo
+  // Média das origens fora do alvo (em coordenadas normalizadas)
   const meanX = new Float64Array(d);
   for (const idx of outsideIdx) {
-    for (let k = 0; k < d; k++) meanX[k] += selectionStates[idx * d + k];
+    for (let k = 0; k < d; k++) meanX[k] += normStates[idx * d + k];
   }
   for (let k = 0; k < d; k++) meanX[k] /= outsideIdx.length;
 
@@ -162,7 +206,7 @@ export function buildMaxMinRegions(spec, selectionStates, count, { maxRegions = 
   for (const idx of outsideIdx) {
     let dist2 = 0;
     for (let k = 0; k < d; k++) {
-      const diff = selectionStates[idx * d + k] - meanX[k];
+      const diff = normStates[idx * d + k] - meanX[k];
       dist2 += diff * diff;
     }
     if (dist2 > bestDist2) {
@@ -179,7 +223,7 @@ export function buildMaxMinRegions(spec, selectionStates, count, { maxRegions = 
       const idx = outsideIdx[pos];
       let dist2 = 0;
       for (let k = 0; k < d; k++) {
-        const diff = selectionStates[idx * d + k] - selectionStates[cIdx * d + k];
+        const diff = normStates[idx * d + k] - normStates[cIdx * d + k];
         dist2 += diff * diff;
       }
       if (dist2 < minDist2[pos]) minDist2[pos] = dist2;
@@ -201,9 +245,9 @@ export function buildMaxMinRegions(spec, selectionStates, count, { maxRegions = 
     updateMinDist(nextIdx);
   }
 
-  // Centros iniciais como vetores de estado
+  // Centros iniciais como vetores de estado (normalizados em [-1, 1]^d)
   let activeCenters = centerOrigins.map((idx) =>
-    Float64Array.from(selectionStates.subarray(idx * d, (idx + 1) * d))
+    Float64Array.from(normStates.subarray(idx * d, (idx + 1) * d))
   );
 
   // Atribuição e remoção iterativa de centros subocupados (< minOccupancy)
@@ -220,7 +264,7 @@ export function buildMaxMinRegions(spec, selectionStates, count, { maxRegions = 
         const c = activeCenters[r];
         let dist2 = 0;
         for (let k = 0; k < d; k++) {
-          const diff = selectionStates[idx * d + k] - c[k];
+          const diff = normStates[idx * d + k] - c[k];
           dist2 += diff * diff;
         }
         if (dist2 < bestD2) {
@@ -283,6 +327,12 @@ export function assignRegion(x, centers, regionCount, d) {
     }
   }
   return bestR;
+}
+
+export function assignRegionForSpec(spec, x, centers, regionCount) {
+  if (regionCount <= 0) return -1;
+  const z = isUserAstSpec(spec) ? normalizeState(spec, x) : x;
+  return assignRegion(z, centers, regionCount, spec.d);
 }
 
 /**
@@ -359,10 +409,7 @@ export function buildFrozenArchive({
       const res = evaluateTrajectoryStrict(
         spec,
         x,
-        (st) =>
-          precision === "f32"
-            ? evalPolicyStrictF32(st, theta, basis, m)
-            : evalPolicyStrictF64(st, theta, basis, m),
+        (st) => evalPolicyForSpec(spec, st, theta, basis, precision),
         { substeps, staySteps: 0, precision }
       );
       statuses[s] = res.status;
@@ -399,13 +446,13 @@ export function buildFrozenArchive({
 
   // Conjunto de exclusão: política inicial, todas as campeãs promovidas e campeã final C
   const excludedSigs = new Map();
-  const champSig = computeFunctionalSignature(finalTheta, basis, m, selectionStates, selectionCount);
+  const champSig = computeFunctionalSignature(finalTheta, basis, m, selectionStates, selectionCount, 64, spec);
   if (!champSig) throw new RangeError("Assinatura funcional inválida para a campeã final");
   signatureSetAdd(excludedSigs, champSig);
 
   const hist = archiveSnapshot.historicalChampionThetas || [];
   for (const hTheta of hist) {
-    const sig = computeFunctionalSignature(hTheta, basis, m, selectionStates, selectionCount);
+    const sig = computeFunctionalSignature(hTheta, basis, m, selectionStates, selectionCount, 64, spec);
     if (sig) signatureSetAdd(excludedSigs, sig);
   }
 
@@ -432,7 +479,7 @@ export function buildFrozenArchive({
   if (!partition.disabledReason && R > 0) {
     for (let p = 0; p < poolLimit; p++) {
       const pTheta = archiveSnapshot.lastEvaluatedTheta.subarray(p * actorLen, (p + 1) * actorLen);
-      const sig = computeFunctionalSignature(pTheta, basis, m, selectionStates, selectionCount);
+      const sig = computeFunctionalSignature(pTheta, basis, m, selectionStates, selectionCount, 64, spec);
       if (!sig) {
         rejectedStats.invalidWeightsOrSig++;
         continue;
@@ -538,7 +585,7 @@ export function buildFrozenArchive({
 
   return {
     schema: ARCHIVE_SCHEMA,
-    spec: { ...spec },
+    spec: isUserAstSpec(spec) ? spec : { ...spec },
     specHash: computeSpecHash(spec),
     basis: {
       basisType: basis.basisType,
@@ -583,7 +630,7 @@ export function serializeArchive(archive) {
   const safeNum = (v) => (Number.isFinite(v) ? v : null);
   return {
     schema: archive.schema,
-    spec: archive.spec,
+    spec: isUserAstSpec(archive.spec) ? serializeUserProblemSpec(archive.spec) : archive.spec,
     specHash: archive.specHash,
     basis: {
       basisType: archive.basis.basisType,
@@ -635,16 +682,20 @@ export function deserializeArchive(jsonObj) {
     B: jsonObj.basis.B,
     params: Float32Array.from(jsonObj.basis.params),
   };
-  if (computeSpecHash(jsonObj.spec) !== jsonObj.specHash) {
+  const spec =
+    jsonObj.spec && jsonObj.spec.kind === "user_ast"
+      ? deserializeUserProblemSpec(jsonObj.spec)
+      : { ...jsonObj.spec };
+  if (computeSpecHash(spec) !== jsonObj.specHash) {
     throw new RangeError("specHash divergente na recarga do arquivo");
   }
   if (computeBasisHash(basis) !== jsonObj.basisHash) {
     throw new RangeError("basisHash divergente na recarga do arquivo");
   }
-  const expectedThetaLen = jsonObj.actorCount * basis.B * jsonObj.spec.m;
+  const expectedThetaLen = jsonObj.actorCount * basis.B * spec.m;
   checkNumArray(jsonObj.theta, "theta", expectedThetaLen);
   const theta = Float32Array.from(jsonObj.theta);
-  const expectedCentersLen = jsonObj.regionCount * jsonObj.spec.d;
+  const expectedCentersLen = jsonObj.regionCount * spec.d;
   checkNumArray(jsonObj.centers, "centers", expectedCentersLen);
   const centers = Float64Array.from(jsonObj.centers);
   checkNumArray(jsonObj.leader, "leader", jsonObj.regionCount);
@@ -659,7 +710,7 @@ export function deserializeArchive(jsonObj) {
   }
   return {
     schema: jsonObj.schema,
-    spec: { ...jsonObj.spec },
+    spec,
     specHash: jsonObj.specHash,
     basis,
     basisHash: jsonObj.basisHash,

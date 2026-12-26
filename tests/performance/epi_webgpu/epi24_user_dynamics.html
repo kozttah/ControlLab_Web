@@ -1,0 +1,1097 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <title>WP-EPI-24 — Treinamento EPI com Dinâmica Personalizada e Intercâmbio Científico</title>
+  <style>
+    body { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; background: #0f141a; color: #e6edf3; padding: 16px; }
+    pre { background: #161d26; padding: 12px; border-radius: 6px; overflow: auto; max-height: 75vh; font-size: 12px; }
+    .ok { color: #3fb950; }
+    .fail { color: #f85149; }
+  </style>
+</head>
+<body>
+  <h2>WP-EPI-24 — Validação Ponta a Ponta (Testes A–G) &amp; Exportações Científicas</h2>
+  <div id="status">Executando...</div>
+  <pre id="out"></pre>
+  <script type="module">
+    import {
+      MESHFREE_PROBLEMS,
+      MESHFREE_USER_AST_KERNEL_VERSION,
+      solveMeshfreeEPI,
+      sampleStates,
+    } from "./meshfree.mjs";
+    import {
+      createUserProblemSpec,
+      normalizeState,
+      denormalizeState,
+      normalizeAction,
+      denormalizeAction,
+      sampleUserStates,
+      buildUserMeshfreeCommonWGSL,
+      builtinSpecToUserAstProblem,
+      createWorkbenchThermalProblem,
+    } from "./user_problem_contract.mjs";
+    import {
+      evalPolicyForSpec,
+      integrateControlPeriodStrict,
+      evaluateTrajectoryStrict,
+    } from "./strict_rollout.mjs";
+    import { buildFrozenArchive } from "./mono_archive.mjs";
+    import { evaluateArchiveModes, simulateClosedLoopEpisode } from "./closed_loop_selector.mjs";
+    import { fitArchiveCriticsFP32, evaluateCriticModes } from "./critic_selector.mjs";
+    import {
+      probeEpiPreviewCapability,
+      runEpiPreviewSession,
+      verifyCompiledSystemOnGPU,
+    } from "./workbench_preview_session.mjs";
+    import {
+      buildScientificExport,
+      verifyScientificExportEquivalence,
+    } from "./scientific_interchange.mjs";
+
+    const statusEl = document.getElementById("status");
+    const outEl = document.getElementById("out");
+
+    // =========================================================================
+    // Referências FP64 MANUAIS INDEPENDENTES (jamais geradas pelo compilador AST)
+    // =========================================================================
+    const manualCoupledRhs = (x, u) =>
+      Float64Array.from([
+        -0.55 * x[0] + 0.55 * x[1] + 0.12 * Math.sin(x[3]),
+        -0.55 * x[1] + 0.55 * x[2],
+        -0.55 * x[2] + u[0],
+        -0.55 * x[3] + 0.55 * x[4] + 0.12 * Math.sin(x[0]),
+        -0.55 * x[4] + 0.55 * x[5],
+        -0.55 * x[5] + u[1],
+      ]);
+    const manualCoupledCost = (x, u) => {
+      let x2 = 0, u2 = 0;
+      for (let i = 0; i < 6; i++) x2 += x[i] * x[i];
+      for (let c = 0; c < 2; c++) u2 += u[c] * u[c];
+      return 0.4 + 0.35 * (x2 / 6) + 0.2 * (u2 / 2);
+    };
+
+    const TH_COND = [0.85, 1.1, 0.92, 0.72, 1.2, 1.0];
+    const TH_LEAK = [0.20, 0.16, 0.24, 0.14, 0.22, 0.18];
+    const manualThermalRhs = (x, u) => {
+      const out = new Float64Array(6);
+      for (let i = 0; i < 6; i++) {
+        const prev = (i + 5) % 6;
+        const next = (i + 1) % 6;
+        const left = x[prev] - x[i];
+        const right = x[next] - x[i];
+        const act = i === 0 ? 1.6 * u[0] : i === 3 ? 1.6 * u[1] : 0;
+        out[i] = TH_COND[prev] * left + TH_COND[i] * right + 0.16 * (left ** 3 + right ** 3) - TH_LEAK[i] * x[i] + act;
+      }
+      return out;
+    };
+    const manualThermalCostDefault = (x, u) => {
+      let x2 = 0;
+      for (let i = 0; i < 6; i++) x2 += x[i] * x[i];
+      return 0.5 + 0.35 * (x2 / 6) + 0.15 * ((u[0] * u[0] + u[1] * u[1]) / 2);
+    };
+    const manualThermalCostMinTime = () => 1.0;
+    const manualThermalCostCustomQuad = (x, u) => {
+      let x2 = 0;
+      for (let i = 0; i < 6; i++) x2 += x[i] * x[i];
+      return 0.25 + 0.8 * x2 + 0.5 * (u[0] * u[0] + u[1] * u[1]);
+    };
+
+    const makeAsymmetricOffOriginSpec = () =>
+      createUserProblemSpec({
+        name: "asymmetric_off_origin_4x2",
+        states: [
+          { name: "x1", lower: 2, upper: 10, unit: "m" },
+          { name: "x2", lower: -4, upper: 8, unit: "m/s" },
+          { name: "x3", lower: 1, upper: 7, unit: "m" },
+          { name: "x4", lower: -3, upper: 5, unit: "m/s" },
+        ],
+        actions: [
+          { name: "u1", lower: -2, upper: 6, unit: "N" },
+          { name: "u2", lower: 0, upper: 8, unit: "N" },
+        ],
+        dynamics: [
+          "-0.6*(x1 - 6) + 0.5*(x2 - 2) + 0.1*sin(x3 - 4)",
+          "-0.7*(x2 - 2) + 0.4*(u1 - 2)",
+          "-0.5*(x3 - 4) + 0.5*(x4 - 1) + 0.1*sin(x1 - 6)",
+          "-0.6*(x4 - 1) + 0.4*(u2 - 4)",
+        ],
+        target: {
+          lower: [5.2, 1.2, 3.2, 0.2],
+          upper: [6.8, 2.8, 4.8, 1.8],
+        },
+        cost: {
+          constant: 0.3,
+          q: [
+            [0.25, 0, 0, 0],
+            [0, 0.25, 0, 0],
+            [0, 0, 0.25, 0],
+            [0, 0, 0, 0.25],
+          ],
+          r: [
+            [0.15, 0],
+            [0, 0.15],
+          ],
+          state_reference: [6, 2, 4, 1],
+          action_reference: [2, 4],
+        },
+        dt: 0.15,
+        horizonSteps: 60,
+        substeps: 4,
+        nominal_action: [2, 4],
+        initial_states: [
+          [8.6, 5.2, 5.8, 3.4],
+          [3.1, -1.8, 2.1, -1.5],
+          [8.4, -1.2, 2.2, 3.2],
+          [3.5, 4.8, 5.6, -1.2],
+        ],
+      });
+    const manualAsymRhs = (x, u) =>
+      Float64Array.from([
+        -0.6 * (x[0] - 6) + 0.5 * (x[1] - 2) + 0.1 * Math.sin(x[2] - 4),
+        -0.7 * (x[1] - 2) + 0.4 * (u[0] - 2),
+        -0.5 * (x[2] - 4) + 0.5 * (x[3] - 1) + 0.1 * Math.sin(x[0] - 6),
+        -0.6 * (x[3] - 1) + 0.4 * (u[1] - 4),
+      ]);
+    const manualAsymCost = (x, u) =>
+      0.3 +
+      0.25 * ((x[0] - 6) ** 2 + (x[1] - 2) ** 2 + (x[2] - 4) ** 2 + (x[3] - 1) ** 2) +
+      0.15 * ((u[0] - 2) ** 2 + (u[1] - 4) ** 2);
+
+    const makeParam4x2 = (name, damp, coup, gain, costExpr = "0.4 + 0.3*(x1^2+x2^2+x3^2+x4^2)/4 + 0.2*(u1^2+u2^2)/2") =>
+      createUserProblemSpec({
+        name,
+        states: [
+          { name: "x1", lower: -1, upper: 1 },
+          { name: "x2", lower: -1, upper: 1 },
+          { name: "x3", lower: -1, upper: 1 },
+          { name: "x4", lower: -1, upper: 1 },
+        ],
+        actions: [
+          { name: "u1", lower: -1, upper: 1 },
+          { name: "u2", lower: -1, upper: 1 },
+        ],
+        dynamics: [
+          `-${damp}*x1 + ${coup}*x2 + 0.1*sin(x3)`,
+          `-${damp}*x2 + ${gain}*u1`,
+          `-${damp}*x3 + ${coup}*x4 + 0.1*sin(x1)`,
+          `-${damp}*x4 + ${gain}*u2`,
+        ],
+        target: { lower: [-0.22, -0.22, -0.22, -0.22], upper: [0.22, 0.22, 0.22, 0.22] },
+        cost: costExpr,
+        dt: 0.12,
+        horizonSteps: 60,
+        substeps: 4,
+        nominal_action: [0, 0],
+      });
+    const makeManualParam4x2Rhs = (damp, coup, gain) => (x, u) =>
+      Float64Array.from([
+        -damp * x[0] + coup * x[1] + 0.1 * Math.sin(x[2]),
+        -damp * x[1] + gain * u[0],
+        -damp * x[2] + coup * x[3] + 0.1 * Math.sin(x[0]),
+        -damp * x[3] + gain * u[1],
+      ]);
+    const manualParam4x2CostBase = (x, u) =>
+      0.4 + 0.3 * (x[0] ** 2 + x[1] ** 2 + x[2] ** 2 + x[3] ** 2) / 4 + 0.2 * (u[0] ** 2 + u[1] ** 2) / 2;
+    const manualParam4x2CostAlt = (x, u) =>
+      0.8 + 1.5 * (x[0] ** 2 + x[1] ** 2 + x[2] ** 2 + x[3] ** 2) / 4 + 0.9 * (u[0] ** 2 + u[1] ** 2) / 2;
+
+    // Simulador manual independente em FP64 para verificar trajetórias completas em malha fechada
+    function simulateManualF64Trajectory(spec, manualRhs, manualCost, x0, theta, basis, substeps = 4) {
+      const { d, m, dt, horizonSteps } = spec;
+      const x = Float64Array.from(x0);
+      const inDomain = (st) => {
+        for (let k = 0; k < d; k++) {
+          if (!(st[k] >= spec.stateLower[k] - 1e-12 && st[k] <= spec.stateUpper[k] + 1e-12)) return false;
+        }
+        return true;
+      };
+      const inTarget = (st) => {
+        for (let k = 0; k < d; k++) {
+          if (!(st[k] >= spec.targetLower[k] - 1e-12 && st[k] <= spec.targetUpper[k] + 1e-12)) return false;
+        }
+        return true;
+      };
+      if (!inDomain(x)) return { status: "exit", cost: null, steps: 0, finalState: Array.from(x) };
+      if (inTarget(x)) return { status: "arrived", cost: 0, steps: 0, finalState: Array.from(x) };
+      let J = 0;
+      const h = dt / substeps;
+      const tmp = new Float64Array(d);
+      for (let step = 0; step < horizonSteps; step++) {
+        const u = evalPolicyForSpec(spec, x, theta, basis, "f64");
+        const r0 = manualCost(x, u);
+        for (let s = 0; s < substeps; s++) {
+          const k1 = manualRhs(x, u);
+          for (let i = 0; i < d; i++) tmp[i] = x[i] + 0.5 * h * k1[i];
+          const k2 = manualRhs(tmp, u);
+          for (let i = 0; i < d; i++) tmp[i] = x[i] + 0.5 * h * k2[i];
+          const k3 = manualRhs(tmp, u);
+          for (let i = 0; i < d; i++) tmp[i] = x[i] + h * k3[i];
+          const k4 = manualRhs(tmp, u);
+          for (let i = 0; i < d; i++) x[i] += (h / 6) * (k1[i] + 2 * k2[i] + 2 * k3[i] + k4[i]);
+          if (!inDomain(x)) return { status: "exit", cost: null, steps: step + 1, finalState: Array.from(x) };
+        }
+        const r1 = manualCost(x, u);
+        J += 0.5 * dt * (r0 + r1);
+        if (inTarget(x)) return { status: "arrived", cost: J, steps: step + 1, finalState: Array.from(x) };
+      }
+      return { status: "timeout", cost: null, steps: horizonSteps, finalState: Array.from(x) };
+    }
+
+    /**
+     * Valida na GPU o próprio cabeçalho `buildUserMeshfreeCommonWGSL(userSpec)` injetado em `meshfree.mjs`:
+     * testa derivadas `user_rhs`, transição RK2 `step_rk2`, custo de etapa `cost_rate_fn`,
+     * alvo de Bellman harmônico `Q(x, u)` e seleção gulosa `argmin_u Q(x, u)` frente à referência
+     * manual independente em FP64!
+     */
+    async function verifyGpuKernelVsManualF64(device, userSpec, manualRhs, manualCost, seed = 101) {
+      const { d, m, dt } = userSpec;
+      const nStates = 24;
+      const nCandActions = 4;
+      const samples = sampleUserStates(userSpec, nStates, seed, 0.72);
+      // Gerar 4 ações candidatas normalizadas por estado
+      let s = (seed ^ 0x9e3779b9) >>> 0;
+      const nextR = () => {
+        s = (s + 0x6d2b79f5) | 0;
+        let t = Math.imul(s ^ (s >>> 15), 1 | s);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+      const candNormA = new Float32Array(nStates * nCandActions * m);
+      for (let i = 0; i < candNormA.length; i++) {
+        candNormA[i] = Math.fround((2 * nextR() - 1) * 0.85);
+      }
+
+      const commonWgsl = buildUserMeshfreeCommonWGSL(userSpec);
+      // Função de envelope analítico determinístico sobre z_next: W(z) = clamp(0.1 + 0.35 * ||z||^2 / d, 0, 1)
+      const shader = `
+${commonWgsl}
+
+@group(0) @binding(0) var<uniform> cfg: MFConfig;
+@group(0) @binding(1) var<storage, read> Z: array<f32>;
+@group(0) @binding(2) var<storage, read> A: array<f32>;
+@group(0) @binding(3) var<storage, read_write> outNextZ: array<f32>;
+@group(0) @binding(4) var<storage, read_write> outStageG: array<f32>;
+@group(0) @binding(5) var<storage, read_write> outBellmanQ: array<f32>;
+@group(0) @binding(6) var<storage, read_write> outBestIdx: array<u32>;
+@group(0) @binding(7) var<storage, read_write> outValidMask: array<u32>;
+
+fn analytic_envelope(zn: ptr<function, array<f32, 20>>, d: u32) -> f32 {
+  var sq = 0.0f;
+  for (var k = 0u; k < d; k++) {
+    let v = (*zn)[k];
+    sq += v * v;
+  }
+  return clamp(0.1f + 0.35f * (sq / f32(d)), 0.0f, 1.0f);
+}
+
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) gid: vec3u) {
+  let i = gid.x;
+  if (i >= ${nStates}u) { return; }
+  var z: array<f32, 20>;
+  for (var k = 0u; k < ${d}u; k++) { z[k] = Z[i * ${d}u + k]; }
+  var bestQ = 2.0f;
+  var bestA = 0u;
+  for (var p = 0u; p < ${nCandActions}u; p++) {
+    var a: array<f32, 8>;
+    for (var c = 0u; c < ${m}u; c++) {
+      a[c] = A[(i * ${nCandActions}u + p) * ${m}u + c];
+    }
+    var zn: array<f32, 20>;
+    let ok = step_rk2(&z, &a, &zn, cfg);
+    let slot = i * ${nCandActions}u + p;
+    outValidMask[slot] = select(0u, 1u, ok);
+    var qVal = 1.0f;
+    var gVal = 0.0f;
+    if (ok) {
+      let c0 = cost_rate_fn(&z, &a, cfg);
+      let c1 = cost_rate_fn(&zn, &a, cfg);
+      gVal = 0.5f * cfg.dt * (c0 + c1);
+      if (in_target(&zn, cfg.d, cfg.targetR)) {
+        qVal = harmonic_fn(0.0f, gVal);
+      } else {
+        let w = analytic_envelope(&zn, cfg.d);
+        qVal = harmonic_fn(w, gVal);
+      }
+      for (var k = 0u; k < ${d}u; k++) {
+        outNextZ[slot * ${d}u + k] = zn[k];
+      }
+    } else {
+      for (var k = 0u; k < ${d}u; k++) { outNextZ[slot * ${d}u + k] = 0.0f; }
+    }
+    outStageG[slot] = gVal;
+    outBellmanQ[slot] = qVal;
+    if (qVal < bestQ) {
+      bestQ = qVal;
+      bestA = p;
+    }
+  }
+  outBestIdx[i] = bestA;
+}
+`;
+      const cfgAb = new ArrayBuffer(64);
+      const u = new Uint32Array(cfgAb);
+      const f = new Float32Array(cfgAb);
+      u[0] = d; u[1] = m; u[2] = 1; u[3] = 0; u[4] = nStates; u[5] = nCandActions; u[6] = 0; u[7] = 0xffffffff;
+      f[8] = dt; f[9] = 0; f[13] = 1.0; u[14] = userSpec.horizonSteps; f[15] = 1e-4;
+
+      const U = GPUBufferUsage;
+      const bufs = [];
+      const mk = (sz, usg) => { const b = device.createBuffer({ size: sz, usage: usg }); bufs.push(b); return b; };
+      try {
+        const cfgB = mk(64, U.UNIFORM | U.COPY_DST);
+        const zB = mk(samples.normalizedF32.byteLength, U.STORAGE | U.COPY_DST);
+        const aB = mk(candNormA.byteLength, U.STORAGE | U.COPY_DST);
+        const nextZB = mk(nStates * nCandActions * d * 4, U.STORAGE | U.COPY_SRC);
+        const gB = mk(nStates * nCandActions * 4, U.STORAGE | U.COPY_SRC);
+        const qB = mk(nStates * nCandActions * 4, U.STORAGE | U.COPY_SRC);
+        const bestB = mk(nStates * 4, U.STORAGE | U.COPY_SRC);
+        const validB = mk(nStates * nCandActions * 4, U.STORAGE | U.COPY_SRC);
+        const rdNextZ = mk(nextZB.size, U.MAP_READ | U.COPY_DST);
+        const rdG = mk(gB.size, U.MAP_READ | U.COPY_DST);
+        const rdQ = mk(qB.size, U.MAP_READ | U.COPY_DST);
+        const rdBest = mk(bestB.size, U.MAP_READ | U.COPY_DST);
+        const rdValid = mk(validB.size, U.MAP_READ | U.COPY_DST);
+
+        device.queue.writeBuffer(cfgB, 0, cfgAb);
+        device.queue.writeBuffer(zB, 0, samples.normalizedF32);
+        device.queue.writeBuffer(aB, 0, candNormA);
+
+        const pipe = await device.createComputePipelineAsync({
+          layout: "auto",
+          compute: { module: device.createShaderModule({ code: shader }), entryPoint: "main" },
+        });
+        const bg = device.createBindGroup({
+          layout: pipe.getBindGroupLayout(0),
+          entries: [
+            { binding: 0, resource: { buffer: cfgB } },
+            { binding: 1, resource: { buffer: zB } },
+            { binding: 2, resource: { buffer: aB } },
+            { binding: 3, resource: { buffer: nextZB } },
+            { binding: 4, resource: { buffer: gB } },
+            { binding: 5, resource: { buffer: qB } },
+            { binding: 6, resource: { buffer: bestB } },
+            { binding: 7, resource: { buffer: validB } },
+          ],
+        });
+        const enc = device.createCommandEncoder();
+        const pass = enc.beginComputePass();
+        pass.setPipeline(pipe);
+        pass.setBindGroup(0, bg);
+        pass.dispatchWorkgroups(Math.ceil(nStates / 64));
+        pass.end();
+        enc.copyBufferToBuffer(nextZB, 0, rdNextZ, 0, nextZB.size);
+        enc.copyBufferToBuffer(gB, 0, rdG, 0, gB.size);
+        enc.copyBufferToBuffer(qB, 0, rdQ, 0, qB.size);
+        enc.copyBufferToBuffer(bestB, 0, rdBest, 0, bestB.size);
+        enc.copyBufferToBuffer(validB, 0, rdValid, 0, validB.size);
+        device.queue.submit([enc.finish()]);
+
+        await Promise.all([
+          rdNextZ.mapAsync(GPUMapMode.READ),
+          rdG.mapAsync(GPUMapMode.READ),
+          rdQ.mapAsync(GPUMapMode.READ),
+          rdBest.mapAsync(GPUMapMode.READ),
+          rdValid.mapAsync(GPUMapMode.READ),
+        ]);
+        const gpuNextZ = new Float32Array(rdNextZ.getMappedRange()).slice();
+        const gpuG = new Float32Array(rdG.getMappedRange()).slice();
+        const gpuQ = new Float32Array(rdQ.getMappedRange()).slice();
+        const gpuBest = new Uint32Array(rdBest.getMappedRange()).slice();
+        const gpuValid = new Uint32Array(rdValid.getMappedRange()).slice();
+        rdNextZ.unmap(); rdG.unmap(); rdQ.unmap(); rdBest.unmap(); rdValid.unmap();
+
+        // Comparar contra referência manual FP64 independente
+        let maxNextXDiff = 0;
+        let maxStageGDiff = 0;
+        let maxBellmanQDiff = 0;
+        let validMismatches = 0;
+        let actionChoiceMismatches = 0;
+        const inPhysDom = (xv) => {
+          for (let k = 0; k < d; k++) if (!(xv[k] >= userSpec.stateLower[k] && xv[k] <= userSpec.stateUpper[k])) return false;
+          return true;
+        };
+        const inPhysTgt = (xv) => {
+          for (let k = 0; k < d; k++) if (!(xv[k] >= userSpec.targetLower[k] && xv[k] <= userSpec.targetUpper[k])) return false;
+          return true;
+        };
+
+        for (let i = 0; i < nStates; i++) {
+          const z0 = samples.normalizedF32.subarray(i * d, (i + 1) * d);
+          const x0 = denormalizeState(userSpec, z0);
+          let bestQ = 2.0;
+          let bestA = 0;
+          let secondBestQ = 2.0;
+          const qRefList = [];
+          for (let p = 0; p < nCandActions; p++) {
+            const slot = i * nCandActions + p;
+            const aNorm = candNormA.subarray(slot * m, (slot + 1) * m);
+            const u0 = denormalizeAction(userSpec, aNorm, "f64");
+            const f0 = manualRhs(x0, u0);
+            const x1 = new Float64Array(d);
+            for (let k = 0; k < d; k++) x1[k] = x0[k] + dt * f0[k];
+            let ok = inPhysDom(x1);
+            const xNext = new Float64Array(d);
+            if (ok) {
+              const f1 = manualRhs(x1, u0);
+              for (let k = 0; k < d; k++) xNext[k] = x0[k] + 0.5 * dt * (f0[k] + f1[k]);
+              ok = inPhysDom(xNext);
+            }
+            if ((ok ? 1 : 0) !== gpuValid[slot]) validMismatches++;
+            let qRef = 1.0;
+            let gRef = 0.0;
+            if (ok) {
+              const c0 = manualCost(x0, u0);
+              const c1 = manualCost(xNext, u0);
+              gRef = 0.5 * dt * (c0 + c1);
+              const zNext = normalizeState(userSpec, xNext);
+              if (inPhysTgt(xNext)) {
+                qRef = gRef / (1 + gRef);
+              } else {
+                let sq = 0;
+                for (let k = 0; k < d; k++) sq += zNext[k] * zNext[k];
+                const w = Math.max(0, Math.min(1, 0.1 + 0.35 * (sq / d)));
+                const aH = gRef * (1 - w);
+                qRef = (w + aH) / (1 + aH);
+              }
+              const gpuXNext = denormalizeState(userSpec, gpuNextZ.subarray(slot * d, (slot + 1) * d));
+              for (let k = 0; k < d; k++) {
+                maxNextXDiff = Math.max(maxNextXDiff, Math.abs(gpuXNext[k] - xNext[k]));
+              }
+              maxStageGDiff = Math.max(maxStageGDiff, Math.abs(gpuG[slot] - gRef));
+              maxBellmanQDiff = Math.max(maxBellmanQDiff, Math.abs(gpuQ[slot] - qRef));
+            }
+            qRefList.push(qRef);
+            if (qRef < bestQ) {
+              secondBestQ = bestQ;
+              bestQ = qRef;
+              bestA = p;
+            } else if (qRef < secondBestQ) {
+              secondBestQ = qRef;
+            }
+          }
+          // Somente contar divergência de ação quando a margem entre 1º e 2º excede erro FP32 (1e-5)
+          if (gpuBest[i] !== bestA && secondBestQ - bestQ > 1e-5) {
+            actionChoiceMismatches++;
+          }
+        }
+        return {
+          nStates,
+          nCandActions,
+          maxNextXDiff,
+          maxStageGDiff,
+          maxBellmanQDiff,
+          validMismatches,
+          actionChoiceMismatches,
+        };
+      } finally {
+        bufs.forEach((b) => b.destroy());
+      }
+    }
+
+    function maxAbsDiffArr(a, b) {
+      let mx = 0;
+      for (let i = 0; i < a.length; i++) mx = Math.max(mx, Math.abs(a[i] - b[i]));
+      return mx;
+    }
+
+    async function runAll() {
+      const refShaParam =
+        new URLSearchParams(location.search).get("refSha") ||
+        "a5f0afe6de67ce84a26542bfcd710fea1be717b1";
+      const probe = await probeEpiPreviewCapability();
+      if (!probe.available) throw new Error("WebGPU indisponível: " + probe.reason);
+      const device = await probe._adapter.requestDevice();
+
+      const report = {
+        package: "WP-EPI-24",
+        referenceSha: refShaParam,
+        timestamp: new Date().toISOString(),
+        adapterSummary: probe.adapterSummary,
+        isSoftwareAdapter: probe.isSoftwareAdapter,
+        isUnidentifiedAdapter: probe.isUnidentifiedAdapter,
+        hardwareNote: probe.isSoftwareAdapter
+          ? "WebGPU funcional em Chromium/SwiftShader (NÃO é medição em GPU física)"
+          : probe.isUnidentifiedAdapter
+            ? "Adaptador WebGPU não identificado (NÃO verificado como GPU física)"
+            : "GPU reportada pelo navegador",
+        tests: {},
+        frozenExports: {},
+      };
+
+      const exportedPayloads = {};
+
+      try {
+        // =====================================================================
+        // TESTE A: Benchmark interno (coupled_6x2) reconstruído exclusivamente via AST
+        // =====================================================================
+        statusEl.textContent = "Teste A: coupled_6x2 AST vs built-in...";
+        const coupledAstSpec = builtinSpecToUserAstProblem(MESHFREE_PROBLEMS.coupled_6x2, { includeLinearInit: true });
+        const [gpuCompileA, gpuBellmanA] = await Promise.all([
+          verifyCompiledSystemOnGPU(device, {
+            stateNames: coupledAstSpec.states.map((s) => s.name),
+            actionNames: coupledAstSpec.actions.map((a) => a.name),
+            dynamics: coupledAstSpec.dynamics,
+            costExpr: coupledAstSpec.costExpr,
+          }),
+          verifyGpuKernelVsManualF64(device, coupledAstSpec, manualCoupledRhs, manualCoupledCost, 201),
+        ]);
+        const trainBuiltinA = await solveMeshfreeEPI(device, {
+          problem: "coupled_6x2",
+          basisType: "elm",
+          hiddenUnits: 24,
+          collocationPoints: 256,
+          validationPoints: 64,
+          policies: 12,
+          generations: 6,
+          evalSweeps: 12,
+          seed: 12345,
+          captureArchiveSnapshot: true,
+        });
+        const trainAstA = await solveMeshfreeEPI(device, {
+          userProblem: coupledAstSpec,
+          basisType: "elm",
+          hiddenUnits: 24,
+          collocationPoints: 256,
+          validationPoints: 64,
+          policies: 12,
+          generations: 6,
+          evalSweeps: 12,
+          seed: 12345,
+          captureArchiveSnapshot: true,
+        });
+        // Verificar trajetórias em malha fechada do controlador treinado por AST contra referência manual FP64
+        const testStatesA = sampleStates(6, 32, 917333, 0.85, 0.25);
+        let maxManualTrajDiffA = 0;
+        let manualStatusMismatchA = 0;
+        let astArrivalsA = 0, builtinArrivalsA = 0, astSumJA = 0, builtinSumJA = 0;
+        for (let i = 0; i < 32; i++) {
+          const x0 = Float64Array.from(testStatesA.subarray(i * 6, (i + 1) * 6));
+          const epAst = evaluateTrajectoryStrict(
+            coupledAstSpec, x0,
+            (st) => evalPolicyForSpec(coupledAstSpec, st, trainAstA.finalTheta, trainAstA.basis, "f64"),
+            { substeps: 4, staySteps: 6, precision: "f64" }
+          );
+          const epMan = simulateManualF64Trajectory(coupledAstSpec, manualCoupledRhs, manualCoupledCost, x0, trainAstA.finalTheta, trainAstA.basis, 4);
+          if (epAst.status !== epMan.status) manualStatusMismatchA++;
+          if (epAst.status === "arrived" && epMan.status === "arrived") {
+            maxManualTrajDiffA = Math.max(maxManualTrajDiffA, Math.abs(epAst.cost - epMan.cost));
+          }
+          if (epAst.status === "arrived") { astArrivalsA++; astSumJA += epAst.cost; }
+          const epBi = evaluateTrajectoryStrict(
+            MESHFREE_PROBLEMS.coupled_6x2, x0,
+            (st) => evalPolicyForSpec(MESHFREE_PROBLEMS.coupled_6x2, st, trainBuiltinA.finalTheta, trainBuiltinA.basis, "f64"),
+            { substeps: 4, staySteps: 6, precision: "f64" }
+          );
+          if (epBi.status === "arrived") { builtinArrivalsA++; builtinSumJA += epBi.cost; }
+        }
+        report.tests.A_builtinReconstructedViaAst = {
+          passed:
+            trainAstA.dynamicSource === "user_ast_wgsl" &&
+            trainBuiltinA.dynamicSource === "builtin_chain" &&
+            trainAstA.kernelVersion === MESHFREE_USER_AST_KERNEL_VERSION &&
+            gpuCompileA.maxRhsDiff < 1e-5 &&
+            gpuCompileA.maxCostDiff < 1e-5 &&
+            gpuBellmanA.maxNextXDiff < 1e-5 &&
+            gpuBellmanA.maxBellmanQDiff < 1e-5 &&
+            gpuBellmanA.validMismatches === 0 &&
+            gpuBellmanA.actionChoiceMismatches === 0 &&
+            manualStatusMismatchA === 0 &&
+            maxManualTrajDiffA < 1e-12 &&
+            astArrivalsA >= 30,
+          dynamicSourceAst: trainAstA.dynamicSource,
+          dynamicSourceBuiltin: trainBuiltinA.dynamicSource,
+          userWgslCommonHash: trainAstA.userWgslCommonHash,
+          gpuCompileParity: gpuCompileA,
+          gpuBellmanParityVsManualF64: gpuBellmanA,
+          closedLoopManualF64Parity: { manualStatusMismatch: manualStatusMismatchA, maxCostDiff: maxManualTrajDiffA },
+          astTrained: {
+            arrivals32: astArrivalsA,
+            meanPhysicalCost: astArrivalsA > 0 ? astSumJA / astArrivalsA : null,
+            acceptedGenerations: trainAstA.acceptedGenerations,
+          },
+          builtinTrained: {
+            arrivals32: builtinArrivalsA,
+            meanPhysicalCost: builtinArrivalsA > 0 ? builtinSumJA / builtinArrivalsA : null,
+            acceptedGenerations: trainBuiltinA.acceptedGenerations,
+          },
+        };
+
+        // =====================================================================
+        // TESTE B: Problema da bancada fora de MESHFREE_PROBLEMS (workbench_thermal_6x2)
+        // =====================================================================
+        statusEl.textContent = "Teste B: workbench_thermal_6x2 (sessão completa + .ctrlab + manual FP64)...";
+        const thermalSpec = createWorkbenchThermalProblem();
+        const gpuBellmanB = await verifyGpuKernelVsManualF64(device, thermalSpec, manualThermalRhs, manualThermalCostDefault, 202);
+        const sessB = await runEpiPreviewSession({
+          userProblem: thermalSpec,
+          basisType: "elm",
+          hiddenUnits: 24,
+          collocationPoints: 256,
+          validationPoints: 64,
+          policies: 14,
+          generations: 8,
+          selectionPoints: 96,
+          testPoints: 48,
+          seed: 24680,
+          returnArtifacts: true,
+        });
+        // Avaliar nas 6 condições iniciais canônicas da bancada (política inicial vs campeã vs switch_screen vs manual FP64)
+        const init6Thermal = thermalSpec.initialStates;
+        let maxManualDiffB = 0, manualMismatchB = 0;
+        let initArrB = 0, initSumJB = 0, champArrB = 0, champSumJB = 0, screenArrB = 0, screenSumJB = 0;
+        const initThetaB = sessB.artifacts.train.initialTheta;
+        const champThetaB = sessB.artifacts.train.finalTheta;
+        const basisB = sessB.artifacts.archive.basis;
+        for (const x0 of init6Thermal) {
+          const epInit = evaluateTrajectoryStrict(
+            thermalSpec, x0,
+            (st) => evalPolicyForSpec(thermalSpec, st, initThetaB, basisB, "f64"),
+            { substeps: 4, staySteps: 6, precision: "f64" }
+          );
+          if (epInit.status === "arrived") { initArrB++; initSumJB += epInit.cost; }
+          const epChamp = simulateClosedLoopEpisode(sessB.artifacts.archive, x0, "champ", { substeps: 4, staySteps: 6, precision: "f64" });
+          const epMan = simulateManualF64Trajectory(thermalSpec, manualThermalRhs, manualThermalCostDefault, x0, champThetaB, basisB, 4);
+          if (epChamp.status !== epMan.status) manualMismatchB++;
+          if (epChamp.status === "arrived" && epMan.status === "arrived") {
+            maxManualDiffB = Math.max(maxManualDiffB, Math.abs(epChamp.cost - epMan.cost));
+          }
+          if (epChamp.status === "arrived") { champArrB++; champSumJB += epChamp.cost; }
+          const epScreen = evaluateCriticModes(
+            sessB.artifacts.archive,
+            sessB.artifacts.criticsW,
+            Float64Array.from(x0),
+            1,
+            {
+              perModeEpisodes: {
+                champ: [epChamp],
+                fixed: [simulateClosedLoopEpisode(sessB.artifacts.archive, x0, "fixed", { substeps: 4, staySteps: 6, precision: "f64" })],
+              },
+            },
+            { substeps: 4, staySteps: 6, precision: "f64" }
+          ).summary.switch_screen;
+          if (epScreen.arrivals === 1) { screenArrB++; screenSumJB += epScreen.meanPhysicalCost; }
+        }
+        // Exportação científica do problema térmico da bancada
+        const sciThermal = buildScientificExport({
+          archive: sessB.artifacts.archive,
+          criticsW: sessB.artifacts.criticsW,
+          criticFitDiagnostics: sessB.criticFitDiagnostics,
+          referenceStates: sessB.artifacts.testStates,
+          referenceCount: 8,
+          provenance: {
+            campaignKind: "fresh_retrain_epi24",
+            reproducesHistoricalPhysicalBitForBit: false,
+            referenceSha: refShaParam,
+            kernelVersion: sessB.kernelVersion,
+            dynamicSource: sessB.dynamicSource,
+            userWgslCommonHash: sessB.userWgslCommonHash,
+            seeds: { trainSeed: 24680, selectionSeed: 318731, testSeed: 917333 },
+            trainingConfig: { basisType: "elm", hiddenUnits: 24, collocationPoints: 256, policies: 14, generations: 8 },
+            hardwareEnvironment: report.hardwareNote,
+          },
+        });
+        const eqThermal = verifyScientificExportEquivalence(JSON.parse(JSON.stringify(sciThermal)));
+        exportedPayloads["workbench_thermal_6x2_elm"] = sciThermal;
+
+        report.tests.B_workbenchThermalNonBuiltin = {
+          passed:
+            sessB.status === "completed" &&
+            sessB.dynamicSource === "user_ast_wgsl" &&
+            sessB.maxRoundtripDiff === 0 &&
+            sessB.inequalities.memoryLeChampViolations === 0 &&
+            sessB.inequalities.switchLeFixedViolations === 0 &&
+            sessB.screenViolations.switch_screen === 0 &&
+            gpuBellmanB.maxNextXDiff < 1e-5 &&
+            gpuBellmanB.maxBellmanQDiff < 1e-5 &&
+            gpuBellmanB.validMismatches === 0 &&
+            gpuBellmanB.actionChoiceMismatches === 0 &&
+            manualMismatchB === 0 &&
+            maxManualDiffB < 1e-12 &&
+            eqThermal.passed,
+          problemName: sessB.problemName,
+          dynamicSource: sessB.dynamicSource,
+          userWgslCommonHash: sessB.userWgslCommonHash,
+          acceptedGenerations: sessB.acceptedGenerations,
+          actorCount: sessB.actorCount,
+          actorIds: sessB.actorIds,
+          ctrlabBytes: sessB.ctrlabBytes,
+          maxRoundtripDiff: sessB.maxRoundtripDiff,
+          gpuBellmanParityVsManualF64: gpuBellmanB,
+          closedLoopManualF64Parity: { manualMismatch: manualMismatchB, maxCostDiff: maxManualDiffB },
+          workbench6InitComparison: {
+            initialPolicy: { arrivals: initArrB, meanCost: initArrB > 0 ? initSumJB / initArrB : null },
+            trainedChampion: { arrivals: champArrB, meanCost: champArrB > 0 ? champSumJB / champArrB : null },
+            switchScreen: { arrivals: screenArrB, meanCost: screenArrB > 0 ? screenSumJB / screenArrB : null },
+          },
+          modes48Test: sessB.modes,
+          scientificExportEquivalence: eqThermal,
+        };
+
+        // =====================================================================
+        // TESTE C: Limites assimétricos e equilíbrio fora da origem
+        // =====================================================================
+        statusEl.textContent = "Teste C: limites assimétricos e equilíbrio fora da origem...";
+        const asymSpec = makeAsymmetricOffOriginSpec();
+        const gpuBellmanC = await verifyGpuKernelVsManualF64(device, asymSpec, manualAsymRhs, manualAsymCost, 203);
+        const sessC = await runEpiPreviewSession({
+          userProblem: asymSpec,
+          basisType: "elm",
+          hiddenUnits: 20,
+          collocationPoints: 256,
+          validationPoints: 64,
+          policies: 14,
+          generations: 8,
+          selectionPoints: 96,
+          testPoints: 48,
+          seed: 35791,
+          returnArtifacts: true,
+        });
+        let maxManualDiffC = 0, manualMismatchC = 0;
+        for (let i = 0; i < 16; i++) {
+          const x0 = Float64Array.from(sessC.artifacts.testStates.subarray(i * 4, (i + 1) * 4));
+          const epC = simulateClosedLoopEpisode(sessC.artifacts.archive, x0, "champ", { substeps: 4, staySteps: 6, precision: "f64" });
+          const epM = simulateManualF64Trajectory(asymSpec, manualAsymRhs, manualAsymCost, x0, sessC.artifacts.train.finalTheta, sessC.artifacts.archive.basis, 4);
+          if (epC.status !== epM.status) manualMismatchC++;
+          if (epC.status === "arrived" && epM.status === "arrived") {
+            maxManualDiffC = Math.max(maxManualDiffC, Math.abs(epC.cost - epM.cost));
+          }
+        }
+        // Verificar detecção explícita de violação de domínio assimétrico (x1 = 1.5 < lower=2.0)
+        const outDomEpC = simulateClosedLoopEpisode(sessC.artifacts.archive, new Float64Array([1.5, 2.0, 4.0, 1.0]), "champ", { substeps: 4, staySteps: 0, precision: "f64" });
+        const sciAsym = buildScientificExport({
+          archive: sessC.artifacts.archive,
+          criticsW: sessC.artifacts.criticsW,
+          referenceStates: sessC.artifacts.testStates,
+          referenceCount: 8,
+          provenance: {
+            campaignKind: "fresh_retrain_epi24",
+            referenceSha: refShaParam,
+            kernelVersion: sessC.kernelVersion,
+            dynamicSource: sessC.dynamicSource,
+            userWgslCommonHash: sessC.userWgslCommonHash,
+            hardwareEnvironment: report.hardwareNote,
+          },
+        });
+        const eqAsym = verifyScientificExportEquivalence(JSON.parse(JSON.stringify(sciAsym)));
+        report.tests.C_asymmetricOffOrigin = {
+          passed:
+            sessC.status === "completed" &&
+            sessC.dynamicSource === "user_ast_wgsl" &&
+            sessC.maxRoundtripDiff === 0 &&
+            sessC.inequalities.memoryLeChampViolations === 0 &&
+            sessC.inequalities.switchLeFixedViolations === 0 &&
+            sessC.screenViolations.switch_screen === 0 &&
+            gpuBellmanC.maxNextXDiff < 1e-4 &&
+            gpuBellmanC.maxBellmanQDiff < 1e-5 &&
+            gpuBellmanC.validMismatches === 0 &&
+            gpuBellmanC.actionChoiceMismatches === 0 &&
+            manualMismatchC === 0 &&
+            maxManualDiffC < 1e-12 &&
+            outDomEpC.status === "exit" &&
+            eqAsym.passed,
+          dynamicSource: sessC.dynamicSource,
+          userWgslCommonHash: sessC.userWgslCommonHash,
+          acceptedGenerations: sessC.acceptedGenerations,
+          actorCount: sessC.actorCount,
+          maxRoundtripDiff: sessC.maxRoundtripDiff,
+          outOfDomainViolationDetected: outDomEpC.status === "exit" && outDomEpC.reason === "initial_out_of_domain",
+          gpuBellmanParityVsManualF64: gpuBellmanC,
+          closedLoopManualF64Parity: { manualMismatch: manualMismatchC, maxCostDiff: maxManualDiffC },
+          modes48Test: sessC.modes,
+          scientificExportEquivalence: eqAsym,
+        };
+
+        // =====================================================================
+        // TESTE D: Custo de etapa diferente (tempo mínimo vs quadrático pesado no térmico)
+        // =====================================================================
+        statusEl.textContent = "Teste D: custo tempo mínimo vs quadrático personalizado...";
+        const thermalMinTime = createWorkbenchThermalProblem({ cost: null });
+        const thermalHeavyQuad = createWorkbenchThermalProblem({
+          cost: {
+            constant: 0.25,
+            q: Array.from({ length: 6 }, (_, i) => Array.from({ length: 6 }, (_, j) => (i === j ? 0.8 : 0))),
+            r: [
+              [0.5, 0],
+              [0, 0.5],
+            ],
+          },
+        });
+        const [gpuBellmanD1, gpuBellmanD2] = await Promise.all([
+          verifyGpuKernelVsManualF64(device, thermalMinTime, manualThermalRhs, manualThermalCostMinTime, 204),
+          verifyGpuKernelVsManualF64(device, thermalHeavyQuad, manualThermalRhs, manualThermalCostCustomQuad, 204),
+        ]);
+        const [trainD1, trainD2] = await Promise.all([
+          solveMeshfreeEPI(device, {
+            userProblem: thermalMinTime, basisType: "elm", hiddenUnits: 20, collocationPoints: 192,
+            validationPoints: 48, policies: 12, generations: 6, seed: 44444,
+          }),
+          solveMeshfreeEPI(device, {
+            userProblem: thermalHeavyQuad, basisType: "elm", hiddenUnits: 20, collocationPoints: 192,
+            validationPoints: 48, policies: 12, generations: 6, seed: 44444,
+          }),
+        ]);
+        const thetaDiffD = maxAbsDiffArr(trainD1.finalTheta, trainD2.finalTheta);
+        const physCostDiffD = Math.abs(trainD1.finalIncumbentAudit.meanPhysical - trainD2.finalIncumbentAudit.meanPhysical);
+        report.tests.D_differentStageCosts = {
+          passed:
+            trainD1.userWgslCommonHash !== trainD2.userWgslCommonHash &&
+            gpuBellmanD1.maxStageGDiff < 1e-5 &&
+            gpuBellmanD2.maxStageGDiff < 1e-5 &&
+            gpuBellmanD1.maxBellmanQDiff < 1e-5 &&
+            gpuBellmanD2.maxBellmanQDiff < 1e-5 &&
+            gpuBellmanD1.validMismatches === 0 &&
+            gpuBellmanD2.validMismatches === 0 &&
+            gpuBellmanD1.actionChoiceMismatches === 0 &&
+            gpuBellmanD2.actionChoiceMismatches === 0 &&
+            physCostDiffD > 0.05,
+          minTimeHash: trainD1.userWgslCommonHash,
+          heavyQuadHash: trainD2.userWgslCommonHash,
+          minTimeMeanPhysical: trainD1.finalIncumbentAudit.meanPhysical,
+          heavyQuadMeanPhysical: trainD2.finalIncumbentAudit.meanPhysical,
+          physCostDiff: physCostDiffD,
+          trainedThetaDiff: thetaDiffD,
+          gpuBellmanMinTimeVsManual: gpuBellmanD1,
+          gpuBellmanHeavyQuadVsManual: gpuBellmanD2,
+        };
+
+        // =====================================================================
+        // TESTE E: Mesma dimensão (4x2) e parâmetros dinâmicos distintos
+        // =====================================================================
+        statusEl.textContent = "Teste E: mesma dimensão (4x2), parâmetros dinâmicos distintos...";
+        const specE1 = makeParam4x2("param_slow_4x2", 0.35, 0.2, 0.6);
+        const specE2 = makeParam4x2("param_fast_4x2", 1.1, 0.7, 1.4);
+        const [gpuBellmanE1, gpuBellmanE2] = await Promise.all([
+          verifyGpuKernelVsManualF64(device, specE1, makeManualParam4x2Rhs(0.35, 0.2, 0.6), manualParam4x2CostBase, 205),
+          verifyGpuKernelVsManualF64(device, specE2, makeManualParam4x2Rhs(1.1, 0.7, 1.4), manualParam4x2CostBase, 205),
+        ]);
+        const [trainE1, trainE2] = await Promise.all([
+          solveMeshfreeEPI(device, {
+            userProblem: specE1, basisType: "elm", hiddenUnits: 20, collocationPoints: 192,
+            validationPoints: 48, policies: 12, generations: 6, seed: 55555,
+          }),
+          solveMeshfreeEPI(device, {
+            userProblem: specE2, basisType: "elm", hiddenUnits: 20, collocationPoints: 192,
+            validationPoints: 48, policies: 12, generations: 6, seed: 55555,
+          }),
+        ]);
+        const physCostDiffE = Math.abs(trainE1.finalIncumbentAudit.meanPhysical - trainE2.finalIncumbentAudit.meanPhysical);
+        const thetaDiffE = maxAbsDiffArr(trainE1.finalTheta, trainE2.finalTheta);
+        report.tests.E_sameDimDifferentDynamics = {
+          passed:
+            trainE1.userWgslCommonHash !== trainE2.userWgslCommonHash &&
+            gpuBellmanE1.maxNextXDiff < 1e-5 &&
+            gpuBellmanE2.maxNextXDiff < 1e-5 &&
+            gpuBellmanE1.maxBellmanQDiff < 1e-5 &&
+            gpuBellmanE2.maxBellmanQDiff < 1e-5 &&
+            gpuBellmanE1.validMismatches === 0 &&
+            gpuBellmanE2.validMismatches === 0 &&
+            gpuBellmanE1.actionChoiceMismatches === 0 &&
+            gpuBellmanE2.actionChoiceMismatches === 0 &&
+            physCostDiffE > 0.1 &&
+            thetaDiffE > 1e-3,
+          hashE1: trainE1.userWgslCommonHash,
+          hashE2: trainE2.userWgslCommonHash,
+          auditE1: trainE1.finalIncumbentAudit,
+          auditE2: trainE2.finalIncumbentAudit,
+          physCostDiff: physCostDiffE,
+          trainedThetaDiff: thetaDiffE,
+          gpuBellmanE1VsManual: gpuBellmanE1,
+          gpuBellmanE2VsManual: gpuBellmanE2,
+        };
+
+        // =====================================================================
+        // TESTE F: Alteração isolada da dinâmica E alteração isolada do custo
+        // =====================================================================
+        statusEl.textContent = "Teste F: alteração isolada de dinâmica e de custo...";
+        const specF0 = makeParam4x2("iso_base_4x2", 0.55, 0.35, 0.9);
+        const specFDyn = makeParam4x2("iso_dyn_only_4x2", 1.25, 0.65, 1.5); // só dinâmica mudou
+        const specFCost = makeParam4x2(
+          "iso_cost_only_4x2",
+          0.55, 0.35, 0.9,
+          "0.8 + 1.5*(x1^2+x2^2+x3^2+x4^2)/4 + 0.9*(u1^2+u2^2)/2" // só custo mudou
+        );
+        const [gpuBellmanF0, gpuBellmanFDyn, gpuBellmanFCost] = await Promise.all([
+          verifyGpuKernelVsManualF64(device, specF0, makeManualParam4x2Rhs(0.55, 0.35, 0.9), manualParam4x2CostBase, 206),
+          verifyGpuKernelVsManualF64(device, specFDyn, makeManualParam4x2Rhs(1.25, 0.65, 1.5), manualParam4x2CostBase, 206),
+          verifyGpuKernelVsManualF64(device, specFCost, makeManualParam4x2Rhs(0.55, 0.35, 0.9), manualParam4x2CostAlt, 206),
+        ]);
+        const [trainF0, trainFDyn, trainFCost] = await Promise.all([
+          solveMeshfreeEPI(device, {
+            userProblem: specF0, basisType: "elm", hiddenUnits: 20, collocationPoints: 192,
+            validationPoints: 48, policies: 12, generations: 6, seed: 66666,
+          }),
+          solveMeshfreeEPI(device, {
+            userProblem: specFDyn, basisType: "elm", hiddenUnits: 20, collocationPoints: 192,
+            validationPoints: 48, policies: 12, generations: 6, seed: 66666,
+          }),
+          solveMeshfreeEPI(device, {
+            userProblem: specFCost, basisType: "elm", hiddenUnits: 20, collocationPoints: 192,
+            validationPoints: 48, policies: 12, generations: 6, seed: 66666,
+          }),
+        ]);
+        const dynAuditDiff = Math.abs(trainF0.finalIncumbentAudit.meanPhysical - trainFDyn.finalIncumbentAudit.meanPhysical);
+        const costAuditDiff = Math.abs(trainF0.finalIncumbentAudit.meanPhysical - trainFCost.finalIncumbentAudit.meanPhysical);
+        const dynThetaDiff = maxAbsDiffArr(trainF0.finalTheta, trainFDyn.finalTheta);
+        const costThetaDiff = maxAbsDiffArr(trainF0.finalTheta, trainFCost.finalTheta);
+        report.tests.F_isolatedDynamicsAndCostChange = {
+          passed:
+            trainF0.userWgslCommonHash !== trainFDyn.userWgslCommonHash &&
+            trainF0.userWgslCommonHash !== trainFCost.userWgslCommonHash &&
+            trainFDyn.userWgslCommonHash !== trainFCost.userWgslCommonHash &&
+            gpuBellmanF0.maxBellmanQDiff < 1e-5 &&
+            gpuBellmanFDyn.maxBellmanQDiff < 1e-5 &&
+            gpuBellmanFCost.maxBellmanQDiff < 1e-5 &&
+            gpuBellmanF0.validMismatches === 0 &&
+            gpuBellmanFDyn.validMismatches === 0 &&
+            gpuBellmanFCost.validMismatches === 0 &&
+            gpuBellmanF0.actionChoiceMismatches === 0 &&
+            gpuBellmanFDyn.actionChoiceMismatches === 0 &&
+            gpuBellmanFCost.actionChoiceMismatches === 0 &&
+            dynAuditDiff > 0.05 &&
+            costAuditDiff > 0.05,
+          hashes: {
+            base: trainF0.userWgslCommonHash,
+            dynOnly: trainFDyn.userWgslCommonHash,
+            costOnly: trainFCost.userWgslCommonHash,
+          },
+          isolatedDynamicsEffect: { meanPhysicalDiff: dynAuditDiff, trainedThetaDiff: dynThetaDiff },
+          isolatedCostEffect: { meanPhysicalDiff: costAuditDiff, trainedThetaDiff: costThetaDiff },
+          gpuBellmanVsManual: { F0: gpuBellmanF0, FDyn: gpuBellmanFDyn, FCost: gpuBellmanFCost },
+        };
+
+        // =====================================================================
+        // TESTE G: Guarda anti-fallback silencioso para benchmarks predefinidos
+        // =====================================================================
+        statusEl.textContent = "Teste G: guarda anti-fallback silencioso...";
+        let conflictSolveThrew = false;
+        let conflictSessionThrew = false;
+        let unknownBuiltinThrew = false;
+        try {
+          await solveMeshfreeEPI(device, { problem: "coupled_6x2", userProblem: specF0 });
+        } catch (e) { conflictSolveThrew = e instanceof RangeError; }
+        try {
+          await runEpiPreviewSession({ problem: "coupled_6x2", userProblem: specF0 });
+        } catch (e) { conflictSessionThrew = e instanceof RangeError; }
+        try {
+          await solveMeshfreeEPI(device, { problem: "nao_existe_999" });
+        } catch (e) { unknownBuiltinThrew = e instanceof RangeError; }
+
+        report.tests.G_antiSilentFallbackGuard = {
+          passed:
+            conflictSolveThrew &&
+            conflictSessionThrew &&
+            unknownBuiltinThrew &&
+            trainAstA.dynamicSource === "user_ast_wgsl" &&
+            sessB.dynamicSource === "user_ast_wgsl" &&
+            sessC.dynamicSource === "user_ast_wgsl",
+          conflictSolveThrew,
+          conflictSessionThrew,
+          unknownBuiltinThrew,
+        };
+
+        // =====================================================================
+        // EXPORTAÇÕES CIENTÍFICAS CONGELADAS (5 casos obrigatórios da Seção 6)
+        // =====================================================================
+        const exportSpecs = [
+          { key: "coupled_6x2_elm", problem: "coupled_6x2", basisType: "elm", hiddenUnits: 24, collocationPoints: 384, validationPoints: 96, policies: 16, generations: 8, selectionPoints: 128, testPoints: 64 },
+          { key: "coupled_6x2_ts", problem: "coupled_6x2", basisType: "ts", hiddenUnits: 24, collocationPoints: 384, validationPoints: 96, policies: 16, generations: 8, selectionPoints: 128, testPoints: 64 },
+          { key: "coupled_12x4_elm", problem: "coupled_12x4", basisType: "elm", hiddenUnits: 24, collocationPoints: 384, validationPoints: 96, policies: 16, generations: 8, selectionPoints: 128, testPoints: 64 },
+          { key: "coupled_20x4_elm", problem: "coupled_20x4", basisType: "elm", hiddenUnits: 24, collocationPoints: 384, validationPoints: 96, policies: 16, generations: 8, selectionPoints: 128, testPoints: 64 },
+          { key: "undamped_6x3_elm", problem: "undamped_6x3", basisType: "elm", hiddenUnits: 24, collocationPoints: 384, validationPoints: 96, policies: 16, generations: 8, selectionPoints: 128, testPoints: 64 },
+        ];
+
+        for (const cfg of exportSpecs) {
+          statusEl.textContent = `Exportação científica congelada: ${cfg.key}...`;
+          const sess = await runEpiPreviewSession({
+            problem: cfg.problem,
+            basisType: cfg.basisType,
+            hiddenUnits: cfg.hiddenUnits,
+            collocationPoints: cfg.collocationPoints,
+            validationPoints: cfg.validationPoints,
+            policies: cfg.policies,
+            generations: cfg.generations,
+            selectionPoints: cfg.selectionPoints,
+            testPoints: cfg.testPoints,
+            seed: 12345,
+            selectionSeed: 318731,
+            testSeed: 917333,
+            returnArtifacts: true,
+          });
+          const sciObj = buildScientificExport({
+            archive: sess.artifacts.archive,
+            criticsW: sess.artifacts.criticsW,
+            criticFitDiagnostics: sess.criticFitDiagnostics,
+            referenceStates: sess.artifacts.testStates,
+            referenceCount: 8,
+            provenance: {
+              campaignKind: "fresh_retrain_epi24",
+              reproducesHistoricalPhysicalBitForBit: false,
+              referenceSha: refShaParam,
+              kernelVersion: sess.kernelVersion,
+              dynamicSource: sess.dynamicSource,
+              userWgslCommonHash: sess.userWgslCommonHash,
+              seeds: { trainSeed: 12345, selectionSeed: 318731, testSeed: 917333 },
+              trainingConfig: {
+                problem: cfg.problem,
+                basisType: cfg.basisType,
+                hiddenUnits: cfg.hiddenUnits,
+                collocationPoints: cfg.collocationPoints,
+                validationPoints: cfg.validationPoints,
+                policies: cfg.policies,
+                generations: cfg.generations,
+                evalSweeps: 12,
+                operator: "bellman_envelope",
+              },
+              hardwareEnvironment: report.hardwareNote,
+            },
+          });
+          const eq = verifyScientificExportEquivalence(JSON.parse(JSON.stringify(sciObj)));
+          exportedPayloads[cfg.key] = sciObj;
+          report.frozenExports[cfg.key] = {
+            passed:
+              sess.status === "completed" &&
+              sess.maxRoundtripDiff === 0 &&
+              sess.inequalities.memoryLeChampViolations === 0 &&
+              sess.inequalities.switchLeFixedViolations === 0 &&
+              sess.screenViolations.switch_screen === 0 &&
+              eq.passed,
+            campaignKind: "fresh_retrain_epi24",
+            actorCount: sess.actorCount,
+            actorIds: sess.actorIds,
+            regionCount: sess.artifacts.archive.regionCount,
+            acceptedGenerations: sess.acceptedGenerations,
+            trainMs: sess.trainMs,
+            ctrlabRoundtripDiff: sess.maxRoundtripDiff,
+            modes: sess.modes,
+            scientificExportEquivalence: eq,
+          };
+        }
+
+        const allTestsOk = Object.values(report.tests).every((t) => t.passed);
+        const allExportsOk = Object.values(report.frozenExports).every((e) => e.passed);
+        report.status = allTestsOk && allExportsOk ? "PASS" : "FAIL";
+
+        statusEl.textContent = `Concluído: ${report.status}`;
+        statusEl.className = report.status === "PASS" ? "ok" : "fail";
+        outEl.textContent = JSON.stringify(report, null, 2);
+
+        window.__EPI24_REPORT__ = report;
+        window.__EPI24_EXPORTS__ = exportedPayloads;
+        window.__EPI24_DONE__ = true;
+      } finally {
+        device.destroy();
+      }
+    }
+
+    runAll().catch((err) => {
+      statusEl.textContent = "ERRO: " + (err?.stack || err);
+      statusEl.className = "fail";
+      window.__EPI24_ERROR__ = String(err?.stack || err);
+      window.__EPI24_DONE__ = true;
+    });
+  </script>
+</body>
+</html>

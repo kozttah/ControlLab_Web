@@ -10,17 +10,21 @@
  *  - NUNCA alega garantia pontual para os modos de crítico puro.
  */
 import { buildProjectionMatrix } from "./meshfree.mjs";
-import { assignRegion, getArchiveActorTheta } from "./mono_archive.mjs";
+import { assignRegionForSpec, getArchiveActorTheta } from "./mono_archive.mjs";
 import {
   isFiniteVector,
-  isInTargetStrict,
-  isInDomainStrict,
+  isInTargetStrictSpec,
+  isInDomainStrictSpec,
   evalBasisFP32,
-  evalPolicyStrictF64,
-  evalPolicyStrictF32,
+  evalPolicyForSpec,
   integrateControlPeriodStrict,
   evaluateTrajectoryStrict,
 } from "./strict_rollout.mjs";
+import {
+  isUserAstSpec,
+  normalizeState,
+  normalizeStateF32,
+} from "./user_problem_contract.mjs";
 import { decideContinuation } from "./closed_loop_selector.mjs";
 
 const f32 = Math.fround;
@@ -34,9 +38,7 @@ export const CRITIC_MODES = [
 
 function evalActor(archive, actorIdx, x, precision) {
   const theta = getArchiveActorTheta(archive, actorIdx);
-  return precision === "f32"
-    ? evalPolicyStrictF32(x, theta, archive.basis, archive.spec.m)
-    : evalPolicyStrictF64(x, theta, archive.basis, archive.spec.m);
+  return evalPolicyForSpec(archive.spec, x, theta, archive.basis, precision);
 }
 
 /**
@@ -51,7 +53,17 @@ export function fitArchiveCriticsFP32(
 ) {
   const { spec, basis, actorCount } = archive;
   const { d, B } = basis;
-  const { MprojF32: Mproj } = buildProjectionMatrix(selectionStates, selectionCount, basis, ridge);
+  let projStates = selectionStates;
+  if (isUserAstSpec(spec)) {
+    projStates = new Float32Array(selectionCount * d);
+    const tmp = new Float64Array(d);
+    for (let s = 0; s < selectionCount; s++) {
+      for (let k = 0; k < d; k++) tmp[k] = selectionStates[s * d + k];
+      const z = normalizeState(spec, tmp);
+      for (let k = 0; k < d; k++) projStates[s * d + k] = f32(z[k]);
+    }
+  }
+  const { MprojF32: Mproj } = buildProjectionMatrix(projStates, selectionCount, basis, ridge);
 
   const wPacked = new Float32Array(actorCount * B);
   const fitDiagnostics = [];
@@ -85,7 +97,7 @@ export function fitArchiveCriticsFP32(
     let saturated = 0;
     for (let s = 0; s < selectionCount; s++) {
       for (let k = 0; k < d; k++) x[k] = selectionStates[s * d + k];
-      const vPred = evalCriticValuesFP32(basis, wPacked, [a], x)[0];
+      const vPred = evalCriticValuesForSpec(spec, basis, wPacked, [a], x)[0];
       const err = vPred - targetH[s];
       sse += err * err;
       if (vPred >= 1 - 1e-6) saturated++;
@@ -119,6 +131,11 @@ export function evalCriticValuesFP32(basis, wPacked, actorIndices, x) {
   return out;
 }
 
+export function evalCriticValuesForSpec(spec, basis, wPacked, actorIndices, x) {
+  const z = isUserAstSpec(spec) ? normalizeStateF32(spec, x) : x;
+  return evalCriticValuesFP32(basis, wPacked, actorIndices, z);
+}
+
 /**
  * Audita inversões de ranking, erro top-1, arrependimento e saturação dos críticos FP32
  * frente às continuações exatas em um conjunto independente de estados de teste.
@@ -146,7 +163,7 @@ export function auditCriticRanking(
 
   for (let i = 0; i < count; i++) {
     for (let k = 0; k < d; k++) x[k] = testStates[i * d + k];
-    if (isInTargetStrict(x, d, spec.targetRadius)) continue;
+    if (isInTargetStrictSpec(spec, x, 1.0)) continue;
     statesChecked++;
 
     const trueCosts = new Float64Array(actorCount);
@@ -160,7 +177,7 @@ export function auditCriticRanking(
       trueCosts[a] = sim.status === "arrived" && Number.isFinite(sim.cost) ? sim.cost : Infinity;
     }
 
-    const vPred = evalCriticValuesFP32(basis, wPacked, allActors, x);
+    const vPred = evalCriticValuesForSpec(spec, basis, wPacked, allActors, x);
     for (let a = 0; a < actorCount; a++) {
       totalCriticEvals++;
       if (vPred[a] >= 1 - 1e-6) saturatedEvals++;
@@ -224,7 +241,11 @@ export function simulateCriticEpisode(archive, wPacked, x0, mode, opts = {}) {
   const maxSteps = opts.remainingSteps !== undefined ? opts.remainingSteps : horizonSteps;
   const substeps = opts.substeps ?? 4;
   const staySteps = opts.staySteps ?? 6;
-  const stayTolRadius = opts.stayTolRadius ?? targetRadius * 1.5;
+  const stayTolFactor =
+    opts.stayTolFactor ??
+    (opts.stayTolRadius !== undefined && Number.isFinite(targetRadius) && targetRadius > 0
+      ? opts.stayTolRadius / targetRadius
+      : 1.5);
   const precision = opts.precision ?? "f64";
   const tieTol = opts.tieTol ?? (precision === "f32" ? 1e-6 : 1e-13);
   const criticTieTol = opts.criticTieTol ?? 1e-6;
@@ -251,7 +272,7 @@ export function simulateCriticEpisode(archive, wPacked, x0, mode, opts = {}) {
       stayTolerated: false,
     };
   }
-  if (!isInDomainStrict(x0, d)) {
+  if (!isInDomainStrictSpec(spec, x0)) {
     return {
       mode,
       approximate: isPureCritic,
@@ -295,13 +316,13 @@ export function simulateCriticEpisode(archive, wPacked, x0, mode, opts = {}) {
         break;
       }
       xs = stepRes.next;
-      if (!isInTargetStrict(xs, d, targetRadius)) stayStrict = false;
-      if (!isInTargetStrict(xs, d, stayTolRadius)) stayTolerated = false;
+      if (!isInTargetStrictSpec(spec, xs, 1.0)) stayStrict = false;
+      if (!isInTargetStrictSpec(spec, xs, stayTolFactor)) stayTolerated = false;
     }
     return { stayStrict, stayTolerated };
   };
 
-  if (isInTargetStrict(x, d, targetRadius)) {
+  if (isInTargetStrictSpec(spec, x, 1.0)) {
     const stay = measurePostArrivalStay(x, 0);
     return {
       mode,
@@ -324,13 +345,13 @@ export function simulateCriticEpisode(archive, wPacked, x0, mode, opts = {}) {
   for (let step = 0; step < maxSteps; step++) {
     const r =
       archive.regionCount > 0
-        ? assignRegion(x, archive.centers, archive.regionCount, d)
+        ? assignRegionForSpec(spec, x, archive.centers, archive.regionCount)
         : -1;
     let chosen = active;
 
     if (archive.actorCount > 1 && r >= 0) {
       const pool = isFullPool ? allActors : [...new Set([0, archive.leader[r], active])].sort((a, b) => a - b);
-      const vPred = evalCriticValuesFP32(archive.basis, wPacked, pool, x);
+      const vPred = evalCriticValuesForSpec(spec, archive.basis, wPacked, pool, x);
       criticCalls += pool.length;
 
       // Melhor candidato segundo o crítico FP32 (empate favorece active, depois menor índice)
@@ -432,7 +453,7 @@ export function simulateCriticEpisode(archive, wPacked, x0, mode, opts = {}) {
     J = useF32 ? f32(J + stepRes.stageCost) : J + stepRes.stageCost;
     x = stepRes.next;
     steps++;
-    if (isInTargetStrict(x, d, targetRadius)) {
+    if (isInTargetStrictSpec(spec, x, 1.0)) {
       const stay = measurePostArrivalStay(x, active);
       return {
         mode,

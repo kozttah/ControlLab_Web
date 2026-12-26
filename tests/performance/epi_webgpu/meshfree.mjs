@@ -2,6 +2,13 @@
 // Uses shared basis matrices (ELM or fixed-antecedent Takagi-Sugeno RBF) across the entire population
 // so policy evaluation, ridge projection, Policy Switching, and elite projection run as batched GPU ops.
 // Strictly research-only inside tests/performance/epi_webgpu/.
+import {
+  createUserProblemSpec,
+  isUserAstSpec,
+  buildUserMeshfreeCommonWGSL,
+  buildUserInitialTheta,
+  sampleUserStates,
+} from "./user_problem_contract.mjs";
 
 export const MESHFREE_PROBLEMS = {
   coupled_6x2: {
@@ -319,7 +326,7 @@ fn harmonic_fn(v: f32, g: f32) -> f32 {
 `;
 
 // Batched semi-Lagrangian Bellman backup for all N collocation points x P policies.
-const EVAL_STEP_SHADER = MESHFREE_COMMON + `
+const EVAL_STEP_BODY = `
 @group(0) @binding(0) var<uniform> cfg: MFConfig;
 @group(0) @binding(1) var<storage,read> X: array<f32>;           // N * d
 @group(0) @binding(2) var<storage,read> Phi: array<f32>;         // N * B
@@ -434,7 +441,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 `;
 
 // Policy Switching & Value Switching at collocation points (elite + switching crossover) + projection onto shared basis.
-const SWITCH_AND_PROJECT_SHADER = MESHFREE_COMMON + `
+const SWITCH_AND_PROJECT_BODY = `
 override legacyArgmin: bool = false;
 struct SwChildCfg { seed: u32, generation: u32, constCount: u32, nSwitchParents: u32 };
 @group(0) @binding(0) var<uniform> cfg: MFConfig;
@@ -738,7 +745,7 @@ fn score_pop(@builtin(global_invocation_id) id: vec3u) {
 `;
 
 // Closed-loop GPU audit on independent off-training validation states.
-const AUDIT_MF_SHADER = MESHFREE_COMMON + `
+const AUDIT_MF_BODY = `
 @group(0) @binding(0) var<uniform> cfg: MFConfig;
 @group(0) @binding(1) var<storage,read> Xval: array<f32>;        // Nval * d
 @group(0) @binding(2) var<storage,read> basisParams: array<f32>; // H * (d + 1)
@@ -917,6 +924,7 @@ function packMFConfig(spec, B, H, N, P, basisType, stepsOverride) {
   const ab = new ArrayBuffer(64);
   const u = new Uint32Array(ab);
   const f = new Float32Array(ab);
+  const userAst = isUserAstSpec(spec);
   u[0] = spec.d;
   u[1] = spec.m;
   u[2] = B;
@@ -924,16 +932,27 @@ function packMFConfig(spec, B, H, N, P, basisType, stepsOverride) {
   u[4] = N;
   u[5] = P;
   u[6] = basisType === "elm" ? 0 : 1;
-  u[7] = spec.chainMode;
+  u[7] = userAst ? 0xffffffff : spec.chainMode;
   f[8] = spec.dt;
-  f[9] = spec.targetRadius;
-  f[10] = spec.costParams[0];
-  f[11] = spec.costParams[1];
-  f[12] = spec.costParams[2];
-  f[13] = 1.0; // domain [-1, 1]^d
+  f[9] = userAst ? 0.0 : spec.targetRadius;
+  f[10] = userAst ? 0.0 : spec.costParams[0];
+  f[11] = userAst ? 0.0 : spec.costParams[1];
+  f[12] = userAst ? 0.0 : spec.costParams[2];
+  f[13] = 1.0; // normalized domain [-1, 1]^d
   u[14] = stepsOverride ?? spec.horizonSteps;
   f[15] = 1e-4;
   return ab;
+}
+
+function hashWgslString(str) {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < str.length; i++) {
+    const ch = str.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 0x01000193) >>> 0;
+    h2 = Math.imul(h2 ^ ((ch + i) & 0xff), 0x85ebca6b) >>> 0;
+  }
+  return h1.toString(16).padStart(8, "0") + h2.toString(16).padStart(8, "0");
 }
 
 async function readF32(device, buf) {
@@ -982,8 +1001,11 @@ export function buildInitialTheta(spec, B, P, seed, incumbentScale = 1.0) {
   return Theta;
 }
 
+export const MESHFREE_USER_AST_KERNEL_VERSION = "epi24-user-ast-bellman-envelope-v1";
+
 export async function solveMeshfreeEPI(device, {
-  problem = "coupled_6x2",
+  problem = null,
+  userProblem = null,
   basisType = "elm",
   hiddenUnits = 24,
   collocationPoints = 384,
@@ -1004,26 +1026,54 @@ export async function solveMeshfreeEPI(device, {
   operator = "bellman_envelope",
   nSwitchParents = 2,
   captureArchiveSnapshot = false,
+  signal = null,
 }) {
-  const spec = typeof problem === "string" ? MESHFREE_PROBLEMS[problem] : problem;
+  if (userProblem !== null && userProblem !== undefined && problem !== null && problem !== undefined) {
+    throw RangeError(
+      `Configuração ambígua em solveMeshfreeEPI: não combine 'userProblem' com 'problem=${typeof problem === "string" ? problem : problem?.name}'.`
+    );
+  }
+  let spec;
+  if (userProblem !== null && userProblem !== undefined) {
+    spec = isUserAstSpec(userProblem) ? userProblem : createUserProblemSpec(userProblem);
+  } else if (problem !== null && problem !== undefined) {
+    if (typeof problem === "string") {
+      if (!Object.prototype.hasOwnProperty.call(MESHFREE_PROBLEMS, problem)) {
+        throw RangeError("Problema sem malha desconhecido: " + problem);
+      }
+      spec = MESHFREE_PROBLEMS[problem];
+    } else if (isUserAstSpec(problem)) {
+      spec = problem;
+    } else if (problem && typeof problem === "object" && Array.isArray(problem.dynamics)) {
+      spec = createUserProblemSpec(problem);
+    } else {
+      spec = problem;
+    }
+  } else {
+    spec = MESHFREE_PROBLEMS.coupled_6x2;
+  }
   if (!spec) throw RangeError("Problema sem malha desconhecido: " + problem);
+  const userAst = isUserAstSpec(spec);
   if (operator !== "bellman_envelope" && operator !== "legacy_argmin") {
     throw RangeError("Operador inválido: " + operator);
   }
   if (!Number.isInteger(nSwitchParents) || nSwitchParents < 2 || nSwitchParents > 3) {
     throw RangeError("nSwitchParents deve ser 2 ou 3");
   }
-  if (!Number.isInteger(spec.d) || spec.d < MESHFREE_LIMITS.minStateDim || spec.d > MESHFREE_LIMITS.maxStateDim) {
-    throw RangeError("Dimensão fora de [6, 20]: " + spec.d);
+  const minStateDim = userAst ? 1 : MESHFREE_LIMITS.minStateDim;
+  if (!Number.isInteger(spec.d) || spec.d < minStateDim || spec.d > MESHFREE_LIMITS.maxStateDim) {
+    throw RangeError(`Dimensão fora de [${minStateDim}, ${MESHFREE_LIMITS.maxStateDim}]: ${spec.d}`);
   }
   if (!Number.isInteger(spec.m) || spec.m < MESHFREE_LIMITS.minControlDim || spec.m > MESHFREE_LIMITS.maxControlDim) {
     throw RangeError("Dimensão de controle m fora de [1, 8]: " + spec.m);
   }
-  if (spec.d % spec.m !== 0) {
-    throw RangeError("Dinâmica em cadeia exige d divisível por m (" + spec.d + " / " + spec.m + ")");
-  }
-  if (spec.chainMode === 1 && spec.d !== 2 * spec.m) {
-    throw RangeError("Modo undamped exige d === 2*m");
+  if (!userAst) {
+    if (spec.d % spec.m !== 0) {
+      throw RangeError("Dinâmica em cadeia exige d divisível por m (" + spec.d + " / " + spec.m + ")");
+    }
+    if (spec.chainMode === 1 && spec.d !== 2 * spec.m) {
+      throw RangeError("Modo undamped exige d === 2*m");
+    }
   }
   if (basisType !== "elm" && basisType !== "ts") {
     throw RangeError("Base inválida (esperado elm ou ts): " + basisType);
@@ -1057,8 +1107,12 @@ export async function solveMeshfreeEPI(device, {
   if (maxSingleBuf > maxBind) throw RangeError("Buffer excede limites do dispositivo WebGPU");
 
   const t0 = performance.now();
-  const X = sampleStates(spec.d, collocationPoints, seed, 0.85, spec.targetRadius);
-  const Xval = sampleStates(spec.d, validationPoints, seed ^ 0x777777, 0.85, spec.targetRadius);
+  const X = userAst
+    ? sampleUserStates(spec, collocationPoints, seed, 0.85).normalizedF32
+    : sampleStates(spec.d, collocationPoints, seed, 0.85, spec.targetRadius);
+  const Xval = userAst
+    ? sampleUserStates(spec, validationPoints, seed ^ 0x777777, 0.85).normalizedF32
+    : sampleStates(spec.d, validationPoints, seed ^ 0x777777, 0.85, spec.targetRadius);
   const basis = createSharedBasis(spec.d, hiddenUnits, basisType, seed ^ 0x333333);
   const { PhiF32, MprojF32 } = buildProjectionMatrix(X, collocationPoints, basis, ridge);
 
@@ -1071,7 +1125,11 @@ export async function solveMeshfreeEPI(device, {
     let inside = true;
     for (let k = 0; k < spec.d; k++) {
       tmpX[k] = Xval[i * spec.d + k];
-      if (Math.abs(tmpX[k]) > spec.targetRadius) inside = false;
+      if (userAst) {
+        if (tmpX[k] < spec.targetLowerNorm[k] || tmpX[k] > spec.targetUpperNorm[k]) inside = false;
+      } else {
+        if (Math.abs(tmpX[k]) > spec.targetRadius) inside = false;
+      }
     }
     inTargetVal[i] = inside ? 1 : 0;
     if (!inside) valOutsideTargetCount++;
@@ -1082,11 +1140,14 @@ export async function solveMeshfreeEPI(device, {
   const constCount = 2;
   const nSwitchSlots = Math.max(1, Math.floor((policies - constCount) / 2));
 
+  const commonWgsl = userAst ? buildUserMeshfreeCommonWGSL(spec) : MESHFREE_COMMON;
+  const userWgslCommonHash = userAst ? hashWgslString(commonWgsl) : null;
+
   const [evalPipe, projWPipe, swMod, auditPipe, breedPipe] = await Promise.all([
-    device.createComputePipelineAsync({ layout: "auto", compute: { module: device.createShaderModule({ code: EVAL_STEP_SHADER }), entryPoint: "main" } }),
+    device.createComputePipelineAsync({ layout: "auto", compute: { module: device.createShaderModule({ code: commonWgsl + EVAL_STEP_BODY }), entryPoint: "main" } }),
     device.createComputePipelineAsync({ layout: "auto", compute: { module: device.createShaderModule({ code: PROJECT_W_SHADER }), entryPoint: "main" } }),
-    Promise.resolve(device.createShaderModule({ code: SWITCH_AND_PROJECT_SHADER })),
-    device.createComputePipelineAsync({ layout: "auto", compute: { module: device.createShaderModule({ code: AUDIT_MF_SHADER }), entryPoint: "main" } }),
+    Promise.resolve(device.createShaderModule({ code: commonWgsl + SWITCH_AND_PROJECT_BODY })),
+    device.createComputePipelineAsync({ layout: "auto", compute: { module: device.createShaderModule({ code: commonWgsl + AUDIT_MF_BODY }), entryPoint: "main" } }),
     device.createComputePipelineAsync({ layout: "auto", compute: { module: device.createShaderModule({ code: BREED_MF_SHADER }), entryPoint: "main", constants: { legacyArgmin: legacyVal } } }),
   ]);
   const [switchPipe, switchChildrenPipe, projElitePipe, projChildrenPipe, scorePipe] = await Promise.all([
@@ -1128,7 +1189,9 @@ export async function solveMeshfreeEPI(device, {
     device.queue.writeBuffer(MprojBuf, 0, MprojF32);
     device.queue.writeBuffer(basisBuf, 0, basis.params);
 
-    const initTheta = buildInitialTheta(spec, B, policies, seed, initialIncumbentScale);
+    const initTheta = userAst
+      ? buildUserInitialTheta(spec, B, policies, seed, initialIncumbentScale)
+      : buildInitialTheta(spec, B, policies, seed, initialIncumbentScale);
     const thetaBufs = [0, 1].map(() => make(initTheta.byteLength, U.STORAGE | U.COPY_SRC | U.COPY_DST));
     device.queue.writeBuffer(thetaBufs[0], 0, initTheta);
 
@@ -1265,6 +1328,12 @@ export async function solveMeshfreeEPI(device, {
     let curIdx = 0;
 
     for (let g = 0; g < generations; g++) {
+      if (signal?.aborted) {
+        const err = new Error(`Treino cancelado na geração ${g}`);
+        err.code = "EPI_PREVIEW_CANCELLED";
+        err.stage = `train_gen_${g}`;
+        throw err;
+      }
       // 1. Batched semi-Lagrangian evaluation of all P policies on GPU
       const { wBuf: popWBuf, residual: evalRes } = await evalBatchW(
         thetaBufs[curIdx], policies, mfCfgBuf, projWCfgBuf, wBufs, yBuf,
@@ -1325,7 +1394,8 @@ export async function solveMeshfreeEPI(device, {
       // Optional intentional regression test mode (EPI-13: destabilizing positive-feedback candidate)
       if (corruptCandidateForTest) {
         const bad = new Float32Array(B * spec.m);
-        for (let c = 0; c < spec.m; c++) bad[(1 + c * (spec.d / spec.m)) * spec.m + c] = 4.0;
+        const stride = Math.max(1, Math.floor(spec.d / spec.m));
+        for (let c = 0; c < spec.m; c++) bad[(1 + Math.min(spec.d - 1, c * stride)) * spec.m + c] = 4.0;
         device.queue.writeBuffer(candThetaBuf, 0, bad);
       }
 
@@ -1546,12 +1616,14 @@ export async function solveMeshfreeEPI(device, {
     const allEvalConverged = history.every(h => h.evalConverged && h.candEvalConverged);
     return {
       problem: spec.name,
+      dynamicSource: userAst ? "user_ast_wgsl" : "builtin_chain",
+      userWgslCommonHash,
       d: spec.d,
       m: spec.m,
       basisType,
       operator,
       nSwitchParents,
-      kernelVersion: MESHFREE_KERNEL_VERSION,
+      kernelVersion: userAst ? MESHFREE_USER_AST_KERNEL_VERSION : MESHFREE_KERNEL_VERSION,
       acceptanceMetric,
       allowDirectCandidate,
       initialIncumbentScale,

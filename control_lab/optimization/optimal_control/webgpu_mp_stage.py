@@ -10,6 +10,7 @@ from control_lab.core.optimal_rust_contract import OPCODE_TO_ID, compile_express
 from control_lab.diagnostics import ValidationError
 
 from .harmonic_batch import Scores
+from .webgpu_mp_descent_replay import DescentReplay, DescentReplayMetrics
 from .webgpu_batch_continuation import Group, _FrozenArray
 
 # ADR-WG-P13-MP: frozen prospective heuristic, not an enclosure.
@@ -71,6 +72,13 @@ class MPCounts:
     # Private observer only, not included in the RPC/provenance schema.
     _stage_counts: dict = field(default_factory=_empty_stage_counts, repr=False)
     _initial_hold_cache: object = field(default=None, init=False, repr=False, compare=False)
+    _descent_replay_scratch_bytes: int = field(default=0, init=False, repr=False, compare=False)
+    _descent_replay_oracle: object = field(default=None, init=False, repr=False, compare=False)
+    _descent_metrics: DescentReplayMetrics = field(default_factory=DescentReplayMetrics, repr=False)
+
+    def descent_replay_telemetry(self):
+        """Separate logical MP replay from actual private block work."""
+        return self._descent_metrics.snapshot()
 
     def stage_add(self, stage, field, amount):
         self._stage_counts[stage]["counts"][field] += int(amount)
@@ -158,6 +166,7 @@ class MixedGroup(Group):
         self.choices = ()
         self._replay_indices: list[int] = []
         self.group_replayed = False
+        self._descent_replay = None
         self._supported = self._support()
         self._initial_hold_cache = counts._initial_hold_cache if self._supported else None
         self._reason = "unsupported" if not self._supported else self._reason
@@ -275,7 +284,11 @@ class MixedGroup(Group):
         else:
             self._counts.winner_replays += 1
             self._counts.stage_add(self.stage, "winner_replays", 1)
-        result = self._score(self._x[i], self._u[i])
+        result = None
+        if self._descent_replay is not None:
+            result = self._descent_replay.get(i)
+        if result is None:
+            result = self._score(self._x[i], self._u[i])
         self.check()
         return result
 
@@ -304,6 +317,16 @@ class MixedGroup(Group):
         )
 
     def decisions(self):
+        """Keep the optional block lifetime inside the original decision barrier."""
+        self.check()
+        try:
+            return self._decisions()
+        finally:
+            if self._descent_replay is not None:
+                self._descent_replay.close()
+                self._descent_replay = None
+
+    def _decisions(self):
         """Return selected rows, or None to demand original full-group replay.
 
         All selections are staged prior to committing any outputs. No
@@ -317,6 +340,23 @@ class MixedGroup(Group):
         valid_obs = (r[:, 3] == 1) & (r[:, 4] == 1) & np.isfinite(r).all(1)
         if np.any(valid_obs & ((r[:, 6] <= 0) | (r[:, 7] < 0) | (r[:, 7] > 1))):
             return self._fallback_group("invalid_composition")
+        if self.stage == "descent" and self._counts._descent_replay_scratch_bytes:
+            # No working storage is created unless the MP observation and
+            # model/shape/memory witnesses all qualify. The original numerical
+            # guard path below remains authoritative.
+            if self._observation is not None:
+                try:
+                    self._descent_replay = DescentReplay(
+                        self,
+                        self._counts._descent_replay_scratch_bytes,
+                        self._counts._descent_metrics,
+                    )
+                    if self._descent_replay.closed:
+                        self._counts._descent_metrics.refusals += 1
+                except MemoryError:
+                    self._descent_replay = None
+                    self._counts._descent_metrics.refusals += 1
+                    self._counts._descent_metrics.active_modeled_bytes = 0
         rows = self._rows
         m = self._batch.model
         for row in np.unique(rows):
@@ -391,6 +431,9 @@ class MixedGroup(Group):
         return None
 
     def close(self):
+        if self._descent_replay is not None:
+            self._descent_replay.close()
+            self._descent_replay = None
         super().close()
         self._observation = None
 

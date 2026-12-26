@@ -114,7 +114,9 @@ class ReverseTape:
 
         self.outputs = tuple(emit(e.ast, f"expressions[{i}]") for i, e in enumerate(expressions))
 
-    def forward(self, xy: np.ndarray) -> tuple[np.ndarray, list[np.ndarray]]:
+    def forward(
+        self, xy: np.ndarray, *, _scalar_sin: bool = False
+    ) -> tuple[np.ndarray, list[np.ndarray]]:
         x = np.asarray(xy, dtype=float)
         if x.ndim < 1 or x.shape[-1] != len(self.symbols) or not np.isfinite(x).all():
             raise ValidationError("Entrada inválida na fita reversa.")
@@ -131,6 +133,10 @@ class ReverseTape:
                     v = vals[a]
                 elif op in _BINARY:
                     v = _BINARY[op](vals[a], vals[b])
+                elif _scalar_sin and op == "sin" and vals[a].ndim == 1:
+                    # MP17: retain the scalar (0-D) ufunc evaluation; do not use
+                    # a potentially different vector transcendental kernel.
+                    v = np.asarray([np.sin(np.asarray(q)) for q in vals[a]])
                 else:
                     v = _ARRAY_FN[op](vals[a])
                 v = np.asarray(v)
@@ -139,7 +145,9 @@ class ReverseTape:
                 vals.append(v)
         return np.stack([vals[i] for i in self.outputs], axis=-1), vals
 
-    def backward(self, vals: list[np.ndarray], cotangent: np.ndarray) -> np.ndarray:
+    def backward(
+        self, vals: list[np.ndarray], cotangent: np.ndarray, *, _scalar_sin: bool = False
+    ) -> np.ndarray:
         c = np.asarray(cotangent, dtype=float)
         batch_shape = vals[0].shape
         if c.shape != (*batch_shape, len(self.outputs)) or not np.isfinite(c).all():
@@ -180,6 +188,8 @@ class ReverseTape:
                     push(a, q, np.where(y == 0, 0.0, y * np.power(x, y - 1)))
                     if self.ops[b][-1]:
                         push(b, q, vals[i] * np.log(x))
+                elif _scalar_sin and op == "sin" and vals[a].ndim == 1:
+                    push(a, q, np.asarray([np.cos(np.asarray(v)) for v in vals[a]]))
                 else:
                     push(a, q, _slope(op, vals[a], vals[i]))
         if not np.isfinite(dx).all():

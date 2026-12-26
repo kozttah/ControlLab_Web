@@ -442,7 +442,7 @@ def _train_harmonic_vi_steps(
         )
 
     def objective(parameters):
-        return adjoint_problem_score(
+        score = adjoint_problem_score(
             problem,
             model,
             snapshot(parameters),
@@ -450,6 +450,13 @@ def _train_harmonic_vi_steps(
             batched=True,
             rust_context=vi_rust_ctx,
         )
+        if _mixed_precision is not None and _mixed_precision._descent_replay_scratch_bytes:
+            from weakref import ref
+
+            # Only this trusted local objective factory authorizes a replay.
+            # A weak reference does not extend the frozen teacher lifetime.
+            _mixed_precision._descent_replay_oracle = ref(score)
+        return score
 
     evaluations = 0
 
@@ -896,7 +903,13 @@ def harmonic_vi_batch_training(problem, *, progress=None, cancelled=None):
 
 
 def harmonic_vi_mp_training(
-    problem, counts, *, progress=None, cancelled=None, initial_hold_cache_bytes=0
+    problem,
+    counts,
+    *,
+    progress=None,
+    cancelled=None,
+    initial_hold_cache_bytes=0,
+    descent_replay_scratch_bytes=0,
 ):
     """Private experimental MP critic continuation; not an engine selector."""
     from .webgpu_mp_stage import MPCounts
@@ -913,23 +926,38 @@ def harmonic_vi_mp_training(
     )
     if type(initial_hold_cache_bytes) is not int or initial_hold_cache_bytes < 0:
         raise ValidationError("Cache MP privado inválido.")
-    if not initial_hold_cache_bytes:
+    if type(descent_replay_scratch_bytes) is not int or descent_replay_scratch_bytes < 0:
+        raise ValidationError("Limite privado de replay MP inválido.")
+    # The cache and descent scratch may coexist across training. The former
+    # already has an independent reservation; composition is explicitly F1's
+    # later WP. MP17 permits only one experiment active at a time.
+    if initial_hold_cache_bytes and descent_replay_scratch_bytes:
+        descent_replay_scratch_bytes = 0
+    if not initial_hold_cache_bytes and not descent_replay_scratch_bytes:
         return driver
     from .webgpu_initial_hold_cache import InitialHoldCache
 
-    try:
-        _initial_hold_cache = InitialHoldCache(initial_hold_cache_bytes)
-    except MemoryError:
-        return driver
+    cache = None
+    if initial_hold_cache_bytes:
+        try:
+            cache = InitialHoldCache(initial_hold_cache_bytes)
+        except MemoryError:
+            return driver
 
     def retained_driver():
-        if counts._initial_hold_cache is not None or _initial_hold_cache._closed:
+        if counts._initial_hold_cache is not None or counts._descent_replay_scratch_bytes:
+            raise ValidationError("Recursos privados MP já em uso.")
+        if cache is not None and cache._closed:
             raise ValidationError("Cache MP privado já usado.")
-        counts._initial_hold_cache = _initial_hold_cache
+        counts._initial_hold_cache = cache
+        counts._descent_replay_scratch_bytes = descent_replay_scratch_bytes
         try:
             return (yield from driver)
         finally:
             counts._initial_hold_cache = None
-            _initial_hold_cache.close()
+            counts._descent_replay_scratch_bytes = 0
+            counts._descent_replay_oracle = None
+            if cache is not None:
+                cache.close()
 
     return retained_driver()

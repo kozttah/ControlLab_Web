@@ -1,0 +1,111 @@
+name: Experimental resident RVI03A real dedicated Worker software gate
+on:
+  workflow_dispatch:
+    inputs:
+      candidate_sha:
+        description: "Reviewed exact source commit SHA"
+        required: true
+        type: string
+      candidate_tree:
+        description: "Reviewed exact source tree SHA"
+        required: true
+        type: string
+      source_manifest:
+        description: "Reviewed SHA256 SOURCE_SHA256.txt"
+        required: true
+        type: string
+permissions:
+  contents: read
+env:
+  CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+  CANDIDATE_TREE: ${{ inputs.candidate_tree }}
+  RVI03_SOURCE_MANIFEST: ${{ inputs.source_manifest }}
+  RUSTUP_TOOLCHAIN: '1.100.1'
+concurrency:
+  group: wg-rvi03-worker-functional
+  cancel-in-progress: false
+jobs:
+  software-functional:
+    if: github.repository == 'kozttah/ControlLab_Web' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ env.CANDIDATE_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.22.1'
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12.14'
+      - name: Literal acceptance and independent real Worker gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          public="$RUNNER_TEMP/wg-rvi03-public"
+          mkdir "$public"
+          printf '{"stage":"source","success":false}\n' > "$public/status.json"
+          [[ "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ && "$CANDIDATE_TREE" =~ ^[0-9a-f]{40}$ && "$RVI03_SOURCE_MANIFEST" =~ ^[0-9a-f]{64}$ ]]
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          test "$(git write-tree)" = "$CANDIDATE_TREE"
+          test "$(sha256sum tests/performance/webgpu_rvi_worker/SOURCE_SHA256.txt | cut -d' ' -f1)" = "$RVI03_SOURCE_MANIFEST"
+          sha256sum -c tests/performance/webgpu_rvi_worker/SOURCE_SHA256.txt > "$RUNNER_TEMP/wg-rvi03-source.private.log" 2>&1
+          git diff --quiet HEAD
+          run_stage() {
+            local stage="$1"; shift
+            local rc=0
+            printf '{"stage":"%s","success":false}\n' "$stage" > "$public/status.json"
+            "$@" > "$RUNNER_TEMP/wg-rvi03-$stage.private.log" 2>&1 || rc=$?
+            if [ "$rc" -ne 0 ]; then
+              if [ "$stage" = literal ] && [ -f /tmp/wg-rvi03-worker-receipt.json ]; then
+                test "$(wc -c < /tmp/wg-rvi03-worker-receipt.json)" -le 49152
+                cp /tmp/wg-rvi03-worker-receipt.json "$public/receipt.json"
+              fi
+              printf '{"stage":"%s","returncode":%d,"success":false}\n' "$stage" "$rc" > "$public/status.json"
+              echo "Gate substage $stage failed; private log withheld"
+              exit "$rc"
+            fi
+          }
+          run_stage dependencies python -m pip install -r scripts/requirements-ci.lock -r scripts/requirements-browser.lock
+          run_stage browser-install python -m playwright install --with-deps chromium
+          run_stage rustup rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target wasm32-unknown-unknown
+          run_stage npm-ci npm --prefix web ci
+          acceptance="$(python - <<'PY'
+          import json
+          state=json.load(open('PROJECT_STATE.json'))
+          records=[x for x in state['work_packages'] if x['wp_id']=='WP-P13-WG-RVI03A-F9-REAL-WORKER']
+          assert len(records)==1 and records[0]['status']=='PENDING'
+          cmd=records[0]['acceptance_cmd']
+          assert cmd=='python scripts/project_governance.py && python scripts/check_python_format.py && npm --prefix web run typecheck && node --test tests/unit/f7/webgpu_rvi_kernel_async.test.ts && npm --prefix web run build && RVI03_RECEIPT=/tmp/wg-rvi03-worker-receipt.json timeout 300s python tests/performance/webgpu_rvi_worker/browser_gate.py'
+          print(cmd)
+          PY
+          )"
+          run_stage lint python -m ruff check tests/performance/webgpu_rvi_worker/browser_gate.py
+          run_stage literal bash -ec "$acceptance"
+          run_stage verify-release python scripts/build_release.py --verify
+          python - <<'PY'
+          import json,os
+          from pathlib import Path
+          p=Path('/tmp/wg-rvi03-worker-receipt.json')
+          raw=p.read_bytes()
+          assert len(raw)<=49152
+          r=json.loads(raw)
+          assert r['stage']=='complete' and r['success'] is True and r['software'] is True
+          assert r['source_manifest']==os.environ['RVI03_SOURCE_MANIFEST']
+          assert len(r['reports'])==4 and r['native']['dispatch']==26 and r['native']['submit']==16
+          assert r['session']['finalActive']==r['session']['remainingPython']==r['session']['liveProxyAtNative']==0
+          r['source_sha']=os.environ['CANDIDATE_SHA']
+          r['source_tree']=os.environ['CANDIDATE_TREE']
+          out=Path(os.environ['RUNNER_TEMP'])/'wg-rvi03-public'
+          (out/'receipt.json').write_text(json.dumps(r,allow_nan=False,separators=(',',':'))+'\n')
+          (out/'status.json').write_text('{"stage":"complete","success":true}\n')
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: wg-rvi03-worker-functional-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/wg-rvi03-public/
+          if-no-files-found: warn
+          retention-days: 7

@@ -1,0 +1,1508 @@
+{
+  "suiteVersion": "ControlLab-suite/6",
+  "batteryMode": "full",
+  "campaignKind": "physical_hardware_suite6",
+  "schema": "epi-mono-archive/1",
+  "scientificExportSchema": "epi-mono-scientific-export/1",
+  "kernelVersion": "epi16-bellman-envelope-v1",
+  "userAstKernelVersion": "epi24-user-ast-bellman-envelope-v1",
+  "operatorVersion": "bellman_envelope",
+  "referenceSha": "a5f0afe",
+  "scriptHash": "3f7ab449ec8e676ea87a0f5270ef8400359ab10ae2314d6f6331398755840bd5",
+  "timestampUtc": "2026-12-26T22:09:44.624Z",
+  "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0",
+  "adapterInfo": {
+    "vendor": "intel",
+    "architecture": "gen-9",
+    "device": "",
+    "description": ""
+  },
+  "isSoftwareAdapter": false,
+  "isUnidentifiedAdapter": false,
+  "fallbackAdapter": false,
+  "hardwareEnvironment": "physical_browser_webgpu:intel / gen-9",
+  "seed": 12345,
+  "config": {
+    "selectionSeed": 318731,
+    "testSeed": 917333,
+    "substeps": 4,
+    "staySteps": 6,
+    "production_enabled": false
+  },
+  "totalMs": 36965.59999996424,
+  "status": "complete",
+  "errors": [],
+  "exportedScientificFiles": [
+    "exports/coupled_6x2_elm.json",
+    "exports/workbench_thermal_6x2_elm.json",
+    "exports/asymmetric_off_origin_4x2_elm.json",
+    "exports/coupled_6x2_ts.json",
+    "exports/coupled_12x4_elm.json",
+    "exports/coupled_20x4_elm.json",
+    "exports/undamped_6x3_elm.json"
+  ],
+  "exportedCtrlabFiles": [
+    "ctrlab/coupled_6x2_elm.ctrlab",
+    "ctrlab/workbench_thermal_6x2_elm.ctrlab",
+    "ctrlab/asymmetric_off_origin_4x2_elm.ctrlab",
+    "ctrlab/coupled_6x2_ts.ctrlab",
+    "ctrlab/coupled_12x4_elm.ctrlab",
+    "ctrlab/coupled_20x4_elm.ctrlab",
+    "ctrlab/undamped_6x3_elm.ctrlab"
+  ],
+  "cases": {
+    "astGpuParity": {
+      "d": 6,
+      "m": 2,
+      "sampleCount": 32,
+      "totalAstNodes": 223,
+      "maxRhsDiff": 4.5123133851632247e-7,
+      "maxCostDiff": 5.513955603220211e-8,
+      "nonFiniteCount": 0,
+      "buffersCreated": 6,
+      "leakedBuffers": 0
+    },
+    "coupled_6x2_elm": {
+      "problemName": "coupled_6x2",
+      "dynamicSource": "builtin_chain",
+      "userWgslCommonHash": null,
+      "kernelVersion": "epi16-bellman-envelope-v1",
+      "trainMs": 1130.0999999642372,
+      "elapsedMs": 2924.600000023842,
+      "acceptedGenerations": 2,
+      "estimatedBytes": 179892,
+      "actorCount": 4,
+      "actorIds": [
+        "C",
+        "S2",
+        "S8",
+        "S4"
+      ],
+      "ctrlabBytes": 17982,
+      "ctrlabSha256": "e93e93dcb5c12505d0e268e1b0baf79fc04bb56f35138ec6f67e4056de9625fb",
+      "maxRoundtripDiff": 0,
+      "inequalities": {
+        "memoryLeChampViolations": 0,
+        "switchLeFixedViolations": 0,
+        "firstMemoryViolation": null,
+        "firstSwitchViolation": null
+      },
+      "screenViolations": {
+        "memory_screen": 0,
+        "switch_screen": 0
+      },
+      "scientificExportEquivalence": {
+        "passed": true,
+        "vectorsChecked": 8,
+        "regionMismatches": 0,
+        "statusMismatches": 0,
+        "policySeqMismatches": 0,
+        "maxActionDiffF64": 0,
+        "maxActionDiffF32": 0,
+        "maxCriticDiffF32": 0,
+        "maxCostDiffF64": 0
+      },
+      "modes": {
+        "champ": {
+          "mode": "champ",
+          "count": 64,
+          "arrivals": 64,
+          "exits": 0,
+          "timeouts": 0,
+          "invalids": 0,
+          "stayStrictCount": 64,
+          "stayToleratedCount": 64,
+          "meanPhysicalCost": 0.5350125142919142,
+          "meanHarmonicAll": 0.3063411107073155,
+          "meanQueries": 0,
+          "meanSwitches": 0,
+          "elapsedMs": 14,
+          "vsChamp": {
+            "better": 0,
+            "equal": 64,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0,
+            "p95DeltaJ": 0,
+            "worstOriginIdx": -1
+          },
+          "vsFixed": {
+            "better": 0,
+            "equal": 18,
+            "worse": 46,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0.18041891565721624,
+            "p95DeltaJ": 0.08335008494289886,
+            "worstOriginIdx": 42
+          }
+        },
+        "memory": {
+          "mode": "memory",
+          "count": 64,
+          "arrivals": 64,
+          "exits": 0,
+          "timeouts": 0,
+          "invalids": 0,
+          "stayStrictCount": 64,
+          "stayToleratedCount": 64,
+          "meanPhysicalCost": 0.5189061695170417,
+          "meanHarmonicAll": 0.3010476507156123,
+          "meanQueries": 20.328125,
+          "meanSwitches": 0.5,
+          "elapsedMs": 146.9000000357628,
+          "vsChamp": {
+            "better": 41,
+            "equal": 23,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0,
+            "p95DeltaJ": 0,
+            "worstOriginIdx": -1
+          },
+          "vsFixed": {
+            "better": 15,
+            "equal": 25,
+            "worse": 24,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0.0982205218475477,
+            "p95DeltaJ": 0.042483954250731926,
+            "worstOriginIdx": 13
+          }
+        },
+        "fixed": {
+          "mode": "fixed",
+          "count": 64,
+          "arrivals": 64,
+          "exits": 0,
+          "timeouts": 0,
+          "invalids": 0,
+          "stayStrictCount": 64,
+          "stayToleratedCount": 64,
+          "meanPhysicalCost": 0.5131165468549463,
+          "meanHarmonicAll": 0.2991702325274486,
+          "meanQueries": 3.6875,
+          "meanSwitches": 0,
+          "elapsedMs": 46.09999996423721,
+          "vsChamp": {
+            "better": 46,
+            "equal": 18,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0,
+            "p95DeltaJ": 0,
+            "worstOriginIdx": -1
+          },
+          "vsFixed": {
+            "better": 0,
+            "equal": 64,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0,
+            "p95DeltaJ": 0,
+            "worstOriginIdx": -1
+          }
+        },
+        "switch": {
+          "mode": "switch",
+          "count": 64,
+          "arrivals": 64,
+          "exits": 0,
+          "timeouts": 0,
+          "invalids": 0,
+          "stayStrictCount": 64,
+          "stayToleratedCount": 64,
+          "meanPhysicalCost": 0.5099827301158806,
+          "meanHarmonicAll": 0.29800208061179484,
+          "meanQueries": 37.875,
+          "meanSwitches": 0.546875,
+          "elapsedMs": 259.60000002384186,
+          "vsChamp": {
+            "better": 54,
+            "equal": 10,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0,
+            "p95DeltaJ": 0,
+            "worstOriginIdx": -1
+          },
+          "vsFixed": {
+            "better": 30,
+            "equal": 34,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0,
+            "p95DeltaJ": 0,
+            "worstOriginIdx": -1
+          }
+        },
+        "switch_screen": {
+          "mode": "switch_screen",
+          "approximate": false,
+          "count": 64,
+          "arrivals": 64,
+          "exits": 0,
+          "timeouts": 0,
+          "invalids": 0,
+          "stayStrictCount": 64,
+          "stayToleratedCount": 64,
+          "meanPhysicalCost": 0.5246826675895392,
+          "meanHarmonicAll": 0.3033745742493178,
+          "meanQueries": 6.96875,
+          "meanCriticCalls": 38.875,
+          "meanSwitches": 0.28125,
+          "confirmationsTriggered": 223,
+          "confirmationsRejected": 188,
+          "elapsedMs": 51.69999998807907,
+          "vsChamp": {
+            "better": 24,
+            "equal": 40,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0
+          },
+          "vsFixed": {
+            "better": 6,
+            "equal": 24,
+            "worse": 34
+          }
+        }
+      }
+    },
+    "workbench_thermal_6x2_elm": {
+      "problemName": "workbench_thermal_6x2",
+      "dynamicSource": "user_ast_wgsl",
+      "userWgslCommonHash": "7b6a1c7431e231ea",
+      "kernelVersion": "epi24-user-ast-bellman-envelope-v1",
+      "trainMs": 767.1999999880791,
+      "elapsedMs": 2112.600000023842,
+      "acceptedGenerations": 8,
+      "estimatedBytes": 119788,
+      "actorCount": 4,
+      "actorIds": [
+        "C",
+        "S7",
+        "S1",
+        "S3"
+      ],
+      "ctrlabBytes": 20876,
+      "ctrlabSha256": "9a6f82c701faf050ba5291d4fcd18ce4ec0ce7cb6599b5c248cb8004845ff326",
+      "maxRoundtripDiff": 0,
+      "inequalities": {
+        "memoryLeChampViolations": 0,
+        "switchLeFixedViolations": 0,
+        "firstMemoryViolation": null,
+        "firstSwitchViolation": null
+      },
+      "screenViolations": {
+        "memory_screen": 0,
+        "switch_screen": 0
+      },
+      "scientificExportEquivalence": {
+        "passed": true,
+        "vectorsChecked": 8,
+        "regionMismatches": 0,
+        "statusMismatches": 0,
+        "policySeqMismatches": 0,
+        "maxActionDiffF64": 0,
+        "maxActionDiffF32": 0,
+        "maxCriticDiffF32": 0,
+        "maxCostDiffF64": 0
+      },
+      "modes": {
+        "champ": {
+          "mode": "champ",
+          "count": 48,
+          "arrivals": 48,
+          "exits": 0,
+          "timeouts": 0,
+          "invalids": 0,
+          "stayStrictCount": 48,
+          "stayToleratedCount": 48,
+          "meanPhysicalCost": 0.4306858624405924,
+          "meanHarmonicAll": 0.28294169414123715,
+          "meanQueries": 0,
+          "meanSwitches": 0,
+          "elapsedMs": 22.80000001192093,
+          "vsChamp": {
+            "better": 0,
+            "equal": 48,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0,
+            "p95DeltaJ": 0,
+            "worstOriginIdx": -1
+          },
+          "vsFixed": {
+            "better": 0,
+            "equal": 20,
+            "worse": 28,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0.10856947958496765,
+            "p95DeltaJ": 0.0999992673975349,
+            "worstOriginIdx": 16
+          }
+        },
+        "memory": {
+          "mode": "memory",
+          "count": 48,
+          "arrivals": 48,
+          "exits": 0,
+          "timeouts": 0,
+          "invalids": 0,
+          "stayStrictCount": 48,
+          "stayToleratedCount": 48,
+          "meanPhysicalCost": 0.4102271991417159,
+          "meanHarmonicAll": 0.2738826292491072,
+          "meanQueries": 7.895833333333333,
+          "meanSwitches": 0.3958333333333333,
+          "elapsedMs": 76.89999997615814,
+          "vsChamp": {
+            "better": 24,
+            "equal": 24,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0,
+            "p95DeltaJ": 0,
+            "worstOriginIdx": -1
+          },
+          "vsFixed": {
+            "better": 12,
+            "equal": 18,
+            "worse": 18,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0.09971394923427579,
+            "p95DeltaJ": 0.09413160072687232,
+            "worstOriginIdx": 18
+          }
+        },
+        "fixed": {
+          "mode": "fixed",
+          "count": 48,
+          "arrivals": 48,
+          "exits": 0,
+          "timeouts": 0,
+          "invalids": 0,
+          "stayStrictCount": 48,
+          "stayToleratedCount": 48,
+          "meanPhysicalCost": 0.4016241091036614,
+          "meanHarmonicAll": 0.2702200876964137,
+          "meanQueries": 3.5833333333333335,
+          "meanSwitches": 0,
+          "elapsedMs": 62.40000003576279,
+          "vsChamp": {
+            "better": 28,
+            "equal": 20,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0,
+            "p95DeltaJ": 0,
+            "worstOriginIdx": -1
+          },
+          "vsFixed": {
+            "better": 0,
+            "equal": 48,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0,
+            "p95DeltaJ": 0,
+            "worstOriginIdx": -1
+          }
+        },
+        "switch": {
+          "mode": "switch",
+          "count": 48,
+          "arrivals": 48,
+          "exits": 0,
+          "timeouts": 0,
+          "invalids": 0,
+          "stayStrictCount": 48,
+          "stayToleratedCount": 48,
+          "meanPhysicalCost": 0.40132965463714904,
+          "meanHarmonicAll": 0.2700790511332775,
+          "meanQueries": 15,
+          "meanSwitches": 0.5,
+          "elapsedMs": 133.89999997615814,
+          "vsChamp": {
+            "better": 33,
+            "equal": 15,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0,
+            "p95DeltaJ": 0,
+            "worstOriginIdx": -1
+          },
+          "vsFixed": {
+            "better": 20,
+            "equal": 28,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0,
+            "p95DeltaJ": 0,
+            "worstOriginIdx": -1
+          }
+        },
+        "switch_screen": {
+          "mode": "switch_screen",
+          "approximate": false,
+          "count": 48,
+          "arrivals": 48,
+          "exits": 0,
+          "timeouts": 0,
+          "invalids": 0,
+          "stayStrictCount": 48,
+          "stayToleratedCount": 48,
+          "meanPhysicalCost": 0.40999950752800834,
+          "meanHarmonicAll": 0.2740747646852784,
+          "meanQueries": 4.125,
+          "meanCriticCalls": 15.333333333333334,
+          "meanSwitches": 0.3333333333333333,
+          "confirmationsTriggered": 99,
+          "confirmationsRejected": 69,
+          "elapsedMs": 64.5,
+          "vsChamp": {
+            "better": 28,
+            "equal": 20,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0
+          },
+          "vsFixed": {
+            "better": 5,
+            "equal": 24,
+            "worse": 19
+          }
+        }
+      }
+    },
+    "asymmetric_off_origin_4x2_elm": {
+      "problemName": "asymmetric_off_origin_4x2",
+      "dynamicSource": "user_ast_wgsl",
+      "userWgslCommonHash": "c309d93243bdffe1",
+      "kernelVersion": "epi24-user-ast-bellman-envelope-v1",
+      "trainMs": 971.3999999761581,
+      "elapsedMs": 5749.600000023842,
+      "acceptedGenerations": 5,
+      "estimatedBytes": 101812,
+      "actorCount": 6,
+      "actorIds": [
+        "C",
+        "S5",
+        "S3",
+        "S6",
+        "S10",
+        "S7"
+      ],
+      "ctrlabBytes": 19683,
+      "ctrlabSha256": "c8069c2f6f5f8d5cf32e1826c904afcc0a4a1916ece31e4dea3e1e75e0785f8c",
+      "maxRoundtripDiff": 0,
+      "inequalities": {
+        "memoryLeChampViolations": 0,
+        "switchLeFixedViolations": 0,
+        "firstMemoryViolation": null,
+        "firstSwitchViolation": null
+      },
+      "screenViolations": {
+        "memory_screen": 0,
+        "switch_screen": 0
+      },
+      "scientificExportEquivalence": {
+        "passed": true,
+        "vectorsChecked": 8,
+        "regionMismatches": 0,
+        "statusMismatches": 0,
+        "policySeqMismatches": 0,
+        "maxActionDiffF64": 0,
+        "maxActionDiffF32": 0,
+        "maxCriticDiffF32": 0,
+        "maxCostDiffF64": 0
+      },
+      "modes": {
+        "champ": {
+          "mode": "champ",
+          "count": 48,
+          "arrivals": 48,
+          "exits": 0,
+          "timeouts": 0,
+          "invalids": 0,
+          "stayStrictCount": 48,
+          "stayToleratedCount": 48,
+          "meanPhysicalCost": 3.763828716911695,
+          "meanHarmonicAll": 0.680536088740456,
+          "meanQueries": 0,
+          "meanSwitches": 0,
+          "elapsedMs": 18.899999976158142,
+          "vsChamp": {
+            "better": 0,
+            "equal": 48,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0,
+            "p95DeltaJ": 0,
+            "worstOriginIdx": -1
+          },
+          "vsFixed": {
+            "better": 0,
+            "equal": 31,
+            "worse": 17,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0.5932364180133254,
+            "p95DeltaJ": 0.3245824420310779,
+            "worstOriginIdx": 2
+          }
+        },
+        "memory": {
+          "mode": "memory",
+          "count": 48,
+          "arrivals": 48,
+          "exits": 0,
+          "timeouts": 0,
+          "invalids": 0,
+          "stayStrictCount": 48,
+          "stayToleratedCount": 48,
+          "meanPhysicalCost": 3.6996254667263706,
+          "meanHarmonicAll": 0.6772540006885611,
+          "meanQueries": 28.895833333333332,
+          "meanSwitches": 0.5208333333333334,
+          "elapsedMs": 296.2000000476837,
+          "vsChamp": {
+            "better": 17,
+            "equal": 31,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0,
+            "p95DeltaJ": 0,
+            "worstOriginIdx": -1
+          },
+          "vsFixed": {
+            "better": 11,
+            "equal": 30,
+            "worse": 7,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0.1270692483054443,
+            "p95DeltaJ": 0.059037958583607164,
+            "worstOriginIdx": 5
+          }
+        },
+        "fixed": {
+          "mode": "fixed",
+          "count": 48,
+          "arrivals": 48,
+          "exits": 0,
+          "timeouts": 0,
+          "invalids": 0,
+          "stayStrictCount": 48,
+          "stayToleratedCount": 48,
+          "meanPhysicalCost": 3.6980236887899363,
+          "meanHarmonicAll": 0.6773086981809532,
+          "meanQueries": 5.375,
+          "meanSwitches": 0,
+          "elapsedMs": 130.0999999642372,
+          "vsChamp": {
+            "better": 17,
+            "equal": 31,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0,
+            "p95DeltaJ": 0,
+            "worstOriginIdx": -1
+          },
+          "vsFixed": {
+            "better": 0,
+            "equal": 48,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0,
+            "p95DeltaJ": 0,
+            "worstOriginIdx": -1
+          }
+        },
+        "switch": {
+          "mode": "switch",
+          "count": 48,
+          "arrivals": 48,
+          "exits": 0,
+          "timeouts": 0,
+          "invalids": 0,
+          "stayStrictCount": 48,
+          "stayToleratedCount": 48,
+          "meanPhysicalCost": 3.685379317800722,
+          "meanHarmonicAll": 0.6768837007460772,
+          "meanQueries": 83.625,
+          "meanSwitches": 0.6041666666666666,
+          "elapsedMs": 1252.4000000357628,
+          "vsChamp": {
+            "better": 20,
+            "equal": 28,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0,
+            "p95DeltaJ": 0,
+            "worstOriginIdx": -1
+          },
+          "vsFixed": {
+            "better": 18,
+            "equal": 30,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0,
+            "p95DeltaJ": 0,
+            "worstOriginIdx": -1
+          }
+        },
+        "switch_screen": {
+          "mode": "switch_screen",
+          "approximate": false,
+          "count": 48,
+          "arrivals": 48,
+          "exits": 0,
+          "timeouts": 0,
+          "invalids": 0,
+          "stayStrictCount": 48,
+          "stayToleratedCount": 48,
+          "meanPhysicalCost": 3.7047325256072714,
+          "meanHarmonicAll": 0.6774059073064636,
+          "meanQueries": 9.125,
+          "meanCriticCalls": 85.75,
+          "meanSwitches": 0.2916666666666667,
+          "confirmationsTriggered": 219,
+          "confirmationsRejected": 197,
+          "elapsedMs": 133.80000001192093,
+          "vsChamp": {
+            "better": 13,
+            "equal": 35,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0
+          },
+          "vsFixed": {
+            "better": 6,
+            "equal": 33,
+            "worse": 9
+          }
+        }
+      }
+    },
+    "coupled_6x2_ts": {
+      "problemName": "coupled_6x2",
+      "dynamicSource": "builtin_chain",
+      "userWgslCommonHash": null,
+      "kernelVersion": "epi16-bellman-envelope-v1",
+      "trainMs": 1188.7999999523163,
+      "elapsedMs": 2482,
+      "acceptedGenerations": 1,
+      "estimatedBytes": 179892,
+      "actorCount": 5,
+      "actorIds": [
+        "C",
+        "S4",
+        "S12",
+        "S8",
+        "S2"
+      ],
+      "ctrlabBytes": 19835,
+      "ctrlabSha256": "5e3f9774781ee5e39db924b20a90862f67a776e4c2a501d3d14b930c85938522",
+      "maxRoundtripDiff": 0,
+      "inequalities": {
+        "memoryLeChampViolations": 0,
+        "switchLeFixedViolations": 0,
+        "firstMemoryViolation": null,
+        "firstSwitchViolation": null
+      },
+      "screenViolations": {
+        "memory_screen": 0,
+        "switch_screen": 0
+      },
+      "scientificExportEquivalence": {
+        "passed": true,
+        "vectorsChecked": 8,
+        "regionMismatches": 0,
+        "statusMismatches": 0,
+        "policySeqMismatches": 0,
+        "maxActionDiffF64": 0,
+        "maxActionDiffF32": 0,
+        "maxCriticDiffF32": 0,
+        "maxCostDiffF64": 0
+      },
+      "modes": {
+        "champ": {
+          "mode": "champ",
+          "count": 64,
+          "arrivals": 64,
+          "exits": 0,
+          "timeouts": 0,
+          "invalids": 0,
+          "stayStrictCount": 64,
+          "stayToleratedCount": 64,
+          "meanPhysicalCost": 0.5406982007317063,
+          "meanHarmonicAll": 0.3091508366253106,
+          "meanQueries": 0,
+          "meanSwitches": 0,
+          "elapsedMs": 7.699999988079071,
+          "vsChamp": {
+            "better": 0,
+            "equal": 64,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0,
+            "p95DeltaJ": 0,
+            "worstOriginIdx": -1
+          },
+          "vsFixed": {
+            "better": 0,
+            "equal": 16,
+            "worse": 48,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0.09445035240166066,
+            "p95DeltaJ": 0.08289650726813447,
+            "worstOriginIdx": 17
+          }
+        },
+        "memory": {
+          "mode": "memory",
+          "count": 64,
+          "arrivals": 64,
+          "exits": 0,
+          "timeouts": 0,
+          "invalids": 0,
+          "stayStrictCount": 64,
+          "stayToleratedCount": 64,
+          "meanPhysicalCost": 0.5302451137494317,
+          "meanHarmonicAll": 0.30585867625175184,
+          "meanQueries": 21.03125,
+          "meanSwitches": 0.546875,
+          "elapsedMs": 119.80000001192093,
+          "vsChamp": {
+            "better": 43,
+            "equal": 21,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0,
+            "p95DeltaJ": 0,
+            "worstOriginIdx": -1
+          },
+          "vsFixed": {
+            "better": 14,
+            "equal": 15,
+            "worse": 35,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0.08864878394569553,
+            "p95DeltaJ": 0.04016977295413693,
+            "worstOriginIdx": 52
+          }
+        },
+        "fixed": {
+          "mode": "fixed",
+          "count": 64,
+          "arrivals": 64,
+          "exits": 0,
+          "timeouts": 0,
+          "invalids": 0,
+          "stayStrictCount": 64,
+          "stayToleratedCount": 64,
+          "meanPhysicalCost": 0.5226630758897156,
+          "meanHarmonicAll": 0.3031548249147103,
+          "meanQueries": 4.609375,
+          "meanSwitches": 0,
+          "elapsedMs": 36.5,
+          "vsChamp": {
+            "better": 48,
+            "equal": 16,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0,
+            "p95DeltaJ": 0,
+            "worstOriginIdx": -1
+          },
+          "vsFixed": {
+            "better": 0,
+            "equal": 64,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0,
+            "p95DeltaJ": 0,
+            "worstOriginIdx": -1
+          }
+        },
+        "switch": {
+          "mode": "switch",
+          "count": 64,
+          "arrivals": 64,
+          "exits": 0,
+          "timeouts": 0,
+          "invalids": 0,
+          "stayStrictCount": 64,
+          "stayToleratedCount": 64,
+          "meanPhysicalCost": 0.5205318005313798,
+          "meanHarmonicAll": 0.3021986083601519,
+          "meanQueries": 48.75,
+          "meanSwitches": 0.75,
+          "elapsedMs": 239.5,
+          "vsChamp": {
+            "better": 55,
+            "equal": 9,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0,
+            "p95DeltaJ": 0,
+            "worstOriginIdx": -1
+          },
+          "vsFixed": {
+            "better": 31,
+            "equal": 33,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0,
+            "p95DeltaJ": 0,
+            "worstOriginIdx": -1
+          }
+        },
+        "switch_screen": {
+          "mode": "switch_screen",
+          "approximate": false,
+          "count": 64,
+          "arrivals": 64,
+          "exits": 0,
+          "timeouts": 0,
+          "invalids": 0,
+          "stayStrictCount": 64,
+          "stayToleratedCount": 64,
+          "meanPhysicalCost": 0.531528807408458,
+          "meanHarmonicAll": 0.30683223065549065,
+          "meanQueries": 5.0625,
+          "meanCriticCalls": 49.6875,
+          "meanSwitches": 0.203125,
+          "confirmationsTriggered": 162,
+          "confirmationsRejected": 133,
+          "elapsedMs": 35.69999998807907,
+          "vsChamp": {
+            "better": 20,
+            "equal": 44,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0
+          },
+          "vsFixed": {
+            "better": 6,
+            "equal": 20,
+            "worse": 38
+          }
+        }
+      }
+    },
+    "coupled_12x4_elm": {
+      "problemName": "coupled_12x4",
+      "dynamicSource": "builtin_chain",
+      "userWgslCommonHash": null,
+      "kernelVersion": "epi16-bellman-envelope-v1",
+      "trainMs": 1463.199999988079,
+      "elapsedMs": 5719.699999988079,
+      "acceptedGenerations": 1,
+      "estimatedBytes": 253740,
+      "actorCount": 3,
+      "actorIds": [
+        "C",
+        "S12",
+        "S2"
+      ],
+      "ctrlabBytes": 26394,
+      "ctrlabSha256": "515be66319fd0453a4b5c890c7cc08053a0c26b6cdf28ddb9ca50aab9ca84f59",
+      "maxRoundtripDiff": 0,
+      "inequalities": {
+        "memoryLeChampViolations": 0,
+        "switchLeFixedViolations": 0,
+        "firstMemoryViolation": null,
+        "firstSwitchViolation": null
+      },
+      "screenViolations": {
+        "memory_screen": 0,
+        "switch_screen": 0
+      },
+      "scientificExportEquivalence": {
+        "passed": true,
+        "vectorsChecked": 8,
+        "regionMismatches": 0,
+        "statusMismatches": 0,
+        "policySeqMismatches": 0,
+        "maxActionDiffF64": 0,
+        "maxActionDiffF32": 0,
+        "maxCriticDiffF32": 0,
+        "maxCostDiffF64": 0
+      },
+      "modes": {
+        "champ": {
+          "mode": "champ",
+          "count": 64,
+          "arrivals": 64,
+          "exits": 0,
+          "timeouts": 0,
+          "invalids": 0,
+          "stayStrictCount": 64,
+          "stayToleratedCount": 64,
+          "meanPhysicalCost": 0.569143318056684,
+          "meanHarmonicAll": 0.32823137793535484,
+          "meanQueries": 0,
+          "meanSwitches": 0,
+          "elapsedMs": 38.39999997615814,
+          "vsChamp": {
+            "better": 0,
+            "equal": 64,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0,
+            "p95DeltaJ": 0,
+            "worstOriginIdx": -1
+          },
+          "vsFixed": {
+            "better": 0,
+            "equal": 29,
+            "worse": 35,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0.08883682045820723,
+            "p95DeltaJ": 0.044697679118699596,
+            "worstOriginIdx": 38
+          }
+        },
+        "memory": {
+          "mode": "memory",
+          "count": 64,
+          "arrivals": 64,
+          "exits": 0,
+          "timeouts": 0,
+          "invalids": 0,
+          "stayStrictCount": 64,
+          "stayToleratedCount": 64,
+          "meanPhysicalCost": 0.5606998354189596,
+          "meanHarmonicAll": 0.3250183968844447,
+          "meanQueries": 21.625,
+          "meanSwitches": 0.28125,
+          "elapsedMs": 424.30000001192093,
+          "vsChamp": {
+            "better": 30,
+            "equal": 34,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0,
+            "p95DeltaJ": 0,
+            "worstOriginIdx": -1
+          },
+          "vsFixed": {
+            "better": 14,
+            "equal": 33,
+            "worse": 17,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0.010115124677469334,
+            "p95DeltaJ": 0.005841739366417742,
+            "worstOriginIdx": 25
+          }
+        },
+        "fixed": {
+          "mode": "fixed",
+          "count": 64,
+          "arrivals": 64,
+          "exits": 0,
+          "timeouts": 0,
+          "invalids": 0,
+          "stayStrictCount": 64,
+          "stayToleratedCount": 64,
+          "meanPhysicalCost": 0.5601782733856727,
+          "meanHarmonicAll": 0.3246757765780216,
+          "meanQueries": 2.859375,
+          "meanSwitches": 0,
+          "elapsedMs": 111.40000003576279,
+          "vsChamp": {
+            "better": 35,
+            "equal": 29,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0,
+            "p95DeltaJ": 0,
+            "worstOriginIdx": -1
+          },
+          "vsFixed": {
+            "better": 0,
+            "equal": 64,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0,
+            "p95DeltaJ": 0,
+            "worstOriginIdx": -1
+          }
+        },
+        "switch": {
+          "mode": "switch",
+          "count": 64,
+          "arrivals": 64,
+          "exits": 0,
+          "timeouts": 0,
+          "invalids": 0,
+          "stayStrictCount": 64,
+          "stayToleratedCount": 64,
+          "meanPhysicalCost": 0.5587209007940757,
+          "meanHarmonicAll": 0.32404149524213294,
+          "meanQueries": 31.640625,
+          "meanSwitches": 0.40625,
+          "elapsedMs": 642.1999999880791,
+          "vsChamp": {
+            "better": 47,
+            "equal": 17,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0,
+            "p95DeltaJ": 0,
+            "worstOriginIdx": -1
+          },
+          "vsFixed": {
+            "better": 21,
+            "equal": 43,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0,
+            "p95DeltaJ": 0,
+            "worstOriginIdx": -1
+          }
+        },
+        "switch_screen": {
+          "mode": "switch_screen",
+          "approximate": false,
+          "count": 64,
+          "arrivals": 64,
+          "exits": 0,
+          "timeouts": 0,
+          "invalids": 0,
+          "stayStrictCount": 64,
+          "stayToleratedCount": 64,
+          "meanPhysicalCost": 0.5647434838037786,
+          "meanHarmonicAll": 0.3266041004004009,
+          "meanQueries": 7.4375,
+          "meanCriticCalls": 31.921875,
+          "meanSwitches": 0.125,
+          "confirmationsTriggered": 238,
+          "confirmationsRejected": 219,
+          "elapsedMs": 252.79999995231628,
+          "vsChamp": {
+            "better": 17,
+            "equal": 47,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0
+          },
+          "vsFixed": {
+            "better": 6,
+            "equal": 31,
+            "worse": 27
+          }
+        }
+      }
+    },
+    "coupled_20x4_elm": {
+      "problemName": "coupled_20x4",
+      "dynamicSource": "builtin_chain",
+      "userWgslCommonHash": null,
+      "kernelVersion": "epi16-bellman-envelope-v1",
+      "trainMs": 1846.6000000238419,
+      "elapsedMs": 12911.800000011921,
+      "acceptedGenerations": 1,
+      "estimatedBytes": 301452,
+      "actorCount": 5,
+      "actorIds": [
+        "C",
+        "S12",
+        "S13",
+        "S2",
+        "S4"
+      ],
+      "ctrlabBytes": 47613,
+      "ctrlabSha256": "e2b1bbf14614af75b5888d1681793af85b1371ba677405e5ffda3c573d965a5d",
+      "maxRoundtripDiff": 0,
+      "inequalities": {
+        "memoryLeChampViolations": 0,
+        "switchLeFixedViolations": 0,
+        "firstMemoryViolation": null,
+        "firstSwitchViolation": null
+      },
+      "screenViolations": {
+        "memory_screen": 0,
+        "switch_screen": 0
+      },
+      "scientificExportEquivalence": {
+        "passed": true,
+        "vectorsChecked": 8,
+        "regionMismatches": 0,
+        "statusMismatches": 0,
+        "policySeqMismatches": 0,
+        "maxActionDiffF64": 0,
+        "maxActionDiffF32": 0,
+        "maxCriticDiffF32": 0,
+        "maxCostDiffF64": 0
+      },
+      "modes": {
+        "champ": {
+          "mode": "champ",
+          "count": 64,
+          "arrivals": 64,
+          "exits": 0,
+          "timeouts": 0,
+          "invalids": 0,
+          "stayStrictCount": 64,
+          "stayToleratedCount": 64,
+          "meanPhysicalCost": 0.8607577707161986,
+          "meanHarmonicAll": 0.41375704029217863,
+          "meanQueries": 0,
+          "meanSwitches": 0,
+          "elapsedMs": 46.90000003576279,
+          "vsChamp": {
+            "better": 0,
+            "equal": 64,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0,
+            "p95DeltaJ": 0,
+            "worstOriginIdx": -1
+          },
+          "vsFixed": {
+            "better": 0,
+            "equal": 15,
+            "worse": 49,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0.45030851520213955,
+            "p95DeltaJ": 0.11244032304708318,
+            "worstOriginIdx": 41
+          }
+        },
+        "memory": {
+          "mode": "memory",
+          "count": 64,
+          "arrivals": 64,
+          "exits": 0,
+          "timeouts": 0,
+          "invalids": 0,
+          "stayStrictCount": 64,
+          "stayToleratedCount": 64,
+          "meanPhysicalCost": 0.8420498292431086,
+          "meanHarmonicAll": 0.40546607823552105,
+          "meanQueries": 33.453125,
+          "meanSwitches": 0.328125,
+          "elapsedMs": 875.6999999880791,
+          "vsChamp": {
+            "better": 39,
+            "equal": 25,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0,
+            "p95DeltaJ": 0,
+            "worstOriginIdx": -1
+          },
+          "vsFixed": {
+            "better": 6,
+            "equal": 20,
+            "worse": 38,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0.1351117696377382,
+            "p95DeltaJ": 0.06828801128488404,
+            "worstOriginIdx": 53
+          }
+        },
+        "fixed": {
+          "mode": "fixed",
+          "count": 64,
+          "arrivals": 64,
+          "exits": 0,
+          "timeouts": 0,
+          "invalids": 0,
+          "stayStrictCount": 64,
+          "stayToleratedCount": 64,
+          "meanPhysicalCost": 0.8287813593726374,
+          "meanHarmonicAll": 0.40228819581902714,
+          "meanQueries": 4.921875,
+          "meanSwitches": 0,
+          "elapsedMs": 255.69999998807907,
+          "vsChamp": {
+            "better": 49,
+            "equal": 15,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0,
+            "p95DeltaJ": 0,
+            "worstOriginIdx": -1
+          },
+          "vsFixed": {
+            "better": 0,
+            "equal": 64,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0,
+            "p95DeltaJ": 0,
+            "worstOriginIdx": -1
+          }
+        },
+        "switch": {
+          "mode": "switch",
+          "count": 64,
+          "arrivals": 64,
+          "exits": 0,
+          "timeouts": 0,
+          "invalids": 0,
+          "stayStrictCount": 64,
+          "stayToleratedCount": 64,
+          "meanPhysicalCost": 0.8252681635204994,
+          "meanHarmonicAll": 0.40144562347520557,
+          "meanQueries": 78.90625,
+          "meanSwitches": 0.46875,
+          "elapsedMs": 2622.600000023842,
+          "vsChamp": {
+            "better": 56,
+            "equal": 8,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0,
+            "p95DeltaJ": 0,
+            "worstOriginIdx": -1
+          },
+          "vsFixed": {
+            "better": 21,
+            "equal": 43,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0,
+            "p95DeltaJ": 0,
+            "worstOriginIdx": -1
+          }
+        },
+        "switch_screen": {
+          "mode": "switch_screen",
+          "approximate": false,
+          "count": 64,
+          "arrivals": 64,
+          "exits": 0,
+          "timeouts": 0,
+          "invalids": 0,
+          "stayStrictCount": 64,
+          "stayToleratedCount": 64,
+          "meanPhysicalCost": 0.8474944071076888,
+          "meanHarmonicAll": 0.40890283258800203,
+          "meanQueries": 20.09375,
+          "meanCriticCalls": 80.703125,
+          "meanSwitches": 0.25,
+          "confirmationsTriggered": 643,
+          "confirmationsRejected": 604,
+          "elapsedMs": 551.3000000119209,
+          "vsChamp": {
+            "better": 38,
+            "equal": 26,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0
+          },
+          "vsFixed": {
+            "better": 6,
+            "equal": 20,
+            "worse": 38
+          }
+        }
+      }
+    },
+    "undamped_6x3_elm": {
+      "problemName": "undamped_6x3",
+      "dynamicSource": "builtin_chain",
+      "userWgslCommonHash": null,
+      "kernelVersion": "epi16-bellman-envelope-v1",
+      "trainMs": 1619.800000011921,
+      "elapsedMs": 2654.899999976158,
+      "acceptedGenerations": 0,
+      "estimatedBytes": 198924,
+      "actorCount": 1,
+      "actorIds": [
+        "C"
+      ],
+      "ctrlabBytes": 10098,
+      "ctrlabSha256": "343a6f28a17ba5da32f7f7d655c47c23b1c4a98461dac714a67a46c929045f00",
+      "maxRoundtripDiff": 0,
+      "inequalities": {
+        "memoryLeChampViolations": 0,
+        "switchLeFixedViolations": 0,
+        "firstMemoryViolation": null,
+        "firstSwitchViolation": null
+      },
+      "screenViolations": {
+        "memory_screen": 0,
+        "switch_screen": 0
+      },
+      "scientificExportEquivalence": {
+        "passed": true,
+        "vectorsChecked": 8,
+        "regionMismatches": 0,
+        "statusMismatches": 0,
+        "policySeqMismatches": 0,
+        "maxActionDiffF64": 0,
+        "maxActionDiffF32": 0,
+        "maxCriticDiffF32": 0,
+        "maxCostDiffF64": 0
+      },
+      "modes": {
+        "champ": {
+          "mode": "champ",
+          "count": 64,
+          "arrivals": 63,
+          "exits": 1,
+          "timeouts": 0,
+          "invalids": 0,
+          "stayStrictCount": 59,
+          "stayToleratedCount": 63,
+          "meanPhysicalCost": 0.5085296383327477,
+          "meanHarmonicAll": 0.31100288873374315,
+          "meanQueries": 0,
+          "meanSwitches": 0,
+          "elapsedMs": 10.300000011920929,
+          "vsChamp": {
+            "better": 0,
+            "equal": 64,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0,
+            "p95DeltaJ": 0,
+            "worstOriginIdx": -1
+          },
+          "vsFixed": {
+            "better": 0,
+            "equal": 64,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0,
+            "p95DeltaJ": 0,
+            "worstOriginIdx": -1
+          }
+        },
+        "memory": {
+          "mode": "memory",
+          "count": 64,
+          "arrivals": 63,
+          "exits": 1,
+          "timeouts": 0,
+          "invalids": 0,
+          "stayStrictCount": 59,
+          "stayToleratedCount": 63,
+          "meanPhysicalCost": 0.5085296383327477,
+          "meanHarmonicAll": 0.31100288873374315,
+          "meanQueries": 0,
+          "meanSwitches": 0,
+          "elapsedMs": 10.699999988079071,
+          "vsChamp": {
+            "better": 0,
+            "equal": 64,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0,
+            "p95DeltaJ": 0,
+            "worstOriginIdx": -1
+          },
+          "vsFixed": {
+            "better": 0,
+            "equal": 64,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0,
+            "p95DeltaJ": 0,
+            "worstOriginIdx": -1
+          }
+        },
+        "fixed": {
+          "mode": "fixed",
+          "count": 64,
+          "arrivals": 63,
+          "exits": 1,
+          "timeouts": 0,
+          "invalids": 0,
+          "stayStrictCount": 59,
+          "stayToleratedCount": 63,
+          "meanPhysicalCost": 0.5085296383327477,
+          "meanHarmonicAll": 0.31100288873374315,
+          "meanQueries": 0,
+          "meanSwitches": 0,
+          "elapsedMs": 12.600000023841858,
+          "vsChamp": {
+            "better": 0,
+            "equal": 64,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0,
+            "p95DeltaJ": 0,
+            "worstOriginIdx": -1
+          },
+          "vsFixed": {
+            "better": 0,
+            "equal": 64,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0,
+            "p95DeltaJ": 0,
+            "worstOriginIdx": -1
+          }
+        },
+        "switch": {
+          "mode": "switch",
+          "count": 64,
+          "arrivals": 63,
+          "exits": 1,
+          "timeouts": 0,
+          "invalids": 0,
+          "stayStrictCount": 59,
+          "stayToleratedCount": 63,
+          "meanPhysicalCost": 0.5085296383327477,
+          "meanHarmonicAll": 0.31100288873374315,
+          "meanQueries": 0,
+          "meanSwitches": 0,
+          "elapsedMs": 16.5,
+          "vsChamp": {
+            "better": 0,
+            "equal": 64,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0,
+            "p95DeltaJ": 0,
+            "worstOriginIdx": -1
+          },
+          "vsFixed": {
+            "better": 0,
+            "equal": 64,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0,
+            "p95DeltaJ": 0,
+            "worstOriginIdx": -1
+          }
+        },
+        "switch_screen": {
+          "mode": "switch_screen",
+          "approximate": false,
+          "count": 64,
+          "arrivals": 63,
+          "exits": 1,
+          "timeouts": 0,
+          "invalids": 0,
+          "stayStrictCount": 59,
+          "stayToleratedCount": 63,
+          "meanPhysicalCost": 0.5085296383327477,
+          "meanHarmonicAll": 0.31100288873374315,
+          "meanQueries": 0,
+          "meanCriticCalls": 0,
+          "meanSwitches": 0,
+          "confirmationsTriggered": 0,
+          "confirmationsRejected": 0,
+          "elapsedMs": 13.5,
+          "vsChamp": {
+            "better": 0,
+            "equal": 64,
+            "worse": 0,
+            "lostArrivals": 0,
+            "maxWorseDeltaJ": 0
+          },
+          "vsFixed": {
+            "better": 0,
+            "equal": 64,
+            "worse": 0
+          }
+        }
+      }
+    }
+  }
+}

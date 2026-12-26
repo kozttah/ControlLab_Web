@@ -7726,6 +7726,136 @@
       "acceptance_cmd": "python scripts/project_governance.py && python -m pytest -q tests/performance/webgpu_product/test_mp_physical_diagnostic_receipt.py",
       "status": "PENDING",
       "origin_ref": "docs/architecture/FASE_13_WEBGPU_INTEGRACAO.md"
+    },
+    {
+      "wp_id": "WP-P13-WG-MP17-F6-DESCENT-REPLAY",
+      "front": "f6-optimization-lmi",
+      "phase": "V2.0-Phase-13",
+      "title": "Avaliar replays escalares exatos em lotes privados, somente descida VI MP 6D",
+      "allowed_paths": [
+        "control_lab/optimization/optimal_control/webgpu_mp_descent_replay.py",
+        "control_lab/optimization/optimal_control/webgpu_mp_stage.py",
+        "control_lab/optimization/optimal_control/webgpu_batch_continuation.py",
+        "control_lab/optimization/optimal_control/actor_loss_train.py",
+        "control_lab/optimization/optimal_control/harmonic_batch.py",
+        "control_lab/optimization/optimal_control/reverse_gpi_tape.py",
+        "control_lab/optimization/optimal_control/reverse_gpi_rk4.py",
+        "tests/unit/f6/test_webgpu_mp_descent_replay.py",
+        "docs/audits/handoffs/WP-P13-WG-MP17-F6-DESCENT-REPLAY.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-MP08-F6-REPLAY-TRACE",
+        "WP-P13-WG-MP13-F9-INITIAL-HOLD-DIAG",
+        "WP-P13-WG-MP14-F6-INITIAL-HOLD-INDEX-ABI"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f6/test_webgpu_mp_descent_replay.py tests/unit/f6/test_webgpu_mp_science.py tests/unit/f6/test_webgpu_mp_initial_hold_cache.py tests/unit/f1/test_webgpu_mp_contract.py tests/unit/f1/test_webgpu_mp_initial_hold_reservation.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_INTEGRACAO.md",
+      "acceptance_requirements": [
+        "Novo avaliador local explícito, desativado por padrão e sem monkeypatch/global mutável. Escopo somente 6 estados/2 entradas, VI harmônica GN-off, crítica 14×14, alvo caixa, custo unitário, substeps=1, descida privada MP com modelo/tape/estado imutáveis e dtype f64 nativo; inicialmente somente operações e grafo/modelo do perfil VANT congelado previamente demonstrados. Demais configurações, guarda ambígua, fallback de precisão e grupo inicial seguem caminho original.",
+        "Preservar ordem escalar de sin/derivada, GEMV do crítico e composição/escalar; score, sucessor, dx, du, flags e terminais bit a bit no perfil elegível. Manter strict <, ordem de slots/linhas, incumbente, recheck FP64, todos limiares, unresolved_row e replay integral definidos no MP original. Entrada inválida/malformed, shape/dtype, singularidade, estado/ação ilegal, alvo, não-finito, identidade stale e exceção aritmética não autorizam valor aproximado: delegar ao escalar ou erro original. Não suprimir cancelamento/ResourceLimitError.",
+        "Scratch pré-planejado e limitado por blocos, fórmula conservadora incluindo tape reverse, transientes/copias, arrays/dicionário/retidos, coexistência durante resume e limites de identidade, com recusa antes de alocação, limpeza sucesso/falha/cancel e sem retenção entre grupos. Não ultrapassar orçamento móvel, reduzir transporte ou alterar cache MP11/12. Contadores lógicos anteriores preservados; novos contadores efetivos explicitam tentados/pré-computados/consumidos/descartados/escalares/fallback, bytes/peak modelado, sem falso ganho; contar trabalho extra também.",
+        "Producer tests incluem igualdade exata, empate/guardas/admissibilidade, negativos e cancelamento em pontos distintos, orçamento cap0/positivo, reprodução independente baseline OFF, sem acesso público/Auto/Worker ou alegação física. Testes e aceite F9 independentes conforme MP18.",
+        "Para DTO VANT mobile pinado, F9 verificou bytes/linha 64.000 e largura original 131 (parcela tape 8.384.000 B). Protótipo conservador K=min(64,floor((width−1)/2)), 21 linhas/3 slots, max63 lanes; K*64.000 tape + K*64.000 scratch/retido + 64.000 escalar=8.256.000 B, margem128.000 B. Exigir prova contábil dos containers/índices/máscaras completos, duplicatas, coexistência com resultados selecionados e descriptor, lifetime estrito de um bloco, liberação antes do próximo bloco/replay integral/cancel, não pinar arrays/tape; cap modelado não é RSS. Se não demonstrado, recusar. Tracemalloc CPython não prova WASM32 ou memória física."
+      ]
+    },
+    {
+      "wp_id": "WP-P13-WG-MP18-F9-DESCENT-REPLAY-GATE",
+      "front": "f9-integration-qa",
+      "phase": "V2.0-Phase-13",
+      "title": "Auditar replay de descida exato no CPython e Node/Pyodide pinado",
+      "allowed_paths": [
+        "tests/oracles/test_webgpu_mp_descent_replay_gate.py",
+        "tests/performance/webgpu_product/mp18_replay_node_gate.mjs",
+        "tests/performance/webgpu_product/mp18_replay_fixtures.py",
+        "docs/audits/",
+        "docs/architecture/",
+        ".github/workflows/",
+        "docs/audits/handoffs/WP-P13-WG-MP18-F9-DESCENT-REPLAY-GATE.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-MP17-F6-DESCENT-REPLAY"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && npm --prefix web run build && python -m pytest -q tests/oracles/test_webgpu_mp_descent_replay_gate.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_INTEGRACAO.md",
+      "acceptance_requirements": [
+        "Prospectivamente fixar source/tree, release manifest, wheel/NumPy/Pyodide/Node exatos, corpus e hashes raw/typed/splits/seed antes de execução; baseline privado OFF independente e candidato ON mesmos dados/callbacks. Gate pytest deve exigir execuções reais CPython e Node/Pyodide WASM32, não apenas mocks, sem skips. Frozen VANT mobile 6D s0/u2 (raw 7abc228e..., typed d95ac267...), sementes adicionais 9/17, corpus 6D de empate/boundary/no-proposal/unresolved, singularidade/invalid/terminal/stale/zero/overflow, testes de cancelamento antes e durante blocos, capzero/limite/recusa e restantes perfis (12/20 negativos: rota original não acelerada). Nenhum requisito científico de 12/20 positivo.",
+        "Comparar bitwise todos scores/sucessor/gradientes/flags efetivamente consumidos e amostras elegíveis descartadas, decisão/ordem/trace lógico, valores/critico/Adam/RNG/resíduos/ações/trajetórias/chegada/permanência/admissibilidade, resultados e contadores originais; excluir somente campos temporais conhecidos, sem novas tolerâncias ou oracle gerado pelo candidato. Testar adversários e cancelamento/tape/proxy/memória/liberação independentes. Contabilizar precompute efetivo inclusive descartes, integração/ref/exatos; registrar bytes modelados e pico, não chamar de RSS.",
+        "Local Node CPython timing exploratório após prova, 5 pares alternados, warm/cold separados, mediana/IQR e mesma carga/seed; meta de engenharia 3x mas gate de decisão de prosseguir exige ganho mediano >1,5× sobre MP OFF local e IQR/consistência não contraditórios. Se não houver ganho ou paridade, registrar negativo, não iniciar MP19 sem decisão. Não há qualificação física/Worker/MP04/MP05/Auto. Manter originais; nenhum recibo de usuário bruto publicado.",
+        "F9 testa granularidade/limites e lifetime da reserva tape 8.384.000 B, recusa de grafo/width não-pinado, counters 103 chunks/max63 lanes/5.472 tentativas/3.842 válidas/2.948 consumidas como evidência histórica do scratch, sem torná-los golden universal ou impor contagens artificiais. Testar cap0, limite inferior, cancelamento durante lote, cleanup e não coexistência de tape com replay integral. Tracemalloc CPython F6 de todos 103 blocos: pico máximo 308.222 B, retido 74.688 B; não equivale à memória física/WASM32 nem prova cota. 12D exploratório 1,47× (6.482 checks exatos), 20D parcial; não ampliar piloto."
+      ]
+    },
+    {
+      "wp_id": "WP-P13-WG-MP19-F1-DESCENT-REPLAY-SESSION",
+      "front": "f1-core-io",
+      "phase": "V2.0-Phase-13",
+      "title": "Compor opt-in privado de replay limitado na sessão MP",
+      "allowed_paths": [
+        "control_lab/core/optimal_webgpu_mp_session.py",
+        "tests/unit/f1/test_webgpu_mp_descent_replay_session.py",
+        "docs/audits/handoffs/WP-P13-WG-MP19-F1-DESCENT-REPLAY-SESSION.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-MP18-F9-DESCENT-REPLAY-GATE",
+        "WP-P13-WG-MP12-F1-INITIAL-HOLD-RESERVATION"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f1/test_webgpu_mp_descent_replay_session.py tests/unit/f1/test_webgpu_mp_contract.py tests/unit/f1/test_webgpu_mp_initial_hold_reservation.py tests/unit/f6/test_webgpu_mp_descent_replay.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_INTEGRACAO.md",
+      "acceptance_requirements": [
+        "Somente opção de confiança privada tipada, explícita, default OFF, não DTO público nem mudança de seleção. Reservar scratch sem sobrepor/coexistir incorretamente com limite original e transporte/cache. Modelo mobile conserva 64MiB e transporte original 54.588.288 B; cap0/refusal segue original, não forçar habilitação. Se scratch pode ser reutilizado, provar identidade/lifetime/aliás e ausência de coexistência; caso contrário nova reserva explícita. Sem alteração MP11/MP12 ou perfis não qualificados.",
+        "Testar invalidez de tipo/limite, geração/owner/reuso/stale/reset/cancelamento e falha durante commit; conservar payload/resultado/contadores lógicos OFF. F9 revisa escopo e orçamento."
+      ]
+    },
+    {
+      "wp_id": "WP-P13-WG-MP20-F7-DESCENT-REPLAY-WORKER",
+      "front": "f7-worker-bridge",
+      "phase": "V2.0-Phase-13",
+      "title": "Encaminhar opção privada e observação do replay no Worker, sem rota pública",
+      "allowed_paths": [
+        "web/worker/",
+        "tests/unit/f7/test_webgpu_mp_descent_replay_worker.test.ts",
+        "tests/performance/webgpu_product/physical/",
+        "docs/audits/handoffs/WP-P13-WG-MP20-F7-DESCENT-REPLAY-WORKER.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-MP19-F1-DESCENT-REPLAY-SESSION",
+        "WP-P13-WG-MP15-F7-PHYSICAL-HARNESS"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && npm --prefix web run typecheck && node --test tests/unit/f7/test_webgpu_mp_descent_replay_worker.test.ts tests/unit/f7/webgpu_mp_worker.test.ts tests/unit/f7/webgpu_mp_residency.test.ts && npm --prefix web run build",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_INTEGRACAO.md",
+      "acceptance_requirements": [
+        "Chamada privada explícita a sessão com cap/opt-in validado, default OFF, sem método RPC público, sem mudar Auto. Encaminhar contadores efetivos/scratch e motivo de recusa; preservar ordem/vida de sessão e fallback seguro; testes F7 cancelamento/timeout/device loss/ABI, sem publicar opção. Sem mudar EPI/MEPI, MAX ou stable.",
+        "Carve-out pré-existente F7 apenas harness físico neste diretório; preparar teste privado isolado, sem publicar ou solicitar usuário antes de gate F9. Comparar duas versões MP OFF/ON e referência Python/Rust com a mesma carga congelada; observador separado de tempos stock; guardar somente agregados/hashes. Recibos privados nunca no repo."
+      ]
+    },
+    {
+      "wp_id": "WP-P13-WG-MP21-F9-DESCENT-REPLAY-PHYSICAL",
+      "front": "f9-integration-qa",
+      "phase": "V2.0-Phase-13",
+      "title": "Auditar Worker real e, se vantajoso, diagnóstico físico do replay 6D",
+      "allowed_paths": [
+        "tests/oracles/test_webgpu_mp_descent_replay_worker_gate.py",
+        "tests/wasm/test_webgpu_mp_descent_replay_worker.py",
+        "tests/performance/webgpu_product/test_mp_descent_replay_physical_receipt.py",
+        "docs/audits/",
+        "docs/architecture/",
+        ".github/workflows/",
+        "docs/audits/handoffs/WP-P13-WG-MP21-F9-DESCENT-REPLAY-PHYSICAL.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-MP20-F7-DESCENT-REPLAY-WORKER",
+        "WP-P13-WG-MP18-F9-DESCENT-REPLAY-GATE"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && npm --prefix web run build && python -m pytest -q tests/oracles/test_webgpu_mp_descent_replay_worker_gate.py tests/wasm/test_webgpu_mp_descent_replay_worker.py tests/performance/webgpu_product/test_mp_descent_replay_physical_receipt.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_INTEGRACAO.md",
+      "acceptance_requirements": [
+        "Primeiro testes reais de Worker com software explícito e não físico, compare exact OFF/ON, mesmo DTO, estágio, trace/Adam/recebimento, contadores nativos e lógicos, cap/refusal/cleanup/cancelamento, prova de composição cache original e scratch sem substituir matemática; sem reduzir carga. Numa configuração sem grant ou sem ganho medido, registrar negativo/inconclusivo e não forçar hardware ou prosseguir automaticamente.",
+        "Somente após gate Worker positivo, decisão separada do coordenador para pedir um teste; fixture mobile 2 updates e referência opcional VANT40 desktop no mesmo perfil, disponibilidade do hardware e critérios prospectivos. Evidência real de execução, igualdade dos observáveis científicos stock/observer, nenhum background/timeout/fallback/software, cinco pares aquecidos alternados se o usuário quiser qualificação; primeira tentativa smoke apenas; medianas/IQR e memória/tempo/partida separados. O pacote permanece PENDING até evidência física auditada ou novo escopo explicitamente autorizado. Não promova MP04/MP05/MP06, não mude Auto. Preservar MP16 separado; um negativo físico é diagnóstico, não qualificação."
+      ]
     }
   ],
   "audit_history": [

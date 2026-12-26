@@ -235,3 +235,7 @@ A [proposta de extensão máxima](FASE_13_RUST_MAX.md) preserva os aceites anter
 ### Trilha aditiva MAX híbrida — decisão de 23/12/2026
 
 A [trilha híbrida e métrica agregada](FASE_13_RUST_MAX_HIBRIDA.md) abre MAX17A–20A para disposição factual, decisão Auto por célula e transparência. Os pacotes originais, exit MAX20 e gate COV15 permanecem intactos; MAX20A depende de COV15 e não desbloqueia MOB. Sem promoção nesta abertura.
+
+### Trilha experimental aditiva WebGPU — VI FP32 residente (26/12/2026)
+
+A [trilha RVI00–06](FASE_13_WEBGPU_VI_RESIDENTE.md) separa a prova funcional isolada em adaptador software, o contrato privado, os kernels, o treino residente e os gates de qualidade e desempenho físico. Todos os sete registros são abertos PENDING; sem alterar os aceites anteriores, MP17–21, EPI/MEPI, critérios gerais ou Automático.

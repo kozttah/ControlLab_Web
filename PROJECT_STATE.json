@@ -7863,6 +7863,166 @@
         "Primeiro testes reais de Worker com software explícito e não físico, compare exact OFF/ON, mesmo DTO, estágio, trace/Adam/recebimento, contadores nativos e lógicos, cap/refusal/cleanup/cancelamento, prova de composição cache original e scratch sem substituir matemática; sem reduzir carga. Numa configuração sem grant ou sem ganho medido, registrar negativo/inconclusivo e não forçar hardware ou prosseguir automaticamente.",
         "Somente após gate Worker positivo, decisão separada do coordenador para pedir um teste; fixture mobile 2 updates e referência opcional VANT40 desktop no mesmo perfil, disponibilidade do hardware e critérios prospectivos. Evidência real de execução, igualdade dos observáveis científicos stock/observer, nenhum background/timeout/fallback/software, cinco pares aquecidos alternados se o usuário quiser qualificação; primeira tentativa smoke apenas; medianas/IQR e memória/tempo/partida separados. O pacote permanece PENDING até evidência física auditada ou novo escopo explicitamente autorizado. Não promova MP04/MP05/MP06, não mude Auto. Preservar MP16 separado; um negativo físico é diagnóstico, não qualificação."
       ]
+    },
+    {
+      "wp_id": "WP-P13-WG-RVI00-F9-SOFTWARE-SMOKE",
+      "front": "f9-integration-qa",
+      "phase": "V2.0-Phase-13",
+      "title": "Gate funcional isolado em browser WebGPU software para VI FP32 residente",
+      "allowed_paths": [
+        "tests/performance/webgpu_resident/",
+        ".github/workflows/wg-resident-functional-gate.yml",
+        "docs/audits/handoffs/WP-P13-WG-RVI00-F9-SOFTWARE-SMOKE.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-I04A-F6-BATCH-CONTINUATION"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && (cd tests/performance/webgpu_resident && sha256sum -c SOURCE_SHA256.txt && node static-test.mjs && python cpu-order-test.py && RESIDENT_RECEIPT=/tmp/wg-rvi00-receipt.json timeout 300s python browser_gate.py)",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_VI_RESIDENTE.md",
+      "acceptance_requirements": [
+        "Fixar as quatro fixtures sintéticas ring e VANT de galeria do manifesto SOURCE_SHA256.txt do candidato, source/browser_gate/workflow exatos; compilação e execução reais WebGPU software, Playwright 1.62.0 Chromium 151.0.7922.34, recusa normal de software e opt-in explícito; workflow manual restrito por SHA/tree, sem dados privados. Literal static/CPU-order e browser_gate sem skip; captura sanitizada e bounded, zero erros page/console/uncaptured no ensaio positivo. Roster literal em documento diretor, pins exatos e versões/setup/flags do run. Não afirmar execução software antes do gate.",
+        "Valid/terminal/command exatos, max score/endpoint/gradient ≤ 1e−4, p95 grad rel ≤ 1e−4, regret stage-local max 1e−4/p95 1e−5, same-shader greedy action 2e−6/score 1e−6/grad 1e−4; contadores API nativos 8 create/destroy buffers, 4 pipelines, 14 writes, 10 submit/map; por modelo 4→5 dispatch/read, 1→2 uploads, 2 pipelines. Testes adversários de recursos, cancelamento e perda de dispositivo, cleanup, recusa typed; critérios congelados antes do gate.",
+        "Escopo apenas browser software isolado, não Worker do produto, não GPU física, não treino completo nem Adam, não paridade/controle geral, tempo ou Auto. Se falhar ou adapter indisponível, não aceitar; manter dependentes pendentes."
+      ]
+    },
+    {
+      "wp_id": "WP-P13-WG-RVI01-F6-SCIENCE",
+      "front": "f6-optimization-lmi",
+      "phase": "V2.0-Phase-13",
+      "title": "Fixar referência harmônica FP32 experimental e fronteira de ciência",
+      "allowed_paths": [
+        "control_lab/optimization/optimal_control/webgpu_rvi_reference.py",
+        "tests/unit/f6/test_webgpu_rvi_reference.py",
+        "docs/audits/handoffs/WP-P13-WG-RVI01-F6-SCIENCE.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-RVI00-F9-SOFTWARE-SMOKE",
+        "WP-P13-WG-I04A-F6-BATCH-CONTINUATION",
+        "WP-P13-WG-MP10-F9-OPT-DIAG"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f6/test_webgpu_rvi_reference.py tests/unit/f6/test_webgpu_mp_science.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_VI_RESIDENTE.md",
+      "acceptance_requirements": [
+        "Definir semântica inicial 6D/2u caixa, unitário, RK4 substeps1, MLP14–14, busca gulosa nominal, bordas e descida normalizada conforme método atual, sem GN neste piloto, score harmônico, VJP, redução/Adam, inicialização, etapas, ordem de redução e desempate explícitos; oráculo analítico independente F9 para limites, tie, singularidade/nonfinite, score e gradiente; congelar tolerâncias antes dos resultados. Separar f32 aproximado de f64 exato, não alterar funções históricas.",
+        "Referencia CPU FP64 e FP32 distinta para atualização completa determinística, cópia/checkpoint do crítico e ator opcional, preservação do split e ordem/RNG. Especificar critério de qualidade em malha fechada, perdas de ator suportadas via funções F6 existentes e limites de refino f64 opcional; não implementar GPU nem prometer ganho."
+      ]
+    },
+    {
+      "wp_id": "WP-P13-WG-RVI02-F1-SESSION",
+      "front": "f1-core-io",
+      "phase": "V2.0-Phase-13",
+      "title": "Contrato privado de sessão e reserva de buffers da VI residente",
+      "allowed_paths": [
+        "control_lab/core/optimal_webgpu_rvi_session.py",
+        "tests/unit/f1/test_webgpu_rvi_contract.py",
+        "docs/audits/handoffs/WP-P13-WG-RVI02-F1-SESSION.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-RVI01-F6-SCIENCE"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f1/test_webgpu_rvi_contract.py tests/unit/f1/test_webgpu_mp_contract.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_VI_RESIDENTE.md",
+      "acceptance_requirements": [
+        "Sessão privada, versão e escopo 6D/2u; configuração raw/typed/hash, seed, split, shapes/dtypes/layout, geração/owner, checkpoint atômico por atualização completa, sem auto/public DTO/RPC/proveniência histórica. Validar importação/exportação passiva versionada de pesos; FP32 declarado, não atestar GPU por dado do caller. Refino f64 apenas compatibilidade explícita e decisão separada; recusar snapshots incompletos ou stale.",
+        "Reserva conservadora de todos buffers persistentes, staging, cópias JS/Python e GPU (incl. old/new resizes e readbacks), limites do dispositivo/profile e chunks; não reduzir orçamento original MP; cap=0/recusa se inconclusivo. Tests de falsificação, owner, stale, overflow, invalid shape, cancel/resume/close, perda dispositivo e sessão nova; nenhuma política parcial publicada."
+      ]
+    },
+    {
+      "wp_id": "WP-P13-WG-RVI03-F7-KERNEL-ASYNC",
+      "front": "f7-worker-bridge",
+      "phase": "V2.0-Phase-13",
+      "title": "Kernel e sessão WebGPU privados assíncronos da VI FP32",
+      "allowed_paths": [
+        "web/worker/optimal_webgpu_rvi_kernel.ts",
+        "web/worker/optimal_webgpu_rvi_session.ts",
+        "tests/unit/f7/webgpu_rvi_kernel_async.test.ts",
+        "docs/audits/handoffs/WP-P13-WG-RVI03-F7-KERNEL-ASYNC.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-RVI02-F1-SESSION",
+        "WP-P13-WG-MP03-F7-WORKER"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && npm --prefix web run typecheck && node --test tests/unit/f7/webgpu_rvi_kernel_async.test.ts && npm --prefix web run build",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_VI_RESIDENTE.md",
+      "acceptance_requirements": [
+        "Portar scratch score/VJP/argmin auditado estreito para caminho privado, sem alterar demais kernels. F9 exige WebGPU real em Worker com software adapter rotulado, canários de ordem e finitude, leitura válida, igualdade/referência e erros tipados, testes independentes de stale/cancel/loss/timeout/memória e recuperação. Não aceitar apenas mocks/simulador. Nenhum caminho público.",
+        "Async, zero proxies vivos em espera GPU, buffers persistentes com identidade, staging limitado e cleanup em finally; cópias/alocações/dispatch/readback mensurados, monotonic deadline e cancelamento entre chunks. Sem inferência de tempo físico."
+      ]
+    },
+    {
+      "wp_id": "WP-P13-WG-RVI04-F7-CRITIC-RESIDENT",
+      "front": "f7-worker-bridge",
+      "phase": "V2.0-Phase-13",
+      "title": "Treinar crítico VI FP32 residente com checkpoints pequenos",
+      "allowed_paths": [
+        "web/worker/optimal_webgpu_rvi_kernel.ts",
+        "web/worker/optimal_webgpu_rvi_session.ts",
+        "web/worker/optimal_webgpu_rvi_train.ts",
+        "tests/unit/f7/webgpu_rvi_critic.test.ts",
+        "docs/audits/handoffs/WP-P13-WG-RVI04-F7-CRITIC-RESIDENT.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-RVI03-F7-KERNEL-ASYNC"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && npm --prefix web run typecheck && node --test tests/unit/f7/webgpu_rvi_critic.test.ts tests/unit/f7/webgpu_rvi_kernel_async.test.ts && npm --prefix web run build",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_VI_RESIDENTE.md",
+      "acceptance_requirements": [
+        "Crítico congelado por atualização, targets/score/VJP/argmin e regressão/Adam em FP32 residente, minibatches/chunks limitados; sem download de candidatos/tapes/pesos a cada chunk, somente contadores/resíduo/finitude/resultado/checkpoint bounded em fronteira; progress/cancel seguros, hashes e contagens consistentes.",
+        "Gate real software Worker F9 6D2u seeds0/9/17 u2, mesma carga e comparador independente; documentar todos resultados e erro por etapa. Prosseguir u40 e ator só se evidência de crítico/controlabilidade em referência elegível e recusa segura; não pagar custo de campanha ampla em hipótese falha."
+      ]
+    },
+    {
+      "wp_id": "WP-P13-WG-RVI05-F7-ACTOR-REFINE",
+      "front": "f7-worker-bridge",
+      "phase": "V2.0-Phase-13",
+      "title": "Acoplar ator privado limitado e refino FP64 opcional justificado",
+      "allowed_paths": [
+        "web/worker/optimal_webgpu_rvi_train.ts",
+        "web/worker/optimal_webgpu_rvi_actor.ts",
+        "tests/unit/f7/webgpu_rvi_actor_refine.test.ts",
+        "docs/audits/handoffs/WP-P13-WG-RVI05-F7-ACTOR-REFINE.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-RVI04-F7-CRITIC-RESIDENT"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && npm --prefix web run typecheck && node --test tests/unit/f7/webgpu_rvi_actor_refine.test.ts && npm --prefix web run build",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_VI_RESIDENTE.md",
+      "acceptance_requirements": [
+        "Somente após F9 validar crítico e qualidade preliminar. Partir de pesos do crítico congelado por etapa; ator residente para perdas já especificadas por RVI01/F6 e estritamente suportadas, sem inventar nova função de perda/algoritmo; testar busca gulosa nominal, bordas e descida normalizada sem GN versus ator e seeds/starts. Para outra ciência, retornar ao Coordenador; outros perfis/ordens/custos devem ser recusas/ND.",
+        "Refino FP64 opcional se F6 verificar compatibilidade do checkpoint e F9 demonstrar justificativa; label exacto etapa/precisão, separar tempos/qualidade antes/depois, sem mascarar FP32. Se inviável declarar refino diferido, não forçar migração/produção. Testar cancelamento e integridade do snapshot."
+      ]
+    },
+    {
+      "wp_id": "WP-P13-WG-RVI06-F9-QUALITY-PHYSICAL",
+      "front": "f9-integration-qa",
+      "phase": "V2.0-Phase-13",
+      "title": "Auditar qualidade de controle, execução física e disposição por perfil",
+      "allowed_paths": [
+        "tests/oracles/test_webgpu_rvi_science.py",
+        "tests/wasm/test_webgpu_rvi_worker.py",
+        "tests/performance/webgpu_product/test_rvi_physical_receipt.py",
+        "docs/audits/",
+        "docs/architecture/",
+        ".github/workflows/",
+        "docs/audits/handoffs/WP-P13-WG-RVI06-F9-QUALITY-PHYSICAL.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-RVI04-F7-CRITIC-RESIDENT",
+        "WP-P13-WG-RVI05-F7-ACTOR-REFINE"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && npm --prefix web run build && python -m pytest -q tests/oracles/test_webgpu_rvi_science.py tests/wasm/test_webgpu_rvi_worker.py tests/performance/webgpu_product/test_rvi_physical_receipt.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_VI_RESIDENTE.md",
+      "acceptance_requirements": [
+        "Roster congelado, independente; referência FP64 elegível com mesma carga/seed/split e avaliação control-dependent (chegada/permanência, admissibilidade, custo, ações, resíduos e trajetórias), métricas prospectivas; referência falha vira ND. 6D/2u u2 e u40 se viável, cobertura ator e FP64 optional separada, contrafactuais/negativas e zero falsos créditos. Sem extrapolar 12/20D, três massas ou outros dispositivos.",
+        "GPU física: cinco pares alternados por perfil/referência (Python/Rust), frio separado, end-to-end e medidas por etapa, bytes/memória/cancelamento; sem dispositivo, ND. Relatório diagnóstico negativo permitido, sem promoção/qualificação indevida. Não alterar MP04/05/06, Auto, stable ou EPI; publicar somente evidência sanitizada quando autorizado."
+      ]
     }
   ],
   "audit_history": [

@@ -1,0 +1,51 @@
+# Parecer independente F9 — WP-P13-WG-RVI03-F7-KERNEL-ASYNC
+
+## Checklist de handoff (Apêndice E — CL-DIR-001)
+
+| Item | Critério | Aplicabilidade | Evidência | Veredito |
+|---|---|---|---|---|
+| 1 | API e contrato revisados | Sim | Resident async + openPrivateRVI em Worker dedicado seguro, RVI02 identity/tickets e cap. | CONFORME |
+| 2 | Status, diagnóstico e proveniência | Sim | Guardas software/limits/timeout/stale/cancel/loss/readback; não aceita atestado caller. | CONFORME |
+| 3 | Testes analíticos prévios | Sim | Predicados RVS00 e reserva RVI02 congelados; Node11/11 e gate real independente. | CONFORME |
+| 4 | Confronto independente | Sim | Parecer RVI03A aceito para este SHA/árvore/manifesto, quatro fixtures originais e prova F1/RVI01. | CONFORME |
+| 5 | Ownership e expected values | Sim | Três arquivos F7 autorizados, gate em ownership F9 separado; nenhum baseline/fixture refeito. | CONFORME |
+| 6 | CPython/Pyodide | Sim | Wheel e build completo, referência CPython versus Worker Pyodide/browser real; proxies zero. | CONFORME |
+| 7 | Versão e migração de schema | Sim | Sessão privada versionada RVI02, layout 24+4 telemetry compatível com arquitetura RVS00; sem DTO público. | CONFORME |
+| 8 | Evidências e resultados | Sim | C256 26 dispatch/16 terminal maps e C64 6 dispatch/1 map; identidade e SHA de recibo abaixo. | CONFORME |
+| 9 | Classificação experimental | Sim | Software diagnostic apenas mediante opt-in, sem hardware/tempo/Auto/produto. | CONFORME |
+| 10 | Limitações e falhas registradas | Sim | Negative first run e correção narrow bridge comprovados; não treinou crítico/Adam, RVI04 necessário. | CONFORME |
+
+## 5. Revisão independente
+
+- Revisor independente: F9 — revisão científica e de engenharia, não implementadora dos kernels F7.
+- Commit SHA auditado: cd949e964a97034e3be547c6f34c49d2735c4afb
+- Tree auditada: c7ffb79fd635543ae1e57cf399fcb0e6dcf5510e
+- Data (UTC): 2026-12-26
+- Veredito F9: accepted
+- Escopo: Worker dedicado experimental real, WebGPU em adaptador **software** explicitamente rotulado, prova funcional privada. Não qualifica hardware, tempo físico, memória física, treinamento completo, qualidade de política, produto, UI ou Automático.
+
+## Identidade imutável e evidência
+
+Candidato corrigido na main, parent 56ad05e931304d6290a24e604077c297fd56fd36, árvore c7ffb79fd635543ae1e57cf399fcb0e6dcf5510e. Manifesto `tests/performance/webgpu_rvi_worker/SOURCE_SHA256.txt` SHA256 9eef5ddd7179498229ef026f039d99f626552b47c2d97b92781d918c7f93d781, 20/20 caminhos conferidos independentemente. Kernel F7 SHA256 224a5a4c6c9888d44a1667a14db7fdcedcde628e98715a6dae63224819d279fe, sessão 9438628e756be795a85f3983a6cb88c3a79b9de690233d57eb995e2b1f12d474, testes Node 530c01b7930c0ea3e5165e63d5f2a3270f476be03cdf480845ad84ea624246b8. Harness Worker 28cf9272006d1aa134cc38a07053488eac8e35f6f0e55a416008209be15b7992; browser gate f653d02bc6ad2e8465939e7b7066f11b4ae3b285241f82778909dfdc0210f75a; workflow 6a8327af4747ae5bfa7d95f834eb2354e6432a712e4160392bd1620e58a314ad. Os quatro hashes de fixtures RVS00 e comparador histórico permanecem os mesmos do manifesto prospectivo. Nenhum expected value regenerado pelo produtor.
+
+Run GitHub Actions 52018634768, job 160837500661, tentativa 1 deste run (segunda execução real da campanha): todos os steps concluíram success, inclusive literal e upload. Artefato 17939143038, ZIP 2.275 B, CRC OK, SHA256 cbd4edd0cd2dc30131cd9a6f4e7e70e98ae6d3f172353ea4557ab8da285fc868; receipt.json 6.577 B SHA256 8c8d74a1ba2352708ca8308cd561d82a27d568829d3600a21030a0bd894fc218, status.json 36 B SHA256 d9abc57713907ec4806442ab3870fd24a264a0169f1bfc93a5f5113c5b17abcd, stage complete/success true. F9 baixou ZIP e conferiu independentemente integridade, esquema sanitizado, SHA/árvore/manifesto, roster, predicados numéricos e recomputou contadores do roster prospectivo. Chromium 151.0.7922.34, Pyodide 0.27.5, setup locked Node/Python/Rust/Playwright do workflow. Release manifest 00ec95a3e596edcbd096af3d58d665b460ef44c173ad5605127954983d135084 (48 assets), wheel 5f85ba5daa0c45469ac25429430fb432e6dac2350834fc564038b96f159b133f, production worker c2720d8edd03499daeda84551d226c0421e6acc75c1bd8e91477577f2e7faf94. O Worker de gate dedicado importa módulos compilados exatos: kernel 2a9eefba2d35c09aa8bcb2a83dda01706503f434d9e388bd6067d0f08a8a6137, sessão 387acfa4be7902dff31faa5ee518c26cb44dc0ee1c2990e47e8dfe6286b50ce3, registry ce741426a4df1cd9f2caad54eb58cedd95d0f9f6a6eef2245c18161bba72fb68, comparators 2d401ef63949665f59e2dc9f9437839308448b94f255ad707c06e837039da0f0, session fixture 352b3ec38dd99ebc2c90cbb589dc50a3969d530c3cdb539eca92a75acb9852fc. Não confundir este gate com caminho de despacho público do Worker de produção.
+
+## Histórico negativo preservado
+
+Primeira execução real 52017472821/job 160833773910, SHA 56ad05e931304d6290a24e604077c297fd56fd36, tree fe53df1814a18086ff2347787e980e8b7aafc6cd, manifesto 67628cec160a1a10fb7b6ab27726dcd1719534a5f9cf3e75226cc4a80aa37fd4. Literal terminou 1, artefato 17939302294, ZIP 429 B SHA256 d6610173f8b3bed5f0fae2b3ad85c9c10a2c6851c1155c59e45b8ce6fda0b811; receipt 179 B SHA256 2341fe8eec3acdb3603b1c0760ca3a600b34bd7d04ec4990f14b2953450d7fa2 stage worker_failure/session_positive/unsupported_profile. Não há aceite parcial ou prova positiva numérica desta tentativa. F7, F1 e F9 reproduziram independentemente na ponte Pyodide real que Python None virou undefined nos três campos passivos raw.cost, typed.cost e checkpoint.targets. A cópia owned() V2 recusava undefined antes da alocação. Revisão V3B normaliza para null exclusivamente na cópia destacada de PyProxy.toJs; valores JS ordinários undefined e NaN ainda recusados. F9 confirmou materialização byte a byte, delta somente sessão/teste/manifesto/registro negativo, 20/20 hashes, executou Node 11/11 e pré-verificação com distribuição Pyodide + wheel bloqueados real, DTO ring seed0, três folhas undefined→null, identidade/splits 1536/96 preservados e zero sessões restantes. F7 também verificou abertura/fechamento com dispositivo de ciclo de vida simulado; isso foi preparação, não prova GPU. Nenhuma mudança WGSL, fixture, comparador, tolerância, prazo ou workload no segundo gate. Dois de três ensaios máximos consumidos, sem terceiro necessário.
+
+## Literal e dependência formal
+
+Literal RVI03 preservado: `python scripts/project_governance.py && npm --prefix web run typecheck && node --test tests/unit/f7/webgpu_rvi_kernel_async.test.ts && npm --prefix web run build`. Local governança 430/388, Ruff 415 strict, TS full, 11/11 Node (independentemente repetidos por F9). CI remoto run 52018634768 executou literal RVI03 como trecho do literal RVI03A, mais format e gate real 300 s, com build completo e 48 assets verificados. Parecer WP-P13-WG-RVI03A-F9-REAL-WORKER emitido separadamente para a mesma identidade; integrar aquele aceite primeiro, depois este sem modificar fonte/manifesto/Worker.
+
+## Revisão técnica F7
+
+`prepare` porta layout e shader modular RVS00: score inicial, redução inicial, VJP inicial selecionado, score da descida, redução final, VJP final. Greedy 6 dispatch em ordem, sem espera/leitura/map/cópia intermediária ou ordenação CPU; score pass separado de VJP; copy/submit/map terminal, cap fixo1..512, staging limitado; reuso do modelo e buffers/pipelines. `Resident` preserva dtype FP32, stride24 + telemetria4, limite device e bytes, contadores próprios; recusa valores não finitos, máscara/flags/terminal inválidos, comando alterado e sentinel inválido. Kernel fonte permaneceu invariável V2→V3B. `openPrivateRVI` aceita somente contexto Worker dedicado seguro, adapter detectado internamente, opt-in diagnóstico software, reserva e limites obtidos no RVI02 real, identidade owner/token/generation/prior, posições/split limitadas, operação única ativa. `sync` adquire e libera proxies dentro da fronteira síncrona; zero proxies entre awaits. Encerramento aborta sessão, destrói recursos e device; cancel/timeout/loss/invalid readback não publicam resultado parcial. A conversão de Python None passou a aceitar undefined exclusivamente na ponte destacada real, não copia JS arbitrário, mantendo contrato de null e guardas.
+
+F9 verificou em Worker **real** com instrumento de chamadas nativas, não por mock. As quatro fixtures: max score2,38419e-7, endpoint6,31809e-6, grad2,71946e-7, rel95 max3,36936e-6, regret max/p95 zero; erros same-shader greedy ação/score/grad zero. Máscaras/terminais/commands exatos e empates estritos, 405/162 candidatos ring e 655/150 VANT; 81+81/69+69 VJPs selecionados. C256: 26 dispatches,16 submits/copies/maps,100.008 B upload,287.168 B download,10 buffers alocados/destruídos,10 pipelines. Inventário explícito 113.400 B ring/113.364 B VANT, modelo1.780/1.744 B. Sem download intermediário; contagem de mapas e readbacks por chamada, layout e binding checados pelo gate. Dados detalhados e 16 adversários no parecer independente RVI03A. 
+
+Sessão RVI02 real em Pyodide: C64, 64/64 admissíveis, erro score1,19209e-7 vs RVI01 FP32, 320/126 candidatos e 64+64 VJP, seis dispatch, uma leitura terminal, 3.320/7.168 B upload/download, 29.688 B buffers explícitos, reserva modelada32.208.112 B, zero proxies/sessões após close, checkpoint anterior/identity preservados, zero worker errors. Gate testou normal software refusal; cap0 e cap insuficiente sem alocação; stale e foreign, offset e concorrência sem despacho duplicado; cancel pré-init/in-flight, timeout, loss, leitura malformada e comando finito corrompido, recuperação. Nenhum checkpoint treinado. A prova não é um benchmark de hardware nem execução de Worker público.
+
+## Disposição
+
+Aceite RVI03 F7 estritamente experimental funcional no candidato auditado e após aceite formal RVI03A, sem alteração de fonte/manifesto. RVI04 deve implementar ciclo de treino residente e comprovar freeze/permutação/regressão/Adam/checkpoint completos frente à referência RVI01, mantendo negativos e limites, não confundir teacher com treinamento. RVI05/06 continuam condicionados aos gates anteriores. Sem promoção Auto, mudanças EPI/MEPI, stable, caminhos públicos, qualificação hardware, qualidade de política, MP04/05/06 ou reabertura RVI00/MP18. Reserva modelada explícita, não memória física.

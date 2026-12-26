@@ -52,7 +52,7 @@
       "2026-12-23": 1,
       "2026-12-24": 12,
       "2026-12-25": 4,
-      "2026-12-26": 6
+      "2026-12-26": 8
     }
   },
   "audit_reference": {
@@ -7959,14 +7959,18 @@
         "WP-P13-WG-RVI03A-F9-REAL-WORKER"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && npm --prefix web run typecheck && node --test tests/unit/f7/webgpu_rvi_kernel_async.test.ts && npm --prefix web run build",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/FASE_13_WEBGPU_VI_RESIDENTE.md",
       "acceptance_requirements": [
         "Portar scratch score/VJP/argmin auditado estreito para caminho privado, sem alterar demais kernels. F9 exige WebGPU real em Worker com software adapter rotulado, canários de ordem e finitude, leitura válida, igualdade/referência e erros tipados, testes independentes de stale/cancel/loss/timeout/memória e recuperação. Não aceitar apenas mocks/simulador. Nenhum caminho público.",
         "Async, zero proxies vivos em espera GPU, buffers persistentes com identidade, staging limitado e cleanup em finally; cópias/alocações/dispatch/readback mensurados, monotonic deadline e cancelamento entre chunks. Sem inferência de tempo físico.",
         "Portar exclusivamente a arquitetura modular RVS00 aceita (score inicial, redução inicial, VJP selecionado, score de descida, redução final, VJP final), não o pipeline monolítico bloqueado. Manter intermediários no dispositivo e leitura terminal única por chamada gulosa independente; registrar número/ordem/encaixe dos dispatches e submit/copy/map reais e nenhuma leitura/ordenação/download CPU entre etapas, reutilização de buffers e cleanup. Congelar novos contadores de sessão Worker prospectivamente, não transplantar contadores da prova isolada. F9 exige Worker real software, mesmas quatro fixtures e predicados/negativas RVS00 e guards RVI02; não aceitar mocks isolados como execução nem alterar fixture/histórico, UI ou public dispatch.",
         "O aceite RVI03 requer parecer ACCEPTED_BY_F9 no WP-P13-WG-RVI03A-F9-REAL-WORKER para o mesmo candidato exato de fonte/árvore e manifesto, com fonte F7/Worker invariável no fechamento; o WP independente possui ownership exclusivo de harness/workflow F9. O literal RVI03 original não é alterado. A preparação F7 e a preparação do harness podem ocorrer em paralelo, sem aceite antecipado; RVI04 permanece bloqueado até RVI03 formalmente aceito."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-WG-RVI03-F7-KERNEL-ASYNC.md",
+      "assessed_commit": "cd949e964a97034e3be547c6f34c49d2735c4afb",
+      "acceptance_scope": "private_modular_six_pass_async_worker_software_functional_no_training_physical_auto"
     },
     {
       "wp_id": "WP-P13-WG-RVI04-F7-CRITIC-RESIDENT",
@@ -8082,14 +8086,18 @@
         "WP-P13-WG-RVS00-F9-MODULAR-SMOKE"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && npm --prefix web run typecheck && node --test tests/unit/f7/webgpu_rvi_kernel_async.test.ts && npm --prefix web run build && RVI03_RECEIPT=/tmp/wg-rvi03-worker-receipt.json timeout 300s python tests/performance/webgpu_rvi_worker/browser_gate.py",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/FASE_13_WEBGPU_VI_RESIDENTE_MODULAR.md",
       "acceptance_requirements": [
         "Gate independente e prospectivo do candidato exato F7 RVI03, sem criar segunda implementação dos kernels ou fixtures. Antes da execução, F9 congela SHA/árvore, manifesto dos arquivos do candidato, fonte F7, harness, script de browser, workflow, wheel/artefatos/Worker, fontes das quatro fixtures RVS00 byte a byte, versões Node/Python/Pyodide/Chromium e flags WebGPU software explícitas. Repetir o literal original RVI03 (governança, typecheck, testes Node, build) e formato global obrigatório. Verificar SHA/árvore e manifesto durante gate real, sem skip, sem contornar gates. Comprovante sanitizado bounded, logs e hashes por execução; não editar EPI nem baseline para sanar bloqueio.",
         "Em Worker experimental dedicado real de browser, WebGPU em adaptador software explicitamente identificado e habilitado, recusa normal sem opt-in. Executar as quatro fixtures RVS00 e todos os predicados numéricos originais, com rotina F7 exata: flags/terminal/commands exatos nos comparadores correspondentes; score/endpoint/gradiente absoluto máximo ≤1e−4; gradiente relativo p95 ≤1e−4; regret max ≤1e−4/p95≤1e−5; same-shader greedy ação ≤2e−6/score≤1e−6/gradiente≤1e−4; ordem/dedupe/empate estritos; erros tipados e prova não vacuamente positiva. Fixar capacidade C256 para a execução positiva de fixture, contadores nativos próprios da implementação (dispatch seis passes, bind, writes, uploads, copies/maps/bytes, submit e lifecycle) antes do disparo, nenhuma leitura/ordenação CPU intermediária por greedy e leitura terminal única. Não inferir execução por mocks nem transplantar contadores do RVS00 isolado.",
         "Exercitar entry point privado F1 real em Pyodide Worker e integração assíncrona: token/owner/generation, descriptor/shape/dtype/hash/seed/split, reserva RVI02 com device limits e cap, limite de memória, bloqueio paralelo, zero PyProxy vivo em espera GPU, resultados/cleanup em success, stale/foreign, malformed/nonfinite, cap0, cancel e timeout/loss com descarte parcial e recuperação; confirmar transport/bytes modelados sem alegar heap físico. Separar a prova F1/proxy do teste numérico de fixtures, sem executar treinamento completo/Adam nem promover perfil. Nenhum caminho público ou alteração EPI/MEPI, produção, Auto, stable, MP04/05/06 ou históricos bloqueados.",
         "F9 relata decisão e evidência sanitizada segundo Apêndice E e não declara aceite RVI03 sem gate positivo do mesmo SHA/árvore de candidato de implementação, código RVI03 invariável entre os aceites; alteração de fonte/manifesto/Worker requer nova revisão prospectiva e prova correspondente. Caso execução fracasse, preservar negativo e documento de causa concreta antes de nova tentativa (máximo três conforme AGENTS). Não aumentar timeout numérico/guardas para fazer passar; timeout browser literal 300 s, limites científicos/recusas preservados. Job setup até 60 min se depender de wheel/build previamente prescrito, não confundir com tempo de execução WebGPU ou relaxar prazo numérico. Sem hardware, desempenho, treinamento completo ou qualificação/promoção do motor."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-WG-RVI03A-F9-REAL-WORKER.md",
+      "assessed_commit": "cd949e964a97034e3be547c6f34c49d2735c4afb",
+      "acceptance_scope": "independent_dedicated_webgpu_software_worker_functional_literal_real_native_and_pyodide_no_training_physical_auto"
     }
   ],
   "audit_history": [

@@ -51,7 +51,8 @@
       "2026-12-21": 26,
       "2026-12-23": 1,
       "2026-12-24": 12,
-      "2026-12-25": 4
+      "2026-12-25": 4,
+      "2026-12-26": 1
     }
   },
   "audit_reference": {
@@ -6053,8 +6054,12 @@
         "WP-P13-MAX-05-F9-GPI-GN-GATE"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && cargo test --locked --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && cargo build --locked --release --manifest-path control_lab/optimization/optimal_control/rust/Cargo.toml && python -m pytest -q tests/unit/f6/test_rust_cov_adapt.py tests/unit/f6/test_rust_cov_gpi.py tests/unit/f6/test_rust_cov_loss.py tests/unit/f6/test_rust_cov_sim.py && python -m pytest -q tests/unit/f6/test_rust_cov_gpi.py -k rust_max_trace && python -m pytest -q tests/unit/f6/test_rust_cov_gpi.py -k rust_max_gpi_gn_full_proposal",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/FASE_13_RUST_MAX.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/FASE_13_RUST_MAX.md",
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-MAX-06-F6-TRACE.md",
+      "assessed_commit": "d5e82b6b354dd12ed344b53679537d502316d310",
+      "acceptance_scope": "cpython_native_and_wasm32_compiled_gpi_gn_full_proposal_and_disjoint_trace_breakdown_partial_coverage_full_capability_signed_false_no_worker_rpc_speed_or_auto_claim"
     },
     {
       "wp_id": "WP-P13-MAX-07-F7-TRACE",

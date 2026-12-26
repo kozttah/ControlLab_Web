@@ -46,8 +46,8 @@ jobs:
           test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
           test "$(git write-tree)" = "$CANDIDATE_TREE"
           cd tests/performance/webgpu_resident
-          test "$(sha256sum SOURCE_SHA256.txt | cut -d' ' -f1)" = '7aa55183d293a4a8649caba0d375711f12a903b196f94e0d170fda5231438f37'
-          test "$(sha256sum browser_gate.py | cut -d' ' -f1)" = '646ac6e1ea8a237c3f5b06a50772c607f74ff7f76acaa5fe8d5c7a24dc668d22'
+          test "$(sha256sum SOURCE_SHA256.txt | cut -d' ' -f1)" = 'f1bee35cfa138ccb471b1f2de1275c0213f5131e59cc4c91ff8868048fd8449f'
+          test "$(sha256sum browser_gate.py | cut -d' ' -f1)" = '890c5e92e3c35fe5fbf048754ee35d423e503499f50a526e72d05cf569693318'
           sha256sum -c SOURCE_SHA256.txt > "$RUNNER_TEMP/wg-resident-source.private.log" 2>&1
           stage() {
             printf '{"stage":"%s","success":false}\n' "$1" > "$RESIDENT_RECEIPT"

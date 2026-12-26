@@ -55,12 +55,12 @@ export async function runFixtures(fixtures,{signal,allowSoftwareDiagnostic=false
   if(!hardware&&!(software&&allowSoftwareDiagnostic))return {status:'adapter_unqualified',gpu:false};
   stage='device';device=await adapter.requestDevice();
   for(let i=0;i<fixtures.length;i++){const f=fixtures[i];fixtureIndex=i;stage='prepare';
-   const p=prepare(f.descriptor.model);if(resident&&resident.prepared.shader===p.shader){stage='model_update';resident.updateModel(p);}else{resident?.close();stage='resident_buffers';resident=new Resident(device,p,4096);stage='resident_init';await resident.init(signal);}
+   const p=prepare(f.descriptor.model);if(resident&&resident.prepared.shader===p.shader){stage='model_update';resident.updateModel(p);}else{resident?.close();stage='resident_buffers';resident=new Resident(device,p,4096);stage='resident_init';await resident.init(signal,software&&allowSoftwareDiagnostic?75000:30000);}
    stage='all_vjp';const rows=f.descriptor.states.map((x,i)=>[...x,...f.descriptor.commands[i]]);
    const observations=await resident.run(rows,'all_vjp',signal);
    stage='fixture_compare';const all=compareFixture(f,observations);
    stage='greedy_compare';const greedy=f.stage==='initial'?await compareGreedy(resident,f,signal):null;
-   reports.push({fixture:f.fixture_label,all,greedy,counters:{...resident.counters},compiler:resident.diagnostic.compilation});
+   reports.push({fixture:f.fixture_label,all,greedy,counters:{...resident.counters},compiler:resident.diagnostic.compilation,init_diagnostic:{limit_ms:resident.diagnostic.init_limit_ms,elapsed_ms:resident.diagnostic.init_elapsed_ms,phase_ms:resident.diagnostic.init_phase_ms}});
   }return {status:'complete',gpu:true,adapter:software?'software_diagnostic':'hardware_candidate',scope:'isolated_fp32_functional_only_not_qualified',reports};
- }catch(e){return {status:'inconclusive',gpu:false,reports,failure:{stage,fixture_index:Number.isInteger(fixtureIndex)&&fixtureIndex>=0&&fixtureIndex<=3?fixtureIndex:null,reason:failureClass(e,resident,signal),resident_stage:resident?.diagnostic?.stage??null,compiler:resident?.diagnostic?.compilation??null}};}finally{resident?.close();device?.destroy();}
+ }catch(e){return {status:'inconclusive',gpu:false,reports,failure:{stage,fixture_index:Number.isInteger(fixtureIndex)&&fixtureIndex>=0&&fixtureIndex<=3?fixtureIndex:null,reason:failureClass(e,resident,signal),resident_stage:resident?.diagnostic?.stage??null,compiler:resident?.diagnostic?.compilation??null,init_diagnostic:resident?.diagnostic?.init_limit_ms?{limit_ms:resident.diagnostic.init_limit_ms,elapsed_ms:resident.diagnostic.init_elapsed_ms,phase_ms:resident.diagnostic.init_phase_ms}:null}};}finally{resident?.close();device?.destroy();}
 }

@@ -15,7 +15,7 @@ from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parent
 OUTPUT = Path(os.environ["RESIDENT_RECEIPT"])
-PIN = "7aa55183d293a4a8649caba0d375711f12a903b196f94e0d170fda5231438f37"
+PIN = "f1bee35cfa138ccb471b1f2de1275c0213f5131e59cc4c91ff8868048fd8449f"
 BROWSER = "151.0.7922.34"
 ROSTER = [("ring", 405, 81), ("ring", 162, None), ("vant", 655, 131), ("vant", 150, None)]
 
@@ -97,6 +97,7 @@ def validate_report(r: dict, index: int) -> dict:
         "greedy": g,
         "counters": c,
         "compiler": safe_compiler(r.get("compiler")),
+        "init_diagnostic": safe_init(r.get("init_diagnostic")),
     }
 
 
@@ -123,6 +124,35 @@ def enum(value: object, allowed: tuple[str, ...]) -> str | None:
 
 def bounded_int(value: object, limit: int = 100_000) -> int | None:
     return value if type(value) is int and 0 <= value <= limit else None
+
+
+def safe_init(value: object) -> dict | None:
+    if not isinstance(value, dict):
+        return None
+    phases = value.get("phase_ms")
+    if not isinstance(phases, dict):
+        phases = {}
+    return {
+        "limit_ms": (
+            value["limit_ms"]
+            if type(value.get("limit_ms")) is int and value["limit_ms"] in (30_000, 75_000)
+            else None
+        ),
+        "elapsed_ms": bounded_int(value.get("elapsed_ms"), 300_000),
+        "phase_ms": {
+            k: bounded_int(phases[k], 300_000)
+            for k in (
+                "buffers",
+                "shader_module",
+                "compilation_info",
+                "pipeline_all_vjp",
+                "pipeline_greedy",
+                "bind_group",
+                "initialized",
+            )
+            if k in phases
+        },
+    }
 
 
 def safe_compiler(value: object) -> dict | None:
@@ -226,6 +256,7 @@ def safe_diagnostic(result: object) -> dict:
                 ),
             ),
             "compiler": safe_compiler(failure.get("compiler")),
+            "init_diagnostic": safe_init(failure.get("init_diagnostic")),
         }
     return out
 
@@ -356,7 +387,7 @@ def main() -> None:
                     r=new Resident(d,m,64);
                     const a=new AbortController();a.abort();
                     outputs.init_cancel=await caught(()=>r.init(a.signal));
-                    await r.init();
+                    await r.init(undefined,75000);
                     outputs.reinit=await caught(()=>r.init());
                     outputs.nonfinite=await caught(()=>r.run([[NaN,0,0,0,0,0,0,0]]));
                     const inrow=[...fixture.descriptor.states[0],...fixture.descriptor.commands[0]];

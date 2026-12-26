@@ -1,0 +1,108 @@
+name: WG MP18 independent local descent replay gate
+on:
+  workflow_dispatch:
+    inputs:
+      candidate_sha:
+        description: 'Exact F9-reviewed immutable candidate commit'
+        required: true
+        type: string
+      candidate_tree:
+        description: 'Exact F9-reviewed immutable candidate tree'
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: wg-mp18-descent-replay-gate
+  cancel-in-progress: false
+jobs:
+  independent-gate:
+    if: github.repository == 'kozttah/ControlLab_Web' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      MP18_SOURCE_SHA: ${{ inputs.candidate_sha }}
+      MP18_SOURCE_TREE: ${{ inputs.candidate_tree }}
+      RUSTUP_TOOLCHAIN: '1.100.1'
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ inputs.candidate_sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.22.1'
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12.14'
+      - name: Run exact literal with actual CPython and freshly built Node/Pyodide
+        shell: bash
+        run: |
+          set -euo pipefail
+          public="$RUNNER_TEMP/mp18-public"
+          mkdir "$public"
+          printf '{"stage":"source","success":false}\n' > "$public/status.json"
+          [[ "$MP18_SOURCE_SHA" =~ ^[0-9a-f]{40}$ && "$MP18_SOURCE_TREE" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$MP18_SOURCE_SHA"
+          test "$(git write-tree)" = "$MP18_SOURCE_TREE"
+          test "$(git hash-object control_lab/optimization/optimal_control/actor_loss_train.py)" = 'a8d5c7a12eda36300dc1d94e79426a2eafcba07d'
+          test "$(git hash-object control_lab/optimization/optimal_control/reverse_gpi_tape.py)" = '683b12039b49b66de37806f744a584557b192633'
+          test "$(git hash-object control_lab/optimization/optimal_control/webgpu_mp_stage.py)" = 'd52b3b5f48e9c164299b422a4a69f7d58301b595'
+          test "$(git hash-object control_lab/optimization/optimal_control/webgpu_mp_descent_replay.py)" = 'e7bc48ca0e1fcd05ea866dc4bd769f8ad9d502b0'
+          test "$(git hash-object tests/unit/f6/test_webgpu_mp_descent_replay.py)" = 'af4b762c36093e8ca1f682d293f069910f81e664'
+          git diff --quiet HEAD
+          python - <<'PY'
+          import json
+          state=json.load(open('PROJECT_STATE.json'))
+          w={p['wp_id']:p for p in state['work_packages']}
+          assert w['WP-P13-WG-MP17-F6-DESCENT-REPLAY']['status']=='ACCEPTED_BY_F9'
+          mp18=w['WP-P13-WG-MP18-F9-DESCENT-REPLAY-GATE']
+          assert mp18['status']=='PENDING'
+          assert mp18['acceptance_cmd']=='python scripts/project_governance.py && npm --prefix web run build && python -m pytest -q tests/oracles/test_webgpu_mp_descent_replay_gate.py'
+          PY
+          run_stage() {
+            local stage="$1"; shift
+            local rc=0
+            printf '{"stage":"%s","success":false}\n' "$stage" > "$public/status.json"
+            "$@" > "$RUNNER_TEMP/mp18-$stage.private.log" 2>&1 || rc=$?
+            if [ "$rc" -ne 0 ]; then
+              printf '{"stage":"%s","returncode":%d,"success":false}\n' "$stage" "$rc" > "$public/status.json"
+              exit "$rc"
+            fi
+          }
+          run_stage dependencies python -m pip install -r scripts/requirements-ci.lock
+          run_stage rustup rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target wasm32-unknown-unknown
+          run_stage npm-ci npm --prefix web ci
+          run_stage format ruff format --check tests/oracles/test_webgpu_mp_descent_replay_gate.py tests/performance/webgpu_product/mp18_replay_fixtures.py
+          run_stage lint ruff check tests/oracles/test_webgpu_mp_descent_replay_gate.py tests/performance/webgpu_product/mp18_replay_fixtures.py
+          export MP18_RECEIPT_PATH="$RUNNER_TEMP/mp18-receipt.private.json"
+          export PYTEST_ADDOPTS="--junitxml=$RUNNER_TEMP/mp18-private.xml"
+          run_stage literal bash -c 'python scripts/project_governance.py && npm --prefix web run build && python -m pytest -q tests/oracles/test_webgpu_mp_descent_replay_gate.py'
+          run_stage verify-release python scripts/build_release.py --verify
+          python - <<'PY'
+          import json,os,xml.etree.ElementTree as X
+          from pathlib import Path
+          t=Path(os.environ['RUNNER_TEMP']); p=t/'mp18-public'
+          x=X.parse(t/'mp18-private.xml').getroot()
+          assert not any(x.findall('.//'+tag) for tag in ('failure','error','skipped'))
+          names=[c.attrib['name'] for c in x.findall('.//testcase')]
+          assert sorted(names)==['test_mp18_frozen_corpus_and_bound','test_mp18_full_local_cpython_and_node_pyodide']
+          r=json.loads((t/'mp18-receipt.private.json').read_bytes())
+          assert r['identity']['source']==os.environ['MP18_SOURCE_SHA'] and r['identity']['tree']==os.environ['MP18_SOURCE_TREE']
+          assert r['scope']=='local_CPU_simulate_fp32_only_no_gpu_worker_physical_auto' and r['accepted'] is False
+          for g in (r['cpython'],r['node']['gate']):
+              assert len(g['pairs'])==6 and len(g['timing']['paired'])==5 and g['timing']['qualified_local'] is True
+              assert g['negative']['negative_cases']==13 and g['negative']['nonoverlap'] is True
+          assert set(r['cold'])=={'cpython','node'} and all(set(v)=={'0','8384000'} for v in r['cold'].values())
+          # Synthetic aggregate only; no raw trajectories, weights, user receipts or logs.
+          (p/'receipt.json').write_text(json.dumps(r,sort_keys=True,allow_nan=False)+'\n')
+          (p/'status.json').write_text(json.dumps({'stage':'complete','success':True,'tests':2,'skipped':0,'mp18_accepted':False,'gpu_worker_physical_auto':False})+'\n')
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: wg-mp18-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/mp18-public/
+          if-no-files-found: error

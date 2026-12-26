@@ -2,11 +2,11 @@
 export type Model={ir:{nodes:{opcode:number;a:number;b:number;c:number}[];outputs:number[];symbols:string[]};dt:number;substeps:number;params:unknown[];[key:string]:unknown};
 export type Prepared=ReturnType<typeof prepare>;
 export type Limits={maxBufferSize:number;maxStorageBufferBindingSize:number;maxComputeInvocationsPerWorkgroup:number;maxComputeWorkgroupSizeX:number;maxStorageBuffersPerShaderStage:number;maxComputeWorkgroupsPerDimension:number};
-type Buffer={mapAsync(mode:number,offset:number,size:number):Promise<void>;getMappedRange(offset:number,size:number):ArrayBuffer;unmap():void;destroy():void};
+export type Buffer={mapAsync(mode:number,offset:number,size:number):Promise<void>;getMappedRange(offset:number,size:number):ArrayBuffer;unmap():void;destroy():void};
 type Shader={getCompilationInfo():Promise<{messages:{type:string;lineNum:number;linePos:number}[]}>};
 type Pass={setPipeline(p:unknown):void;setBindGroup(index:number,group:unknown):void;dispatchWorkgroups(x:number,y:number):void;end():void};
-type Encoder={beginComputePass():Pass;copyBufferToBuffer(a:Buffer,ao:number,b:Buffer,bo:number,n:number):void;finish():unknown};
-export interface Device {limits:Limits;lost:Promise<unknown>;queue:{writeBuffer(b:Buffer,offset:number,data:Float32Array):void;submit(c:unknown[]):void};createBuffer(options:{size:number;usage:number}):Buffer;createShaderModule(options:{code:string}):Shader;createBindGroupLayout(options:unknown):unknown;createPipelineLayout(options:unknown):unknown;createBindGroup(options:unknown):unknown;createComputePipelineAsync(options:unknown):Promise<unknown>;createCommandEncoder():Encoder;destroy():void}
+export type Encoder={beginComputePass():Pass;copyBufferToBuffer(a:Buffer,ao:number,b:Buffer,bo:number,n:number):void;finish():unknown};
+export interface Device {limits:Limits;lost:Promise<unknown>;queue:{writeBuffer(b:Buffer,offset:number,data:Float32Array|Uint32Array):void;submit(c:unknown[]):void};createBuffer(options:{size:number;usage:number}):Buffer;createShaderModule(options:{code:string}):Shader;createBindGroupLayout(options:unknown):unknown;createPipelineLayout(options:unknown):unknown;createBindGroup(options:unknown):unknown;createComputePipelineAsync(options:unknown):Promise<unknown>;createCommandEncoder():Encoder;destroy():void}
 export type Reason='cancelled'|'timeout'|'device_lost'|'closed'|'invalid_readback'|'resource_limit'|'unsupported_profile'|'adapter_unavailable'|'software_refused'|'compute_failed';
 export class RVIError extends Error { readonly reason:Reason; constructor(reason:Reason){super(reason);this.reason=reason;} }
 
@@ -229,6 +229,18 @@ export class Resident {
  updateModel(prepared:Prepared){
   this.check();if(this.busy||!this.initialized||prepared.signature!==this.signature||prepared.buffer.byteLength!==this.modelBytes)throw new RVIError('unsupported_profile');
   try{this.device.queue.writeBuffer(this.buffers[1],0,prepared.buffer);this.counters.modelUploads++;this.counters.uploadBytes+=this.modelBytes;this.actionLower=prepared.actionLower.slice();this.actionUpper=prepared.actionUpper.slice();this.nominal=prepared.nominal.slice();}catch{this.close();throw new RVIError('compute_failed');}
+ }
+ /** Private resident-training lane; RVI03 isolated readback entry above/below remains unchanged. */
+ trainingBuffers():Readonly<{input:Buffer;model:Buffer;output:Buffer;staging:Buffer}>{
+  this.check();if(!this.initialized)throw new RVIError('unsupported_profile');
+  return Object.freeze({input:this.buffers[0],model:this.buffers[1],output:this.buffers[2],staging:this.buffers[3]});
+ }
+ encodeTrainingGreedy(e:Encoder,count:number):void{
+  this.check();if(!this.initialized||!this.busy||!Number.isSafeInteger(count)||count<1||count>this.maxRows)throw new RVIError('unsupported_profile');
+  for(const stage of GREEDY_STAGES){const pass=e.beginComputePass();pass.setPipeline(this.pipelines[stage.name]);pass.setBindGroup(0,this.bind);pass.dispatchWorkgroups(Math.ceil(count/64),stage.y);pass.end();}
+ }
+ async trainingOperation<T>(signal:AbortSignal|undefined,timeoutMs:number,work:(wait:<V>(p:Promise<V>)=>Promise<V>,check:()=>void)=>Promise<T>):Promise<T>{
+  return this.bounded(signal,timeoutMs,work);
  }
  async run(rows:number[][],entry:'all_vjp'|'greedy'='all_vjp',signal?:AbortSignal,timeoutMs=30000):Promise<Float32Array>{
   const greedy=entry==='greedy';if(!this.initialized||(entry!=='all_vjp'&&!greedy))throw new RVIError('unsupported_profile');if(timeoutMs>30000)throw new RVIError('timeout');

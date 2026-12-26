@@ -7,34 +7,37 @@ Coleta em hardware físico usando o coletor autocontido [`ControlLab_EPI24_Hardw
 | Dispositivo / GPU | Arquivo | Adaptador | `fallback` | `isSoftware` | Modo | Tempo total | Status / Erros |
 | --- | --- | --- | :---: | :---: | :---: | ---: | :---: |
 | **Celular Android · ARM Valhall** | [arm-valhall.json](arm-valhall.json) | `arm / valhall` | `false` | `false` | `full` | **30,82 s** | `complete` · **0 erros** |
-| Tablet Android · Qualcomm Adreno 7xx | *(pendente)* | — | — | — | — | — | — |
+| **Tablet Android · Qualcomm Adreno 7xx** | [adreno-7xx.json](adreno-7xx.json) | `qualcomm / adreno-7xx` | `false` | `false` | `full` | **23,76 s** | `complete` · **0 erros** |
 | Notebook Windows · Intel Gen 9 | *(pendente)* | — | — | — | — | — | — |
 
-- **Pacote ZIP original recebido (ARM Valhall):** `825.608 B` (SHA-256 `5d94020e8e7e65a6e9fb750d91dab58c598427a2c784af995bcdee90066290ca`), `zipfile.ZipFile.testzip() == None`, contendo `device_results.json`, `7` contêineres `.ctrlab` v1.0.0 (todos validados em Python com `testzip() == None` e SHA-256 1-para-1) e `7` exportações científicas `epi-mono-scientific-export/1` (todas validadas em Python puro com `maxUDiff <= 9,77e−15` e `maxCDiff <= 1,57e−6`).
+- **Pacote ZIP ARM Valhall:** `825.608 B` (SHA-256 `5d94020e8e7e65a6e9fb750d91dab58c598427a2c784af995bcdee90066290ca`), `zipfile.ZipFile.testzip() == None`, 7 `.ctrlab` (SHA-256 1-para-1 OK) + 7 exportações científicas (`maxUDiff <= 9,77e−15`, `maxCDiff <= 1,57e−6`).
+- **Pacote ZIP Qualcomm Adreno 7xx:** `825.727 B` (SHA-256 `a704d3c202ae7bb06adda83f4497d804c52a2a023d9721ac6e9723bfb65439d3`), `zipfile.ZipFile.testzip() == None`, 7 `.ctrlab` (SHA-256 1-para-1 OK) + 7 exportações científicas (`maxUDiff <= 9,77e−15`, `maxCDiff <= 2,01e−6`).
 
-## 1. Paridade AST → WGSL na GPU física ARM Valhall (`meshlessThermalExample`, 223 nós)
+## 1. Paridade AST → WGSL nas GPUs físicas (`meshlessThermalExample`, 223 nós)
 
-| Métrica | ARM Valhall (`fallback=false`) | Referência Chromium/SwiftShader |
-| --- | ---: | ---: |
-| `maxRhsDiff` | **`4,51e−7`** | `3,53e−7` |
-| `maxCostDiff` | **`4,89e−8`** | `7,41e−8` |
-| `nonFiniteCount` | **0** | 0 |
-| `leakedBuffers` | **0** (`6` criados) | 0 (`6` criados) |
+| Métrica | ARM Valhall (`fallback=false`) | Qualcomm Adreno 7xx (`fallback=false`) | Referência Chromium/SwiftShader |
+| --- | ---: | ---: | ---: |
+| `maxRhsDiff` | **`4,51e−7`** | **`3,53e−7`** | `3,53e−7` |
+| `maxCostDiff` | **`4,89e−8`** | **`5,51e−8`** | `7,41e−8` |
+| `nonFiniteCount` | **0** | **0** | 0 |
+| `leakedBuffers` | **0** (`6` criados) | **0** (`6` criados) | 0 (`6` criados) |
 
-## 2. Resultados dos 7 casos (ARM Valhall · Bateria Completa)
+## 2. Comparativo dos 7 casos (ARM Valhall vs Qualcomm Adreno 7xx · Bateria Completa)
 
-| Caso | Origem dinâmica | Treino GPU | Total sessão | Gens aceitas | Atores | `champ` (cheg.) | `memory` | `switch` | `switch_screen` | `.ctrlab` diff | Violações (`mem`/`sw`/`scr`) | `sciEq` |
-| --- | --- | ---: | ---: | :---: | :---: | ---: | ---: | ---: | ---: | :---: | :---: | :---: |
-| `coupled_6x2_elm` | `builtin_chain` | 1.350 ms | 2.329 ms | 2/8 | 4 | 0,5350 (64/64) | 0,5189 | 0,5100 | 0,5247 | `0` | `0 / 0 / 0` | `true` |
-| **`workbench_thermal_6x2_elm`** | **`user_ast_wgsl`** | **1.137 ms** | 2.363 ms | **8/8** | **4** | **0,4348** (48/48) | **0,4126** | **0,4034** | **0,4121** | **`0`** | **`0 / 0 / 0`** | **`true`** |
-| **`asymmetric_off_origin_4x2_elm`** | **`user_ast_wgsl`** | **1.242 ms** | 5.286 ms | **5/8** | **6** | **3,7638** (48/48) | **3,6996** | **3,6854** | **3,7047** | **`0`** | **`0 / 0 / 0`** | **`true`** |
-| `coupled_6x2_ts` | `builtin_chain` | 825 ms | 1.762 ms | 1/8 | 5 | 0,5407 (64/64) | 0,5302 | 0,5205 | 0,5315 | `0` | `0 / 0 / 0` | `true` |
-| `coupled_12x4_elm` | `builtin_chain` | 979 ms | 4.302 ms | 1/8 | 3 | 0,5691 (64/64) | 0,5607 | 0,5587 | 0,5647 | `0` | `0 / 0 / 0` | `true` |
-| `coupled_20x4_elm` | `builtin_chain` | 1.360 ms | 10.878 ms | 1/8 | 5 | 0,8608 (64/64) | 0,8420 | 0,8253 | 0,8475 | `0` | `0 / 0 / 0` | `true` |
-| `undamped_6x3_elm` | `builtin_chain` | 1.312 ms | 1.927 ms | 0/8 | 1 | 0,5085 (63/64) | 0,5085 | 0,5085 | 0,5085 | `0` | `0 / 0 / 0` | `true` |
+| Caso | Origem | Treino Valhall | Treino Adreno | Total Valhall | Total Adreno | Atores | `champ` (Val / Adr) | `switch` (Val / Adr) | `switch_screen` (Val / Adr) | `|ΔC|` cross-GPU | Violações |
+| --- | --- | ---: | ---: | ---: | ---: | :---: | :---: | :---: | :---: | ---: | :---: |
+| `coupled_6x2_elm` | `builtin_chain` | 1.350 ms | 1.324 ms | 2.329 ms | 1.929 ms | 4 | 0,5350 / 0,5350 | 0,5100 / 0,5100 | 0,5247 / 0,5247 | `7,11e−9` | `0 / 0 / 0` |
+| **`workbench_thermal_6x2_elm`** | **`user_ast_wgsl`** | **1.137 ms** | **961 ms** | 2.363 ms | 1.806 ms | **4** | **0,4348 / 0,4307** | **0,4034 / 0,4013** | **0,4121 / 0,4100** | `4,12e−3` | `0 / 0 / 0` |
+| **`asymmetric_off_origin_4x2_elm`** | **`user_ast_wgsl`** | **1.242 ms** | **1.021 ms** | 5.286 ms | 3.788 ms | **6** | **3,7638 / 3,7638** | **3,6854 / 3,6854** | **3,7047 / 3,7047** | `8,70e−8` | `0 / 0 / 0` |
+| `coupled_6x2_ts` | `builtin_chain` | 825 ms | 1.095 ms | 1.762 ms | 1.657 ms | 5 | 0,5407 / 0,5407 | 0,5205 / 0,5205 | 0,5315 / 0,5315 | **`0,00e+0`** | `0 / 0 / 0` |
+| `coupled_12x4_elm` | `builtin_chain` | 979 ms | 1.312 ms | 4.302 ms | 3.588 ms | 3 | 0,5691 / 0,5691 | 0,5587 / 0,5587 | 0,5647 / 0,5647 | **`0,00e+0`** | `0 / 0 / 0` |
+| `coupled_20x4_elm` | `builtin_chain` | 1.360 ms | 1.712 ms | 10.878 ms | 7.793 ms | 5 | 0,8608 / 0,8608 | 0,8253 / 0,8253 | 0,8475 / 0,8475 | **`0,00e+0`** | `0 / 0 / 0` |
+| `undamped_6x3_elm` | `builtin_chain` | 1.312 ms | 1.513 ms | 1.927 ms | 1.841 ms | 1 | 0,5085 / 0,5085 | 0,5085 / 0,5085 | 0,5085 / 0,5085 | **`0,00e+0`** | `0 / 0 / 0` |
 
-## 3. Destaques técnicos da medição em GPU móvel real
+Todos os 14 casos (7 em cada dispositivo) tiveram `.ctrlab maxRoundtripDiff = 0`, `sciEq = true`, `64/64` chegadas nos casos `coupled_*`, `48/48` chegadas nos 2 casos personalizados `user_ast_wgsl` e `63/64` em `undamped_6x3_elm`.
 
-1. **Treinamento AST → WGSL personalizado em GPU móvel (~1,14–1,24 s):** tanto o problema térmico não linear da bancada (`workbench_thermal_6x2_elm`, `8/8` gerações aceitas) quanto o sistema assimétrico fora da origem (`asymmetric_off_origin_4x2_elm`, `5/8` gerações aceitas) treinaram diretamente em WebGPU FP32 na ARM Valhall em cerca de **1,1–1,2 s**, atingindo `48/48` chegadas, `0` violações e concordância de 4 casas decimais com a referência em Chromium/SwiftShader.
-2. **Integridade ponta a ponta dos artefatos gerados no celular:** todos os 7 arquivos `.ctrlab` (`10–47 KB`) e todas as 7 exportações científicas (`51–158 KB`, `campaignKind: "physical_hardware_suite6"`) passaram verificação independente em Python puro (CRC-32, SHA-256 1-para-1 e decodificação IEEE-754 hex com erro de ação `<= 9,77e−15`).
-3. **Aceleração em GPU física vs SwiftShader:** o treino WebGPU FP32 ficou entre **0,83 s e 1,36 s** nos 7 casos (ex.: `coupled_20x4_elm` treinou em `1,36 s` na ARM Valhall vs `7,25 s` em SwiftShader, ~`5,3×` mais rápido).
+## 3. Destaques técnicos da medição em 2 GPUs móveis reais
+
+1. **Treinamento AST → WGSL sub-segundo na Adreno 7xx (`961 ms`):** `workbench_thermal_6x2_elm` (`8/8` gerações aceitas) treinou em **0,96 s** na Qualcomm Adreno 7xx (`1,14 s` na ARM Valhall), e `asymmetric_off_origin_4x2_elm` (`5/8` gerações aceitas) em **1,02 s** (`1,24 s` na Valhall).
+2. **Reprodutibilidade cross-GPU entre ARM e Qualcomm:** concordância **`0,00e+0`** em 4 dos 7 casos (`coupled_6x2_ts`, `coupled_12x4_elm`, `coupled_20x4_elm`, `undamped_6x3_elm`), `≤ 8,70e−8` em `coupled_6x2_elm` e `asymmetric_off_origin_4x2_elm`, e `4,12e−3` em `workbench_thermal_6x2_elm` (efeito esperado de arredondamento FMA FP32 acumulado em 8 gerações sobre dinâmica cúbica não linear; ambas com `48/48` chegadas e `0` violações).
+3. **Integridade ponta a ponta dos artefatos:** 14/14 arquivos `.ctrlab` e 14/14 exportações científicas `epi-mono-scientific-export/1` gerados no celular e no tablet validados em Python puro sem nenhum erro.

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {prepare,Resident,STRIDE,GREEDY_STAGES,RVIError,type Device,type Model} from "../../../web/worker/optimal_webgpu_rvi_kernel.ts";
-import {openPrivateRVI} from "../../../web/worker/optimal_webgpu_rvi_session.ts";
+import {openPrivateRVI,copyRVIValue} from "../../../web/worker/optimal_webgpu_rvi_session.ts";
 import {PyProxyRegistry} from "../../../web/worker/pyproxy_guard.ts";
 import type {PyodideInterfaceLike} from "../../../web/worker/pyodide_worker.ts";
 const zeros=(n:number)=>Array(n).fill(0) as number[];
@@ -63,3 +63,9 @@ test("non-worker cannot open private Python session",async()=>{
  await assert.rejects(openPrivateRVI({} as PyodideInterfaceLike,registry,{}, {capacity:64,maxBytes:64*1024**2}),why("unsupported_profile"));assert.equal(registry.activeProxies,0);
 });
 test("finite corrupted all_vjp command cannot pass the canary",async()=>{const g=mock(),r=new Resident(g.device,prepare(model()),64);await r.init();g.corruptCommand();await assert.rejects(r.run([zeros(8)]),why("invalid_readback"));assert.equal(r.counters.readbacks,0);assert.equal(g.destroyed,5);});
+test("Python None decoded as undefined retains explicit null checkpoint fields",()=>{
+ const value={raw:{cost:undefined},typed:{cost:undefined},checkpoint:{targets:undefined},rows:[new Float32Array([.25,0]),undefined]};
+ assert.deepEqual(copyRVIValue(value,true),{raw:{cost:null},typed:{cost:null},checkpoint:{targets:null},rows:[[.25,0],null]});
+ assert.throws(()=>copyRVIValue({cost:NaN},true),why("unsupported_profile"));
+ assert.throws(()=>copyRVIValue(value),why("unsupported_profile"));
+});

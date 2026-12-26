@@ -14,13 +14,16 @@ const version="optimal-webgpu-rvi-session/1";
 const digest=(x:unknown)=>typeof x==="string"&&/^[a-f0-9]{64}$/.test(x);
 const plain=(x:unknown):x is Obj=>isPlainObject(x);
 const proxy=(v:unknown):v is PyProxyLike=>v!==null&&(typeof v==="object"||typeof v==="function")&&typeof (v as PyProxyLike).destroy==="function";
-function owned(v:unknown):unknown{
+function owned(v:unknown,pythonNone=false):unknown{
+ // Pyodide maps Python None to undefined; retain the explicit passive null field.
+ if(v===undefined&&pythonNone)return null;
  if(v===null||typeof v==="string"||typeof v==="boolean"||(typeof v==="number"&&Number.isFinite(v)))return v;
- if(ArrayBuffer.isView(v)&&!(v instanceof DataView))return Array.from(v as unknown as ArrayLike<number>,n=>owned(n));
- if(Array.isArray(v))return v.map(owned);
- if(plain(v)){const result:Obj={};for(const [k,a] of Object.entries(v)){if(["__proto__","constructor","prototype"].includes(k))throw new RVIError("unsupported_profile");result[k]=owned(a);}return result;}
+ if(ArrayBuffer.isView(v)&&!(v instanceof DataView))return Array.from(v as unknown as ArrayLike<number>,n=>owned(n,pythonNone));
+ if(Array.isArray(v))return v.map(a=>owned(a,pythonNone));
+ if(plain(v)){const result:Obj={};for(const [k,a] of Object.entries(v)){if(["__proto__","constructor","prototype"].includes(k))throw new RVIError("unsupported_profile");result[k]=owned(a,pythonNone);}return result;}
  throw new RVIError("unsupported_profile");
 }
+export {owned as copyRVIValue};
 function key(v:unknown):string{if(v===null||typeof v!=="object")return JSON.stringify(v)??'undefined';if(Array.isArray(v))return "["+v.map(key).join(",")+"]";const obj=v as Obj;return "{"+Object.keys(obj).sort().map(k=>JSON.stringify(k)+":"+key(obj[k])).join(",")+"}";}
 function sync<T>(py:PyodideInterfaceLike,registry:PyProxyRegistry,work:(get:(name:string)=>Fn,convert:(v:unknown)=>unknown,copy:(v:unknown)=>unknown)=>T):T{
  if(registry.activeProxies!==0)throw new RVIError("unsupported_profile");
@@ -28,7 +31,7 @@ function sync<T>(py:PyodideInterfaceLike,registry:PyProxyRegistry,work:(get:(nam
  const acquire=(v:unknown)=>{if(proxy(v)){registry.track(v,"private_rvi");held.add(v);}return v;};
  const get=(name:string)=>{if(!py.pyimport)throw new RVIError("unsupported_profile");const mod=acquire(py.pyimport("control_lab.core.optimal_webgpu_rvi_session")) as Obj;const f=acquire(mod[name]);if(typeof f!=="function")throw new RVIError("unsupported_profile");return f as Fn;};
  const convert=(v:unknown)=>{if(!py.toPy)throw new RVIError("unsupported_profile");return acquire(py.toPy(v));};
- const copy=(v:unknown)=>{acquire(v);return owned(proxy(v)?v.toJs?.({dict_converter:Object.fromEntries,create_pyproxies:false}):v);};
+ const copy=(v:unknown)=>{acquire(v);return proxy(v)?owned(v.toJs?.({dict_converter:Object.fromEntries,create_pyproxies:false}),true):owned(v);};
  try{return work(get,convert,copy);}finally{for(const p of Array.from(held).reverse())registry.release(p);}
 }
 const limits=(l:Limits)=>({max_buffer_size:l.maxBufferSize,max_storage_binding:l.maxStorageBufferBindingSize,max_workgroups:l.maxComputeWorkgroupsPerDimension,max_invocations:l.maxComputeInvocationsPerWorkgroup,max_workgroup_size_x:l.maxComputeWorkgroupSizeX,max_storage_buffers:l.maxStorageBuffersPerShaderStage});

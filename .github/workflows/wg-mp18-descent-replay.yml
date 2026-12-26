@@ -78,8 +78,66 @@ jobs:
           run_stage format ruff format --check tests/oracles/test_webgpu_mp_descent_replay_gate.py tests/performance/webgpu_product/mp18_replay_fixtures.py
           run_stage lint ruff check tests/oracles/test_webgpu_mp_descent_replay_gate.py tests/performance/webgpu_product/mp18_replay_fixtures.py
           export MP18_RECEIPT_PATH="$RUNNER_TEMP/mp18-receipt.private.json"
-          export PYTEST_ADDOPTS="--junitxml=$RUNNER_TEMP/mp18-private.xml"
-          run_stage literal bash -c 'python scripts/project_governance.py && npm --prefix web run build && python -m pytest -q tests/oracles/test_webgpu_mp_descent_replay_gate.py'
+          # Diagnostic-only V2: run the same three literal commands in the same
+          # fail-closed order; the passive pytest observer emits no raw errors.
+          observer="$RUNNER_TEMP/mp18-observer"
+          mkdir "$observer"
+          cat > "$observer/mp18_diagnostic_observer.py" <<'PY'
+          import json, os, re
+          from pathlib import Path
+          import pytest
+
+          ALLOWED = {'test_mp18_frozen_corpus_and_bound', 'test_mp18_full_local_cpython_and_node_pyodide'}
+          FILES = {'test_webgpu_mp_descent_replay_gate.py', 'mp18_replay_fixtures.py', 'mp18_replay_node_gate.mjs', 'webgpu_mp_descent_replay.py', 'webgpu_mp_stage.py', 'actor_loss_train.py', 'meshless_gpi.py', 'webgpu_batch_continuation.py'}
+          KINDS = {'AssertionError','ValueError','TypeError','RuntimeError','ImportError','ModuleNotFoundError','FileNotFoundError','PermissionError','KeyError','TimeoutExpired','CalledProcessError','ValidationError','CancelledError','ResourceLimitError','MemoryError','FloatingPointError','SystemExit','AttributeError','OSError','PythonError','Error','RangeError','ReferenceError','SyntaxError','NameError','ZeroDivisionError','OverflowError'}
+          OUT = Path(os.environ['MP18_DIAGNOSTIC_PATH'])
+          def kind(value):
+              return value if value in KINDS else 'other'
+          def frame(name, line):
+              return {'file':name,'line':int(line)} if name in FILES and 0 < int(line) < 100000 else None
+          def save(row):
+              old = json.loads(OUT.read_text()) if OUT.exists() else []
+              if len(old) < 12:
+                  old.append(row)
+                  OUT.write_text(json.dumps(old,sort_keys=True)+'\n')
+          def pytest_collectreport(report):
+              if report.failed and Path(str(report.nodeid)).name == 'test_webgpu_mp_descent_replay_gate.py':
+                  save({'test':'collection','phase':'collect','kind':'other','frames':[],'child':None})
+          @pytest.hookimpl(hookwrapper=True)
+          def pytest_runtest_makereport(item, call):
+              outcome = yield
+              report = outcome.get_result()
+              if item.name not in ALLOWED or not report.failed or call.excinfo is None:
+                  return
+              ex = call.excinfo.value
+              # Never serialize message, repr, locals, traceback source text,
+              # stdout, stderr, command arguments or arbitrary paths.
+              row = {'test':item.name,'phase':report.when if report.when in {'setup','call','teardown'} else 'other','kind':kind(type(ex).__name__),'frames':[],'child':None}
+              for entry in call.excinfo.traceback:
+                  f = frame(Path(str(entry.path)).name, entry.lineno + 1)
+                  if f and len(row['frames']) < 24: row['frames'].append(f)
+              if type(ex).__name__ in {'CalledProcessError','TimeoutExpired'}:
+                  cmd = getattr(ex,'cmd',())
+                  prog = Path(str(cmd[0])).name if isinstance(cmd,(list,tuple)) and cmd else ''
+                  child={'runtime':'node' if prog=='node' else 'cpython' if prog.startswith('python') else 'other','kind':'other','frames':[]}
+                  raw=getattr(ex,'stderr',None)
+                  tail=raw[-65536:] if isinstance(raw,str) else raw[-65536:].decode('utf-8','replace') if isinstance(raw,bytes) else ''
+                  # Match only known basenames and numeric line fields; closed
+                  # error kind enumeration, never emit text captured by regex.
+                  for match in re.finditer(r'File "[^"\n]*?([^/"\\]+\.py)", line (\d+)|(?:[/\\]|\()([^/\\():\s]+\.mjs):(\d+):\d+',tail):
+                      f=frame(match.group(1) or match.group(3),match.group(2) or match.group(4))
+                      if f and len(child['frames']) < 24: child['frames'].append(f)
+                  for match in re.finditer(r'(?m)^([A-Za-z][A-Za-z0-9]*(?:Error|Exception))(?::|$)',tail):
+                      if match.group(1) in KINDS: child['kind']=kind(match.group(1))
+                  row['child']=child
+              save(row)
+          PY
+          run_stage literal-governance python scripts/project_governance.py
+          run_stage literal-build npm --prefix web run build
+          export MP18_DIAGNOSTIC_PATH="$public/diagnosis.json"
+          export PYTHONPATH="$observer${PYTHONPATH:+:$PYTHONPATH}"
+          export PYTEST_ADDOPTS="--junitxml=$RUNNER_TEMP/mp18-private.xml -p mp18_diagnostic_observer"
+          run_stage literal-pytest python -m pytest -q tests/oracles/test_webgpu_mp_descent_replay_gate.py
           run_stage verify-release python scripts/build_release.py --verify
           python - <<'PY'
           import json,os,xml.etree.ElementTree as X

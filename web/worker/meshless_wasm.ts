@@ -184,6 +184,7 @@ export function openMeshlessWasmBridge(runtime: OptimalWasmRuntime, options: Was
               meta.d,
               { widths: widthsArr, params: pArr, stateLo: loArr, stateHi: hiArr },
               xArr,
+              [wOut.length, lOut.length],
               (wSrc, lSrc) => {
                 wOut.set(wSrc);
                 lOut.set(lSrc);
@@ -288,6 +289,15 @@ export function openMeshlessWasmBridge(runtime: OptimalWasmRuntime, options: Was
                     criticMlp,
                     parseUs,
                   },
+                  [
+                    outArr[0].length,
+                    outArr[1].length,
+                    outArr[2].length,
+                    i32Out[0].length,
+                    i32Out[1].length,
+                    i32Out[2].length,
+                    i32Out[3].length,
+                  ],
                   (phase, ids, cmds, emit) => {
                     callback(phase, ids, cmds, (yP, gP, termP, wP, logitP, statusP) => {
                       borrowI32([termP, statusP], ([tA, sA]) => {

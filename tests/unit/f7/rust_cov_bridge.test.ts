@@ -304,6 +304,187 @@ test("point VI train intent distinguishes missing phase and legacy signed refit"
   }
 });
 
+// Independent JS reference for ReLU MLP + linear raw logit + stable expit.
+function refCriticMlp(
+  widths: number[],
+  params: number[],
+  x: number[],
+  stateLo?: number[],
+  stateHi?: number[],
+): { w: number; logit: number } {
+  let act = stateLo && stateHi
+    ? x.map((v, j) => (v - (0.5 * stateLo[j] + 0.5 * stateHi[j])) / (0.5 * stateHi[j] - 0.5 * stateLo[j]))
+    : [...x];
+  let cursor = 0;
+  for (let l = 0; l < widths.length - 1; l++) {
+    const ins = widths[l], outs = widths[l + 1];
+    const next = new Array<number>(outs).fill(0);
+    for (let k = 0; k < ins; k++) {
+      for (let j = 0; j < outs; j++) next[j] += act[k] * params[cursor + k * outs + j];
+    }
+    const biasBase = cursor + ins * outs;
+    for (let j = 0; j < outs; j++) {
+      const sum = next[j] + params[biasBase + j];
+      next[j] = l === widths.length - 2 ? sum : Math.max(0, sum);
+    }
+    cursor = biasBase + outs;
+    act = next;
+  }
+  const logit = act[0];
+  const w = logit >= 0 ? 1 / (1 + Math.exp(-logit)) : Math.exp(logit) / (1 + Math.exp(logit));
+  return { w, logit };
+}
+
+// Independent JS reference for one row of meshless_greedy.py Gauss-Newton proposal.
+function refGpiGnProposeRow(opts: {
+  x: number[];
+  lo: number[];
+  hi: number[];
+  incAction: number[];
+  hasLogit: boolean;
+  quad?: { dt: number; floor: number; lq: number[]; lr: number[]; xRef: number[]; uRef: number[] };
+  evalStep: (u: number[]) => { y: number[]; g: number; term: boolean; w: number; logit: number };
+}): { action: number[]; score: number; gain: number; reason: number; evals: number } {
+  const tol = 64 * Number.EPSILON;
+  const scoreOf = (g: number, w: number) => {
+    const z = g * (1 - w);
+    return (w + z) / (1 + z);
+  };
+  const inc = opts.evalStep(opts.incAction);
+  const incW = inc.term ? 0 : inc.w;
+  const original = scoreOf(inc.g, incW);
+  const m = opts.lo.length;
+  const free: number[] = [];
+  const center: number[] = [];
+  const half: number[] = [];
+  for (let j = 0; j < m; j++) {
+    center.push(0.5 * opts.lo[j] + 0.5 * opts.hi[j]);
+    half.push(0.5 * opts.hi[j] - 0.5 * opts.lo[j]);
+    if (opts.hi[j] > opts.lo[j]) free.push(j);
+  }
+  const nf = free.length;
+  const v = free.map(j => (opts.incAction[j] - center[j]) / half[j]);
+  const physical = (z: number[]) => {
+    const u = [...opts.incAction];
+    for (let c = 0; c < nf; c++) {
+      const j = free[c];
+      const zc = Math.max(-1, Math.min(1, z[c]));
+      u[j] = Math.max(opts.lo[j], Math.min(opts.hi[j], center[j] + half[j] * zc));
+    }
+    return u;
+  };
+  const reference = inc.term ? 0 : Math.max(0, 0.5 * inc.logit);
+  const stageScale = Math.exp(-reference);
+  const residual = (u: number[], st: { y: number[]; g: number; term: boolean; w: number; logit: number }) => {
+    const out: number[] = [];
+    if (opts.quad) {
+      const q = opts.quad;
+      const d = opts.x.length;
+      out.push(stageScale * Math.sqrt(q.dt * q.floor));
+      const dx = opts.x.map((xi, i) => xi - q.xRef[i]);
+      const dy = st.y.map((yi, i) => yi - q.xRef[i]);
+      const du = u.map((ui, i) => ui - q.uRef[i]);
+      const sx = Math.sqrt(q.dt / 2);
+      const su = Math.sqrt(q.dt);
+      for (let i = 0; i < d; i++) {
+        let ax = 0, ay = 0;
+        for (let k = 0; k < d; k++) {
+          ax += q.lq[i * d + k] * dx[k];
+          ay += q.lq[i * d + k] * dy[k];
+        }
+        out.push(stageScale * sx * ax);
+      }
+      for (let i = 0; i < d; i++) {
+        let ay = 0;
+        for (let k = 0; k < d; k++) ay += q.lq[i * d + k] * dy[k];
+        out.push(stageScale * sx * ay);
+      }
+      for (let i = 0; i < m; i++) {
+        let au = 0;
+        for (let k = 0; k < m; k++) au += q.lr[i * m + k] * du[k];
+        out.push(stageScale * su * au);
+      }
+    } else {
+      out.push(stageScale * Math.sqrt(st.g));
+    }
+    const tail = inc.term ? 0 : Math.exp(0.5 * st.logit - reference);
+    out.push(tail);
+    return out;
+  };
+
+  let evals = 0;
+  const r0 = residual(opts.incAction, inc);
+  const nr = r0.length;
+  const J: number[][] = Array.from({ length: nr }, () => new Array<number>(nf).fill(0));
+  for (let c = 0; c < nf; c++) {
+    const va = [...v], vb = [...v];
+    va[c] = Math.max(-1, Math.min(1, v[c] - 2e-5));
+    vb[c] = Math.max(-1, Math.min(1, v[c] + 2e-5));
+    const ua = physical(va), ub = physical(vb);
+    let ra = va[c] === v[c] ? inc : (evals++, opts.evalStep(ua));
+    let rb = vb[c] === v[c] ? inc : (evals++, opts.evalStep(ub));
+    if (!opts.hasLogit && ra.term !== inc.term) { va[c] = v[c]; ra = inc; }
+    if (!opts.hasLogit && rb.term !== inc.term) { vb[c] = v[c]; rb = inc; }
+    const width = vb[c] - va[c];
+    const rA = residual(va[c] === v[c] ? opts.incAction : ua, ra);
+    const rB = residual(vb[c] === v[c] ? opts.incAction : ub, rb);
+    for (let i = 0; i < nr; i++) J[i][c] = (rB[i] - rA[i]) / width;
+  }
+
+  let scale = 0;
+  const normal: number[][] = Array.from({ length: nf }, () => new Array<number>(nf).fill(0));
+  const grad = new Array<number>(nf).fill(0);
+  for (let i = 0; i < nr; i++) {
+    for (let a = 0; a < nf; a++) {
+      scale += J[i][a] * J[i][a];
+      grad[a] += J[i][a] * r0[i];
+      for (let b = 0; b < nf; b++) normal[a][b] += J[i][a] * J[i][b];
+    }
+  }
+  const gradInf = Math.max(...grad.map(Math.abs));
+  if (gradInf <= tol * Math.max(1, scale)) {
+    return { action: [...opts.incAction], score: original, gain: 0, reason: 5, evals };
+  }
+  const damp = Math.max(1e-12, 1e-6 * scale);
+  const A = normal.map((row, i) => row.map((val, j) => val + (i === j ? damp : 0)));
+  const rhs = grad.map(g => -g);
+  // Gaussian elimination with partial pivoting.
+  for (let col = 0; col < nf; col++) {
+    let piv = col;
+    for (let row = col + 1; row < nf; row++) {
+      if (Math.abs(A[row][col]) > Math.abs(A[piv][col])) piv = row;
+    }
+    [A[col], A[piv]] = [A[piv], A[col]];
+    [rhs[col], rhs[piv]] = [rhs[piv], rhs[col]];
+    for (let row = col + 1; row < nf; row++) {
+      const f = A[row][col] / A[col][col];
+      for (let k = col; k < nf; k++) A[row][k] -= f * A[col][k];
+      rhs[row] -= f * rhs[col];
+    }
+  }
+  const dStep = new Array<number>(nf).fill(0);
+  for (let row = nf - 1; row >= 0; row--) {
+    let s = rhs[row];
+    for (let k = row + 1; k < nf; k++) s -= A[row][k] * dStep[k];
+    dStep[row] = s / A[row][row];
+  }
+  const dInf = Math.max(...dStep.map(Math.abs));
+  const trust = Math.min(1, 0.5 / Math.max(0.5, dInf));
+  const step = dStep.map(val => val * trust);
+  for (let k = 0; k < 8; k++) {
+    const alpha = 0.5 ** k;
+    const u = physical(v.map((vc, c) => vc + alpha * step[c]));
+    if (u.every((val, j) => val === opts.incAction[j])) continue;
+    evals++;
+    const trial = opts.evalStep(u);
+    const sc = scoreOf(trial.g, trial.term ? 0 : trial.w);
+    if (sc < original - tol) {
+      return { action: u, score: sc, gain: original - sc, reason: 0, evals };
+    }
+  }
+  return { action: [...opts.incAction], score: original, gain: 0, reason: 8, evals };
+}
+
 test("07-f7-trace: calibrated bridge trace separates packing/parse/copy/grow/validation and GPI GN stages", async () => {
   const { OptimalWasmRuntime } = await import("../../../web/worker/optimal_wasm_runtime.ts");
   const { openMeshlessWasmBridge } = await import("../../../web/worker/meshless_wasm.ts");
@@ -315,15 +496,6 @@ test("07-f7-trace: calibrated bridge trace separates packing/parse/copy/grow/val
   const i32p = (data: Int32Array) => ({
     getBuffer: () => { acquired += 1; return { data, offset: 0, release() { released += 1; } }; },
   });
-
-  // Independent JS reference for ReLU MLP + linear logit + stable expit.
-  const refCritic = (x: number[], stateLo: number[], stateHi: number[], w1: number[], b1: number[], w2: number[], b2: number) => {
-    const xn = x.map((v, j) => (v - 0.5 * (stateLo[j] + stateHi[j])) / (0.5 * (stateHi[j] - stateLo[j])));
-    const h = [0, 0].map((_, o) => Math.max(0, xn[0] * w1[o] + xn[1] * w1[2 + o] + b1[o]));
-    const logit = h[0] * w2[0] + h[1] * w2[1] + b2;
-    const w = logit >= 0 ? 1 / (1 + Math.exp(-logit)) : Math.exp(logit) / (1 + Math.exp(logit));
-    return { w, logit };
-  };
 
   let memoryRef: WebAssembly.Memory | undefined;
   const signal = { aborted: false };
@@ -344,13 +516,20 @@ test("07-f7-trace: calibrated bridge trace separates packing/parse/copy/grow/val
     assert.equal(bridge.available("criticForward"), true);
     assert.equal(bridge.available("gpiGnPropose"), true);
 
+    // 0) Activate actor stage first via MLP forward to prove criticForward & gpiGnPropose
+    //    strictly attribute to "critic" and restore "actor" afterwards.
+    const aWidths = Float64Array.of(2, 1);
+    const aParams = Float64Array.of(0.5, -0.5, 0.1);
+    const aIn = Float64Array.of(1.0, 2.0);
+    const aSaved = new Float64Array(3), aOut = new Float64Array(1);
+    bridge.extra("forward", null, JSON.stringify([1, 2, 3, 3]), 3,
+      f64p(aWidths), f64p(aParams), f64p(aIn), f64p(aSaved), f64p(aOut));
+    const actorBefore = bridge.counts("actor");
+    assert.equal(actorBefore.bridge_forward_calls, 1);
+
     // 1) Critic MLP forward parity & calibrated trace.
     const widths = Int32Array.of(2, 2, 1);
-    const w1 = [0.6, -0.4, 0.3, 0.8];
-    const b1 = [0.1, -0.2];
-    const w2 = [0.7, -0.5];
-    const b2 = 0.25;
-    const params = Float64Array.of(...w1, ...b1, ...w2, b2);
+    const params = Float64Array.of(0.6, -0.4, 0.3, 0.8, 0.1, -0.2, 0.7, -0.5, 0.25);
     const stateLo = Float64Array.of(-2.0, -1.0);
     const stateHi = Float64Array.of(2.0, 3.0);
     const states = Float64Array.of(-0.5, 1.5, 1.25, -0.25, 0.0, 1.0);
@@ -362,7 +541,7 @@ test("07-f7-trace: calibrated bridge trace separates packing/parse/copy/grow/val
     );
     assert.equal(released, acquired, "criticForward releases all borrowed views");
     for (let i = 0; i < 3; i++) {
-      const ref = refCritic([states[2 * i], states[2 * i + 1]], [...stateLo], [...stateHi], w1, b1, w2, b2);
+      const ref = refCriticMlp([2, 2, 1], [...params], [states[2 * i], states[2 * i + 1]], [...stateLo], [...stateHi]);
       assert.ok(Math.abs(outW[i] - ref.w) < 1e-14);
       assert.ok(Math.abs(outLogit[i] - ref.logit) < 1e-14);
     }
@@ -377,7 +556,7 @@ test("07-f7-trace: calibrated bridge trace separates packing/parse/copy/grow/val
       assert.ok(Number.isFinite(cAfterCritic[`bridge_critic_forward_${k}`]) && cAfterCritic[`bridge_critic_forward_${k}`] >= 0, k);
     }
 
-    // 2) Full GPI GN proposal with mid-callback memory.grow(1) & separate stage attribution.
+    // 2) Full GPI GN proposal with mid-callback memory.grow(1), independent numerical parity & stage attribution.
     const n = 2, d = 1, m = 1;
     const lo = Float64Array.of(-2.0), hi = Float64Array.of(2.0);
     const origins = Float64Array.of(0.0, 0.0);
@@ -399,7 +578,7 @@ test("07-f7-trace: calibrated bridge trace separates packing/parse/copy/grow/val
       n, d, m, hasLogit: false, hasQuad: false, hasCritic: false, hasCriticBounds: false,
     });
     let grewOnce = false;
-    const runPropose = (mode: "ok" | "throw" | "cancel_mid") => {
+    const runPropose = (mode: "ok" | "throw" | "cancel_mid" | "reentry") => {
       bridge.gpiGnPropose(
         meta,
         (_phase, ids, cmds, emit) => {
@@ -407,6 +586,10 @@ test("07-f7-trace: calibrated bridge trace separates packing/parse/copy/grow/val
           if (mode === "cancel_mid") {
             signal.aborted = true;
             throw new Error("CANCELLED");
+          }
+          if (mode === "reentry") {
+            // Reentrant invocation on the active gpiGnPropose callback slot must fail closed.
+            runPropose("ok");
           }
           if (!grewOnce && memoryRef) {
             const old = memoryRef.buffer;
@@ -434,8 +617,17 @@ test("07-f7-trace: calibrated bridge trace separates packing/parse/copy/grow/val
     runPropose("ok");
     assert.equal(released, acquired, "gpiGnPropose releases all borrowed views");
     assert.equal(grewOnce, true);
-    assert.deepEqual([...resRsn], [0, 0], "both rows accepted (REASON_ACCEPTED=0)");
-    assert.ok(resGn[0] > 0 && resGn[1] > 0);
+    for (let r = 0; r < n; r++) {
+      const ref = refGpiGnProposeRow({
+        x: [origins[r]], lo: [...lo], hi: [...hi], incAction: [incAct[r]], hasLogit: false,
+        evalStep: u => ({ y: [0], g: (u[0] - 0.25) ** 2 + 0.2, term: true, w: 0, logit: 0 }),
+      });
+      assert.equal(resRsn[r], ref.reason, `row ${r} reason parity`);
+      assert.equal(resEv[r], ref.evals, `row ${r} eval count parity`);
+      assert.ok(Math.abs(resAct[r] - ref.action[0]) <= 1e-12, `row ${r} action parity`);
+      assert.ok(Math.abs(resSc[r] - ref.score) <= 1e-12, `row ${r} score parity`);
+      assert.ok(Math.abs(resGn[r] - ref.gain) <= 1e-12, `row ${r} gain parity`);
+    }
     const cAfterGn = bridge.counts("critic");
     assert.equal(cAfterGn.bridge_gpiGnPropose_calls, 1);
     assert.equal(cAfterGn.bridge_gpiGnPropose_rows, n);
@@ -459,15 +651,39 @@ test("07-f7-trace: calibrated bridge trace separates packing/parse/copy/grow/val
     for (const k of ["parse_us", "packing_us", "copy_us", "kernel_us", "validation_us", "transitions_us"]) {
       assert.ok(Number.isFinite(cAfterGn[`bridge_gpi_gn_${k}`]) && cAfterGn[`bridge_gpi_gn_${k}`] >= 0, k);
     }
-    assert.deepEqual(bridge.counts("actor"), {}, "GPI GN and critic forward never leak into actor stage");
+    assert.deepEqual(bridge.counts("actor"), actorBefore, "criticForward and gpiGnPropose never leak into actor stage");
 
-    // 3) Calibrated failure & cancellation: aborted calls credit zero counters and leak zero views.
+    // 3) Pre-Wasm fail-closed output buffer length checks (undersized & oversized), reentry, failure & cancellation.
+    assert.throws(() => bridge.criticForward(
+      JSON.stringify({ n: 3, d: 2 }), i32p(widths), f64p(params), f64p(states), null, null,
+      f64p(new Float64Array(2)), f64p(outLogit),
+    ), /WASM_EXTRA_CRITIC_GEOMETRY/);
+    assert.throws(() => bridge.criticForward(
+      JSON.stringify({ n: 3, d: 2 }), i32p(widths), f64p(params), f64p(states), null, null,
+      f64p(outW), f64p(new Float64Array(5)),
+    ), /WASM_EXTRA_CRITIC_GEOMETRY/);
+    assert.throws(() => bridge.gpiGnPropose(
+      meta, () => { throw new Error("MUST_NOT_RUN_CALLBACK"); },
+      [lo, hi, origins, incAct, incY, incG, incW, incL].map(f64p),
+      [incTerm, incValid].map(i32p),
+      [new Float64Array(1), resSc, resGn].map(f64p),
+      [resRsn, resEv, resRej, resTel].map(i32p),
+    ), /WASM_EXTRA_GPI_GN_GEOMETRY/);
+    assert.throws(() => bridge.gpiGnPropose(
+      meta, () => { throw new Error("MUST_NOT_RUN_CALLBACK"); },
+      [lo, hi, origins, incAct, incY, incG, incW, incL].map(f64p),
+      [incTerm, incValid].map(i32p),
+      [resAct, resSc, resGn].map(f64p),
+      [resRsn, resEv, resRej, new Int32Array(12)].map(i32p),
+    ), /WASM_EXTRA_GPI_GN_GEOMETRY/);
+
     assert.throws(() => bridge.criticForward("{bad", i32p(widths), f64p(params), f64p(states), null, null, f64p(outW), f64p(outLogit)),
       /WASM_EXTRA_CRITIC_GEOMETRY/);
     assert.throws(() => bridge.gpiGnPropose("{bad", () => {}, [], [], [], []), /WASM_EXTRA_GPI_GN_GEOMETRY/);
+    assert.throws(() => runPropose("reentry"), /WASM_CALLBACK_REENTRY/);
     assert.throws(() => runPropose("throw"), /HOST_CB_BOOM/);
-    assert.equal(released, acquired, "failed calls release all borrowed views");
-    assert.deepEqual(bridge.counts("critic"), cAfterGn, "failed calls credit zero counters");
+    assert.equal(released, acquired, "failed/reentrant/invalid-output calls release all borrowed views");
+    assert.deepEqual(bridge.counts("critic"), cAfterGn, "failed/reentrant/invalid-output calls credit zero counters");
 
     // Mid-callback cancellation.
     assert.throws(() => runPropose("cancel_mid"), /CANCELLED/);
@@ -481,6 +697,18 @@ test("07-f7-trace: calibrated bridge trace separates packing/parse/copy/grow/val
     assert.throws(() => runPropose("ok"), /CANCELLED/);
     assert.equal(released, acquired);
     assert.deepEqual(bridge.counts("critic"), cAfterGn, "cancelled calls credit zero counters");
+
+    // Use-after-close must fail closed without allocating or crediting counters.
+    signal.aborted = false;
+    bridge.close();
+    assert.equal(bridge.available("criticForward"), false);
+    assert.equal(bridge.available("gpiGnPropose"), false);
+    assert.throws(() => bridge.criticForward(
+      JSON.stringify({ n: 3, d: 2 }), i32p(widths), f64p(params), f64p(states), null, null, f64p(outW), f64p(outLogit),
+    ), /WASM_EXTRA_CLOSED/);
+    assert.throws(() => runPropose("ok"), /WASM_EXTRA_CLOSED/);
+    assert.equal(released, acquired, "use-after-close releases all borrowed views");
+    assert.deepEqual(bridge.counts("critic"), cAfterGn, "use-after-close credits zero counters");
   } finally {
     bridge.close();
     runtime.endTask(opts.taskId);
@@ -508,7 +736,7 @@ test("07-f7-gpi-gn-full: full GPI GN ABI parity, execution order, terminal cross
     // Scenario A: 2D state, 2D action, frozen critic MLP evaluated natively in Rust,
     // quadratic trapezoidal stage residual, clipped boundary stencil, rank-1 singular Jacobian
     // (row 1 depends only on u0 + u1), terminal crossing with hasLogit=true (row 2), and
-    // incumbent tie-break / backtracking rejection (row 3 already optimal).
+    // incumbent tie-break / flat derivative (row 3 already optimal).
     const n = 4, d = 2, m = 2;
     const lo = Float64Array.of(-1.0, -1.0);
     const hi = Float64Array.of(1.0, 1.0);
@@ -516,7 +744,7 @@ test("07-f7-gpi-gn-full: full GPI GN ABI parity, execution order, terminal cross
       0.2, -0.1,   // row 0: boundary u_inc = [1, -1] (one-sided clipped stencil)
       0.1, 0.2,    // row 1: rank-1 singular Jacobian in (u0 + u1)
       0.06, 0.0,   // row 2: y0 = 0.06 - 0.3*0.13333 = 0.020001 -> +h stencil crosses |y0| <= 0.02!
-      0.0, 0.0,    // row 3: incumbent already at exact optimum -> backtracking rejected / flat derivative preserves incumbent
+      0.0, 0.0,    // row 3: incumbent already at exact optimum -> flat derivative (reason=5)
     );
     const incAct = Float64Array.of(
       1.0, -1.0,
@@ -525,7 +753,6 @@ test("07-f7-gpi-gn-full: full GPI GN ABI parity, execution order, terminal cross
       0.0, 0.0,
     );
 
-    // Frozen critic MLP: widths [2, 2, 1] -> smooth positive logit for non-zero y.
     const cWidths = Int32Array.of(2, 2, 1);
     const cParams = Float64Array.of(
       1.0, -1.0, 0.5, 0.5,  // W1 (2x2)
@@ -537,6 +764,7 @@ test("07-f7-gpi-gn-full: full GPI GN ABI parity, execution order, terminal cross
     const cHi = Float64Array.of(2.0, 2.0);
 
     // Quadratic stage matrices: Lq = I_2, Lr = 0.5 * I_2, x_ref = 0, u_ref = 0, dt = 0.5.
+    // Exact trapezoidal stage cost matching QuadStage: dt * (0.5*||Lq*x||^2 + 0.5*||Lq*y||^2 + ||Lr*u||^2).
     const dt = 0.5, costFloor = 0.0;
     const lq = Float64Array.of(1, 0, 0, 1);
     const lr = Float64Array.of(0.5, 0, 0, 0.5);
@@ -547,7 +775,6 @@ test("07-f7-gpi-gn-full: full GPI GN ABI parity, execution order, terminal cross
       const x0 = origins[2 * r], x1 = origins[2 * r + 1];
       let y0: number, y1: number;
       if (r === 1) {
-        // Rank-1 coupling in u: depends only on s = u0 + u1.
         const s = u0 + u1;
         y0 = x0 + 0.5 * s;
         y1 = x1 + 0.25 * s;
@@ -555,14 +782,15 @@ test("07-f7-gpi-gn-full: full GPI GN ABI parity, execution order, terminal cross
         y0 = x0 - 0.3 * u0;
         y1 = x1 - 0.3 * u1;
       }
-      const qx = 0.5 * (x0 * x0 + x1 * x1);
-      const qy = 0.5 * (y0 * y0 + y1 * y1);
+      const qx = x0 * x0 + x1 * x1;
+      const qy = y0 * y0 + y1 * y1;
       const ru = 0.25 * (u0 * u0 + u1 * u1);
       const g = dt * (0.5 * (qx + qy) + ru);
       const term = r === 2 && Math.abs(y0) <= 0.02 ? 1 : (r === 3 && Math.abs(u0) < 1e-12 && Math.abs(u1) < 1e-12 ? 1 : 0);
       return { y0, y1, g, term };
     };
 
+    // Compute incumbent critic values using the INDEPENDENT JS reference (never bridge.criticForward).
     const incY = new Float64Array(n * d);
     const incG = new Float64Array(n);
     const incW = new Float64Array(n);
@@ -575,17 +803,11 @@ test("07-f7-gpi-gn-full: full GPI GN ABI parity, execution order, terminal cross
       incY[2 * r + 1] = st.y1;
       incG[r] = st.g;
       incTerm[r] = st.term;
+      const cRef = refCriticMlp([...cWidths], [...cParams], [st.y0, st.y1], [...cLo], [...cHi]);
+      incW[r] = st.term ? 0.0 : cRef.w;
+      incL[r] = cRef.logit;
     }
     assert.equal(incTerm[2], 0, "row 2 incumbent starts non-terminal right outside |y0| <= 0.02");
-    // Evaluate incumbent critic values using native criticForward for exact frozen weights.
-    const tmpW = new Float64Array(n), tmpL = new Float64Array(n);
-    bridge.criticForward(
-      JSON.stringify({ n, d }), i32p(cWidths), f64p(cParams), f64p(incY), f64p(cLo), f64p(cHi), f64p(tmpW), f64p(tmpL),
-    );
-    for (let r = 0; r < n; r++) {
-      incW[r] = incTerm[r] ? 0.0 : tmpW[r];
-      incL[r] = tmpL[r];
-    }
 
     const phases: number[] = [];
     let sawTerminalCrossOnStencil = false;
@@ -635,23 +857,37 @@ test("07-f7-gpi-gn-full: full GPI GN ABI parity, execution order, terminal cross
     for (let i = 0; i < firstTrialIdx; i++) assert.equal(phases[i], 0);
     for (let i = firstTrialIdx; i < phases.length; i++) assert.equal(phases[i], 1);
 
-    // Verify native critic MLP ran inside Rust, terminal crossing succeeded cleanly,
-    // boundary and rank-1 singular rows accepted, and already-optimal row 3 kept incumbent.
+    // Strict numerical parity against independent JS oracle across all 4 rows.
     assert.equal(sawTerminalCrossOnStencil, true, "row 2 stencil genuinely crossed into terminal target");
     assert.ok(outTel[6] > 0, "native critic MLP rows evaluated inside Rust");
+    for (let r = 0; r < n; r++) {
+      const ref = refGpiGnProposeRow({
+        x: [origins[2 * r], origins[2 * r + 1]],
+        lo: [...lo],
+        hi: [...hi],
+        incAction: [incAct[2 * r], incAct[2 * r + 1]],
+        hasLogit: true,
+        quad: { dt, floor: costFloor, lq: [...lq], lr: [...lr], xRef: [...xRef], uRef: [...uRef] },
+        evalStep: u => {
+          const st = stepRow(r, u[0], u[1]);
+          const cRef = refCriticMlp([...cWidths], [...cParams], [st.y0, st.y1], [...cLo], [...cHi]);
+          return { y: [st.y0, st.y1], g: st.g, term: st.term !== 0, w: st.term ? 0 : cRef.w, logit: cRef.logit };
+        },
+      });
+      assert.equal(outRsn[r], ref.reason, `row ${r} exact reason parity`);
+      assert.equal(outEv[r], ref.evals, `row ${r} exact evals parity`);
+      assert.ok(Math.abs(outAct[2 * r] - ref.action[0]) <= 1e-12, `row ${r} u0 parity`);
+      assert.ok(Math.abs(outAct[2 * r + 1] - ref.action[1]) <= 1e-12, `row ${r} u1 parity`);
+      assert.ok(Math.abs(outSc[r] - ref.score) <= 1e-12, `row ${r} score parity`);
+      assert.ok(Math.abs(outGn[r] - ref.gain) <= 1e-12, `row ${r} gain parity`);
+    }
     assert.equal(outRsn[0], 0, "clipped one-sided boundary row accepted (REASON_ACCEPTED=0)");
     assert.equal(outRsn[1], 0, "rank-1 singular Jacobian row solved with LM damping and accepted");
-    assert.notEqual(outRsn[2], 3, "terminal crossing with hasLogit=true must not fail with REASON_NONFINITE_RESIDUAL=3");
-    assert.ok(outRsn[2] === 0 || outRsn[2] === 8, `terminal-crossing row produced valid outcome (${outRsn[2]})`);
-    assert.ok(outRsn[3] === 5 || outRsn[3] === 8, `optimal incumbent preserved without false accept (${outRsn[3]})`);
+    assert.notEqual(outRsn[2], 3, "terminal crossing with hasLogit=true never fails with REASON_NONFINITE_RESIDUAL");
+    assert.equal(outRsn[3], 5, "optimal incumbent stops at REASON_FLAT_DERIVATIVE=5");
     assert.equal(outAct[6], 0.0);
     assert.equal(outAct[7], 0.0);
     assert.equal(outGn[3], 0.0);
-    assert.ok(outGn[0] > 0 && outGn[1] > 0);
-    for (let i = 0; i < n * m; i++) {
-      const boundIdx = i % m;
-      assert.ok(outAct[i] >= lo[boundIdx] && outAct[i] <= hi[boundIdx], "actions stay within bounds");
-    }
 
     // Typed-only ops must fail closed if dispatched via generic extra().
     assert.throws(() => bridge.extra("gpiGnPropose", null, "[1,1,1]", 0), /WASM_EXTRA_USE_TYPED_INVOKE/);

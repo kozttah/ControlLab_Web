@@ -210,6 +210,7 @@ export function openMeshlessExtras(ex: Exports, check: () => void, trace: Meshle
       entry = cell;
       registry.set(name, cell);
     }
+    if (entry.fn !== undefined) throw new Error("WASM_CALLBACK_REENTRY");
     entry.fn = fn;
     return entry;
   };
@@ -446,10 +447,12 @@ export function openMeshlessExtras(ex: Exports, check: () => void, trace: Meshle
     d: number,
     critic: GpiGnCriticMlpSpec,
     states: Float64Array,
+    outputLengths: readonly [number, number],
     writeOutputs: (w: Float64Array, logit: Float64Array) => void,
     parseUs = 0,
   ): void {
     check();
+    if (closed) throw new Error("WASM_EXTRA_CLOSED");
     const fn = ex[names.criticForward];
     if (typeof fn !== "function") throw new Error("WASM_EXTRA_UNAVAILABLE");
     const validateAt = performance.now();
@@ -460,6 +463,7 @@ export function openMeshlessExtras(ex: Exports, check: () => void, trace: Meshle
       layers < 2 || layers > 10 ||
       critic.widths[0] !== d || critic.widths[layers - 1] !== 1 ||
       states.length !== n * d ||
+      outputLengths[0] !== n || outputLengths[1] !== n ||
       Boolean(critic.stateLo) !== Boolean(critic.stateHi) ||
       (critic.stateLo && critic.stateLo.length !== d) ||
       (critic.stateHi && critic.stateHi.length !== d)
@@ -543,10 +547,12 @@ export function openMeshlessExtras(ex: Exports, check: () => void, trace: Meshle
 
   function invokeGpiGnPropose(
     spec: GpiGnProposeSpec,
+    outputLengths: readonly [number, number, number, number, number, number, number],
     callback: GpiGnBridgeCallback,
     writeOutputs: (out: GpiGnProposeOutputs) => void,
   ): void {
     check();
+    if (closed) throw new Error("WASM_EXTRA_CLOSED");
     const fn = ex[names.gpiGnPropose];
     if (typeof fn !== "function" || !table) throw new Error("WASM_EXTRA_GPI_GN_UNAVAILABLE");
     const validateAt = performance.now();
@@ -563,7 +569,14 @@ export function openMeshlessExtras(ex: Exports, check: () => void, trace: Meshle
       spec.incW.length !== n ||
       spec.incLogit.length !== n ||
       spec.incTerminal.length !== n ||
-      spec.incValid.length !== n
+      spec.incValid.length !== n ||
+      outputLengths[0] !== n * m ||
+      outputLengths[1] !== n ||
+      outputLengths[2] !== n ||
+      outputLengths[3] !== n ||
+      outputLengths[4] !== n ||
+      outputLengths[5] !== n * 7 ||
+      outputLengths[6] !== 8
     ) {
       throw new Error("WASM_EXTRA_GPI_GN_GEOMETRY");
     }
@@ -833,6 +846,7 @@ export function openMeshlessExtras(ex: Exports, check: () => void, trace: Meshle
     residentAvailable, invalidateResident, retireResident, residentCall, invokeResident,
     invokeCriticForward, invokeGpiGnPropose,
     available: (name: MeshlessExtraOperation) =>
+      !closed &&
       typeof ex[names[name]] === "function" &&
       (!(name === "greedy" || name === "gn" || name === "gpiGnPropose") || !!table),
 

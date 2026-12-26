@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <title>WP-EPI-23 (N6) · Piloto Isolado de Prévia da Bancada</title>
+  <style>
+    body { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; margin: 20px; background: #0f172a; color: #e2e8f0; }
+    .pass { color: #4ade80; font-weight: bold; }
+    .fail { color: #f87171; font-weight: bold; }
+    pre { background: #1e293b; padding: 14px; border-radius: 8px; overflow: auto; }
+  </style>
+</head>
+<body>
+  <h2>WP-EPI-23 (N6) · Piloto Isolado de Prévia da Bancada</h2>
+  <div id="status">Executando...</div>
+  <pre id="out"></pre>
+  <script type="module">
+    import {
+      probeEpiPreviewCapability,
+      verifyCompiledSystemOnGPU,
+      runEpiPreviewSession,
+    } from "./workbench_preview_session.mjs";
+
+    const statusEl = document.getElementById("status");
+    const outEl = document.getElementById("out");
+    const ok = (c, m) => { if (!c) throw new Error("ASSERT FAIL: " + m); };
+
+    async function run() {
+      // 1. Sonda de capacidade real (identifica explicitamente software/SwiftShader vs GPU física)
+      const probe = await probeEpiPreviewCapability({ requirePhysicalGpu: false });
+      ok(probe.available === true, "WebGPU funcional necessário para o piloto N6");
+
+      // 2. Verificação WebGPU funcional do compilador seguro AST -> WGSL:
+      //    (a) `meshlessThermalExample` (6 zonas térmicas não lineares);
+      //    (b) `sinc_rad` e `cos1m_div_u` próximos da origem (sem cancelamento catastrófico FP32).
+      const device = await probe._adapter.requestDevice();
+      let astGpuCheck;
+      let astTrigNearCheck;
+      let astTrigMacroCheck;
+      try {
+        const conductance = [0.85, 1.1, 0.92, 0.72, 1.2, 1.0];
+        const leakage = [0.20, 0.16, 0.24, 0.14, 0.22, 0.18];
+        const states = ["x1", "x2", "x3", "x4", "x5", "x6"];
+        const actions = ["u1", "u2"];
+        const dynamics = states.map((name, i) => {
+          const prev = (i + 5) % 6;
+          const next = (i + 1) % 6;
+          const left = `(${states[prev]}-${name})`;
+          const right = `(${states[next]}-${name})`;
+          const act = i === 0 ? "+1.6*u1" : i === 3 ? "+1.6*u2" : "";
+          return `${conductance[prev]}*${left}+${conductance[i]}*${right}+0.16*(${left}^3+${right}^3)-${leakage[i]}*${name}${act}`;
+        });
+        const costExpr = "0.4 + 0.35*(x1^2+x2^2+x3^2+x4^2+x5^2+x6^2)/6 + 0.2*(u1^2+u2^2)/2";
+        astGpuCheck = await verifyCompiledSystemOnGPU(
+          device,
+          { stateNames: states, actionNames: actions, dynamics, costExpr },
+          { sampleCount: 64, seed: 4242 }
+        );
+
+        const trigNearVals = [0, 1e-5, 2e-4, -2e-4, 1e-3, -1e-3, 1e-2];
+        astTrigNearCheck = await verifyCompiledSystemOnGPU(
+          device,
+          {
+            stateNames: ["x1"],
+            actionNames: ["u1"],
+            dynamics: ["sinc_rad(x1) + cos1m_div_u(u1)"],
+            costExpr: "1 + abs(cos1m_div_u(u1))",
+          },
+          {
+            customSamples: {
+              count: trigNearVals.length,
+              xData: trigNearVals,
+              uData: trigNearVals,
+            },
+          }
+        );
+
+        const trigMacroVals = [0.25, 0.5, -0.5, 1.0];
+        astTrigMacroCheck = await verifyCompiledSystemOnGPU(
+          device,
+          {
+            stateNames: ["x1"],
+            actionNames: ["u1"],
+            dynamics: ["sinc_rad(x1) + cos1m_div_u(u1)"],
+            costExpr: "1 + abs(cos1m_div_u(u1))",
+          },
+          {
+            customSamples: {
+              count: trigMacroVals.length,
+              xData: trigMacroVals,
+              uData: trigMacroVals,
+            },
+          }
+        );
+      } finally {
+        device.destroy();
+      }
+      ok(astGpuCheck.nonFiniteCount === 0 && astGpuCheck.leakedBuffers === 0, "AST->WGSL térmico inválido ou vazou buffers");
+      ok(astGpuCheck.maxRhsDiff < 1e-5, `maxRhsDiff=${astGpuCheck.maxRhsDiff} >= 1e-5`);
+      ok(astGpuCheck.maxCostDiff < 1e-5, `maxCostDiff=${astGpuCheck.maxCostDiff} >= 1e-5`);
+      ok(astTrigNearCheck.nonFiniteCount === 0 && astTrigNearCheck.leakedBuffers === 0, "AST->WGSL trig próximo da origem inválido ou vazou buffers");
+      ok(astTrigNearCheck.maxRhsDiff < 1e-6, `trig near maxRhsDiff=${astTrigNearCheck.maxRhsDiff} >= 1e-6`);
+      ok(astTrigNearCheck.maxCostDiff < 1e-6, `trig near maxCostDiff=${astTrigNearCheck.maxCostDiff} >= 1e-6`);
+      ok(astTrigMacroCheck.nonFiniteCount === 0 && astTrigMacroCheck.leakedBuffers === 0, "AST->WGSL trig macro inválido ou vazou buffers");
+      // Norma WGSL §17.5.20 especifica erro de sin(f32) <= 2^-11 (~4.88e-4)
+      ok(astTrigMacroCheck.maxRhsDiff < 2e-4, `trig macro maxRhsDiff=${astTrigMacroCheck.maxRhsDiff} >= 2e-4`);
+      ok(astTrigMacroCheck.maxCostDiff < 2e-4, `trig macro maxCostDiff=${astTrigMacroCheck.maxCostDiff} >= 2e-4`);
+
+      // 3. Fluxo completo de prévia: treino FP32 -> arquivo -> críticos FP32 -> salvar/reabrir .ctrlab -> replay
+      const fullSession = await runEpiPreviewSession({
+        problem: "coupled_6x2",
+        basisType: "elm",
+        hiddenUnits: 24,
+        policies: 16,
+        generations: 8,
+        selectionPoints: 128,
+        testPoints: 64,
+        seed: 12345,
+        requirePhysicalGpu: false,
+      });
+      ok(fullSession.status === "completed", `fullSession status=${fullSession.status}`);
+      ok(fullSession.production_enabled === false, "production_enabled deve permanecer false");
+      ok(fullSession.maxRoundtripDiff === 0, `maxRoundtripDiff=${fullSession.maxRoundtripDiff} != 0`);
+      ok(
+        fullSession.inequalities.memoryLeChampViolations === 0 &&
+        fullSession.inequalities.switchLeFixedViolations === 0 &&
+        fullSession.screenViolations.memory_screen === 0 &&
+        fullSession.screenViolations.switch_screen === 0,
+        "violações de desigualdade no replay pós-.ctrlab"
+      );
+
+      // 4. Cancelamento cooperativo no meio do fluxo (após treino, antes do arquivo)
+      const ac = new AbortController();
+      const midCancel = await runEpiPreviewSession({
+        problem: "coupled_6x2",
+        basisType: "elm",
+        hiddenUnits: 24,
+        policies: 16,
+        generations: 2,
+        selectionPoints: 64,
+        testPoints: 32,
+        seed: 12345,
+        signal: ac.signal,
+        onProgress: (ev) => {
+          if (ev.stage === "train_start") ac.abort();
+        },
+      });
+      ok(midCancel.status === "cancelled", `midCancel status=${midCancel.status}`);
+      ok(midCancel.deviceDestroyed === true, "device deve ser destruído no cancelamento");
+
+      // 5. Fallback explícito sob requirePhysicalGpu quando adaptador é software/SwiftShader
+      const physicalGuardSession = await runEpiPreviewSession({
+        problem: "coupled_6x2",
+        requirePhysicalGpu: true,
+        generations: 1,
+      });
+      if (probe.isSoftwareAdapter) {
+        ok(
+          physicalGuardSession.status === "fallback_to_reference" &&
+          physicalGuardSession.reason === "software_adapter_rejected",
+          "SwiftShader deve cair em fallback_to_reference sob requirePhysicalGpu=true"
+        );
+      }
+
+      const report = {
+        package: "WP-EPI-23",
+        stage: "N6",
+        status: "PASS",
+        production_enabled: false,
+        probe: {
+          available: probe.available,
+          reason: probe.reason,
+          isSoftwareAdapter: probe.isSoftwareAdapter,
+          fallbackAdapter: probe.fallbackAdapter,
+          adapterSummary: probe.adapterSummary,
+        },
+        astWgslThermalGpuParity: astGpuCheck,
+        astWgslTrigNearOriginParity: astTrigNearCheck,
+        astWgslTrigMacroParity: astTrigMacroCheck,
+        fullPreviewSession: fullSession,
+        midRunCancellation: midCancel,
+        physicalGuardCheck: {
+          status: physicalGuardSession.status,
+          reason: physicalGuardSession.reason,
+          fallbackRequired: physicalGuardSession.fallbackRequired,
+        },
+      };
+
+      window.__EPI23_RESULTS = report;
+      document.body.dataset.status = "pass";
+      statusEl.innerHTML = `<span class="pass">PASS</span> · WP-EPI-23 (N6) concluído.`;
+      outEl.textContent = JSON.stringify(report, null, 2);
+    }
+
+    run().catch((err) => {
+      document.body.dataset.status = "fail";
+      statusEl.innerHTML = `<span class="fail">FAIL</span> · ${err.message}`;
+      outEl.textContent = err.stack || String(err);
+    });
+  </script>
+</body>
+</html>

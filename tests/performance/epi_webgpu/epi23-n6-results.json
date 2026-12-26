@@ -1,0 +1,303 @@
+{
+  "package": "WP-EPI-23",
+  "stage": "N6",
+  "status": "PASS",
+  "production_enabled": false,
+  "probe": {
+    "available": true,
+    "reason": "software_adapter_functional_only",
+    "isSoftwareAdapter": true,
+    "fallbackAdapter": true,
+    "adapterSummary": {
+      "vendor": "google",
+      "architecture": "swiftshader",
+      "device": "",
+      "description": ""
+    }
+  },
+  "astWgslThermalGpuParity": {
+    "d": 6,
+    "m": 2,
+    "sampleCount": 64,
+    "totalAstNodes": 223,
+    "maxRhsDiff": 3.5344505810996907e-07,
+    "maxCostDiff": 7.405349999878297e-08,
+    "nonFiniteCount": 0,
+    "buffersCreated": 6,
+    "leakedBuffers": 0
+  },
+  "astWgslTrigNearOriginParity": {
+    "d": 1,
+    "m": 1,
+    "sampleCount": 7,
+    "totalAstNodes": 10,
+    "maxRhsDiff": 3.553019900515153e-08,
+    "maxCostDiff": 3.700991202393311e-08,
+    "nonFiniteCount": 0,
+    "buffersCreated": 6,
+    "leakedBuffers": 0
+  },
+  "astWgslTrigMacroParity": {
+    "d": 1,
+    "m": 1,
+    "sampleCount": 4,
+    "totalAstNodes": 10,
+    "maxRhsDiff": 0.00013105381625977408,
+    "maxCostDiff": 4.9090544205654396e-05,
+    "nonFiniteCount": 0,
+    "buffersCreated": 6,
+    "leakedBuffers": 0
+  },
+  "fullPreviewSession": {
+    "status": "completed",
+    "reason": "software_adapter_functional_only",
+    "production_enabled": false,
+    "fallbackRequired": false,
+    "isSoftwareAdapter": true,
+    "adapterSummary": {
+      "vendor": "google",
+      "architecture": "swiftshader",
+      "device": "",
+      "description": ""
+    },
+    "trainMs": 4089.60000000149,
+    "estimatedBytes": 179892,
+    "actorCount": 4,
+    "actorIds": [
+      "C",
+      "S2",
+      "S8",
+      "S4"
+    ],
+    "ctrlabBytes": 17915,
+    "ctrlabSha256": "accc1c762de450026fb5278d8764b166f70cc31d8ea844f3624849187851451b",
+    "manifest": {
+      "format": "ctrlab",
+      "schema_version": "1.0.0",
+      "app_version": "2.0.0-preview.epi-n6",
+      "created_at": "2026-12-26T11:09:00.307Z",
+      "modified_at": "2026-12-26T11:09:00.307Z",
+      "project_id": "preview-coupled_6x2-elm",
+      "project_revision": 1,
+      "hashes": {
+        "optimal_control/epi_mono_archive.json": "5b0e1fd5d245fc70eeaea0973219a14a4a0ec64e7f5f08f1f4aba375c53d40a8",
+        "optimal_control/epi_mono_critics.json": "0dbcf56c6abfb813f1efe5e3b9cb01d1026b2d6758ba210c864eafdab0e13e7f"
+      },
+      "capabilities": {
+        "required_features": [
+          "epi_mono_archive_experimental_v1"
+        ],
+        "optional_features": [
+          "epi_mono_critics_fp32_v1"
+        ],
+        "max_uncompressed_bytes": 16777216,
+        "max_members": 32
+      },
+      "contents": {
+        "optimal_control_epi_archive": "optimal_control/epi_mono_archive.json",
+        "optimal_control_epi_critics": "optimal_control/epi_mono_critics.json"
+      },
+      "provenance": {
+        "problem": "coupled_6x2",
+        "basisType": "elm",
+        "seed": 12345,
+        "isSoftwareAdapter": true,
+        "kernelVersion": "epi16-bellman-envelope-v1",
+        "archive_schema": "epi-mono-archive/1",
+        "production_enabled": false
+      }
+    },
+    "maxRoundtripDiff": 0,
+    "inequalities": {
+      "memoryLeChampViolations": 0,
+      "switchLeFixedViolations": 0,
+      "firstMemoryViolation": null,
+      "firstSwitchViolation": null
+    },
+    "screenViolations": {
+      "memory_screen": 0,
+      "switch_screen": 0
+    },
+    "modes": {
+      "champ": {
+        "mode": "champ",
+        "count": 64,
+        "arrivals": 64,
+        "exits": 0,
+        "timeouts": 0,
+        "invalids": 0,
+        "stayStrictCount": 64,
+        "stayToleratedCount": 64,
+        "meanPhysicalCost": 0.5350121118692236,
+        "meanHarmonicAll": 0.3063409544548015,
+        "meanQueries": 0,
+        "meanSwitches": 0,
+        "elapsedMs": 8.399999998509884,
+        "vsChamp": {
+          "better": 0,
+          "equal": 64,
+          "worse": 0,
+          "lostArrivals": 0,
+          "maxWorseDeltaJ": 0,
+          "p95DeltaJ": 0,
+          "worstOriginIdx": -1
+        },
+        "vsFixed": {
+          "better": 0,
+          "equal": 18,
+          "worse": 46,
+          "lostArrivals": 0,
+          "maxWorseDeltaJ": 0.18041934296674056,
+          "p95DeltaJ": 0.08335043842839507,
+          "worstOriginIdx": 42
+        }
+      },
+      "memory": {
+        "mode": "memory",
+        "count": 64,
+        "arrivals": 64,
+        "exits": 0,
+        "timeouts": 0,
+        "invalids": 0,
+        "stayStrictCount": 64,
+        "stayToleratedCount": 64,
+        "meanPhysicalCost": 0.518905535236655,
+        "meanHarmonicAll": 0.30104744642156683,
+        "meanQueries": 20.328125,
+        "meanSwitches": 0.5,
+        "elapsedMs": 93,
+        "vsChamp": {
+          "better": 41,
+          "equal": 23,
+          "worse": 0,
+          "lostArrivals": 0,
+          "maxWorseDeltaJ": 0,
+          "p95DeltaJ": 0,
+          "worstOriginIdx": -1
+        },
+        "vsFixed": {
+          "better": 15,
+          "equal": 25,
+          "worse": 24,
+          "lostArrivals": 0,
+          "maxWorseDeltaJ": 0.09821952382829924,
+          "p95DeltaJ": 0.04248755366282131,
+          "worstOriginIdx": 13
+        }
+      },
+      "fixed": {
+        "mode": "fixed",
+        "count": 64,
+        "arrivals": 64,
+        "exits": 0,
+        "timeouts": 0,
+        "invalids": 0,
+        "stayStrictCount": 64,
+        "stayToleratedCount": 64,
+        "meanPhysicalCost": 0.5131157250550287,
+        "meanHarmonicAll": 0.29916997024474634,
+        "meanQueries": 3.6875,
+        "meanSwitches": 0,
+        "elapsedMs": 39,
+        "vsChamp": {
+          "better": 46,
+          "equal": 18,
+          "worse": 0,
+          "lostArrivals": 0,
+          "maxWorseDeltaJ": 0,
+          "p95DeltaJ": 0,
+          "worstOriginIdx": -1
+        },
+        "vsFixed": {
+          "better": 0,
+          "equal": 64,
+          "worse": 0,
+          "lostArrivals": 0,
+          "maxWorseDeltaJ": 0,
+          "p95DeltaJ": 0,
+          "worstOriginIdx": -1
+        }
+      },
+      "switch": {
+        "mode": "switch",
+        "count": 64,
+        "arrivals": 64,
+        "exits": 0,
+        "timeouts": 0,
+        "invalids": 0,
+        "stayStrictCount": 64,
+        "stayToleratedCount": 64,
+        "meanPhysicalCost": 0.5099820747380583,
+        "meanHarmonicAll": 0.2980018739747936,
+        "meanQueries": 37.875,
+        "meanSwitches": 0.546875,
+        "elapsedMs": 168.40000000223517,
+        "vsChamp": {
+          "better": 54,
+          "equal": 10,
+          "worse": 0,
+          "lostArrivals": 0,
+          "maxWorseDeltaJ": 0,
+          "p95DeltaJ": 0,
+          "worstOriginIdx": -1
+        },
+        "vsFixed": {
+          "better": 30,
+          "equal": 34,
+          "worse": 0,
+          "lostArrivals": 0,
+          "maxWorseDeltaJ": 0,
+          "p95DeltaJ": 0,
+          "worstOriginIdx": -1
+        }
+      },
+      "switch_screen": {
+        "mode": "switch_screen",
+        "approximate": false,
+        "count": 64,
+        "arrivals": 64,
+        "exits": 0,
+        "timeouts": 0,
+        "invalids": 0,
+        "stayStrictCount": 64,
+        "stayToleratedCount": 64,
+        "meanPhysicalCost": 0.5246818677580857,
+        "meanHarmonicAll": 0.30337430796571496,
+        "meanQueries": 6.96875,
+        "meanCriticCalls": 38.875,
+        "meanSwitches": 0.28125,
+        "confirmationsTriggered": 223,
+        "confirmationsRejected": 188,
+        "elapsedMs": 42.80000000074506,
+        "vsChamp": {
+          "better": 24,
+          "equal": 40,
+          "worse": 0,
+          "lostArrivals": 0,
+          "maxWorseDeltaJ": 0
+        },
+        "vsFixed": {
+          "better": 6,
+          "equal": 24,
+          "worse": 34
+        }
+      }
+    },
+    "deviceDestroyed": true,
+    "elapsedMs": 5266.699999999255
+  },
+  "midRunCancellation": {
+    "status": "cancelled",
+    "reason": "cancelled_at_after_train",
+    "production_enabled": false,
+    "fallbackRequired": false,
+    "deviceDestroyed": true,
+    "elapsedMs": 2480.800000000745
+  },
+  "physicalGuardCheck": {
+    "status": "fallback_to_reference",
+    "reason": "software_adapter_rejected",
+    "fallbackRequired": true
+  },
+  "consoleWarnings": 0
+}

@@ -278,6 +278,17 @@
       "base": "74488480b22218e6034b922a6c7b3a290ef77ebf",
       "harness": "epi22_scale_n5.html",
       "evidence": "2026-12-24 F9 accepted (10/10 Apêndice E). Chromium/SwiftShader PASS epi22_scale_n5.html (consoleWarnings=0) e ControlLab_EPI_N5_Hardware_Suite.html (ControlLab-suite/5, HTML SHA-256 35182f5918859efceae60c36482031b5b98c91b708f849d9d9ee4df439f2c0f6, scriptHash c9d93a050eca87b98ef2d3864184ea99f870a9ac14a4bf68ff1aac8268b4f476, status=complete, errors=0, warns=0, 6 casos). 0 violações de memory<=champ, switch<=fixed, memory_screen<=champ e switch_screen<=champ em f64/256, f32/64 (acordo 100%, maxDiff<=3.08e-7) e substeps=8/8 (maxDiff<=1.57e-10). coupled_12x4 ELM (3 atores, 270 KB): champ 0.643666 -> memory 0.627991 (-2.44%) -> switch 0.624631 (-2.96%, 189 melhoras, 0 pioras) -> switch_screen 0.634801. coupled_20x4 ELM (5 atores, 334 KB): champ 0.942220 -> memory 0.936446 -> switch 0.925579 (-1.77%, 204 melhoras, 0 pioras) -> switch_screen 0.938923. undamped_6x3 ELM sc1.0 (0.529178, 250/256) e sc0.5 (0.609994, 249/256): filtro de segurança rejeitou especialistas com saída e preservou C (1 ator, 0 violações). Ver epi22-n5-results.json."
+    },
+    {
+      "id": "WP-EPI-23",
+      "status": "ACCEPTED_BY_F9",
+      "depends": [
+        "WP-EPI-22"
+      ],
+      "acceptance": "N6 Bancada (Piloto Isolado de Prévia e Pacote de Coordenação): implementar compilador seguro AST->WGSL + oráculo f64 compatível com a gramática de optimal_rust_contract.py (validado em GPU real sobre meshlessThermalExample), sessão de prévia cancelável via AbortSignal com detecção tipada de fallback/software e liberação garantida em finally, persistência ZIP .ctrlab v1.0.0 conforme ctrlab_manifest.schema.json com SHA-256 e round-trip bit-exato de replay, e revisão pós-N6 de INTEGRATION_PROPOSAL.md preservando isolamento total e production_enabled=false.",
+      "base": "9ff3492",
+      "harness": "epi23_n6_workbench_pilot.html",
+      "evidence": "2026-12-26 F9 accepted (10/10 Apêndice E, após reauditoria de B-1..B-3 e R-1..R-4). verify_n6_node.mjs PASS (exit 0): AST->WGSL seguro alinhado a OPCODE_TO_ID (meshlessThermalExample 223 nós, 7 rejeições adversariais, expoentes [-6,6], Taylor 3 termos até 5e-2f + 2*sin^2(v/2)/v); .ctrlab ZIP STORE v1.0.0 conforme ctrlab_manifest.schema.json (cobertura SHA-256 1-para-1, Object.create(null), bypass hashes:{} e 4 caminhos maliciosos rejeitados, production_enabled=false imutável, Python zipfile.ZipFile.testzip()+SHA-256 OK); cancelamento e rejeição de software_adapter_rejected / adapter_unidentified sob requirePhysicalGpu=true. Chromium/SwiftShader PASS epi23_n6_workbench_pilot.html (consoleWarnings=0, WebGPU funcional; GPU física pendente): thermal maxRhsDiff=3.53e-7/maxCostDiff=7.41e-8, trigNear maxRhsDiff=3.55e-8, trigMacro maxRhsDiff=1.31e-4, leakedBuffers=0 (medido pós-finally); fluxo completo treino->arquivo->críticos->.ctrlab(17915 B)->reabertura->replay com maxRoundtripDiff=0 e 0 violações; cancelamento mid-run (cancelled_at_after_train, deviceDestroyed=true). INTEGRATION_PROPOSAL.md revisada pós-N6 com mapa de superfícies compartilhadas; isolamento total e production_enabled=false mantidos. Ver epi23-n6-results.json."
     }
   ],
   "reopening": {

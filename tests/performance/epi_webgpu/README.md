@@ -471,6 +471,14 @@ Referência científica somente-leitura: `kozttah/pesquisa@71a1c6142db488a1c22bd
     - **`undamped_6x3` ELM** (`sc1.0`: `0,529178`, `250/256`; `sc0.5`: `0,609994`, `249/256`): o filtro de segurança rejeitou todos os especialistas com saída do domínio e manteve apenas `C` (`1` ator, `0` violações).
   - **Medições físicas N5 (`24/12/2026`, em andamento):** [hardware/2026-12-24-n5/README.md](hardware/2026-12-24-n5/README.md) — **ARM Valhall** concluído (`31,63 s`, `fallback: false`, `0` erros, `0` violações em `f64`/`f32`/`screen` nos 6 casos; treino WebGPU FP32 `0,84–1,48 s`, `switch_screen` `3,94×–6,56×` mais rápido que `switch`); Adreno 7xx e Intel Gen 9 pendentes.
 
+### WP-EPI-23 (N6 · Piloto Isolado de Prévia da Bancada e Pacote de Coordenação, 26/12/2026)
+
+- **Escopo e isolamento (`F9 accepted` 10/10 Apêndice E):** preparação integral da camada de prévia dentro de `tests/performance/epi_webgpu/` sem alterar `web/worker/`, `web/features/`, `contracts/schemas/`, `PROJECT_STATE.json`, CI, Rust/Python ou `stable`; `production_enabled: false` mantido e imutável.
+- **Compilador seguro AST → WGSL + oráculo `f64` (`ast_wgsl_compiler.mjs`):** compatível com `OPCODE_TO_ID` de `control_lab/core/optimal_rust_contract.py` (sem `eval`/`Function`, 7 rejeições adversariais, `cl_sinc_rad`/`cl_cos1m_div_u` com Taylor de 3 termos até `5e−2` + identidade `2·sin²(v/2)/v`, potências inteiras em `[-6, 6]`). Validado em **WebGPU funcional (Chromium/SwiftShader; GPU física pendente)**: `meshlessThermalExample` (`223` nós AST, `maxRhsDiff = 3,53e−7`, `maxCostDiff = 7,41e−8`), `trigNear` (`3,55e−8`), `trigMacro` (`1,31e−4`, norma WGSL `sin`), `leakedBuffers = 0` medido pós-`finally`.
+- **Persistência `.ctrlab` v1.0.0 (`ctrlab_archive_io.mjs`):** ZIP STORE (`Object.create(null)`) com `manifest.json` conforme `contracts/schemas/ctrlab_manifest.schema.json`, cobertura SHA-256 1-para-1 obrigatória (rejeita bypass `hashes: {}`, adulteração de 1 byte e path traversal incluindo `\` e `:`), interoperabilidade validada em Python via `zipfile.ZipFile.testzip()` + SHA-256 e replay pós-reabertura bit-exato (`maxRoundtripDiff = 0`, `0` violações).
+- **Sessão cancelável com fallback tipado (`workbench_preview_session.mjs`):** rejeita software/SwiftShader (`software_adapter_rejected`) e adaptador não identificado (`adapter_unidentified`) sob `requirePhysicalGpu: true`, suporta `AbortSignal` entre estágios (`cancelled_at_after_train`, `deviceDestroyed = true`) e registra o mapa de superfícies compartilhadas em [INTEGRATION_PROPOSAL.md](INTEGRATION_PROPOSAL.md).
+- **Reprodução:** `node tests/performance/epi_webgpu/verify_n6_node.mjs` e `epi23_n6_workbench_pilot.html` (evidência `epi23-n6-results.json`, `consoleWarnings = 0`).
+
 ### Medições físicas pós-EPI-15
 
 [Comparação de três GPUs e JSONs originais de 22/12/2026](hardware/2026-12-22/README.md) · modo avançado, dois casos adaptativos e quatro sem malha.

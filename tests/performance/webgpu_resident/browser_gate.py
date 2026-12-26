@@ -15,7 +15,7 @@ from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parent
 OUTPUT = Path(os.environ["RESIDENT_RECEIPT"])
-PIN = "a1d309386470157d9993c31acb7a27d2d9f05e231250558096a7897d5380c57e"
+PIN = "7aa55183d293a4a8649caba0d375711f12a903b196f94e0d170fda5231438f37"
 BROWSER = "151.0.7922.34"
 ROSTER = [("ring", 405, 81), ("ring", 162, None), ("vant", 655, 131), ("vant", 150, None)]
 
@@ -96,7 +96,138 @@ def validate_report(r: dict, index: int) -> dict:
         "all": a,
         "greedy": g,
         "counters": c,
+        "compiler": safe_compiler(r.get("compiler")),
     }
+
+
+REPORT_LABELS = frozenset(
+    (
+        "fixture-roster",
+        "rows",
+        "count",
+        "nonvacuous",
+        "numerical",
+        "stage",
+        "greedy-count",
+        "greedy-numerical",
+        "reuse",
+        "dispatch",
+        "bytes",
+    )
+)
+
+
+def enum(value: object, allowed: tuple[str, ...]) -> str | None:
+    return value if type(value) is str and value in allowed else None
+
+
+def bounded_int(value: object, limit: int = 100_000) -> int | None:
+    return value if type(value) is int and 0 <= value <= limit else None
+
+
+def safe_compiler(value: object) -> dict | None:
+    if not isinstance(value, dict):
+        return None
+    positions = value.get("positions")
+    if not isinstance(positions, list):
+        positions = []
+    return {
+        "error": bounded_int(value.get("error")),
+        "warning": bounded_int(value.get("warning")),
+        "info": bounded_int(value.get("info")),
+        "positions": [
+            {
+                "type": enum(pos.get("type"), ("error", "warning", "info", "other")),
+                "line": bounded_int(pos.get("line")),
+                "column": bounded_int(pos.get("column")),
+            }
+            for pos in positions[:12]
+            if isinstance(pos, dict)
+        ],
+    }
+
+
+def safe_diagnostic(result: object) -> dict:
+    # Only normalized scalars/whitelisted tuples, never raw messages or buffers.
+    if not isinstance(result, dict):
+        return {"status": "unknown"}
+    status = enum(
+        result.get("status"),
+        ("complete", "unavailable", "adapter_unavailable", "adapter_unqualified", "inconclusive"),
+    )
+    out = {"status": status or "unknown"}
+    failure = result.get("failure")
+    if isinstance(failure, dict):
+        out["failure"] = {
+            "stage": enum(
+                failure.get("stage"),
+                (
+                    "adapter",
+                    "device",
+                    "prepare",
+                    "model_update",
+                    "resident_buffers",
+                    "resident_init",
+                    "all_vjp",
+                    "fixture_compare",
+                    "greedy_compare",
+                ),
+            ),
+            "fixture_index": bounded_int(failure.get("fixture_index"), 3),
+            "reason": enum(
+                failure.get("reason"),
+                (
+                    "device_loss",
+                    "cancelled",
+                    "timeout",
+                    "device_loss_or_cancelled",
+                    "shader_compilation",
+                    "flags_command",
+                    "valid_mask",
+                    "terminal_mask",
+                    "valid_finite",
+                    "invalid_payload",
+                    "fixture_tolerance",
+                    "regret",
+                    "winner_vjp_failure",
+                    "greedy_valid",
+                    "greedy_terminal",
+                    "greedy_numerical",
+                    "memory_cap",
+                    "buffer_limits",
+                    "compute_limits",
+                    "invalid_rows",
+                    "init_state",
+                    "OperationError",
+                    "GPUValidationError",
+                    "TypeError",
+                    "RangeError",
+                    "AbortError",
+                    "Error",
+                    "other",
+                ),
+            ),
+            "resident_stage": enum(
+                failure.get("resident_stage"),
+                (
+                    "buffers",
+                    "shader_module",
+                    "compilation_info",
+                    "pipeline_all_vjp",
+                    "pipeline_greedy",
+                    "bind_group",
+                    "initialized",
+                    "upload",
+                    "encode",
+                    "submit",
+                    "map",
+                    "readback",
+                    "readback_complete",
+                ),
+            ),
+            "compiler": safe_compiler(failure.get("compiler")),
+        }
+    return out
 
 
 def main() -> None:
@@ -146,7 +277,7 @@ def main() -> None:
                 check(witness is True, "software-adapter-unavailable")
                 refusal = page.evaluate("() => window.runFixtureGate(false)")
                 check(refusal == {"status": "adapter_unqualified", "gpu": False}, "normal-refusal")
-                receipt("fixture-execution", success=False)
+                receipt("wrapper-install", success=False)
                 page.evaluate("""() => {
                   const roster=[[GPUDevice,'createBuffer'],[GPUDevice,'createComputePipelineAsync'],[GPUQueue,'writeBuffer'],[GPUQueue,'submit'],[GPUBuffer,'mapAsync'],[GPUBuffer,'destroy']];
                   window.__residentWitness={};
@@ -166,7 +297,9 @@ def main() -> None:
                     };
                   }
                 }""")
+                receipt("fixture-execution", success=False)
                 result = page.evaluate("() => window.runFixtureGate(true)")
+                receipt("fixture-result", success=False, diagnostic=safe_diagnostic(result))
                 check(
                     result.get("status") == "complete"
                     and result.get("gpu") is True
@@ -175,7 +308,21 @@ def main() -> None:
                 )
                 check(result.get("scope") == "isolated_fp32_functional_only_not_qualified", "scope")
                 check(len(result.get("reports", [])) == 4, "roster")
-                reports = [validate_report(x, i) for i, x in enumerate(result["reports"])]
+                reports = []
+                for i, report in enumerate(result["reports"]):
+                    receipt("report-validation", success=False, fixture_index=i)
+                    try:
+                        reports.append(validate_report(report, i))
+                    except RuntimeError as exc:
+                        label = str(exc)
+                        receipt(
+                            "report-validation",
+                            success=False,
+                            fixture_index=i,
+                            failed_check=label if label in REPORT_LABELS else "unknown",
+                        )
+                        raise
+                receipt("native-counts", success=False)
                 actual = page.evaluate("() => window.__residentWitness")
                 check(
                     actual
@@ -189,6 +336,7 @@ def main() -> None:
                     },
                     "native-calls",
                 )
+                receipt("positive-error-check", success=False)
                 positive_errors = {
                     "page": len(errors),
                     "console": len(console_errors),
@@ -222,6 +370,7 @@ def main() -> None:
                     return outputs;
                   } finally {r?.close();d.destroy();}
                 }""")
+                receipt("resource-negative-check", success=False)
                 check(
                     set(negatives)
                     == {

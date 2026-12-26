@@ -3,6 +3,15 @@ const fixtures=['ring-initial','ring-descent','vant-initial','vant-descent'].map
 const prepared=fixtures.map(f=>prepare(f.descriptor.model));
 assert.equal(STRIDE,24);assert.equal(prepared[0].shader,prepared[1].shader);assert.equal(prepared[2].shader,prepared[3].shader);assert.notEqual(prepared[0].shader,prepared[2].shader);
 for(const p of prepared){assert.ok(p.buffer instanceof Float32Array&&p.buffer.every(Number.isFinite));assert.ok(p.shader.includes('fn all_vjp')&&p.shader.includes('fn greedy')&&p.shader.includes('fn vjp'));}
+// W3C WGSL §16.2 complete reserved-token roster (snapshot 2026-12-26).
+// Strip line comments and nested block comments without changing adjacent token boundaries.
+const reserved=new Set('NULL Self abstract active alignas alignof as asm asm_fragment async attribute auto await become cast catch class co_await co_return co_yield coherent column_major common compile compile_fragment concept const_cast consteval constexpr constinit crate debugger decltype delete demote demote_to_helper do dynamic_cast enum explicit export extends extern external fallthrough filter final finally friend from fxgroup get goto groupshared highp impl implements import inline instanceof interface layout lowp macro macro_rules match mediump meta mod module move mut mutable namespace new nil noexcept noinline nointerpolation non_coherent noncoherent noperspective null nullptr of operator package packoffset partition pass patch pixelfragment precise precision premerge priv protected pub public readonly ref regardless register reinterpret_cast require resource restrict self set shared sizeof smooth snorm static static_assert static_cast std subroutine super target template this thread_local throw trait try type typedef typeid typename typeof union unless unorm unsafe unsized use using varying virtual volatile wgsl where with writeonly yield'.split(' '));
+assert.equal(reserved.size,146);
+function withoutComments(s){let out='',i=0,depth=0;while(i<s.length){if(depth){if(s.startsWith('/*',i)){depth++;i+=2;}else if(s.startsWith('*/',i)){depth--;i+=2;}else i++;}else if(s.startsWith('//',i)){out+=' ';const e=s.indexOf('\n',i);i=e<0?s.length:e;}else if(s.startsWith('/*',i)){out+=' ';depth=1;i+=2;}else out+=s[i++];}assert.equal(depth,0,'unterminated WGSL comment');return out;}
+function reservedTokens(shader){return [...new Set((withoutComments(shader).match(/[A-Za-z_][A-Za-z_0-9]*/g)??[]).filter(x=>reserved.has(x)))];}
+assert.deepEqual(reservedTokens('/* target /* final */ pass */ // target\nfn inside_target(){}'),[]);
+assert.deepEqual(reservedTokens('fn target(){}'),['target']);
+for(const p of prepared)assert.deepEqual(reservedTokens(p.shader),[],'generated WGSL reserved token');
 let bad=structuredClone(fixtures[0].descriptor.model);bad.ir.nodes[0].opcode=123;assert.throws(()=>prepare(bad));
 bad=structuredClone(fixtures[0].descriptor.model);bad.scale[0]=0;assert.throws(()=>prepare(bad));
 let destroyed=0,uploads=0;

@@ -4,7 +4,7 @@
 
 ## Exact files and provenance
 
-The F7 source manifest is SHA-256 a1d309386470157d9993c31acb7a27d2d9f05e231250558096a7897d5380c57e, exactly eleven listed files under tests/performance/webgpu_resident; verify each before execution. The four fixtures are synthetic generated candidate rows and initialized critic parameters from the frozen coupled-ring and gallery VANT test models, never the user's device receipts. Check the VANT gallery source provenance before integrating. If provenance cannot be established, do not commit that fixture; return to scientific review, not ad hoc replacement.
+The F7 source manifest is SHA-256 7aa55183d293a4a8649caba0d375711f12a903b196f94e0d170fda5231438f37, exactly eleven listed files under tests/performance/webgpu_resident; verify each before execution. The four fixtures are synthetic generated candidate rows and initialized critic parameters from the frozen coupled-ring and gallery VANT test models, never the user's device receipts. Check the VANT gallery source provenance before integrating. If provenance cannot be established, do not commit that fixture; return to scientific review, not ad hoc replacement.
 
 Independent browser_gate.py hash is pinned in the workflow. Manual dispatch inputs must be the exact owner/peer-reviewed source commit and tree; strict hexadecimal syntax and both actual identity values are verified before dependencies or tests. Run only manual main workflow with read-only token, max 20 min job and 300 s browser process. No broad standard gate bypass, no deployment. Final sanitized receipt only, <16 KiB, no logs, private identifiers, user data or fixture arrays.
 
@@ -16,3 +16,7 @@ Independent browser_gate.py hash is pinned in the workflow. Manual dispatch inpu
 4. Accept only actual software execution, normal refusal, four complete valid reports, native counts and all negatives. F9 compares raw sanitized numbers and exact identity independently. If failure or missing gate, retain negative, do not weaken thresholds. Later hardware/optimizer/training quality and deployment require new work packages.
 
 The numerical smoke does not establish hardware equivalence, timing or contractivity and cannot promote WebGPU in Automático. The stable ring is not evidence of control necessity; prior three-mass failure remains negative. No source/fixture private data may be committed.
+
+## Revision 2 following failed attempt 51955284446
+
+The first sanitized receipt stopped at fixture-execution, after known software witness and refusal but before proof of a positive dispatch. Cause was not recorded. Independently established WGSL reserved identifier `target` (W3C §16.2) renamed `inside_target`; four generated shaders and model buffers otherwise byte-identical. Static roster of 146 reserved tokens checks all four generated shaders. Only diagnostics are added: bounded compiler severity counts and up to 12 typed line/column positions, enum stage/reason/index and independent outer stage markers; no raw message/log/state. All four fixture pins, numerical thresholds, lifecycle gates, software identity, native counts and time/resource cap remain unchanged. No acceptance or physical claim derived from revision.

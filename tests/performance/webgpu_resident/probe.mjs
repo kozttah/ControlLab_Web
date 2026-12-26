@@ -38,17 +38,29 @@ async function compareGreedy(resident,fixture,signal){
  let actionErr=0,scoreErr=0,gradientErr=0;best.forEach((r,i)=>{const g=decode(actual,i);assert(g.flagBits.every(x=>x===0||x===1)&&!g.failure,'winner VJP failure');assert(Boolean(r)===g.valid,'greedy valid');if(r){actionErr=Math.max(actionErr,maxAbs(g.u,r.u));scoreErr=Math.max(scoreErr,Math.abs(g.value-r.value));gradientErr=Math.max(gradientErr,maxAbs([...g.dx,...g.du],[...r.dx,...r.du]));assert(g.terminal===r.terminal,'greedy terminal');}});
  assert(actionErr<=2e-6&&scoreErr<=1e-6&&gradientErr<=1e-4,'greedy winner-only vs all-vjp');return {origins:origins.length,initialCandidates:rows.length,descentCandidates:desc.length,actionErr,scoreErr,gradientErr};
 }
+// Bounded, allowlisted failure receipt; never expose shader/error text.
+function failureClass(e,resident,signal){
+ if(resident?.lost)return 'device_loss';
+ if(signal?.aborted)return 'cancelled';
+ const msg=e instanceof Error?e.message:'';
+ const reasons={'timeout':'timeout','cancelled':'cancelled','cancelled/device lost':'device_loss_or_cancelled','init cancelled/device lost':'device_loss_or_cancelled','shader compilation':'shader_compilation','flags/command':'flags_command','valid mask':'valid_mask','terminal mask':'terminal_mask','valid finite':'valid_finite','invalid payload':'invalid_payload','fixture tolerance':'fixture_tolerance','regret':'regret','winner VJP failure':'winner_vjp_failure','greedy valid':'greedy_valid','greedy terminal':'greedy_terminal','greedy winner-only vs all-vjp':'greedy_numerical','memory cap':'memory_cap','buffer limits':'buffer_limits','compute limits':'compute_limits','row shape/finiteness':'invalid_rows','init state':'init_state'};
+ return Object.hasOwn(reasons,msg)?reasons[msg]: (['OperationError','GPUValidationError','TypeError','RangeError','AbortError','Error'].includes(e?.name)?e.name:'other');
+}
 export async function runFixtures(fixtures,{signal,allowSoftwareDiagnostic=false}={}){
- if(!globalThis.isSecureContext||!navigator.gpu)return {status:'unavailable',gpu:false};
- const adapter=await navigator.gpu.requestAdapter();if(!adapter)return {status:'adapter_unavailable',gpu:false};
- const info=adapter.info??{},software=info.isFallbackAdapter===true||/swiftshader|llvmpipe|software|lavapipe|warp/i.test([info.vendor,info.architecture,info.description].join(' '));const hardware=info.isFallbackAdapter===false&&/arm|mali|apple|qualcomm|adreno|intel|amd|nvidia/i.test([info.vendor,info.architecture].join(' '));
- if(!hardware&&!(software&&allowSoftwareDiagnostic))return {status:'adapter_unqualified',gpu:false};
- const device=await adapter.requestDevice();let resident=null;const reports=[];
- try{for(const f of fixtures){
-  const p=prepare(f.descriptor.model);if(resident&&resident.prepared.shader===p.shader){resident.updateModel(p);}else{resident?.close();resident=new Resident(device,p,4096);await resident.init(signal);}
-  const rows=f.descriptor.states.map((x,i)=>[...x,...f.descriptor.commands[i]]);
-  const observations=await resident.run(rows,'all_vjp',signal);
-  reports.push({fixture:f.fixture_label,all:compareFixture(f,observations),greedy:f.stage==='initial'?await compareGreedy(resident,f,signal):null,counters:{...resident.counters}});
- }return {status:'complete',gpu:true,adapter:software?'software_diagnostic':'hardware_candidate',scope:'isolated_fp32_functional_only_not_qualified',reports};}
- catch{return {status:'inconclusive',gpu:false,reports};}finally{resident?.close();device.destroy();}
+ let stage='adapter',fixtureIndex=null,resident=null,device=null;const reports=[];
+ try{
+  if(!globalThis.isSecureContext||!navigator.gpu)return {status:'unavailable',gpu:false};
+  const adapter=await navigator.gpu.requestAdapter();if(!adapter)return {status:'adapter_unavailable',gpu:false};
+  const info=adapter.info??{},software=info.isFallbackAdapter===true||/swiftshader|llvmpipe|software|lavapipe|warp/i.test([info.vendor,info.architecture,info.description].join(' '));const hardware=info.isFallbackAdapter===false&&/arm|mali|apple|qualcomm|adreno|intel|amd|nvidia/i.test([info.vendor,info.architecture].join(' '));
+  if(!hardware&&!(software&&allowSoftwareDiagnostic))return {status:'adapter_unqualified',gpu:false};
+  stage='device';device=await adapter.requestDevice();
+  for(let i=0;i<fixtures.length;i++){const f=fixtures[i];fixtureIndex=i;stage='prepare';
+   const p=prepare(f.descriptor.model);if(resident&&resident.prepared.shader===p.shader){stage='model_update';resident.updateModel(p);}else{resident?.close();stage='resident_buffers';resident=new Resident(device,p,4096);stage='resident_init';await resident.init(signal);}
+   stage='all_vjp';const rows=f.descriptor.states.map((x,i)=>[...x,...f.descriptor.commands[i]]);
+   const observations=await resident.run(rows,'all_vjp',signal);
+   stage='fixture_compare';const all=compareFixture(f,observations);
+   stage='greedy_compare';const greedy=f.stage==='initial'?await compareGreedy(resident,f,signal):null;
+   reports.push({fixture:f.fixture_label,all,greedy,counters:{...resident.counters},compiler:resident.diagnostic.compilation});
+  }return {status:'complete',gpu:true,adapter:software?'software_diagnostic':'hardware_candidate',scope:'isolated_fp32_functional_only_not_qualified',reports};
+ }catch(e){return {status:'inconclusive',gpu:false,reports,failure:{stage,fixture_index:Number.isInteger(fixtureIndex)&&fixtureIndex>=0&&fixtureIndex<=3?fixtureIndex:null,reason:failureClass(e,resident,signal),resident_stage:resident?.diagnostic?.stage??null,compiler:resident?.diagnostic?.compilation??null}};}finally{resident?.close();device?.destroy();}
 }

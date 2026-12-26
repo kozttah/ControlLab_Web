@@ -303,3 +303,405 @@ test("point VI train intent distinguishes missing phase and legacy signed refit"
     assert.equal(pointViTrainIntent(payload), undefined);
   }
 });
+
+test("07-f7-trace: calibrated bridge trace separates packing/parse/copy/grow/validation and GPI GN stages", async () => {
+  const { OptimalWasmRuntime } = await import("../../../web/worker/optimal_wasm_runtime.ts");
+  const { openMeshlessWasmBridge } = await import("../../../web/worker/meshless_wasm.ts");
+  const bytes = new Uint8Array(readFileSync(binary));
+  let acquired = 0, released = 0;
+  const f64p = (data: Float64Array) => ({
+    getBuffer: () => { acquired += 1; return { data, offset: 0, release() { released += 1; } }; },
+  });
+  const i32p = (data: Int32Array) => ({
+    getBuffer: () => { acquired += 1; return { data, offset: 0, release() { released += 1; } }; },
+  });
+
+  // Independent JS reference for ReLU MLP + linear logit + stable expit.
+  const refCritic = (x: number[], stateLo: number[], stateHi: number[], w1: number[], b1: number[], w2: number[], b2: number) => {
+    const xn = x.map((v, j) => (v - 0.5 * (stateLo[j] + stateHi[j])) / (0.5 * (stateHi[j] - stateLo[j])));
+    const h = [0, 0].map((_, o) => Math.max(0, xn[0] * w1[o] + xn[1] * w1[2 + o] + b1[o]));
+    const logit = h[0] * w2[0] + h[1] * w2[1] + b2;
+    const w = logit >= 0 ? 1 / (1 + Math.exp(-logit)) : Math.exp(logit) / (1 + Math.exp(logit));
+    return { w, logit };
+  };
+
+  let memoryRef: WebAssembly.Memory | undefined;
+  const signal = { aborted: false };
+  const runtime = new OptimalWasmRuntime();
+  assert.ok((await runtime.load({
+    wasmBytes: bytes,
+    instantiateImpl: async input => {
+      const loaded = await WebAssembly.instantiate(input, {});
+      memoryRef = loaded.instance.exports.memory as WebAssembly.Memory;
+      return loaded;
+    },
+  })).wasm_available);
+
+  const opts = { taskId: "max07-trace", signal };
+  runtime.beginTask(opts.taskId);
+  const bridge = openMeshlessWasmBridge(runtime, opts, false, true);
+  try {
+    assert.equal(bridge.available("criticForward"), true);
+    assert.equal(bridge.available("gpiGnPropose"), true);
+
+    // 1) Critic MLP forward parity & calibrated trace.
+    const widths = Int32Array.of(2, 2, 1);
+    const w1 = [0.6, -0.4, 0.3, 0.8];
+    const b1 = [0.1, -0.2];
+    const w2 = [0.7, -0.5];
+    const b2 = 0.25;
+    const params = Float64Array.of(...w1, ...b1, ...w2, b2);
+    const stateLo = Float64Array.of(-2.0, -1.0);
+    const stateHi = Float64Array.of(2.0, 3.0);
+    const states = Float64Array.of(-0.5, 1.5, 1.25, -0.25, 0.0, 1.0);
+    const outW = new Float64Array(3);
+    const outLogit = new Float64Array(3);
+    bridge.criticForward(
+      JSON.stringify({ n: 3, d: 2 }),
+      i32p(widths), f64p(params), f64p(states), f64p(stateLo), f64p(stateHi), f64p(outW), f64p(outLogit),
+    );
+    assert.equal(released, acquired, "criticForward releases all borrowed views");
+    for (let i = 0; i < 3; i++) {
+      const ref = refCritic([states[2 * i], states[2 * i + 1]], [...stateLo], [...stateHi], w1, b1, w2, b2);
+      assert.ok(Math.abs(outW[i] - ref.w) < 1e-14);
+      assert.ok(Math.abs(outLogit[i] - ref.logit) < 1e-14);
+    }
+    const cAfterCritic = bridge.counts("critic");
+    assert.equal(cAfterCritic.bridge_criticForward_calls, 1);
+    assert.equal(cAfterCritic.bridge_criticForward_rows, 3);
+    assert.equal(cAfterCritic.bridge_critic_forward_calls, 1);
+    assert.equal(cAfterCritic.bridge_critic_forward_rows, 3);
+    assert.equal(cAfterCritic.bridge_critic_forward_js_to_wasm_bytes, 3 * 4 + (9 + 6 + 4) * 8);
+    assert.equal(cAfterCritic.bridge_critic_forward_wasm_to_host_bytes, 2 * 3 * 8);
+    for (const k of ["parse_us", "packing_us", "copy_us", "kernel_us", "validation_us", "grow_events"]) {
+      assert.ok(Number.isFinite(cAfterCritic[`bridge_critic_forward_${k}`]) && cAfterCritic[`bridge_critic_forward_${k}`] >= 0, k);
+    }
+
+    // 2) Full GPI GN proposal with mid-callback memory.grow(1) & separate stage attribution.
+    const n = 2, d = 1, m = 1;
+    const lo = Float64Array.of(-2.0), hi = Float64Array.of(2.0);
+    const origins = Float64Array.of(0.0, 0.0);
+    const incAct = Float64Array.of(1.0, -1.5);
+    const incY = Float64Array.of(0.0, 0.0);
+    const incG = Float64Array.of((1.0 - 0.25) ** 2 + 0.2, (-1.5 - 0.25) ** 2 + 0.2);
+    const incW = Float64Array.of(0.0, 0.0);
+    const incL = Float64Array.of(0.0, 0.0);
+    const incTerm = Int32Array.of(1, 1);
+    const incValid = Int32Array.of(1, 1);
+    const resAct = new Float64Array(n * m);
+    const resSc = new Float64Array(n);
+    const resGn = new Float64Array(n);
+    const resRsn = new Int32Array(n);
+    const resEv = new Int32Array(n);
+    const resRej = new Int32Array(n * 7);
+    const resTel = new Int32Array(8);
+    const meta = JSON.stringify({
+      n, d, m, hasLogit: false, hasQuad: false, hasCritic: false, hasCriticBounds: false,
+    });
+    let grewOnce = false;
+    const runPropose = (mode: "ok" | "throw" | "cancel_mid") => {
+      bridge.gpiGnPropose(
+        meta,
+        (_phase, ids, cmds, emit) => {
+          if (mode === "throw") throw new Error("HOST_CB_BOOM");
+          if (mode === "cancel_mid") {
+            signal.aborted = true;
+            throw new Error("CANCELLED");
+          }
+          if (!grewOnce && memoryRef) {
+            const old = memoryRef.buffer;
+            memoryRef.grow(1);
+            assert.equal(old.byteLength, 0);
+            grewOnce = true;
+          }
+          const k = ids.length;
+          const y = new Float64Array(k * d);
+          const g = new Float64Array(k);
+          const term = new Int32Array(k).fill(1);
+          const w = new Float64Array(k);
+          const logit = new Float64Array(k);
+          const status = new Int32Array(k);
+          for (let i = 0; i < k; i++) g[i] = (cmds[i] - 0.25) ** 2 + 0.2;
+          emit(f64p(y), f64p(g), i32p(term), f64p(w), f64p(logit), i32p(status));
+        },
+        [lo, hi, origins, incAct, incY, incG, incW, incL].map(f64p),
+        [incTerm, incValid].map(i32p),
+        [resAct, resSc, resGn].map(f64p),
+        [resRsn, resEv, resRej, resTel].map(i32p),
+      );
+    };
+
+    runPropose("ok");
+    assert.equal(released, acquired, "gpiGnPropose releases all borrowed views");
+    assert.equal(grewOnce, true);
+    assert.deepEqual([...resRsn], [0, 0], "both rows accepted (REASON_ACCEPTED=0)");
+    assert.ok(resGn[0] > 0 && resGn[1] > 0);
+    const cAfterGn = bridge.counts("critic");
+    assert.equal(cAfterGn.bridge_gpiGnPropose_calls, 1);
+    assert.equal(cAfterGn.bridge_gpiGnPropose_rows, n);
+    assert.equal(cAfterGn.bridge_gpi_gn_calls, 1);
+    assert.equal(cAfterGn.bridge_gpi_gn_rows, n);
+    assert.ok(cAfterGn.bridge_gpi_gn_grow_events >= 1, "tracked memory.grow inside callback");
+    assert.equal(cAfterGn.bridge_gpi_gn_transitions_calls, resTel[7]);
+    assert.equal(cAfterGn.bridge_gpi_gn_transitions_rows, resTel[1] + resTel[3]);
+    assert.equal(cAfterGn.bridge_gpi_gn_stencil_batches, resTel[0]);
+    assert.equal(cAfterGn.bridge_gpi_gn_stencil_evals, resTel[1]);
+    assert.equal(cAfterGn.bridge_gpi_gn_trial_batches, resTel[2]);
+    assert.equal(cAfterGn.bridge_gpi_gn_trial_evals, resTel[3]);
+    assert.equal(cAfterGn.bridge_gpi_gn_j_logits_rows, resTel[1]);
+    assert.equal(cAfterGn.bridge_gpi_gn_solve_damping_rows, resTel[4]);
+    assert.equal(cAfterGn.bridge_gpi_gn_decision_trial_rows, resTel[3]);
+    assert.equal(cAfterGn.bridge_gpi_gn_decision_accept_rows, resTel[5]);
+    assert.equal(cAfterGn.bridge_gpi_gn_callback_batches, resTel[7]);
+    assert.ok(cAfterGn.bridge_gpi_gn_callback_copy_bytes > 0);
+    assert.ok(cAfterGn.bridge_gpi_gn_js_to_wasm_bytes > 0);
+    assert.ok(cAfterGn.bridge_gpi_gn_wasm_to_host_bytes > 0);
+    for (const k of ["parse_us", "packing_us", "copy_us", "kernel_us", "validation_us", "transitions_us"]) {
+      assert.ok(Number.isFinite(cAfterGn[`bridge_gpi_gn_${k}`]) && cAfterGn[`bridge_gpi_gn_${k}`] >= 0, k);
+    }
+    assert.deepEqual(bridge.counts("actor"), {}, "GPI GN and critic forward never leak into actor stage");
+
+    // 3) Calibrated failure & cancellation: aborted calls credit zero counters and leak zero views.
+    assert.throws(() => bridge.criticForward("{bad", i32p(widths), f64p(params), f64p(states), null, null, f64p(outW), f64p(outLogit)),
+      /WASM_EXTRA_CRITIC_GEOMETRY/);
+    assert.throws(() => bridge.gpiGnPropose("{bad", () => {}, [], [], [], []), /WASM_EXTRA_GPI_GN_GEOMETRY/);
+    assert.throws(() => runPropose("throw"), /HOST_CB_BOOM/);
+    assert.equal(released, acquired, "failed calls release all borrowed views");
+    assert.deepEqual(bridge.counts("critic"), cAfterGn, "failed calls credit zero counters");
+
+    // Mid-callback cancellation.
+    assert.throws(() => runPropose("cancel_mid"), /CANCELLED/);
+    assert.equal(released, acquired);
+    assert.deepEqual(bridge.counts("critic"), cAfterGn, "mid-callback cancel credits zero counters");
+
+    // Pre-call cancellation on both criticForward and gpiGnPropose.
+    assert.throws(() => bridge.criticForward(
+      JSON.stringify({ n: 3, d: 2 }), i32p(widths), f64p(params), f64p(states), null, null, f64p(outW), f64p(outLogit),
+    ), /CANCELLED/);
+    assert.throws(() => runPropose("ok"), /CANCELLED/);
+    assert.equal(released, acquired);
+    assert.deepEqual(bridge.counts("critic"), cAfterGn, "cancelled calls credit zero counters");
+  } finally {
+    bridge.close();
+    runtime.endTask(opts.taskId);
+    runtime.dispose();
+  }
+});
+
+test("07-f7-gpi-gn-full: full GPI GN ABI parity, execution order, terminal crossing, and fail-closed negative ABI", async () => {
+  const { OptimalWasmRuntime } = await import("../../../web/worker/optimal_wasm_runtime.ts");
+  const { openMeshlessWasmBridge, MESHLESS_WASM_PYTHON_ADAPTER } = await import("../../../web/worker/meshless_wasm.ts");
+  const bytes = new Uint8Array(readFileSync(binary));
+  const f64p = (data: Float64Array) => ({ getBuffer: () => ({ data, offset: 0, release() {} }) });
+  const i32p = (data: Int32Array) => ({ getBuffer: () => ({ data, offset: 0, release() {} }) });
+
+  // RPC contractual activation belongs strictly to F1 in MAX-10, not F7 bridge test.
+  assert.ok(!MESHLESS_WASM_PYTHON_ADAPTER.includes("gpi_gn_propose_fn"));
+  assert.ok(!MESHLESS_WASM_PYTHON_ADAPTER.includes("conventional_gn_full_proposal"));
+
+  const runtime = new OptimalWasmRuntime();
+  assert.ok((await runtime.load({ wasmBytes: bytes })).wasm_available);
+  const ctx = { taskId: "max07-full" };
+  runtime.beginTask(ctx.taskId);
+  const bridge = openMeshlessWasmBridge(runtime, ctx, false, true);
+  try {
+    // Scenario A: 2D state, 2D action, frozen critic MLP evaluated natively in Rust,
+    // quadratic trapezoidal stage residual, clipped boundary stencil, rank-1 singular Jacobian
+    // (row 1 depends only on u0 + u1), terminal crossing with hasLogit=true (row 2), and
+    // incumbent tie-break / backtracking rejection (row 3 already optimal).
+    const n = 4, d = 2, m = 2;
+    const lo = Float64Array.of(-1.0, -1.0);
+    const hi = Float64Array.of(1.0, 1.0);
+    const origins = Float64Array.of(
+      0.2, -0.1,   // row 0: boundary u_inc = [1, -1] (one-sided clipped stencil)
+      0.1, 0.2,    // row 1: rank-1 singular Jacobian in (u0 + u1)
+      0.06, 0.0,   // row 2: y0 = 0.06 - 0.3*0.13333 = 0.020001 -> +h stencil crosses |y0| <= 0.02!
+      0.0, 0.0,    // row 3: incumbent already at exact optimum -> backtracking rejected / flat derivative preserves incumbent
+    );
+    const incAct = Float64Array.of(
+      1.0, -1.0,
+      0.4, 0.4,
+      0.13333, 0.0,
+      0.0, 0.0,
+    );
+
+    // Frozen critic MLP: widths [2, 2, 1] -> smooth positive logit for non-zero y.
+    const cWidths = Int32Array.of(2, 2, 1);
+    const cParams = Float64Array.of(
+      1.0, -1.0, 0.5, 0.5,  // W1 (2x2)
+      0.2, 0.2,             // b1 (2)
+      0.8, 0.6,             // W2 (2x1)
+      -0.3,                 // b2 (1)
+    );
+    const cLo = Float64Array.of(-2.0, -2.0);
+    const cHi = Float64Array.of(2.0, 2.0);
+
+    // Quadratic stage matrices: Lq = I_2, Lr = 0.5 * I_2, x_ref = 0, u_ref = 0, dt = 0.5.
+    const dt = 0.5, costFloor = 0.0;
+    const lq = Float64Array.of(1, 0, 0, 1);
+    const lr = Float64Array.of(0.5, 0, 0, 0.5);
+    const xRef = Float64Array.of(0, 0);
+    const uRef = Float64Array.of(0, 0);
+
+    const stepRow = (r: number, u0: number, u1: number) => {
+      const x0 = origins[2 * r], x1 = origins[2 * r + 1];
+      let y0: number, y1: number;
+      if (r === 1) {
+        // Rank-1 coupling in u: depends only on s = u0 + u1.
+        const s = u0 + u1;
+        y0 = x0 + 0.5 * s;
+        y1 = x1 + 0.25 * s;
+      } else {
+        y0 = x0 - 0.3 * u0;
+        y1 = x1 - 0.3 * u1;
+      }
+      const qx = 0.5 * (x0 * x0 + x1 * x1);
+      const qy = 0.5 * (y0 * y0 + y1 * y1);
+      const ru = 0.25 * (u0 * u0 + u1 * u1);
+      const g = dt * (0.5 * (qx + qy) + ru);
+      const term = r === 2 && Math.abs(y0) <= 0.02 ? 1 : (r === 3 && Math.abs(u0) < 1e-12 && Math.abs(u1) < 1e-12 ? 1 : 0);
+      return { y0, y1, g, term };
+    };
+
+    const incY = new Float64Array(n * d);
+    const incG = new Float64Array(n);
+    const incW = new Float64Array(n);
+    const incL = new Float64Array(n);
+    const incTerm = new Int32Array(n);
+    const incValid = new Int32Array(n).fill(1);
+    for (let r = 0; r < n; r++) {
+      const st = stepRow(r, incAct[2 * r], incAct[2 * r + 1]);
+      incY[2 * r] = st.y0;
+      incY[2 * r + 1] = st.y1;
+      incG[r] = st.g;
+      incTerm[r] = st.term;
+    }
+    assert.equal(incTerm[2], 0, "row 2 incumbent starts non-terminal right outside |y0| <= 0.02");
+    // Evaluate incumbent critic values using native criticForward for exact frozen weights.
+    const tmpW = new Float64Array(n), tmpL = new Float64Array(n);
+    bridge.criticForward(
+      JSON.stringify({ n, d }), i32p(cWidths), f64p(cParams), f64p(incY), f64p(cLo), f64p(cHi), f64p(tmpW), f64p(tmpL),
+    );
+    for (let r = 0; r < n; r++) {
+      incW[r] = incTerm[r] ? 0.0 : tmpW[r];
+      incL[r] = tmpL[r];
+    }
+
+    const phases: number[] = [];
+    let sawTerminalCrossOnStencil = false;
+    const outAct = new Float64Array(n * m);
+    const outSc = new Float64Array(n);
+    const outGn = new Float64Array(n);
+    const outRsn = new Int32Array(n);
+    const outEv = new Int32Array(n);
+    const outRej = new Int32Array(n * 7);
+    const outTel = new Int32Array(8);
+
+    bridge.gpiGnPropose(
+      JSON.stringify({
+        n, d, m, hasLogit: true, hasQuad: true, dt, costFloor, hasCritic: true, hasCriticBounds: true,
+      }),
+      (phase, ids, cmds, emit) => {
+        phases.push(phase);
+        const k = ids.length;
+        const y = new Float64Array(k * d);
+        const g = new Float64Array(k);
+        const term = new Int32Array(k);
+        // Leave w and logit as NaN so Rust evaluates frozen critic MLP natively!
+        const w = new Float64Array(k).fill(Number.NaN);
+        const logit = new Float64Array(k).fill(Number.NaN);
+        const status = new Int32Array(k);
+        for (let i = 0; i < k; i++) {
+          const r = ids[i];
+          const st = stepRow(r, cmds[2 * i], cmds[2 * i + 1]);
+          y[2 * i] = st.y0;
+          y[2 * i + 1] = st.y1;
+          g[i] = st.g;
+          term[i] = st.term;
+          if (phase === 0 && r === 2 && st.term === 1) sawTerminalCrossOnStencil = true;
+        }
+        emit(f64p(y), f64p(g), i32p(term), f64p(w), f64p(logit), i32p(status));
+      },
+      [lo, hi, origins, incAct, incY, incG, incW, incL, lq, lr, xRef, uRef, cParams, cLo, cHi].map(f64p),
+      [incTerm, incValid, cWidths].map(i32p),
+      [outAct, outSc, outGn].map(f64p),
+      [outRsn, outEv, outRej, outTel].map(i32p),
+    );
+
+    // Verify strict execution order: all phase=0 (stencil) precede any phase=1 (trial).
+    assert.ok(phases.length >= 2);
+    const firstTrialIdx = phases.indexOf(1);
+    assert.ok(firstTrialIdx > 0, "stencil batches run before trial batches");
+    for (let i = 0; i < firstTrialIdx; i++) assert.equal(phases[i], 0);
+    for (let i = firstTrialIdx; i < phases.length; i++) assert.equal(phases[i], 1);
+
+    // Verify native critic MLP ran inside Rust, terminal crossing succeeded cleanly,
+    // boundary and rank-1 singular rows accepted, and already-optimal row 3 kept incumbent.
+    assert.equal(sawTerminalCrossOnStencil, true, "row 2 stencil genuinely crossed into terminal target");
+    assert.ok(outTel[6] > 0, "native critic MLP rows evaluated inside Rust");
+    assert.equal(outRsn[0], 0, "clipped one-sided boundary row accepted (REASON_ACCEPTED=0)");
+    assert.equal(outRsn[1], 0, "rank-1 singular Jacobian row solved with LM damping and accepted");
+    assert.notEqual(outRsn[2], 3, "terminal crossing with hasLogit=true must not fail with REASON_NONFINITE_RESIDUAL=3");
+    assert.ok(outRsn[2] === 0 || outRsn[2] === 8, `terminal-crossing row produced valid outcome (${outRsn[2]})`);
+    assert.ok(outRsn[3] === 5 || outRsn[3] === 8, `optimal incumbent preserved without false accept (${outRsn[3]})`);
+    assert.equal(outAct[6], 0.0);
+    assert.equal(outAct[7], 0.0);
+    assert.equal(outGn[3], 0.0);
+    assert.ok(outGn[0] > 0 && outGn[1] > 0);
+    for (let i = 0; i < n * m; i++) {
+      const boundIdx = i % m;
+      assert.ok(outAct[i] >= lo[boundIdx] && outAct[i] <= hi[boundIdx], "actions stay within bounds");
+    }
+
+    // Typed-only ops must fail closed if dispatched via generic extra().
+    assert.throws(() => bridge.extra("gpiGnPropose", null, "[1,1,1]", 0), /WASM_EXTRA_USE_TYPED_INVOKE/);
+    assert.throws(() => bridge.extra("criticForward", null, "[1,1]", 0), /WASM_EXTRA_USE_TYPED_INVOKE/);
+  } finally {
+    bridge.close();
+    runtime.endTask(ctx.taskId);
+    runtime.dispose();
+  }
+
+  // Scenario B: Negative ABI fail-closed checks (missing export or missing indirect table).
+  for (const missing of ["cl_gpi_gn_propose_batch", "__indirect_function_table", "cl_critic_mlp_forward_batch"] as const) {
+    const negRuntime = new OptimalWasmRuntime();
+    assert.ok((await negRuntime.load({
+      wasmBytes: bytes,
+      instantiateImpl: async input => {
+        const loaded = await WebAssembly.instantiate(input, {});
+        return {
+          ...loaded,
+          instance: { exports: { ...loaded.instance.exports, [missing]: undefined } },
+        } as unknown as typeof loaded;
+      },
+    })).wasm_available);
+    const negBridge = openMeshlessWasmBridge(negRuntime, { taskId: `max07-neg-${missing}` }, false, true);
+    try {
+      if (missing === "cl_critic_mlp_forward_batch") {
+        assert.equal(negBridge.available("criticForward"), false);
+        assert.equal(negBridge.available("gpiGnPropose"), true);
+        assert.throws(() => negBridge.criticForward(
+          JSON.stringify({ n: 1, d: 1 }),
+          i32p(Int32Array.of(1, 1)), f64p(Float64Array.of(1, 0)), f64p(Float64Array.of(0)),
+          null, null, f64p(new Float64Array(1)), f64p(new Float64Array(1)),
+        ), /WASM_EXTRA_UNAVAILABLE/);
+      } else {
+        assert.equal(negBridge.available("gpiGnPropose"), false);
+        assert.equal(negBridge.available("criticForward"), true, "criticForward unaffected by missing GPI GN / table");
+        assert.throws(() => negBridge.gpiGnPropose(
+          JSON.stringify({ n: 1, d: 1, m: 1, hasLogit: false, hasQuad: false, hasCritic: false, hasCriticBounds: false }),
+          () => {},
+          Array.from({ length: 8 }, () => f64p(Float64Array.of(0))),
+          [i32p(Int32Array.of(1)), i32p(Int32Array.of(1))],
+          Array.from({ length: 3 }, () => f64p(new Float64Array(1))),
+          [i32p(new Int32Array(1)), i32p(new Int32Array(1)), i32p(new Int32Array(7)), i32p(new Int32Array(8))],
+        ), /WASM_EXTRA_GPI_GN_UNAVAILABLE/);
+      }
+      assert.deepEqual(negBridge.counts("critic"), {}, "negative ABI call credits zero counters");
+    } finally {
+      negBridge.close();
+      negRuntime.dispose();
+    }
+  }
+});
+

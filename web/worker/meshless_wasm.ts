@@ -57,6 +57,16 @@ function borrow<T>(args: BufferProxy[], use: (arrays: Float64Array[]) => T): T {
   }
 }
 
+function borrowI32<T>(args: I32Proxy[], use: (arrays: Int32Array[]) => T): T {
+  const views: Array<{ data: Int32Array; offset: number; release(): void }> = [];
+  try {
+    for (const arg of args) views.push(arg.getBuffer("i32"));
+    return use(views.map(v => v.data.subarray(v.offset)));
+  } finally {
+    for (const view of views.reverse()) view.release();
+  }
+}
+
 export function openMeshlessWasmBridge(runtime: OptimalWasmRuntime, options: WasmExecutionOptions, requireActor = true, allowDomain = false) {
   const session = runtime.openMeshlessBatchSession(options, requireActor);
   return {
@@ -142,6 +152,166 @@ export function openMeshlessWasmBridge(runtime: OptimalWasmRuntime, options: Was
           throw new Error("WASM_EXTRA_RESIDENT_BUFFER");
         }
       });
+    },
+    criticForward(
+      metaRaw: string,
+      widths: I32Proxy,
+      params: BufferProxy,
+      states: BufferProxy,
+      stateLo: BufferProxy | null,
+      stateHi: BufferProxy | null,
+      outW: BufferProxy,
+      outLogit: BufferProxy,
+    ): void {
+      const parseAt = performance.now();
+      let meta: { n: number; d: number };
+      try {
+        meta = JSON.parse(metaRaw) as { n: number; d: number };
+      } catch {
+        throw new Error("WASM_EXTRA_CRITIC_GEOMETRY");
+      }
+      if (!meta || typeof meta !== "object") throw new Error("WASM_EXTRA_CRITIC_GEOMETRY");
+      const parseUs = us(parseAt);
+      if (Boolean(stateLo) !== Boolean(stateHi)) throw new Error("WASM_EXTRA_CRITIC_GEOMETRY");
+      const f64Proxies: BufferProxy[] = [params, states, outW, outLogit];
+      if (stateLo && stateHi) f64Proxies.push(stateLo, stateHi);
+      session.trace.withStage("critic", () =>
+        borrowI32([widths], ([widthsArr]) =>
+          borrow(f64Proxies, arrays => {
+            const [pArr, xArr, wOut, lOut, loArr, hiArr] = arrays;
+            session.extras.invokeCriticForward(
+              meta.n,
+              meta.d,
+              { widths: widthsArr, params: pArr, stateLo: loArr, stateHi: hiArr },
+              xArr,
+              (wSrc, lSrc) => {
+                wOut.set(wSrc);
+                lOut.set(lSrc);
+              },
+              parseUs,
+            );
+          }),
+        ),
+      );
+    },
+    gpiGnPropose(
+      metaRaw: string,
+      callback: (
+        phase: number,
+        ids: Int32Array,
+        commands: Float64Array,
+        emit: (
+          y: BufferProxy,
+          g: BufferProxy,
+          term: I32Proxy,
+          w: BufferProxy,
+          logit: BufferProxy,
+          status: I32Proxy,
+        ) => void,
+      ) => void,
+      f64Inputs: BufferProxy[],
+      i32Inputs: I32Proxy[],
+      f64Outputs: BufferProxy[],
+      i32Outputs: I32Proxy[],
+    ): void {
+      const parseAt = performance.now();
+      let meta: {
+        n: number;
+        d: number;
+        m: number;
+        hasLogit: boolean;
+        hasQuad: boolean;
+        dt?: number;
+        costFloor?: number;
+        hasCritic: boolean;
+        hasCriticBounds: boolean;
+      };
+      try {
+        meta = JSON.parse(metaRaw);
+      } catch {
+        throw new Error("WASM_EXTRA_GPI_GN_GEOMETRY");
+      }
+      if (!meta || typeof meta !== "object") throw new Error("WASM_EXTRA_GPI_GN_GEOMETRY");
+      const parseUs = us(parseAt);
+      const expectedF64In =
+        8 + (meta.hasQuad ? 4 : 0) + (meta.hasCritic ? 1 + (meta.hasCriticBounds ? 2 : 0) : 0);
+      const expectedI32In = 2 + (meta.hasCritic ? 1 : 0);
+      if (
+        f64Inputs.length !== expectedF64In ||
+        i32Inputs.length !== expectedI32In ||
+        f64Outputs.length !== 3 ||
+        i32Outputs.length !== 4
+      ) {
+        throw new Error("WASM_EXTRA_GPI_GN_GEOMETRY");
+      }
+      session.trace.withStage("critic", () =>
+        borrowI32(i32Inputs, i32In =>
+          borrowI32(i32Outputs, i32Out =>
+            borrow(f64Inputs, inArr =>
+              borrow(f64Outputs, outArr => {
+                let cursor = 8;
+                const quadStage = meta.hasQuad
+                  ? {
+                      dt: meta.dt ?? 0,
+                      costFloor: meta.costFloor ?? 0,
+                      lq: inArr[cursor++],
+                      lr: inArr[cursor++],
+                      xRef: inArr[cursor++],
+                      uRef: inArr[cursor++],
+                    }
+                  : undefined;
+                const criticMlp = meta.hasCritic
+                  ? {
+                      widths: i32In[2],
+                      params: inArr[cursor++],
+                      stateLo: meta.hasCriticBounds ? inArr[cursor++] : undefined,
+                      stateHi: meta.hasCriticBounds ? inArr[cursor++] : undefined,
+                    }
+                  : undefined;
+                session.extras.invokeGpiGnPropose(
+                  {
+                    n: meta.n,
+                    d: meta.d,
+                    m: meta.m,
+                    hasLogit: Boolean(meta.hasLogit),
+                    lo: inArr[0],
+                    hi: inArr[1],
+                    origins: inArr[2],
+                    incActions: inArr[3],
+                    incY: inArr[4],
+                    incG: inArr[5],
+                    incW: inArr[6],
+                    incLogit: inArr[7],
+                    incTerminal: i32In[0],
+                    incValid: i32In[1],
+                    quadStage,
+                    criticMlp,
+                    parseUs,
+                  },
+                  (phase, ids, cmds, emit) => {
+                    callback(phase, ids, cmds, (yP, gP, termP, wP, logitP, statusP) => {
+                      borrowI32([termP, statusP], ([tA, sA]) => {
+                        borrow([yP, gP, wP, logitP], ([yA, gA, wA, lA]) => {
+                          emit(yA, gA, tA, wA, lA, sA);
+                        });
+                      });
+                    });
+                  },
+                  out => {
+                    outArr[0].set(out.actions);
+                    outArr[1].set(out.scores);
+                    outArr[2].set(out.gains);
+                    i32Out[0].set(out.reasons);
+                    i32Out[1].set(out.evals);
+                    i32Out[2].set(out.rejects);
+                    i32Out[3].set(out.telemetry);
+                  },
+                );
+              }),
+            ),
+          ),
+        ),
+      );
     },
     counts: (stage: "critic" | "actor") => session.trace.counts(stage),
     close: session.close,

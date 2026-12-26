@@ -21,9 +21,66 @@ const names = {
   trajectory: "cl_actor_trajectory_adjoint_batch",
   greedy: "cl_vi_greedy_search_batch",
   gn: "cl_vi_gn_propose_batch",
+  criticForward: "cl_critic_mlp_forward_batch",
+  gpiGnPropose: "cl_gpi_gn_propose_batch",
 } as const;
 export type MeshlessExtraOperation = keyof typeof names;
 export type ResidentActorOperation = "forward" | "networkVjp";
+export interface GpiGnQuadStageSpec {
+  dt: number;
+  costFloor: number;
+  lq: Float64Array;
+  lr: Float64Array;
+  xRef: Float64Array;
+  uRef: Float64Array;
+}
+export interface GpiGnCriticMlpSpec {
+  widths: Int32Array;
+  params: Float64Array;
+  stateLo?: Float64Array;
+  stateHi?: Float64Array;
+}
+export interface GpiGnProposeSpec {
+  n: number;
+  d: number;
+  m: number;
+  hasLogit: boolean;
+  lo: Float64Array;
+  hi: Float64Array;
+  origins: Float64Array;
+  incActions: Float64Array;
+  incY: Float64Array;
+  incG: Float64Array;
+  incW: Float64Array;
+  incLogit: Float64Array;
+  incTerminal: Int32Array;
+  incValid: Int32Array;
+  quadStage?: GpiGnQuadStageSpec;
+  criticMlp?: GpiGnCriticMlpSpec;
+  parseUs?: number;
+}
+export interface GpiGnProposeOutputs {
+  actions: Float64Array;
+  scores: Float64Array;
+  gains: Float64Array;
+  reasons: Int32Array;
+  evals: Int32Array;
+  rejects: Int32Array;
+  telemetry: Int32Array;
+}
+export type GpiGnBridgeCallback = (
+  phase: number,
+  ids: Int32Array,
+  commands: Float64Array,
+  emit: (
+    y: Float64Array,
+    g: Float64Array,
+    term: Int32Array,
+    w: Float64Array,
+    logit: Float64Array,
+    status: Int32Array,
+  ) => void,
+) => void;
 export const ACTOR_RESIDENT_MAX_USEFUL_BYTES = 4 * 10 + 8 * 262_144;
 // Account for the two allocator reservations and small session metadata
 // separately from their useful payload. This is a conservative admission
@@ -141,14 +198,15 @@ export function openMeshlessExtras(ex: Exports, check: () => void, trace: Meshle
   const f64 = (ptr: number, n: number) => new Float64Array(ex.memory.buffer, ptr, n);
   const i32 = (ptr: number, n: number) => new Int32Array(ex.memory.buffer, ptr, n);
 
-  const register = (name: "greedy" | "gn", fn: Kernel) => {
+  const register = (name: "greedy" | "gn" | "gpiGnPropose", fn: Kernel) => {
     if (!table) throw new Error("WASM_CALLBACK_TABLE_UNAVAILABLE");
     let entry = registry.get(name);
     if (!entry) {
-      // Only two slots per module; stable across requests and cleared on release.
+      // One stable indirect-table slot per callback operation, cleared on release.
       const index = table.grow(1);
       const cell: { index: number; fn?: Kernel } = { index };
-      table.set(index, trampoline(name === "greedy" ? 8 : 6, (...args) => cell.fn?.(...args) ?? 1));
+      const arity = name === "gpiGnPropose" ? 10 : name === "greedy" ? 8 : 6;
+      table.set(index, trampoline(arity, (...args) => cell.fn?.(...args) ?? 1));
       entry = cell;
       registry.set(name, cell);
     }
@@ -383,13 +441,406 @@ export function openMeshlessExtras(ex: Exports, check: () => void, trace: Meshle
     checkResident();
   }
 
+  function invokeCriticForward(
+    n: number,
+    d: number,
+    critic: GpiGnCriticMlpSpec,
+    states: Float64Array,
+    writeOutputs: (w: Float64Array, logit: Float64Array) => void,
+    parseUs = 0,
+  ): void {
+    check();
+    const fn = ex[names.criticForward];
+    if (typeof fn !== "function") throw new Error("WASM_EXTRA_UNAVAILABLE");
+    const validateAt = performance.now();
+    const layers = critic.widths.length;
+    if (
+      !Number.isSafeInteger(n) || n < 1 || n > 512 ||
+      !Number.isSafeInteger(d) || d < 1 || d > 20 ||
+      layers < 2 || layers > 10 ||
+      critic.widths[0] !== d || critic.widths[layers - 1] !== 1 ||
+      states.length !== n * d ||
+      Boolean(critic.stateLo) !== Boolean(critic.stateHi) ||
+      (critic.stateLo && critic.stateLo.length !== d) ||
+      (critic.stateHi && critic.stateHi.length !== d)
+    ) {
+      throw new Error("WASM_EXTRA_CRITIC_GEOMETRY");
+    }
+    let expectedParams = 0;
+    for (let i = 0; i < layers; i++) {
+      const w = critic.widths[i];
+      if (!Number.isSafeInteger(w) || w < 1 || w > 256) throw new Error("WASM_EXTRA_CRITIC_GEOMETRY");
+      if (i > 0) expectedParams += (critic.widths[i - 1] + 1) * w;
+    }
+    if (expectedParams !== critic.params.length || expectedParams > 262_144) {
+      throw new Error("WASM_EXTRA_CRITIC_GEOMETRY");
+    }
+    const validationUsInit = microseconds(validateAt);
+    let growEvents = 0;
+    let bufRef = ex.memory.buffer;
+    const trackGrow = () => {
+      if (ex.memory.buffer !== bufRef) {
+        growEvents += 1;
+        bufRef = ex.memory.buffer;
+      }
+    };
+    const packAt = performance.now();
+    const widthsPtr = allocate("critic:widths", layers, true); trackGrow();
+    const paramsPtr = allocate("critic:params", expectedParams, false); trackGrow();
+    const statesPtr = allocate("critic:states", n * d, false); trackGrow();
+    const loPtr = critic.stateLo ? allocate("critic:lo", d, false) : 0; trackGrow();
+    const hiPtr = critic.stateHi ? allocate("critic:hi", d, false) : 0; trackGrow();
+    const outWPtr = allocate("critic:out_w", n, false); trackGrow();
+    const outLPtr = allocate("critic:out_l", n, false); trackGrow();
+    const packingUs = microseconds(packAt);
+
+    const copyInAt = performance.now();
+    i32(widthsPtr, layers).set(critic.widths);
+    f64(paramsPtr, expectedParams).set(critic.params);
+    f64(statesPtr, n * d).set(states);
+    if (critic.stateLo && critic.stateHi) {
+      f64(loPtr, d).set(critic.stateLo);
+      f64(hiPtr, d).set(critic.stateHi);
+    }
+    const jsToWasmBytes = layers * 4 + (expectedParams + n * d + (critic.stateLo ? 2 * d : 0)) * 8;
+    const wasmToHostBytes = 2 * n * 8;
+    const copyInUs = microseconds(copyInAt);
+
+    const safeParseUs = Number.isFinite(parseUs) && parseUs >= 0 ? Math.round(parseUs) : 0;
+    trace.track("criticForward", n, jsToWasmBytes + wasmToHostBytes, () => {
+      const kernelAt = performance.now();
+      const rc = (fn as Kernel)(
+        n, d, layers, widthsPtr, expectedParams, paramsPtr, loPtr, hiPtr, statesPtr, outWPtr, outLPtr,
+      );
+      const kernelUs = microseconds(kernelAt);
+      trackGrow();
+      if (rc !== 0) throw new Error(`WASM_EXTRA_criticForward_${rc}`);
+      check();
+      const valOutAt = performance.now();
+      const wView = f64(outWPtr, n);
+      const lView = f64(outLPtr, n);
+      if (!wView.every(Number.isFinite) || !lView.every(Number.isFinite)) {
+        throw new Error("WASM_EXTRA_CRITIC_RESULT");
+      }
+      const validationUs = validationUsInit + microseconds(valOutAt);
+      const copyOutAt = performance.now();
+      writeOutputs(wView, lView);
+      const copyUs = copyInUs + microseconds(copyOutAt);
+      trace.phase("critic_forward", {
+        calls: 1,
+        rows: n,
+        parse_us: safeParseUs,
+        packing_us: packingUs,
+        copy_us: copyUs,
+        kernel_us: kernelUs,
+        validation_us: validationUs,
+        grow_events: growEvents,
+        js_to_wasm_bytes: jsToWasmBytes,
+        wasm_to_host_bytes: wasmToHostBytes,
+      });
+    });
+  }
+
+  function invokeGpiGnPropose(
+    spec: GpiGnProposeSpec,
+    callback: GpiGnBridgeCallback,
+    writeOutputs: (out: GpiGnProposeOutputs) => void,
+  ): void {
+    check();
+    const fn = ex[names.gpiGnPropose];
+    if (typeof fn !== "function" || !table) throw new Error("WASM_EXTRA_GPI_GN_UNAVAILABLE");
+    const validateAt = performance.now();
+    const { n, d, m } = spec;
+    if (
+      !Number.isSafeInteger(n) || n < 1 || n > 128 ||
+      !Number.isSafeInteger(d) || d < 1 || d > 20 ||
+      !Number.isSafeInteger(m) || m < 1 || m > 8 ||
+      spec.lo.length !== m || spec.hi.length !== m ||
+      spec.origins.length !== n * d ||
+      spec.incActions.length !== n * m ||
+      spec.incY.length !== n * d ||
+      spec.incG.length !== n ||
+      spec.incW.length !== n ||
+      spec.incLogit.length !== n ||
+      spec.incTerminal.length !== n ||
+      spec.incValid.length !== n
+    ) {
+      throw new Error("WASM_EXTRA_GPI_GN_GEOMETRY");
+    }
+    for (let j = 0; j < m; j++) {
+      if (!Number.isFinite(spec.lo[j]) || !Number.isFinite(spec.hi[j]) || spec.lo[j] > spec.hi[j]) {
+        throw new Error("WASM_EXTRA_GPI_GN_BOUNDS");
+      }
+    }
+    if (spec.quadStage) {
+      const q = spec.quadStage;
+      if (
+        !Number.isFinite(q.dt) || q.dt <= 0 ||
+        !Number.isFinite(q.costFloor) || q.costFloor < 0 ||
+        q.lq.length !== d * d || q.lr.length !== m * m ||
+        q.xRef.length !== d || q.uRef.length !== m
+      ) {
+        throw new Error("WASM_EXTRA_GPI_GN_QUAD_GEOMETRY");
+      }
+    }
+    let criticLayers = 0;
+    let criticParamCount = 0;
+    if (spec.criticMlp) {
+      const c = spec.criticMlp;
+      criticLayers = c.widths.length;
+      if (
+        criticLayers < 2 || criticLayers > 10 ||
+        c.widths[0] !== d || c.widths[criticLayers - 1] !== 1 ||
+        Boolean(c.stateLo) !== Boolean(c.stateHi) ||
+        (c.stateLo && c.stateLo.length !== d) ||
+        (c.stateHi && c.stateHi.length !== d)
+      ) {
+        throw new Error("WASM_EXTRA_GPI_GN_CRITIC_GEOMETRY");
+      }
+      for (let i = 0; i < criticLayers; i++) {
+        const w = c.widths[i];
+        if (!Number.isSafeInteger(w) || w < 1 || w > 256) throw new Error("WASM_EXTRA_GPI_GN_CRITIC_GEOMETRY");
+        if (i > 0) criticParamCount += (c.widths[i - 1] + 1) * w;
+      }
+      if (criticParamCount !== c.params.length || criticParamCount > 262_144) {
+        throw new Error("WASM_EXTRA_GPI_GN_CRITIC_GEOMETRY");
+      }
+    }
+    const validationUsInit = microseconds(validateAt);
+    let growEvents = 0;
+    let bufRef = ex.memory.buffer;
+    const trackGrow = () => {
+      if (ex.memory.buffer !== bufRef) {
+        growEvents += 1;
+        bufRef = ex.memory.buffer;
+      }
+    };
+
+    const packAt = performance.now();
+    const loPtr = allocate("gpign:lo", m, false); trackGrow();
+    const hiPtr = allocate("gpign:hi", m, false); trackGrow();
+    const origPtr = allocate("gpign:origins", n * d, false); trackGrow();
+    const incActPtr = allocate("gpign:inc_act", n * m, false); trackGrow();
+    const incYPtr = allocate("gpign:inc_y", n * d, false); trackGrow();
+    const incGPtr = allocate("gpign:inc_g", n, false); trackGrow();
+    const incWPtr = allocate("gpign:inc_w", n, false); trackGrow();
+    const incLPtr = allocate("gpign:inc_l", n, false); trackGrow();
+    const incTermPtr = allocate("gpign:inc_term", n, true); trackGrow();
+    const incValPtr = allocate("gpign:inc_val", n, true); trackGrow();
+    const lqPtr = spec.quadStage ? allocate("gpign:lq", d * d, false) : 0; trackGrow();
+    const lrPtr = spec.quadStage ? allocate("gpign:lr", m * m, false) : 0; trackGrow();
+    const xrPtr = spec.quadStage ? allocate("gpign:xr", d, false) : 0; trackGrow();
+    const urPtr = spec.quadStage ? allocate("gpign:ur", m, false) : 0; trackGrow();
+    const cwPtr = spec.criticMlp ? allocate("gpign:cw", criticLayers, true) : 0; trackGrow();
+    const cpPtr = spec.criticMlp ? allocate("gpign:cp", criticParamCount, false) : 0; trackGrow();
+    const sloPtr = spec.criticMlp?.stateLo ? allocate("gpign:slo", d, false) : 0; trackGrow();
+    const shiPtr = spec.criticMlp?.stateHi ? allocate("gpign:shi", d, false) : 0; trackGrow();
+    const outActPtr = allocate("gpign:out_act", n * m, false); trackGrow();
+    const outScPtr = allocate("gpign:out_sc", n, false); trackGrow();
+    const outGnPtr = allocate("gpign:out_gn", n, false); trackGrow();
+    const outRsnPtr = allocate("gpign:out_rsn", n, true); trackGrow();
+    const outEvPtr = allocate("gpign:out_ev", n, true); trackGrow();
+    const outRejPtr = allocate("gpign:out_rej", n * 7, true); trackGrow();
+    const outTelPtr = allocate("gpign:out_tel", 8, true); trackGrow();
+    const packingUs = microseconds(packAt);
+
+    const copyInAt = performance.now();
+    f64(loPtr, m).set(spec.lo);
+    f64(hiPtr, m).set(spec.hi);
+    f64(origPtr, n * d).set(spec.origins);
+    f64(incActPtr, n * m).set(spec.incActions);
+    f64(incYPtr, n * d).set(spec.incY);
+    f64(incGPtr, n).set(spec.incG);
+    f64(incWPtr, n).set(spec.incW);
+    f64(incLPtr, n).set(spec.incLogit);
+    i32(incTermPtr, n).set(spec.incTerminal);
+    i32(incValPtr, n).set(spec.incValid);
+    if (spec.quadStage) {
+      f64(lqPtr, d * d).set(spec.quadStage.lq);
+      f64(lrPtr, m * m).set(spec.quadStage.lr);
+      f64(xrPtr, d).set(spec.quadStage.xRef);
+      f64(urPtr, m).set(spec.quadStage.uRef);
+    }
+    if (spec.criticMlp) {
+      i32(cwPtr, criticLayers).set(spec.criticMlp.widths);
+      f64(cpPtr, criticParamCount).set(spec.criticMlp.params);
+      if (spec.criticMlp.stateLo && spec.criticMlp.stateHi) {
+        f64(sloPtr, d).set(spec.criticMlp.stateLo);
+        f64(shiPtr, d).set(spec.criticMlp.stateHi);
+      }
+    }
+    let jsToWasmBytes =
+      (2 * m + 2 * n * d + n * m + 3 * n) * 8 +
+      2 * n * 4 +
+      (spec.quadStage ? (d * d + m * m + d + m) * 8 : 0) +
+      (spec.criticMlp ? criticLayers * 4 + (criticParamCount + (spec.criticMlp.stateLo ? 2 * d : 0)) * 8 : 0);
+    let wasmToHostBytes = (n * m + 2 * n) * 8 + (9 * n + 8) * 4;
+    let copyUs = microseconds(copyInAt);
+    let cbCopyUs = 0;
+
+    let cbError: unknown;
+    let cbFailed = false;
+    let transitionsCalls = 0;
+    let transitionsRows = 0;
+    let transitionsUs = 0;
+    let cbCopyBytes = 0;
+    const cbFn: Kernel = (
+      phase, k, idsPtr, cmdsPtr, outYPtr, outGPtr, outTermPtr, outWPtr, outLogitPtr, outStatusPtr,
+    ) => {
+      try {
+        check();
+        trackGrow();
+        if (k === 0) return 0;
+        if (k < 0 || k > n) throw new Error("WASM_CALLBACK_GEOMETRY");
+        const cbCopyAt = performance.now();
+        const idsCopy = i32(idsPtr, k).slice();
+        const cmdsCopy = f64(cmdsPtr, k * m).slice();
+        const reqBytes = k * (4 + 8 * m);
+        const respBytes = k * ((d + 3) * 8 + 2 * 4);
+        cbCopyBytes += reqBytes + respBytes;
+        wasmToHostBytes += reqBytes;
+        jsToWasmBytes += respBytes;
+        const reqCopyUs = microseconds(cbCopyAt);
+        copyUs += reqCopyUs;
+        cbCopyUs += reqCopyUs;
+
+        const trAt = performance.now();
+        let wrote = false;
+        let emitCopyUs = 0;
+        callback(phase, idsCopy, cmdsCopy, (y, g, term, w, logit, status) => {
+          if (
+            wrote ||
+            y.length !== k * d ||
+            g.length !== k ||
+            term.length !== k ||
+            w.length !== k ||
+            logit.length !== k ||
+            status.length !== k
+          ) {
+            throw new Error("WASM_CALLBACK_OUTPUT");
+          }
+          wrote = true;
+          trackGrow();
+          const writeAt = performance.now();
+          f64(outYPtr, k * d).set(y);
+          f64(outGPtr, k).set(g);
+          i32(outTermPtr, k).set(term);
+          f64(outWPtr, k).set(w);
+          f64(outLogitPtr, k).set(logit);
+          i32(outStatusPtr, k).set(status);
+          emitCopyUs = microseconds(writeAt);
+          copyUs += emitCopyUs;
+          cbCopyUs += emitCopyUs;
+        });
+        trackGrow();
+        if (!wrote) throw new Error("WASM_CALLBACK_NO_OUTPUT");
+        transitionsCalls += 1;
+        transitionsRows += k;
+        transitionsUs += Math.max(0, microseconds(trAt) - emitCopyUs);
+        return 0;
+      } catch (error) {
+        cbError = error;
+        cbFailed = true;
+        return 1;
+      }
+    };
+
+    const safeParseUs =
+      spec.parseUs !== undefined && Number.isFinite(spec.parseUs) && spec.parseUs >= 0
+        ? Math.round(spec.parseUs)
+        : 0;
+    trace.track("gpiGnPropose", n, () => jsToWasmBytes + wasmToHostBytes, () => {
+      const entry = register("gpiGnPropose", cbFn);
+      let rc: number;
+      const nativeAt = performance.now();
+      try {
+        rc = (fn as Kernel)(
+          n, d, m,
+          loPtr, hiPtr, origPtr, incActPtr, incYPtr, incGPtr, incWPtr, incLPtr, incTermPtr, incValPtr,
+          spec.hasLogit ? 1 : 0,
+          spec.quadStage ? 1 : 0,
+          spec.quadStage ? spec.quadStage.dt : 0.0,
+          spec.quadStage ? spec.quadStage.costFloor : 0.0,
+          lqPtr, lrPtr, xrPtr, urPtr,
+          criticLayers, cwPtr, criticParamCount, cpPtr, sloPtr, shiPtr,
+          entry.index,
+          outActPtr, outScPtr, outGnPtr, outRsnPtr, outEvPtr, outRejPtr, outTelPtr,
+        );
+      } finally {
+        entry.fn = undefined;
+      }
+      const totalNativeUs = microseconds(nativeAt);
+      trackGrow();
+      if (cbFailed) throw cbError;
+      if (rc !== 0) throw new Error(`WASM_EXTRA_gpiGnPropose_${rc}`);
+      check();
+
+      const valOutAt = performance.now();
+      const actions = f64(outActPtr, n * m);
+      const scores = f64(outScPtr, n);
+      const gains = f64(outGnPtr, n);
+      const reasons = i32(outRsnPtr, n);
+      const evals = i32(outEvPtr, n);
+      const rejects = i32(outRejPtr, n * 7);
+      const telemetry = i32(outTelPtr, 8);
+      if (!scores.every(Number.isFinite) || !gains.every(Number.isFinite)) {
+        throw new Error("WASM_EXTRA_GPI_GN_RESULT");
+      }
+      for (let r = 0; r < n; r++) {
+        if (spec.incValid[r] !== 0) {
+          for (let j = 0; j < m; j++) {
+            if (!Number.isFinite(actions[r * m + j])) throw new Error("WASM_EXTRA_GPI_GN_RESULT");
+          }
+        }
+      }
+      const validationUs = validationUsInit + microseconds(valOutAt);
+      const copyOutAt = performance.now();
+      writeOutputs({ actions, scores, gains, reasons, evals, rejects, telemetry });
+      copyUs += microseconds(copyOutAt);
+      const kernelUs = Math.max(0, totalNativeUs - transitionsUs - cbCopyUs);
+
+      // Calibrated counters attributed ONLY after completed native call & output validation.
+      trace.phase("gpi_gn", {
+        calls: 1,
+        rows: n,
+        parse_us: safeParseUs,
+        packing_us: packingUs,
+        copy_us: copyUs,
+        kernel_us: kernelUs,
+        validation_us: validationUs,
+        grow_events: growEvents,
+        js_to_wasm_bytes: jsToWasmBytes,
+        wasm_to_host_bytes: wasmToHostBytes,
+        callback_copy_bytes: cbCopyBytes,
+        transitions_calls: transitionsCalls,
+        transitions_rows: transitionsRows,
+        transitions_us: transitionsUs,
+        stencil_batches: telemetry[0],
+        stencil_evals: telemetry[1],
+        trial_batches: telemetry[2],
+        trial_evals: telemetry[3],
+        j_logits_rows: telemetry[1],
+        solve_damping_rows: telemetry[4],
+        decision_trial_rows: telemetry[3],
+        decision_accept_rows: telemetry[5],
+        native_critic_rows: telemetry[6],
+        callback_batches: telemetry[7],
+      });
+    });
+  }
+
   return {
     residentAvailable, invalidateResident, retireResident, residentCall, invokeResident,
+    invokeCriticForward, invokeGpiGnPropose,
     available: (name: MeshlessExtraOperation) =>
-      typeof ex[names[name]] === "function" && (!(name === "greedy" || name === "gn") || !!table),
+      typeof ex[names[name]] === "function" &&
+      (!(name === "greedy" || name === "gn" || name === "gpiGnPropose") || !!table),
 
     invoke(name: MeshlessExtraOperation, geometry: number[], inputs: Float64Array[], outputLengths: number[], writeOutputs: (arrays: ArrayLike<number>[]) => void, callback?: Callback): number {
       check();
+      if (name === "criticForward" || name === "gpiGnPropose") {
+        throw new Error("WASM_EXTRA_USE_TYPED_INVOKE");
+      }
       if (residency && (name === "forward" || name === "networkVjp")) {
         if (closed || retired) throw new Error("WASM_EXTRA_RESIDENT_UNAVAILABLE");
         if (residentBusy) {

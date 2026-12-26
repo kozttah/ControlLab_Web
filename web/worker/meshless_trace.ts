@@ -51,6 +51,19 @@ export class MeshlessTrace {
     this.records.set(this.stage, record);
   }
 
+  /** Calibrated per-operation phase diagnostics (packing/parse/copy/grow/validation/stages).
+   * Callers must only invoke this after a completed native call, never on aborted attempts. */
+  phase(prefix: string, fields: Record<string, number>, peaks: readonly string[] = []): void {
+    const record = this.records.get(this.stage) ?? {};
+    for (const [key, value] of Object.entries(fields)) {
+      const name = `bridge_${prefix}_${key}`;
+      record[name] = peaks.includes(key)
+        ? Math.max(record[name] ?? 0, value)
+        : (record[name] ?? 0) + value;
+    }
+    this.records.set(this.stage, record);
+  }
+
   counts(stage: "critic" | "actor"): Readonly<Record<string, number>> {
     return { ...this.records.get(stage) };
   }

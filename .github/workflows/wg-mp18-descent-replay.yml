@@ -119,9 +119,19 @@ jobs:
               if type(ex).__name__ in {'CalledProcessError','TimeoutExpired'}:
                   cmd = getattr(ex,'cmd',())
                   prog = Path(str(cmd[0])).name if isinstance(cmd,(list,tuple)) and cmd else ''
-                  child={'runtime':'node' if prog=='node' else 'cpython' if prog.startswith('python') else 'other','kind':'other','frames':[]}
+                  rc=getattr(ex,'returncode',None)
+                  # Fixed enum and bounded numeric metadata only. A negative
+                  # subprocess returncode is a POSIX signal, not a Python assertion.
+                  child={'runtime':'node' if prog=='node' else 'cpython' if prog.startswith('python') else 'other','kind':'other','frames':[],'returncode':rc if type(rc) is int and -255<=rc<=255 else None}
                   raw=getattr(ex,'stderr',None)
+                  output=getattr(ex,'stdout',None)
+                  child['stderr_length']=len(raw) if isinstance(raw,(str,bytes)) else 0
+                  child['stdout_length']=len(output) if isinstance(output,(str,bytes)) else 0
+                  head=(output[:8192] if isinstance(output,str) else output[:8192].decode('utf-8','replace') if isinstance(output,bytes) else '')
+                  child['package_load_started']='Loading ' in head and 'control_lab' in head
+                  child['package_load_finished']='Loaded ' in head and 'control_lab' in head
                   tail=raw[-65536:] if isinstance(raw,str) else raw[-65536:].decode('utf-8','replace') if isinstance(raw,bytes) else ''
+                  child['known_fatal_markers']=[label for label, token in (('js_heap_oom','JavaScript heap out of memory'),('wasm_oom','Cannot enlarge memory'),('allocator_oom','Out of memory'),('assertion','ERR_ASSERTION'),('python_error','PythonError'),('wasm_trap','WebAssembly.RuntimeError')) if token in tail]
                   # Match only known basenames and numeric line fields; closed
                   # error kind enumeration, never emit text captured by regex.
                   for match in re.finditer(r'File "[^"\n]*?([^/"\\]+\.py)", line (\d+)|(?:[/\\]|\()([^/\\():\s]+\.mjs):(\d+):\d+',tail):

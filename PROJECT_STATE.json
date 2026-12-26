@@ -52,7 +52,7 @@
       "2026-12-23": 1,
       "2026-12-24": 12,
       "2026-12-25": 4,
-      "2026-12-26": 1
+      "2026-12-26": 2
     }
   },
   "audit_reference": {
@@ -6077,8 +6077,12 @@
         "WP-P13-MAX-06-F6-TRACE"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && npm --prefix web run typecheck && npm --prefix web run test:unit:f7 && npm --prefix web run build && bash -o pipefail -c 'out=$(node --test --test-reporter=tap --test-name-pattern=07-f7-trace tests/unit/f7/rust_cov_bridge.test.ts) && printf '\"'\"'%s\\n'\"'\"' \"$out\" | grep -Eq '\"'\"'^# pass [1-9][0-9]*$'\"'\"' && printf '\"'\"'%s\\n'\"'\"' \"$out\" | grep -E '\"'\"'^ok [[:digit:]]+ - 07-f7-trace([[:space:]:]|$)'\"'\"' | grep -Eiv '\"'\"' #[[:space:]]*(skip|todo)([[:space:]]|$)'\"'\"'' && bash -o pipefail -c 'out=$(node --test --test-reporter=tap --test-name-pattern=07-f7-gpi-gn-full tests/unit/f7/rust_cov_bridge.test.ts) && printf '\"'\"'%s\\n'\"'\"' \"$out\" | grep -Eq '\"'\"'^# pass [1-9][0-9]*$'\"'\"' && printf '\"'\"'%s\\n'\"'\"' \"$out\" | grep -E '\"'\"'^ok [[:digit:]]+ - 07-f7-gpi-gn-full([[:space:]:]|$)'\"'\"' | grep -Eiv '\"'\"' #[[:space:]]*(skip|todo)([[:space:]]|$)'\"'\"''",
-      "status": "PENDING",
-      "origin_ref": "docs/architecture/FASE_13_RUST_MAX.md"
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/FASE_13_RUST_MAX.md",
+      "f9_review": "accepted",
+      "assessed_commit": "4b954d55c7162e57a0fa17b558535e968d5eef7f",
+      "acceptance_scope": "f7_wasm_bridge_gpi_gn_full_proposal_and_critic_mlp_calibrated_disjoint_trace_independent_js_parity_fail_closed_abi_no_python_rpc_worker_route_speed_or_auto_claim",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-MAX-07-F7-TRACE.md"
     },
     {
       "wp_id": "WP-P13-MAX-08-F6-RESIDENT",

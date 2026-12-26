@@ -165,3 +165,7 @@ F6 também executou o protótipo chunked no Node/Pyodide pinado: baseline 15,805
 ## Trilha experimental independente RVI (26/12/2026)
 
 Consultar [VI residente em GPU, FP32 experimental](FASE_13_WEBGPU_VI_RESIDENTE.md) e os sete registros RVI00–06 em PROJECT_STATE.json. A nova trilha é aditiva e independente da trilha exata MP17–21; preserva MP04/05/06 e a seleção Automático. O primeiro gate é isolado em navegador com adaptador software, sem qualificação física, sem produto ou EPI/MEPI.
+
+## Trilha experimental modular RVS00 (26/12/2026)
+
+O coordenador aprovou uma nova arquitetura de kernels menores residentes após as três falhas da arquitetura monolítica. Ver [RVS00 — VI FP32 modular](FASE_13_WEBGPU_VI_RESIDENTE_MODULAR.md); o WP é aditivo e independente, preservando RVI00 e MP18 bloqueados e os demais registros, sem promoção ou publicação.

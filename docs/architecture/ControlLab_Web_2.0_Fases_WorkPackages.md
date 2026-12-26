@@ -239,3 +239,7 @@ A [trilha híbrida e métrica agregada](FASE_13_RUST_MAX_HIBRIDA.md) abre MAX17A
 ### Trilha experimental aditiva WebGPU — VI FP32 residente (26/12/2026)
 
 A [trilha RVI00–06](FASE_13_WEBGPU_VI_RESIDENTE.md) separa a prova funcional isolada em adaptador software, o contrato privado, os kernels, o treino residente e os gates de qualidade e desempenho físico. Todos os sete registros são abertos PENDING; sem alterar os aceites anteriores, MP17–21, EPI/MEPI, critérios gerais ou Automático.
+
+### Trilha experimental aditiva — VI FP32 modular residente (26/12/2026)
+
+A [arquitetura RVS00](FASE_13_WEBGPU_VI_RESIDENTE_MODULAR.md) testa kernels separados residentes, conforme decisão do coordenador após o bloqueio RVI00. Novo gate funcional independente, quatro fixtures congeladas, testes de residência, ordem e ciclo de vida. Preservar MP18/RVI00 bloqueados e RVI01–06 pendentes; não promover o Automático nem publicar o motor.

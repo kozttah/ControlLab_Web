@@ -8026,6 +8026,29 @@
         "Roster congelado, independente; referência FP64 elegível com mesma carga/seed/split e avaliação control-dependent (chegada/permanência, admissibilidade, custo, ações, resíduos e trajetórias), métricas prospectivas; referência falha vira ND. 6D/2u u2 e u40 se viável, cobertura ator e FP64 optional separada, contrafactuais/negativas e zero falsos créditos. Sem extrapolar 12/20D, três massas ou outros dispositivos.",
         "GPU física: cinco pares alternados por perfil/referência (Python/Rust), frio separado, end-to-end e medidas por etapa, bytes/memória/cancelamento; sem dispositivo, ND. Relatório diagnóstico negativo permitido, sem promoção/qualificação indevida. Não alterar MP04/05/06, Auto, stable ou EPI; publicar somente evidência sanitizada quando autorizado."
       ]
+    },
+    {
+      "wp_id": "WP-P13-WG-RVS00-F9-MODULAR-SMOKE",
+      "front": "f9-integration-qa",
+      "phase": "V2.0-Phase-13",
+      "title": "Gate funcional isolado em browser WebGPU software para VI FP32 residente em kernels separados",
+      "allowed_paths": [
+        "tests/performance/webgpu_resident_modular/",
+        ".github/workflows/wg-resident-modular-functional-gate.yml",
+        "docs/audits/handoffs/WP-P13-WG-RVS00-F9-MODULAR-SMOKE.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-I04A-F6-BATCH-CONTINUATION"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && (cd tests/performance/webgpu_resident_modular && sha256sum -c SOURCE_SHA256.txt && node static-test.mjs && python cpu-order-test.py && python cpu-adversary-test.py && RESIDENT_RECEIPT=/tmp/wg-rvs00-receipt.json timeout 300s python browser_gate.py)",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_VI_RESIDENTE_MODULAR.md",
+      "acceptance_requirements": [
+        "Novo piloto prospectivo de arquitetura modular, não repetição, reabertura, aceite ou substituição retrospectiva de RVI00. F7 produz fonte experimental isolada; F6 documenta semântica e fornece oráculo independente; F9 mantém fixtures/oráculos e verifica sem circularidade. Fixar antes de executar o candidato de fonte/árvore SHA, manifesto, browser_gate.py, workflow manual e nota prospectiva revisada independentemente, quatro fixtures ring/VANT originais byte-identical e referências, Playwright 1.62.0 Chromium 151.0.7922.34 com pins e flags software do gate RVI00 V3, recusa normal de software e opt-in explícito; compilação e execução WebGPU reais, testes estáticos/CPU-order e browser_gate sem skip, recibo sanitizado limitado e zero erros page/console/uncaptured em ensaio positivo.",
+        "Preservar FP32, candidatos, ordem/desempate estrito, máscara de valid/terminal, ação admissível e diagnóstico de gradiente inválido versus linha inelegível/inconclusiva; conservar sem GN. Dividir o caminho guloso em passes residentes de avaliação, seleção/redução determinística, VJP do vencedor inicial, descida normalizada projetada, scores/redução e VJP final, sem reavaliar indiscriminadamente o VJP; intermediários mantidos no dispositivo, único submit e copy/map terminal por chamada gulosa bem-sucedida, sem leitura/ordenação/download CPU entre etapas. Verificar independentes adversários de empate, não-finitude, máscara e ordem, modelo/dtype/layout incorretos, zero/cap/overflow, cancelamento e perda do dispositivo, recusa tipada, cleanup e proibição de resultado parcial/stale.",
+        "Manter limites científicos RVI00 V3: valid/terminal/command exatos; máximo erro score/endpoint/gradient ≤ 1e−4; p95 grad rel ≤ 1e−4; regret stage-local máximo 1e−4/p95 1e−5; same-shader greedy action ≤ 2e−6, score ≤ 1e−6, grad ≤ 1e−4. F9 congela prospectivamente os contadores exatos adequados à nova arquitetura antes de disparo (não copiar nem alterar os históricos do monolítico): pipelines, writes/uploads e bytes, dispatches ordenados por estágio, submits, terminal maps, create/destroy buffers, cap/lifetime, reuso por perfil; evidência API real incluindo ausência de readback intermediário. Compilação/diagnóstico separado por pipeline, software-only init 75 s com cap anterior, normal init/run 30 s, timeout do processo 300 s e job 20 min inalterados. Qualquer resultado ausente/device loss/timeout/adapter indisponível não é aceite. Se gate falhar, registrar negativo e somente repetir após causa concreta corrigível e F9 preflight independente, no máximo três tentativas totais verificadas, AGENTS §3.7.",
+        "Gate exclusivamente funcional experimental em Chromium com adapter software, sem alterar código Worker/produção, EPI/MEPI, Rust, MP18, RVI00, dependências RVI01–06, stable, UI/Auto ou promoção do motor. Nenhuma alegação de desempenho físico ou qualidade/treino completo, SDPs ou outros métodos. Formatação global obrigatória; impedimento EPI não contornado (um diagnóstico de browser isolado poderá produzir evidência distinta, sem aceite literal). Após eventual sucesso, o coordenador decide separadamente se abre continuação aditiva ou reconciliação prospectiva das novas dependências; não liberar automaticamente RVI01–06 nem recuperar aceite do monolítico."
+      ]
     }
   ],
   "audit_history": [

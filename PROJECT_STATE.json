@@ -52,7 +52,7 @@
       "2026-12-23": 1,
       "2026-12-24": 12,
       "2026-12-25": 4,
-      "2026-12-26": 5
+      "2026-12-26": 6
     }
   },
   "audit_reference": {
@@ -7931,12 +7931,16 @@
         "WP-P13-WG-RVI01-F6-SCIENCE"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f1/test_webgpu_rvi_contract.py tests/unit/f1/test_webgpu_mp_contract.py",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/FASE_13_WEBGPU_VI_RESIDENTE.md",
       "acceptance_requirements": [
         "Sessão privada, versão e escopo 6D/2u; configuração raw/typed/hash, seed, split, shapes/dtypes/layout, geração/owner, checkpoint atômico por atualização completa, sem auto/public DTO/RPC/proveniência histórica. Validar importação/exportação passiva versionada de pesos; FP32 declarado, não atestar GPU por dado do caller. Refino f64 apenas compatibilidade explícita e decisão separada; recusar snapshots incompletos ou stale.",
         "Reserva conservadora de todos buffers persistentes, staging, cópias JS/Python e GPU (incl. old/new resizes e readbacks), limites do dispositivo/profile e chunks; não reduzir orçamento original MP; cap=0/recusa se inconclusivo. Tests de falsificação, owner, stale, overflow, invalid shape, cancel/resume/close, perda dispositivo e sessão nova; nenhuma política parcial publicada."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-WG-RVI02-F1-SESSION.md",
+      "assessed_commit": "3c1d59ecd3c980410c18530d1e3c01d9bd7a6ec8",
+      "acceptance_scope": "private_rvi02_cpython_structural_session_checkpoint_fp32_modeled_reservation_no_gpu_worker_physical_auto"
     },
     {
       "wp_id": "WP-P13-WG-RVI03-F7-KERNEL-ASYNC",

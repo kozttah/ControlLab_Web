@@ -484,6 +484,31 @@ def main():
                         stage = r.get("stage") if isinstance(r, dict) else None
                         reason = r.get("reason") if isinstance(r, dict) else None
                         label = r.get("check") if isinstance(r, dict) else None
+                        fault = r.get("fault") if isinstance(r, dict) else None
+                        # A2 negative-only witness, no raw tokens/arrays/messages.
+                        if not (
+                            isinstance(fault, dict)
+                            and set(fault)
+                            == {
+                                "mode",
+                                "expected",
+                                "observed",
+                                "hit",
+                                "last_update",
+                                "clock",
+                                "status",
+                            }
+                            and fault["mode"] in FAULT_REASONS
+                            and fault["expected"] == FAULT_REASONS[fault["mode"]]
+                            and (fault["observed"] in REASONS or fault["observed"] is None)
+                            and type(fault["hit"]) is bool
+                            and type(fault["last_update"]) is int
+                            and 0 <= fault["last_update"] <= 2
+                            and type(fault["clock"]) is int
+                            and 0 <= fault["clock"] <= 48
+                            and fault["status"] == "failed"
+                        ):
+                            fault = None
                         receipt(
                             "worker_failure",
                             success=False,
@@ -493,6 +518,7 @@ def main():
                             if isinstance(label, str)
                             and re.fullmatch(r"[A-Za-z0-9 _/-]{1,64}", label)
                             else None,
+                            fault=fault,
                         )
                         raise RuntimeError("worker gate failed")
                     receipt("validate", success=False)

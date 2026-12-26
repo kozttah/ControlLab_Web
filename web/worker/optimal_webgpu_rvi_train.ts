@@ -181,7 +181,28 @@ export class ResidentCritic {
   });
  }
  private async map(wait:<T>(p:Promise<T>)=>Promise<T>,check:()=>void,b:Buffer,n:number):Promise<ArrayBuffer>{
-  let mapped=false;try{await wait(b.mapAsync(1,0,n));mapped=true;check();const range=b.getMappedRange(0,n);requireThat(range.byteLength===n,"invalid_readback");const copy=range.slice(0);b.unmap();mapped=false;check();this.counters.maps++;return copy;}finally{if(mapped)try{b.unmap();}catch{/* device lost */}}
+  let mapped=false;
+  try{
+   // A native map rejection can precede delivery of GPUDevice.lost.
+   // A synchronous invocation error has no pending map and remains compute_failed.
+   const pending=b.mapAsync(1,0,n);
+   try{await wait(pending);}
+   catch(error){
+    if(error instanceof RVIError)throw error;
+    // Only the actual lost promise may establish device loss. Reuse the
+    // operation's original bounded wait; never grant a new timeout.
+    try{await wait(this.device.lost);}
+    catch(lossError){
+     if(lossError instanceof RVIError){
+      if(lossError.reason==="timeout")throw new RVIError("compute_failed");
+      throw lossError;
+     }
+     check();throw new RVIError("compute_failed");
+    }
+    throw new RVIError("device_lost");
+   }
+   mapped=true;check();const range=b.getMappedRange(0,n);requireThat(range.byteLength===n,"invalid_readback");const copy=range.slice(0);b.unmap();mapped=false;check();this.counters.maps++;return copy;
+  }finally{if(mapped)try{b.unmap();}catch{/* device lost */}}
  }
  async progress(scan:boolean):Promise<Progress>{
   this.check();const b=this.buffers;

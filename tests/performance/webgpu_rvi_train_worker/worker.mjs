@@ -2,6 +2,7 @@
 import {trainPrivateRVI,diagnosePrivateRVIMinibatch,openPrivateRVI} from "/gate/session.js";
 import {PyProxyRegistry} from "/gate/registry.js";
 
+class FaultWitnessError extends GateError{constructor(detail){super("fault typed reached");this.detail=detail;}}
 const N=1536,V=96,S=N+V,P=323,PACK=16936,PROGRESS=128;
 const shapes=[[6,14],[14],[14,14],[14],[14,1],[1]];
 const counts=(trace,op)=>trace.filter(e=>e[0]===op).length;
@@ -167,7 +168,7 @@ async function failure(py,fx,opts,positive,mode){
   onProgress:()=>{if(mode==="cancel_chunks"&&!armFault.hit){armFault.hit=true;abort.abort();}}});
  check(out.status==="failed"&&out.final===null&&out.plateauValidation===null,"fault no final");
  const expected=mode==="timeout_progress"?"timeout":mode==="loss_commit"?"device_lost":mode==="cancel_chunks"?"cancelled":"invalid_readback";
- check(out.reason===expected&&armFault.hit,"fault typed reached");
+ if(!(out.reason===expected&&armFault.hit))throw new FaultWitnessError({mode,expected,observed:out.reason,hit:armFault.hit===true,last_update:out.checkpoint.update,clock:out.checkpoint.clock,status:out.status});
  const prior=mode==="nan_second_pack"?1:0;
  check(out.checkpoint.update===prior&&out.updates.length===prior,"fault last checkpoint");
  if(prior){
@@ -238,6 +239,6 @@ self.addEventListener("message",async event=>{
    counters:positive.counters,diagCounters:diagnostic.counters,actualDiag,proxies:registry.activeProxies,
    remaining_python:py.runPython("len(__import__('control_lab.core.optimal_webgpu_rvi_session',fromlist=['_sessions'])._sessions)"),
    errors,privateData});
- }catch(e){self.postMessage({success:false,software,stage,reason:e?.reason??"gate_failure",check:e instanceof GateError?e.label:null});}
+ }catch(e){self.postMessage({success:false,software,stage,reason:e?.reason??"gate_failure",check:e instanceof GateError?e.label:null,fault:e instanceof FaultWitnessError?e.detail:null});}
  finally{for(const f of restore.reverse())f();}
 },{once:true});

@@ -41,6 +41,12 @@ class GateError(RuntimeError):
     """Only bounded predetermined labels cross into public receipt."""
 
 
+class TeacherNumericalError(GateError):
+    def __init__(self, label, diagnostic):
+        super().__init__(label)
+        self.diagnostic = diagnostic
+
+
 def check(cond, label):
     if not cond:
         raise GateError(label)
@@ -125,7 +131,7 @@ def checkpoint(raw):
     return p, m, v, raw["clock"], targets
 
 
-def teacher(problem, params, states, packed_rows):
+def teacher(problem, params, states, packed_rows, context=None):
     n = len(states)
     arr = floats(packed_rows, (28 * n,), "teacher packed")
     rows = arr[: 24 * n].reshape(n, 24)
@@ -191,10 +197,78 @@ def teacher(problem, params, states, packed_rows):
     regret32 = np.maximum(0, q32["value"][valid] - ref32["scores"][valid])
     regret64 = np.maximum(0, q64["value"][valid] - ref64["scores"][valid])
     regret = np.maximum(regret32, regret64)
-    check(
-        max(score, endpoint, gradients, rel, maxabs(regret)) <= 1e-4 and p95(regret) <= 1e-5,
-        "teacher local numerical",
-    )
+    if not (max(score, endpoint, gradients, rel, maxabs(regret)) <= 1e-4 and p95(regret) <= 1e-5):
+        # A1 deliberately omitted failing aggregate. A2 retains only fixed,
+        # bounded scalar metrics and the ordinal of each exceeded predicate.
+        observed = dict(
+            score=score,
+            endpoint=endpoint,
+            gradient=gradients,
+            relative95=rel,
+            regret_max=maxabs(regret),
+            regret95=p95(regret),
+        )
+        limits = {k: (1e-5 if k == "regret95" else 1e-4) for k in observed}
+        vi, si = np.flatnonzero(valid), np.flatnonzero(smooth)
+        rel_rows = np.linalg.norm(errors[1], axis=1) / np.maximum(
+            1e-3, np.linalg.norm(np.column_stack((q64["dx"], q64["du"]))[smooth], axis=1)
+        )
+        err_score = np.maximum(
+            np.abs(scores[valid] - q32["value"][valid]), np.abs(scores[valid] - q64["value"][valid])
+        )
+        err_endpoint = np.maximum(
+            np.max(np.abs(rows[valid, 4:10] - q32["y"][valid]), axis=1),
+            np.max(np.abs(rows[valid, 4:10] - q64["y"][valid]), axis=1),
+        )
+        err_grad = np.maximum(np.max(np.abs(errors[0]), axis=1), np.max(np.abs(errors[1]), axis=1))
+        idx = {
+            "score": vi[int(np.argmax(err_score))],
+            "endpoint": vi[int(np.argmax(err_endpoint))],
+            "gradient": si[int(np.argmax(err_grad))],
+            "relative95": si[
+                int(np.argsort(rel_rows, kind="stable")[math.ceil(0.95 * len(rel_rows)) - 1])
+            ],
+            "regret_max": vi[int(np.argmax(regret))],
+            "regret95": vi[
+                int(np.argsort(regret, kind="stable")[math.ceil(0.95 * len(regret)) - 1])
+            ],
+        }
+
+        def scalar(v):
+            return float(v) if np.isfinite(v) else None
+
+        failures = []
+        for key, value in observed.items():
+            if np.isfinite(value) and value <= limits[key]:
+                continue
+            j = int(idx[key])
+            failures.append(
+                dict(
+                    metric=key,
+                    observed=scalar(value),
+                    limit=limits[key],
+                    ordinal=j,
+                    min_margin_gpu=scalar(np.min(rows[j, 18:21])),
+                    min_margin_fp64=scalar(min(q64[k][j] for k in ("dm", "tm", "kink"))),
+                    norm_grad_fp64=scalar(np.linalg.norm(np.r_[q64["dx"][j], q64["du"][j]])),
+                    selected_score_gpu=scalar(scores[j]),
+                    selected_score_fp32=scalar(q32["value"][j]),
+                    selected_score_fp64=scalar(q64["value"][j]),
+                    greedy_score_fp32=scalar(ref32["scores"][j]),
+                    greedy_score_fp64=scalar(ref64["scores"][j]),
+                )
+            )
+        raise TeacherNumericalError(
+            "teacher local numerical",
+            dict(
+                context=context,
+                observed={k: scalar(v) for k, v in observed.items()},
+                limits=limits,
+                failures=failures,
+                valid=int(valid.sum()),
+                smooth=int(smooth.sum()),
+            ),
+        )
     summary = dict(
         rows=n,
         valid=int(valid.sum()),
@@ -222,7 +296,34 @@ def teacher(problem, params, states, packed_rows):
         reference_evals32=int(ref32["evaluations"]),
         reference_evals64=int(ref64["evaluations"]),
     )
-    check(max(summary["score_vs_greedy32"], summary["score_vs_greedy64"]) <= 1e-4, "greedy score")
+    if not max(summary["score_vs_greedy32"], summary["score_vs_greedy64"]) <= 1e-4:
+        errors_by_precision = (np.abs(scores - ref32["scores"]), np.abs(scores - ref64["scores"]))
+        failures = []
+        for label, err in zip(
+            ("score_vs_greedy32", "score_vs_greedy64"), errors_by_precision, strict=True
+        ):
+            if summary[label] > 1e-4:
+                j = int(np.argmax(err))
+                failures.append(
+                    dict(
+                        metric=label,
+                        observed=summary[label],
+                        limit=1e-4,
+                        ordinal=j,
+                        selected_score_gpu=float(scores[j]),
+                        greedy_score_fp32=float(ref32["scores"][j]),
+                        greedy_score_fp64=float(ref64["scores"][j]),
+                    )
+                )
+        raise TeacherNumericalError(
+            "greedy score",
+            dict(
+                context=context,
+                observed={k: summary[k] for k in ("score_vs_greedy32", "score_vs_greedy64")},
+                limits={"score_vs_greedy32": 1e-4, "score_vs_greedy64": 1e-4},
+                failures=failures,
+            ),
+        )
     return scores, valid, summary
 
 
@@ -517,8 +618,16 @@ def main():
                     ]
                 )
 
-            scores, valid, tr = teacher(problem, params, x, packed(0, N))
-            val, vmask, va = teacher(problem, params, z, packed(N, N + V))
+            scores, valid, tr = teacher(
+                problem, params, x, packed(0, N), context={"update": i + 1, "split": "train"}
+            )
+            val, vmask, va = teacher(
+                problem,
+                params,
+                z,
+                packed(N, N + V),
+                context={"update": i + 1, "split": "validation"},
+            )
             for name, pair in (("train", (scores, valid)), ("val", (val, vmask))):
                 check(
                     all(np.array_equal(g, e) for g, e in zip(targets[name], pair, strict=True)),
@@ -578,7 +687,9 @@ def main():
             )
             params, moments, variances, clock = p, m, v, c
         stage = "cpu_final"
-        _, _, final = teacher(problem, params, x, raw["final"])
+        _, _, final = teacher(
+            problem, params, x, raw["final"], context={"update": 2, "split": "final"}
+        )
         obs = [
             q
             for q in receipt["progress"]
@@ -621,6 +732,8 @@ def main():
                 science=False,
                 check_label=str(e) if isinstance(e, GateError) else "cpu_exception",
             )
+            if isinstance(e, TeacherNumericalError):
+                receipt["numeric_failure"] = e.diagnostic
             receipt_path.write_bytes(canon(receipt) + b"\n")
         raise
     finally:

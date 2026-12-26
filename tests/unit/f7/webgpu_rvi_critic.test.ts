@@ -9,11 +9,12 @@ function model():Model{return {ir:{nodes:[{opcode:0,a:-1,b:-1,c:0}],outputs:zero
 function plan(){const a:[string,number][]=[["greedy_input",4+32*C],["model",4*367],["greedy_output",112*C],["greedy_staging",112*C],["greedy_scratch",180*C],["splits",6*S*4],["teacher_current",28*S*4],["teacher_previous",28*S*4],["active_indices",N*4],["permutation",N*4],["network_state",8*P*4],["regression_gradients",B*P*4],["regression_reduction",P*4],["progress",256],["checkpoint_staging",4*(3*P+4*S)+4096]];return {capacity:C,graph_nodes:1,total_bytes:24*1024**2,profile_cap:64*1024**2,requested_cap:64*1024**2,gpu_buffers:a};}
 type Mem={data:ArrayBuffer;destroy:()=>void;mapAsync:()=>Promise<void>;getMappedRange:(o:number,n:number)=>ArrayBuffer;unmap:()=>void};
 function mock(){
- const events:string[]=[],buffers:Mem[]=[];let destroyed=0,maps=0,unmaps=0,selected=0,invalid=false;
+ const events:string[]=[],buffers:Mem[]=[];let destroyed=0,maps=0,unmaps=0,selected=0,invalid=false;let mapMode:"normal"|"reject"|"throw"|"pending"="normal",lose!:()=>void;
+ const lost=new Promise<void>(resolve=>{lose=resolve;});
  const device={
-  limits:{maxBufferSize:64*1024**2,maxStorageBufferBindingSize:64*1024**2,maxStorageBuffersPerShaderStage:8,maxComputeInvocationsPerWorkgroup:64,maxComputeWorkgroupSizeX:64,maxComputeWorkgroupsPerDimension:65535},lost:new Promise(()=>{}),
+  limits:{maxBufferSize:64*1024**2,maxStorageBufferBindingSize:64*1024**2,maxStorageBuffersPerShaderStage:8,maxComputeInvocationsPerWorkgroup:64,maxComputeWorkgroupSizeX:64,maxComputeWorkgroupsPerDimension:65535},lost,
   queue:{writeBuffer:(b:Mem,o:number,a:ArrayBufferView)=>{events.push("write");new Uint8Array(b.data,o,a.byteLength).set(new Uint8Array(a.buffer,a.byteOffset,a.byteLength));},submit:(commands:(()=>void)[][])=>{events.push("submit");commands.flat().forEach(fn=>fn());}},
-  createBuffer:({size}:{size:number})=>{const b:Mem={data:new ArrayBuffer(size),destroy:()=>{destroyed++;},mapAsync:async()=>{maps++;events.push("map");},getMappedRange:(o,n)=>b.data.slice(o,o+n),unmap:()=>{unmaps++;}};buffers.push(b);return b;},
+  createBuffer:({size}:{size:number})=>{const b:Mem={data:new ArrayBuffer(size),destroy:()=>{destroyed++;},mapAsync:()=>{maps++;events.push("map");if(mapMode==="throw")throw new DOMException("native synchronous map error","OperationError");if(mapMode==="reject")return Promise.reject(new DOMException("native map rejected","AbortError"));if(mapMode==="pending")return new Promise<void>(()=>{});return Promise.resolve();},getMappedRange:(o,n)=>b.data.slice(o,o+n),unmap:()=>{unmaps++;}};buffers.push(b);return b;},
   createShaderModule:()=>({getCompilationInfo:async()=>({messages:[]})}),createBindGroupLayout:()=>({}),createPipelineLayout:()=>({}),
   createBindGroup:({entries}:{entries:{resource:{buffer:Mem}}[]})=>entries.map(e=>e.resource.buffer),
   createComputePipelineAsync:async({compute}:{compute:{entryPoint:string}})=>compute.entryPoint,
@@ -27,11 +28,11 @@ function mock(){
   });},end:()=>{}};},copyBufferToBuffer:(a:Mem,ao:number,b:Mem,bo:number,n:number)=>actions.push(()=>{events.push("copy");new Uint8Array(b.data,bo,n).set(new Uint8Array(a.data,ao,n));}),finish:()=>actions};},
   destroy:()=>{},
  };
- return {device:device as unknown as Device,buffers,events,get destroyed(){return destroyed;},get maps(){return maps;},get unmaps(){return unmaps;},invalid:()=>{invalid=true;}};
+ return {device:device as unknown as Device,buffers,events,get destroyed(){return destroyed;},get maps(){return maps;},get unmaps(){return unmaps;},invalid:()=>{invalid=true;},mapMode:(mode:typeof mapMode)=>{mapMode=mode;},lose};
 }
-async function setup(signal?:AbortSignal){
+async function setup(signal?:AbortSignal,timeoutMs=30000){
  const g=mock(),p=prepare(model()),kernel=new Resident(g.device,p,C,32*1024**2);await kernel.init();
- const trainer=new ResidentCritic(g.device,kernel,plan(),Array.from({length:S},()=>zeros(6)),{params:zeros(P),moments:zeros(P),variances:zeros(P)},signal);
+ const trainer=new ResidentCritic(g.device,kernel,plan(),Array.from({length:S},()=>zeros(6)),{params:zeros(P),moments:zeros(P),variances:zeros(P)},signal,timeoutMs);
  await trainer.init();return {g,kernel,trainer};
 }
 test("training shader topology and exact fixed roster constants",()=>{
@@ -69,4 +70,47 @@ test("GPU progress error refuses checkpoint publication",async()=>{
 });
 test("isolated diagnostic uses same regression/adam pipelines",async()=>{
  const {trainer,kernel,g}=await setup();try{const r=await trainer.diagnose([.25,.5],[17,4]);assert.equal(r.clock,1);assert.equal(r.gradient.length,P);assert.equal(r.params.length,P);assert.equal(r.loss,.125);assert.ok(g.events.includes("regression")&&g.events.includes("adam"));assert.equal(trainer.counters.minibatches,1);assert.equal(trainer.counters.teacherChunks,0);assert.equal(trainer.counters.diagnosticReads,2);}finally{trainer.close();kernel.close();}assert.equal(g.destroyed,g.buffers.length);
+});
+
+// These lifecycle doubles reproduce actual promise ordering, not GPU science.
+test("native map rejection before the confirmed lost promise refuses atomic checkpoint as device_lost",async()=>{
+ const {g,kernel,trainer}=await setup(undefined,100);
+ try{
+  await trainer.beginTeacher();for(let i=0;i<N;i+=C)await trainer.teacherChunk(i,C);
+  await trainer.teacherChunk(N,RVI_V);await trainer.progress(true);
+  trainer.setPermutation(Array.from({length:N},(_,i)=>i));
+  for(let i=0;i<N;i+=B)await trainer.minibatch(i,B);
+  await trainer.progress(false);g.mapMode("reject");
+  const p=trainer.checkpoint();const timer=setTimeout(()=>g.lose(),5);
+  try{await assert.rejects(p,reason("device_lost"));}finally{clearTimeout(timer);}
+  assert.equal(trainer.counters.checkpointReads,0);assert.equal(trainer.counters.teacherRetentions,0);
+ }finally{trainer.close();kernel.close();}
+ assert.equal(g.destroyed,g.buffers.length);assert.equal(g.unmaps,2);
+});
+for(const [mode,expect] of [["throw","compute_failed"],["reject","compute_failed"],["pending","timeout"]] as const)test("ordinary native map "+mode+" without lost notification remains "+expect,async()=>{
+ const {g,kernel,trainer}=await setup(undefined,20);
+ try{await trainer.beginTeacher();await trainer.teacherChunk(0,C);g.mapMode(mode);
+  await assert.rejects(trainer.progress(true),reason(expect));
+  assert.equal(trainer.counters.progressPackets,0);assert.equal(trainer.counters.maps,0);
+ }finally{trainer.close();kernel.close();}
+ assert.equal(g.destroyed,g.buffers.length);assert.equal(g.unmaps,0);
+});
+test("cancel while classifying native map rejection remains cancelled without waiting for loss",async()=>{
+ const ctl=new AbortController(),{g,kernel,trainer}=await setup(ctl.signal,100);
+ try{await trainer.beginTeacher();await trainer.teacherChunk(0,C);g.mapMode("reject");
+  const p=trainer.progress(true);const timer=setTimeout(()=>ctl.abort(),5);
+  try{await assert.rejects(p,reason("cancelled"));}finally{clearTimeout(timer);}
+  assert.equal(trainer.counters.progressPackets,0);
+ }finally{trainer.close();kernel.close();}
+ assert.equal(g.destroyed,g.buffers.length);assert.equal(g.unmaps,0);
+});
+
+test("close during classification interrupts pending native loss observation as closed",async()=>{
+ const {g,kernel,trainer}=await setup(undefined,100);
+ try{await trainer.beginTeacher();await trainer.teacherChunk(0,C);g.mapMode("reject");
+  const p=trainer.progress(true);const timer=setTimeout(()=>kernel.close(),5);
+  try{await assert.rejects(p,reason("closed"));}finally{clearTimeout(timer);}
+  assert.equal(trainer.counters.progressPackets,0);
+ }finally{trainer.close();kernel.close();}
+ assert.equal(g.destroyed,g.buffers.length);assert.equal(g.unmaps,0);
 });

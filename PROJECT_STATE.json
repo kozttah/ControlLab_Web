@@ -7878,13 +7878,16 @@
         "WP-P13-WG-I04A-F6-BATCH-CONTINUATION"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && (cd tests/performance/webgpu_resident && sha256sum -c SOURCE_SHA256.txt && node static-test.mjs && python cpu-order-test.py && RESIDENT_RECEIPT=/tmp/wg-rvi00-receipt.json timeout 300s python browser_gate.py)",
-      "status": "PENDING",
+      "status": "BLOCKED_NEEDS_ARGON",
       "origin_ref": "docs/architecture/FASE_13_WEBGPU_VI_RESIDENTE.md",
       "acceptance_requirements": [
         "Fixar as quatro fixtures sintéticas ring e VANT de galeria do manifesto SOURCE_SHA256.txt do candidato, source/browser_gate/workflow exatos; compilação e execução reais WebGPU software, Playwright 1.62.0 Chromium 151.0.7922.34, recusa normal de software e opt-in explícito; workflow manual restrito por SHA/tree, sem dados privados. Literal static/CPU-order e browser_gate sem skip; captura sanitizada e bounded, zero erros page/console/uncaptured no ensaio positivo. Roster literal em documento diretor, pins exatos e versões/setup/flags do run. Não afirmar execução software antes do gate.",
         "Valid/terminal/command exatos, max score/endpoint/gradient ≤ 1e−4, p95 grad rel ≤ 1e−4, regret stage-local max 1e−4/p95 1e−5, same-shader greedy action 2e−6/score 1e−6/grad 1e−4; contadores API nativos 8 create/destroy buffers, 4 pipelines, 14 writes, 10 submit/map; por modelo 4→5 dispatch/read, 1→2 uploads, 2 pipelines. Testes adversários de recursos, cancelamento e perda de dispositivo, cleanup, recusa typed; critérios congelados antes do gate.",
         "Escopo apenas browser software isolado, não Worker do produto, não GPU física, não treino completo nem Adam, não paridade/controle geral, tempo ou Auto. Se falhar ou adapter indisponível, não aceitar; manter dependentes pendentes."
-      ]
+      ],
+      "f9_review": "blocked_by_gate",
+      "assessed_commit": "63680e044e05ead4ddbaa8439e6e3d370ad14ba7",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-WG-RVI00-F9-SOFTWARE-SMOKE.md"
     },
     {
       "wp_id": "WP-P13-WG-RVI01-F6-SCIENCE",

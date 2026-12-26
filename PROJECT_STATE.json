@@ -7900,7 +7900,7 @@
         "docs/audits/handoffs/WP-P13-WG-RVI01-F6-SCIENCE.md"
       ],
       "dependencies": [
-        "WP-P13-WG-RVI00-F9-SOFTWARE-SMOKE",
+        "WP-P13-WG-RVS00-F9-MODULAR-SMOKE",
         "WP-P13-WG-I04A-F6-BATCH-CONTINUATION",
         "WP-P13-WG-MP10-F9-OPT-DIAG"
       ],
@@ -7909,7 +7909,8 @@
       "origin_ref": "docs/architecture/FASE_13_WEBGPU_VI_RESIDENTE.md",
       "acceptance_requirements": [
         "Definir semântica inicial 6D/2u caixa, unitário, RK4 substeps1, MLP14–14, busca gulosa nominal, bordas e descida normalizada conforme método atual, sem GN neste piloto, score harmônico, VJP, redução/Adam, inicialização, etapas, ordem de redução e desempate explícitos; oráculo analítico independente F9 para limites, tie, singularidade/nonfinite, score e gradiente; congelar tolerâncias antes dos resultados. Separar f32 aproximado de f64 exato, não alterar funções históricas.",
-        "Referencia CPU FP64 e FP32 distinta para atualização completa determinística, cópia/checkpoint do crítico e ator opcional, preservação do split e ordem/RNG. Especificar critério de qualidade em malha fechada, perdas de ator suportadas via funções F6 existentes e limites de refino f64 opcional; não implementar GPU nem prometer ganho."
+        "Referencia CPU FP64 e FP32 distinta para atualização completa determinística, cópia/checkpoint do crítico e ator opcional, preservação do split e ordem/RNG. Especificar critério de qualidade em malha fechada, perdas de ator suportadas via funções F6 existentes e limites de refino f64 opcional; não implementar GPU nem prometer ganho.",
+        "Referência fixada prospectivamente para os seis passes modulares aceitos em RVS00, sem reabrir RVI00. F6 explicita e F9 congela sementes 0/9/17, modelos e parâmetros, dados de treino/validação held-out, inicialização comum, dtype/ordem de soma, minibatches, LR/β1/β2/ε e relógio Adam, duas atualizações, comparação completa passo a passo (scores/VJP/seleção, targets congelados, loss, gradientes, pesos/momentos/relógio, máscaras e contagens). Preservar predicados RVS00 para fixtures históricas. Nos novos perfis comparáveis, exigir flags/ordem/admissibilidade e contagens exatas, zero nonfinite, max erro absoluto score/VJP/target ≤1e−4, p95 grad relativo ≤1e−4 (denominador/limiar pequeno predefinido), regret local máximo ≤1e−4/p95≤1e−5; não exigir bitwise FP64 nem comando idêntico em empates numéricos entre precisões distintas, mas desempate estrito por precisão e regret/qualidade validados. F9 fixa limites de erro de pesos/momentos/loss por etapa antes de executar (proposta atol1e−5, rtol1e−4 por componente para GPU FP32 contra referência FP32), escala/unidades e denominadores; tolerâncias independentes não podem crescer após resultados. Qualidade externa em FP64: referência controlável elegível e starts fixos treino/held-out, chegada/permanência não piores nos mesmos starts, nenhuma nova violação/admissibilidade, custo mediano e max/quantis acordados antes dos resultados ≤1,05 vezes a referência + atol por unidade prospectivamente definido; preservar falhas e ND. Sem execução GPU ou nova função de perda neste WP."
       ]
     },
     {
@@ -7953,7 +7954,8 @@
       "origin_ref": "docs/architecture/FASE_13_WEBGPU_VI_RESIDENTE.md",
       "acceptance_requirements": [
         "Portar scratch score/VJP/argmin auditado estreito para caminho privado, sem alterar demais kernels. F9 exige WebGPU real em Worker com software adapter rotulado, canários de ordem e finitude, leitura válida, igualdade/referência e erros tipados, testes independentes de stale/cancel/loss/timeout/memória e recuperação. Não aceitar apenas mocks/simulador. Nenhum caminho público.",
-        "Async, zero proxies vivos em espera GPU, buffers persistentes com identidade, staging limitado e cleanup em finally; cópias/alocações/dispatch/readback mensurados, monotonic deadline e cancelamento entre chunks. Sem inferência de tempo físico."
+        "Async, zero proxies vivos em espera GPU, buffers persistentes com identidade, staging limitado e cleanup em finally; cópias/alocações/dispatch/readback mensurados, monotonic deadline e cancelamento entre chunks. Sem inferência de tempo físico.",
+        "Portar exclusivamente a arquitetura modular RVS00 aceita (score inicial, redução inicial, VJP selecionado, score de descida, redução final, VJP final), não o pipeline monolítico bloqueado. Manter intermediários no dispositivo e leitura terminal única por chamada gulosa independente; registrar número/ordem/encaixe dos dispatches e submit/copy/map reais e nenhuma leitura/ordenação/download CPU entre etapas, reutilização de buffers e cleanup. Congelar novos contadores de sessão Worker prospectivamente, não transplantar contadores da prova isolada. F9 exige Worker real software, mesmas quatro fixtures e predicados/negativas RVS00 e guards RVI02; não aceitar mocks isolados como execução nem alterar fixture/histórico, UI ou public dispatch."
       ]
     },
     {
@@ -7976,7 +7978,8 @@
       "origin_ref": "docs/architecture/FASE_13_WEBGPU_VI_RESIDENTE.md",
       "acceptance_requirements": [
         "Crítico congelado por atualização, targets/score/VJP/argmin e regressão/Adam em FP32 residente, minibatches/chunks limitados; sem download de candidatos/tapes/pesos a cada chunk, somente contadores/resíduo/finitude/resultado/checkpoint bounded em fronteira; progress/cancel seguros, hashes e contagens consistentes.",
-        "Gate real software Worker F9 6D2u seeds0/9/17 u2, mesma carga e comparador independente; documentar todos resultados e erro por etapa. Prosseguir u40 e ator só se evidência de crítico/controlabilidade em referência elegível e recusa segura; não pagar custo de campanha ampla em hipótese falha."
+        "Gate real software Worker F9 6D2u seeds0/9/17 u2, mesma carga e comparador independente; documentar todos resultados e erro por etapa. Prosseguir u40 e ator só se evidência de crítico/controlabilidade em referência elegível e recusa segura; não pagar custo de campanha ampla em hipótese falha.",
+        "Compor os seis passes RVS00 no Worker de RVI03: seleção final e scores alimentam targets congelados diretamente no GPU; sem readback de arrays intermediários ou transferência CPU de candidatos, tapes, targets, gradientes, momentos ou pesos por chunk. Ping-pong/snapshot coerente do crítico congelado e em treino; regressão forward/backward, redução determinística e Adam em chunks com dados/estado residentes. Comparar duas atualizações completas em sementes0/9/17 com referências FP32/FP64 de RVI01, cada fase, contagens e métricas pré-registradas; apenas pacote reduzido e limitado de progresso/convergência em B chunks previamente fixados, checkpoint inteiro em fronteira confirmada; instrumentar bytes, writes, submits, copies/maps, caps e ociosidade, cancel/device loss sem publicar resultado parcial, preservar último checkpoint válido. Se referência de controle não elegível, marcar ND e não promover nem estender a u40/ator. Qualidade externa não pior conforme critério RVI01, sem tempo físico inferido de software."
       ]
     },
     {

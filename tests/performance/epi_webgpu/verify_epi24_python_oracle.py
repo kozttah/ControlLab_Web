@@ -8,6 +8,7 @@ recalcula a base compartilhada (ELM / TS-RBF), ações físicas `u` (com normali
 desnormalização), valores dos críticos e atribuição regional em todos os vetores de
 referência, validando a portabilidade científica para Python/MATLAB.
 """
+
 import glob
 import json
 import math
@@ -38,7 +39,9 @@ def verify_f32_array(block: dict, expected_len: int, label: str) -> list[float]:
     return out
 
 
-def eval_basis_f64(z: list[float], basis_type: str, d: int, H: int, params: list[float]) -> list[float]:
+def eval_basis_f64(
+    z: list[float], basis_type: str, d: int, H: int, params: list[float]
+) -> list[float]:
     phi = [1.0] + [float(zk) for zk in z]
     if basis_type == "elm":
         for h in range(H):
@@ -86,12 +89,18 @@ def main() -> int:
         H, B = basis["H"], basis["B"]
         assert B == 1 + d + H
 
-        params = verify_f32_array(basis["params"], H * (d + 1), f"{os.path.basename(path)}:basis.params")
+        params = verify_f32_array(
+            basis["params"], H * (d + 1), f"{os.path.basename(path)}:basis.params"
+        )
         A = doc["actors"]["count"]
-        theta = verify_f32_array(doc["actors"]["theta"], A * B * m, f"{os.path.basename(path)}:actors.theta")
+        theta = verify_f32_array(
+            doc["actors"]["theta"], A * B * m, f"{os.path.basename(path)}:actors.theta"
+        )
         w_crit = None
         if doc["critics"]["present"]:
-            w_crit = verify_f32_array(doc["critics"]["w"], A * B, f"{os.path.basename(path)}:critics.w")
+            w_crit = verify_f32_array(
+                doc["critics"]["w"], A * B, f"{os.path.basename(path)}:critics.w"
+            )
 
         R = doc["regions"]["regionCount"]
         centers = doc["regions"]["centers"]
@@ -121,7 +130,9 @@ def main() -> int:
                     a_norm = max(-1.0, min(1.0, s))
                     u_phys = norm["actionMid"][c] + norm["actionHalf"][c] * a_norm
                     u_phys = max(norm["actionLower"][c], min(norm["actionUpper"][c], u_phys))
-                    max_action_diff = max(max_action_diff, abs(u_phys - rv["actorActionsF64"][a][c]))
+                    max_action_diff = max(
+                        max_action_diff, abs(u_phys - rv["actorActionsF64"][a][c])
+                    )
                 if w_crit is not None and rv["criticValuesF32"] is not None:
                     v_hat = max(0.0, min(1.0, sum(phi[b] * w_crit[a * B + b] for b in range(B))))
                     max_critic_diff = max(max_critic_diff, abs(v_hat - rv["criticValuesF32"][a]))
@@ -130,22 +141,28 @@ def main() -> int:
         assert max_action_diff <= 1e-12, f"{path}: max_action_diff={max_action_diff}"
         assert max_critic_diff <= 2e-6, f"{path}: max_critic_diff={max_critic_diff}"
 
-        summary.append({
-            "file": os.path.basename(path),
-            "kind": sys_obj["kind"],
-            "basisType": basis["basisType"],
-            "d": d,
-            "m": m,
-            "actors": A,
-            "regions": R,
-            "referenceSha": prov["referenceSha"],
-            "vectorsChecked": len(doc["referenceVectors"]),
-            "maxActionDiffF64": max_action_diff,
-            "maxCriticDiffVsF32": max_critic_diff,
-            "regionMismatches": region_mismatches,
-        })
+        summary.append(
+            {
+                "file": os.path.basename(path),
+                "kind": sys_obj["kind"],
+                "basisType": basis["basisType"],
+                "d": d,
+                "m": m,
+                "actors": A,
+                "regions": R,
+                "referenceSha": prov["referenceSha"],
+                "vectorsChecked": len(doc["referenceVectors"]),
+                "maxActionDiffF64": max_action_diff,
+                "maxCriticDiffVsF32": max_critic_diff,
+                "regionMismatches": region_mismatches,
+            }
+        )
 
-    print(json.dumps({"status": "PASS", "verifier": "pure_python_ieee754_oracle", "files": summary}, indent=2))
+    print(
+        json.dumps(
+            {"status": "PASS", "verifier": "pure_python_ieee754_oracle", "files": summary}, indent=2
+        )
+    )
     return 0
 
 

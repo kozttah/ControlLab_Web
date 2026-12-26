@@ -97,7 +97,7 @@ Trace c2ce715e5d5c09f4a34b70bcbd9ee2ea0863fc7809f37d4f207ff5c746d4ccda.
 Nenhum ganho físico ou desempenho qualificado. F9 deve cumprir o limiar
 prospectivo >1,5× com 5 pares alternados após paridade antes de MP19.
 
-## Checklist Apêndice E (produtor; não é aceite F9)
+## Evidência dos dez itens do Apêndice E (produtor; não é aceite F9)
 
 1. Seam local testado; contratos F1/F7/F8 não alterados, integração
    dependente MP18/19/20.
@@ -136,3 +136,37 @@ de cancelamento sem solicitar cancelamento. Corrigido o ordenamento da
 antes de devolver a cópia do resultado. A regressão nova reproduz esse
 caso; a execução literal acima corresponde a V2. Nenhuma outra mudança
 científica ou de escopo.
+
+
+## Parecer F9 independente — V2, MP17 (26/12/2026)
+
+**Veredito F9: accepted**, exclusivamente para o avaliador privado CPython MP17 com opt-in explícito e padrão OFF. Não equivale ao gate MP18, à qualificação científica MP04 com chegada, Worker/GPU, velocidade física, MP05, seleção pública ou Automático. Não habilita nenhuma opção por padrão e não altera os registros históricos, EPI/MEPI, Rust MAX ou stable.
+
+Commit SHA auditado: `8fa6a1db6a5868b695b6490382b61032fb3f6e41`, tree `28913eab9ebb4b9cdecdff0afcdff764b1104635`, parent informado `63d966bf66da908d675faf00a2c18fb22206bd45`. Em leitura independente da API GitHub, o diff remoto contém exatamente os seis caminhos e os seis Git blobs confirmados correspondem aos pins do V2 (handoff produtor a4b8a603861e3cff4a011336f3ba4085e966635e). Revisor independente: F9. Data (UTC): 2026-12-26. Base original verificada: 2b329d4a891de2b48c441c0966cabe53c1bab28c/tree e1dcde335823cf8ca93f3d4b31190567f286d9a2. A F9 auditou os seis caminhos do produtor e os hashes de cinco arquivos de código/testes seguintes, sem alterar seu conteúdo:
+
+- actor_loss_train.py — Git blob a8d5c7a12eda36300dc1d94e79426a2eafcba07d; SHA-256 6417c32e8e35553b46c53ff66289d83acf2575502b22c34a0ea103ad002a437a.
+- reverse_gpi_tape.py — Git blob 683b12039b49b66de37806f744a584557b192633; SHA-256 ed526a96d45a1db4b7e377d470c621d5ffbbaf47e26b2827ae3d531acfbb266f.
+- webgpu_mp_stage.py — Git blob d52b3b5f48e9c164299b422a4a69f7d58301b595; SHA-256 31c299f03eeca8101b74bcdf60823957a7bb1667d98dad0b68aaea03ea99c51e.
+- webgpu_mp_descent_replay.py — Git blob e7bc48ca0e1fcd05ea866dc4bd769f8ad9d502b0; SHA-256 14c5d62824c7e4d4ee40ceea7b66f04c44e4f54ff6ad2e501b9066221c48c605.
+- test_webgpu_mp_descent_replay.py — Git blob af4b762c36093e8ca1f682d293f069910f81e664; SHA-256 380e7e0a70ea1604b066ac7ff94c67030ba20194d2aa0efc3859894bd3d7c46b.
+
+Literal executado independentemente sobre V2, Python 3.12/NumPy 2.3.5/SciPy 1.17.0/pytest 9.2.0/Ruff 0.11.13, OpenBLAS_NUM_THREADS=1, caches e bytecode desativados apenas para execução de leitura isolada: `python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f6/test_webgpu_mp_descent_replay.py tests/unit/f6/test_webgpu_mp_science.py tests/unit/f6/test_webgpu_mp_initial_hold_cache.py tests/unit/f1/test_webgpu_mp_contract.py tests/unit/f1/test_webgpu_mp_initial_hold_reservation.py`. **110 passed in 58.75s**, sem skips/falhas; governança 384/421 (pré-aceite), 33 corretivos; formato 402 arquivos estritos, 1.982 blocos legados em 141 arquivos. Preservadas as versões originais dos quatro conjuntos históricos de testes. `git diff --check` aprovado.
+
+O V1 havia passado 109/109 em 58,22s no gate F9, porém a F9 reproduziu a falha adicional de identidade: cache quente, callback sintético modifica a linha na segunda consulta de cancelamento e retorna falso, resultando em valor obsoleto deliberado entregue antes de fechar. V1 reprovado nesse aspecto; não se apaga o resultado. V2 apenas reordena a checagem final antes da última verificação da identidade e inclui um teste de regressão. A repetição independente da mesma mutação resultou em duas chamadas, mutação efetiva, **nenhum valor de cache retornado, encerramento confirmado, bytes ativos modelados=0**. A operação escalar original continua responsável pela recusa, sem alteração da checagem original fora do helper.
+
+## Checklist Apêndice E — 10/10, escopo MP17
+
+| Item | Evidência |
+| --- | --- |
+| 1 | Seam privado declarado, parâmetro local explícito OFF e recusa da composição simultânea com cache inicial; F1/F7/F8/DTO não alterados. |
+| 2 | Identidade exata restrita a VANT 6D/2u, grafo/tape/box/critic e função escalar confiável testemunhada por weakref, somente descida. Nenhuma mutação global. Falha de elegibilidade não autoriza valor aproximado. |
+| 3 | Testes de igualdade, guarda adversária, caixa/terminal, stale/malformed/dtype, perfil diferente, cap/refusa, cancelamento e recursos foram executados; correção V2 confere identidade depois de callback. |
+| 4 | Oráculo escalar existente e OFF são preservados. Comparadores de novos resultados bit a bit no produtor são independentes da fórmula batelada, inclusive resultados válidos descartados no bloco focado; gate científico integral F9 MP18 permanece obrigatório. |
+| 5 | Preservadas todas as fixtures/tolerâncias históricas; apenas seis caminhos do produtor autorizados. DTO sintético do novo teste, normalizado, é byte-idêntico ao DTO VANT móvel congelado: SHA typed d95ac2678e5359bb781858d936e68306c59a43f0da030c634adf311171769b5d. |
+| 6 | Literal do produtor rerodado pela F9 em dependências fixadas; o smoke Node relatado pelo produtor e os resultados temporários anteriores não são o gate MP18 nem prova do Worker. Não inferir velocidade física ou extrapolar a 12D/20D. |
+| 7 | Não há alteração de contrato/ABI pública. Ordem de slots e linhas, strict <, incumbente, recheck, motivos e replay integral continuam originais. A condição near_tie continua gatilho de replay FP64, cujo valor pode vir de lote exato elegível; não é relaxamento do limiar. Guardas físicas conservadoras recusam fronteiras e casos não elegíveis. |
+| 8 | Modelo de trabalho e memória explícito: para o DTO, tape 8.384.000 B, K<=64, 21 linhas/até63 lanes, reserva conservadora K*64.000 B tape + K*64.000 B resultados/transientes +64.000 B escalar +128.000 B fixos; coexistência não autorizada com replay integral, um bloco retido, cópias destacadas, limpeza em retorno/erro/cancel. Não altera transporte 54.588.288 B, não força cache/reserva. Contadores de trabalho efetivo novos separam tentativas, pré-computadas, consumidas, descarte, escalar e recusa; contadores lógicos preservados. Modelo de bytes não é RSS/PSS/WASM físico, futura prova de composição F1 MP19 obrigatória. |
+| 9 | Interface, exportação pública, seleção automática, EPI/MEPI/Rust MAX e stable intocados. Nenhum dado ou recibo privado de usuário foi incluído. |
+| 10 | Limites e handoff explícitos: somente 6D pinado e modo privado; MP18 PENDING com corpus independente, Node/Pyodide real, adversários, memória/cancelamento e comparação integral/pares prospectivos. MP19–MP21 permanecem pendentes; não inferir qualificação científica, desempenho físico, universalidade ou Auto. Sem autorização a novo teste de usuário neste aceite. |
+
+A autorização de orçamento se aplica somente à frente WebGPU; o Maestro registra exatamente uma tarefa aceita no momento da integração e confere a revisão/caminhos/pins e CAS. Este parecer não é um commit nem uma promoção de release.

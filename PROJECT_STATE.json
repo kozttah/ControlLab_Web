@@ -52,7 +52,7 @@
       "2026-12-23": 1,
       "2026-12-24": 12,
       "2026-12-25": 4,
-      "2026-12-26": 2
+      "2026-12-26": 3
     }
   },
   "audit_reference": {
@@ -7749,7 +7749,7 @@
         "WP-P13-WG-MP14-F6-INITIAL-HOLD-INDEX-ABI"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f6/test_webgpu_mp_descent_replay.py tests/unit/f6/test_webgpu_mp_science.py tests/unit/f6/test_webgpu_mp_initial_hold_cache.py tests/unit/f1/test_webgpu_mp_contract.py tests/unit/f1/test_webgpu_mp_initial_hold_reservation.py",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/FASE_13_WEBGPU_INTEGRACAO.md",
       "acceptance_requirements": [
         "Novo avaliador local explícito, desativado por padrão e sem monkeypatch/global mutável. Escopo somente 6 estados/2 entradas, VI harmônica GN-off, crítica 14×14, alvo caixa, custo unitário, substeps=1, descida privada MP com modelo/tape/estado imutáveis e dtype f64 nativo; inicialmente somente operações e grafo/modelo do perfil VANT congelado previamente demonstrados. Demais configurações, guarda ambígua, fallback de precisão e grupo inicial seguem caminho original.",
@@ -7757,7 +7757,11 @@
         "Scratch pré-planejado e limitado por blocos, fórmula conservadora incluindo tape reverse, transientes/copias, arrays/dicionário/retidos, coexistência durante resume e limites de identidade, com recusa antes de alocação, limpeza sucesso/falha/cancel e sem retenção entre grupos. Não ultrapassar orçamento móvel, reduzir transporte ou alterar cache MP11/12. Contadores lógicos anteriores preservados; novos contadores efetivos explicitam tentados/pré-computados/consumidos/descartados/escalares/fallback, bytes/peak modelado, sem falso ganho; contar trabalho extra também.",
         "Producer tests incluem igualdade exata, empate/guardas/admissibilidade, negativos e cancelamento em pontos distintos, orçamento cap0/positivo, reprodução independente baseline OFF, sem acesso público/Auto/Worker ou alegação física. Testes e aceite F9 independentes conforme MP18.",
         "Para DTO VANT mobile pinado, F9 verificou bytes/linha 64.000 e largura original 131 (parcela tape 8.384.000 B). Protótipo conservador K=min(64,floor((width−1)/2)), 21 linhas/3 slots, max63 lanes; K*64.000 tape + K*64.000 scratch/retido + 64.000 escalar=8.256.000 B, margem128.000 B. Exigir prova contábil dos containers/índices/máscaras completos, duplicatas, coexistência com resultados selecionados e descriptor, lifetime estrito de um bloco, liberação antes do próximo bloco/replay integral/cancel, não pinar arrays/tape; cap modelado não é RSS. Se não demonstrado, recusar. Tracemalloc CPython não prova WASM32 ou memória física."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-WG-MP17-F6-DESCENT-REPLAY.md",
+      "assessed_commit": "8fa6a1db6a5868b695b6490382b61032fb3f6e41",
+      "acceptance_scope": "private_cpython_6d_vant_descent_replay_default_off_exact_local_engineering_modeled_scratch_independent_110_literal_no_mp18_worker_physical_speed_science_public_auto_claim"
     },
     {
       "wp_id": "WP-P13-WG-MP18-F9-DESCENT-REPLAY-GATE",

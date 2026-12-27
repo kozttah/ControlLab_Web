@@ -6,6 +6,9 @@
  * bounded GPU lifetime. Neither the critic nor the teacher is retrained here.
  */
 import {RVIError,type Buffer,type Device,type Encoder,type Reason} from "./optimal_webgpu_rvi_kernel.ts";
+// RVA05_ACTOR_TRANSFER_IMPORT_BEGIN
+import {claimNativeTeacher,type NativeTeacherTransfer} from "./optimal_webgpu_rva_actor_handoff.ts";
+// RVA05_ACTOR_TRANSFER_IMPORT_END
 
 export const ACTOR_R_ROWS=1534,ACTOR_R_BATCH=64,ACTOR_R_PARAMS=338;
 const N=ACTOR_R_ROWS,B=ACTOR_R_BATCH,P=ACTOR_R_PARAMS;
@@ -22,6 +25,9 @@ export type ActorRInputs={
  params:Float32Array; moments:Float32Array; variances:Float32Array; clock:number;
  criticHash:string; teacherHash:string;
 };
+// RVA05_ACTOR_TRANSFER_TYPES_BEGIN
+export type ActorRTransferredInputs=Omit<ActorRInputs,"states"|"actions"|"scores">;
+// RVA05_ACTOR_TRANSFER_TYPES_END
 export type ActorROptions={maxBytes:number;audit?:boolean;signal?:AbortSignal;timeoutMs?:number};
 export type ActorRCheckpoint={
  epoch:number;clock:number;batches:number;updates:number;skipped:number;
@@ -237,7 +243,14 @@ export class ResidentActorR {
  private initialized=false;private closed=false;private lost=false;private busy=false;private stopPending?:((reason:Reason)=>void);
  private clock:number;private epoch=0;private lastState:Uint32Array;
  private readonly abort=()=>this.close();
- constructor(device:Device,inputs:ActorRInputs,options:ActorROptions){
+ // RVA05_ACTOR_FACTORY_BEGIN
+ static fromResidentTeacher(device:Device,inputs:ActorRTransferredInputs,options:ActorROptions,transfer:NativeTeacherTransfer):ResidentActorR{
+  requireThat(transfer!==null&&typeof transfer==="object");return new ResidentActorR(device,inputs,options,transfer);
+ }
+ private transferred=false;
+ get teacherTransferred(){return this.transferred;}
+ // RVA05_ACTOR_FACTORY_END
+ constructor(device:Device,inputs:ActorRInputs|ActorRTransferredInputs,options:ActorROptions,transfer?:NativeTeacherTransfer){
   requireThat(inputs!==null&&typeof inputs==="object"&&options!==null&&typeof options==="object"&&(options.audit===undefined||typeof options.audit==="boolean"));
   this.rows=inputs.rows;this.audit=options.audit===true;this.reservation=actorRReservation(this.rows,this.audit);
   this.signal=options.signal;this.timeoutMs=options.timeoutMs??30000;this.device=device;
@@ -249,18 +262,35 @@ export class ResidentActorR {
   requireThat(Number.isSafeInteger(limit)&&[l.maxBufferSize,l.maxStorageBufferBindingSize,l.maxStorageBuffersPerShaderStage,l.maxComputeInvocationsPerWorkgroup,l.maxComputeWorkgroupSizeX,l.maxComputeWorkgroupsPerDimension].every(Number.isSafeInteger)&&this.reservation.buffers.every(b=>b.size<=limit)
     &&l.maxStorageBuffersPerShaderStage>=(this.audit?7:6)&&l.maxComputeInvocationsPerWorkgroup>=64&&l.maxComputeWorkgroupSizeX>=64&&l.maxComputeWorkgroupsPerDimension>=Math.ceil(PACK/64),"resource_limit");
   requireThat(hash(inputs.criticHash)&&hash(inputs.teacherHash)&&Number.isSafeInteger(inputs.clock)&&inputs.clock>=0&&inputs.clock+batches<=MAX_CLOCK
-    &&good(inputs.states,n*6)&&inputs.states.every(x=>x>=-1&&x<=1)&&good(inputs.actions,n*2)&&inputs.actions.every(x=>x>=-1&&x<=1)
-    &&good(inputs.scores,n)&&inputs.scores.every(x=>x>=0&&x<=1)&&good(inputs.params,P)&&good(inputs.moments,P)&&good(inputs.variances,P)&&inputs.variances.every(x=>x>=0));
+    &&good(inputs.params,P)&&good(inputs.moments,P)&&good(inputs.variances,P)&&inputs.variances.every(x=>x>=0));
+  // RVA05_ACTOR_TEACHER_VALIDATION_BEGIN
+  const legacy=inputs as ActorRInputs;
+  if(transfer===undefined)requireThat(good(legacy.states,n*6)&&legacy.states.every(x=>x>=-1&&x<=1)&&good(legacy.actions,n*2)&&legacy.actions.every(x=>x>=-1&&x<=1)
+    &&good(legacy.scores,n)&&legacy.scores.every(x=>x>=0&&x<=1));
+  else requireThat(n===N&&inputs.clock===0);
+  // RVA05_ACTOR_TEACHER_VALIDATION_END
   this.clock=inputs.clock;this.criticHash=inputs.criticHash;this.teacherHash=inputs.teacherHash;
-  const teacher=new Float32Array(9*n);
-  this.frozenScores=inputs.scores.slice();
-  for(let i=0;i<n;i++){teacher.set(inputs.states.subarray(6*i,6*i+6),9*i);teacher.set(inputs.actions.subarray(2*i,2*i+2),9*i+6);teacher[9*i+8]=this.frozenScores[i];}
   const network=new Float32Array(3*P);network.set(inputs.params);network.set(inputs.moments,P);network.set(inputs.variances,2*P);
   this.lastState=new Uint32Array(network.buffer.slice(0));
   try{
-   for(const spec of this.reservation.buffers){const b=device.createBuffer({size:spec.size,usage:spec.usage});this.buffers.set(spec.name,b);this.counters.buffersCreated++;this.counters.allocatedBytes+=spec.size;}
-   this.write("teacher",teacher);this.counters.teacherUploads++;this.write("network",network);
-  }catch{this.close();throw new RVIError("compute_failed");}
+   // RVA05_ACTOR_TRANSFER_ALLOCATION_BEGIN
+   let teacher:Float32Array|undefined;
+   if(transfer!==undefined){
+    const owned=claimNativeTeacher(transfer,device,this.criticHash,this.teacherHash);
+    this.buffers.set("teacher",owned.buffer);this.transferred=true;
+    this.frozenScores=owned.scores;requireThat(good(this.frozenScores,n)&&this.frozenScores.every(x=>x>=0&&x<=1));
+   }else{
+    teacher=new Float32Array(9*n);this.frozenScores=legacy.scores.slice();
+    for(let i=0;i<n;i++){teacher.set(legacy.states.subarray(6*i,6*i+6),9*i);teacher.set(legacy.actions.subarray(2*i,2*i+2),9*i+6);teacher[9*i+8]=this.frozenScores[i];}
+   }
+   for(const spec of this.reservation.buffers){
+    if(this.transferred&&spec.name==="teacher")continue;
+    const b=device.createBuffer({size:spec.size,usage:spec.usage});this.buffers.set(spec.name,b);this.counters.buffersCreated++;this.counters.allocatedBytes+=spec.size;
+   }
+   if(teacher!==undefined){this.write("teacher",teacher);this.counters.teacherUploads++;}
+   this.write("network",network);
+   // RVA05_ACTOR_TRANSFER_ALLOCATION_END
+  }catch(e){this.close();if(transfer!==undefined&&e instanceof RVIError)throw e;throw new RVIError("compute_failed");}
   const gone=()=>{this.lost=true;this.close();};void device.lost.then(gone,gone);this.signal?.addEventListener("abort",this.abort,{once:true});
  }
  get isClosed(){return this.closed;}

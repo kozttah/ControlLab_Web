@@ -1,0 +1,8 @@
+{
+  "allocations": [["teacher",55224,132],["sealStatus",32,132],["modelWitness",1292,132],["sealMap",66560,9]],
+  "bindings": [["sourceSplit","sourceCurrent","sourceActive","teacher"],["sourceSplit","sourceCurrent","sourceActive","sourceModel","sourceNetwork","teacher","sealStatus","modelWitness"]],
+  "pipelines": ["rva_compact","rva_validate_source"],
+  "sealRole": "sealMap",
+  "pre": {"transactions": [[["dispatch","rva_compact",0,24,1,1],["dispatch","rva_validate_source",1,1,1,1],["copy","teacher",0,"sealMap",0,55224],["copy","sourceActive",0,"sealMap",55224,6136],["copy","sourceNetwork",0,"sealMap",61360,3876],["copy","modelWitness",0,"sealMap",65236,1292],["copy","sealStatus",0,"sealMap",66528,32]]]},
+  "post": {"transactions": [[["dispatch","rva_validate_source",1,1,1,1],["copy","teacher",0,"sealMap",0,55224],["copy","sourceActive",0,"sealMap",55224,6136],["copy","sourceNetwork",0,"sealMap",61360,3876],["copy","modelWitness",0,"sealMap",65236,1292],["copy","sealStatus",0,"sealMap",66528,32]]]}
+}

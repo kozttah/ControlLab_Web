@@ -90,6 +90,9 @@ function compactCheckpoint(cp:Obj):Obj{
  const id=owned(cp.identity) as Obj;delete id.owner;delete id.token;
  return {identity:id,digest:cp.digest,update:cp.update,clock:cp.clock,history:owned(cp.history)};
 }
+// RVA05_COMPOSE_CONTEXT_BEGIN
+export type FinalTeacherContext=Readonly<{owner:string;sourceToken:string;checkpointDigest:string;sourceIdentity:Readonly<Obj>}>;
+// RVA05_COMPOSE_CONTEXT_END
 type TrainerPair=ReturnType<typeof createSelectiveTrainer>;
 export type BoundaryEvent=BoundaryTeacher&{kind:"update"|"final";ordinal:number;checkpoint:Obj;prior:string;pack:Uint8Array|null;permutation:Uint32Array|null;permutationHash:string|null;progress:Progress;counters:Record<string,unknown>};
 export interface CriticOptions {onProgress?:(p:Progress)=>void;onBoundary?:(boundary:BoundaryEvent)=>void|Promise<void>}
@@ -99,6 +102,9 @@ export class PrivateRVTSession{
  private checkpoint:Obj;
  private readonly py:PyodideInterfaceLike;private readonly registry:PyProxyRegistry;private readonly device:Device;private readonly pair:TrainerPair;private readonly identity:Obj;private readonly owner:string;private readonly token:string;private readonly options:RVIOptions;private readonly infoData:Obj;private readonly updatesLimit:2|40;
  readonly softwareDiagnostic:boolean;
+ // RVA05_COMPOSE_SESSION_STATE_BEGIN
+ private finalProgress?:Progress;private handoffConsumed=false;
+ // RVA05_COMPOSE_SESSION_STATE_END
  constructor(py:PyodideInterfaceLike,registry:PyProxyRegistry,device:Device,pair:TrainerPair,d:Desc,owner:string,token:string,options:RVIOptions,software:boolean,updates:2|40){
   this.py=py;this.registry=registry;this.device=device;this.pair=pair;this.identity=d.identity;this.owner=owner;this.token=token;this.options={...options};this.checkpoint=d.checkpoint;this.softwareDiagnostic=software;this.updatesLimit=updates;
   this.infoData=owned({identity:d.identity,reservation:d.reservation,admission:d.admission}) as Obj;
@@ -188,12 +194,27 @@ export class PrivateRVTSession{
     const p=await teacher(false);this.live();
     if(opt.onBoundary){const final=await trainer.teacherSnapshot(N);
      await this.emit(opt,{kind:"final",ordinal:this.updatesLimit,checkpoint:compactCheckpoint(this.checkpoint),prior:this.checkpoint.digest as string,pack:null,permutation:null,permutationHash:null,progress:p,counters:this.counters,...final});}
+    // RVA05_COMPOSE_FINAL_P_BEGIN
+    this.finalProgress={...p};
+    // RVA05_COMPOSE_FINAL_P_END
     this.done=true;status="complete";
    }else if(!this.done)status="continue";
   }catch(e){reason=reasonOf(e);this.close(reason);}
   finally{this.busy=false;}
   return {status,reason,stopReason,checkpoint:publicCheckpoint(this.checkpoint),completed:Number(this.checkpoint.update),counters:this.counters,softwareDiagnostic:this.softwareDiagnostic};
  }
+ // RVA05_COMPOSE_CONSUME_BEGIN
+ /** Private one-shot composition boundary; the original device and RVT token
+  * remain live, no intermediate state is returned from the device lease. */
+ async consumeFinalTeacher(consume:(lease:import("./optimal_webgpu_rvi_selective_train.ts").FinalTeacherLease,context:FinalTeacherContext)=>Promise<void>):Promise<void>{
+  this.live();ensure(!this.handoffConsumed&&this.done&&!this.busy&&!this.ticket&&this.updatesLimit===40&&this.checkpoint.update===40
+   &&this.checkpoint.clock===960&&this.generation===40&&this.identity.profile==="q01"&&this.identity.seed===0&&digest(this.checkpoint.digest)&&this.finalProgress!==undefined&&typeof consume==="function");
+  this.handoffConsumed=true;this.busy=true;
+  const ctx=Object.freeze({owner:this.owner,sourceToken:this.token,checkpointDigest:this.checkpoint.digest as string,sourceIdentity:Object.freeze(owned(this.identity) as Obj)});
+  try{await this.pair.trainer.withFinalTeacherBuffers(this.finalProgress!,async lease=>{this.live();await consume(lease,ctx);this.live();});}
+  catch(e){this.close(reasonOf(e));throw e;}finally{this.busy=false;}
+ }
+ // RVA05_COMPOSE_CONSUME_END
  async diagnose(scores:number[],rows:number[]){
   this.live();ensure(!this.busy&&!this.done&&this.checkpoint.update===0);this.busy=true;
   try{return {...await this.pair.trainer.diagnose(scores,rows),counters:this.counters,softwareDiagnostic:this.softwareDiagnostic};}

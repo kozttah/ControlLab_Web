@@ -237,9 +237,20 @@ export function createSelectiveTrainer(args:PrivateCriticArgs){
 }
 type Buffers={split:Buffer;current:Buffer;previous:Buffer;active:Buffer;perm:Buffer;network:Buffer;gradient:Buffer;sum:Buffer;progress:Buffer;progressMap:Buffer;pack:Buffer;packMap:Buffer;metadata:Buffer;witness:Buffer};
 
+// RVA05_COMPOSE_LEASE_TYPES_BEGIN
+/** Scoped native read-only source handles. Only the composition module consumes them. */
+export type FinalTeacherLease=Readonly<{
+ device:Device;split:Buffer;current:Buffer;active:Buffer;network:Buffer;model:Buffer;metadata:Buffer;
+ progress:Readonly<Progress>;signal?:AbortSignal;
+ check:()=>void;wait:<T>(p:Promise<T>)=>Promise<T>;
+}>;
+// RVA05_COMPOSE_LEASE_TYPES_END
 export class SelectiveTrainingResident {
  private readonly device:Device;private readonly kernel:TrainingKernel;private readonly signal?:AbortSignal;private readonly timeoutMs:number;private readonly graphNodes:number;private readonly updatesLimit:number;private readonly allocations:Buffer[]=[];private buffers!:Buffers;private readonly ops:Record<string,Work>={};private closed=false;private initialized=false;
  private clock=0;private committed=0;private processed=0;private batches=0;private active=0;
+ // RVA05_COMPOSE_LEASE_STATE_BEGIN
+ private finalLeaseConsumed=false;
+ // RVA05_COMPOSE_LEASE_STATE_END
  readonly counters={allocatedBytes:0,buffersCreated:0,buffersDestroyed:0,pipelineCreates:0,writes:0,uploadBytes:0,submits:0,dispatches:0,copies:0,copyBytes:0,teacherChunks:0,teacherDispatches:0,witnessDispatches:0,validatorDispatches:0,witnessDiagnosticReads:0,witnessDiagnosticBytes:0,frozenCopies:0,teacherRetentions:0,minibatches:0,progressPackets:0,progressBytes:0,checkpointReads:0,checkpointBytes:0,diagnosticReads:0,diagnosticBytes:0,maps:0};
  constructor(device:Device,kernel:TrainingKernel,plan:LimitsPlan,splits:Float32Array,initial:Float32Array,updatesLimit:2|40,signal?:AbortSignal,timeoutMs=30000){
   this.device=device;this.kernel=kernel;this.signal=signal;this.timeoutMs=timeoutMs;this.graphNodes=plan.graph_nodes;this.updatesLimit=updatesLimit;
@@ -370,6 +381,27 @@ export class SelectiveTrainingResident {
   this.check();requireThat(this.processed===S&&this.batches===Math.ceil(this.active/B));
   await this.kernel.trainingOperation(this.signal,this.timeoutMs,async(_wait,check)=>{check();const b=this.buffers,e=this.device.createCommandEncoder();this.copy(e,b.current,0,b.previous,0,28*S*4);this.submit(e);this.counters.teacherRetentions++;this.committed++;});
  }
+ // RVA05_COMPOSE_LEASE_METHOD_BEGIN
+ /** One-shot lease of the fresh final teacher. The enclosing source operation stays
+  * busy until the consumer has finalized or failed; the lease expires on return.
+  * No teacher computation, source mutation or additional scan is performed. */
+ async withFinalTeacherBuffers(p:Progress,consume:(lease:FinalTeacherLease)=>Promise<void>):Promise<void>{
+  this.check();requireThat(!this.finalLeaseConsumed&&this.initialized&&this.graphNodes===90&&this.updatesLimit===40
+   &&this.committed===40&&this.clock===960&&this.processed===N&&this.active===1534&&this.batches===0
+   &&p.processed===N&&p.active===1534&&p.validation===0&&p.batches===0&&p.updates===40&&p.clock===960
+   &&p.error===0&&p.initial===7680&&p.descent===3102&&p.initialVjp===1534&&p.finalVjp===1534&&p.noProposal===2&&p.unresolved===0&&p.disagreement===0
+   &&typeof consume==="function");
+  this.finalLeaseConsumed=true;
+  await this.kernel.trainingOperation(this.signal,75000,async(wait,check)=>{
+   check();const b=this.buffers,g=this.kernel.trainingBuffers();let alive=true;
+   const checkLease=()=>{requireThat(alive,"closed");check();this.check();};
+   const waitLease=<T>(pending:Promise<T>)=>{checkLease();return wait(pending);};
+   const lease=Object.freeze({device:this.device,split:b.split,current:b.current,active:b.active,network:b.network,model:g.model,metadata:b.metadata,
+    progress:Object.freeze({...p}),signal:this.signal,check:checkLease,wait:waitLease});
+   try{await wait(consume(lease));checkLease();}finally{alive=false;}
+  });
+ }
+ // RVA05_COMPOSE_LEASE_METHOD_END
  /** Bounded diagnostic readback at confirmed checkpoint/final boundary; no training reads. */
  async teacherSnapshot(count:number):Promise<BoundaryTeacher>{
   this.check();requireThat(count===this.processed&&(count===N||count===S)&&this.initialized);

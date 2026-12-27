@@ -14,8 +14,27 @@ const N=1536,V=96,S=N+V,C=256,P=323,K=90;
 const reason=(reason:string)=>(e:unknown)=>e instanceof RVIError&&e.reason===reason;
 const read=(filename:string)=>readFileSync(new URL("../../../web/worker/"+filename,import.meta.url).pathname,"utf8");
 const slice=(s:string,a:string,b:string)=>s.slice(s.indexOf(a),s.indexOf(b)).trim();
+// RVA05 prospectively pinned exact additive seam. Recover the full historic
+// source by reversing ONLY these four literal byte-ranges with fixed hashes.
+function historicalRVTSource(candidate:string):string{
+ const pins:readonly [string,string,string][]=[
+  ["RVA05_COMPOSE_CONTEXT","","e9781752a56493a802bb0db3d8adb4db7fa4f231ccb1d59f6a8f4d5ee457a989"],
+  ["RVA05_COMPOSE_SESSION_STATE"," ","d420f4fe1837d2e6657e91cb68b1880a26e981f8cc1172e743c5e62f617e8dfa"],
+  ["RVA05_COMPOSE_FINAL_P","    ","86e7c0e2224310a1e0983e5ac11aca937db6167eb26e93e913888378b85194b1"],
+  ["RVA05_COMPOSE_CONSUME"," ","2ca72e097653df5042c7e3bcfab865070c568b343c6dc1d73804d089da714145"],
+ ];
+ let old=candidate;
+ for(const [name,space,sha] of pins){
+  const begin=space+"// "+name+"_BEGIN\n",end=space+"// "+name+"_END\n";
+  assert.equal(old.split(begin).length,2);assert.equal(old.split(end).length,2);
+  const a=old.indexOf(begin),b=old.indexOf(end)+end.length;assert.ok(a<b);
+  const block=old.slice(a,b);assert.equal(createHash("sha256").update(block).digest("hex"),sha);
+  old=old.slice(0,a)+old.slice(b);
+ }
+ return old;
+}
 test("frozen RVT05 helpers and native opening mechanics identical outside explicit physical admission",()=>{
- const old=read("optimal_webgpu_rvi_selective_train_session.ts"),now=read("optimal_webgpu_rvi_physical_session.ts");
+ const old=historicalRVTSource(read("optimal_webgpu_rvi_selective_train_session.ts")),now=read("optimal_webgpu_rvi_physical_session.ts");
  assert.equal(createHash("sha256").update(old).digest("hex"),"c800ed81199b0549b8b6cc19afc730e91271d4489f9a841cd5c07f7180332c17");
  assert.equal(slice(now,"const version=","const ensure="),slice(old,"const version=","type FailReason="));
  const actual=slice(now,"const ensure=","/**\n * These are admission signals,");

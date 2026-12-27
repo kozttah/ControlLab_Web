@@ -1,0 +1,132 @@
+name: Private RVA06 same-device composed critic and R2 actor software gate
+on:
+  workflow_dispatch:
+    inputs:
+      candidate_sha:
+        description: Reviewed immutable source commit SHA
+        required: true
+        type: string
+      candidate_tree:
+        description: Reviewed exact source tree SHA
+        required: true
+        type: string
+      source_manifest:
+        description: Reviewed SHA256 RVA06 source manifest
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: wg-rva-actor-compose
+  cancel-in-progress: false
+env:
+  CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+  CANDIDATE_TREE: ${{ inputs.candidate_tree }}
+  RVA_COMPOSE_SOURCE_MANIFEST: ${{ inputs.source_manifest }}
+  OPENBLAS_NUM_THREADS: "1"
+  OMP_NUM_THREADS: "1"
+  RUSTUP_TOOLCHAIN: "1.100.1"
+jobs:
+  software:
+    if: github.repository == 'kozttah/ControlLab_Web' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 250
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ env.CANDIDATE_SHA }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "24.22.1"
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.12.14"
+      - name: Exact pinned prospective literal and actual software Worker
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          export RVA_COMPOSE_SETUP_STARTED="$(date +%s)"
+          export RVA_LEGACY_RECEIPT=/tmp/wg-rva-legacy-receipt.json
+          export RVA_COMPOSE_RECEIPT=/tmp/wg-rva-compose-receipt.json
+          public="$RUNNER_TEMP/rva06-public"
+          mkdir "$public"
+          printf '{"stage":"source","success":false}\n' > "$public/status.json"
+          trap 'rm -f "$RUNNER_TEMP"/rva06-*.private.log /tmp/wg-rva-legacy-receipt.json /tmp/wg-rva-compose-receipt.json' EXIT
+          [[ "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ && "$CANDIDATE_TREE" =~ ^[0-9a-f]{40}$ && "$RVA_COMPOSE_SOURCE_MANIFEST" =~ ^[0-9a-f]{64}$ ]]
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          test "$(git write-tree)" = "$CANDIDATE_TREE"
+          git merge-base --is-ancestor "$CANDIDATE_SHA" "$GITHUB_SHA"
+          test "$(git show "$GITHUB_SHA":.github/workflows/wg-rva-actor-compose.yml | sha256sum | cut -d' ' -f1)" = "$(sha256sum .github/workflows/wg-rva-actor-compose.yml | cut -d' ' -f1)"
+          test "$(sha256sum tests/performance/webgpu_rva_actor_compose/SOURCE_SHA256.txt | cut -d' ' -f1)" = "$RVA_COMPOSE_SOURCE_MANIFEST"
+          sha256sum -c tests/performance/webgpu_rva_actor_compose/SOURCE_SHA256.txt > "$RUNNER_TEMP/rva06-source.private.log" 2>&1
+          git diff --quiet HEAD
+          python - <<'PY'
+          import json, os, subprocess
+          local=json.load(open("PROJECT_STATE.json"))
+          dispatch=json.loads(subprocess.check_output(["git","show",os.environ["GITHUB_SHA"]+":PROJECT_STATE.json"]))
+          for obj in (local,dispatch):
+              state={a["wp_id"]:a for a in obj["work_packages"]}
+              for wp in ("WP-P13-WG-RVA01-F6-R-ORACLE","WP-P13-WG-RVA02-F1-R-SESSION","WP-P13-WG-RVA03-F7-R-KERNEL","WP-P13-WG-RVA04-F9-REAL-R","WP-P13-WG-RVA05A-F1-COMPOSE-SESSION","WP-P13-WG-RVT05-F9-QUALITY-U40","WP-P13-WG-RVTPH03-F9-PACKAGE-GATE"):
+                  assert state[wp]["status"]=="ACCEPTED_BY_F9"
+              for wp in ("WP-P13-WG-RVA05-F7-R-COMPOSE","WP-P13-WG-RVA06-F9-REAL-COMPOSE","WP-P13-WG-RVA07-F9-R-QUALITY","WP-P13-WG-RVTPH04-F9-PHYSICAL-RECEIPT"):
+                  assert state[wp]["status"]=="PENDING"
+          PY
+          run_stage(){
+            local stage="$1"; shift; local rc=0
+            printf '{"stage":"%s","success":false}\n' "$stage" > "$public/status.json"
+            "$@" > "$RUNNER_TEMP/rva06-$stage.private.log" 2>&1 || rc=$?
+            if [ "$rc" -ne 0 ]; then
+              printf '{"stage":"%s","returncode":%d,"success":false}\n' "$stage" "$rc" > "$public/status.json"
+              if [ "$stage" = literal ]; then
+                for arm in legacy compose; do
+                  f="/tmp/wg-rva-$arm-receipt.json"
+                  if [ -f "$f" ] && [ "$(stat -c '%s' "$f")" -le 524288 ]; then
+                    cp "$f" "$public/$arm-receipt.json"
+                  fi
+                done
+              fi
+              echo "RVA06 gate stage $stage failed; private log withheld"
+              exit "$rc"
+            fi
+          }
+          run_stage dependencies python -m pip install -r scripts/requirements-ci.lock -r scripts/requirements-browser.lock
+          run_stage browser-install python -m playwright install --with-deps chromium
+          run_stage rustup rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target wasm32-unknown-unknown
+          run_stage npm-ci npm --prefix web ci
+          run_stage governance python scripts/project_governance.py
+          run_stage format python scripts/check_python_format.py
+          run_stage lint python -m ruff check tests/performance/webgpu_rva_actor_compose
+          run_stage test-fixtures python -m pytest -q tests/performance/webgpu_rva_actor_compose/test_gate.py
+          acceptance="$(python - <<'PY'
+          import json
+          rows=[a for a in json.load(open("PROJECT_STATE.json"))["work_packages"] if a["wp_id"]=="WP-P13-WG-RVA06-F9-REAL-COMPOSE"]
+          assert len(rows)==1 and rows[0]["status"]=="PENDING"
+          c=rows[0]["acceptance_cmd"]
+          assert c=='python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f1/test_optimal_webgpu_rva_compose_session.py tests/unit/f1/test_optimal_webgpu_rva_session.py && node --test tests/unit/f7/webgpu_rvi_selective_train.test.ts tests/unit/f7/webgpu_rvi_selective.test.ts tests/unit/f7/webgpu_rvi_critic.test.ts tests/unit/f7/webgpu_rvi_kernel_async.test.ts tests/unit/f7/webgpu_rvi_physical_session.test.ts && npm --prefix web run typecheck && node --test tests/unit/f7/webgpu_actor_r_session.test.ts tests/unit/f7/webgpu_actor_r.test.ts tests/unit/f7/webgpu_rvi_selective_train.test.ts && npm --prefix web run build && RVA_LEGACY_RECEIPT=/tmp/wg-rva-legacy-receipt.json timeout 6600s python tests/performance/webgpu_rva_actor_compose/legacy_regression.py && RVA_COMPOSE_RECEIPT=/tmp/wg-rva-compose-receipt.json timeout 6600s python tests/performance/webgpu_rva_actor_compose/browser_gate.py'
+          print(c)
+          PY
+          )"
+          run_stage literal bash -ec "$acceptance"
+          python - <<'PY'
+          import json, os, shutil
+          from pathlib import Path
+          out=Path(os.environ["RUNNER_TEMP"])/"rva06-public"
+          for arm,stage in (("legacy","complete_legacy"),("compose","complete_compose")):
+              p=Path(f"/tmp/wg-rva-{arm}-receipt.json")
+              assert p.is_file() and p.stat().st_size<=512*1024
+              r=json.loads(p.read_text())
+              assert r["stage"]==stage and r["success"] is True and r["hardware"] is r["qualified"] is False
+              assert r["source"]["commit"]==os.environ["CANDIDATE_SHA"] and r["source"]["tree"]==os.environ["CANDIDATE_TREE"] and r["source"]["source_manifest"]==os.environ["RVA_COMPOSE_SOURCE_MANIFEST"]
+              shutil.copyfile(p,out/f"{arm}-receipt.json")
+          (out/"status.json").write_text(json.dumps({"stage":"complete","success":True,"scope":"actual_software_u40_r2_composed_not_quality","hardware":False})+"\n")
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: wg-rva-actor-compose-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/rva06-public/
+          if-no-files-found: warn
+          retention-days: 7

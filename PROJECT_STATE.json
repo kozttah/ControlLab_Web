@@ -53,7 +53,7 @@
       "2026-12-24": 12,
       "2026-12-25": 4,
       "2026-12-26": 8,
-      "2026-12-27": 7
+      "2026-12-27": 8
     }
   },
   "audit_reference": {
@@ -8413,12 +8413,16 @@
         "WP-P13-WG-RVSP04-F9-REAL-WORKER"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/performance/webgpu_rvi_selective_train/init_probe/test_probe.py && npm --prefix web run typecheck && npm --prefix web run build && RVT_INIT_RECEIPT=/tmp/wg-rvt-init-receipt.json timeout 300s python tests/performance/webgpu_rvi_selective_train/init_probe/probe.py",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/FASE_13_WEBGPU_VI_RESIDENTE_TREINO_SELETIVO.md",
       "acceptance_requirements": [
         "Diagnóstico exploratório único ring9 após RVT04 A1 0/6 literal por timeout pre-block; preserve candidato/origem e todos seis recibos negativos no documento aditivo. Novo gate não é A2, não alterar nenhuma fonte/pino/PREREG/workflow RVI/RVSP/RVT01..05, estado de aceites ou matemática. Fixture A1 exato, imports/artefatos nativos F1/F7/P03, build, software Worker, node/python/browser/Pyodide locks e flag iguais, 75s deadline absoluta, outer 300s, no treino, no dispatch/map e nenhum crédito científico. Manifesto aditivo com SOURCE_SHA256 histórico e cada novo arquivo. Um único dispatch autorizado após F9 GO; sem retry automático ou extensão de prazo.",
         "Instrumentar native API no Worker dedicado via hooks independentes, observar start/end/error/elapsed limitado, seq bounded e identidade allowlisted adapter/device, primeiro e último buffer e module/compile/pipeline ordinais exatos. F1→allocation interval reportado; não inventar label dentro F1. Sessão aberta com mesma reserva/identidade inicial ou tipo timeout; provar fechamento dos objetos alocados/registro/proxies e zero teacher/Adam/checkpoint/dispatch/map, sem raw dados, shader/adapter strings ou tokens. Se timeout com exatamente um await nativo pendente observado, localizar estágio; se abertura completa não reproduzida ou intervalo host/ambiguidade, ND e WP PENDING, reportar sem afirmar causa nem aceitar. Nenhuma fase alterada, nenhum ajuste da carga, mesma matemática. Localização não prova causa subjacente do driver; qualquer futura tentativa RVT04 A2 requer correção causal concreta verificada, F9 GO e novos pins prospectivos (sem alterar deadlines/tolerâncias/workload). Nenhum ator/Auto/produto/físico/EPI/MEPI/stable."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-WG-RVT04D-F9-INIT-DIAG.md",
+      "assessed_commit": "aca342bde70f12bcf89a0d92431aa552cf532ce1",
+      "acceptance_scope": "single_actual_software_init_only_localized_pipeline_scan_await_timeout_no_training_science_physical_or_product"
     }
   ],
   "audit_history": [

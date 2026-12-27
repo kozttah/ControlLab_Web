@@ -53,7 +53,7 @@
       "2026-12-24": 12,
       "2026-12-25": 4,
       "2026-12-26": 8,
-      "2026-12-27": 15
+      "2026-12-27": 16
     }
   },
   "audit_reference": {
@@ -8579,12 +8579,16 @@
         "WP-P13-WG-RVT05-F9-QUALITY-U40"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python -m pytest -q tests/unit/f6/test_webgpu_rva_reference.py",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/FASE_13_WEBGPU_ATOR_RESIDENTE.md",
       "acceptance_requirements": [
         "Somente Q01 seed0 exato, crítico final u40 já elegível, fixar hash/dtype/shape do checkpoint antes do treino. Reproduzir teacher de produção fresco com crítico congelado, x/u físicos→normalizados, máscara e IDs em ordem original, score Q, 1534 ativos esperados de 1536 e batch64, ações normalizadas. Separar teacher CPU usado no primeiro diagnóstico da futura composição GPU; sem alegar diagnóstico integrado. R isolado, peso absoluto 1, B/C/D/E=0, 2 epochs prospectivas, rede 6–14–14–2 ReLU/tanh, 338 params em ordem Network. RNG SeedSequence(seed).spawn(2)[1] após inicialização original; permutações NumPy originais, 24 batches (último 62) por epoch. Não editar DTO congelado; configuração privada adicional identifica o ator, sem mudar cap público.",
         "Referência original production Network/one_step_terms/Adam e oráculo analítico independente same-snapshot FP32/FP64 para ação, MSE, gradiente, redução, p/m/v/clock, bias correction, skip allzero, ReLU zero, tanh, tail; canários não finitos e quantização perto de kink/saturação. F9 fixa tolerâncias/denominadores antes de execução GPU; nenhuma nova perda, retune ou exigência bitwise entre precisões. Exportar only immutable typed arrays/hashes/session input; sem carregar weights públicos nem escolher checkpoint após resultados. Registrar R-only como isolamento sem garantia de controle ou integração."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-WG-RVA01-F6-R-ORACLE.md",
+      "assessed_commit": "0cdca9a09495c8dd4f7686638e4539753f697ab1",
+      "acceptance_scope": "private_q01_frozen_critic_r2_actor_cpu_oracle_fp64_represented_fp32_same_snapshot_stock_adam_no_gpu_quality_or_auto"
     },
     {
       "wp_id": "WP-P13-WG-RVA02-F1-R-SESSION",

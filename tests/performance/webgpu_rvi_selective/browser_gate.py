@@ -86,7 +86,10 @@ def receipt(stage, **data):
         )
     )
     check(len(body) <= 49152, "receipt size")
-    RECEIPT.write_bytes(body)
+    # Atomic same-directory replacement: outer timeout cannot truncate the last complete progress receipt.
+    temp = RECEIPT.with_name(RECEIPT.name + ".progress-tmp")
+    temp.write_bytes(body)
+    os.replace(temp, RECEIPT)
 
 
 def module(path, name):
@@ -548,10 +551,99 @@ def main():
                     page.on(
                         "console", lambda msg: errors.append(1) if msg.type == "error" else None
                     )
+                    # Bounded diagnostic progress, never data or feedback to the Worker.
+                    phases = {
+                        "bootstrap",
+                        "pyodide_loaded",
+                        "teacher_init",
+                        "teacher_initialized",
+                        "teacher_chunk",
+                        "teacher_closed",
+                        "diagnostic_init",
+                        "diagnostic_initialized",
+                        "diagnostic_chunk",
+                        "diagnostic_closed",
+                        "natural_complete",
+                        "fixture_start",
+                        "fixture_complete",
+                        "arithmetic_start",
+                        "arithmetic_done",
+                        "witness_start",
+                        "witness_case",
+                        "refusals",
+                        "signed_zero",
+                        "fault_cancel",
+                        "fault_timeout",
+                        "fault_loss",
+                        "fault_metadata",
+                        "recovery",
+                        "complete",
+                    }
+                    latest = None
+                    progress_open = True
+
+                    def observe_progress(packet):
+                        nonlocal latest
+                        if not progress_open:
+                            return
+                        if not (
+                            type(packet) is dict
+                            and set(packet)
+                            == {
+                                "progress",
+                                "seq",
+                                "phase",
+                                "ordinal",
+                                "teacher",
+                                "diagnostic",
+                                "extra",
+                                "events",
+                                "elapsed_ms",
+                            }
+                            and packet["progress"] is True
+                            and type(packet["phase"]) is str
+                            and packet["phase"] in phases
+                            and all(
+                                type(packet[k]) is int and lo <= packet[k] <= hi
+                                for k, lo, hi in (
+                                    ("seq", 1, 96),
+                                    ("ordinal", -1, 2),
+                                    ("teacher", 0, 20),
+                                    ("diagnostic", 0, 150),
+                                    ("extra", 0, 6),
+                                    ("events", 0, 4096),
+                                    ("elapsed_ms", 0, 285000),
+                                )
+                            )
+                            and (
+                                latest is None
+                                or (
+                                    packet["seq"] == latest["seq"] + 1
+                                    and all(
+                                        packet[k] >= latest[k]
+                                        for k in ("teacher", "diagnostic", "events", "elapsed_ms")
+                                    )
+                                )
+                            )
+                            and (latest is not None or packet["seq"] == 1)
+                        ):
+                            errors.append(1)
+                            return
+                        latest = dict(packet)
+                        # Remains useful if the outer fixed 300s timeout kills the process.
+                        receipt(
+                            "worker_progress",
+                            success=False,
+                            source_manifest=manifest,
+                            progress=latest,
+                        )
+
+                    page.expose_function("f9Progress", observe_progress)
                     page.goto(f"http://127.0.0.1:{server.server_port}/index.html")
                     r = page.evaluate(
-                        """() => new Promise(resolve=>{const w=new Worker('/gate/worker.mjs',{type:'module'});const timer=setTimeout(()=>{w.terminate();resolve({success:false,stage:'browser_timeout'});},285000);const done=v=>{clearTimeout(timer);w.terminate();resolve(v);};w.onmessage=e=>done(e.data);w.onerror=()=>done({success:false,stage:'worker_event'});w.postMessage('rvsp-gate');})"""
+                        """() => new Promise(resolve=>{const w=new Worker('/gate/worker.mjs',{type:'module'});let chain=Promise.resolve();const timer=setTimeout(()=>{w.terminate();resolve({success:false,stage:'browser_timeout'});},285000);const done=v=>{chain.then(()=>{clearTimeout(timer);w.terminate();resolve(v);},()=>{clearTimeout(timer);w.terminate();resolve({success:false,stage:'worker_event'});});};w.onmessage=e=>{if(e.data?.progress===true){chain=chain.then(()=>window.f9Progress(e.data));return;}done(e.data);};w.onerror=()=>done({success:false,stage:'worker_event'});w.postMessage('rvsp-gate');})"""
                     )
+                    progress_open = False
                     if not isinstance(r, dict) or r.get("success") is not True:
                         labels = {}
                         for k in ("stage", "reason", "check"):
@@ -561,16 +653,69 @@ def main():
                                 if isinstance(v, str) and re.fullmatch(r"[A-Za-z0-9 _/-]{1,64}", v)
                                 else None
                             )
+                        rejection = r.get("rejection") if isinstance(r, dict) else None
+                        arms = {
+                            "cap0",
+                            "capInsufficient",
+                            "softwareRefused",
+                            "order",
+                            "stale",
+                            "foreign",
+                            "parallel",
+                            "cancel",
+                            "timeout",
+                            "loss",
+                            "metadata",
+                        }
+                        reasons = {
+                            "resource_limit",
+                            "RESOURCE_LIMIT",
+                            "software_refused",
+                            "unsupported_profile",
+                            "timeout",
+                            "cancelled",
+                            "device_lost",
+                            "invalid_readback",
+                            "closed",
+                            "compute_failed",
+                        }
+                        if not (
+                            type(rejection) is dict
+                            and set(rejection) == {"arm", "expected", "observed", "threw"}
+                            and type(rejection["arm"]) is str
+                            and rejection["arm"] in arms
+                            and type(rejection["expected"]) is list
+                            and 1 <= len(rejection["expected"]) <= 2
+                            and all(
+                                isinstance(v, str) and v in reasons for v in rejection["expected"]
+                            )
+                            and (
+                                rejection["observed"] is None
+                                or isinstance(rejection["observed"], str)
+                                and rejection["observed"] in reasons | {"other"}
+                            )
+                            and type(rejection["threw"]) is bool
+                        ):
+                            rejection = None
                         receipt(
                             "worker_failure",
                             success=False,
                             worker_stage=labels["stage"],
                             reason=labels["reason"],
                             check_label=labels["check"],
+                            progress=latest,
+                            rejection=rejection,
                         )
                         raise RuntimeError("worker gate failed")
                     try:
-                        check(not errors, "page errors")
+                        check(not errors, "page errors/progress")
+                        check(
+                            latest is not None
+                            and latest["phase"] == "complete"
+                            and latest["teacher"] == 20
+                            and latest["diagnostic"] == r["allDiag"],
+                            "progress complete",
+                        )
                         info = validate(r, data)
                     except RuntimeError as exc:
                         label = str(exc)
@@ -593,6 +738,7 @@ def main():
                         release=release,
                         builds=builds,
                         **info,
+                        progress=latest,
                     )
                 finally:
                     browser.close()

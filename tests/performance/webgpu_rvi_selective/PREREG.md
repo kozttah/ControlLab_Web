@@ -31,3 +31,65 @@ Quatro casos binários h+,h−,k+,k− com DTO ring0 alterando apenas dinâmica 
 ## Privacidade
 
 Raw buffers e inputs só em temp dedicado, private JSON <=32 MiB modo0600, remoção pelo CPU finally e workflow trap em todo retorno. Não expor logs shader/arrays/tokens/paths privadas em artifact. Public apenas receipt/status <=48KiB, hashes e contadores agregados, erros limitados e predicados. Manifest exato, Node24.22.1, Python3.12.14, Chromium151.0.7922.34, locked wheels/assets, SwiftShader/llvmpipe/software explicit. Literal fixo em PROJECT_STATE e workflow assert. P04 não confere autorização para RVI04 retentar, treino integrado/qualidade/ator/u40; disposição posterior do coordenador mesmo se Q01/P04 positivos. 
+
+## RVI selective P04 tentativa A1 — histórico não aceito, preservado
+
+Data UTC 2026-12-27. Run GitHub Actions 52039204870, manual único 6 células, assessed commit 9e38dbdc6cad952a3471ad7bf58f72e21f32532b, tree b076b50aeda4c576c0d9db4aeca6a1fa9e5f0f49, SOURCE_SHA256 ec8ec8ff76b5ee9c57baadd6a4442a4b70665f8aacfd56f2a77b3d7b2a82b27a, 35/35 pins, F7 source kernel5fb89ed9e3f14eb365bb30873fe6bb9bd57727bd619aa66ce0b2dbfb535abfcb/session044a68e2bec5f5631f3351377547c74a819c50ea18c18165dd44a6664b0fb201/testf6e71515122835ffd19531927f34402887054c99d9d86b5ba288cbc2027149a1. Literal completo, seis jobs, 3 sucessos e 3 falhas; P04/P03 **não aceitos**, PENDING. Não confundir com retry A3 da RVI04, que permanece não utilizada.
+
+| Célula | Job | Artifact | Resultado | ZIP SHA256 | Receipt SHA256 |
+|---|---:|---:|---|---|---|
+| ring0 |160903736583|17947754039|science/functional true|ea2333d012f793a98301d3a00e1c9f6ca75625a0918d8ffb63b21b7d025b5534|5f2c2d045486c377d485de857c207d7973ed3afb057f117ad78cd2890ebbc7a5|
+| ring9 |160903737034|17947841729|science/functional true|52f22483a68a885d55e52e1708447f034d9b7fbd4d9ab684bd2ebf8731f8de7a|333b1113e3a06a4326f7e38fc3c382cec1c3c47405440afa87b7291632f9ebe8|
+| ring17 |160903736990|17947632596|science/functional true|867f0a7e5c4f1179a06709a234ca235043b2c34fe9b99bacd86bbacf57e7c937|196eebd0a2f6df8c9242d19f78c21c5771f7a9ac27f7b4dad67fa37b3d6ee64d|
+| VANT0 |160903736723|17947428977|rc1 fault_refusals / typed rejection|6baca576e23a405e18171d1f602c2fa8624993702c2e3f36181faf7e6d77353e|94c16dca301fc894efcad180f97bef89d02c27d950e87e678aa92ad6d32f6b6c|
+| VANT9 |160903736598|17947813795|rc124 browser_timeout|49994e942b052dc0df8b0b2fdbde91985530e6f2b60f5b958be0ea9972c4a208|e170d9da490de89a2be7dd19c4a4f68c4d5a3ea7d175eda95e7f913c0c357283|
+| VANT17 |160903736394|17948085756|rc124 browser_timeout|46be9301bd9835a6bb4ff9d958036cfc8158262eae033398d1f2e2debeb6723a|4a4f1095af0cf4ccd4f11d029aaaee2976d6b7a35303abc118b9a7912fb877ad|
+
+F9 independente conferiu seis ZIP CRC sem erro, apenas receipt/status. Positivos exatos commit/tree/manifest/scope, zero proxy/sessões/native_errors. VANT0 alcançou `fault_refusals` mas A1 não contém resultados numéricos completos dessa célula; não converter isso em aceite. VANT9/17 `browser_timeout` sem indicação da última etapa; não atribuir gargalo a kernel/compilação/diagnóstico ou fault sem evidência, e não alegar resultados VANT.
+
+### Resultados positivos parciais independentes
+
+| Seed ring | Origens | Candidatos | Guardados/resolvidos | Teacher calls | Diagnostic calls | Max DS error h/k | Final regret raw64 max/p95 |
+|---:|---:|---:|---:|---:|---:|---:|---|
+|0|4800|33600|36/36|20|132|4.218847493575595e-15|4.8366549099121414e-8/2.2021520162951447e-9|
+|9|4800|33645|25/25|20|135|4.6629367034256575e-15|6.280283082471527e-8/2.3651086644704833e-9|
+|17|4800|33654|24/24|20|135|6.439293542825908e-15|7.75193816915376e-8/1.155782525241733e-9|
+| Total |14400|100899|85/85|60|402|6.439293542825908e-15|7.75193816915376e-8/2.3651086644704833e-9|
+
+Natural: 4.767 initial terminal, 9.548 unguarded safe, 85 resolved, 0 no proposal/unresolved/sign disagreement/false negative. Zero projected nonbitwise e delta zero. Modo inicial natural sem discrepância de sinal, portanto eficácia corretiva comprovada pelos adversários controlados abaixo, não pelo mero contador natural. 9 model uploads seletivos, 360 dispatch/60 submit/120 copies/60 terminal maps, upload370.860 B/download7.372.800 B; diagnóstico separado 9 model uploads,402 dispatch/submit/copy/map, upload3.246.396 B/download9.686.304 B. Não contam suplementares nem implicam ganho de tempo.
+
+| Máximos dos 15 boundaries, sem pool de percentis | Score | Endpoint | Gradient | Rel95 | Regret max | Regret p95 |
+|---|---:|---:|---:|---:|---:|---:|
+| Local stage FP32 |2.9802322e-7|4.7683716e-7|4.2468309e-7|1.5362646e-6|1.1920929e-7|0|
+| Local stage raw64 |2.8110789e-7|4.4556112e-7|4.0797960e-7|1.5521990e-6|7.7532006e-8|0|
+| Local stage represented |2.7976299e-7|4.4177802e-7|4.0731437e-7|1.5501014e-6|7.7531999e-8|0|
+| Final FP32 |2.9802322e-7|4.1723251e-7|2.9802322e-7|1.4521162e-6|1.1920929e-7|0|
+| Final raw64 |2.2503173e-7|4.3685581e-7|2.9792412e-7|1.4380153e-6|7.7519382e-8|2.3651087e-9|
+| Final represented |2.2492804e-7|4.3425091e-7|2.9900531e-7|1.4427767e-6|7.7519366e-8|2.3668975e-9|
+
+RVS00 original ring0: quatro fixtures, 26 dispatch/16 submit/16 maps, 10 alloc/destroy/pipelines10; upload100.008 B/download287.168 B. Gate histórico preservado.
+
+Ring9 conformance native software real:
+| Corpus | Linhas | Recusadas | Sinais resolvíveis | Marginais | Erro max |
+|---|---:|---:|---:|---:|---:|
+| dot |10000|0|9923|77|2.708944180085382e-14|
+| sin |1029|2|1026|1|2.55351295663786e-15|
+| edge |18|8|8|2|4.440892098500626e-16|
+Todos os hashes de corpus/truth batem; limiar 1e-9, condicionamento e recusas prospectivos preservados. Resultados aritméticos reais em software, não prova de precisão universal/driver físico.
+
+Ring17 quatro testemunhos controlados, **todos os quatro** divergência real nativa FP32 vs raw64 observada, uma máscara corrigida por caso, não mera injeção CPU. 
+| Caso | Actual disagreement | Corrected | Max du delta | Regret |
+|---|---|---:|---:|---:|
+|h+|true|1|0.0001480897335568443|0|
+|h−|true|1|0.00014808976266067475|9.179115295410156e-6|
+|k+|true|1|0.00014804478269070387|0|
+|k−|true|1|0.00014804476813878864|9.179115295410156e-6|
+|zero|false|0|0|0|
+|uncertain|refused|0|n/a|n/a|
+Zero exato resolvido e inativo, sem alteração de score/du; uncertain realmente teve guarded1/resolved0/unresolved1, typed numerically_uncertain. Ambas camadas e lados do zero, score inicial legado, direção/derivada observável, regret dentro 1e−5, sem ajuste pós-resultado.
+
+### Falha de engenharia reproduzida e escopo A2
+
+VANT0 `fault_refusals` / `typed rejection`: revisão F7 encontrou chamada de teste com `allowSoftwareDiagnostic:false` e deadline herdado de 75000ms próprio do software opt-in, mas contrato normal autoriza no máximo 30000ms. Reproduziu em Node/Pyodide real bloqueado, adapter lifecycle double (sem prova GPU): cap0 → resource_limit, cap insuficiente → RESOURCE_LIMIT, arm normal 75000 → timeout antes do adapter, arm normal 30000 → software_refused com adapter alcançado; todas proxies/sessões/buffers zero, device insuficiente destruído. Correção A2 **só harness** usa o deadline normal já existente 30000, mesmo tipo esperado, sem aumentar prazo ou alterar algoritmo. Não inferir que VANT0 científico já havia passado.
+
+VANT9/17 browser_timeout rc124: sem prova última etapa; A2 acrescenta progresso sanitizado somente diagnóstico, ≤96 packets com etapa/ordinal/counters teacher0..20 e diag0..150, extra0..6, eventos0..4096 e elapsed observado0..285000ms; não há dados de decisão/gradiente, CPU não alimenta GPU, timer Worker285/outer300 e setup permanecem. Persiste último pacote allowlisted com success=false para diagnóstico inclusive outer timeout, completo apenas após os mesmos gates; esperado/observado do arm tipado em falha, sem raw. Não reordenar diagnóstico/natural, não eliminar compilação ou operação científica nessa tentativa. A2 justificada por correção concreta acima e necessidade de localizar timeout, uma nova execução da matriz inteira, não apenas failed jobs. Todas tolerâncias, pontos, algoritmos, sementes, corpus, shader/TS/Python científico, fonte RVI03/RVS00, Auto, produto, EPI/stable, Q01/P01/P02 e RVI04 A1/A2 preservados. Não existe conclusão de performance, heap, treino GPU completo, u40, ator ou qualidade de política; gate P04 segue PENDING até seis células válidas do mesmo candidato.

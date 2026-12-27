@@ -53,7 +53,7 @@
       "2026-12-24": 12,
       "2026-12-25": 4,
       "2026-12-26": 8,
-      "2026-12-27": 1
+      "2026-12-27": 2
     }
   },
   "audit_reference": {
@@ -8168,13 +8168,17 @@
         "WP-P13-WG-RVS00-F9-MODULAR-SMOKE"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f6/test_webgpu_rvi_selective_precision.py tests/unit/f6/test_webgpu_rvi_reference.py",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/FASE_13_WEBGPU_VI_RESIDENTE_MODULAR.md",
       "acceptance_requirements": [
         "Fixar prospectivamente hipótese centrada no VJP inicial do vencedor, não empate de scores nem reconstrução de pesos históricos do GPU: A2 VANT0 update2 treino ordinal1141 regret9,2686e−4 (>1e−4), preativação inicial h7 em witness CPU ≈+2,38e−7, perturbação mínima ou máscara simulada plausível, não alegação do sinal real GPU. Detector empírico primário fixo min|h/k|≤1e−4 antes da descida, na preativação do VJP inicial selecionado; não é exclusão de regret nem certificado universal, não retocar limiar. Reavaliar exatamente mesmo estado/comando/snapshot; preservar score, vencedor, ordem nominal→bordas, dedupe local, estrito <, três passos normalizados projetados .25/.5/1, ReLU0, máscara/admissibilidade/terminal/custo/flags e sentinelas. Em referência inválida, nonfinite ou irresolvida, recusa tipada sem fallback silencioso, segundo melhor, novos candidatos, suavização ou mudança de operador.",
         "Comparar baseline FP32, FP64 raw e duas variantes CPU distintas no mesmo snapshot: A oracle dos sinais h/k FP64 raw sobrepõe apenas máscaras da derivada inicial no tape FP32 original (forward/score/RK4 e VJP FP32 invariáveis); B oracle adjunto VJP inicial FP64 raw completo com cast único du64→FP32 antes da mesma direção/projeção/score FP32. Preferir A somente se formalmente supera todos predicados, nenhum falso negativo e contraprovas; B somente se A falha e B passa e exige proposta distinta de adjunto de alta precisão antes do GPU; se ambas falham, blocked, não decidir por tempo ou alterar guard. Q01 independente. Pesos, origens e comandos binários FP32 promovidos exatamente a FP64, modelo físico original raw FP64 (constantes IR/dt, geometria, centro/escala normalização) comparador mandatório RVI01; snapshot-rounded representado FP32 promovido a FP64 como comparador secundário distinto, sem reconstruir low part da representação truncada ou FP64 histórico treinado. Registrar diferenças, não exigir bitwise FP64.",
         "Gate CPU em todas seis células ring/VANT ×0/9/17 u2; N1536/V96, batch64/block5, warmup0, snapshots CPU RVI01 congelados antes update1/2 e pesos finais, cinco boundaries (train/val u1/u2 e teacher treino final fresco), mesmas origens/ações/snapshot, quatro fixtures RVS00 byte a byte com critérios originais. Adversário construtivo real de arredondamento FP32 versus FP64 em ambas camadas, ambos sinais, dot ordenado b=1 e termos [2^-24,-1,-2^-25] resulta FP32 -2^-25 vs soma exata FP64 +2^-25, sinal invertido, ±ULP/exact zero, witness VANT0 linha1141 e caso sintético direção, terminal/nenhum admissível, escala max|du|=0, ordens/empates, nonfinite/overflow/recusa. Não usar só injeção manual de mask nem ausência natural vácua de desacordo CPU como prova. Medir contagem safe/incerto/gatilhado/resolvido/falso negativo por camada; zero desacordo de máscara fora do guard com FP64 raw na amostra, sem alegar garantia global. Preservar score/endpoint/grad max abs≤1e−4, p95 grad relativo≤1e−4 norma/max(1e−3,norma ref), exclusões min(dm,tm,kink)≤1e−4 apenas gradiente com contagens; regret local sem incumbente max≤1e−4/p95≤1e−5 e **regret final teacher same snapshot separadamente contra ambos greedy FP32 e FP64 raw max≤1e−4/p95≤1e−5**, nenhum perto de kink excluído de regret. Flags/admissibilidade/terminal exatos e nenhum não-finito indevido. Referência incompatível além de limite implica falha, não alterar métrica. Reportar três comparadores FP32/FP64 raw/represented, custos hipotéticos separados, não treinamento, GPU, tempo ou qualidade. Piloto CPU preliminar é evidência diagnóstica, não aceite nem substitui gate F9 formal."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-WG-RVSP01-F6-SELECTIVE-REFERENCE.md",
+      "assessed_commit": "2da0fafcf0fa3824f3fb0c38bb454924a7c28b10",
+      "acceptance_scope": "cpu_experimental_selective_initial_relu_mask_A_only_no_device_training_qualification"
     },
     {
       "wp_id": "WP-P13-WG-RVSP02-F1-SELECTIVE-RESERVATION",

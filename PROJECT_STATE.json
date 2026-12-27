@@ -8871,6 +8871,31 @@
         "Regenerar e verificar bytes exatos do crítico histórico 860187… com fixture compartilhada F1/F9, sem alteração de fontes científicas, guarda ou allowlist; teacher stock real mesmo runtime, geometria, IDs, ordem/init/hash/evals exatos, comparação adicional raw/f32 com TOL64/TOL32 anteriores. Todos os nove corpos e decorators dos 14 testes históricos AST-idênticos, delta reversível byte-exato do teste anterior, manter manifests históricos imutáveis. Dois novos testes: fresh actual Q01 40/81/960/66816/469422 e TOL64, guarda estrita rejeita hash desconhecido; canário explícito do crítico Haswell dffb424… rejeitado por guarda anterior em todos os cores.",
         "F9 independente verifica teste normal 16/16 sob OpenBLAS Haswell e SkylakeX, Ruff/format, CI ordinária B-sdp bem-sucedida após integração, hash fonte RVA01 intacto, identidades e critérios históricos preservados. Sem aceitação nativa, GPU, composição, performance, R80, PH04, Auto, stable, EPI/MEPI ou produto."
       ]
+    },
+    {
+      "wp_id": "WP-P13-WG-RVA06G-F6-CRITIC-FIXTURE-PORTABILITY",
+      "front": "f6-optimization-lmi",
+      "phase": "V2.0-Phase-13",
+      "title": "Portabilidade das duas referências CPU históricas Q01 sem relaxar tolerância",
+      "allowed_paths": [
+        "tests/unit/f6/test_webgpu_rvi_selective_train_reference.py",
+        "tests/unit/f6/test_webgpu_rvt_physical_reference.py",
+        "docs/architecture/FASE_13_WEBGPU_RVA_FIXTURE_CRITIC_PORTAVEL.md",
+        "docs/audits/handoffs/WP-P13-WG-RVA06G-F6-CRITIC-FIXTURE-PORTABILITY.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-RVA06D-F9-PREFLIGHT-DIAGNOSTIC",
+        "WP-P13-WG-RVA06E-F1-PORTABLE-FIXTURE",
+        "WP-P13-WG-RVT02-F6-TRAIN-ORACLE",
+        "WP-P13-WG-RVTPH02-F6-PRIVATE-COMPARATORS"
+      ],
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_RVA_FIXTURE_CRITIC_PORTAVEL.md",
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f6/test_webgpu_rvi_selective_train_reference.py tests/unit/f6/test_webgpu_rvt_physical_reference.py",
+      "acceptance_requirements": [
+        "Preservar original seis checkpoints Q01 fixos e verificá-los bit a bit, com seed0 compartilhado de RVA06E e demais packs f64 canônicos reproduzidos, cada um323 parâmetros; fresh stock real por seed com digest interno, TOL64 anterior sobre todos os parâmetros, exatos contadores de trabalho e teacher, demais diagnósticos, trajetórias e qualidade anteriores intactos; medição PH02 e pós-timer stock sem substituição, sem retune. Delta inverso reconstrói bytes dos dois testes históricos, manifests e código científico/guardas/allowlist intactos.",
+        "F9 independente comprova todos seis hashes, reversões, ausência de alteração das demais funções/asserções e thresholds, literal inteiro local em CPU alternativa e CI B-sdp ordinário verde após correção. Nenhum GPU/novo ensaio científico/hardware, PH04, Auto, R80, stable, EPI/MEPI ou produto. RVA06 A3 continua pendente."
+      ]
     }
   ],
   "audit_history": [

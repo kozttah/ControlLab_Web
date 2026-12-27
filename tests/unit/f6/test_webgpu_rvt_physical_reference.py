@@ -4,6 +4,7 @@ import copy
 import importlib.util
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from control_lab.core.meshless import MeshlessProblem
@@ -124,7 +125,17 @@ def test_actual_python_complete_critic_and_post_timer_quality(raw):
     assert not r["engine_report"]["executed_in_rust"]
     assert sum(r["teacher_counts"]) == 469422
     assert r["train_wall_seconds"] >= r["stock_training_seconds"] > 0
-    assert r["checkpoint_sha"] == "860187f7e7baa419746c8ef5c4d186a9bea30a5c4ab69266a4beaddf27459bc6"
+    path = Path(__file__).with_name("test_webgpu_rvi_selective_train_reference.py")
+    spec = importlib.util.spec_from_file_location("q01_historical_pack", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert (
+        module.Q01_CHECKPOINTS[0]
+        == "860187f7e7baa419746c8ef5c4d186a9bea30a5c4ab69266a4beaddf27459bc6"
+    )
+    params = tuple(np.asarray(a, dtype="<f8", order="C") for a in got["params"])
+    module.assert_fresh_q01_critic(0, params, r["checkpoint_sha"])
     assert "params" not in r and len(got["params"]) == 6
     # Independent external battery evaluated *after* timed training. This
     # identical-parameter witness is not a Rust or GPU execution.

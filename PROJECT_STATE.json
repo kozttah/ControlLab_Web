@@ -53,7 +53,7 @@
       "2026-12-24": 12,
       "2026-12-25": 4,
       "2026-12-26": 8,
-      "2026-12-27": 25
+      "2026-12-27": 26
     }
   },
   "audit_reference": {
@@ -8728,7 +8728,7 @@
         "WP-P13-WG-RVA05A-F1-COMPOSE-SESSION"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f1/test_optimal_webgpu_rva_compose_session.py tests/unit/f1/test_optimal_webgpu_rva_session.py && node --test tests/unit/f7/webgpu_rvi_selective_train.test.ts tests/unit/f7/webgpu_rvi_selective.test.ts tests/unit/f7/webgpu_rvi_critic.test.ts tests/unit/f7/webgpu_rvi_kernel_async.test.ts tests/unit/f7/webgpu_rvi_physical_session.test.ts && npm --prefix web run typecheck && node --test tests/unit/f7/webgpu_actor_r_session.test.ts tests/unit/f7/webgpu_actor_r.test.ts tests/unit/f7/webgpu_rvi_selective_train.test.ts && npm --prefix web run build",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/FASE_13_WEBGPU_ATOR_RESIDENTE.md",
       "acceptance_requirements": [
         "Reusar kernel/teacher/regressão/Adam e contrato aceitos, sem replicar matemática do crítico; nova orquestração privada aditiva atua com acesso validado ao final teacher fresco GPU no mesmo dispositivo, ordenação estável e máscara, freeze durante épocas R. Não baixar teacher/critério/conjunto para reupload na rota integrada; não treinar critic novamente durante R, sem readback por batch. Acoplar R3 exato, preservar arquivos e manifests RVT05, definição R/Adam, RNG/masks e contadores. Se seam estrutural exige alteração em arquivo histórico, parar para definição prospectiva F9 de candidato aditivo com identidade histórica preservada; não alterar arquivo histórico nesta fila.",
@@ -8736,7 +8736,11 @@
         "ADENDO prospectivo docs/architecture/FASE_13_WEBGPU_RVA_COMPOSICAO_ADENDO.md: o contrato F1 composto novo RVA05A deve estar ACCEPTED_BY_F9 antes de qualquer aceite/execução composta; este adendo preserva toda a história anterior e apenas habilita a seam privada exata de RVA05 nos caminhos acrescentados. O freeze de RVT05/RVA03/PH01 antigos refere-se aos commits/manifests históricos pinados, não exige que candidatos futuros mantenham arquivos byte idênticos quando a extensão aditiva abaixo foi auditada. As exigências anteriores de não modificar algoritmos/math/critério e não editar manifests históricos permanecem. Qualquer alteração fora da seam exige nova disposição prospectiva F9, não é autorização ampla.",
         "Exceção estritamente aditiva à cláusula histórica de arquivos intocados: (1) selective_train.ts somente withFinalTeacherBuffers lease nativo uma vez dentro de trainingOperation, após p final validado processed1536/active1534/committed40/clock960/batches0; escopo privado com handles mesmo device/split/current/meta/active/network/model, sem alterar kernels científicos ou substeps. (2) selective_train_session.ts apenas registrar final p no branch complete e método consume privado (done, no busy/ticket, exact seed0/u40/clock960), keep owner/token e lifetime do mesmo device, close/abort seguro; chamada sem composição mantém opening/trainBlock/diagnose/close anteriores. (3) actor_r.ts somente factory/capability privada para compact teacher buffer sealed do mesmo device, ownership move uma vez, inicial p/m/v upload único, host score mirror validation-only, NÃO executar writeBuffer de teacher nesta rota; R2 standalone mantém math, ABI, init, native counts e lifecycle. (4) teste físico histórico único só adaptar chamada do hash para reconstrução EXATA por delta inverso prospectivamente pinado de selective_train_session.ts, mantendo SHA c800ed81199b0549b8b6cc19afc730e91271d4489f9a841cd5c07f7180332c17 e todos checks de helper/opening/recusa/clock; não remover ou normalizar genericamente, não alterar source manifests antigos. F9 exige hash original reconstruído para os três arquivos e prova exact diff inclusive assertion change; novos archivos handoff/session e testes executam lease, transfer e compositor sem replicar matemática. Verificar antigos caminhos CPU/GPU/physical no mesmo código candidato, preservar source locks.",
         "Compactor GPU→GPU prospectivo dois passes pequenos (stable mask compaction e source mask/model validator) e cinco cópias D2D para único staging 66560 B (compact teacher/active/network/model/status), uma map em fronteira, outra pós-ator mesma identidade sem repack. Nenhuma readback por minibatch/teacher host reupload ou source write durante ator, nenhuma sessão/dispositivo duplicado dentro de cada braço, nenhum segundo teacher/candidate/replay matemático GPU; comparador e auditoria CPU independentes obrigatórios, fora do treino sem feedback. Teacher buffer STORAGE|COPY_SRC alocado uma vez e ownership transfer exatamente uma vez; actor e critic source leases limpas inclusive falha, único device destroy. Native handles e contadores nos dois modos mais limites/cap/negativas congelados F9 antes de executar; números de planejamento não são medição. Se inviável registrar bloqueio/disposição; não alterar outros caminhos históricos. R80 não implementado."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-WG-RVA05-F7-R-COMPOSE.md",
+      "assessed_commit": "2c2147aa7ad9b8c24b5fd3acfe2fada020356a82",
+      "acceptance_scope": "private_f7_real_same_device_critic_teacher_to_r2_actor_no_reupload_verified_software_worker_not_actor_quality_or_physical_speed"
     },
     {
       "wp_id": "WP-P13-WG-RVA07-F9-R-QUALITY",

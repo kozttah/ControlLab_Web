@@ -8810,6 +8810,63 @@
       "handoff_ref": "docs/audits/handoffs/WP-P13-WG-RVA06D-F9-PREFLIGHT-DIAGNOSTIC.md",
       "assessed_commit": "b9037f1e82efc9bfed6ac94c46f984f66f97153d",
       "acceptance_scope": "pre_native_diagnostic_only_reproduced_literal_f1_validationerror_no_scientific_attempt_or_worker"
+    },
+    {
+      "wp_id": "WP-P13-WG-RVA06E-F1-PORTABLE-FIXTURE",
+      "front": "f1-core-io",
+      "phase": "V2.0-Phase-13",
+      "title": "Correção de portabilidade do fixture estrutural F1 com prova stock Pyodide",
+      "allowed_paths": [
+        "tests/unit/f1/test_optimal_webgpu_rva_session.py",
+        "tests/unit/f1/test_optimal_webgpu_rva_compose_session.py",
+        "tests/unit/f1/rva_historical_fixture.py",
+        "tests/unit/f1/rva_canonical_q01_v1.json",
+        "tests/unit/f1/rva_q01_alternate_refusal_v1.json",
+        "tests/unit/f1/rva_f1_portability_delta.json",
+        "tests/unit/f1/test_rva_historical_portability.py",
+        "tests/unit/f1/rva_pyodide_contract.py",
+        "tests/unit/f1/rva_pyodide_contract.mjs",
+        "docs/architecture/FASE_13_WEBGPU_RVA_FIXTURE_PORTAVEL.md",
+        "docs/audits/handoffs/WP-P13-WG-RVA06E-F1-PORTABLE-FIXTURE.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-RVA06D-F9-PREFLIGHT-DIAGNOSTIC",
+        "WP-P13-WG-RVA02-F1-R-SESSION",
+        "WP-P13-WG-RVA05A-F1-COMPOSE-SESSION",
+        "WP-P13-WG-RVA04-F9-REAL-R",
+        "WP-P13-WG-RVTPH03-F9-PACKAGE-GATE"
+      ],
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_RVA_FIXTURE_PORTAVEL.md",
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f1/test_optimal_webgpu_rva_session.py tests/unit/f1/test_optimal_webgpu_rva_compose_session.py tests/unit/f1/test_rva_historical_portability.py && node tests/unit/f1/rva_pyodide_contract.mjs",
+      "acceptance_requirements": [
+        "Correção prospectiva localizada exclusivamente em teste, motivada A2/RVA06D literal-f1 ValidationError e reprodução CPU dispatch (SkylakeX vs Haswell, mesmo NumPy2.3.5/SciPy1.17 e threads1, hash histórico860187… vs dffb424…, old strict guard refuses); F6/F9 independente TOL64/all81 masks+contadores e qualidade4/4 idêntica. Não introduzir hash novo em allowlist/matemática/config produto. Não forçar CPU ISA do runner. Histórico original preservado nos commits/manifests aceitos e A2; delta inverso byte-exato dos dois arquivos de teste, AST todos os test bodies/decorators e nomes (apenas dois positivos rename atual→frozen), 143 testes originais executados; 2 novos negativos/identidade. Default CI coleta os testes existentes, não duplicar wrapper/excluir casos.",
+        "Fixture canônica sintética pública Q01 SHA25035b5e9fb2a1fbe529e8a3961865621d97bfa0031e92aacf250f2907cbeb86 (181738 B), actual stock CPython histórico regenerado e confirmado de forma independente, read-only LE typed arrays e validação DTO/split/teacher64/32/active/orders/init/critic histórica exata. Substituição apenas de actual() e provider de teste F1; F1 _critic/_prepared/source proof/recipe/guard/checkpoint intocados e verificam hashes originais. Alternativo Haswell dffb424… exclusivamente adversário, exige recusa real de ambas guardas, não admitido. Composição estrutural 40 synthetic commits/pack, sem GPU. F9 valida literal sob backend alternativo se possível, reconstrução SHA exata/AST e mesmo roster, nenhuma derivação de esperado a partir de nova matemática.",
+        "Prova independente actual stock u40 Pyodide pinado (Node, wheel/asset provenance PH03 ou build exato de candidato; no local fallback ou mock F6), runtime emscripten NumPy2.0.2, exact b2c8e2ce… teacher64850a5e92… teacher32/active/orders/init conhecidos. Wheel fontes F1/F6 byte-exatas verificadas, F1 isolated true admission com F6 real e composed structural synthetic source packs, epochs/order/zero skip/post-seal/cleanup. Executar após carrier verificado, no A3 após build. Distinguish actual stock reference from synthetic structural optimizer packets, não native/science/quality/performance claim. F9 revisa independente. No A3 dispatch aqui, no R80/PH04/Auto/stable/EPI/MEPI/production. Nenhuma linha existente alterada."
+      ]
+    },
+    {
+      "wp_id": "WP-P13-WG-RVA06F-F6-HISTORICAL-R-PORTABILITY",
+      "front": "f6-optimization-lmi",
+      "phase": "V2.0-Phase-13",
+      "title": "Portabilidade do teste histórico F6 R2 com fixture canônica e diagnóstico stock",
+      "allowed_paths": [
+        "tests/unit/f6/test_webgpu_rva_reference.py",
+        "docs/architecture/FASE_13_WEBGPU_RVA_FIXTURE_F6_PORTAVEL.md",
+        "docs/audits/handoffs/WP-P13-WG-RVA06F-F6-HISTORICAL-R-PORTABILITY.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-RVA01-F6-R-ORACLE",
+        "WP-P13-WG-RVA06D-F9-PREFLIGHT-DIAGNOSTIC",
+        "WP-P13-WG-RVA06E-F1-PORTABLE-FIXTURE"
+      ],
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_RVA_FIXTURE_F6_PORTAVEL.md",
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f6/test_webgpu_rva_reference.py",
+      "acceptance_requirements": [
+        "Regenerar e verificar bytes exatos do crítico histórico 860187… com fixture compartilhada F1/F9, sem alteração de fontes científicas, guarda ou allowlist; teacher stock real mesmo runtime, geometria, IDs, ordem/init/hash/evals exatos, comparação adicional raw/f32 com TOL64/TOL32 anteriores. Todos os nove corpos e decorators dos 14 testes históricos AST-idênticos, delta reversível byte-exato do teste anterior, manter manifests históricos imutáveis. Dois novos testes: fresh actual Q01 40/81/960/66816/469422 e TOL64, guarda estrita rejeita hash desconhecido; canário explícito do crítico Haswell dffb424… rejeitado por guarda anterior em todos os cores.",
+        "F9 independente verifica teste normal 16/16 sob OpenBLAS Haswell e SkylakeX, Ruff/format, CI ordinária B-sdp bem-sucedida após integração, hash fonte RVA01 intacto, identidades e critérios históricos preservados. Sem aceitação nativa, GPU, composição, performance, R80, PH04, Auto, stable, EPI/MEPI ou produto."
+      ]
     }
   ],
   "audit_history": [

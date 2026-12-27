@@ -15,8 +15,6 @@ from control_lab.core import optimal_webgpu_rva_session as actor
 from control_lab.core import optimal_webgpu_rvi_session as base
 from control_lab.core import optimal_webgpu_rvi_selective_train_session as source
 from control_lab.diagnostics import CancelledError, ResourceLimitError, ValidationError
-from control_lab.optimization.optimal_control.actor_loss_train import train_harmonic_vi
-from control_lab.optimization.optimal_control import webgpu_rva_reference as ref
 
 OWNER = "private-compose-test"
 LIMITS = dict(
@@ -67,25 +65,15 @@ def bridge_json(value):
 
 @pytest.fixture(scope="module")
 def actual():
-    """Fresh stock CPU reference only, no claim synthetic RVT commits were native."""
-    path = Path(__file__).parent.parent / "f6" / "test_webgpu_rvi_quality_reference.py"
-    spec = importlib.util.spec_from_file_location("rva_compose_q01", path)
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    problem, _ = module.quality_fixture(0, final=False)
-    raw = bridge_json(problem.to_dict())
-    assert sha(base._canonical(raw)) == actor._RAW_SHA
-    learned = train_harmonic_vi(problem, engine="python", critic_only=True)
-    params = tuple(
-        np.asarray(a, dtype="<f8", order="C")
-        for pair in zip(learned["critic"]["weights"], learned["critic"]["biases"], strict=True)
-        for a in pair
+    """Frozen historical structural witness; no native/actual-host claim."""
+    spec = importlib.util.spec_from_file_location(
+        "rva_historical_fixture", Path(__file__).with_name("rva_historical_fixture.py")
     )
-    prepared = ref.actor_reference_inputs(problem, params)
-    p32 = b"".join(np.asarray(a, dtype="<f4").tobytes() for a in params)
-    # A structural source packet witness uses actual stock weights/teacher
-    # and synthetic moments/targets merely to exercise the original registry.
+    assert spec is not None and spec.loader is not None
+    fixture = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(fixture)
+    raw, critic_le, prepared = fixture.historical()
+    p32 = np.frombuffer(critic_le, dtype="<f8").astype("<f4").tobytes()
     network = p32 + bytes(c.SOURCE_NETWORK_BYTES - len(p32))
     return raw, prepared, network
 
@@ -289,7 +277,7 @@ def test_no_valid_source_or_incomplete_rejected_does_not_consume(actual):
     assert actor_token != token
 
 
-def test_real_stock_source_lease_no_teacher_upload_and_atomic_final_seal(live, actual):
+def test_frozen_stock_source_lease_no_teacher_upload_and_atomic_final_seal(live, actual):
     source_token, witness = live
     token, d, data = init(live)
     assert d["identity"]["teacher_hash"] == sha(witness[: c.TEACHER_BYTES])

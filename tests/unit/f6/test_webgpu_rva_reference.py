@@ -9,6 +9,7 @@ from unittest.mock import patch
 import numpy as np
 import pytest
 
+from control_lab.core.meshless import MeshlessProblem
 from control_lab.diagnostics import CancelledError, ValidationError
 from control_lab.optimization.optimal_control import actor_loss_train
 from control_lab.optimization.optimal_control.harmonic_vi import frozen_critic
@@ -17,6 +18,8 @@ from control_lab.optimization.optimal_control.webgpu_rva_reference import (
     ACTOR_SHAPES,
     ACTIVE_ROWS,
     EPOCHS,
+    CRITIC_SHAPES,
+    CRITIC_CHECKPOINTS,
     actor_r_adam,
     actor_r_batch,
     actor_r_snapshot_oracles,
@@ -27,29 +30,92 @@ from control_lab.optimization.optimal_control.webgpu_rva_reference import (
 
 
 @pytest.fixture(scope="module")
-def actual():
+def historical():
+    # The single shared fixture is pinned to the independently accepted
+    # historical checkpoint, not a newly observed BLAS-dependent hash.
+    # F1's test-only loader validates its binary hashes and identities.
+    path = Path(__file__).resolve().parents[1] / "f1" / "rva_historical_fixture.py"
+    spec = importlib.util.spec_from_file_location("rva_hist_q01", path)
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.historical()
+
+
+def _critic_tensors(data):
+    flat = np.frombuffer(data, dtype="<f8")
+    assert flat.size == 323 and np.isfinite(flat).all()
+    params = []
+    offset = 0
+    for shape in CRITIC_SHAPES:
+        count = int(np.prod(shape))
+        params.append(flat[offset : offset + count].reshape(shape))
+        offset += count
+    assert offset == len(flat)
+    return tuple(params)
+
+
+@pytest.fixture(scope="module")
+def actual(historical):
+    # Actual stock actor refit operates on the exact historical frozen
+    # critic. The stock teacher is regenerated in this SAME runtime for
+    # both oracles, never substituted by another BLAS's action labels.
+    raw, critic_le, _prepared = historical
+    problem = MeshlessProblem.from_dict(raw)
+    params = _critic_tensors(critic_le)
+    assert frozen_critic(params)[1] == (
+        "860187f7e7baa419746c8ef5c4d186a9bea30a5c4ab69266a4beaddf27459bc6"
+    )
+    # Preserve the original Q01 fixture identity as an independent input
+    # check. No actor setting, dynamics or sample plan changes here.
     spec = importlib.util.spec_from_file_location(
         "rva_q01_base", Path(__file__).with_name("test_webgpu_rvi_quality_reference.py")
     )
     assert spec and spec.loader
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    problem, _ = mod.quality_fixture(0, final=False)
-    trained = actor_loss_train.train_harmonic_vi(problem, critic_only=True, engine="python")
-    critic = trained["critic"]
-    params = tuple(
-        np.asarray(a, dtype="<f8", order="C")
-        for pair in zip(critic["weights"], critic["biases"], strict=True)
-        for a in pair
+    original, _ = mod.quality_fixture(0, final=False)
+    assert original.to_dict() == problem.to_dict()
+    critic = dict(
+        weights=[a.tolist() for a in params[::2]], biases=[a.tolist() for a in params[1::2]]
     )
-    assert frozen_critic(params)[1] == trained["vi_history"][-1]["final_critic_hash"]
     return problem, critic, params
 
 
 @pytest.fixture(scope="module")
-def prepared(actual):
+def prepared(actual, historical):
     p, _critic, params = actual
-    return actor_reference_inputs(p, params)
+    fresh = actor_reference_inputs(p, params)
+    _, _, pinned = historical
+    # Keep the teacher generated anew on this runtime. Cross-BLAS tests
+    # compare numerical data and exact identity/mask/order, never demand
+    # a particular raw64 teacher hash from a different backend.
+    assert np.array_equal(fresh["active"], pinned["active"])
+    assert np.array_equal(fresh["orders"], pinned["orders"])
+    for k in (
+        "teacher_evaluations",
+        "split_hash",
+        "active_hash",
+        "orders_hash",
+        "initial64_hash",
+        "initial32_hash",
+        "critic_hash",
+        "original_typed_hash",
+        "diagnostic_dto_hash",
+    ):
+        assert fresh["identity"][k] == pinned["identity"][k]
+    for dtype in ("raw", "represented"):
+        np.testing.assert_array_equal(fresh[dtype]["states"], pinned[dtype]["states"])
+        for key in ("params", "moments", "variances"):
+            for observed, expected in zip(fresh[dtype][key], pinned[dtype][key], strict=True):
+                np.testing.assert_array_equal(observed, expected)
+        assert fresh[dtype]["clock"] == pinned[dtype]["clock"] == 0
+    for k in ("actions", "scores"):
+        np.testing.assert_allclose(fresh["raw"][k], pinned["raw"][k], atol=1e-10, rtol=1e-8)
+        np.testing.assert_allclose(
+            fresh["represented"][k], pinned["represented"][k], atol=1e-5, rtol=1e-4
+        )
+    return fresh
 
 
 def test_detached_identity_and_exact_work(actual, prepared):
@@ -304,3 +370,73 @@ def test_nonfinite_input_and_negative_variance_refused(name):
     witness.flat[0] = np.inf
     with pytest.raises(ValidationError, match=name):
         actor_r_batch(x, u, p)
+
+
+def test_fresh_stock_critic_cpu_backend_diagnostic(actual, historical):
+    """Full actual stock workload; a different backend hash is NOT a new pin."""
+    from control_lab.optimization.optimal_control.webgpu_rvt_physical_reference import (
+        RAW_HASH,
+        run_cpu_benchmark,
+    )
+
+    problem, _, canonical = actual
+    raw, _, _ = historical
+    # This accepted helper observes actual stock teacher calls, splits and
+    # Adam clock, and checks history/fresh final teacher, not just counters
+    # supplied by an external test. No quality/device run here.
+    got = run_cpu_benchmark(raw, RAW_HASH, engine="python")
+    receipt = got["receipt"]
+    assert (
+        receipt["actual_updates"],
+        receipt["actual_teachers"],
+        receipt["clock"],
+        receipt["origins"],
+        receipt["candidates"],
+        receipt["stop_reason"],
+    ) == (40, 81, 960, 66816, 469422, "epoch_limit")
+    params = tuple(np.asarray(a, dtype="<f8", order="C") for a in got["params"])
+    assert tuple(a.shape for a in params) == CRITIC_SHAPES
+    assert frozen_critic(params)[1] == receipt["checkpoint_sha"]
+    for observed, pinned in zip(params, canonical, strict=True):
+        # Previously accepted FP64 science tolerance, not bitwise equality
+        # across CPU SIMD/BLAS implementations. Nontrivial drift still fails.
+        np.testing.assert_allclose(observed, pinned, atol=1e-10, rtol=1e-8)
+    if receipt["checkpoint_sha"] in CRITIC_CHECKPOINTS:
+        # Exact already-established source hash only; the original private
+        # guard is exercised unchanged for accepted stock critic.
+        fresh = actor_reference_inputs(problem, params)
+        assert fresh["identity"]["critic_hash"] == receipt["checkpoint_sha"]
+    else:
+        # Numerically close is deliberately insufficient for admission of a
+        # new hash in the strict historical R2 production reference.
+        with pytest.raises(ValidationError, match="unfrozen critic checkpoint"):
+            actor_reference_inputs(problem, params)
+
+
+def test_observed_alternate_backend_snapshot_remains_refused(actual):
+    """A real close Haswell snapshot must never become an admitted input."""
+    import base64
+    import hashlib
+    import json
+
+    fixture = Path(__file__).resolve().parents[1] / "f1" / "rva_q01_alternate_refusal_v1.json"
+    data = fixture.read_bytes()
+    assert hashlib.sha256(data).hexdigest() == (
+        "e3a43e585cf11b821eb05744ed4b778915908115c8a923daf92f29714c8da431"
+    )
+    record = json.loads(data)
+    assert record.keys() == {"schema", "observed_frozen_critic_sha", "critic64"}
+    assert record["schema"] == "rva-q01-alternate-refusal-only-v1"
+    params = _critic_tensors(base64.b64decode(record["critic64"], validate=True))
+    observed_hash = frozen_critic(params)[1]
+    assert (
+        observed_hash
+        == record["observed_frozen_critic_sha"]
+        == ("dffb424cc7faf747bc775220a06009da6ec81bb0fd7697f57404bd1e17f404b6")
+    )
+    assert observed_hash not in CRITIC_CHECKPOINTS
+    problem, _, canonical = actual
+    for observed, pinned in zip(params, canonical, strict=True):
+        np.testing.assert_allclose(observed, pinned, atol=1e-10, rtol=1e-8)
+    with pytest.raises(ValidationError, match="unfrozen critic checkpoint"):
+        actor_reference_inputs(problem, params)

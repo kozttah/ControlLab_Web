@@ -53,7 +53,7 @@
       "2026-12-24": 12,
       "2026-12-25": 4,
       "2026-12-26": 8,
-      "2026-12-27": 12
+      "2026-12-27": 13
     }
   },
   "audit_reference": {
@@ -8483,11 +8483,15 @@
         "WP-P13-WG-RVT05-F9-QUALITY-U40"
       ],
       "acceptance_cmd": "npm --prefix web run typecheck && node --test tests/unit/f7/webgpu_rvi_physical_session.test.ts tests/unit/f7/webgpu_rvi_selective_train.test.ts",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/FASE_13_WEBGPU_RVT_DESEMPENHO_FISICO.md",
       "acceptance_requirements": [
         "Novo entrypoint exclusivamente privado openPhysicalRVT, opt-in físico explícito e adaptador físico conhecido com fallback false comprovável; rejeitar software, software desconhecido/fallback ou ausência, Q01 não-exato, cap zero/insuficiente, limites/timeout/cancel; nenhuma nova rota pública/Auto. Provar source/diff SHA do RVT05 e reusar exatamente PrivateRVTSession, F1, createSelectiveTrainer e kernels históricos; frozen source e manifests intocados; sem alterações matemáticas, parâmetros, RNG, condições, precisão ou critérios. Cap96MiB Q01 private, reserva71.437.752 B, init físico≤30s, operação≤30s. Testes de admissão/mocks não são medição física; F9 independente e ownership."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-WG-RVTPH01-F7-PHYSICAL-ADMISSION.md",
+      "assessed_commit": "b4a73282b37c7d788ccc0dc66b8842d50076d2bd",
+      "acceptance_scope": "private_q01_physical_admission_structural_reuse_historical_session_only_no_actual_gpu_performance_or_product"
     },
     {
       "wp_id": "WP-P13-WG-RVTPH02-F6-PRIVATE-COMPARATORS",

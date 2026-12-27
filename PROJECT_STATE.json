@@ -8260,6 +8260,133 @@
       "handoff_ref": "docs/audits/handoffs/WP-P13-WG-RVSP04-F9-REAL-WORKER.md",
       "assessed_commit": "7ccd877ff22ecd769129aaecefe231221e7a5df9",
       "acceptance_scope": "isolated_same_snapshot_initial_relu_mask_selective_native_webgpu_software_teacher_only_no_integrated_training_physical_auto_product"
+    },
+    {
+      "wp_id": "WP-P13-WG-RVT01-F1-TRAIN-SESSION",
+      "front": "f1-core-io",
+      "phase": "V2.0-Phase-13",
+      "title": "Contrato privativo aditivo de treino seletivo: u2 e Q01 u40",
+      "allowed_paths": [
+        "control_lab/core/optimal_webgpu_rvi_selective_train_session.py",
+        "tests/unit/f1/test_webgpu_rvi_selective_train_contract.py",
+        "docs/audits/handoffs/WP-P13-WG-RVT01-F1-TRAIN-SESSION.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-RVSP02-F1-SELECTIVE-RESERVATION",
+        "WP-P13-WG-RVSP03-F7-SELECTIVE-KERNEL",
+        "WP-P13-WG-RVSQ01-F6-QUALITY-REFERENCE"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f1/test_webgpu_rvi_selective_train_contract.py tests/unit/f1/test_webgpu_rvi_selective_contract.py tests/unit/f1/test_webgpu_rvi_contract.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_VI_RESIDENTE_TREINO_SELETIVO.md",
+      "acceptance_requirements": [
+        "Novo contrato estrutural privado versionado e isolado, sem mutar RVI02/P02/P03, sem reabrir RVI04A/RVI04. Whitelist exata de DTOs RVI01 ring/VANT×0/9/17 u2 e seis Q01 u40 (pilotos 0/9/17 e finais 7/23/41), hash raw/typed, splits e IR realmente compilado com validação F6/F9; perfil mobile C256 N1536 V96 test1 batch64 block5, warmup0, dt.18 RK4/1, custo unitário, ação nominal0 e caixa, sem GN ou ator. Sem aceitar arbitrary graph, cap ou número de updates. Q01 não é RVI01 ring; validar requisitos de precisão e domínio numérico do novo grafo antes da implementação.",
+        "Passivo e sem atestar GPU: identidade owner/token/scope/seed/epoch/ordinal, params/m/v f32 LE bytes signed-zero, clock minibatch, RNG e permutação SeedSequence spawn(2)[0], frozen snapshot e commit atômicos, previous teacher e plateau exatamente RVI01, emissão de permutação só update efetivo, não alterar estado no final teacher; continuation na MESMA sessão de Worker, sem reconstruir RNG, device ou optimizer. Checkpoint e replay de erro preservam último commit íntegro; não publicar parcial. Transferências destacadas imutáveis e sem alias de backing bytes/metadata, nenhum PyProxy vivo em await; sem conflitar com registries RVI02/P02. F1 valida structural receipt, não prova matematicamente kernel.",
+        "Reserva modelada prospectiva inclui alocação P03 hi/lo raw física, metadata100 words por linha, staging512*C, tape DS, toda base trainer, scan guard residente, pack 3P+2S+1 words e progress ≤128B, margens e copies JS/Python/staging/old-new/redução, história ≤40 e diagnóstico privado limitado por fronteira; cada limite do dispositivo (8 storage bindings ou maior conforme ABI antes de freeze, ceil(pack_words/64)=67 workgroups, buffer/binding/overflow) verificado. u2 cap64MiB fixo, sem alterar budget histórico/público. Q01 K90, estimate de memória de referência 12.430.976 B e workload do budget 4.817.664 (2.408.832 forward+2.408.832 reverse) excede 4M público mobile; fórmula P02 67.168.440 B excede 64MiB por 59.576 B. Novo envelope experimental privado explicitamente autorizado para Q01: cap de 96MiB (100.663.296 B), estimativa de trabalho 4.817.664 exacta e teto privado igual, não usar para autorizar produto/mobile. DTO Q01, perfil como metadado e workload matemático fixos, recusar teto de memória exato−1 e work acima do envelope. Não editar/enganar budget público ou P02; reproduzir fórmula base de estimativa em novo contrato com prova independente. Se inventário completo não couber, recusa/ND e disposição, não aumentar cap após resultado. Não reduzir C/pontos/updates. Recusas cap zero/insuficiente, malformed, stale/foreign, concorrência, nonfinite, abort/cancel/close, negativa de orçamento, exact continuation. Preserve low parts derivado do raw original, hash representado secundário separado, não recuperar bits da entrada truncada. Confronto analítico F9 das fórmulas e identidades; regressões antigas intactas.",
+        "Inventário extra fixo por fronteira S=N+V=1632, metadata corrente 400*S=652.800 B, testemunho nativo de lane 36*S=58.752 B; 2 device +4 host mirrors => 4.269.312 B sobre reserva P02. Ring original total 67.003.184 B (margem 105.680), VANT total 63.333.592 B, Q01 K90 total 71.437.752 B sob envelope96MiB, antes de quaisquer extras: reconciliação independente obrigatória, não alegar alocação real nem ocultar novos bytes. Pack=3*323+2*1632+1=4.234 words, duas alocações=33.872 B (teto base34.084 B; solicitar e validar 67 workgroups). Dados auditoria externa CPU/disk não residentes no Worker, bound por fronteira ≤2MiB e total privado ≤64MiB (estimativa binária 34,26MiB por seed, sem armazenar codificação JSON inflada; auditar antes do freeze); entregar uma fronteira/checkpoint/digest e permutação por vez com isolamento, ack unicamente de persistência/flow control sem feedback. Qualquer retenção/cópia adicional requer cálculo antes do freeze e cabe no envelope, senão recusa.",
+        "Hashes typed originais Q01 a fixar antes de qualquer execução: 0 a9069316b53fccc3d49bd6918446398078a82dfd51627aa5e2131f677b0a682e; 9 d7e00d15bb9e849efd78477045f9d2740cacb930e3b3acbff0bf2dfd54d63932; 17 f3966e973ef6d8f148ddfd812a9296fe4f63699c6faa3432a86d2753a1c8453f; 7 c0cf68eff7fc7d9c2e412317065d9c2ec5c6af32fa9c1ffbd34f65d34af87714; 23 ec1fd15d396ed5e45dcd954dfed2dbeb480566e703a7651a205f93821722099d; 41 3c18549e156af8407e57cd8db3ae80915b066a97a45de82b9eccee2152496974. F6/f9 recompilar e checar K90/IR/typed byte a byte. Q01 sin domínio igual intervalo P03 (|t|≤1 devido teste de caixa em RK4), fora da faixa recusa/ND, sem extrapolar certificado."
+      ]
+    },
+    {
+      "wp_id": "WP-P13-WG-RVT02-F6-TRAIN-ORACLE",
+      "front": "f6-optimization-lmi",
+      "phase": "V2.0-Phase-13",
+      "title": "Oráculo CPU independente e referências congeladas de treino seletivo",
+      "allowed_paths": [
+        "control_lab/optimization/optimal_control/webgpu_rvi_selective_train_reference.py",
+        "tests/unit/f6/test_webgpu_rvi_selective_train_reference.py",
+        "docs/audits/handoffs/WP-P13-WG-RVT02-F6-TRAIN-ORACLE.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-RVSP01-F6-SELECTIVE-REFERENCE",
+        "WP-P13-WG-RVSP04-F9-REAL-WORKER",
+        "WP-P13-WG-RVSQ01-F6-QUALITY-REFERENCE",
+        "WP-P13-WG-RVI01-F6-SCIENCE"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f6/test_webgpu_rvi_selective_train_reference.py tests/unit/f6/test_webgpu_rvi_selective_precision.py tests/unit/f6/test_webgpu_rvi_reference.py tests/unit/f6/test_webgpu_rvi_quality_reference.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_VI_RESIDENTE_TREINO_SELETIVO.md",
+      "acceptance_requirements": [
+        "Congelar antes de saída GPU os 6 DTOs u2 originais e 6 DTOs Q01 u40 (pilotos e finais já fixados no Q01) com raw/typed/IR/splits/physics/initial/seed hashes, workloads, policy enum diagnosis starts disjuntos, full raw64/represented64/FP32 CPU e oráculo A de máscaras seletivas. F6 pode parametrizar o treino de referência em novo módulo com aliases dos algoritmos originais, sem alterar arquivos históricos; confronte produção FP64, frozen teacher exact current checkpoint, Adam e seed/perm; não criar novo target, não ajustar a função custo, dynamics, action catalog, regra plateau/stop ou precisão após resultados GPU.",
+        "Prereg P01/P04 e RVI04A mantido: min|h/k|≤1e−4 apenas initial winner elegível, DS resolve |ref|>1e−9, exact analytical zero inativo, uncertain recusa, não excluir perto de kink no regret; same physical selected command max abs score/endpoint/grad≤1e−4, rel grad p95≤1e−4 conforme predicado original, final regret max≤1e−4 p95≤1e−5 contra FP32 e raw FP64, representado secundário reportado; falha quando falsos negativos fora da guarda ou inesperado unresolved. Full CPU trajectory e replay efetivo FP32 usando targets/mask e permutação observada da GPU, p/m/v atol1e−5 rtol1e−4, clocks/shape/dtype/order exatos, não usar CPU como feedback do treino GPU. Compare gradientes na regressão, loss e Adam com teste FD/canário ReLU0 e exact metadata contra oracle independente. F6 é produtor de oráculo e sanity checks, F9 possui gate independente.",
+        "u2 legado exige dois updates reais, 20 chunks com teacher final fresco, sem plateau ausente no baseline, reportar oito starts originais de cada célula sob mesmos catálogos e condições. Reconfirmar que ring original tem contra-factual zero trivial e VANT original não elegível; ND não substitui resultado funcional. Q01 u40 exige 40 updates reais, 960 clocks nas referências quando active1536, teacher final fresco, 286 chunks 40×7+6; se active diferente relatar contagens exatas e replay (não inventar sempre 960 para GPU se masks divergem); sem plateau fictício/encurtamento; referência Q01 prévia elegível (12 piloto +24 final, zero falha; sem tuning). Sempre reportar custo, chegada, permanência/admissibilidade/saídas/tempo e trajetórias hashes. Gera referência independente e não comprova GPU física."
+      ]
+    },
+    {
+      "wp_id": "WP-P13-WG-RVT03-F7-SELECTIVE-TRAIN",
+      "front": "f7-worker-bridge",
+      "phase": "V2.0-Phase-13",
+      "title": "Crítico residente experimental com P03 seletivo e continuação",
+      "allowed_paths": [
+        "web/worker/optimal_webgpu_rvi_selective_train.ts",
+        "web/worker/optimal_webgpu_rvi_selective_train_session.ts",
+        "tests/unit/f7/webgpu_rvi_selective_train.test.ts",
+        "docs/audits/handoffs/WP-P13-WG-RVT03-F7-SELECTIVE-TRAIN.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-RVT01-F1-TRAIN-SESSION",
+        "WP-P13-WG-RVT02-F6-TRAIN-ORACLE",
+        "WP-P13-WG-RVT04-F9-REAL-TRAIN-U2",
+        "WP-P13-WG-RVSP03-F7-SELECTIVE-KERNEL"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && npm --prefix web run typecheck && node --test tests/unit/f7/webgpu_rvi_selective_train.test.ts tests/unit/f7/webgpu_rvi_selective.test.ts tests/unit/f7/webgpu_rvi_critic.test.ts tests/unit/f7/webgpu_rvi_kernel_async.test.ts && npm --prefix web run build",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_VI_RESIDENTE_TREINO_SELETIVO.md",
+      "acceptance_requirements": [
+        "Implementação aditiva namespace privado, sem alterar P03/RVI04 históricos, reutilizar prepareSelective e prepareRVITrainingShaders sem reimplementar lógica numérica; mesma operação A P03, não nova hipótese B/dual sided, score/candidate/order/tie/dedupe e regression/Adam/reduction/clock/plateau RVI01 intactos. Integração u2 prepara o mesmo código capaz de u40 mas execução do u40 proibida até RVT04 e RVT03 aceitos. F7 pode preparar candidato em paralelo com RVT04 F9 após RVT01 e RVT02 aceitos, aceite formal F7 depende do gate RVT04 positivo do mesmo candidato exato, sem ciclo.",
+        "One device/Worker/session por treino; buffer split/model/physics hi+lo/p/m/v persistentes, snapshot working→frozen cópia GPU→GPU uma vez update efetivo e refresh final; no intermediário host de teacher/Adam ou troca de GPU. P03 seis passes por chunk e scan adicional de guard inteiramente residente, status 0..4 permitido conforme ABI e status4 aborta numerically_uncertain, status5 sentinel/malformado aborta invalid_readback; validar finitude, flags/admissibilidade, bounds, guard counters/metadata e inconsistência antes regression/commit; metadata/targets jamais lidos por chunk para decidir política. Progress compacto de até128 B após grupo≤5 teacher chunks/minibatches e final remainder, checkpoint completo apenas após commit validado, diagnóstico independente opcional por fronteira após commit sem feedback. Estado p/m/v, RNG, permutação, clock e teacher_previous persistem entre segmentos e atualização exata; sem reiniciar sessão, reupload ou compilar por bloco.",
+        "Contabilizar todos dispatches, order, allocation/binding/layout/pipelines, GPU→GPU copies, upload/download/map bytes e count, explicit memory/reservas, momento/escopo da cópia e readback; separar diagnóstico e progresso de caminho treinado, nenhum resto PyProxy vivo em await, buffers/sessões 0 após success/failure, preservar último checkpoint. Tests Node para responsabilidade de contrato/typed errors/continuation/nonce/rollback/cap/overflow/cancel/timeout/loss/malformed/unresolved/parallel; diagnóstico real separado obrigatório RVT04. Provar F7 literal e F9 independente sem mocks como evidência nativa. Sem ator, físico, UI/Auto, produto, EPI/MEPI, stable ou outros históricos.",
+        "Testemunho compacto nativo por linha escrito no mesmo guard scan, 9 u32: 8 scores exatos f32 bit patterns de lanes original, último flags presencia bits0..7, validade8..15, ordinal inicial16..19/final20..23, sentinel8 e top byte0; nenhuma avaliação extra de candidato, novo feedback ou alteração de ordem, 7 bindings guard. Metadata e witness full-boundary permanecem residentes e readback diagnóstico por chunk somente após commit/final, sem iniciar próxima atualização até ack externo de persistência; nunca guardar 41 fronteiras no Worker. Verificador F9 independente reavalia lanes/stage local regret e desempate físico pelo testemunho; all_vjp diagnóstico suplementar isolado, não creditado como treino."
+      ]
+    },
+    {
+      "wp_id": "WP-P13-WG-RVT04-F9-REAL-TRAIN-U2",
+      "front": "f9-integration-qa",
+      "phase": "V2.0-Phase-13",
+      "title": "Gate F9 do treino residente seletivo real em Worker WebGPU software u2",
+      "allowed_paths": [
+        "tests/performance/webgpu_rvi_selective_train/",
+        ".github/workflows/wg-rvt-train-u2.yml",
+        "docs/audits/handoffs/WP-P13-WG-RVT04-F9-REAL-TRAIN-U2.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-RVT01-F1-TRAIN-SESSION",
+        "WP-P13-WG-RVT02-F6-TRAIN-ORACLE",
+        "WP-P13-WG-RVSP04-F9-REAL-WORKER"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && npm --prefix web run typecheck && node --test tests/unit/f7/webgpu_rvi_selective_train.test.ts tests/unit/f7/webgpu_rvi_selective.test.ts tests/unit/f7/webgpu_rvi_critic.test.ts tests/unit/f7/webgpu_rvi_kernel_async.test.ts && npm --prefix web run build && RVT_STAGE=u2 RVT_RECEIPT=/tmp/wg-rvt-u2-receipt.json RVT_PRIVATE=/tmp/wg-rvt-u2-private timeout 300s python tests/performance/webgpu_rvi_selective_train/browser_gate.py && RVT_STAGE=u2 RVT_RECEIPT=/tmp/wg-rvt-u2-receipt.json RVT_PRIVATE=/tmp/wg-rvt-u2-private timeout 300s python tests/performance/webgpu_rvi_selective_train/quality_check.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_VI_RESIDENTE_TREINO_SELETIVO.md",
+      "acceptance_requirements": [
+        "Pré-registro F9 independente antes de qualquer resultado/candidato, source/tree/manifest SHA, original RVI01/Q01/P01/P03 sources, locks, wheel/Worker/build manifest, Node/Python/Chromium/Pyodide/Playwright e flags software explicitamente opt-in; restauração de roster congelado idêntico RVI04A (seis originais ring/VANT×0/9/17), N1536 V96 test1 C256 batch64 block5, u2 completo, teacher fresh final, 20 chunks/célula, sem skip/mocks/plateau artificial. Candidato inclui código da continuação u40, não executá-lo nesta etapa. Setup≤60min, Worker watchdog285s/browser300s, CPU post-check300s, mesmas negativas/fault rules; no retries automáticos, até 3 campanhas novas prospectivas de u2, negativos preservados e repetição só após causa concreta + correção verificada/preflight F9. A3 RVI04A intocada.",
+        "Instrumentar API nativa WebGPU em Worker real, validar seis passes teacher+scan guard reduzido e regression/Adam verdadeiro, contador por bloco/file, anexar metadados e resultados completos de cada fronteira somente depois de commit/diagnóstico, provar critério all rows including guard P04, snapshot formado pelo GPU e replay independente F6, raw64 e represented + FP32 para mesma física e ação; flags/admissibilidade/terminal e ordem exact, score/endpoint/grad max≤1e−4, p95 rel≤1e−4 mesmo predicado, final same-snapshot regret max≤1e−4,p95≤1e−5 sem exclusão por kink, selected-stage local regret e ordem medidos por testemunho compacto nativo 9 words por row e oráculo CPU independente sem feedback, all_vjp diagnóstico suplementar isolado, nenhum false negative fora da guarda, zero unresolved admissível, compare guard direction/metadata, DS±≤1e−9. Actual guard/clamp/stale/finitude e ordinais comprovados; p/m/v replay dos targets reais, atol1e−5/rtol1e−4, relógios, contagens/perm digest exatos. Native isolated minibatch gradient/Adam test e witness não vácuo P04, adversários (cap0/insuficiente/software/default refusal/storage/workgroups, malformed/corrupted metadata/teacher/Adam, stale/foreign/parallel, cancel, timeout/loss, última válida/recuperação) pré-distribuídos e sem resultados positivos artificiais. Identidade exata da fonte RVT03, P03 e RVI04 negativos invariáveis.",
+        "Qualidade externa u2 para todos 8 starts originais por célula, mesmas regras históricas (arrival28s,post3s,substeps3,enum catalogue original), FP64 elegível se todos 8 chega/permanence/admissible e zero não trivial; caso elegível GPU sem novas violações, idem cada start e custo med/max≤1.05*ref+.18; ND esperado ring trivial e VANT referência inadequada será reportado separadamente, não confundir aceitação funcional com qualidade ou promover perfil. Todos 6 recibos positivos funcionais e sem critério científico elegível violado; esse aceite autoriza apenas Q01 RVT05 devido elegibilidade Q01 independente já aceita e coordenador autorização explícita; nenhum u40 VANT/legado ring pela simples execução u2. Diretório privado0700, registros0600 efêmeros separados por fronteira, trap cleanup inclusive falha, somente summaries bounded e hashes publicly; nenhuma física/produto/Auto."
+      ]
+    },
+    {
+      "wp_id": "WP-P13-WG-RVT05-F9-QUALITY-U40",
+      "front": "f9-integration-qa",
+      "phase": "V2.0-Phase-13",
+      "title": "Gate F9 de treino completo Q01 u40 e qualidade de controle",
+      "allowed_paths": [
+        "tests/performance/webgpu_rvi_selective_train/",
+        ".github/workflows/wg-rvt-quality-u40.yml",
+        "docs/audits/handoffs/WP-P13-WG-RVT05-F9-QUALITY-U40.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-RVT02-F6-TRAIN-ORACLE",
+        "WP-P13-WG-RVT03-F7-SELECTIVE-TRAIN",
+        "WP-P13-WG-RVT04-F9-REAL-TRAIN-U2",
+        "WP-P13-WG-RVSQ01-F6-QUALITY-REFERENCE"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && npm --prefix web run typecheck && node --test tests/unit/f7/webgpu_rvi_selective_train.test.ts tests/unit/f7/webgpu_rvi_selective.test.ts tests/unit/f7/webgpu_rvi_critic.test.ts tests/unit/f7/webgpu_rvi_kernel_async.test.ts && npm --prefix web run build && RVT_STAGE=u40 RVT_RECEIPT=/tmp/wg-rvt-u40-receipt.json RVT_PRIVATE=/tmp/wg-rvt-u40-private timeout 6600s python tests/performance/webgpu_rvi_selective_train/browser_gate.py && RVT_STAGE=u40 RVT_RECEIPT=/tmp/wg-rvt-u40-receipt.json RVT_PRIVATE=/tmp/wg-rvt-u40-private timeout 1200s python tests/performance/webgpu_rvi_selective_train/quality_check.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_VI_RESIDENTE_TREINO_SELETIVO.md",
+      "acceptance_requirements": [
+        "Somente após RVT04/RVT03 aceitos. Matriz prospectiva Q01 6 células: pilot seeds0/9/17 cada quatro starts Q01, final seeds7/23/41 cada oito incluindo quatro heldout inéditos já congelados no Q01. Três pilotos rodam/validados antes de liberar finais (se falha ou ND, não selecionar/re-tunar, preservar decisão explícita); mesmos DTOs/IR/seed e starts/hash/work N1536 V96 test1,40 updates reais, 80 teacher train/validation boundaries + final,286 teacher chunks, batch64 block5; nunca substituir por u2/VANT ou simular com pesos CPU. Snapshot e optimizer únicos persistentes no mesmo Worker/device, 40 updates, final teacher fresco. Continuação prospectiva por 20 grupos contíguos de dois updates completos (≤285s watchdog,≤300s envelope, rearme apenas após dois commits + ack de transporte; progress normal não rearma), total browser 6600s e CPU check1200s (até 20 blocos×300s+init/final; setup/build ≤45min, tempos separados e fixados antes de qualquer disparo; job ≤180min em runner compatível, sem elevar depois de observar resultados). Deadline por operação/abort original intacto. Nenhuma promoção u40 parcial; não reiniciar Python/GPU, não reduzir trabalho, não reduzir/incrementar prazos post hoc; se não couber nos limites prospectivos, ND com evidência, não reprovar aritmeticamente por timeout, registrar progresso bounded. Máx 3 campanhas u40 totais, pilotos/finais contam uma campanha única, sem rerun seletivo de células para confirmar só positivos; causa concreta e F9 GO antes nova tentativa.",
+        "Exigir mesmo candidato exato de RVT03/RVT04 (engine e contrato; harness u40 prereg antes de avaliar u2 ou, se necessário, addendum prospectivo só F9 antes de primeira execução u40, source/manifest/hash proveniência e no regressões). Cada atualização do treino e final auditados: 40 actual teacher/permutation/Adam/scan/commit ordinal e hashes; mesmos gates numéricos RVT04 todos boundaries (sem escolher amostra post hoc); replay CPU independente com checkpoint e targets reais, p/m/v atol1e−5 rtol1e−4; raw FP64 primary + represented secondary+F32, no false negatives/unresolved, admissibilidade e in-domain, strict candidates e regret max1e−4/p951e−5, comparator independent, testemunho compacto nativo 9 words por linha e verificador independente de lanes/stage local regret, diagnóstico all_vjp suplementar separado, sem feedback ao treino. Prova real API de zero readback por chunk, memória/copies/writes/progresso/cleanup, todos faults e não vacuidade preservados; diagnóstico privado descartável e readback bounds prospectivos sem dar crédito de performance.",
+        "Qualidade Q01: referência FP64 treinada produção (Q01 fonte e hashes exatos, todos 12/24 admissíveis chegada/permanência, zero falha não trivial por célula), comparar política real de enumeração diagnóstica com pesos finais reais GPU convertidos FP64; mesmas amostras e catálogo, sim dt.18/substeps3, chegada28s/post3s, oito finais todos incluindo heldout; todos estados/ações finite e admissíveis sem domain_exit/novas violações, chegada+permanência em cada mesma start; custo mediano+máximo≤1.05×ref+.18 por célula (report pilot/heldout separadamente), arrival time/outside_time/exits/trajectory hash. Sem usar rollout como alvo. Se baseline/infra não elegível então ND e sem promoção; se referência elegível e GPU falha em algum predicado científico, changes_requested/blocked/rejected com evidência, não alterar pesos/objetivo/threshold/work após resultado. Todas seis células e referência não trivial obrigatórias, separar u2 funcional e u40 qualidade, nenhuma conclusão sobre VANT pleno, hardware, ator, produção ou Auto. Ao final nova disposição do coordenador para ator ou medir físico; sem reabrir os WPs negativos."
+      ]
     }
   ],
   "audit_history": [

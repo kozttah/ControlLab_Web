@@ -53,7 +53,7 @@
       "2026-12-24": 12,
       "2026-12-25": 4,
       "2026-12-26": 8,
-      "2026-12-27": 10
+      "2026-12-27": 11
     }
   },
   "audit_reference": {
@@ -8338,14 +8338,18 @@
         "WP-P13-WG-RVSP03-F7-SELECTIVE-KERNEL"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && npm --prefix web run typecheck && node --test tests/unit/f7/webgpu_rvi_selective_train.test.ts tests/unit/f7/webgpu_rvi_selective.test.ts tests/unit/f7/webgpu_rvi_critic.test.ts tests/unit/f7/webgpu_rvi_kernel_async.test.ts && npm --prefix web run build",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/FASE_13_WEBGPU_VI_RESIDENTE_TREINO_SELETIVO.md",
       "acceptance_requirements": [
         "Implementação aditiva namespace privado, sem alterar P03/RVI04 históricos, reutilizar prepareSelective e prepareRVITrainingShaders sem reimplementar lógica numérica; mesma operação A P03, não nova hipótese B/dual sided, score/candidate/order/tie/dedupe e regression/Adam/reduction/clock/plateau RVI01 intactos. Integração u2 prepara o mesmo código capaz de u40 mas execução do u40 proibida até RVT04 e RVT03 aceitos. F7 pode preparar candidato em paralelo com RVT04 F9 após RVT01 e RVT02 aceitos, aceite formal F7 depende do gate RVT04 positivo do mesmo candidato exato, sem ciclo.",
         "One device/Worker/session por treino; buffer split/model/physics hi+lo/p/m/v persistentes, snapshot working→frozen cópia GPU→GPU uma vez update efetivo e refresh final; no intermediário host de teacher/Adam ou troca de GPU. P03 seis passes por chunk e scan adicional de guard inteiramente residente, status 0..4 permitido conforme ABI e status4 aborta numerically_uncertain, status5 sentinel/malformado aborta invalid_readback; validar finitude, flags/admissibilidade, bounds, guard counters/metadata e inconsistência antes regression/commit; metadata/targets jamais lidos por chunk para decidir política. Progress compacto de até128 B após grupo≤5 teacher chunks/minibatches e final remainder, checkpoint completo apenas após commit validado, diagnóstico independente opcional por fronteira após commit sem feedback. Estado p/m/v, RNG, permutação, clock e teacher_previous persistem entre segmentos e atualização exata; sem reiniciar sessão, reupload ou compilar por bloco.",
         "Contabilizar todos dispatches, order, allocation/binding/layout/pipelines, GPU→GPU copies, upload/download/map bytes e count, explicit memory/reservas, momento/escopo da cópia e readback; separar diagnóstico e progresso de caminho treinado, nenhum resto PyProxy vivo em await, buffers/sessões 0 após success/failure, preservar último checkpoint. Tests Node para responsabilidade de contrato/typed errors/continuation/nonce/rollback/cap/overflow/cancel/timeout/loss/malformed/unresolved/parallel; diagnóstico real separado obrigatório RVT04. Provar F7 literal e F9 independente sem mocks como evidência nativa. Sem ator, físico, UI/Auto, produto, EPI/MEPI, stable ou outros históricos.",
         "Testemunho compacto nativo por linha escrito no mesmo guard scan, 9 u32: 8 scores exatos f32 bit patterns de lanes original, último flags presencia bits0..7, validade8..15, ordinal inicial16..19/final20..23, sentinel8 e top byte0; nenhuma avaliação extra de candidato, novo feedback ou alteração de ordem, 7 bindings guard. Metadata e witness full-boundary permanecem residentes e readback diagnóstico por chunk somente após commit/final, sem iniciar próxima atualização até ack externo de persistência; nunca guardar 41 fronteiras no Worker. Verificador F9 independente reavalia lanes/stage local regret e desempate físico pelo testemunho; all_vjp diagnóstico suplementar isolado, não creditado como treino."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-WG-RVT03-F7-SELECTIVE-TRAIN.md",
+      "assessed_commit": "c5d0d9e43f143ee723da43bed1c927dc53aab41c",
+      "acceptance_scope": "private_resident_selective_fp32_training_engineering_abi_and_native_u2_transaction_no_u40_quality_physical_product_auto_or_actor"
     },
     {
       "wp_id": "WP-P13-WG-RVT04-F9-REAL-TRAIN-U2",

@@ -53,7 +53,7 @@
       "2026-12-24": 12,
       "2026-12-25": 4,
       "2026-12-26": 8,
-      "2026-12-27": 19
+      "2026-12-27": 20
     }
   },
   "audit_reference": {
@@ -8771,13 +8771,17 @@
         "WP-P13-WG-RVT05-F9-QUALITY-U40"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f1/test_optimal_webgpu_rva_compose_session.py tests/unit/f1/test_optimal_webgpu_rva_session.py",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/FASE_13_WEBGPU_RVA_COMPOSICAO_ADENDO.md",
       "acceptance_requirements": [
         "Nova versão privada composta, sem modificar contrato R2 isolado nem registro/fonte histórico F1 RVT. Recusar toda abertura salvo Q01 seed0, 40 commits/clock960 completos de UMA sessão RVT viva, mesmo owner/source token validado por rvt_status/export, sem outros registries antigos, lease one-shot com geração, previous digest e composição actor token. Validar origem do runtime (CPython testes estruturais apenas; Pyodide nativo obrigatório para prova F9), source raw/typed/split/profile/source digest/checkpoint/layout. Validar witness binário LE de network p/m/v atual (3876 B) = export F1 fonte e frozen model p (1292 B) = critic ativo; actor R2 nunca usa snapshot CPU allowlist como evidência de GPU. Handoff somente depois da validação native final teacher fresco em F7 (F1 status complete não basta). X do teacher compactado exatamente igual aos estados f32 do split F1 na ordem dos active IDs originais, normalização identidade no Q01 ±1; active IDs U32 1534, únicos crescentes, hash histórico correspondente; U/Q finite/domain/shape, status native íntegro. Não exigir teacher32 hash das ações CPU stock, pois a seleção GPU pode diferir perto de empate: F1 sela bytes reais observados de X/U/Q + active IDs + network/model/source/clock/identity; F9 prova teacher real contra referências independentes same-snapshot raw64/represented e critérios RVT05, sem substituir labels. A testemunha host readback é exclusivamente validação/auditoria/hash; não usada para alimentar GPU, sem CPU teacher/refit/optimizer.",
         "Portar/reusar parser R2 e política de checkpoint sem duplicar ciência, sem editar RVA02: iniciar ator original 6–14–14–2, R=1, pretrain2/refinement0, 338 params e momentos/variâncias zero; RNG Stock SeedSequence(0).spawn(2)[1] depois init, permutação NumPy original, 24 minibatches/epoch (23×64+62), 48 tentativas, clock só quando grad nãozero, pack/checkpoint/audit digest exatos do RVA02. Actor input enviado ao GPU exclusivamente p/m/v 4056 B e ordens U32; não retornar teacher/critic bytes em descriptor/inputs. Bind immutable identity hash critic/teacher/active/source generation, epoch ticket prior; antes de cada epoch/commit verificar mesma sessão source viva e mesma identidade/checkpoint, nenhum novo update durante ator; após fim, nova testemunha hash/bytes do mesmo GPU compact teacher e source network/model confirma congelamento. Refusar repetição/foreign/stale/forged/source closed/mismatch, consumir uma vez e nunca reutilizar capability após abort/close; sem parallel/foreign/source mutation, nem handle vivo que escape lease; cancelar/device loss/timeout/invalid mantém último checkpoint completo próprio e nenhuma política parcial promovida; cleanup actor/source ownership sem registry/proxy leakage. Válido apenas estrutural, sem alegar attestation nativa.",
         "Reserva combinada prospectiva antes de qualquer native allocation da composição; idealmente testar cap-1 antes de iniciar crítico. Reusar reserva Q01 RVT aceita 71437752 B e reserva ator isolado 3088736 B lean ou 8474336 B audit (teacher 55224 B contabilizado apenas uma vez, alocado por compactor e transferido sem upload). Inventário extra explícito status 32 B + modelWitness 1292 B + sealMap 66560 B=67884 B, envelope conservador 6×67884 + 2MiB=2504456 B; total proposta lean77030944 B/audit82416544 B, hard cap 96MiB, sem relaxar 4M/64MiB público. F1/F7 confirmam layout/dispositivo/uso/alinhamento/todas coexistências/host mirrors/pack, compactor bind limits e dispatch; se design exigir outro inventário, ajuste prospectivo F9 antes de qualquer execução, nunca pós-resultado e nunca exceder 96MiB. Reportar explícito/modelado distinto de heap medido. Testes cap−1 lean/audit, cap zero/overflow/device limits, malformed codec/status/masks/ids/teacher/source p/m/v/digest, source not complete/final/provenance lacking, stale/foreign/concurrent, one-shot, source changed/closes, cancellation after first actor epoch, last own checkpoint/zero-grad retention, release. Nenhuma mudança R80/1920 attempts, EPI/MEPI, stable, Auto, público ou PH04."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-WG-RVA05A-F1-COMPOSE-SESSION.md",
+      "assessed_commit": "9823aabf3691d612a1d262aec77d0ccf65ed691c",
+      "acceptance_scope": "private_composed_r2_session_structural_source_binding_reservation_one_shot_atomic_checkpoint_no_actual_gpu_composition_or_quality"
     }
   ],
   "audit_history": [

@@ -1,0 +1,69 @@
+# Parecer independente F9 — WP-P13-WG-RVA05A-F1-COMPOSE-SESSION
+
+## Checklist de handoff (Apêndice E — CL-DIR-001)
+
+| Item | Critério | Aplicabilidade | Evidência | Veredito |
+|---|---|---|---|---|
+| 1 | API e contrato revisados | Sim | Contrato privado aditivo de lease one-shot, fonte Q01 u40 viva e ator R2; descritor sem teacher/critic arrays, entradas apenas p/m/v e ordem; duas épocas, seal final obrigatório. | CONFORME |
+| 2 | Status, diagnóstico e proveniência | Sim | Source owner/token/generation/clock/digest/identity, layouts e ABI, payload witness pré/pós, teacher hash observado, active IDs e split, inicialização/ordens stock; states tipados com último checkpoint próprio. | CONFORME |
+| 3 | Testes analíticos prévios | Sim | Adendo prospectivo fixou os modelos de reserva, codecs e condições antes de coleta; F9 calculou inventário, verificação de máscara, recusa de lease e corrupção, loss do scan final sem minibatch necessariamente zero. | CONFORME |
+| 4 | Confronto independente | Sim | F9 99/99 V1 e adversário de layout falsificou cobertura dessa versão; V2 141/141 e novas provas de source-mutação, U/Q sintético alternativo, staging/rollback/cleanup; V2.1 delta de progresso e negativos. Literal entregue pelo Maestro no source pinado. | CONFORME |
+| 5 | Ownership e expected values | Sim | Dois novos arquivos F1 exclusivamente; F1 não editou RVA02/RVT antigos, seeds, fixtures, algoritmos ou tolerâncias. F9 produziu adversários independentes, não corrigiu código F1. | CONFORME |
+| 6 | CPython/Pyodide | Sim no escopo estrutural | CPython e Pyodide/NumPy2.0.2 real por Node, wheel PH03 e overlays fixados; witnesses/commits de fonte/ator explicitamente sintéticos, não prova de shader/Worker. | CONFORME |
+| 7 | Versão e migração de schema | Sim | optimal-webgpu-rva-r-compose-session/1 privado, additive, sem alterar path antigo, DTO público, Auto, produto ou cap público. | CONFORME |
+| 8 | Evidências e resultados | Sim | Source SHA/tree, dois Git blobs e SHA256 exatos, log literal, histórico negativo/correção prospectiva e prova independente adicional abaixo. | CONFORME |
+| 9 | Classificação experimental | Sim | Aceite de contrato, modelo de reserva e integridade da lease; não há atestado de teacher GPU real, shader, composição residente efetiva, qualidade R80, velocidade física, PH04 ou produto. | CONFORME |
+| 10 | Limitações e falhas registradas | Sim | V1 recusado por live layouts e target digest não verificados; V2 correção antes do pin; V2.1 loss impossível recusado; F9 gate native exige D2D/host no-feedback, actual observer, cleanup e old-path regression. | CONFORME |
+
+## 5. Revisão independente
+
+- Revisor independente: F9 — integração e QA científica, não implementadora F1.
+- Commit SHA auditado: 9823aabf3691d612a1d262aec77d0ccf65ed691c
+- Tree auditada: eb394473272704f4dd07ae4a479fbc13bfcd1739
+- Base: 83a10a8e93026cd6edcfd7dbe709c0390491d537
+- Data (UTC): 2026-12-27
+- Veredito F9: accepted
+- Escopo: contrato privado estrutural RVA05A para composição da fonte viva RVT Q01 seed0 u40 e ator R2, reserva combinada, integridade/ownership/one-shot, sealing pré/pós, retenção atômica. Não confere aceite a RVA05/RVA06, R80/RVA07, execução GPU, qualidade, PH04, desempenho físico, Auto ou produto.
+
+## Identidade e testes literais
+
+Auditada a main pinada por SHA e diff remoto: ahead 1, behind 0, total 1; somente dois novos arquivos F1 (870 e 700 linhas adicionadas), sem alteração de F1 RVA02/RVT, fonte anterior ou PROJECT_STATE. Blobs remotos conferidos com git hash-object local. Árvores fixadas pelo Maestro no CAS. State aedd2a88bee1110c7e855ddbae30e2e1c58691f5, governança 409 aceitos / 455 pacotes / 33 corretivos; RVA05A PENDING, dependências RVA03/RVA02/RVT01/RVT03/RVT05 ACCEPTED_BY_F9; RVA05/RVA06/RVA07/PH04 permanecem PENDING; stable 42a0811792c3f160f73b42e14dbf6de52f88e591 inalterada.
+
+- `control_lab/core/optimal_webgpu_rva_compose_session.py`: Git blob 0cd2b6c45b7cfed5f67b94de07aa5e519f2ad8b8, 33.582 bytes, SHA256 28b08312b8297e719b864b9b27896e699f64b46bb98c6a8785e154d351a04a13.
+- `tests/unit/f1/test_optimal_webgpu_rva_compose_session.py`: Git blob 0a7827fc2db1c3f293e2e5ef122ad0c3fa4a505c, 26.598 bytes, SHA256 1035a6239dfdaae52ffb29e77b9975e261ec04fec42175a9e76de05a9b5ec979.
+
+Comando literal no espelho do SHA auditado, confirmado pelo Maestro e F9:
+
+```sh
+python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f1/test_optimal_webgpu_rva_compose_session.py tests/unit/f1/test_optimal_webgpu_rva_session.py
+```
+
+RC0, 143/143 em 78,57 s, format 456 arquivos estritos (1.982 blocos legados/141 arquivos), governança 409/455/33, log SHA256 c8d1195747b61f45e0b96aaeaa72b75f0f93906d555b1ab08ae34c83b8d7bb44. O corpo dos testes V1 foi executado independentemente 99/99 em 75,28 s; V2 141/141 em 82,47 s (read-only, `-s -p no:cacheprovider`); produtor V2 141/141 em 83,49 s e V2.1 143/143 em 76,74 s, Ruff check/format PASS. Log V2.1 produtor SHA256 0b2da5da0ef77146e82994e47bbc6cd9dd5647aaddf7d6d28a8839884bc5215e. V2.1 narrow diff e adversários específicos conferidos independentemente; nenhuma exclusão de teste, sem mudança de fixtures/histórico/tolerâncias. A composição real do ator com crítico em GPU ainda não foi observada por esta auditoria.
+
+## Histórico negativo e correções antes de pin
+
+V1 fonte blob 016a41d461a560ce1b09e1a5bce3bfdf56fb248b e teste 7424467ee41dcf257f9b84b450f630ce773e7f15. Apesar de 99/99 testes combinados, F9 falsificou a cobertura de source mutation: registro antigo real, 40 commits estruturalmente válidos sintéticos, source identity/digest original; a função `_checked_source_proof` admitia alterações internas de physics_layout, metadata_words, lane_layout e nominal sem verificar os campos vivos sob o pin, e admitia targets últimos substituídos com checkpoint digest refeito sem confronto com history[-1].targets_hash. Não era falha de algoritmo ou resultado GPU; F9 NÃO autorizou o pin. Variante foi preservada localmente e F1 corrigiu prospectivamente.
+
+V2 fonte b5fb94a094ae73d105a620bd53ea851667af46f0, SHA256 d3da748e00309ca48a9ea9831420a3bb832bff09ee8f6592e01c5e6eb10111bc, teste cf9dd4cc973626d9df55d9f2d77fb02efa5807c4 SHA256 196d78b945b27d5bf27d5d0391133c1f24050adc1839cb207aa3657ea288e4b0. Autenticou layout físico vivo e ABI contra hashes pinados, lane_words, nominal exato (typed/physical/represented/hi-lo), tipos e shapes físicos, residual metadata; verificou packs de parâmetros/momentos/variâncias do crítico usando validadores antigos e variâncias não negativas; shape/dtype/domain/mask/count das últimas targets e seu digest contra a última entrada da história; tipos numéricos da história. Adicionou testes pre-/mid-admission de campos vivos corrompidos, cp internamente rehashed, máscara equivocada coerente e U/Q válidos alternativos. F9 reexecutou 141/141 e adversários específicos com CPU registry sintético independente, PASS.
+
+V2.1 único delta de fonte: `beginTeacher()` histórico reseta PROGRESS_WORDS e final fresh scan tem batches=0, assim o loss é necessariamente zero. F9 pediu fixar este invariante em vez de aceitar positivo arbitrário ou overflow de inteiro Python enorme em math.isfinite. V2.1 requer tipo exclusivo int/float e loss == 0 (bool não aceito); acrescentou exatamente 2 testes (0,01 e 10**10000). F9 conferiu diff exato e executou prova direta: 0, 0.0 e -0.0 aceitos; oito casos recusados com ValidationError, incluindo True, False, 0.01, inteiro 10**400, NaN, inf, -1 e None. Nenhuma mudança matemática, de tolerância, recurso, workload, fixture, seed ou qualquer fonte antiga.
+
+## Auditoria estrutural independente
+
+A fonte deve ser um único RVT vivo, próprio owner/source-token, Q01 seed0 privado, commit completo u40 e 960 ticks, geração40 e história40; layouts/hash raw, typed, split, initial stock snapshot, physical/raw/represented/hi_lo/residual, ABI e reservas pinadas, cp.digest recomputado e confronto com source status/export; não se confunde fonte live com CPU allowlist. O hash de identidade vincula source digest/generation/owner e lease própria; token da fonte não é retornado nos inputs. O contrato recusa source incompleto/foreign, registry legado concorrente, sessão previamente consumida; preflight/reserva ou invasor não consome token alheio, mas witness inválido após autenticação consome one-shot. A restrição de concorrência é para o Dedicated Worker confiável, não uma garantia global de mutex de produto.
+
+Witness compacto passivo: teacher X/U/Q f32 55.224 B, active IDs U32 6.136 B, network p/m/v 3.876 B, frozen critic p 1.292 B, status 32 B, total 66.560 B; LE, todos campos no domínio, state X por bytes exatos do split e IDs originais, network/model iguais ao export da própria fonte, oito u32 status [1536,1534,1534,323,969,0,2,0]. O contrato sela as ações/scores efetivos apresentados, não impõe hash de teacher CPU stock. A prova F9 não gera teacher físico: para a witness estrutural independente recuperou as duas posições omitidas (968 e 1259) do hash histórico de active IDs usando enumeração de pares e digest SHA256 com a codificação original; validou hash ee08f07c3063e0970bc88927dc6f967279ab5cac0a5a15ab5ba8a6c5a213668c. Em seguida abriu o registry original RVT com raw Q01 exatamente normalizado conforme ponte JS e realizou os 40 commits sintéticos reais do protocolo. Rejeitou as quatro mutações de layout/nominal V1 e o target rehashed que preservava máscara/domínio mas contrariava targets_hash. Construiu witness com X real e U/Q sintéticos arbitrários dentro do domínio, sem executar F6 CPU teacher, para verificar que o contrato admite exclusivamente estrutura válida e não confunde rótulo CPU com saída GPU. O hash teacher foi o dos próprios bytes sintéticos, não o stock; não houve geração de teacher ou treino pelo contrato. Inputs continham somente p/m/v 4.056 B. Duas épocas de pacotes sintéticos de gradientes zero encadearam os tickets, staging guardou epoch2 enquanto epoch1 permaneceu autoridade, finish com post-witness exato promoveu epoch2. Consumo repetido recusado mesmo após close. Em uma nova instância de teste (lifetime dedicado simulado) mutação de layout depois de epoch2 staged mas antes de post-seal impediu finish, estado aborted e export conservou epoch1 exato; registries limpos. Isso é teste de contrato, não aceitação numérica das ações arbitrárias ou execução real em GPU.
+
+Reuso do R2 aceito para parser de pack, clock/skip, audit digest, prior, atomicidade e retenção, sem modificar arquivo antigo. RNG stock apenas inicialização/ordens, 338 parâmetros, rows1534, duas épocas, 24 batches cada (tail62), 48 tentativas; sem gerar U/Q, sem CPU update de ator/crítico e sem teacher array de retorno. Após a segunda época, commit devolve metadados staged para coordenação, mas export/status conserva checkpoint anterior; somente seal posterior idêntico com source ainda vivo permite estado complete. Abort/close por owner, checkpoint próprio mantido e token one-shot nunca reutilizado. Close da sessão ator não destrói a fonte: propriedade pelos F7/F9 na composição nativa, que devem fechar ambos e o device uma vez. Hash de audit/progress/witness não atesta sua origem nativa em F1, não é substituto para observador real.
+
+### Reserva combinada
+
+F9 conferiu aritmética prospectiva e testes exatos de cap lean/audit, cap−1, cap zero e device limits; fonte 71.437.752 B, ator 3.088.736 B lean / 8.474.336 audit, inclui teacher compacto 55.224 B uma única vez. Handoff extra buffers status32/modelWitness1292/sealMap66560 = 67.884 B device explícito, host = 4×67.884 + 2 MiB, total extra = 6×67.884 + 2 MiB = 2.504.456 B. Total combinado 77.030.944 B lean / 82.416.544 B audit, ambos abaixo do hard cap privado 96 MiB = 100.663.296 B. Inventário/limites verificam forma e reservas, não heap físico/VRAM/RSS. Cap público 64 MiB/4M não alterado.
+
+## Seam Node/Pyodide real (somente estrutura)
+
+Script diagnóstico produtor `node_check.mjs`, SHA256 66ff4e24a9eafae70529ff64cc43bf92f88af57be557431ad1c17062fd336696, sem commit, usa wheel PH03 fixado e overlays F6/RVA02/RVA05A. F9 revisou e reexecutou Node/Pyodide NumPy2.0.2 independentemente. F9 reexecutou tanto V2 quanto V2.1 (RC0 ambos), e ambos retornaram de forma idêntica ao log produtor final V2.1 SHA256 dd9c42a15dfa6c98f0947e07b4bd5ae3a297d7049d3563e86f39bfbecec3bfe6. O runtime gera stock critic/teacher para exercitar estrutura, então usa commits de fonte e ator sintéticos conforme script; não contém GPU/Worker real ou atestado de teacher nativo. Retorno: status structural_node_pyodide_no_gpu, runtime emscripten, teacher ef709bdce1dbb1f46d7bb8f36d4f9dd793e15403376f67a742dc5b4faadab118, source_generation40, reserve77030944, actor_inputs4056, staged true, sealed_epoch2, synthetic_clock0, cleanup true. Nada é inferido sobre política, paridade GPU, composição efetiva ou aceleração.
+
+## Disposição
+
+Aceite RVA05A estritamente estrutural privado. RVA06 F9 real requer o mesmo candidato F7 aditivo, regressões reais antigas antes de composição, pin prévio de SHA/tree/manifest e deltas inversos históricos, fonte própria viva e fresh actual teacher observado de um único device por arm, compaction D2D e transferência de ownership uma vez, nenhuma H2D de teacher, checks de bytes native map e witness pré/pós, referência independente RVT05, replay same-snapshot de ator sobre rótulos efetivamente observados, equivalência lean/audit sob condições pré-fixadas, faults/cap/cleanup e zero PyProxy durante await, sem redução do trabalho. A F1 apenas autentica estrutura; o F9 nativo precisa demonstrar a procedência material e a verdade da execução. Aceite F7 RVA05 somente após RVA06 no mesmo source. R80/RVA07 permanece pendente e requer extensão produtora prospectiva, PH04 permanece pendente, sem mudança Auto, stable, UI, EPI/MEPI, DTO público, algoritmo ou política de cota.

@@ -268,7 +268,7 @@ def _source_layout(data: dict[str, Any], identity: dict[str, Any]) -> None:
     )
 
 
-def _source_checkpoint_fields(cp: dict[str, Any]) -> None:
+def _source_checkpoint_fields(cp: dict[str, Any], *, rows=N) -> None:
     # Accepted source F1 validators check exact array shape, dtype,
     # contiguity and finite values. Do not merely reinterpret opaque bytes.
     packed = {k: base._pack(cp[k]) for k in ("params", "moments", "variances")}
@@ -284,14 +284,16 @@ def _source_checkpoint_fields(cp: dict[str, Any]) -> None:
     _, _, train_active = base._targets(targets["train"], source.N)
     _, _, val_active = base._targets(targets["validation"], source.V)
     _require(
-        train_active == N
+        train_active == rows
         and val_active == source.V
         and cp["history"][-1]["targets_hash"] == base._digest(targets),
         "source latest targets differ from transaction history",
     )
 
 
-def _source_proof(owner: str, source_token: str, plan: ComposeReservation) -> _SourceProof:
+def _source_proof(
+    owner: str, source_token: str, plan: ComposeReservation, *, pins=None, rows=N
+) -> _SourceProof:
     """Validate one live source snapshot under the old source lock.
 
     No GPU transfer occurs here. The old F1 session retains its own passive
@@ -335,7 +337,7 @@ def _source_proof(owner: str, source_token: str, plan: ComposeReservation) -> _S
             and base._canonical(identity) == base._canonical(obj._identity)
             and all(
                 type(identity.get(key)) is type(value) and identity[key] == value
-                for key, value in _SOURCE_PIN.items()
+                for key, value in (_SOURCE_PIN if pins is None else pins).items()
             ),
             "unfrozen or foreign source identity",
         )
@@ -356,7 +358,7 @@ def _source_proof(owner: str, source_token: str, plan: ComposeReservation) -> _S
             "source data differs from pinned identity",
         )
         _source_layout(data, identity)
-        _source_checkpoint_fields(cp)
+        _source_checkpoint_fields(cp, rows=rows)
         _require(
             all(
                 type(row) is dict
@@ -366,11 +368,16 @@ def _source_proof(owner: str, source_token: str, plan: ComposeReservation) -> _S
                 )
                 and row.get("update") == i
                 and row.get("clock") == 24 * i
-                and row.get("active") == N
+                and row.get("active") == rows
                 and row.get("validation_active") == source.V
                 and all(
                     actor._hex(row.get(k))
-                    for k in ("prior", "permutation_hash", "targets_hash", "snapshot_hash")
+                    for k in (
+                        "prior",
+                        "permutation_hash",
+                        "targets_hash",
+                        "snapshot_hash",
+                    )
                 )
                 for i, row in enumerate(cp["history"], start=1)
             )
@@ -414,12 +421,21 @@ def _source_proof(owner: str, source_token: str, plan: ComposeReservation) -> _S
         )
 
 
-def _checked_source_proof(owner: str, source_token: str, plan: ComposeReservation) -> _SourceProof:
+def _checked_source_proof(
+    owner: str, source_token: str, plan: ComposeReservation, *, pins=None, rows=N
+) -> _SourceProof:
     try:
-        return _source_proof(owner, source_token, plan)
+        return _source_proof(owner, source_token, plan, pins=pins, rows=rows)
     except (ValidationError, ResourceLimitError):
         raise
-    except (KeyError, TypeError, ValueError, ArithmeticError, AttributeError, IndexError) as exc:
+    except (
+        KeyError,
+        TypeError,
+        ValueError,
+        ArithmeticError,
+        AttributeError,
+        IndexError,
+    ) as exc:
         raise ValidationError("RVA compose: malformed live source checkpoint") from exc
 
 
@@ -461,52 +477,68 @@ _FIXED_PROGRESS = {
 }
 
 
-def _final_progress(value: Any) -> dict[str, Any]:
+def _final_progress(value: Any, *, fixed=None, rows=N) -> dict[str, Any]:
     # Accept complete passive F7 native Progress, never a fabricated partial
     # "done" boolean. Independent F9 observes the actual readback.
     _require(type(value) is dict and set(value) == _PROGRESS_FIELDS, "final progress fields")
     _require(
-        all(type(value[k]) is int and value[k] == v for k, v in _FIXED_PROGRESS.items())
+        all(
+            type(value[k]) is int and value[k] == v
+            for k, v in (_FIXED_PROGRESS if fixed is None else fixed).items()
+        )
         and value["unchanged"] is False
         # beginTeacher resets the loss word, and this final fresh scan
         # has no regression minibatch. No positive loss is possible here.
         and type(value["loss"]) in (float, int)
         and value["loss"] == 0
         and all(
-            base._integer(value[k], 0, N)
+            base._integer(value[k], 0, rows)
             for k in ("terminal", "unguarded", "resolved", "disagreement")
         )
-        and value["terminal"] + value["unguarded"] + value["resolved"] == N
+        and value["terminal"] + value["unguarded"] + value["resolved"] == rows
         and value["disagreement"] <= value["resolved"],
         "invalid fresh final progress",
     )
     return copy.deepcopy(value)
 
 
-def _witness(witness_le: bytes, actual: _SourceProof) -> dict[str, str]:
+def _witness(
+    witness_le: bytes,
+    actual: _SourceProof,
+    *,
+    count=N,
+    active_hash=actor._COMMON_HASHES["active_hash"],
+) -> dict[str, str]:
     """Seal actual observed bytes; no CPU target generation or GPU input."""
-    actor._bytes(witness_le, WITNESS_BYTES, "compact source witness length")
-    off = TEACHER_BYTES
+    actor._bytes(
+        witness_le,
+        40 * count + SOURCE_NETWORK_BYTES + FROZEN_MODEL_BYTES + STATUS_BYTES,
+        "compact source witness length",
+    )
+    off = 36 * count
     teacher = witness_le[:off]
-    active_le = witness_le[off : off + ACTIVE_BYTES]
-    off += ACTIVE_BYTES
+    active_le = witness_le[off : off + 4 * count]
+    off += 4 * count
     network = witness_le[off : off + SOURCE_NETWORK_BYTES]
     off += SOURCE_NETWORK_BYTES
     model = witness_le[off : off + FROZEN_MODEL_BYTES]
     off += FROZEN_MODEL_BYTES
     status = struct.unpack_from("<8I", witness_le, off)
-    _require(status == _STATUS, "invalid native handoff status")
+    _require(
+        status == (1536, count, count, 323, 969, 0, 1536 - count, 0),
+        "invalid native handoff status",
+    )
     _require(
         network == actual.network and model == actual.network[:FROZEN_MODEL_BYTES],
         "native network/frozen model differs from own committed source",
     )
-    rows = np.frombuffer(teacher, dtype=_F32).reshape((N, 9))
+    rows = np.frombuffer(teacher, dtype=_F32).reshape((count, 9))
     active = np.frombuffer(active_le, dtype=_U32)
     split = np.frombuffer(actual.split, dtype=_F32).reshape((source.N + source.V, 6))
     _require(
         np.all(active[1:] > active[:-1])
         and int(active[-1]) < source.N
-        and base._digest(active) == actor._COMMON_HASHES["active_hash"],
+        and (active_hash is None or base._digest(active) == active_hash),
         "active rows not the exact original ordered Q01 mask",
     )
     _require(
@@ -639,9 +671,15 @@ class _Compose(actor._Session):
             self._state = "aborted"
             self._reason = reason
 
+    def _prove_source(self):
+        return _checked_source_proof(self._owner, self._source_token, self._reservation)
+
+    def _seal_witness(self, witness_le, proof):
+        return _witness(witness_le, proof)
+
     def source_check(self) -> _SourceProof:
         try:
-            proof = _checked_source_proof(self._owner, self._source_token, self._reservation)
+            proof = self._prove_source()
             _require(
                 proof.checkpoint_digest == self._source_digest
                 and proof.identity_hash == self._source_identity_hash
@@ -660,8 +698,8 @@ class _Compose(actor._Session):
         result = super().descriptor()
         result["input_layout"] = [[k, [P], "<f4"] for k in ("params", "moments", "variances")]
         result["witness_layout"] = [
-            ["teacher", TEACHER_BYTES],
-            ["active", ACTIVE_BYTES],
+            ["teacher", self._reservation.teacher_bytes],
+            ["active", self._reservation.order_bytes],
             ["source_network", SOURCE_NETWORK_BYTES],
             ["frozen_model", FROZEN_MODEL_BYTES],
             ["status", STATUS_BYTES],
@@ -673,7 +711,11 @@ class _Compose(actor._Session):
         # and teacher seal. Keep previous epoch authoritative pending seal.
         previous, previous_network = self._checkpoint, self._network
         result = super().commit(
-            ticket, packed_le, order_sha256, completed=completed, audit_sha256=audit_sha256
+            ticket,
+            packed_le,
+            order_sha256,
+            completed=completed,
+            audit_sha256=audit_sha256,
         )
         self._trained_epochs = result["epoch"]
         if self._state == "complete":
@@ -689,9 +731,10 @@ class _Compose(actor._Session):
         )
         try:
             proof = self.source_check()
-            seals = _witness(witness_le, proof)
+            seals = self._seal_witness(witness_le, proof)
             _require(
-                seals["witness_sha256"] == self._witness_hash, "post-actor source/teacher changed"
+                seals["witness_sha256"] == self._witness_hash,
+                "post-actor source/teacher changed",
             )
             # Prepare all outputs before promoting the final epoch.
             checkpoint, network = self._staged
@@ -822,7 +865,11 @@ def rva_compose_commit(
 ) -> dict[str, Any]:
     with _LOCK:
         return _get(owner, token).commit(
-            ticket, packed_le, order_sha256, completed=completed, audit_sha256=audit_sha256
+            ticket,
+            packed_le,
+            order_sha256,
+            completed=completed,
+            audit_sha256=audit_sha256,
         )
 
 

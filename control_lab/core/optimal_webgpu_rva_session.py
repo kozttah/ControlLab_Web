@@ -121,7 +121,35 @@ def reserve_rva(
     audit: bool = False,
 ) -> ActorReservation:
     """Exact fixed R2 modeled inventory matched to F7; no allocation here."""
+    return _reserve_profile(
+        rows=N,
+        epochs=EPOCHS,
+        max_bytes=max_bytes,
+        max_buffer_size=max_buffer_size,
+        max_storage_binding=max_storage_binding,
+        max_workgroups=max_workgroups,
+        max_invocations=max_invocations,
+        max_workgroup_size_x=max_workgroup_size_x,
+        max_storage_buffers=max_storage_buffers,
+        audit=audit,
+    )
 
+
+def _reserve_profile(
+    *,
+    rows: int,
+    epochs: int,
+    max_bytes: int,
+    max_buffer_size: int,
+    max_storage_binding: int,
+    max_workgroups: int,
+    max_invocations: int,
+    max_workgroup_size_x: int,
+    max_storage_buffers: int,
+    audit: bool = False,
+) -> ActorReservation:
+    _require((rows, epochs) in ((N, EPOCHS), (1534, 80), (1535, 80)), "private actor profile")
+    audit_bytes = AUDIT_BYTES + (rows - N) * 144
     _require(type(audit) is bool, "audit mode must be explicit boolean")
     _require(base._integer(max_bytes, 0, _MAX_SAFE), "requested cap")
     _resource(
@@ -143,8 +171,8 @@ def reserve_rva(
         "invalid device limits",
     )
     inventory = (
-        ("teacher", 4 * N * 9),
-        ("permutation", 4 * N),
+        ("teacher", 4 * rows * 9),
+        ("permutation", 4 * rows),
         ("network", 4 * 3 * P),
         ("rowGradient", 4 * B * P),
         ("rowStats", 4 * B * 3),
@@ -155,7 +183,7 @@ def reserve_rva(
         ("packMap", PACK_BYTES),
     )
     if audit:
-        inventory += (("audit", AUDIT_BYTES), ("auditMap", AUDIT_BYTES))
+        inventory += (("audit", audit_bytes), ("auditMap", audit_bytes))
     device = sum(size for _, size in inventory)
     host = 4 * device + 2 * 1024**2
     total = 2 * device + host
@@ -185,18 +213,20 @@ def reserve_rva(
         host,
         total,
         limits,
-        4 * (N * 9 + 3 * P),
-        4 * N,
+        4 * (rows * 9 + 3 * P),
+        4 * rows,
         PACK_BYTES,
         PROGRESS_BYTES,
-        AUDIT_BYTES if audit else 0,
-        EPOCHS * AUDIT_BYTES if audit else 0,
-        EPOCHS,
-        N,
-        EPOCHS * BATCHES,
-        EPOCHS * BATCHES,
+        audit_bytes if audit else 0,
+        EPOCHS * audit_bytes if audit else 0,
+        epochs,
+        rows,
+        epochs * BATCHES,
+        epochs * BATCHES,
         train.Q01_REFERENCE,
-        "isolated_resident_r2_modeled_bytes_not_physical_heap",
+        "isolated_resident_r2_modeled_bytes_not_physical_heap"
+        if epochs == EPOCHS
+        else "private_resident_r80_modeled_bytes_not_physical_heap",
     )
 
 
@@ -255,7 +285,10 @@ def _critic(value: bytes, runtime: str) -> tuple[tuple[np.ndarray, ...], str]:
 
 
 def _prepared(
-    problem: MeshlessProblem, params: tuple[np.ndarray, ...], critic_hash: str, runtime: str
+    problem: MeshlessProblem,
+    params: tuple[np.ndarray, ...],
+    critic_hash: str,
+    runtime: str,
 ):
     """Validate F6's prepared representation and independently seal exact bytes."""
     from control_lab.optimization.optimal_control import webgpu_rva_reference as ref
@@ -359,7 +392,7 @@ def _prepared(
     return identity, payloads, raw_orders
 
 
-def _stats(packed: bytes, prior_clock: int) -> dict[str, Any]:
+def _stats(packed: bytes, prior_clock: int, *, expected_rows=N, epochs=EPOCHS) -> dict[str, Any]:
     words = struct.unpack_from("<16I", packed, 16 * P)
     floats = struct.unpack_from("<16f", packed, 16 * P)
     rows, consumed, clock, start, error, batches, updates, skipped = words[:8]
@@ -367,12 +400,12 @@ def _stats(packed: bytes, prior_clock: int) -> dict[str, Any]:
     near, nonzero = words[11:13]
     last_loss, last_norm = floats[13:15]
     _require(
-        rows == consumed == N
+        rows == consumed == expected_rows
         and start == prior_clock
         and batches == BATCHES
         and updates + skipped == BATCHES
         and clock == start + updates
-        and clock <= EPOCHS * BATCHES
+        and clock <= epochs * BATCHES
         and error == nonzero == words[15] == 0,
         "invalid native packet counters/status",
     )
@@ -380,7 +413,7 @@ def _stats(packed: bytes, prior_clock: int) -> dict[str, Any]:
         all(math.isfinite(x) and x >= 0 for x in (r, norm, margin, last_loss, last_norm))
         and r <= 4.00001
         and last_loss <= 4.00001
-        and near <= N * 28
+        and near <= expected_rows * 28
         and (margin <= float(np.float32(1e-4))) == (near > 0),
         "invalid native packet metrics",
     )
@@ -424,6 +457,12 @@ def _checkpoint(
 
 
 class _Session:
+    _rows = N
+    _epochs = EPOCHS
+
+    def _next_order(self, epoch):
+        return self._orders[epoch - 1]
+
     def __init__(
         self,
         owner: str,
@@ -436,7 +475,8 @@ class _Session:
         _require(base._sha(encoded) == _RAW_SHA, "unfrozen bridge raw roster")
         parsed = MeshlessProblem.from_dict(json.loads(encoded))
         _require(
-            base._sha(base._canonical(parsed.to_dict())) == _TYPED_SHA, "unfrozen typed roster"
+            base._sha(base._canonical(parsed.to_dict())) == _TYPED_SHA,
+            "unfrozen typed roster",
         )
         runtime = _runtime()
         critic, critic_hash = _critic(critic_le, runtime)
@@ -492,7 +532,10 @@ class _Session:
         _require(cleanup or _other_registries_idle(), "private registry overlap")
 
     def descriptor(self) -> dict[str, Any]:
-        _require(not self._descriptor_issued and self._state == "ready", "descriptor only once")
+        _require(
+            not self._descriptor_issued and self._state == "ready",
+            "descriptor only once",
+        )
         result = copy.deepcopy(
             dict(
                 identity=self._identity,
@@ -500,14 +543,14 @@ class _Session:
                 reservation=asdict(self._reservation),
                 checkpoint=self._checkpoint,
                 input_layout=[
-                    ["states", [N, 6], "<f4"],
-                    ["actions", [N, 2], "<f4"],
-                    ["scores", [N], "<f4"],
+                    ["states", [self._rows, 6], "<f4"],
+                    ["actions", [self._rows, 2], "<f4"],
+                    ["scores", [self._rows], "<f4"],
                     ["params", [P], "<f4"],
                     ["moments", [P], "<f4"],
                     ["variances", [P], "<f4"],
                 ],
-                order_layout=[N, "<u4"],
+                order_layout=[self._rows, "<u4"],
                 network_shapes=SHAPES,
                 pack_words=PACK_WORDS,
                 pack_bytes=PACK_BYTES,
@@ -531,7 +574,7 @@ class _Session:
             self._descriptor_issued
             and self._inputs_issued
             and self._state == "ready"
-            and self._checkpoint["epoch"] < EPOCHS,
+            and self._checkpoint["epoch"] < self._epochs,
             "epoch unavailable",
         )
         epoch = self._checkpoint["epoch"] + 1
@@ -565,7 +608,7 @@ class _Session:
     def order_bytes(self, ticket: Any) -> bytes:
         pending = self.active(ticket)
         _require(not pending["issued"], "epoch permutation already issued")
-        result = self._orders[pending["ticket"]["epoch"] - 1]
+        result = self._next_order(pending["ticket"]["epoch"])
         pending["issued"] = True
         return result
 
@@ -602,7 +645,12 @@ class _Session:
                 np.isfinite(numeric).all() and np.all(numeric[2 * P : 3 * P] >= 0),
                 "nonfinite network/gradient or negative variance",
             )
-            s = _stats(packed_le, self._checkpoint["clock"])
+            s = _stats(
+                packed_le,
+                self._checkpoint["clock"],
+                expected_rows=self._rows,
+                epochs=self._epochs,
+            )
             network = packed_le[: 12 * P]
             gradient = numeric[3 * P : 4 * P]
             zero = not bool(np.any(gradient != 0))
@@ -638,7 +686,7 @@ class _Session:
         self._checkpoint = candidate
         self._network = network
         self._pending = None
-        self._state = "complete" if epoch == EPOCHS else "ready"
+        self._state = "complete" if epoch == self._epochs else "ready"
         return detached
 
     def export(self) -> dict[str, Any]:
@@ -657,7 +705,7 @@ class _Session:
             generation=self._generation,
             committed=self._checkpoint["epoch"],
             clock=self._checkpoint["clock"],
-            planned=EPOCHS,
+            planned=self._epochs,
             checkpoint_digest=self._checkpoint["digest"],
         )
 
@@ -699,7 +747,8 @@ def begin_rva_session(
     global _opening
     with _LOCK:
         _require(
-            not _opening and not _sessions and _other_registries_idle(), "one isolated session"
+            not _opening and not _sessions and _other_registries_idle(),
+            "one isolated session",
         )
         _opening = True
         try:
@@ -759,7 +808,11 @@ def rva_commit(
 ) -> dict[str, Any]:
     with _LOCK:
         return _get(owner, token).commit(
-            ticket, packed_le, order_sha256, completed=completed, audit_sha256=audit_sha256
+            ticket,
+            packed_le,
+            order_sha256,
+            completed=completed,
+            audit_sha256=audit_sha256,
         )
 
 

@@ -28,6 +28,28 @@ import {
 } from "./engine_status.ts";
 import type { OptimalEngineChoice } from "../../worker/optimal_wasm_runtime.ts";
 import type { OptimalEngineProvenanceDto } from "../../bridge/protocol/optimal_control.ts";
+import { EpiWebGpuClient } from "../../bridge/epi_client.ts";
+import type {
+  EpiDeviceDiagnostic,
+  EpiNormalizedRun,
+  EpiProgressNotification,
+  EpiSelectorComparisonResult,
+  EpiSimulationSummary,
+  EpiTrainingConfig,
+} from "../../worker/epi_protocol.ts";
+import type { EpiUserProblemInput, EpiWorkbenchSelectorMode } from "../../worker/epi/index.mjs";
+import {
+  epiActiveSpecialistChart,
+  epiCostEvolutionChart,
+  epiSelectorComparisonChart,
+} from "../../charts/epi_charts.ts";
+import { EpiConfigPanel } from "./epi_panel.ts";
+import {
+  describeEpiSelector,
+  EPI_WORKBENCH_RECORD_SCHEMA,
+  isEpiRecordStale,
+  type EpiWorkbenchRecord,
+} from "./epi_record.ts";
 
 type Problem = OptimalControlProblemDto<OptimalControlTargetDto>;
 type Preparation = OptimalControlPrepareResult<OptimalControlTargetDto>;
@@ -73,6 +95,8 @@ interface Options {
   client: ControlLabEngineClient; container: HTMLElement; context: () => Identity;
   onRecordChange: () => void;
   onMeshlessRecordChange?: () => void;
+  onEpiRecordChange?: () => void;
+  epiClient?: EpiWebGpuClient;
 }
 export class OptimalControlView {
   private readonly doc: Document;
@@ -113,6 +137,17 @@ export class OptimalControlView {
   private readonly approximation: HTMLElement;
   private readonly gridObservation: HTMLElement;
   private readonly trainingMethod: HTMLSelectElement;
+  private readonly traditionalMeshlessFields: HTMLElement;
+  private readonly engineRow: HTMLElement;
+  private readonly epiPanel: EpiConfigPanel;
+  private readonly epiClient: EpiWebGpuClient;
+  private readonly ownsEpiClient: boolean;
+  private epiRecord: EpiWorkbenchRecord | undefined;
+  private epiComparison: EpiSelectorComparisonResult | undefined;
+  private epiDeviceDiag: EpiDeviceDiagnostic | null = null;
+  private epiProbed = false;
+  private epiActive = false;
+  private epiLiveHistory: { gen: number; bestMeanV: number; champMeanV: number; champMeanPhys: number; champArrival: number; accepted: boolean }[] = [];
   private readonly directBlock: HTMLSelectElement;
   private readonly directHelp: HTMLElement;
   private readonly gn: HTMLInputElement;
@@ -180,6 +215,8 @@ export class OptimalControlView {
   constructor(opts: Options) {
     this.opts = opts;
     this.doc = opts.container.ownerDocument;
+    this.epiClient = opts.epiClient ?? new EpiWebGpuClient();
+    this.ownsEpiClient = !opts.epiClient;
     this.panel = this.el("section",undefined,"panel-card optimal-control-bench");
     this.panel.id="optimal-control-bench"; this.panel.hidden=true; this.panel.setAttribute("aria-label","Bancada de controle ótimo");
     this.panel.append(this.el("h3","Síntese estacionária por transformação harmônica"),this.el("span","Beta · estudo e demonstração","badge"),
@@ -283,27 +320,40 @@ export class OptimalControlView {
       }
     }
     this.approximation=this.el("div");grid.append(this.approximation);
-    this.approximation.append(this.el("p","Aproximação experimental por ator e crítico, sem malha. Na simulação, escolha entre o ator MLP e a enumeração pelo crítico. Os diagnósticos são empíricos e não certificam estabilidade, alcance nem otimalidade."));
+    this.approximation.append(this.el("p","Aproximação experimental sem malha. Escolha entre VI harmônica, GPI ou EPI (Iteração Evolucionária de Políticas em WebGPU). Os diagnósticos são empíricos e não certificam estabilidade, alcance nem otimalidade."));
     this.trainingMethod=this.select(this.approximation,"meshless-training-method","Método de treino",
-      [["harmonic_vi","VI harmônica + refinamento do ator"],["gpi","GPI com ajuste por alvos (legado)"],["direct_gpi","GPI direto (experimental)"]],"training_method");
-    this.directBlock=this.select(this.approximation,"meshless-direct-block","Épocas do crítico por bloco",
+      [
+        ["harmonic_vi","VI harmônica + refinamento do ator"],
+        ["gpi","GPI com ajuste por alvos (legado)"],
+        ["direct_gpi","GPI direto (experimental)"],
+        ["epi_webgpu","EPI — Iteração Evolucionária de Políticas (experimental)"],
+      ],"training_method");
+    this.traditionalMeshlessFields=this.el("div");this.approximation.append(this.traditionalMeshlessFields);
+    this.directBlock=this.select(this.traditionalMeshlessFields,"meshless-direct-block","Épocas do crítico por bloco",
       MESHLESS_TRAINING_LIMITS.directBlockSizes.map(n=>[String(n),n===1?"1 época":`${n} épocas`]),"training.block_size");
-    this.directHelp=this.el("p"); this.approximation.append(this.directHelp);
+    this.directHelp=this.el("p"); this.traditionalMeshlessFields.append(this.directHelp);
     const gnLabel=this.el("label",undefined,"optimal-toggle");
     this.gn=this.el("input");this.gn.type="checkbox";this.gn.id="optimal-use-gauss-newton";
-    gnLabel.append(this.gn," Refinar ações com Gauss–Newton");this.approximation.append(gnLabel,this.el("p","Desligado por padrão. Refinar aumenta o trabalho de treino e pode piorar a malha fechada."));
-    const train=this.el("div",undefined,"optimal-fields");this.approximation.append(train);
+    gnLabel.append(this.gn," Refinar ações com Gauss–Newton");this.traditionalMeshlessFields.append(gnLabel,this.el("p","Desligado por padrão. Refinar aumenta o trabalho de treino e pode piorar a malha fechada."));
+    const train=this.el("div",undefined,"optimal-fields");this.traditionalMeshlessFields.append(train);
     this.trainingPoints=this.field(train,"meshless-points","Pontos de treino","3072",true,16,"training.points");
     this.trainingSeed=this.field(train,"meshless-seed","Semente do treino","0",true,16,"training.seed");
     this.updates=this.field(train,"meshless-updates","Atualizações do crítico","64",true,8,"training.updates");
     this.trainSubsteps=this.field(train,"meshless-substeps","Subpassos RK4 no treino","1",true,8,"substeps");
     this.architecture = new NetworkArchitecture(this.doc, (key, node) => this.diagnosticFields.set(key, node));
-    this.approximation.append(this.architecture.panel);
+    this.traditionalMeshlessFields.append(this.architecture.panel);
     this.actorLoss=new ActorLossPanel(this.doc,(key,node)=>this.diagnosticFields.set(key,node),()=>this.invalidate(true));
-    this.approximation.append(this.actorLoss.panel);
+    this.traditionalMeshlessFields.append(this.actorLoss.panel);
     this.budgetHelp=this.el("div");
     this.budgetHelp.hidden=true;
-    this.approximation.append(this.budgetHelp);
+    this.traditionalMeshlessFields.append(this.budgetHelp);
+    this.epiPanel = new EpiConfigPanel(this.doc, {
+      onSelectorResimulate: (mode, customStartText) => void this.resimulateEpi(mode, customStartText),
+      onCompareSelectors: () => void this.compareEpiSelectors(),
+      onExportScientific: (format) => void this.exportEpiScientific(format),
+      onProbeRefresh: () => void this.probeEpiDevice(true),
+    });
+    this.approximation.append(this.epiPanel.root);
     this.batteryFields=this.el("details");this.batteryFields.append(this.el("summary","Partidas e janela da bateria obrigatória"));this.approximation.append(this.batteryFields);
     this.batteryFields.append(this.el("p","Uma partida por linha. Separe coordenadas por ponto e vírgula. Em branco, use duas partidas determinísticas fora do alvo; os valores usados aparecem na prévia."));
     const startsLabel=this.el("label","Partidas inéditas (opcional)");
@@ -324,6 +374,7 @@ export class OptimalControlView {
     this.verifySubsteps=this.field(bfields,"meshless-verify-substeps","Subpassos RK4 do diagnóstico","4",true,8,"test_battery.substeps");
     this.testSeed=this.field(bfields,"meshless-test-seed","Semente da bateria","1",true,16,"test_battery.seed");
     const engineRow=this.el("div",undefined,"optimal-fields optimal-engine-row");
+    this.engineRow=engineRow;
     const engineLabel=this.el("label","Motor de cálculo","field-label");
     engineLabel.htmlFor="optimal-engine-select";
     this.engineSelect=this.el("select",undefined,"touch-control");
@@ -377,7 +428,7 @@ export class OptimalControlView {
     this.rollout=this.button(obsActions,"rollout","Simular em malha fechada",()=>void this.simulate(),true);
     this.observationView=this.el("div"); this.observationView.id="optimal-rollout-result"; output.append(this.observationView);
     const workspace=this.section("Registro no Workspace");
-    workspace.append(this.el("p","Use Salvar .ctrlab no cabeçalho para gravar o ensaio. Em malha, a política precisa ser recalculada ao reabrir. Sem malha, o ensaio completo guarda os pesos e permite repetir os diagnósticos sem retreinar."));
+    workspace.append(this.el("p","Use Salvar .ctrlab no cabeçalho para gravar o ensaio. Em malha, a política precisa ser recalculada ao reabrir. Sem malha (incluindo EPI), o ensaio completo guarda os especialistas/pesos e permite simular novamente sem retreinar."));
     const label=this.el("label",undefined,"optimal-toggle");
     this.configOnly=this.el("input"); this.configOnly.type="checkbox"; label.append(this.configOnly," Incluir só a configuração");
     this.recordButton=this.button(workspace,"workspace-save","Guardar ensaio na sessão",()=>this.saveRecord());
@@ -397,6 +448,15 @@ export class OptimalControlView {
     this.shapeStates.addEventListener("change",()=>this.resize());
     this.shapeActions.addEventListener("change",()=>this.resize());
     this.trainingMethod.addEventListener("change",event=>{
+      if (this.isEpi()) {
+        this.refreshStateOptionsForMethod();
+        this.refreshActionOptions();
+        this.updateControls();
+        void this.probeEpiDevice(false);
+        this.say("EPI WebGPU (experimental) selecionado. Configure os parâmetros ou clique em Treinar EPI em WebGPU.");
+        return;
+      }
+      this.refreshStateOptionsForMethod();
       if (!this.useWideActions()&&this.actions.length>MESHLESS_TRAINING_LIMITS.legacyMaxActions) {
         this.trainingMethod.value=this.lastWideMethod;
         event.stopPropagation();
@@ -418,6 +478,20 @@ export class OptimalControlView {
       if (target instanceof this.doc.defaultView!.HTMLElement) target.removeAttribute("aria-invalid");
       if (target===example||target===this.configOnly||target===this.shapeStates||target===this.shapeActions||target===this.mode||target===this.engineSelect||
           (target instanceof this.doc.defaultView!.Node && this.resultView.contains(target))) return;
+      if (this.isEpi() && target instanceof this.doc.defaultView!.Node && this.epiPanel.root.contains(target)) {
+        // Alterações em seletor pós-treino ou entrada de partida extra não invalidam o controlador treinado.
+        if (this.epiPanel.postTrainBar.contains(target)) return;
+        this.preview.textContent="";
+        this.refreshEpiStaleState();
+        this.updateControls();
+        return;
+      }
+      if (this.isEpi() && this.epiRecord) {
+        this.refreshEpiStaleState();
+        this.updateControls();
+        this.refreshHints();
+        return;
+      }
       if (this.isMeshless() && target instanceof this.doc.defaultView!.Node && (this.batteryFields.contains(target)||target===this.localEnabled)) {
         if(this.meshlessResult) {
           this.meshlessResult={...this.meshlessResult,diagnostic:{status:"pending"}};
@@ -632,22 +706,33 @@ export class OptimalControlView {
     this.updateControls();
   }
   private updateControls(): void {
+    const epi=this.isEpi();
     const vi=this.isVi(), criticReady=vi&&!!this.refitSource;
+    this.traditionalMeshlessFields.hidden=!this.isMeshless()||epi;
+    this.epiPanel.root.hidden=!epi;
+    this.engineRow.hidden=epi;
+    this.diagnosticRule.parentElement!.hidden=epi;
+    if(epi){
+      this.diagnosticLevels.parentElement!.hidden=true;
+      this.diagnosticCatalog.hidden=true;
+    }
     this.refitActor.hidden=!criticReady;this.refitActor.disabled=this.busy;
-    this.prepare.textContent=vi?(criticReady?"Verificar orçamento do ator":"Verificar orçamento do crítico"):"Verificar configuração";
+    this.prepare.textContent=epi?"Verificar sistema e WebGPU":vi?(criticReady?"Verificar orçamento do ator":"Verificar orçamento do crítico"):"Verificar configuração";
     this.actorLoss.panel.hidden=vi?!criticReady:true;
     this.architecture.setActorVisible(!vi||criticReady);
     this.criticView.hidden=!vi;
-    this.solve.textContent=vi?"Treinar crítico":this.isMeshless()?"Treinar e testar em malha fechada":"Calcular política";
-    this.rerun.hidden=!this.isMeshless();this.rerun.disabled=this.busy||!this.meshlessResult?.weights;
+    this.solve.textContent=epi?"Treinar EPI em WebGPU":vi?"Treinar crítico":this.isMeshless()?"Treinar e testar em malha fechada":"Calcular política";
+    this.rerun.hidden=!this.isMeshless()||epi;this.rerun.disabled=this.busy||!this.meshlessResult?.weights;
     this.solve.disabled=this.busy; this.prepare.disabled=this.busy; this.cancel.disabled=!this.busy;
-    this.rollout.disabled=this.busy||!this.session?.token; this.recordButton.disabled=this.busy||!(this.isMeshless()?this.meshlessPrepared:this.prepared);
+    this.rollout.disabled=this.busy||!this.session?.token;
+    this.recordButton.disabled=this.busy||!(epi?!!this.epiRecord:this.isMeshless()?this.meshlessPrepared:this.prepared);
     this.panel.querySelectorAll<HTMLInputElement|HTMLSelectElement>("input, select, textarea, button[data-optimal-pending]").forEach(f=>{ f.disabled=this.busy; });
     this.gn.disabled=this.busy||this.isDirect();
     this.panel.querySelector<HTMLElement>("[data-optimal-adaptive]")!.hidden=this.gridType.value!=="adaptive";
     for (const {key,adaptiveOnly} of settings) {
       if(adaptiveOnly) this.settingFields.get(key)!.disabled=this.busy||this.gridType.value!=="adaptive";
     }
+    if(epi) this.refreshEpiStaleState();
   }
   public render(active:boolean):void {
     this.panel.hidden=!active;
@@ -727,6 +812,7 @@ export class OptimalControlView {
     }
   }
   private saveRecord():void {
+    if(this.isEpi()){this.saveEpiRecord();return;}
     if(this.isMeshless()){this.saveMeshless();return;}
     if(!this.prepared) return;
     const result=this.session?.result.workspace_snapshot;
@@ -804,6 +890,7 @@ export class OptimalControlView {
   }
   private async check(calculate:boolean):Promise<void> {
     if(this.busy) return;
+    if(this.isEpi()){await (calculate?this.trainEpi():this.prepareEpi());return;}
     if(this.isMeshless()){await this.checkMeshless(calculate?"train":"prepare",this.isVi()?(calculate||!this.refitSource?"critic":"actor"):undefined);return;}
     let problem:Problem;
     try{ problem=this.read(); }catch(error){ this.failure(error); return; }
@@ -868,10 +955,23 @@ export class OptimalControlView {
     this.progress.textContent=`${caption}: ${show(progress.completed)} de ${show(progress.total)}.`;
   }
   private isMeshless():boolean { return this.mode.value==="meshless"; }
+  private isEpi():boolean { return this.isMeshless()&&this.trainingMethod.value==="epi_webgpu"; }
   private lastWideMethod:"direct_gpi"|"harmonic_vi"="harmonic_vi";
   private isVi():boolean { return this.isMeshless()&&this.trainingMethod.value==="harmonic_vi"; }
-  private useWideActions():boolean { return this.isDirect()||this.isVi(); }
+  private useWideActions():boolean { return this.isDirect()||this.isVi()||this.isEpi(); }
   private isDirect():boolean { return this.isMeshless()&&this.trainingMethod.value==="direct_gpi"; }
+  private refreshStateOptionsForMethod():void {
+    if(!this.isMeshless()) return;
+    const minStates = this.isEpi() ? 1 : 6;
+    const current = Number(this.shapeStates.value) || 6;
+    const clamped = Math.max(minStates, Math.min(20, current));
+    this.shapeStates.replaceChildren(...Array.from({length:20 - minStates + 1},(_,i)=>{
+      const v=String(i+minStates);
+      const option=this.el("option",v);option.value=v;return option;
+    }));
+    this.shapeStates.value=String(clamped);
+    if(clamped!==this.states.length) this.resize();
+  }
   private refreshActionOptions():void {
     const limit=this.useWideActions()?MESHLESS_TRAINING_LIMITS.directMaxActions:MESHLESS_TRAINING_LIMITS.legacyMaxActions;
     const selected=Math.min(Number(this.shapeActions.value)||1,limit);
@@ -895,11 +995,13 @@ export class OptimalControlView {
   }
   private applyMode(resize:boolean):void {
     const meshless=this.isMeshless();
-    this.shapeStates.replaceChildren(...Array.from({length:meshless?15:5},(_,i)=>{
-      const option=this.el("option",String(i+(meshless?6:1)));option.value=option.textContent!;return option;
+    const minStates=meshless?(this.isEpi()?1:6):1;
+    const maxStates=meshless?20:5;
+    this.shapeStates.replaceChildren(...Array.from({length:maxStates-minStates+1},(_,i)=>{
+      const option=this.el("option",String(i+minStates));option.value=option.textContent!;return option;
     }));
     this.meshFields.hidden=meshless;this.approximation.hidden=!meshless;this.gridObservation.hidden=meshless;
-    this.solve.textContent=meshless?"Treinar e testar em malha fechada":"Calcular política";
+    this.solve.textContent=this.isEpi()?"Treinar EPI em WebGPU":meshless?"Treinar e testar em malha fechada":"Calcular política";
     if(resize){this.trainingMethod.value=meshless?"harmonic_vi":"gpi";
       if(meshless)this.updates.value="160";
       this.actorLoss.restore(undefined,this.costMode.value==="quadratic");this.directBlock.value="1";this.refreshActionOptions();this.diagnosticRule.value="actor";this.diagnosticLevels.value=String(MESHLESS_BATTERY_ACTION_LIMITS.defaultActionPoints);this.gn.checked=false;this.starts.value="";this.meshlessTemplate=undefined;this.architecture.restore();this.resize();}
@@ -1168,6 +1270,19 @@ export class OptimalControlView {
   }
   private async stop():Promise<void> {
     if(!this.busy)return;
+    if(this.epiActive){
+      this.epiActive=false;
+      this.probe=undefined;
+      this.say("Cancelando treinamento EPI no Worker WebGPU…");
+      this.cancel.disabled=true;
+      try { await this.epiClient.cancel(false); }
+      catch { /* best-effort */ }
+      this.busy=false;
+      this.clearProgress();
+      this.say("Operação EPI cancelada pelo usuário. Os buffers WebGPU foram liberados.");
+      this.updateControls();
+      return;
+    }
     const pending=this.active; this.active=null; this.probe=undefined;
     if(pending) {
       this.prepared=null; this.session=null; this.restartRequired=true;
@@ -1276,5 +1391,619 @@ export class OptimalControlView {
     }
     finally{if(this.probe===proof){this.probe=undefined;this.busy=false;this.updateControls();}}
   }
-  public dispose():void { this.disposed=true; this.unsubscribeProgress(); this.unsubscribeMeshless(); this.unsubscribeLifecycle(); if(this.active) void this.stop(); }
+
+  // ==================== EPI WebGPU (WP-EPI-26) ====================
+
+  public getEpiRecord(): EpiWorkbenchRecord | undefined {
+    return this.epiRecord ? structuredClone(this.epiRecord) : undefined;
+  }
+
+  public setEpiRecord(record: EpiWorkbenchRecord | undefined): void {
+    this.epiRecord = record ? structuredClone(record) : undefined;
+    this.epiComparison = undefined;
+    if (!record) return;
+    if (this.busy) void this.stop();
+    const p = record.problem;
+    this.mode.value = "meshless";
+    this.trainingMethod.value = "epi_webgpu";
+    this.applyMode(false);
+    this.refreshStateOptionsForMethod();
+    this.shapeStates.value = String(p.states.length);
+    this.refreshActionOptions();
+    this.shapeActions.value = String(p.actions.length);
+    this.resize();
+
+    this.targetKind.value = "box";
+    p.states.forEach((st, i) => {
+      const row = this.states[i];
+      if (!row) return;
+      row.name.value = st.name;
+      row.unit.value = st.unit ?? "";
+      row.lower.value = numberText(st.lower);
+      row.upper.value = numberText(st.upper);
+      row.expression.value = (p.dynamics[i] ?? "0").replace(/(\d)\.(?=\d)/gu, "$1,");
+      row.targetLower.value = numberText(p.target.lower[i] ?? 0);
+      row.targetUpper.value = numberText(p.target.upper[i] ?? 0);
+      row.initial.value = numberText(record.initialStates[0]?.[i] ?? 0);
+    });
+    p.actions.forEach((ac, i) => {
+      const row = this.actions[i];
+      if (!row) return;
+      row.name.value = ac.name;
+      row.unit.value = ac.unit ?? "";
+      row.lower.value = numberText(ac.lower);
+      row.upper.value = numberText(ac.upper);
+    });
+    if (p.cost && typeof p.cost === "object") {
+      this.costMode.value = "quadratic";
+      this.costConstant.value = numberText(p.cost.constant);
+      const qDiag = p.cost.state_weights ?? p.cost.q?.map((row, i) => row[i] ?? 0) ?? [];
+      this.costWeights.forEach((f, i) => { f.value = numberText(qDiag[i] ?? 0); });
+      const rMat = p.cost.action_matrix ?? p.cost.r ?? [];
+      this.costMatrix.forEach((row, i) => row.forEach((f, j) => { f.value = numberText(rMat[i]?.[j] ?? 0); }));
+    } else {
+      this.costMode.value = "expression";
+      this.costs.value = typeof p.cost === "string" ? p.cost.replace(/(\d)\.(?=\d)/gu, "$1,") : "";
+    }
+    this.dt.value = numberText(p.dt);
+    this.arrival.value = numberText(p.dt * p.horizonSteps);
+    this.starts.value = record.initialStates.map((row) => row.map(numberText).join("; ")).join("\n");
+
+    this.epiPanel.restoreConfig(record.config, record.selectorMode);
+    this.epiDeviceDiag = record.device;
+    this.epiPanel.setDeviceDiagnostic(record.device);
+    this.epiRecord = structuredClone(record);
+    this.refreshHints();
+    this.drawEpiResults(this.epiRecord);
+    this.updateControls();
+    this.say("Controlador EPI reaberto a partir do arquivo .ctrlab. Você pode simular, trocar o seletor ou exportar sem retreinar.");
+  }
+
+  private saveEpiRecord(): void {
+    if (!this.epiRecord) return;
+    this.record = undefined;
+    this.meshlessArchive = undefined;
+    this.opts.onEpiRecordChange?.();
+    this.say("Controlador EPI registrado na sessão. Use Salvar .ctrlab no cabeçalho para gravar em arquivo.");
+  }
+
+  private async probeEpiDevice(force: boolean): Promise<EpiDeviceDiagnostic> {
+    if (this.epiProbed && !force && this.epiDeviceDiag) {
+      this.epiPanel.setDeviceDiagnostic(this.epiDeviceDiag);
+      return this.epiDeviceDiag;
+    }
+    this.epiPanel.setDeviceDiagnostic(null);
+    try {
+      const diag = await this.epiClient.probe();
+      this.epiDeviceDiag = diag;
+      this.epiProbed = true;
+      this.epiPanel.setDeviceDiagnostic(diag);
+      return diag;
+    } catch (error) {
+      const fallback: EpiDeviceDiagnostic = {
+        available: false,
+        classification: "unavailable",
+        reason: "probe_failed",
+        message: error instanceof Error ? error.message : String(error),
+        isSoftwareAdapter: null,
+        fallbackAdapter: null,
+        adapterSummary: null,
+        computeProbePassed: false,
+      };
+      this.epiDeviceDiag = fallback;
+      this.epiProbed = true;
+      this.epiPanel.setDeviceDiagnostic(fallback);
+      return fallback;
+    }
+  }
+
+  private readEpiProblem(config: EpiTrainingConfig): EpiUserProblemInput {
+    const target = this.readTarget();
+    if (pointTarget(target)) {
+      throw new RangeError(
+        "O método EPI experimental utiliza alvo em caixa fechada ('Caixa manual'). Altere a Forma do alvo para 'Caixa manual' para treinar em WebGPU.",
+      );
+    }
+    const getVar = (row: Row) => ({
+      name: row.name.value.trim(),
+      unit: row.unit.value.trim(),
+      lower: numberFrom(row.lower),
+      upper: numberFrom(row.upper),
+    });
+    const states = this.states.map(getVar);
+    const actions = this.actions.map(getVar);
+    const dt = numberFrom(this.dt);
+    const arrivalSec = numberFrom(this.arrival);
+    if (!Number.isFinite(dt) || dt <= 0) throw new RangeError("Passo Δt deve ser positivo.");
+    if (!Number.isFinite(arrivalSec) || arrivalSec <= 0) throw new RangeError("Prazo de chegada (s) deve ser positivo.");
+    const horizonSteps = Math.max(4, Math.min(400, Math.round(arrivalSec / dt)));
+    const cost =
+      this.costMode.value === "quadratic"
+        ? {
+            constant: numberFrom(this.costConstant),
+            q: this.costWeights.map((f, i) =>
+              states.map((_, j) => (i === j ? numberFrom(f) : 0)),
+            ),
+            r: this.costMatrix.map((row) => row.map(numberFrom)),
+          }
+        : expressionToWire(this.costs.value) || null;
+    return {
+      id: `workbench_epi_${states.length}x${actions.length}`,
+      label: `Bancada EPI (${states.length} estados, ${actions.length} ações)`,
+      states,
+      actions,
+      dynamics: this.states.map((row) => expressionToWire(row.expression.value)),
+      target: { lower: target.lower, upper: target.upper },
+      cost,
+      dt,
+      horizonSteps,
+      substeps: config.substeps,
+      staySteps: config.staySteps,
+    };
+  }
+
+  private readEpiInitialStates(problem: EpiUserProblemInput, customSingleText?: string): number[][] {
+    const d = problem.states.length;
+    if (customSingleText && customSingleText.trim().length > 0) {
+      const parts = customSingleText
+        .trim()
+        .split(";")
+        .map((s) => Number(s.trim().replace(",", ".")));
+      if (parts.length !== d || parts.some((v) => !Number.isFinite(v))) {
+        throw new RangeError(
+          `Condição inicial extra deve ter exatamente ${d} números separados por ponto e vírgula.`,
+        );
+      }
+      return [parts];
+    }
+    if (this.starts.value.trim().length > 0) {
+      const lines = this.starts.value
+        .split(/\r?\n/u)
+        .map((line) => line.trim())
+        .filter(Boolean);
+      const parsed = lines.map((line, idx) => {
+        const vals = line.split(";").map((s) => Number(s.trim().replace(",", ".")));
+        if (vals.length !== d || vals.some((v) => !Number.isFinite(v))) {
+          throw new RangeError(`Partida ${idx + 1} deve ter ${d} coordenadas numéricas separadas por ';'.`);
+        }
+        return vals;
+      });
+      if (parsed.length > 0) return parsed;
+    }
+    const defaults = batteryDefaults(
+      problem.states.map((s) => ({ ...s, unit: s.unit ?? "" })),
+      { lower: [...problem.target.lower], upper: [...problem.target.upper] },
+    );
+    if (defaults.length === 0) {
+      throw new RangeError("Informe ao menos uma condição inicial fora da caixa-alvo.");
+    }
+    return defaults;
+  }
+
+  private refreshEpiStaleState(): void {
+    if (!this.epiRecord) {
+      this.epiPanel.setTrainedState({
+        hasController: false,
+        activeSelector: "fixed",
+        stale: false,
+        staleReason: null,
+        busy: this.busy,
+      });
+      return;
+    }
+    let currentProblem: EpiUserProblemInput | null = null;
+    try {
+      currentProblem = this.readEpiProblem(this.epiPanel.readConfig());
+    } catch {
+      currentProblem = null;
+    }
+    const check = currentProblem
+      ? isEpiRecordStale(this.epiRecord, currentProblem)
+      : {
+          stale: true,
+          reason:
+            "A configuração atual do problema está incompleta ou incompatível com o controlador EPI salvo. Corrija os campos ou retreine o EPI.",
+        };
+    this.epiPanel.setTrainedState({
+      hasController: true,
+      activeSelector: this.epiRecord.selectorMode,
+      stale: check.stale,
+      staleReason: check.reason,
+      busy: this.busy,
+    });
+  }
+
+  private async prepareEpi(): Promise<void> {
+    if (this.busy) return;
+    let config: EpiTrainingConfig;
+    let problem: EpiUserProblemInput;
+    try {
+      config = this.epiPanel.readConfig();
+      problem = this.readEpiProblem(config);
+      this.readEpiInitialStates(problem);
+    } catch (error) {
+      this.failure(error);
+      return;
+    }
+    this.busy = true;
+    this.epiActive = true;
+    this.updateControls();
+    this.say("Compilando dinâmica (AST → WGSL) e verificando dispositivo WebGPU…");
+    try {
+      const [est, diag] = await Promise.all([
+        this.epiClient.prepare(problem, config),
+        this.probeEpiDevice(true),
+      ]);
+      if (!this.epiActive || this.disposed) return;
+      this.preview.textContent =
+        `EPI WebGPU · ${est.d} estados, ${est.m} ações · base ${config.basisType.toUpperCase()} (B=${est.basisDim}) · ` +
+        `${est.wgslExprCount} expressões AST→WGSL · ${this.epiPanel.formatMemoryHint(est.estimatedBytes, est.maxMemoryBytes)} · ` +
+        `custo não negativo verificado: ${est.nonNegativeStageCostVerified ? "sim (poda exata habilitada)" : "não (poda conservadora desativada)"}.`;
+      if (!est.withinMemoryBudget) {
+        this.say("Alocação estimada excede o orçamento de memória configurado. Ajuste P, H, N ou o limite de memória.");
+      } else if (!diag.available) {
+        this.say(diag.message);
+      } else {
+        this.say("Sistema compilado para WGSL e WebGPU pronto. Clique em Treinar EPI em WebGPU para iniciar.");
+      }
+    } catch (error) {
+      if (this.epiActive && !this.disposed) this.failure(error);
+    } finally {
+      this.epiActive = false;
+      this.busy = false;
+      this.updateControls();
+    }
+  }
+
+  private async trainEpi(): Promise<void> {
+    if (this.busy) return;
+    let config: EpiTrainingConfig;
+    let problem: EpiUserProblemInput;
+    let initialStates: number[][];
+    try {
+      config = this.epiPanel.readConfig();
+      problem = this.readEpiProblem(config);
+      initialStates = this.readEpiInitialStates(problem);
+    } catch (error) {
+      this.failure(error);
+      return;
+    }
+
+    this.busy = true;
+    this.epiActive = true;
+    this.epiLiveHistory = [];
+    this.epiComparison = undefined;
+    this.clearProgress();
+    this.resultView.replaceChildren();
+    this.observationView.replaceChildren();
+    this.updateControls();
+    this.say("Iniciando treinamento EPI em Worker WebGPU…");
+
+    try {
+      const bundle = await this.epiClient.train(
+        { problem, config, initialStates, captureResearch: false },
+        (prog: EpiProgressNotification) => {
+          if (!this.epiActive || this.disposed) return;
+          this.progress.textContent = prog.message;
+          if (prog.stage === "training" && prog.generation > 0) {
+            this.epiLiveHistory.push({
+              gen: prog.generation,
+              bestMeanV: prog.championHarmonicCost,
+              champMeanV: prog.championHarmonicCost,
+              champMeanPhys: prog.championPhysicalCost,
+              champArrival: prog.championArrivalRate,
+              accepted: prog.accepted,
+            });
+            const now = performance.now();
+            if (this.lastProgressDraw === 0 || now - this.lastProgressDraw >= 300) {
+              this.liveHistoryView.replaceChildren(epiCostEvolutionChart(this.doc, this.epiLiveHistory));
+              this.lastProgressDraw = now;
+            }
+          }
+        },
+      );
+      if (!this.epiActive || this.disposed) return;
+
+      this.epiDeviceDiag = bundle.device;
+      this.epiProbed = true;
+      this.epiPanel.setDeviceDiagnostic(bundle.device);
+
+      const newRecord: EpiWorkbenchRecord = {
+        schema: EPI_WORKBENCH_RECORD_SCHEMA,
+        experimental: true,
+        production_enabled: false,
+        savedAt: new Date().toISOString(),
+        problem,
+        problemSpecHash: bundle.problemSpecHash,
+        config,
+        selectorMode: config.selectorMode,
+        initialStates,
+        serializedArchive: bundle.serializedArchive,
+        criticsW: bundle.criticsW,
+        trainingSummary: bundle.trainingSummary,
+        lastSimulation: bundle.simulation,
+        device: bundle.device,
+      };
+      this.epiRecord = newRecord;
+      this.opts.onEpiRecordChange?.();
+      this.drawEpiResults(newRecord);
+      this.say(
+        `Treinamento EPI concluído em ${show(bundle.trainingSummary.elapsedMs / 1000)} s · ` +
+        `${bundle.trainingSummary.actorCount} especialista(s), ${bundle.trainingSummary.acceptedGenerations} melhoria(s) aceita(s). ` +
+        `Chegadas: ${bundle.simulation.arrivedCount}/${bundle.simulation.totalOrigins}.`,
+      );
+    } catch (error) {
+      if (this.epiActive && !this.disposed) this.failure(error);
+    } finally {
+      this.epiActive = false;
+      this.busy = false;
+      this.clearProgress();
+      this.updateControls();
+    }
+  }
+
+  private async resimulateEpi(mode: EpiWorkbenchSelectorMode, customStartText: string): Promise<void> {
+    if (this.busy || !this.epiRecord) return;
+    let config: EpiTrainingConfig;
+    let initialStates: number[][];
+    try {
+      config = { ...this.epiPanel.readConfig(), selectorMode: mode };
+      const problem = this.readEpiProblem(config);
+      const stale = isEpiRecordStale(this.epiRecord, problem);
+      if (stale.stale) {
+        throw new RangeError(stale.reason ?? "Definição alterada após o treinamento.");
+      }
+      initialStates = this.readEpiInitialStates(problem, customStartText);
+    } catch (error) {
+      this.failure(error);
+      return;
+    }
+
+    this.busy = true;
+    this.epiActive = true;
+    this.updateControls();
+    this.say(`Simulando controlador EPI com seletor "${describeEpiSelector(mode).shortLabel}" sem retreinar…`);
+    try {
+      const simulation = await this.epiClient.simulate({
+        serializedArchive: this.epiRecord.serializedArchive,
+        criticsW: this.epiRecord.criticsW,
+        config,
+        selectorMode: mode,
+        initialStates,
+      });
+      if (!this.epiActive || this.disposed) return;
+      this.epiRecord = {
+        ...this.epiRecord,
+        selectorMode: mode,
+        config,
+        initialStates,
+        lastSimulation: simulation,
+        savedAt: new Date().toISOString(),
+      };
+      this.opts.onEpiRecordChange?.();
+      this.drawEpiResults(this.epiRecord, this.epiComparison);
+      this.say(
+        `Simulação EPI concluída (${describeEpiSelector(mode).shortLabel}) em ${show(simulation.elapsedMs)} ms · ` +
+        `chegadas: ${simulation.arrivedCount}/${simulation.totalOrigins}.`,
+      );
+    } catch (error) {
+      if (this.epiActive && !this.disposed) this.failure(error);
+    } finally {
+      this.epiActive = false;
+      this.busy = false;
+      this.updateControls();
+    }
+  }
+
+  private async compareEpiSelectors(): Promise<void> {
+    if (this.busy || !this.epiRecord) return;
+    let config: EpiTrainingConfig;
+    let initialStates: number[][];
+    try {
+      config = this.epiPanel.readConfig();
+      const problem = this.readEpiProblem(config);
+      const stale = isEpiRecordStale(this.epiRecord, problem);
+      if (stale.stale) {
+        throw new RangeError(stale.reason ?? "Definição alterada após o treinamento.");
+      }
+      initialStates = this.readEpiInitialStates(problem);
+    } catch (error) {
+      this.failure(error);
+      return;
+    }
+
+    this.busy = true;
+    this.epiActive = true;
+    this.updateControls();
+    this.say("Comparando seletores EPI sobre o mesmo arquivo de especialistas (sem retreinar)…");
+    try {
+      const comparison = await this.epiClient.compareSelectors({
+        serializedArchive: this.epiRecord.serializedArchive,
+        criticsW: this.epiRecord.criticsW,
+        config,
+        modes: ["champ", "fixed", "memory", "switch_opt", "switch_screen"],
+        initialStates,
+      });
+      if (!this.epiActive || this.disposed) return;
+      this.epiComparison = comparison;
+      this.drawEpiResults(this.epiRecord, comparison);
+      this.say(`Comparação dos 5 seletores concluída em ${show(comparison.elapsedMs)} ms sem retreinamento.`);
+    } catch (error) {
+      if (this.epiActive && !this.disposed) this.failure(error);
+    } finally {
+      this.epiActive = false;
+      this.busy = false;
+      this.updateControls();
+    }
+  }
+
+  private async exportEpiScientific(format: "v1_json" | "v2_zip"): Promise<void> {
+    if (this.busy || !this.epiRecord) return;
+    this.busy = true;
+    this.epiActive = true;
+    this.updateControls();
+    this.say(format === "v2_zip" ? "Gerando pacote científico completo (ZIP v2)…" : "Gerando exportação científica (JSON v1)…");
+    try {
+      const exported = await this.epiClient.exportScientific({
+        format,
+        serializedArchive: this.epiRecord.serializedArchive,
+        criticsW: this.epiRecord.criticsW,
+        config: this.epiRecord.config,
+        initialStates: this.epiRecord.initialStates,
+        trainingSummary: this.epiRecord.trainingSummary,
+        device: this.epiRecord.device,
+      });
+      if (!this.epiActive || this.disposed) return;
+      const win = this.doc.defaultView;
+      if (win && typeof Blob === "function" && typeof URL.createObjectURL === "function") {
+        const bytesCopy = new Uint8Array(exported.bytes.byteLength);
+        bytesCopy.set(exported.bytes);
+        const blob = new Blob([bytesCopy], { type: exported.mediaType });
+        const url = URL.createObjectURL(blob);
+        const a = this.el("a");
+        a.href = url;
+        a.download = exported.filename;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+      this.say(`Arquivo ${exported.filename} gerado (${show(exported.bytes.byteLength / 1024)} KiB · SHA-256 ${exported.sha256.slice(0, 12)}…).`);
+    } catch (error) {
+      if (this.epiActive && !this.disposed) this.failure(error);
+    } finally {
+      this.epiActive = false;
+      this.busy = false;
+      this.updateControls();
+    }
+  }
+
+  private drawEpiResults(
+    record: EpiWorkbenchRecord,
+    comparison?: EpiSelectorComparisonResult,
+  ): void {
+    const s = record.trainingSummary;
+    const sim: EpiSimulationSummary | undefined = record.lastSimulation;
+    const output: HTMLElement[] = [];
+
+    output.push(this.el("h4", "Resultados do EPI WebGPU (experimental)"));
+
+    // Resumo conciso do treinamento
+    const summaryGrid = this.el("dl", undefined, "epi-summary-dl");
+    const addMetric = (term: string, val: string) => {
+      summaryGrid.append(this.el("dt", term), this.el("dd", val));
+    };
+    addMetric("Custo físico da campeã (validação)", show(s.champMeanPhys));
+    addMetric("Melhorias aceitas", `${s.acceptedGenerations} / ${s.G} gerações`);
+    addMetric("Especialistas no arquivo", `${s.actorCount} (em ${s.regionCount} regiões)`);
+    addMetric("Tempo de treinamento GPU", `${show(s.elapsedMs / 1000)} s`);
+    addMetric("Memória GPU estimada", `${show(s.estimatedBytes / 1048576)} MiB (estimativa)`);
+    addMetric("Dispositivo WebGPU", record.device.classification === "physical" ? "GPU física" : record.device.classification === "software_emulated" ? "Emulado (software)" : record.device.classification);
+    output.push(summaryGrid);
+
+    // Gráfico de evolução do custo da campeã
+    output.push(epiCostEvolutionChart(this.doc, s.history));
+
+    // Comparação de seletores (se já executada)
+    if (comparison) {
+      output.push(epiSelectorComparisonChart(this.doc, comparison));
+    }
+
+    // Resultados em malha fechada do seletor ativo
+    if (sim) {
+      const selMeta = describeEpiSelector(sim.mode);
+      output.push(
+        this.el("h4", `Malha fechada · Seletor: ${selMeta.shortLabel}`),
+        this.el(
+          "p",
+          `Partidas: ${sim.totalOrigins} · Chegadas: ${sim.arrivedCount}/${sim.totalOrigins} · ` +
+            `Permanência estrita: ${sim.stayStrictCount}/${sim.totalOrigins} · ` +
+            `Permanência tolerada: ${sim.stayToleratedCount}/${sim.totalOrigins} · ` +
+            `Violações: ${sim.violationCount}/${sim.totalOrigins} · ` +
+            `Custo médio (condicionado às chegadas): ${sim.meanCostArrived !== null ? show(sim.meanCostArrived) : "—"} · ` +
+            `Tempo de simulação: ${show(sim.elapsedMs)} ms.`,
+        ),
+      );
+
+      const chartProblem = {
+        states: record.problem.states.map((st) => ({ ...st, unit: st.unit ?? "" })),
+        actions: record.problem.actions.map((ac) => ({ ...ac, unit: ac.unit ?? "" })),
+        target: { lower: [...record.problem.target.lower], upper: [...record.problem.target.upper] },
+      };
+
+      sim.runs.forEach((run: EpiNormalizedRun, idx: number) => {
+        const details = this.el("details");
+        if (idx === 0) details.open = true;
+        const stayLabel =
+          run.stayStrict === true
+            ? "permanência estrita"
+            : run.stayTolerated === true
+              ? "permanência tolerada"
+              : run.arrived
+                ? "chegada simples"
+                : run.outcomeClass;
+        details.append(
+          this.el(
+            "summary",
+            `Partida ${idx + 1}: ${run.arrived ? "Chegou" : run.status} (${stayLabel}) · ` +
+              `J=${run.cost !== null ? show(run.cost) : "—"} · ${run.steps} passos · ${run.switches} chaveamento(s)`,
+          ),
+        );
+        const info = this.el("p",
+          `Condição inicial: [${run.initialState.map(show).join("; ")}] · ` +
+          `Classe: ${run.outcomeClass} · ` +
+          `Troca inicial: ${run.initialChanged ? "Sim" : "Não"} · ` +
+          `Chaveamentos: ${run.switches} · ` +
+          `Violações: ${run.violatedConstraints.length > 0 ? run.violatedConstraints.join(", ") : "Nenhuma"}.` +
+          ` (A verificação em horizonte finito não garante invariância assintótica.)`,
+        );
+        details.append(info);
+        details.append(epiActiveSpecialistChart(this.doc, run, s.actorIds, record.problem.dt));
+        if (run.times.length > 0 && run.states.length > 0) {
+          details.append(
+            timeCharts(
+              this.doc,
+              chartProblem,
+              {
+                times: [...run.times],
+                states: run.states.map((row) => [...row]),
+                actions: run.actions.map((row) => [...row]),
+              },
+              [...run.initialState],
+            ),
+          );
+        }
+        output.push(details);
+      });
+    }
+
+    // Painel recolhível de métricas científicas de baixo nível (sem sobrecarregar a interface principal)
+    const sciDetails = this.el("details", undefined, "epi-scientific-drawer");
+    sciDetails.append(this.el("summary", "Métricas científicas detalhadas do arquivo e dos seletores"));
+    const sciList = this.el("ul");
+    sciList.append(
+      this.el("li", `Kernel: ${s.kernelVersion} · Representação: ${s.basisType.toUpperCase()} (H=${s.H}, B=${s.B}, P=${s.P}, N=${s.N}, K=${s.K}, G=${s.G})`),
+      this.el("li", `Especialistas ativos (${s.actorCount}): ${s.actorIds.join(", ")} · Líderes regionais (${s.regionCount} regiões): [${s.regionLeaders.join(", ")}]`),
+      this.el("li", `Candidatos rejeitados globalmente preservados para análise: ${s.rejectedCandidateCount}`),
+      this.el("li", `Tempos separados: treino ${show(s.elapsedMs)} ms · construção do arquivo ${show(s.archiveBuildMs)} ms · ajuste dos críticos FP32 ${show(s.criticFitMs)} ms`),
+      this.el("li", `Custo não negativo verificado para poda antecipada exata: ${s.nonNegativeStageCostVerified ? "Sim" : "Não"}`),
+    );
+    if (sim) {
+      sciList.append(
+        this.el("li", `Esforço de integração (${sim.mode}): ${sim.totalPeriodsIntegrated} períodos integrados · ${sim.totalPeriodsSaved} economizados por reutilização`),
+        this.el("li", `Trocas iniciais: ${sim.totalInitialChanges} · Chaveamentos posteriores: ${sim.totalSwitches}`),
+      );
+    }
+    sciDetails.append(sciList);
+    output.push(sciDetails);
+
+    this.resultView.replaceChildren(...output);
+  }
+
+  public dispose():void {
+    this.disposed=true;
+    this.unsubscribeProgress();
+    this.unsubscribeMeshless();
+    this.unsubscribeLifecycle();
+    if(this.active||this.epiActive) void this.stop();
+    if(this.ownsEpiClient) this.epiClient.dispose();
+  }
 }

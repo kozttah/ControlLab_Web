@@ -1,4 +1,5 @@
 import type { MeshlessRecord } from "../features/optimal_control/meshless.ts";
+import { extractEpiRecordFromCtrlabResult, type EpiWorkbenchRecord } from "../features/optimal_control/epi_record.ts";
 import type { OptimalControlRecordDto as RecordDto, OptimalControlTargetDto } from "../bridge/protocol/optimal_control.ts";
 type OptimalControlRecordDto = RecordDto<OptimalControlTargetDto>;
 /**
@@ -883,6 +884,8 @@ export class ControlLabShell {
   private optimalControlArchiveRevision = 0;
   private meshlessControlRecord:MeshlessRecord|undefined;
   private meshlessControlRestore:((value:MeshlessRecord|undefined)=>void)|undefined;
+  private epiControlRecord:EpiWorkbenchRecord|undefined;
+  private epiControlRestore:((value:EpiWorkbenchRecord|undefined)=>void)|undefined;
   public setMeshlessControlRecord(value:MeshlessRecord|undefined):void {
     this.meshlessControlRecord=value?structuredClone(value):undefined;
     this.optimalControlArchiveRevision+=1;this.notify();
@@ -890,6 +893,15 @@ export class ControlLabShell {
   public setMeshlessControlRestore(cb:(value:MeshlessRecord|undefined)=>void):void {this.meshlessControlRestore=cb;}
   private restoreMeshlessControl(value:MeshlessRecord|undefined):void {
     this.setMeshlessControlRecord(value);this.meshlessControlRestore?.(value);
+    if(value)this.switchTab("optimal_control");
+  }
+  public setEpiControlRecord(value:EpiWorkbenchRecord|undefined):void {
+    this.epiControlRecord=value?structuredClone(value):undefined;
+    this.optimalControlArchiveRevision+=1;this.notify();
+  }
+  public setEpiControlRestore(cb:(value:EpiWorkbenchRecord|undefined)=>void):void {this.epiControlRestore=cb;}
+  private restoreEpiControl(value:EpiWorkbenchRecord|undefined):void {
+    this.setEpiControlRecord(value);this.epiControlRestore?.(value);
     if(value)this.switchTab("optimal_control");
   }
   public setOptimalControlRecord(record: OptimalControlRecordDto | undefined): void {
@@ -933,7 +945,8 @@ export class ControlLabShell {
 
   public canExportCtrlLab(): boolean {
     return this.lqr.canExport().allowed || ((this.hasExperimentArchive() || this.hasMimoRobustArchive() ||
-      this.optimalControlRecord !== undefined || this.meshlessControlRecord !== undefined) && this.getEngineState() === "ready" &&
+      this.optimalControlRecord !== undefined || this.meshlessControlRecord !== undefined ||
+      this.epiControlRecord !== undefined) && this.getEngineState() === "ready" &&
       !this.lqr.isFileImportPending() && !this.lqr.isPendingCommit() && !this.lqr.getPreviewState().active);
   }
 
@@ -993,11 +1006,12 @@ export class ControlLabShell {
       Math.max(this.lqr.getProjectRevision(), this.client.getCommittedRevision(projectId));
     const project = {
       project_id: projectId, project_revision: projectRevision, models, controllers, experiments,
+      ...(this.epiControlRecord ? { exports: { "epi_control.json": JSON.stringify(this.epiControlRecord) } } : {}),
       created_at: committed?.committed_at ?? new Date().toISOString(),
       provenance: committed ? structuredClone(committed.provenance) : { source: mimoArchive ? "workspace_robust_mimo_archive" : "workspace_experiment_archive" },
     };
     const payload = { project, ...(this.optimalControlRecord ? { optimal_control: this.optimalControlRecord } : {}), ...(this.meshlessControlRecord ? {meshless_control:this.meshlessControlRecord}: {}) };
-    if (!this.hasExperimentArchive() && !mimoArchive && !this.optimalControlRecord && !this.meshlessControlRecord) {
+    if (!this.hasExperimentArchive() && !mimoArchive && !this.optimalControlRecord && !this.meshlessControlRecord && !this.epiControlRecord) {
       return this.exportFile("io.export_ctrlab", payload, "ctrlab", this.pvmExportRevision);
     }
     const token = this.archiveExportToken();
@@ -1202,11 +1216,12 @@ export class ControlLabShell {
       const rawMeshless = project.meshless_control;
       const meshlessRecord=isPlainObject(rawMeshless)&&rawMeshless.version==="1.0"&&isPlainObject(rawMeshless.problem)&&rawMeshless.problem.mode==="meshless"
         ? rawMeshless as unknown as MeshlessRecord : undefined;
+      const epiRecord = extractEpiRecordFromCtrlabResult(project);
       const archiveModels = project.models;
       const mimoRef = project.controllers.map(item => this.mimoArchivePlantRef(item)).find(ref =>
         ref && archiveModels.some(model => isPlainObject(model) && model.kind === ref.kind &&
           model.id === ref.id && model.revision === ref.revision));
-      if (!experiment && (definitions.length > 0 || optimalRecord || meshlessRecord || mimoRef)) {
+      if (!experiment && (definitions.length > 0 || optimalRecord || meshlessRecord || epiRecord || mimoRef)) {
         const manifest = project.manifest;
         if (!isPlainObject(manifest) || typeof manifest.project_id !== "string" || !manifest.project_id ||
             !Number.isSafeInteger(manifest.project_revision) || Number(manifest.project_revision) < 0) {
@@ -1260,6 +1275,7 @@ export class ControlLabShell {
         this.setPvmExportOptions({ controller_kind: "lqr", saturation: { enabled: false, u_min: -1, u_max: 1 } });
         this.restoreOptimalControl(optimalRecord);
         this.restoreMeshlessControl(meshlessRecord);
+        this.restoreEpiControl(epiRecord);
         this.notify();
         return;
       }
@@ -1312,6 +1328,7 @@ export class ControlLabShell {
       });
       this.restoreOptimalControl(optimalRecord);
       this.restoreMeshlessControl(meshlessRecord);
+      this.restoreEpiControl(epiRecord);
     } finally {
       this.lqr.endFileImport();
     }

@@ -315,13 +315,15 @@
     },
     {
       "id": "WP-EPI-26",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "depends": [
         "WP-EPI-25"
       ],
       "acceptance": "Integração experimental do EPI na bancada de Controle Ótimo (prévia na main, production_enabled=false em stable): promover módulos compartilhados para web/worker/epi/ sem duplicação nem dependência da aplicação sobre tests/performance/, executar em Web Worker dedicado com progresso por geração, cancelamento, proteção de memória e diagnóstico de WebGPU/emulação sem fallback silencioso para Python/Rust; integrar método EPI (ELM e TS-RBF) com configuração básica/avançada, troca de seletor e simulação pós-treino sem retreinamento, gráficos didáticos (evolução do custo, especialista ativo, chaveamentos, comparação de seletores), persistência .ctrlab + exportação científica, validação E2E ponta a ponta (desktop/tablet/móvel, térmico 6D + personalizado) e suíte física consolidada EPI-25/26 HTML.",
-      "base": "56ad05e",
-      "reference_review": "1a6f84daf3ae1d9a11f8f13ba9b2ed4249185187"
+      "base": "435a14c",
+      "reference_review": "1a6f84daf3ae1d9a11f8f13ba9b2ed4249185187",
+      "harness": "tests/e2e/test_epi_workbench_e2e.py",
+      "evidence": "2026-12-26 F9 accepted (10/10 Apêndice E, f9-integration-qa, 0 bloqueadores; recomendação 2 de cancelamento cooperativo cancel(false) aplicada). Fonte única promovida para web/worker/epi/ (11 módulos ESM + index.mjs + index.d.mts) com re-export fino em tests/performance/epi_webgpu/ (zero dependência de web/ sobre tests/performance/; regressões verify_mono_oracle, verify_n6_node, verify_epi24_node, verify_epi25_node PASS). Worker dedicado web/worker/epi_worker.ts -> worker/epi_worker.js e cliente web/bridge/epi_client.ts isolados de pyodide_worker.ts e da frente Fuzzy. UI experimental integrada na bancada (web/features/optimal_control/view.ts, epi_panel.ts, epi_record.ts; web/charts/epi_charts.ts; web/app/shell.ts, main.ts, styles_workspace_benches.css) com seletor econômico padrão fixed, zero exposição de *_critic, detecção de controlador obsoleto, persistência .ctrlab via exports/epi_control.json e exportação científica JSON v1 / ZIP v2. Unitários F7+F8 (22/22 PASS), tsc --noEmit PASS, lint:dom-sinks PASS (205 legados, 0 novos), build web/dist/ PASS (49 ativos). E2E Playwright contra web/dist/ (Chromium/SwiftShader funcional, não GPU física): 16/16 checks PASS, 0 pageErrors (térmico 6D user_ast_wgsl, 4D personalizado não-benchmark, ressimulação e comparação dos 5 seletores sem retreinamento, .ctrlab salvar/reabrir/repetir, stale block, cancelamento, WebGPU indisponível sem fallback silencioso, regressão malha, desktop/tablet/mobile sem overflow). Suíte física consolidada ControlLab_EPI25_26_Hardware_Suite.html (ControlLab-suite/7, pack-epi25-26-suite.mjs) validada em Chromium/SwiftShader (PASS, 0 divergências switch_opt/switch, 100% permanência estrita, .ctrlab round-trip OK, ZIP validado por verify_epi25_research_export.py). production_enabled=false em stable."
     }
   ],
   "reopening": {

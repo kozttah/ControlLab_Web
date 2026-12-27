@@ -1,4 +1,5 @@
 import type { MeshlessRecord } from "../features/optimal_control/meshless.ts";
+import type { EpiWorkbenchRecord } from "../features/optimal_control/epi_record.ts";
 import { OptimalControlView } from "../features/optimal_control/view.ts";
 import type { OptimalControlRecordDto as RecordDto, OptimalControlTargetDto } from "../bridge/protocol/optimal_control.ts";
 type OptimalControlRecordDto = RecordDto<OptimalControlTargetDto>;
@@ -641,6 +642,10 @@ export function mountControlLabApp(
   shell.setMeshlessControlRestore(record=>{
     pendingMeshlessRecord=record;optimalControlView?.setMeshlessRecord(record);
   });
+  let pendingEpiRecord: EpiWorkbenchRecord|undefined;
+  shell.setEpiControlRestore(record=>{
+    pendingEpiRecord=record;optimalControlView?.setEpiRecord(record);
+  });
   let pendingOptimalRecord: OptimalControlRecordDto | undefined;
   shell.setOptimalControlRestore((record) => {
     pendingOptimalRecord = record;
@@ -656,9 +661,11 @@ export function mountControlLabApp(
         },
         onRecordChange: () => shell.setOptimalControlRecord(optimalControlView?.getRecord()),
         onMeshlessRecordChange: () => shell.setMeshlessControlRecord(optimalControlView?.getMeshlessRecord()),
+        onEpiRecordChange: () => shell.setEpiControlRecord(optimalControlView?.getEpiRecord()),
       });
       if (pendingOptimalRecord) optimalControlView.setRecord(pendingOptimalRecord);
       if (pendingMeshlessRecord) optimalControlView.setMeshlessRecord(pendingMeshlessRecord);
+      if (pendingEpiRecord) optimalControlView.setEpiRecord(pendingEpiRecord);
     }
     optimalControlView?.render(active);
   };

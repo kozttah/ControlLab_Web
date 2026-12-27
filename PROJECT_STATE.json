@@ -53,7 +53,7 @@
       "2026-12-24": 12,
       "2026-12-25": 4,
       "2026-12-26": 8,
-      "2026-12-27": 23
+      "2026-12-27": 24
     }
   },
   "audit_reference": {
@@ -8864,13 +8864,17 @@
         "WP-P13-WG-RVA06D-F9-PREFLIGHT-DIAGNOSTIC",
         "WP-P13-WG-RVA06E-F1-PORTABLE-FIXTURE"
       ],
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/FASE_13_WEBGPU_RVA_FIXTURE_F6_PORTAVEL.md",
       "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f6/test_webgpu_rva_reference.py",
       "acceptance_requirements": [
         "Regenerar e verificar bytes exatos do crítico histórico 860187… com fixture compartilhada F1/F9, sem alteração de fontes científicas, guarda ou allowlist; teacher stock real mesmo runtime, geometria, IDs, ordem/init/hash/evals exatos, comparação adicional raw/f32 com TOL64/TOL32 anteriores. Todos os nove corpos e decorators dos 14 testes históricos AST-idênticos, delta reversível byte-exato do teste anterior, manter manifests históricos imutáveis. Dois novos testes: fresh actual Q01 40/81/960/66816/469422 e TOL64, guarda estrita rejeita hash desconhecido; canário explícito do crítico Haswell dffb424… rejeitado por guarda anterior em todos os cores.",
         "F9 independente verifica teste normal 16/16 sob OpenBLAS Haswell e SkylakeX, Ruff/format, CI ordinária B-sdp bem-sucedida após integração, hash fonte RVA01 intacto, identidades e critérios históricos preservados. Sem aceitação nativa, GPU, composição, performance, R80, PH04, Auto, stable, EPI/MEPI ou produto."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-WG-RVA06F-F6-HISTORICAL-R-PORTABILITY.md",
+      "assessed_commit": "2847fbf26292ee71cdda29edaa0533f0ccaf3ce6",
+      "acceptance_scope": "test_only_historical_r2_fixture_portability_two_cpu_dispatches_and_ordinary_b_sdp_passed"
     },
     {
       "wp_id": "WP-P13-WG-RVA06G-F6-CRITIC-FIXTURE-PORTABILITY",

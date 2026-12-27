@@ -117,7 +117,7 @@ def test_exact_current_and_historical_manifest():
         k in os.environ for k in ("CANDIDATE_SHA", "CANDIDATE_TREE", "RVA_COMPOSE_SOURCE_MANIFEST")
     )
     v = verify(environment=env)
-    assert len(v["reverse"]) == 4 and v["paths"] >= 100
+    assert len(v["reverse"]) == 9 and v["paths"] >= 100
 
 
 def test_legacy_and_compose_exact_derivative_anchors(monkeypatch):

@@ -69,7 +69,7 @@ jobs:
           dispatch=json.loads(subprocess.check_output(["git","show",os.environ["GITHUB_SHA"]+":PROJECT_STATE.json"]))
           for obj in (local,dispatch):
               state={a["wp_id"]:a for a in obj["work_packages"]}
-              for wp in ("WP-P13-WG-RVA01-F6-R-ORACLE","WP-P13-WG-RVA02-F1-R-SESSION","WP-P13-WG-RVA03-F7-R-KERNEL","WP-P13-WG-RVA04-F9-REAL-R","WP-P13-WG-RVA05A-F1-COMPOSE-SESSION","WP-P13-WG-RVT05-F9-QUALITY-U40","WP-P13-WG-RVTPH03-F9-PACKAGE-GATE"):
+              for wp in ("WP-P13-WG-RVA01-F6-R-ORACLE","WP-P13-WG-RVA02-F1-R-SESSION","WP-P13-WG-RVA03-F7-R-KERNEL","WP-P13-WG-RVA04-F9-REAL-R","WP-P13-WG-RVA05A-F1-COMPOSE-SESSION","WP-P13-WG-RVA06E-F1-PORTABLE-FIXTURE","WP-P13-WG-RVA06F-F6-HISTORICAL-R-PORTABILITY","WP-P13-WG-RVA06G-F6-CRITIC-FIXTURE-PORTABILITY","WP-P13-WG-RVT05-F9-QUALITY-U40","WP-P13-WG-RVTPH03-F9-PACKAGE-GATE"):
                   assert state[wp]["status"]=="ACCEPTED_BY_F9"
               for wp in ("WP-P13-WG-RVA05-F7-R-COMPOSE","WP-P13-WG-RVA06-F9-REAL-COMPOSE","WP-P13-WG-RVA07-F9-R-QUALITY","WP-P13-WG-RVTPH04-F9-PHYSICAL-RECEIPT"):
                   assert state[wp]["status"]=="PENDING"
@@ -80,7 +80,7 @@ jobs:
             "$@" > "$RUNNER_TEMP/rva06-$stage.private.log" 2>&1 || rc=$?
             if [ "$rc" -ne 0 ]; then
               printf '{"stage":"%s","returncode":%d,"success":false}\n' "$stage" "$rc" > "$public/status.json"
-              if [ "$stage" = literal ]; then
+              if [[ "$stage" == literal-* ]]; then
                 for arm in legacy compose; do
                   f="/tmp/wg-rva-$arm-receipt.json"
                   if [ -f "$f" ] && [ "$(stat -c '%s' "$f")" -le 524288 ]; then
@@ -99,17 +99,24 @@ jobs:
           run_stage governance python scripts/project_governance.py
           run_stage format python scripts/check_python_format.py
           run_stage lint python -m ruff check tests/performance/webgpu_rva_actor_compose
-          run_stage test-fixtures python -m pytest -q tests/performance/webgpu_rva_actor_compose/test_gate.py
+          run_stage test-fixtures python -m pytest -q tests/performance/webgpu_rva_actor_compose/test_gate.py tests/performance/webgpu_rva_actor_compose/test_runtime_reference.py
           acceptance="$(python - <<'PY'
           import json
           rows=[a for a in json.load(open("PROJECT_STATE.json"))["work_packages"] if a["wp_id"]=="WP-P13-WG-RVA06-F9-REAL-COMPOSE"]
           assert len(rows)==1 and rows[0]["status"]=="PENDING"
           c=rows[0]["acceptance_cmd"]
-          assert c=='python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f1/test_optimal_webgpu_rva_compose_session.py tests/unit/f1/test_optimal_webgpu_rva_session.py && node --test tests/unit/f7/webgpu_rvi_selective_train.test.ts tests/unit/f7/webgpu_rvi_selective.test.ts tests/unit/f7/webgpu_rvi_critic.test.ts tests/unit/f7/webgpu_rvi_kernel_async.test.ts tests/unit/f7/webgpu_rvi_physical_session.test.ts && npm --prefix web run typecheck && node --test tests/unit/f7/webgpu_actor_r_session.test.ts tests/unit/f7/webgpu_actor_r.test.ts tests/unit/f7/webgpu_rvi_selective_train.test.ts && npm --prefix web run build && RVA_LEGACY_RECEIPT=/tmp/wg-rva-legacy-receipt.json timeout 6600s python tests/performance/webgpu_rva_actor_compose/legacy_regression.py && RVA_COMPOSE_RECEIPT=/tmp/wg-rva-compose-receipt.json timeout 6600s python tests/performance/webgpu_rva_actor_compose/browser_gate.py'
+          assert c=='python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f1/test_optimal_webgpu_rva_compose_session.py tests/unit/f1/test_optimal_webgpu_rva_session.py tests/unit/f1/test_rva_historical_portability.py && python -m pytest -q tests/unit/f6/test_webgpu_rva_reference.py && node --test tests/unit/f7/webgpu_rvi_selective_train.test.ts tests/unit/f7/webgpu_rvi_selective.test.ts tests/unit/f7/webgpu_rvi_critic.test.ts tests/unit/f7/webgpu_rvi_kernel_async.test.ts tests/unit/f7/webgpu_rvi_physical_session.test.ts && npm --prefix web run typecheck && node --test tests/unit/f7/webgpu_actor_r_session.test.ts tests/unit/f7/webgpu_actor_r.test.ts tests/unit/f7/webgpu_rvi_selective_train.test.ts && npm --prefix web run build && node tests/unit/f1/rva_pyodide_contract.mjs && RVA_LEGACY_RECEIPT=/tmp/wg-rva-legacy-receipt.json timeout 6600s python tests/performance/webgpu_rva_actor_compose/legacy_regression.py && RVA_COMPOSE_RECEIPT=/tmp/wg-rva-compose-receipt.json timeout 6600s python tests/performance/webgpu_rva_actor_compose/browser_gate.py'
           print(c)
           PY
           )"
-          run_stage literal bash -ec "$acceptance"
+          # Exact checked literal, ordered fail-stop pieces with bounded status labels.
+          # The original && semantics and each command/time limit remain unchanged.
+          mapfile -t literal_parts < <(printf '%s\n' "$acceptance" | sed 's/ \&\& /\n/g')
+          literal_labels=(governance format f1 f6 old-node typecheck new-node build pyodide legacy compose)
+          test "${#literal_parts[@]}" = "${#literal_labels[@]}"
+          for i in "${!literal_labels[@]}"; do
+            run_stage "literal-${literal_labels[$i]}" bash -ec "${literal_parts[$i]}"
+          done
           python - <<'PY'
           import json, os, shutil
           from pathlib import Path

@@ -20,7 +20,8 @@ from playwright.sync_api import sync_playwright
 
 from source_gate import ROOT, HERE, RVT, RVA, sha, need, verify, replace_exact
 from compose_numeric import compact_reference, compact_validate, replay
-from legacy_regression import derive_browser, load_derived, COUNTS
+from legacy_regression import derive_browser, COUNTS
+from runtime_reference import derive_quality, CANONICAL
 
 OUTPUT = Path(os.environ["RVA_COMPOSE_RECEIPT"])
 LEGACY = Path(os.environ.get("RVA_LEGACY_RECEIPT", "/tmp/wg-rva-legacy-receipt.json"))
@@ -73,20 +74,9 @@ def derivative_validation(gate):
 
 
 def derivative_quality():
-    """Use all historical numerical/quality science; mini separately passed in legacy."""
-    path = ROOT / RVT / "quality_check.py"
-    source = path.read_text()
-    text = replace_exact(
-        source,
-        '        roster.add("diagnostic.json")',
-        "        # Composed lane does not repeat the separately verified legacy mini.",
-    )
-    a = text.index("        diagnostic = old.diagnostic(\n")
-    z = text.index("        witness_result = None", a)
-    text = replace_exact(
-        text, text[a:z], '        diagnostic = {"scope": "legacy_mini_separate"}\n'
-    )
-    return load_derived(path, "_rva_composed_critic_quality", text, {}), sha(text.encode())
+    # Same prospectively pinned reference adaptation as old-path, plus only
+    # the two A2 mini exclusions unchanged.
+    return derive_quality(composed=True)
 
 
 def make_site(gate, site, mode):
@@ -302,6 +292,16 @@ def positive(r, store, reference, gate, private, receipt, uploads, identity):
         and critic_result["science"] is True
         and critic_result["quality"]["status"] == "accepted",
         "composed_critic_science",
+    )
+    runtime = critic_result["runtime_stock_reference"]
+    need(
+        runtime["canonical_checkpoint_sha"] == CANONICAL
+        and runtime["actual_checkpoint_sha"]
+        == critic_result["production_reference"]["checkpoint_sha"]
+        and runtime["exact_teacher_records"] == 81
+        and runtime["max_tol_fraction"] <= 1
+        and runtime["all_quality_accepted"] is True,
+        "composed_current_and_historical_reference",
     )
     # All private data discarded; only sanitized actor/report summaries.
     return dict(

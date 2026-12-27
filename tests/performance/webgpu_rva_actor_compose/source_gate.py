@@ -35,6 +35,32 @@ BASE = {
         "4f1a3ceae173532b1a64b5fb502dc62d700f4477",
     ),
 }
+# Prospective A3 test-only portability seams. Historic accepted manifests
+# remain exact in their original commits; reconstruct these fixtures too.
+BASE.update(
+    {
+        "tests/unit/f1/test_optimal_webgpu_rva_session.py": (
+            "fdb3ed19a07369633e67c26ec05292f900170b74936568cfb1fc571ab35ee37e",
+            "8303d69022c1c7fb8de75cdf871a4938047fb3a7",
+        ),
+        "tests/unit/f1/test_optimal_webgpu_rva_compose_session.py": (
+            "1035a6239dfdaae52ffb29e77b9975e261ec04fec42175a9e76de05a9b5ec979",
+            "0a7827fc2db1c3f293e2e5ef122ad0c3fa4a505c",
+        ),
+        "tests/unit/f6/test_webgpu_rva_reference.py": (
+            "11e25fe0eb179a65c637571055d8989d29078b4224ed01fe955a01e39410cde0",
+            "7b720816887007e0569ce1a2c4cd0dbc168daac8",
+        ),
+        "tests/unit/f6/test_webgpu_rvi_selective_train_reference.py": (
+            "4573d1b1e05f1f6e6c603fc5c46a7fdfb95a8ea2051b39f1eeb46b7997500284",
+            "d7a0e1bde0f21281dea94bf20537f66d35f1fed0",
+        ),
+        "tests/unit/f6/test_webgpu_rvt_physical_reference.py": (
+            "e4f710cd8fe2cfb4665c0ec92eb22155bc720ea93a5d6d466edc7b1c300d8f36",
+            "204112c716d9533178176ad0c390d272a346f81c",
+        ),
+    }
+)
 OLD_MANIFESTS = {
     RVT: "bc51509095284b575df1f3307d8862cae713185f6e1b26b3590deec2a7af91e6",
     PREFLIGHT: "4135172dbb6a4e1b1ae26b2a25d9f0a7181ac94c4587a0f33ef7bae17457e34e",

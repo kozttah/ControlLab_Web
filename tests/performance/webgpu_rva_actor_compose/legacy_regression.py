@@ -21,6 +21,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 from source_gate import ROOT, PH, RVT, sha, need, verify, historical_sha, replace_exact
+from runtime_reference import derive_quality, CANONICAL
 
 OUTPUT = Path(os.environ.get("RVA_LEGACY_RECEIPT", "/tmp/wg-rva-legacy-receipt.json"))
 BROWSER = "151.0.7922.34"
@@ -237,8 +238,7 @@ def q01(v, folder):
         gate.main()
         # Unmodified historical full scientific validator, own independent
         # production CPU plus native same-snapshot raw/represented/FP32 checks.
-        import quality_check
-
+        quality_check, runtime_quality_hash = derive_quality(composed=False)
         quality_check.main()
     except Exception:
         if raw_receipt.is_file() and raw_receipt.stat().st_size <= 128 * 1024:
@@ -262,12 +262,17 @@ def q01(v, folder):
         all(r["native"][k] == want for k, want in COUNTS.items()),
         "legacy_q01_native_exact",
     )
+    runtime = r["runtime_stock_reference"]
     need(
-        r["production_reference"]["checkpoint_sha"]
-        == "860187f7e7baa419746c8ef5c4d186a9bea30a5c4ab69266a4beaddf27459bc6"
+        runtime["canonical_checkpoint_sha"] == CANONICAL
+        and runtime["actual_checkpoint_sha"] == r["production_reference"]["checkpoint_sha"]
+        and runtime["exact_teacher_records"] == 81
+        and runtime["actual_work"] == [40, 960, 81, 469422]
+        and runtime["max_tol_fraction"] <= 1
+        and runtime["all_quality_accepted"] is True
         and r["production_reference"]["actual_updates"] == 40
         and r["production_reference"]["clock"] == 960,
-        "legacy_q01_stock_checkpoint",
+        "legacy_q01_stock_runtime_and_canonical",
     )
     need(
         len(r["boundaries"]) == 41
@@ -278,6 +283,7 @@ def q01(v, folder):
     )
     # Keep the complete bounded scientific receipt, not raw detached packets.
     r["derived_browser_sha256"] = derived_hash
+    r["runtime_quality_derivative_sha256"] = runtime_quality_hash
     return r
 
 

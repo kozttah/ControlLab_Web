@@ -53,7 +53,7 @@
       "2026-12-24": 12,
       "2026-12-25": 4,
       "2026-12-26": 8,
-      "2026-12-27": 14
+      "2026-12-27": 15
     }
   },
   "audit_reference": {
@@ -8533,12 +8533,16 @@
         "WP-P13-WG-RVTPH02-F6-PRIVATE-COMPARATORS"
       ],
       "acceptance_cmd": "python -m pytest -q tests/performance/webgpu_rvt_physical/test_contract.py && node --test tests/performance/webgpu_rvt_physical/test_observer.mjs && npm --prefix web run typecheck && npm --prefix web run build && python scripts/build_release.py --verify && python tests/performance/webgpu_rvt_physical/pack.py --root . --output /tmp/rvtphys.zip && RVTPH_PACKAGE=/tmp/rvtphys.zip python -m pytest -q tests/performance/webgpu_rvt_physical/test_browser.py",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/FASE_13_WEBGPU_RVT_DESEMPENHO_FISICO.md",
       "acceptance_requirements": [
         "Pré-registro F9 independente antes de executar/apurar, fonte/tree/manifest exact, derivados aditivos, build locked wheel/Pyodide/Rust WASM/worker/fixtures/runner/validator. Este gate é exclusivamente entrega de pacote ESSENCIAL (engineering-only); testes de entrada real dedicated Worker software stock/denial física, literal estrutura exact da mesma PrivateRVTSession e método sem auditoria; CPU/Rust WASM main comparadores full Q01 se viável, caso contrário registrar limitação explicitamente, nunca simular hardware ou declarar comparador exato não observado. Validação source structural, adversários receipt/timers/seed/manifests/software/provenance/counters/order/cleanup/timeout/cancel/cap/refusal e assets reais. ZIP local-loopback stdlib Python3, Chrome/Edge, sem npm/cargo no usuário, JSON download passivo sem upload automático; F9 testa entrada concreta e identidade pacote, README user e logs. Não exigir reexecutar 40 updates auditados como bloqueador da entrega; equivalência audit vs lean full na máquina física será PH04, não inferir hardware, speed ou qualidade formal do smoke. Permite primeiro piloto físico observado apenas, não benchmark qualificado. Auto, stable, EPI/MEPI intocados.",
         "Gate literal adicional prospectivo F9: test_browser.py abre o pacote exato no navegador, recusa GPU software pela entrada física, roda a rota stock software ring u2 lean como diagnóstico e comparadores completos Python/Rust com qualidade e paridade FP64; alias Python eventual somente para testar plumbing da UI, nunca crédito GPU/físico. Sem alterar a carga Q01 ou os aceites anteriores."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-WG-RVTPH03-F9-PACKAGE-GATE.md",
+      "assessed_commit": "e22c62057ab632d5f8aa863d500f02673bd5fc7b",
+      "acceptance_scope": "private_portable_q01_essential_engineering_actual_browser_software_refusal_stock_u2_and_complete_python_rust_quality_no_physical_or_qualification"
     },
     {
       "wp_id": "WP-P13-WG-RVTPH04-F9-PHYSICAL-RECEIPT",

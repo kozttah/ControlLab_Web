@@ -8395,6 +8395,30 @@
         "Exigir mesmo candidato exato de RVT03/RVT04 (engine e contrato; harness u40 prereg antes de avaliar u2 ou, se necessário, addendum prospectivo só F9 antes de primeira execução u40, source/manifest/hash proveniência e no regressões). Cada atualização do treino e final auditados: 40 actual teacher/permutation/Adam/scan/commit ordinal e hashes; mesmos gates numéricos RVT04 todos boundaries (sem escolher amostra post hoc); replay CPU independente com checkpoint e targets reais, p/m/v atol1e−5 rtol1e−4; raw FP64 primary + represented secondary+F32, no false negatives/unresolved, admissibilidade e in-domain, strict candidates e regret max1e−4/p951e−5, comparator independent, testemunho compacto nativo 9 words por linha e verificador independente de lanes/stage local regret, diagnóstico all_vjp suplementar separado, sem feedback ao treino. Prova real API de zero readback por chunk, memória/copies/writes/progresso/cleanup, todos faults e não vacuidade preservados; diagnóstico privado descartável e readback bounds prospectivos sem dar crédito de performance.",
         "Qualidade Q01: referência FP64 treinada produção (Q01 fonte e hashes exatos, todos 12/24 admissíveis chegada/permanência, zero falha não trivial por célula), comparar política real de enumeração diagnóstica com pesos finais reais GPU convertidos FP64; mesmas amostras e catálogo, sim dt.18/substeps3, chegada28s/post3s, oito finais todos incluindo heldout; todos estados/ações finite e admissíveis sem domain_exit/novas violações, chegada+permanência em cada mesma start; custo mediano+máximo≤1.05×ref+.18 por célula (report pilot/heldout separadamente), arrival time/outside_time/exits/trajectory hash. Sem usar rollout como alvo. Se baseline/infra não elegível então ND e sem promoção; se referência elegível e GPU falha em algum predicado científico, changes_requested/blocked/rejected com evidência, não alterar pesos/objetivo/threshold/work após resultado. Todas seis células e referência não trivial obrigatórias, separar u2 funcional e u40 qualidade, nenhuma conclusão sobre VANT pleno, hardware, ator, produção ou Auto. Ao final nova disposição do coordenador para ator ou medir físico; sem reabrir os WPs negativos."
       ]
+    },
+    {
+      "wp_id": "WP-P13-WG-RVT04D-F9-INIT-DIAG",
+      "front": "f9-integration-qa",
+      "phase": "V2.0-Phase-13",
+      "title": "Diagnóstico F9 de inicialização nativa seletiva após RVT04 A1 negativo (sem treino)",
+      "allowed_paths": [
+        "tests/performance/webgpu_rvi_selective_train/init_probe/",
+        ".github/workflows/wg-rvt-init-diagnostic.yml",
+        "docs/audits/FASE_13_RVT04_A1_NEGATIVO.md",
+        "docs/audits/handoffs/WP-P13-WG-RVT04D-F9-INIT-DIAG.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-RVT01-F1-TRAIN-SESSION",
+        "WP-P13-WG-RVT02-F6-TRAIN-ORACLE",
+        "WP-P13-WG-RVSP04-F9-REAL-WORKER"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/performance/webgpu_rvi_selective_train/init_probe/test_probe.py && npm --prefix web run typecheck && npm --prefix web run build && RVT_INIT_RECEIPT=/tmp/wg-rvt-init-receipt.json timeout 300s python tests/performance/webgpu_rvi_selective_train/init_probe/probe.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_VI_RESIDENTE_TREINO_SELETIVO.md",
+      "acceptance_requirements": [
+        "Diagnóstico exploratório único ring9 após RVT04 A1 0/6 literal por timeout pre-block; preserve candidato/origem e todos seis recibos negativos no documento aditivo. Novo gate não é A2, não alterar nenhuma fonte/pino/PREREG/workflow RVI/RVSP/RVT01..05, estado de aceites ou matemática. Fixture A1 exato, imports/artefatos nativos F1/F7/P03, build, software Worker, node/python/browser/Pyodide locks e flag iguais, 75s deadline absoluta, outer 300s, no treino, no dispatch/map e nenhum crédito científico. Manifesto aditivo com SOURCE_SHA256 histórico e cada novo arquivo. Um único dispatch autorizado após F9 GO; sem retry automático ou extensão de prazo.",
+        "Instrumentar native API no Worker dedicado via hooks independentes, observar start/end/error/elapsed limitado, seq bounded e identidade allowlisted adapter/device, primeiro e último buffer e module/compile/pipeline ordinais exatos. F1→allocation interval reportado; não inventar label dentro F1. Sessão aberta com mesma reserva/identidade inicial ou tipo timeout; provar fechamento dos objetos alocados/registro/proxies e zero teacher/Adam/checkpoint/dispatch/map, sem raw dados, shader/adapter strings ou tokens. Se timeout com exatamente um await nativo pendente observado, localizar estágio; se abertura completa não reproduzida ou intervalo host/ambiguidade, ND e WP PENDING, reportar sem afirmar causa nem aceitar. Nenhuma fase alterada, nenhum ajuste da carga, mesma matemática. Localização não prova causa subjacente do driver; qualquer futura tentativa RVT04 A2 requer correção causal concreta verificada, F9 GO e novos pins prospectivos (sem alterar deadlines/tolerâncias/workload). Nenhum ator/Auto/produto/físico/EPI/MEPI/stable."
+      ]
     }
   ],
   "audit_history": [

@@ -53,7 +53,7 @@
       "2026-12-24": 12,
       "2026-12-25": 4,
       "2026-12-26": 8,
-      "2026-12-27": 22
+      "2026-12-27": 23
     }
   },
   "audit_reference": {
@@ -8889,13 +8889,17 @@
         "WP-P13-WG-RVT02-F6-TRAIN-ORACLE",
         "WP-P13-WG-RVTPH02-F6-PRIVATE-COMPARATORS"
       ],
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/FASE_13_WEBGPU_RVA_FIXTURE_CRITIC_PORTAVEL.md",
       "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f6/test_webgpu_rvi_selective_train_reference.py tests/unit/f6/test_webgpu_rvt_physical_reference.py",
       "acceptance_requirements": [
         "Preservar original seis checkpoints Q01 fixos e verificá-los bit a bit, com seed0 compartilhado de RVA06E e demais packs f64 canônicos reproduzidos, cada um323 parâmetros; fresh stock real por seed com digest interno, TOL64 anterior sobre todos os parâmetros, exatos contadores de trabalho e teacher, demais diagnósticos, trajetórias e qualidade anteriores intactos; medição PH02 e pós-timer stock sem substituição, sem retune. Delta inverso reconstrói bytes dos dois testes históricos, manifests e código científico/guardas/allowlist intactos.",
         "F9 independente comprova todos seis hashes, reversões, ausência de alteração das demais funções/asserções e thresholds, literal inteiro local em CPU alternativa e CI B-sdp ordinário verde após correção. Nenhum GPU/novo ensaio científico/hardware, PH04, Auto, R80, stable, EPI/MEPI ou produto. RVA06 A3 continua pendente."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-WG-RVA06G-F6-CRITIC-FIXTURE-PORTABILITY.md",
+      "assessed_commit": "2847fbf26292ee71cdda29edaa0533f0ccaf3ce6",
+      "acceptance_scope": "test_only_critic_fixture_portability_six_pinned_checkpoints_fresh_stock_quality_ordinary_b_sdp_passed"
     }
   ],
   "audit_history": [

@@ -1,0 +1,127 @@
+name: Experimental RVT independent scan-split init preflight
+on:
+  workflow_dispatch:
+    inputs:
+      candidate_sha:
+        description: Reviewed correction preflight source commit SHA
+        required: true
+        type: string
+      candidate_tree:
+        description: Reviewed correction preflight exact tree SHA
+        required: true
+        type: string
+      preflight_manifest:
+        description: Reviewed correction preflight SOURCE_SHA256.txt SHA256
+        required: true
+        type: string
+permissions:
+  contents: read
+env:
+  CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+  CANDIDATE_TREE: ${{ inputs.candidate_tree }}
+  RVT_SCAN_PREFLIGHT_MANIFEST: ${{ inputs.preflight_manifest }}
+  ORIGINAL_SHA: dc25944878f141f6eadf477b25fcc770de4b9803
+  ORIGINAL_TREE: 557eff86ad8374147011cd35a1b8bbbedf6ce0e3
+  ORIGINAL_MANIFEST: 9fb666e65d3401105b622f662b6729a4bc133bb97d78d3f5317ffc37954b02c0
+  OPENBLAS_NUM_THREADS: '1'
+  OMP_NUM_THREADS: '1'
+  RUSTUP_TOOLCHAIN: '1.100.1'
+concurrency:
+  group: wg-rvt-init-correction
+  cancel-in-progress: false
+jobs:
+  ring9-scan-split-opening-only:
+    if: github.repository == 'kozttah/ControlLab_Web' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ env.CANDIDATE_SHA }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.22.1'
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12.14'
+      - name: Frozen correction preflight literal (no training)
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          export RVT_SCAN_PREFLIGHT_RECEIPT=/tmp/wg-rvt-scan-preflight-receipt.json
+          rm -f "$RVT_SCAN_PREFLIGHT_RECEIPT" "${RVT_SCAN_PREFLIGHT_RECEIPT%.json}.tmp"
+          trap 'rm -f "$RUNNER_TEMP"/wg-rvt-scan-preflight-*.private.log /tmp/rvt-scan-unused*.json' EXIT
+          public="$RUNNER_TEMP/wg-rvt-scan-public"
+          mkdir "$public"
+          printf '{"stage":"source","success":false,"science":false,"training":false}\n' > "$public/status.json"
+          [[ "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ && "$CANDIDATE_TREE" =~ ^[0-9a-f]{40}$ && "$RVT_SCAN_PREFLIGHT_MANIFEST" =~ ^[0-9a-f]{64}$ && "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          test "$(git write-tree)" = "$CANDIDATE_TREE"
+          test "$(git show -s --format=%T "$ORIGINAL_SHA")" = "$ORIGINAL_TREE"
+          git merge-base --is-ancestor "$CANDIDATE_SHA" "$GITHUB_SHA"
+          git merge-base --is-ancestor "$ORIGINAL_SHA" "$CANDIDATE_SHA"
+          test "$(git show "$GITHUB_SHA":.github/workflows/wg-rvt-init-correction.yml | sha256sum | cut -d' ' -f1)" = "$(sha256sum .github/workflows/wg-rvt-init-correction.yml | cut -d' ' -f1)"
+          base=tests/performance/webgpu_rvi_selective_train
+          test "$(sha256sum "$base/SOURCE_SHA256.txt" | cut -d' ' -f1)" = "$ORIGINAL_MANIFEST"
+          test "$(sha256sum "$base/scan_split_preflight/SOURCE_SHA256.txt" | cut -d' ' -f1)" = "$RVT_SCAN_PREFLIGHT_MANIFEST"
+          test "$(sha256sum "$base/init_probe/SOURCE_SHA256.txt" | cut -d' ' -f1)" = da165647c6564c416346480534d53d796cbdeae9370c112beb32ecc8312df9ab
+          sha256sum -c "$base/init_probe/SOURCE_SHA256.txt" > "$RUNNER_TEMP/wg-rvt-scan-preflight-original-diagnostic.private.log" 2>&1
+          sha256sum -c "$base/scan_split_preflight/SOURCE_SHA256.txt" > "$RUNNER_TEMP/wg-rvt-scan-preflight-source.private.log" 2>&1
+          git diff --quiet HEAD
+          run_stage() {
+            local stage="$1"; shift
+            local rc=0
+            printf '{"stage":"%s","success":false,"science":false,"training":false}\n' "$stage" > "$public/status.json"
+            "$@" > "$RUNNER_TEMP/wg-rvt-scan-preflight-$stage.private.log" 2>&1 || rc=$?
+            if [ "$rc" -ne 0 ]; then
+              if [ "$stage" = literal ] && [ -f "$RVT_SCAN_PREFLIGHT_RECEIPT" ]; then
+                test "$(wc -c < "$RVT_SCAN_PREFLIGHT_RECEIPT")" -le 16384
+                cp "$RVT_SCAN_PREFLIGHT_RECEIPT" "$public/receipt.json"
+              fi
+              printf '{"stage":"%s","returncode":%d,"success":false,"science":false,"training":false}\n' "$stage" "$rc" > "$public/status.json"
+              echo "Preflight stage $stage incomplete/ND; private log withheld"
+              exit "$rc"
+            fi
+          }
+          run_stage dependencies python -m pip install -r scripts/requirements-ci.lock -r scripts/requirements-browser.lock
+          run_stage browser-install python -m playwright install --with-deps chromium
+          run_stage rustup rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target wasm32-unknown-unknown
+          run_stage npm-ci npm --prefix web ci
+          acceptance="$(python - <<'PY'
+          import json
+          s=json.load(open('PROJECT_STATE.json')); w={x['wp_id']:x for x in s['work_packages']}
+          for id in ('WP-P13-WG-RVT03-F7-SELECTIVE-TRAIN','WP-P13-WG-RVT04-F9-REAL-TRAIN-U2','WP-P13-WG-RVT05-F9-QUALITY-U40','WP-P13-WG-RVT04E-F9-INIT-CORRECTION'):
+              assert w[id]['status']=='PENDING'
+          assert w['WP-P13-WG-RVT04D-F9-INIT-DIAG']['status']=='ACCEPTED_BY_F9'
+          cmd=w['WP-P13-WG-RVT04E-F9-INIT-CORRECTION']['acceptance_cmd']
+          assert cmd=='python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/performance/webgpu_rvi_selective_train/scan_split_preflight/test_probe.py && npm --prefix web run typecheck && node --test tests/unit/f7/webgpu_rvi_selective_train.test.ts tests/unit/f7/webgpu_rvi_selective.test.ts tests/unit/f7/webgpu_rvi_critic.test.ts tests/unit/f7/webgpu_rvi_kernel_async.test.ts && npm --prefix web run build && RVT_SCAN_PREFLIGHT_RECEIPT=/tmp/wg-rvt-scan-preflight-receipt.json timeout 300s python tests/performance/webgpu_rvi_selective_train/scan_split_preflight/probe.py'
+          print(cmd)
+          PY
+          )"
+          run_stage lint python -m ruff check "$base/scan_split_preflight"
+          run_stage literal bash -ec "$acceptance"
+          run_stage verify-release python scripts/build_release.py --verify
+          python - <<'PY'
+          import json,os
+          from pathlib import Path
+          raw=Path(os.environ['RVT_SCAN_PREFLIGHT_RECEIPT']).read_bytes();assert len(raw)<=16384
+          r=json.loads(raw)
+          assert r['success'] is True and r['science'] is r['training'] is False
+          assert r['outcome']=='initialized' and r['reason'] is None and r['opened'] is True
+          assert r['scope']=='private_software_scan_split_preflight_only' and r['profile']=='ring' and r['seed']==9
+          assert r['original_source']==os.environ['ORIGINAL_SHA'] and r['original_tree']==os.environ['ORIGINAL_TREE'] and r['original_manifest']==os.environ['ORIGINAL_MANIFEST']
+          assert r['preflight_manifest']==os.environ['RVT_SCAN_PREFLIGHT_MANIFEST']
+          r.update(source_sha=os.environ['CANDIDATE_SHA'],source_tree=os.environ['CANDIDATE_TREE'],dispatch_sha=os.environ['GITHUB_SHA'])
+          out=Path(os.environ['RUNNER_TEMP'])/'wg-rvt-scan-public'; data=json.dumps(r,allow_nan=False,separators=(',',':'))+'\n';assert len(data.encode())<=16384
+          (out/'receipt.json').write_text(data);(out/'status.json').write_text('{"stage":"complete","success":true,"science":false,"training":false}\n')
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: wg-rvt-scan-preflight-${{ github.run_id }}-${{ github.run_attempt }}-ring-9
+          path: ${{ runner.temp }}/wg-rvt-scan-public/
+          if-no-files-found: warn
+          retention-days: 7

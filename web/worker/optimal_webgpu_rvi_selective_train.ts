@@ -58,9 +58,9 @@ fn bit(v:f32)->bool{return v==0.||v==1.;}
 }
 `;}
 /** Metadata validation at the existing reduced progress boundary (prefix), not a CPU teacher read. */
-const verifyMetaWGSL=(k:number)=>`
-@group(0) @binding(6) var<storage,read> meta_current:array<f32>;
-@group(0) @binding(7) var<storage,read> witness:array<u32>;
+// Exact RVT04 A1 per-row validation body. Decouple it from the long serial scan
+// for backend compilation; no mathematical predicate or error order changes.
+const verifyMetaBody=(k:number)=>`
 fn initial_cmd(i:u32)->vec2<f32>{
  var u=vec2<f32>(model[${k+40}u],model[${k+41}u]);
  if(i>0u){let j=(i-1u)/2u;u[j]=select(model[${k+36}u+j],model[${k+38}u+j],(i-1u)%2u==1u);}
@@ -116,13 +116,36 @@ fn verify_meta(i:u32)->u32{
  return select(16u,0u,ok);
 }
 `;
+/** Writing codes is independent of sticky pr[11]. The following serial scan
+ * consumes only this exact prefix, preserving the first malformed return and
+ * coherent unresolved count/continue. No parallel error atomics are allowed.
+ */
+function validationShader(k:number){return `
+@group(0) @binding(0) var<storage,read> cur:array<f32>;
+@group(0) @binding(1) var<storage,read> states:array<f32>;
+@group(0) @binding(2) var<storage,read> model:array<f32>;
+@group(0) @binding(3) var<storage,read> meta_current:array<f32>;
+@group(0) @binding(4) var<storage,read> witness:array<u32>;
+@group(0) @binding(5) var<storage,read_write> pr:array<atomic<u32>>;
+@group(0) @binding(6) var<storage,read_write> validation_codes:array<u32>;
+${finiteWGSL}
+${verifyMetaBody(k)}
+@compute @workgroup_size(64) fn validate_meta_rows(@builtin(global_invocation_id) id:vec3u){
+ let total=atomicLoad(&pr[0]);if(total>${S}u||id.x>=total){return;}
+ validation_codes[id.x]=verify_meta(id.x);
+}
+`;}
+const validationBindings=`
+@group(0) @binding(6) var<storage,read> meta_current:array<f32>;
+@group(0) @binding(7) var<storage,read> validation_codes:array<u32>;
+`;
 export function prepareSelectiveTrainingShaders(k:number){
  const stock=prepareRVITrainingShaders(k);
- let scan=replaceExactly(stock.scan,"@compute @workgroup_size(1) fn scan(){",verifyMetaWGSL(k)+"\n@compute @workgroup_size(1) fn scan(){");
+ let scan=replaceExactly(stock.scan,"@compute @workgroup_size(1) fn scan(){",validationBindings+"\n@compute @workgroup_size(1) fn scan(){");
  scan=replaceExactly(scan," var ni=0u;var nd=0u;var nvi=0u;var nvf=0u;"," var ni=0u;var nd=0u;var nvi=0u;var nvf=0u;var gc:array<u32,6>;");
- scan=replaceExactly(scan,"  if(!ok){atomicOr(&pr[11],1u);return;}","  let ms=verify_meta(i);if(ms==16u){atomicOr(&pr[11],16u);return;}if(ms==8u){gc[4]++;atomicOr(&pr[11],8u);continue;}\n  let st=u32(meta_current[100u*i]);gc[st]++;if(st==3u&&(meta_current[100u*i+9u]!=meta_current[100u*i+11u]||meta_current[100u*i+10u]!=meta_current[100u*i+12u])){gc[5]++;}\n  if(!ok){atomicOr(&pr[11],1u);return;}");
+ scan=replaceExactly(scan,"  if(!ok){atomicOr(&pr[11],1u);return;}","  let ms=validation_codes[i];if(ms!=0u&&ms!=8u){atomicOr(&pr[11],16u);return;}if(ms==8u){gc[4]++;atomicOr(&pr[11],8u);continue;}\n  let st=u32(meta_current[100u*i]);gc[st]++;if(st==3u&&(meta_current[100u*i+9u]!=meta_current[100u*i+11u]||meta_current[100u*i+10u]!=meta_current[100u*i+12u])){gc[5]++;}\n  if(!ok){atomicOr(&pr[11],1u);return;}");
  scan=replaceExactly(scan," atomicStore(&pr[12],ni);"," for(var j=0u;j<6u;j++){atomicStore(&pr[18u+j],gc[j]);}\n atomicStore(&pr[12],ni);");
- return {...stock,scan,witness:witnessShader(k)};
+ return {...stock,scan,witness:witnessShader(k),validate:validationShader(k)};
 }
 export const rvtiSizes=(k:number)=>[4+32*C,4*(k+366),112*C,512*C,180*C,8*(k+46),400*C,6*S*4,28*S*4,28*S*4,N*4,N*4,(3*P+B)*4,B*P*4,P*4,128,128,PACK_BYTES,PACK_BYTES,400*S,36*S] as const;
 function checkPlan(device:Device,plan:LimitsPlan,k:number){
@@ -217,7 +240,7 @@ type Buffers={split:Buffer;current:Buffer;previous:Buffer;active:Buffer;perm:Buf
 export class SelectiveTrainingResident {
  private readonly device:Device;private readonly kernel:TrainingKernel;private readonly signal?:AbortSignal;private readonly timeoutMs:number;private readonly graphNodes:number;private readonly updatesLimit:number;private readonly allocations:Buffer[]=[];private buffers!:Buffers;private readonly ops:Record<string,Work>={};private closed=false;private initialized=false;
  private clock=0;private committed=0;private processed=0;private batches=0;private active=0;
- readonly counters={allocatedBytes:0,buffersCreated:0,buffersDestroyed:0,pipelineCreates:0,writes:0,uploadBytes:0,submits:0,dispatches:0,copies:0,copyBytes:0,teacherChunks:0,teacherDispatches:0,witnessDispatches:0,witnessDiagnosticReads:0,witnessDiagnosticBytes:0,frozenCopies:0,teacherRetentions:0,minibatches:0,progressPackets:0,progressBytes:0,checkpointReads:0,checkpointBytes:0,diagnosticReads:0,diagnosticBytes:0,maps:0};
+ readonly counters={allocatedBytes:0,buffersCreated:0,buffersDestroyed:0,pipelineCreates:0,writes:0,uploadBytes:0,submits:0,dispatches:0,copies:0,copyBytes:0,teacherChunks:0,teacherDispatches:0,witnessDispatches:0,validatorDispatches:0,witnessDiagnosticReads:0,witnessDiagnosticBytes:0,frozenCopies:0,teacherRetentions:0,minibatches:0,progressPackets:0,progressBytes:0,checkpointReads:0,checkpointBytes:0,diagnosticReads:0,diagnosticBytes:0,maps:0};
  constructor(device:Device,kernel:TrainingKernel,plan:LimitsPlan,splits:Float32Array,initial:Float32Array,updatesLimit:2|40,signal?:AbortSignal,timeoutMs=30000){
   this.device=device;this.kernel=kernel;this.signal=signal;this.timeoutMs=timeoutMs;this.graphNodes=plan.graph_nodes;this.updatesLimit=updatesLimit;
   checkPlan(device,plan,this.graphNodes);requireThat(kernel.maxRows===C&&[2,40].includes(updatesLimit)&&splits instanceof Float32Array&&splits.length===6*S&&splits.every(Number.isFinite)&&initial instanceof Float32Array&&initial.length===3*P&&initial.every(Number.isFinite));
@@ -239,7 +262,10 @@ export class SelectiveTrainingResident {
   this.check();requireThat(!this.initialized);const b=this.buffers,g=this.kernel.trainingBuffers(),shaders=prepareSelectiveTrainingShaders(this.graphNodes);
   const entries:[string,string,Buffer[],string[]][]=[
    ["pack_witness",shaders.witness,[g.input,g.model,g.output,g.scratch,g.metadata,b.progress,b.witness],["r","r","r","r","r","w","w"]],
-   ["scan",shaders.scan,[b.current,b.previous,b.active,b.progress,b.split,g.model,b.metadata,b.witness],["r","r","w","w","r","r","r","r"]],
+   // Teacher validation uses the first S words of the existing regression scratch.
+   // Regression subsequently overwrites every count*P word before Adam reads.
+   ["validate_meta_rows",shaders.validate,[b.current,b.split,g.model,b.metadata,b.witness,b.progress,b.gradient],["r","r","r","r","r","w","w"]],
+   ["scan",shaders.scan,[b.current,b.previous,b.active,b.progress,b.split,g.model,b.metadata,b.gradient],["r","r","w","w","r","r","r","r"]],
    ["regression",shaders.regression,[b.split,b.current,b.active,b.perm,b.network,g.model,b.gradient,b.progress],["r","r","r","r","w","r","w","w"]],
    ["adam",shaders.adam,[b.network,b.gradient,b.sum,b.progress],["w","r","w","w"]],
    ["pack",shaders.pack,[b.network,b.current,b.pack,b.progress],["r","r","w","w"]]];
@@ -299,7 +325,11 @@ export class SelectiveTrainingResident {
   this.check();const b=this.buffers;
   return this.kernel.trainingOperation(this.signal,this.timeoutMs,async(wait,check)=>{
    check();const e=this.device.createCommandEncoder();
-   if(scan){this.write(b.progress,0,Uint32Array.of(this.processed,Number(this.committed>0)));this.pass(e,"scan",1);}
+   if(scan){
+    this.write(b.progress,0,Uint32Array.of(this.processed,Number(this.committed>0)));
+    this.pass(e,"validate_meta_rows",Math.ceil(this.processed/64));this.counters.validatorDispatches++;
+    this.pass(e,"scan",1);
+   }
    this.copy(e,b.progress,0,b.progressMap,0,PROGRESS_WORDS*4);this.submit(e);
    const bytes=await this.map(wait,check,b.progressMap,PROGRESS_WORDS*4);this.counters.progressPackets++;this.counters.progressBytes+=bytes.byteLength;
    const p=new Uint32Array(bytes),f=new Float32Array(bytes);

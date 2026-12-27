@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import {createHash} from "node:crypto";
 import {prepare,type Model,type Device,RVIError,GREEDY_STAGES} from "../../../web/worker/optimal_webgpu_rvi_kernel.ts";
 import {prepareSelective,RVSPUncertain} from "../../../web/worker/optimal_webgpu_rvi_selective.ts";
 import {prepareRVITrainingShaders} from "../../../web/worker/optimal_webgpu_rvi_train.ts";
@@ -21,32 +22,48 @@ function fixture(){
 }
 type Mem={data:ArrayBuffer;destroy:()=>void;mapAsync:()=>Promise<void>;getMappedRange:(o:number,n:number)=>ArrayBuffer;unmap:()=>void};
 function deviceDouble(){
- let destroyed=0,maps=0,mode="normal",lose!:()=>void;
- const lost=new Promise<void>(r=>{lose=r;}),events:string[]=[],buffers:Mem[]=[];
+ let destroyed=0,maps=0,mode="normal",activeLimit=65,lose!:()=>void;
+ const lost=new Promise<void>(r=>{lose=r;}),events:string[]=[],buffers:Mem[]=[],dispatchRoster:{name:string;x:number;y:number;binding:number[]}[]=[],validatorPrefixes:number[]=[],regCounts:number[]=[];
  const device={
   limits:{maxBufferSize:96*1024**2,maxStorageBufferBindingSize:96*1024**2,maxStorageBuffersPerShaderStage:8,maxComputeInvocationsPerWorkgroup:64,maxComputeWorkgroupSizeX:64,maxComputeWorkgroupsPerDimension:65535},
   lost,
   queue:{writeBuffer:(b:Mem,o:number,a:Float32Array|Uint32Array)=>{events.push("write");new Uint8Array(b.data,o,a.byteLength).set(new Uint8Array(a.buffer,a.byteOffset,a.byteLength));},submit:(ops:(()=>void)[][])=>{events.push("submit");ops.flat().forEach(f=>f());}},
   createBuffer:({size}:{size:number})=>{const b:Mem={data:new ArrayBuffer(size),destroy:()=>{destroyed++;},mapAsync:()=>{maps++;events.push("map");if(mode==="hold")return new Promise<void>(()=>{});return Promise.resolve();},getMappedRange:(o,n)=>b.data.slice(o,o+n),unmap:()=>{events.push("unmap");}};buffers.push(b);return b;},
-  createShaderModule:()=>({getCompilationInfo:async()=>({messages:[]})}),createBindGroupLayout:()=>({}),createPipelineLayout:()=>({}),createBindGroup:()=>({}),createComputePipelineAsync:async({compute}:{compute:{entryPoint:string}})=>compute.entryPoint,
-  createCommandEncoder:()=>{const ops:(()=>void)[]=[];return {beginComputePass:()=>{let name="";return {setPipeline:(p:string)=>{name=p;},setBindGroup:()=>{},dispatchWorkgroups:()=>{ops.push(()=>{events.push(name);
-    // Lifecycle double only: scan progress packets, no shader/math emulation.
-    if(name==="scan"){const p=new Uint32Array(buffers[15].data);p[18]=p[0];if(mode==="uncertain"){p[18]=0;p[22]=p[0];p[11]=8;}if(mode==="spoof"){p[11]=8;}if(mode==="bad_counts"){p[18]=0;p[22]=p[0];p[14]=1;p[11]=8;}if(mode==="bad_prefix"){p[18]=0;p[22]=p[0];p[0]--;p[11]=8;}if(mode==="malformed"){p[11]=16;}}
+  createShaderModule:()=>({getCompilationInfo:async()=>({messages:[]})}),createBindGroupLayout:()=>({}),createPipelineLayout:()=>({}),createBindGroup:({entries}:{entries:{resource:{buffer:Mem}}[]})=>entries.map(e=>buffers.indexOf(e.resource.buffer)),createComputePipelineAsync:async({compute}:{compute:{entryPoint:string}})=>compute.entryPoint,
+  createCommandEncoder:()=>{const ops:(()=>void)[]=[];return {beginComputePass:()=>{let name="",binding:number[]=[];return {setPipeline:(p:string)=>{name=p;},setBindGroup:(_:number,b:number[])=>{binding=b;},dispatchWorkgroups:(x:number,y=1)=>{ops.push(()=>{events.push(name);dispatchRoster.push({name,x,y,binding});
+    // Lifecycle double only: model alias overwrite and progress packets, not native shader/math.
+    const p=new Uint32Array(buffers[15].data),codes=new Uint32Array(buffers[13].data);
+    if(name==="validate_meta_rows"){
+     assert.deepEqual(binding,[8,7,1,19,20,15,13]);assert.equal(x,Math.ceil(p[0]/64));
+     validatorPrefixes.push(p[0]);codes.fill(mode==="uncertain"?8:mode==="malformed"?16:mode==="unknown"?7:0,0,p[0]);
+    }
+    if(name==="scan"){
+     assert.deepEqual(binding,[8,9,10,15,7,1,19,13]);const code=mode==="uncertain"?8:mode==="malformed"?16:mode==="unknown"?7:0;
+     assert.ok(codes.subarray(0,p[0]).every(v=>v===code),"validator overwrites every prefix row before scan");
+     p[18]=p[0];
+     if(mode==="active"){
+      p[8]=Math.min(activeLimit,p[0]);p[9]=Math.max(0,p[0]-N);p[18]=0;p[20]=p[0];p[12]=p[0];p[14]=p[15]=p[0];
+     }
+     if(mode==="uncertain"){p[18]=0;p[22]=p[0];p[11]=8;}if(mode==="spoof"){p[11]=8;}if(mode==="bad_counts"){p[18]=0;p[22]=p[0];p[14]=1;p[11]=8;}if(mode==="bad_prefix"){p[18]=0;p[22]=p[0];p[0]--;p[11]=8;}if(mode==="malformed"||mode==="unknown"){p[11]=16;}
+    }
+    if(name==="regression"){assert.deepEqual(binding,[7,8,10,11,12,1,13,15]);new Float32Array(buffers[13].data).fill(.25,0,p[3]*P);regCounts.push(p[3]);}
+    if(name==="adam"){assert.deepEqual(binding,[12,13,14,15]);assert.ok(new Float32Array(buffers[13].data).subarray(0,p[3]*P).every(v=>v===.25),"alias overwritten by regression before Adam reads");p[16]++;}
    });},end:()=>{}};},
    copyBufferToBuffer:(a:Mem,ao:number,b:Mem,bo:number,n:number)=>ops.push(()=>{events.push("copy");new Uint8Array(b.data,bo,n).set(new Uint8Array(a.data,ao,n));}),finish:()=>ops};},destroy:()=>{}
  };
- return {device:device as unknown as Device,events,buffers,get destroyed(){return destroyed;},get maps(){return maps;},mode:(v:string)=>{mode=v;},lose};
+ return {device:device as unknown as Device,events,buffers,dispatchRoster,validatorPrefixes,regCounts,activeLimit:(v:number)=>{activeLimit=v;},get destroyed(){return destroyed;},get maps(){return maps;},mode:(v:string)=>{mode=v;},lose};
 }
 const reason=(x:string)=>(e:unknown)=>e instanceof RVIError&&e.reason===x;
 test("RVT imports exact P03 modules and RVI04 numeric shaders, scan adds only witness validation",()=>{
  const {prepared,model}=fixture();const stock=prepare(model),old=prepareRVITrainingShaders(1),next=prepareSelectiveTrainingShaders(1);
  assert.equal(prepared.modules.score,stock.modules.score);assert.equal(prepared.modules.reduce,stock.modules.reduce);
  for(const k of ["regression","adam","pack"] as const)assert.equal(next[k],old[k]);
- assert.ok(next.scan.includes("verify_meta(i)")&&next.scan.includes("atomicOr(&pr[11],8u)")&&next.scan.includes("gc[5]++"));
+ assert.ok(!next.scan.includes("verify_meta")&&next.scan.includes("validation_codes[i]")&&next.scan.includes("if(ms!=0u&&ms!=8u)")&&next.scan.includes("atomicOr(&pr[11],8u)")&&next.scan.includes("gc[5]++"));
+ assert.ok(next.validate.includes("validation_codes[id.x]=verify_meta(id.x)")&&next.validate.includes("total>1632u||id.x>=total")&&!next.validate.includes("atomicOr("));
  assert.ok(next.witness.includes("witness[w+j]=bitcast<u32>(score)")&&next.witness.includes("scratch[p+44u]==f32(last_ord)"));
  assert.ok(next.witness.includes("off>1632u||count>1632u-off")&&next.witness.includes("guard_meta[m+3u]==scratch[i+3u]")&&next.witness.includes("teacher_out[q+21u]==scratch[f+3u]"));
  // Lexical canary only: actual retained-command tamper is independently tested on native WebGPU by F9.
- assert.ok(next.scan.includes("let init_u=initial_cmd(initial)")&&next.scan.includes("meta_current[m+3u]==init_u[0]")&&next.scan.includes("cur[o+21u]==last_u[0]"));
+ assert.ok(next.validate.includes("let init_u=initial_cmd(initial)")&&next.validate.includes("meta_current[m+3u]==init_u[0]")&&next.validate.includes("cur[o+21u]==last_u[0]"));
  const reserved=new Set(("NULL Self abstract active alignas alignof as asm asm_fragment async attribute auto await become cast catch class co_await co_return co_yield coherent column_major common compile compile_fragment concept const_cast consteval constexpr constinit crate debugger decltype delete demote demote_to_helper do dynamic_cast enum explicit export extends extern external fallthrough filter final finally friend from fxgroup get goto groupshared highp impl implements import inline instanceof interface layout lowp macro macro_rules match mediump meta mod module move mut mutable namespace new nil noexcept noinline nointerpolation non_coherent noncoherent noperspective null nullptr of operator package packoffset partition pass patch pixelfragment precise precision premerge priv protected pub public readonly ref regardless register reinterpret_cast require resource restrict self set shared sizeof smooth snorm static static_assert static_cast std subroutine super target template this thread_local throw trait try type typedef typeid typename typeof union unless unorm unsafe unsized use using varying virtual volatile wgsl where with writeonly yield").split(" "));
  for(const shader of Object.values(next)){const tokens=shader.replace(/\/\*[\s\S]*?\*\//g,"").replace(/\/\/[^\n]*/g,"").match(/\b[A-Za-z_][A-Za-z_0-9]*\b/g)??[];assert.deepEqual(tokens.filter(word=>reserved.has(word)),[]);}
 });
@@ -63,11 +80,73 @@ test("all allocations, exact signed bits, six selective passes then witness, no 
   await r.trainer.beginTeacher();const start=g.events.length;
   await r.trainer.teacherChunk(0,256);
   assert.deepEqual(g.events.slice(start),["write","write","submit","copy",...GREEDY_STAGES.map(x=>x.name),"pack_witness","copy","copy","copy"]);
-  assert.equal(g.maps,0);const p=await r.trainer.progress(true);assert.equal(p.noProposal,256);assert.equal(p.processed,256);assert.equal(g.maps,1);
-  assert.equal(r.kernel.counters.pipelineCreates,4);assert.equal(r.trainer.counters.pipelineCreates,5);
+  assert.equal(g.maps,0);const ps=g.events.length;const p=await r.trainer.progress(true);assert.equal(p.noProposal,256);assert.equal(p.processed,256);assert.equal(g.maps,1);
+  assert.deepEqual(g.events.slice(ps),["write","submit","validate_meta_rows","scan","copy","map","unmap"]);
+  assert.deepEqual(g.validatorPrefixes,[256]);assert.equal(r.trainer.counters.validatorDispatches,1);
+  assert.equal(r.kernel.counters.pipelineCreates,4);assert.equal(r.trainer.counters.pipelineCreates,6);
   assert.equal(r.trainer.counters.teacherDispatches,6);assert.equal(r.trainer.counters.witnessDispatches,1);
  }finally{r.trainer.close();r.kernel.close();}
  assert.equal(g.destroyed,21);
+});
+test("RVT04E exact historic validation helper and deterministic scan-body substitution",()=>{
+ // SHA256 obtained independently from immutable A1 generated source for each K.
+ // The scan hash is A1 original entry body with exactly the code lookup + unknown-code guard substitution.
+ const expected=new Map<number,string[]>([
+  [70,["cb90a2afeb8862c66d620e78ed721b3034be643fcbd9896d484644c11ffd5c2c","765474915256905a2660033bf680130573dbd009dcbaa2196e7fa30d0f7bc738"]],
+  [79,["3184adbd21c721a83b83f334e4f4321471f7af75658118b840ab9ea46c67bf89","747a8af2931b267f6081aae45e85c0ca12484fb31a3aa6739df6bc568b14b664"]],
+  [90,["5cb0458920e82d6a0b2bb6f1e7d29b1ec2d60ea468abebc0fd3d093337458bdb","1363db6873fdcd60cf3b95b0f10a3a5c209a58f4511f5ba3cca78574989f46b2"]]
+ ]);
+ const sha=(text:string)=>createHash("sha256").update(text).digest("hex");
+ for(const [k,[h0,h1]] of expected){
+  const q=prepareSelectiveTrainingShaders(k),a=q.validate.slice(q.validate.indexOf("fn initial_cmd"),q.validate.indexOf("@compute @workgroup_size(64) fn validate_meta_rows")).trimEnd(),b=q.scan.slice(q.scan.indexOf("@compute @workgroup_size(1) fn scan()"));
+  assert.equal(sha(a),h0);assert.equal(sha(b),h1);
+  assert.equal(q.regression,prepareRVITrainingShaders(k).regression);assert.equal(q.adam,prepareRVITrainingShaders(k).adam);
+ }
+});
+test("same existing gradient allocation reused for every processed prefix including final train-only",async()=>{
+ const g=deviceDouble(),r=await opened(g),codes=new Uint32Array(g.buffers[13].data);
+ try{
+  codes.fill(0xffffffff);await r.trainer.beginTeacher();
+  for(let off=0;off<1280;off+=C)await r.trainer.teacherChunk(off,C);
+  await r.trainer.progress(true);assert.ok(codes.subarray(0,1280).every(v=>v===0));assert.equal(codes[1280],0xffffffff);
+  codes.fill(0xffffffff);await r.trainer.teacherChunk(1280,C);await r.trainer.teacherChunk(N,V);await r.trainer.progress(true);
+  assert.ok(codes.subarray(0,S).every(v=>v===0));assert.equal(codes[S],0xffffffff);
+  codes.fill(0xffffffff);await r.trainer.beginTeacher();for(let off=0;off<N;off+=C)await r.trainer.teacherChunk(off,C);
+  await r.trainer.progress(true);assert.ok(codes.subarray(0,N).every(v=>v===0));assert.equal(codes[N],0xffffffff);
+  assert.deepEqual(g.validatorPrefixes,[1280,S,N]);assert.deepEqual(g.dispatchRoster.filter(x=>x.name==="validate_meta_rows").map(x=>x.x),[20,26,24]);
+  assert.equal(r.trainer.counters.validatorDispatches,3);assert.equal(g.maps,3);assert.equal(g.buffers.length,21);
+ }finally{r.trainer.close();r.kernel.close();}
+ assert.equal(g.destroyed,21);
+});
+test("sticky prior error still overwrites the entire prefix before ordered scan refuses",async()=>{
+ const g=deviceDouble(),r=await opened(g),codes=new Uint32Array(g.buffers[13].data),pr=new Uint32Array(g.buffers[15].data);
+ try{
+  await r.trainer.beginTeacher();await r.trainer.teacherChunk(0,C);codes.fill(0xffffffff);pr[11]=1;
+  await assert.rejects(r.trainer.progress(true),reason("invalid_readback"));
+  assert.deepEqual(g.validatorPrefixes,[C]);assert.ok(codes.subarray(0,C).every(x=>x===0));assert.equal(codes[C],0xffffffff);
+  assert.equal(r.trainer.counters.minibatches,0);assert.equal(r.trainer.counters.checkpointReads,0);
+ }finally{r.trainer.close();r.kernel.close();}
+});
+for(const limit of [65,127])test("regression overwrites alias before Adam including short batch "+limit,async()=>{
+ const g=deviceDouble(),r=await opened(g);g.mode("active");g.activeLimit(limit);
+ try{
+  await r.trainer.beginTeacher();for(let off=0;off<S;off+=C)await r.trainer.teacherChunk(off,Math.min(C,S-off));
+  const p=await r.trainer.progress(true);assert.equal(p.active,limit);r.trainer.setPermutation(Array.from({length:limit},(_,i)=>i));
+  const scratch=new Uint32Array(g.buffers[13].data);scratch.fill(0xffffffff);
+  await r.trainer.minibatch(0,64);await r.trainer.progress(false);
+  scratch.fill(0xffffffff);await r.trainer.minibatch(64,limit-64);await r.trainer.progress(false);
+  assert.deepEqual(g.regCounts,[64,limit-64]);assert.equal(g.validatorPrefixes.length,1);assert.equal(r.trainer.counters.validatorDispatches,1);assert.equal(g.maps,3);
+  assert.equal(scratch[(limit-64)*P],0xffffffff,"tail untouched and outside Adam read prefix");
+ }finally{r.trainer.close();r.kernel.close();}
+ assert.equal(g.destroyed,21);
+});
+test("exact stock regression writes all P slots and ordered Adam reads only count*P",()=>{
+ const q=prepareRVITrainingShaders(79);
+ for(const fragment of ["grad[off+14u*i+a]","grad[off+84u+a]","grad[off+98u+14u*i+a]","grad[off+294u+a]","grad[off+308u+a]","grad[off+322u]"])assert.ok(q.regression.includes(fragment));
+ assert.ok(q.adam.includes("for(var j=0u;j<count;j++){g+=grad[j*323u+i];}")&&q.adam.includes("atomicLoad(&pr[11])!=0u"));
+ const indexes=[];for(let a=0;a<14;a++){for(let i=0;i<6;i++)indexes.push(14*i+a);indexes.push(84+a);for(let i=0;i<14;i++)indexes.push(98+14*i+a);indexes.push(294+a,308+a);}indexes.push(322);
+ assert.deepEqual(indexes.sort((a,b)=>a-b),Array.from({length:P},(_,i)=>i));
+ for(let count=1;count<=64;count++){const written=new Set<number>();for(let j=0;j<count;j++)for(const i of indexes)written.add(j*P+i);assert.equal(written.size,count*P);for(let i=0;i<count*P;i++)assert.ok(written.has(i));}
 });
 for(const failure of ["bindings","groups","cap"] as const)test("refuse before first allocation "+failure,()=>{
  const g=deviceDouble(),f=fixture();if(failure==="bindings")g.device.limits.maxStorageBuffersPerShaderStage=7;
@@ -75,7 +154,7 @@ for(const failure of ["bindings","groups","cap"] as const)test("refuse before fi
  assert.throws(()=>createSelectiveTrainer({device:g.device,...f,updates:2,runTimeoutMs:30000}),reason("resource_limit"));
  assert.equal(g.buffers.length,0);
 });
-for(const mode of ["uncertain","spoof","bad_counts","bad_prefix","malformed"] as const)test("guard progress rejects before optimizer "+mode,async()=>{
+for(const mode of ["uncertain","spoof","bad_counts","bad_prefix","malformed","unknown"] as const)test("guard progress rejects before optimizer "+mode,async()=>{
  const g=deviceDouble(),r=await opened(g);
  try{await r.trainer.beginTeacher();await r.trainer.teacherChunk(0,C);g.mode(mode);
   await assert.rejects(r.trainer.progress(true),mode==="uncertain"?(e:unknown)=>e instanceof RVSPUncertain:reason("invalid_readback"));

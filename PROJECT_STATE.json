@@ -52,7 +52,8 @@
       "2026-12-23": 1,
       "2026-12-24": 12,
       "2026-12-25": 4,
-      "2026-12-26": 8
+      "2026-12-26": 8,
+      "2026-12-27": 1
     }
   },
   "audit_reference": {
@@ -8140,13 +8141,17 @@
         "WP-P13-WG-RVI01-F6-SCIENCE"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f6/test_webgpu_rvi_quality_reference.py",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/FASE_13_WEBGPU_VI_RESIDENTE_MODULAR.md",
       "acceptance_requirements": [
         "Nova referência exclusivamente CPU/FP64, não substituir ring/VANT históricos RVI04A, nem escolher casos após resultado. Prereg F9 / versão canônica no handoff Q01 antes de qualquer observação: modelo único não linear acoplado 6D2u f_i=−.9x_i+.65x_(i+2)+.65x_(i−2)+.10x_(i+1)+.10x_(i−1)+.05sin(x_(i+3))+.8u_(i mod2)−.1u_(1−i mod2), índices mod6; domínio/ação ±1, alvo caixa ±.3, nominal0, dt.18 RK4/1, unitário, MLP14–14, train_harmonic_vi critic_only=True engine=python FP64 original, 1536 treino/96 val batch64 block5 40 updates máximos sem GN/warmup, vi_tol0 e parada original (não forçar após plateau). Mesmos splits, RNG/SeedSequence/Adam/orçamento. Congelar DTO/hash/fonte/roster e condições exatas antes dos resultados, nenhum ajuste de modelo, seeds, estados/ações, custo, rede, catálogo, horizonte, tolerâncias ou workload.",
         "Piloto nas três seeds0,9,17 somente quatro starts: sinais s_even,s_odd∈{-1,+1}² em ordem lexicográfica, magnitude .5 nas duas paridades e vetor de perturbação transversal fixo [-.03,.02,.01,-.04,.02,.02]. Verificar disjunção com train/val por seed; executar referência/zero nos quatro starts de todas três células mesmo se uma falhar. Elegibilidade de piloto só se todos quatro chegam/permanecem/admissíveis em todas três seeds, zero não satisfaz todos quatro em cada e diagnósticos válidos. Se parcial/não elegível ou colisão/infra incompleta, registrar ND e parar, sem abrir resultados heldout. Após todos piloto elegíveis e congelamento confirmado sem ajuste, final CPU seeds7,23,41: quatro starts piloto mais quatro heldout, mesmo padrão de sinais, magnitude .65 nos pares/.4 nos ímpares mais vetor [.04,-.03,-.02,.01,-.02,.02], disjuntos entre si e train/val. Todas oito chegam/permanecem/admissíveis em cada seed final, especialmente quatro heldout; zero falha pelo menos um heldout em cada seed e todos diagnósticos válidos. Não explorar ou retunar holdout.",
         "Diagnóstico externo `_diagnose_meshless`/`_enumeration_catalog` produção FP64 action_points3 (3×3 ordem existente), dt.18, substeps3, janela chegada28s e permanência3s após primeiro contato, zero u=(0,0) no mesmo avaliador. Registrar chegada/reached, stayed, exits, outside_time, admissibilidade/finite/domínio, custo de chegada/tempo/resíduo, reason/clock/updates efetivos, máscaras, hashes do DTO/split/checkpoint/código e métricas/trajectória hash, piloto e heldout separados. Falha zero por domain_exit/no contact válida como contrafactual físico se integração correta, falha de infraestrutura não prova não trivialidade. Se referência final ineligível, preservar ND sem aceite de benchmark. Critério futuro (não executado aqui): comparar GPU/FP64 mesmos starts/catálogo/updates/stops e nenhuma violação nova, chegada/permanência todas oito, custo mediana e máximo≤1,05×ref+.18 por célula e heldout/piloto separadamente. Sem GPU/controle geral/desempenho/ator, somente benchmark elegível de referência após F9 independente positiva; não autoriza integração/u40 GPU."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-WG-RVSQ01-F6-QUALITY-REFERENCE.md",
+      "assessed_commit": "283bae7033feeae4f08517dff2004a307f556404",
+      "acceptance_scope": "cpu_fp64_nontrivial_reference_eligibility_only_no_gpu_actor_physical_product"
     },
     {
       "wp_id": "WP-P13-WG-RVSP01-F6-SELECTIVE-REFERENCE",

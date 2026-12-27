@@ -53,7 +53,7 @@
       "2026-12-24": 12,
       "2026-12-25": 4,
       "2026-12-26": 8,
-      "2026-12-27": 18
+      "2026-12-27": 19
     }
   },
   "audit_reference": {
@@ -8659,12 +8659,16 @@
         "WP-P13-WG-RVA04-F9-REAL-R"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && npm --prefix web run typecheck && node --test tests/unit/f7/webgpu_actor_r.test.ts && npm --prefix web run build",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/FASE_13_WEBGPU_ATOR_RESIDENTE.md",
       "acceptance_requirements": [
         "Implementar módulo privado R-only 6→14→14→2 ReLU/tanh, 338 params, init/treino por epoch com X/U/Q congelados no dispositivo, F1 identidade/ordem, p/m/v e Adam residentes, forward/VJP/redução/Adam em passes menores, nenhum download por minibatch nem CPU update; original MSE e grad absoluta R weight1, zero-grad skip, bias-correct Adam, tail, finite. Commit somente checkpoint completo com clock/sums/skip contadores, progress bounded, reserva e cancel/cleanup. Contrato F6 + F1, sem modificar arquivos RVT antigos e sem nova RPC pública. Candidato R3 pode ser preparado em paralelo a R4 após contratos; aceite exclusivo com R4 F9 independente no source/manifest exatos, sem alteração posterior. Sem afirmar integração crítica ou qualidade.",
         "Testar check de inputs shape/dtype/clip/finitude, identity/frozen hashes, cap e limits, índices e permutação originais, resident allocation once, native instrumentation, p/m/v/clock, no allzero update, cancellation/loss sem publicar parcial, zero PyProxy durante espera e cleanup. O gate não usa dados de rollout como treinamento."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-WG-RVA03-F7-R-KERNEL.md",
+      "assessed_commit": "375d61b5584c31e2a7c3dff2fbbf7353ae81ef62",
+      "acceptance_scope": "private_r2_actor_modular_resident_kernel_software_worker_numeric_and_lifecycle_no_hardware_composition_quality_or_auto"
     },
     {
       "wp_id": "WP-P13-WG-RVA06-F9-REAL-COMPOSE",

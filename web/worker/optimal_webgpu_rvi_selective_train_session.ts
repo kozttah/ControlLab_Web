@@ -215,6 +215,14 @@ export class PrivateRVTSession{
   catch(e){this.close(reasonOf(e));throw e;}finally{this.busy=false;}
  }
  // RVA05_COMPOSE_CONSUME_END
+ async consumeFinalTeacherR80(seed:number,consume:(lease:import("./optimal_webgpu_rvi_selective_train.ts").FinalTeacherLease,context:FinalTeacherContext)=>Promise<void>):Promise<void>{
+  this.live();ensure(!this.handoffConsumed&&this.done&&!this.busy&&!this.ticket&&this.updatesLimit===40&&this.checkpoint.update===40&&this.checkpoint.clock===960&&this.generation===40&&this.identity.profile==="q01"&&[0,9,17,7,23,41].includes(seed)&&this.identity.seed===seed&&digest(this.checkpoint.digest)&&this.finalProgress!==undefined&&typeof consume==="function");
+  this.handoffConsumed=true;this.busy=true;
+  const ctx=Object.freeze({owner:this.owner,sourceToken:this.token,checkpointDigest:this.checkpoint.digest as string,sourceIdentity:Object.freeze(owned(this.identity) as Obj)});
+  try{await this.pair.trainer.withFinalTeacherR80(this.finalProgress!,seed,async lease=>{this.live();await consume(lease,ctx);this.live();});}
+  catch(e){this.close(reasonOf(e));throw e;}finally{this.busy=false;}
+ }
+
  async diagnose(scores:number[],rows:number[]){
   this.live();ensure(!this.busy&&!this.done&&this.checkpoint.update===0);this.busy=true;
   try{return {...await this.pair.trainer.diagnose(scores,rows),counters:this.counters,softwareDiagnostic:this.softwareDiagnostic};}

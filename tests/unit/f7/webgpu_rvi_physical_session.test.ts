@@ -24,6 +24,10 @@ function historicalRVTSource(candidate:string):string{
   ["RVA05_COMPOSE_CONSUME"," ","2ca72e097653df5042c7e3bcfab865070c568b343c6dc1d73804d089da714145"],
  ];
  let old=candidate;
+ const marker=" async consumeFinalTeacherR80(",start=old.indexOf(marker),end=old.indexOf(" async diagnose(",start);
+ assert.ok(start>=0&&end>start);
+ const extra=old.slice(start,end);assert.equal(createHash("sha256").update(extra).digest("hex"),"d9db0cfde8888e629a1c5da120726b7702d39b3f8000b448ba55d64453a6518d");
+ old=old.slice(0,start)+old.slice(end);
  for(const [name,space,sha] of pins){
   const begin=space+"// "+name+"_BEGIN\n",end=space+"// "+name+"_END\n";
   assert.equal(old.split(begin).length,2);assert.equal(old.split(end).length,2);

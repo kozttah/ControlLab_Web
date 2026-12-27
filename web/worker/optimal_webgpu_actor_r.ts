@@ -7,6 +7,7 @@
  */
 import {RVIError,type Buffer,type Device,type Encoder,type Reason} from "./optimal_webgpu_rvi_kernel.ts";
 // RVA05_ACTOR_TRANSFER_IMPORT_BEGIN
+import {r80Roster} from "./optimal_webgpu_rvi_selective_train.ts";
 import {claimNativeTeacher,type NativeTeacherTransfer} from "./optimal_webgpu_rva_actor_handoff.ts";
 // RVA05_ACTOR_TRANSFER_IMPORT_END
 
@@ -40,7 +41,10 @@ type Inventory=Readonly<{name:string;size:number;usage:number}>;
 type Plan=Readonly<{totalBytes:number;deviceBytes:number;hostBytes:number;buffers:readonly Inventory[];auditWords:number}>;
 const rw=STORAGE|COPY_DST|COPY_SRC;
 export function actorRReservation(rows:number,audit=false):Plan {
- requireThat(Number.isSafeInteger(rows)&&rows>=1&&rows<=N&&typeof audit==="boolean");
+ requireThat(Number.isSafeInteger(rows)&&rows>=1&&rows<=N&&typeof audit==="boolean");return actorPlan(rows,audit);
+}
+export function actorR80Reservation(seed:number,audit=false):Plan{requireThat(typeof audit==="boolean");return actorPlan(r80Roster(seed)[0],audit);}
+function actorPlan(rows:number,audit:boolean):Plan {
  const batches=Math.ceil(rows/B), auditWords=audit?rows*ROW_AUDIT+batches*BATCH_AUDIT:0;
  const buffers:Inventory[]=[
   {name:"teacher",size:9*rows*4,usage:STORAGE|COPY_DST},
@@ -241,18 +245,23 @@ export class ResidentActorR {
  private readonly device:Device;private readonly audit:boolean;private readonly signal?:AbortSignal;private readonly timeoutMs:number;
  private readonly frozenScores:Float32Array;private readonly buffers=new Map<string,Buffer>();private readonly ops=new Map<string,Work>();
  private initialized=false;private closed=false;private lost=false;private busy=false;private stopPending?:((reason:Reason)=>void);
- private clock:number;private epoch=0;private lastState:Uint32Array;
+ private readonly maxClock:number;private readonly maxEpochs:number;private clock:number;private epoch=0;private lastState:Uint32Array;
  private readonly abort=()=>this.close();
  // RVA05_ACTOR_FACTORY_BEGIN
  static fromResidentTeacher(device:Device,inputs:ActorRTransferredInputs,options:ActorROptions,transfer:NativeTeacherTransfer):ResidentActorR{
   requireThat(transfer!==null&&typeof transfer==="object");return new ResidentActorR(device,inputs,options,transfer);
  }
+ static fromResidentTeacherR80(seed:number,device:Device,inputs:ActorRTransferredInputs,options:ActorROptions,transfer:NativeTeacherTransfer):ResidentActorR{
+  requireThat(transfer!==null&&typeof transfer==="object");return new ResidentActorR(device,inputs,options,transfer,seed);
+ }
  private transferred=false;
  get teacherTransferred(){return this.transferred;}
  // RVA05_ACTOR_FACTORY_END
- constructor(device:Device,inputs:ActorRInputs|ActorRTransferredInputs,options:ActorROptions,transfer?:NativeTeacherTransfer){
+ constructor(device:Device,inputs:ActorRInputs|ActorRTransferredInputs,options:ActorROptions,transfer?:NativeTeacherTransfer,r80Seed?:number){
   requireThat(inputs!==null&&typeof inputs==="object"&&options!==null&&typeof options==="object"&&(options.audit===undefined||typeof options.audit==="boolean"));
-  this.rows=inputs.rows;this.audit=options.audit===true;this.reservation=actorRReservation(this.rows,this.audit);
+  this.rows=inputs.rows;this.audit=options.audit===true;this.maxClock=r80Seed===undefined?MAX_CLOCK:1920;this.maxEpochs=r80Seed===undefined?MAX_EPOCHS:80;
+  requireThat(r80Seed===undefined||transfer!==undefined&&this.rows===r80Roster(r80Seed)[0]);
+  this.reservation=r80Seed===undefined?actorRReservation(this.rows,this.audit):actorR80Reservation(r80Seed,this.audit);
   this.signal=options.signal;this.timeoutMs=options.timeoutMs??30000;this.device=device;
   const {rows:n}=this,batches=Math.ceil(n/B),l=device.limits;
   requireThat(!this.signal?.aborted,"cancelled");
@@ -261,13 +270,13 @@ export class ResidentActorR {
   const limit=Math.min(l.maxBufferSize,l.maxStorageBufferBindingSize);
   requireThat(Number.isSafeInteger(limit)&&[l.maxBufferSize,l.maxStorageBufferBindingSize,l.maxStorageBuffersPerShaderStage,l.maxComputeInvocationsPerWorkgroup,l.maxComputeWorkgroupSizeX,l.maxComputeWorkgroupsPerDimension].every(Number.isSafeInteger)&&this.reservation.buffers.every(b=>b.size<=limit)
     &&l.maxStorageBuffersPerShaderStage>=(this.audit?7:6)&&l.maxComputeInvocationsPerWorkgroup>=64&&l.maxComputeWorkgroupSizeX>=64&&l.maxComputeWorkgroupsPerDimension>=Math.ceil(PACK/64),"resource_limit");
-  requireThat(hash(inputs.criticHash)&&hash(inputs.teacherHash)&&Number.isSafeInteger(inputs.clock)&&inputs.clock>=0&&inputs.clock+batches<=MAX_CLOCK
+  requireThat(hash(inputs.criticHash)&&hash(inputs.teacherHash)&&Number.isSafeInteger(inputs.clock)&&inputs.clock>=0&&inputs.clock+batches<=this.maxClock
     &&good(inputs.params,P)&&good(inputs.moments,P)&&good(inputs.variances,P)&&inputs.variances.every(x=>x>=0));
   // RVA05_ACTOR_TEACHER_VALIDATION_BEGIN
   const legacy=inputs as ActorRInputs;
   if(transfer===undefined)requireThat(good(legacy.states,n*6)&&legacy.states.every(x=>x>=-1&&x<=1)&&good(legacy.actions,n*2)&&legacy.actions.every(x=>x>=-1&&x<=1)
     &&good(legacy.scores,n)&&legacy.scores.every(x=>x>=0&&x<=1));
-  else requireThat(n===N&&inputs.clock===0);
+  else requireThat(n===(r80Seed===undefined?N:r80Roster(r80Seed)[0])&&inputs.clock===0);
   // RVA05_ACTOR_TEACHER_VALIDATION_END
   this.clock=inputs.clock;this.criticHash=inputs.criticHash;this.teacherHash=inputs.teacherHash;
   const network=new Float32Array(3*P);network.set(inputs.params);network.set(inputs.moments,P);network.set(inputs.variances,2*P);
@@ -276,7 +285,7 @@ export class ResidentActorR {
    // RVA05_ACTOR_TRANSFER_ALLOCATION_BEGIN
    let teacher:Float32Array|undefined;
    if(transfer!==undefined){
-    const owned=claimNativeTeacher(transfer,device,this.criticHash,this.teacherHash);
+    const owned=claimNativeTeacher(transfer,device,this.criticHash,this.teacherHash,r80Seed);
     this.buffers.set("teacher",owned.buffer);this.transferred=true;
     this.frozenScores=owned.scores;requireThat(good(this.frozenScores,n)&&this.frozenScores.every(x=>x>=0&&x<=1));
    }else{
@@ -378,7 +387,7 @@ export class ResidentActorR {
   this.check();requireThat(this.initialized&&!this.busy);
   requireThat(order instanceof Uint32Array&&order.length===this.rows&&order.every(v=>v<this.rows)&&new Set(order).size===this.rows);
   const permutation=order.slice(),batches=Math.ceil(this.rows/B);
-  requireThat(this.clock+batches<=MAX_CLOCK&&this.epoch<MAX_EPOCHS);
+  requireThat(this.clock+batches<=this.maxClock&&this.epoch<this.maxEpochs);
   return this.bounded(async(wait,check)=>{
    const p=new Uint32Array(W),f=new Float32Array(p.buffer);
    p[0]=this.rows;p[2]=p[3]=this.clock;f[10]=1e30;

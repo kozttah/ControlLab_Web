@@ -239,7 +239,12 @@ type Buffers={split:Buffer;current:Buffer;previous:Buffer;active:Buffer;perm:Buf
 
 // RVA05_COMPOSE_LEASE_TYPES_BEGIN
 /** Scoped native read-only source handles. Only the composition module consumes them. */
+// RVA07C private profile roster (historical RVT05 final teacher, not new outputs).
+export const R80_FINAL_ROSTER=Object.freeze({0:Object.freeze([1534,3102] as const),9:Object.freeze([1535,3138] as const),17:Object.freeze([1534,3141] as const),7:Object.freeze([1534,3126] as const),23:Object.freeze([1535,3126] as const),41:Object.freeze([1535,3138] as const)});
+export const R80_TOTAL_MS=84*75000;
+export function r80Roster(seed:number){requireThat(Number.isSafeInteger(seed)&&Object.prototype.hasOwnProperty.call(R80_FINAL_ROSTER,seed));return R80_FINAL_ROSTER[seed as keyof typeof R80_FINAL_ROSTER];}
 export type FinalTeacherLease=Readonly<{
+ r80Seed?:number;
  device:Device;split:Buffer;current:Buffer;active:Buffer;network:Buffer;model:Buffer;metadata:Buffer;
  progress:Readonly<Progress>;signal?:AbortSignal;
  check:()=>void;wait:<T>(p:Promise<T>)=>Promise<T>;
@@ -402,6 +407,24 @@ export class SelectiveTrainingResident {
   });
  }
  // RVA05_COMPOSE_LEASE_METHOD_END
+ /** R80 exclusively locks the completed source at the enclosing session. The
+  * original per-native-operation limits remain; this passive lease has finite
+  * total and per-await deadline, cancellation and actual device-loss race. */
+ async withFinalTeacherR80(p:Progress,seed:number,consume:(lease:FinalTeacherLease)=>Promise<void>):Promise<void>{
+  this.check();const [a,descent]=r80Roster(seed);
+  requireThat(!this.finalLeaseConsumed&&this.initialized&&this.graphNodes===90&&this.updatesLimit===40&&this.committed===40&&this.clock===960&&this.processed===N&&this.active===a&&this.batches===0
+   &&p.processed===N&&p.active===a&&p.validation===0&&p.batches===0&&p.updates===40&&p.clock===960&&p.error===0&&p.initial===7680&&p.descent===descent&&p.initialVjp===a&&p.finalVjp===a&&p.noProposal===N-a&&p.unresolved===0&&p.disagreement===0&&typeof consume==="function");
+  this.finalLeaseConsumed=true;const b=this.buffers,g=this.kernel.trainingBuffers(),deadline=performance.now()+R80_TOTAL_MS;
+  let alive=true,stopped:Reason|undefined,stop!:(reason:Reason)=>void;const interrupted=new Promise<never>((_,reject)=>{stop=reason=>{if(alive&&!stopped){stopped=reason;reject(new RVIError(reason));}};});
+  const cancel=()=>stop("cancelled");this.signal?.addEventListener("abort",cancel,{once:true});
+  const lost=()=>{if(alive)stop("device_lost");};void this.device.lost.then(lost,lost);
+  const total=setTimeout(()=>stop("timeout"),R80_TOTAL_MS);
+  const check=()=>{requireThat(alive,"closed");if(stopped)throw new RVIError(stopped);this.check();requireThat(performance.now()<deadline,"timeout");};
+  const wait=<T>(pending:Promise<T>):Promise<T>=>{check();const timer=setTimeout(()=>stop("timeout"),Math.min(75000,Math.max(1,deadline-performance.now())));return Promise.race([pending,interrupted]).finally(()=>clearTimeout(timer));};
+  const lease=Object.freeze({device:this.device,split:b.split,current:b.current,active:b.active,network:b.network,model:g.model,metadata:b.metadata,progress:Object.freeze({...p}),r80Seed:seed,signal:this.signal,check,wait});
+  try{await Promise.race([consume(lease),interrupted]);check();}finally{alive=false;clearTimeout(total);this.signal?.removeEventListener("abort",cancel);}
+ }
+
  /** Bounded diagnostic readback at confirmed checkpoint/final boundary; no training reads. */
  async teacherSnapshot(count:number):Promise<BoundaryTeacher>{
   this.check();requireThat(count===this.processed&&(count===N||count===S)&&this.initialized);

@@ -53,7 +53,7 @@
       "2026-12-24": 12,
       "2026-12-25": 4,
       "2026-12-26": 8,
-      "2026-12-27": 26
+      "2026-12-27": 27
     }
   },
   "audit_reference": {
@@ -8940,13 +8940,17 @@
         "WP-P13-WG-RVA06G-F6-CRITIC-FIXTURE-PORTABILITY"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f6/test_webgpu_rva_r80_reference.py tests/unit/f6/test_webgpu_rva_reference.py",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/FASE_13_WEBGPU_RVA_R80_ADENDO.md",
       "acceptance_requirements": [
         "Q01 original six seeds0/9/17 pilots, 7/23/41 heldouts; original 40 updates critic/960 clock training, N1536/V96/B64/C256, no GN, actor 6–14–14–2 P338 R=1 only, exactly80 pretrain/0 refinement, rows1534 seed0/17/7 tail62, 1535 seed9/23/41 tail63, 24 batches/epoch=1920 attempts per cell, Adam clock only observed nonzero grad. Derived actor identity separate from original, no retune/early stop/labels from validation/tests. Preserve original RVA_R_PRE_REGISTRO criteria and old accepted scopes.",
         "Novo helper privado, reusar referência/actor_loss_train/vi_targets stock e oráculos R2 sem alterar source antigo. Congelar identidades por seed raw/typed/model/split/physics/ABI, histórico de máscaras/IDs e contagens, parâmetros stock init, 80 ordens exatas do RNG original depois de init (stream por epoch, hash completo), não arbitrary pins. Distinguir hashes históricos CPython dos seis críticos stock (RVT05) e hashes genuinely unknown Pyodide fora seed0; verificar proveniência stock actual same-runtime de cada célula sem impor cross-runtime bitwise ou inventar hashes. Máscara/labels nativos reais observados/validados após admissão da célula; antes dos pilotos apenas inputs/splits/orders/expected counts congelados para heldouts. Prova independent CPython/Pyodide da geração/shape/dtypes/tail/hash; F9 valida contra fixture stock original. Não usar teacher CPU como entrada GPU nem exigir igualdade do hash das ações CPU stock com teacher GPU real. Reusar actor_r_batch e generic adam_step aceitos (actor_r_adam e run_actor_r_reference antigos limitados ao R2, não usá-los fora dos limites); mesmas fórmulas/zero skip, nova guarda relógio≤1920 somente no novo helper. Oráculos same-snapshot raw64 e represented32/F64, mesma matemática/tolerâncias R2 (FD, ReLU, allzero, Adam, tail), referência actor stock full R80 com teacher stock próprio e referência R80 FP64 nas labels GPU efetivas, ambas sem feedback na execução nativa. Antes de treinamento full congela fonte/identidade do método de comparação; avaliar R80 quality outputs apenas em pilot gate F9, heldouts após decisão dos pilotos, não gerar/selecionar resultados dos heldouts para ajuste. Diagnostic actor explicit action_selection=actor/diagnose_meshless_actor e zero-control negative, sem alterar original enumeration fixture. Unitários curtos podem verificar 80 ordens ou estrutural schedule sem produzir resultados de qualidade/retuning; nenhuma classificação de qualidade antecipada.",
         "Private only, no production/Auto/stable/EPI/MEPI/PH04, no physical speed/qualification or B/C/D/E. Negative and ND retained; no expansion based on partial results. Old R2 manifests and mathematical semantics remain unchanged."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-WG-RVA07A-F6-R80-ORACLE.md",
+      "assessed_commit": "02392a34cf7727d95d59db9bcab9e46df63ed7a1",
+      "acceptance_scope": "private_r80_reference_oracle_structural_metadata_and_same_snapshot_no_full_r80_training_or_quality"
     },
     {
       "wp_id": "WP-P13-WG-RVA07B-F1-R80-SESSION",

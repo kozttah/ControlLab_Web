@@ -53,7 +53,7 @@
       "2026-12-24": 12,
       "2026-12-25": 4,
       "2026-12-26": 8,
-      "2026-12-27": 16
+      "2026-12-27": 17
     }
   },
   "audit_reference": {
@@ -8605,12 +8605,16 @@
         "WP-P13-WG-RVT01-F1-TRAIN-SESSION"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python -m pytest -q tests/unit/f1/test_optimal_webgpu_rva_session.py",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/FASE_13_WEBGPU_ATOR_RESIDENTE.md",
       "acceptance_requirements": [
         "Contrato aditivo e privado: Q01 seed0, R=1 exclusivamente, 2 epochs, normalizados X/U/Q, criticHash/teacherHash/split/profile/actor init/permutation bound a atributos de fonte, owner/token/generation/prior; 1534 rows, 338 params, FP32 arrays e U32 permutações originais; validar dtype/shape/finite/ticket/clock/epoch/skip/ordem e duplicatas, recusar negativos/stale/foreign/overrun/crítico mutado, 2 epochs e checkpoint atômico somente após completa execução. Não editar RVT01/03/05 nem DTO público/Auto. Nenhuma validação estrutural comprova GPU.",
         "Modelo conservador de memória e trabalho isolado F1/F7 antes de teste nativo; teto privativo no máximo 16MiB para primeira R se suficiente, enumerar buffers/staging/mirrors/scratch/packing/evidência/limites, cap exato e cap-1 refusal, sem aumentar teto retrospectivamente. F7 não cria segunda fonte de verdade para identidade/permutation; inputs CPU uma vez só, host checks não treinam. Checkpoints compactos por epoch, progress bounded sem dados por minibatch, cancelar/timeout/perda/erro atômicos, liberar buffers e tokens; zero PyProxy durante await. Reserva integrada/composição é gate separado."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-WG-RVA02-F1-R-SESSION.md",
+      "assessed_commit": "0533374b5970522a5d6485b3cba5b3e51fbebbf0",
+      "acceptance_scope": "private_rva_actor_r_session_structural_frozen_teacher_reservation_audit_digest_atomic_checkpoint_no_gpu_math_quality_or_auto"
     },
     {
       "wp_id": "WP-P13-WG-RVA04-F9-REAL-R",

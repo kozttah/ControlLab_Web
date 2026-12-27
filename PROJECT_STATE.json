@@ -53,7 +53,7 @@
       "2026-12-24": 12,
       "2026-12-25": 4,
       "2026-12-26": 8,
-      "2026-12-27": 21
+      "2026-12-27": 22
     }
   },
   "audit_reference": {
@@ -8836,14 +8836,18 @@
         "WP-P13-WG-RVA04-F9-REAL-R",
         "WP-P13-WG-RVTPH03-F9-PACKAGE-GATE"
       ],
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/FASE_13_WEBGPU_RVA_FIXTURE_PORTAVEL.md",
       "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f1/test_optimal_webgpu_rva_session.py tests/unit/f1/test_optimal_webgpu_rva_compose_session.py tests/unit/f1/test_rva_historical_portability.py && node tests/unit/f1/rva_pyodide_contract.mjs",
       "acceptance_requirements": [
         "Correção prospectiva localizada exclusivamente em teste, motivada A2/RVA06D literal-f1 ValidationError e reprodução CPU dispatch (SkylakeX vs Haswell, mesmo NumPy2.3.5/SciPy1.17 e threads1, hash histórico860187… vs dffb424…, old strict guard refuses); F6/F9 independente TOL64/all81 masks+contadores e qualidade4/4 idêntica. Não introduzir hash novo em allowlist/matemática/config produto. Não forçar CPU ISA do runner. Histórico original preservado nos commits/manifests aceitos e A2; delta inverso byte-exato dos dois arquivos de teste, AST todos os test bodies/decorators e nomes (apenas dois positivos rename atual→frozen), 143 testes originais executados; 2 novos negativos/identidade. Default CI coleta os testes existentes, não duplicar wrapper/excluir casos.",
         "Fixture canônica sintética pública Q01 SHA25035b5e9fb2a1fbe529e8a3961865621d97bfa0031e92aacf250f2907cbeb86 (181738 B), actual stock CPython histórico regenerado e confirmado de forma independente, read-only LE typed arrays e validação DTO/split/teacher64/32/active/orders/init/critic histórica exata. Substituição apenas de actual() e provider de teste F1; F1 _critic/_prepared/source proof/recipe/guard/checkpoint intocados e verificam hashes originais. Alternativo Haswell dffb424… exclusivamente adversário, exige recusa real de ambas guardas, não admitido. Composição estrutural 40 synthetic commits/pack, sem GPU. F9 valida literal sob backend alternativo se possível, reconstrução SHA exata/AST e mesmo roster, nenhuma derivação de esperado a partir de nova matemática.",
         "Prova independente actual stock u40 Pyodide pinado (Node, wheel/asset provenance PH03 ou build exato de candidato; no local fallback ou mock F6), runtime emscripten NumPy2.0.2, exact b2c8e2ce… teacher64850a5e92… teacher32/active/orders/init conhecidos. Wheel fontes F1/F6 byte-exatas verificadas, F1 isolated true admission com F6 real e composed structural synthetic source packs, epochs/order/zero skip/post-seal/cleanup. Executar após carrier verificado, no A3 após build. Distinguish actual stock reference from synthetic structural optimizer packets, não native/science/quality/performance claim. F9 revisa independente. No A3 dispatch aqui, no R80/PH04/Auto/stable/EPI/MEPI/production. Nenhuma linha existente alterada."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-WG-RVA06E-F1-PORTABLE-FIXTURE.md",
+      "assessed_commit": "0eeead138b0059427b0b05d0d7ff0540a1364a1e",
+      "acceptance_scope": "test_only_historical_f1_fixture_portability_exact_reverse_and_actual_node_pyodide_structural_contract_no_native_gpu"
     },
     {
       "wp_id": "WP-P13-WG-RVA06F-F6-HISTORICAL-R-PORTABILITY",

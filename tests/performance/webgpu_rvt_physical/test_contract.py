@@ -297,3 +297,11 @@ def test_derivation_anchors():
     assert "export function setRegistry" in hooks
     with pytest.raises(ValueError):
         derive_observer(stock + stock, "class GateError extends Error {}\nfunction verifyCall(){}")
+
+
+def test_cpu_cleanup_guards_optional_rust_globals():
+    """Locked Pyodide .delete() raises KeyError for missing names."""
+    source = (HERE / "worker.mjs").read_text()
+    roster = 'for(const k of ["_rvt_raw","_rvt_hash","_rvt_answer","_rvt_cancelled","_rvt_progress","_cl_meshless_bridge","_cl_meshless_kernels"])'
+    assert source.count(roster) == 1
+    assert roster + "if(py.globals.has(k))py.globals.delete(k);" in source

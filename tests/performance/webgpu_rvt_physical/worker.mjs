@@ -131,7 +131,7 @@ json.dumps(_rvt_answer,allow_nan=False)
   if(bridge)check(bridgeTrace.bridge_greedy_calls>0&&bridgeTrace.bridge_retained_rk4_rows>0&&bridgeTrace.bridge_retained_vjp_rows>0&&runtime.wasm_vi_batches>0&&runtime.wasm_actor_vjp_calls>0&&Object.keys(bridge.counts("actor")).length===0,"actual Rust teacher");
   params=result.params;
   const c=now();bridge?.close();bridge=null;
-  for(const k of ["_rvt_raw","_rvt_hash","_rvt_answer","_rvt_cancelled","_rvt_progress","_cl_meshless_bridge","_cl_meshless_kernels"])py.globals.delete(k);
+  for(const k of ["_rvt_raw","_rvt_hash","_rvt_answer","_rvt_cancelled","_rvt_progress","_cl_meshless_bridge","_cl_meshless_kernels"])if(py.globals.has(k))py.globals.delete(k);
   return {stage:"trained",success:true,engine,software:false,train:result.receipt,bridge_trace:bridgeTrace,runtime_counts:runtime,times:{setup_ms:setupMs,train_ms:train,observer_verify_ms:0,cleanup_ms:now()-c,core_ms:now()-start},cleanup:cleanRegistry()};
  }finally{kernelMap?.destroy?.();bridge?.close();}
 }

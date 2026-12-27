@@ -8423,6 +8423,31 @@
       "handoff_ref": "docs/audits/handoffs/WP-P13-WG-RVT04D-F9-INIT-DIAG.md",
       "assessed_commit": "aca342bde70f12bcf89a0d92431aa552cf532ce1",
       "acceptance_scope": "single_actual_software_init_only_localized_pipeline_scan_await_timeout_no_training_science_physical_or_product"
+    },
+    {
+      "wp_id": "WP-P13-WG-RVT04E-F9-INIT-CORRECTION",
+      "front": "f9-integration-qa",
+      "phase": "V2.0-Phase-13",
+      "title": "Preflight nativo da separação validate_meta_rows/scan (RVT04D localizado, sem treino)",
+      "allowed_paths": [
+        "tests/performance/webgpu_rvi_selective_train/scan_split_preflight/",
+        ".github/workflows/wg-rvt-init-correction.yml",
+        "docs/audits/handoffs/WP-P13-WG-RVT04E-F9-INIT-CORRECTION.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-RVT04D-F9-INIT-DIAG",
+        "WP-P13-WG-RVT01-F1-TRAIN-SESSION",
+        "WP-P13-WG-RVT02-F6-TRAIN-ORACLE",
+        "WP-P13-WG-RVSP04-F9-REAL-WORKER"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/performance/webgpu_rvi_selective_train/scan_split_preflight/test_probe.py && npm --prefix web run typecheck && node --test tests/unit/f7/webgpu_rvi_selective_train.test.ts tests/unit/f7/webgpu_rvi_selective.test.ts tests/unit/f7/webgpu_rvi_critic.test.ts tests/unit/f7/webgpu_rvi_kernel_async.test.ts && npm --prefix web run build && RVT_SCAN_PREFLIGHT_RECEIPT=/tmp/wg-rvt-scan-preflight-receipt.json timeout 300s python tests/performance/webgpu_rvi_selective_train/scan_split_preflight/probe.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_VI_RESIDENTE_TREINO_SELETIVO.md",
+      "acceptance_requirements": [
+        "RVT04D exact diagnóstico localizado pipeline_scan na janela75s; preflight uma única célula ring9 software mesma DTO/fixture, C256/64MiB, mesmo adapter/Chromium/Pyodide/Node/Python locks e flags, original deadline75s aggregate/30s per-op/300s browser, no treino e sem diagnostico causal adicional fora escopo. Novo gate separado do A2, RVT04 A1 0/6 e RVT04D fontes/receipts intactos nos commits históricos, nenhum A2/RVT05 sem GO F9 posterior. F7 atua nos allowed paths RVT03 PENDING, correção estreita separa helper verify_meta original byte-equivalente para `validate_meta_rows` per-row e serial scan deterministic; revisão F6/F9 e preflight estrutural antes de qualquer dispatch. Novo manifesto prospectivo exato lista original65 path names com digests históricos inalterados exceto trainer/test F7 revisados, adicionais F9 preflight e manifesto original e RVT04D intacto; auditar diff e pin candidate/tree. A1 e RVT04D manifestos históricos nunca editados/retroactively reinterpreted.",
+        "Preservar matemática de todos guardas/masks, ordem strict de candidatos/row indices, scan serial original precedence/typed 0/8/16, malformed codes fail closed, coherent unresolved count/continue, flags/plateau/targets/gradientes/Adam. Validator sobrescreve todo prefixo processado, protege padded invocations e total>S, não usar estado stale mesmo pr error, sem atomic reordering do resultado. Alias temporário status u32 nos primeiros S*4 do grad buffer B*P*4 sem alocação adicional, fases disjuntas: após scan, regression overwrites cada count*P, Adam reads only count*P after pass; progress(false) sem validator; preflight estrutural e peer verificam full/partial/first/final/stale/corruption. Native transaction futuro A2: 21 mesmos buffers, 10 pipelines/9 modules/7 bindings, uma validação per progress teacher antes do scan no mesmo encoder +6 dispatch/cell u2 (+82 u40), sem novo submit/map/copy/write/transfer; 20/286 chunks e relógios/work exact. No math/workload reduction; novo gate init-only não testa numerics da correção. F6 abstract exhaustive 55.862 short row sequences match original including sticky errors; eager parallel OR counterexample first malformed16 then unresolved8 would produce24 instead of original16, forbidden. Preserve deferred ordered flags; regression overwrite coverage lengths1..64 and all323 coordinates checked; existing F9 pre-scan native corruption injections must move immediately before validate_meta_rows (otherwise corrupt after validation and escape exact predicate). Additional unexpected code/stale/prefix boundary/partial minibatch adversaries prospective; no extra readback.",
+        "Critério positivo exclusivo preflight: actual opening same75s completes, same F1 initial typed/raw identity/reserve/clock0, exact full init 21 alloc/destroy/1 device,9 modules/completion,10 pipelines (validate_meta_rows antes scan),7 bindings,5 initial writes, phase prefix completo per native wrapper, elapsed ceil<=75.000 e no overDeadline, zero teacher/encoder/dispatch/copy/submit/map/Adam/checkpoint, no leaks. Bounded allowlisted receipt, nonnegative ints, strict exact stage roster, no raw arrays/tokens/shader/adapter strings. Timeout/ND/incomplete/refusal report and keep PENDING; preserve all negatives/no retry same candidate. If init succeeds, only preflight acceptance; full A2 still needs prospectively separate observer/harness freeze and verification original six u2 all rows/quality gates with same exact repaired F7 source and unchanged criteria, no broader promotion. No physical/Auto/product/EPI/MEPI/stable/actor."
+      ]
     }
   ],
   "audit_history": [

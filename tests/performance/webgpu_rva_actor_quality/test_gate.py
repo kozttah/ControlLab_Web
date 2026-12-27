@@ -114,3 +114,90 @@ def test_quality_disposition_receipt_only():
         q["arms"]["zero"].pop()
         with pytest.raises(ValueError, match="actor_start_roster"):
             quality_disposition(q, seed)
+
+
+def test_legacy_diagnostic_redacts_and_preserves_order(tmp_path):
+    import ast
+    from types import SimpleNamespace
+
+    # Execute only the new observer wrapper, never the training harness.
+    node = next(
+        n
+        for n in ast.parse((derive.HERE / "browser_gate.py").read_text()).body
+        if isinstance(n, ast.FunctionDef) and n.name == "legacy_diagnostic"
+    )
+    events = []
+    emitted = []
+
+    def need(ok, label):
+        if not ok:
+            raise ValueError(label)
+
+    def old_regression(v, legacy, old, folder):
+        legacy.emit({"stage": "legacy_start"})
+        legacy.emit({"stage": "physical_and_ring", "raw": "PRIVATE"})
+        legacy.emit({"stage": "physical_and_ring"})
+        raise ValueError("legacy_ph_session_bundle")
+
+    ns = dict(
+        ast=ast,
+        need=need,
+        emit=lambda state: emitted.append(json.dumps(state)),
+        COMPOSE=derive.ROOT / "tests/performance/webgpu_rva_actor_compose",
+        RVT=derive.ROOT / "tests/performance/webgpu_rvi_selective_train/scan_split_a2",
+        HERE=derive.HERE,
+        old_regression=old_regression,
+    )
+    exec(compile(ast.Module(body=[node], type_ignores=[]), "<observer-fixture>", "exec"), ns)
+    original_emit = events.append
+
+    def original_lane(*args):
+        return None
+
+    legacy = SimpleNamespace(emit=original_emit)
+    old = SimpleNamespace(run_lane=original_lane)
+    state = {}
+    with pytest.raises(ValueError, match="legacy_ph_session_bundle"):
+        ns["legacy_diagnostic"]({}, legacy, old, tmp_path, state)
+    assert state["legacy_diagnostic"] == {
+        "stages": ["legacy_start", "physical_and_ring"],
+        "failure": {"exception": "ValueError", "label": "legacy_ph_session_bundle"},
+    }
+    assert all("PRIVATE" not in e for e in emitted)
+    assert legacy.emit is original_emit and old.run_lane is original_lane
+
+
+def test_exact_regular_session_bundle(tmp_path):
+    import subprocess
+    from source_gate import manifest
+
+    root = derive.ROOT
+    bundle = tmp_path / "session.js"
+    meta = tmp_path / "meta.json"
+    binary = root / "web/node_modules/.bin/esbuild"
+    assert subprocess.check_output([str(binary), "--version"], cwd=root).strip() == b"0.25.5"
+    subprocess.run(
+        [
+            str(binary),
+            str(root / "web/worker/optimal_webgpu_rvi_selective_train_session.ts"),
+            "--bundle",
+            "--format=esm",
+            "--platform=browser",
+            "--target=es2022",
+            "--legal-comments=none",
+            f"--outfile={bundle}",
+            f"--metafile={meta}",
+        ],
+        cwd=root,
+        check=True,
+        capture_output=True,
+    )
+    rows = manifest(derive.HERE / "SOURCE_SHA256.txt")
+    inputs = json.loads(meta.read_text())["inputs"]
+    assert len(inputs) == 18
+    for name in set(inputs) | {"web/package-lock.json"}:
+        p = root / name
+        assert p.resolve().is_relative_to(root) and not p.is_symlink()
+        assert rows[name] == hashlib.sha256(p.read_bytes()).hexdigest()
+    expected = json.loads((derive.HERE / "SEAM_DELTA.json").read_text())["session_bundle_sha256"]
+    assert hashlib.sha256(bundle.read_bytes()).hexdigest() == expected

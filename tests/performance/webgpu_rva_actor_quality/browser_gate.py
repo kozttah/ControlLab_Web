@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import base64
 import functools
 import json
@@ -75,6 +76,109 @@ def setup_ancestor(v, folder):
     legacy = load(COMPOSE / "legacy_regression.py", "_r80_old_legacy")
     old = load(COMPOSE / "browser_gate.py", "_r80_old_compose")
     return legacy, old
+
+
+def legacy_diagnostic(v, legacy, old, folder, state):
+    """Only expose bounded fixed stage/exception labels; keep old call order."""
+    proof = {"stages": []}
+    state["legacy_diagnostic"] = proof
+    allowed = set()
+    for source in (
+        COMPOSE / "legacy_regression.py",
+        COMPOSE / "browser_gate.py",
+        COMPOSE / "source_gate.py",
+        RVT / "browser_gate.py",
+        RVT / "quality_check.py",
+        HERE / "browser_gate.py",
+    ):
+        for node in ast.walk(ast.parse(source.read_text())):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Name)
+                and node.func.id == "need"
+            ):
+                if (
+                    len(node.args) == 2
+                    and isinstance(node.args[1], ast.Constant)
+                    and type(node.args[1].value) is str
+                ):
+                    label = node.args[1].value
+                    if (
+                        0 < len(label) <= 80
+                        and label.isascii()
+                        and label.replace("_", "").isalnum()
+                    ):
+                        allowed.add(label)
+
+    roster = (
+        "legacy_start",
+        "physical_and_ring",
+        "legacy_q01",
+        "complete_legacy",
+        "r2_lean",
+        "r2_audit",
+        "old_compare",
+        "complete",
+    )
+
+    def mark(stage):
+        need(stage in roster, "legacy_diagnostic_stage")
+        stages = proof["stages"]
+        if not stages or stages[-1] != stage:
+            need(
+                not stages or roster.index(stage) > roster.index(stages[-1]),
+                "legacy_diagnostic_order",
+            )
+            stages.append(stage)
+        emit(state)
+
+    original_emit, original_lane = legacy.emit, old.run_lane
+
+    def recorded_emit(value):
+        mark(value["stage"])
+        original_emit(value)
+
+    def recorded_lane(*args, **kwargs):
+        mode = args[2]
+        mark("r2_" + mode)
+        result = original_lane(*args, **kwargs)
+        if mode == "audit":
+            mark("old_compare")
+        return result
+
+    legacy.emit, old.run_lane = recorded_emit, recorded_lane
+    try:
+        result = old_regression(v, legacy, old, folder)
+        mark("complete")
+        return result
+    except Exception as error:
+        permitted = {
+            "ValueError",
+            "KeyError",
+            "TypeError",
+            "AssertionError",
+            "RuntimeError",
+            "CalledProcessError",
+            "TimeoutError",
+            "ModuleNotFoundError",
+            "FileNotFoundError",
+            "ImportError",
+            "OSError",
+            "Error",
+        }
+        kind = type(error).__name__
+        proof["failure"] = {"exception": kind if kind in permitted else "Other"}
+        if (
+            type(error) is ValueError
+            and len(error.args) == 1
+            and type(error.args[0]) is str
+            and error.args[0] in allowed
+        ):
+            proof["failure"]["label"] = error.args[0]
+        emit(state)
+        raise
+    finally:
+        legacy.emit, old.run_lane = original_emit, original_lane
 
 
 def old_regression(v, legacy, old, folder):
@@ -500,7 +604,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="r80-f9-") as d:
         folder = Path(d)
         legacy, old = setup_ancestor(v, folder)
-        state["old_regression"] = old_regression(v, legacy, old, folder)
+        state["old_regression"] = legacy_diagnostic(v, legacy, old, folder, state)
         emit(state)
         for mode in ("bad_pre", "cancel", "bad_post"):
             state["stage"] = mode

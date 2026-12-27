@@ -1,0 +1,20 @@
+Teste físico experimental Q01 — ControlLab Web
+==============================================
+
+1. Extraia TODOS os arquivos do ZIP para uma pasta nova.
+2. Abra o Terminal nessa pasta. Execute:
+       python3 serve.py
+   No Windows, use py -3 serve.py se necessário.
+3. Abra http://127.0.0.1:8765/ no Chrome ou Edge atualizado no computador.
+4. Confirme a máquina física e clique em "Verificar abertura WebGPU".
+5. Se a abertura passar, rode "Python + Rust + WebGPU (40 atualizações)".
+   Pode demorar; mantenha a aba visível e o computador conectado à energia.
+6. Ao final, baixe o JSON e envie ao Fuzzy, informando máquina e navegador.
+   Se falhar, envie o JSON também. Não é necessário repetir agora.
+7. Feche a aba e pressione Ctrl+C no Terminal.
+
+O pacote verifica seus arquivos antes de abrir um servidor estritamente local,
+não instala dependências externas e não envia dados ou resultados pela Internet.
+A avaliação usa o mesmo problema, condições, custo e carga para os três motores.
+A primeira tripla é uma observação, não prova estatística de aceleração; os
+testes pareados e a auditoria completa ficam para uma próxima etapa, se úteis.

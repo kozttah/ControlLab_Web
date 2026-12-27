@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="pt-BR"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Teste físico experimental — crítico Q01</title>
+<style>body{font:16px/1.5 system-ui,sans-serif;background:#f5f7fb;color:#17203a;max-width:56rem;margin:auto;padding:1.25rem}main{background:white;padding:1.5rem;border-radius:1rem}button{font:inherit;padding:.6rem .9rem;margin:.3rem;border-radius:.5rem;border:1px solid #8297b7;background:#eaf1ff;color:#173684}button:disabled{opacity:.5}progress{width:100%}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f2f5fa;padding:1rem}label{display:block;margin:.7rem 0}h1{line-height:1.15}</style>
+</head><body><main>
+<h1>Teste físico do crítico harmônico residente</h1>
+<p>Experimento privado, sem alterar o ControlLab Web. Compare Python, Rust/WASM e WebGPU no mesmo navegador, com <strong>40 atualizações</strong> da função valor. Não treina ator. O teste completo pode demorar.</p>
+<p>Use Chrome ou Edge atualizado no computador físico, conectado à energia, com esta aba em primeiro plano. Feche outros trabalhos pesados. Não force uma GPU por flags. Nenhum resultado é enviado automaticamente.</p>
+<label><input type="checkbox" id="confirm"> Confirmo que estou em um computador físico, com a GPU disponível e sem configuração que force renderização por software.</label>
+<button id="opening" disabled>1. Verificar abertura WebGPU</button>
+<button id="triplet" disabled>2. Rodar Python + Rust + WebGPU (40 atualizações)</button>
+<button id="cancel" disabled>Cancelar</button>
+<button id="save" disabled>Baixar JSON</button>
+<p id="status" role="status">Verificando pacote...</p><progress id="progress" max="1" value="0"></progress>
+<pre id="summary">Nenhuma medição ainda.</pre>
+<p>O teste de abertura e a primeira tripla são diagnósticos; não são certificações de aceleração. Envie o JSON e confirme qual computador e navegador utilizou. Não é necessário rodar outra rodada antes de combinar com Fuzzy.</p>
+</main><script type="module" src="./app.mjs"></script></body></html>

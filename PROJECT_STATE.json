@@ -53,7 +53,7 @@
       "2026-12-24": 12,
       "2026-12-25": 4,
       "2026-12-26": 8,
-      "2026-12-27": 28
+      "2026-12-27": 29
     }
   },
   "audit_reference": {
@@ -9008,14 +9008,18 @@
         "WP-P13-WG-RVA06-F9-REAL-COMPOSE"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && node --test tests/unit/f7/webgpu_actor_r80_session.test.ts tests/unit/f7/webgpu_actor_r_session.test.ts tests/unit/f7/webgpu_actor_r.test.ts tests/unit/f7/webgpu_rvi_selective_train.test.ts tests/unit/f7/webgpu_rvi_selective.test.ts tests/unit/f7/webgpu_rvi_critic.test.ts tests/unit/f7/webgpu_rvi_kernel_async.test.ts tests/unit/f7/webgpu_rvi_physical_session.test.ts && npm --prefix web run typecheck && npm --prefix web run build",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/FASE_13_WEBGPU_RVA_R80_ADENDO.md",
       "acceptance_requirements": [
         "Q01 original six seeds0/9/17 pilots, 7/23/41 heldouts; original 40 updates critic/960 clock training, N1536/V96/B64/C256, no GN, actor 6–14–14–2 P338 R=1 only, exactly80 pretrain/0 refinement, rows1534 seed0/17/7 tail62, 1535 seed9/23/41 tail63, 24 batches/epoch=1920 attempts per cell, Adam clock only observed nonzero grad. Derived actor identity separate from original, no retune/early stop/labels from validation/tests. Preserve original RVA_R_PRE_REGISTRO criteria and old accepted scopes.",
         "Nova sessão R80 e compactor com mesmos algoritmos/helper/kernels resident RVA05/RVA03; allowlist de seis seeds/2 active counts e 80 epochs apenas pela nova capability privada F1; não expor perfil arbitrário. Reusar source same device u40, GPU→GPU teacher uma vez, audit/readback pre/post apenas witness, sem repack pós ou H2D teacher/CPU optimize. R2 route mantém seed0/1534/2/48, sem ampliar max clock/epochs de rota antiga. Se engine actor compartilhado, mudança somente separação de capability/plan R80 (row count, bounds/clock/epochs, audit tail layout), sem alterar WGSL matemática, stock candidate/model/gradients/Adam, sem duplicar shader. RVI training source seam somente lease private per-seed final p/roster (active1534/1535, counters exatos originais per-seed, u40/clock960), sem alterar opening/stock math/layout. Handoff histórico somente factoring layout/shader assembly parametrizado privado immutable profile R2/R80 e capability WeakMap bound to exact profile/one-shot transfer; new wrapper thin optional, não duplicar compactor, sem widened ordinary R2 constructor. R80 lease privada requer tratamento próprio e finito do tempo (existing R2 trainingOperation(..,75000) inclui callback inteiro, não assumir 80 epochs cabem). Preservar caminho R2 75s literalmente; novo lease scoped same source locks and generation, original native map/op 30s, init ≤75s, per-stage/epoch bounds ≤75s, overall finite prospec. F9 antes de gate (sem deadline extension pós-outcome), cancel/device loss/timeout and no escaping handle; nova seam kernel apenas se estritamente lifecycle e autorizada por F9. Testes históricos físico e actor_r_session somente adaptar reconstrução reversa exata de novas inserções/deltas, assinatura dos asserts anteriores, mantendo hashes/manifests históricos e testes old literais. F9 fixa delta exato/source manifest antes de execução; se diff não estritamente seam, parar e regressões ampliadas por disposição F9. Nenhum candidate source outcome usado para escolher expected.",
         "80 epochs resident actor p/m/v/scratch/audit; one-time initial p/m/v upload + order u32 per epoch e compact progress/checkpoint at boundary, no per-batch map/CPU optimizer; 24 actual batch attempts per epoch, exact tail62/63 audit and Adam skipped clock. Retain one audit epoch buffer reusable, bounded observer streaming no feedback; distinct lean and audit arms independently fresh native source not sharing labels. Source immutable, cleanup once, progress/cancel/rollback last own, stale/foreign/one-shot/cap−1 and device-loss refusal. Unitários de shape/reservation/negative/layout and legacy R2 regression only until F9 real gate; no full quality training before F9 source pin/prereg.",
         "Private only, no production/Auto/stable/EPI/MEPI/PH04, no physical speed/qualification or B/C/D/E. Negative and ND retained; no expansion based on partial results. Old R2 manifests and mathematical semantics remain unchanged."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-WG-RVA07C-F7-R80-RESIDENT.md",
+      "assessed_commit": "64ff08f5b56d06f7d4aa862699e66cf893e422fb",
+      "acceptance_scope": "private_r80_resident_worker_structural_mock_regressions_exact_build_no_native_training_or_quality"
     }
   ],
   "audit_history": [

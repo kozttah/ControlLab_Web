@@ -40,9 +40,7 @@ COUNTS = dict(
 
 
 def emit(value):
-    b = (
-        json.dumps(value, allow_nan=False, sort_keys=True, separators=(",", ":")) + "\n"
-    ).encode()
+    b = (json.dumps(value, allow_nan=False, sort_keys=True, separators=(",", ":")) + "\n").encode()
     need(len(b) <= 256 * 1024, "legacy_receipt_cap")
     tmp = OUTPUT.with_suffix(".tmp")
     tmp.write_bytes(b)
@@ -166,12 +164,8 @@ def physical_and_ring(v, site):
                 page.get_by_text("Pacote pronto.", exact=False).wait_for(timeout=30000)
                 page.locator("#confirm").check()
                 page.locator("#opening").click()
-                page.get_by_text("Abertura não admitida;", exact=False).wait_for(
-                    timeout=120000
-                )
-                need(
-                    page.locator("#triplet").is_disabled(), "legacy_ph_triplet_disabled"
-                )
+                page.get_by_text("Abertura não admitida;", exact=False).wait_for(timeout=120000)
+                need(page.locator("#triplet").is_disabled(), "legacy_ph_triplet_disabled")
                 with page.expect_download() as dl:
                     page.locator("#save").click()
                 result = json.loads(Path(dl.value.path()).read_text())
@@ -278,9 +272,7 @@ def q01(v, folder):
     need(
         len(r["boundaries"]) == 41
         and sum(b["progress"]["processed"] for b in r["boundaries"]) == 66816
-        and sum(
-            b["progress"]["initial"] + b["progress"]["descent"] for b in r["boundaries"]
-        )
+        and sum(b["progress"]["initial"] + b["progress"]["descent"] for b in r["boundaries"])
         == 469422,
         "legacy_q01_actual_origins_candidates",
     )

@@ -38,9 +38,7 @@ MODES = (
 
 
 def emit(state):
-    b = (
-        json.dumps(state, allow_nan=False, sort_keys=True, separators=(",", ":")) + "\n"
-    ).encode()
+    b = (json.dumps(state, allow_nan=False, sort_keys=True, separators=(",", ":")) + "\n").encode()
     need(len(b) <= 512 * 1024, "composed_receipt_bound")
     tmp = OUTPUT.with_suffix(".tmp")
     tmp.write_bytes(b)
@@ -88,9 +86,7 @@ def derivative_quality():
     text = replace_exact(
         text, text[a:z], '        diagnostic = {"scope": "legacy_mini_separate"}\n'
     )
-    return load_derived(path, "_rva_composed_critic_quality", text, {}), sha(
-        text.encode()
-    )
+    return load_derived(path, "_rva_composed_critic_quality", text, {}), sha(text.encode())
 
 
 def make_site(gate, site, mode):
@@ -151,9 +147,7 @@ def source_reference(gate, private):
     d, p, m, v, _, _, _, _, _, _ = quality.packet(private, 39, 40)
     final, _, _, _, _, _, rows, tele, meta, wit = quality.packet(private, 40, 40)
     need(
-        d["checkpoint"]["digest"]
-        == final["checkpoint"]["digest"]
-        == final["checkpoint"]["prior"]
+        d["checkpoint"]["digest"] == final["checkpoint"]["digest"] == final["checkpoint"]["prior"]
         and d["checkpoint"]["clock"] == final["checkpoint"]["clock"] == 960,
         "source_final_packet",
     )
@@ -200,9 +194,7 @@ def check_worker_base(r, store):
     )
     need(
         sum(b["progress"]["processed"] for b in r["boundaries"]) == 66816
-        and sum(
-            b["progress"]["initial"] + b["progress"]["descent"] for b in r["boundaries"]
-        )
+        and sum(b["progress"]["initial"] + b["progress"]["descent"] for b in r["boundaries"])
         == 469422,
         "actual_source_origins_candidates",
     )
@@ -401,9 +393,7 @@ def run_lane(v, folder, mode, state):
     site.mkdir()
     builds, uploads, identity = make_site(gate, site, mode)
     store = gate.Store(pin, release, builds)
-    server = ThreadingHTTPServer(
-        ("127.0.0.1", 0), functools.partial(gate.Quiet, directory=site)
-    )
+    server = ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(gate.Quiet, directory=site))
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
@@ -443,9 +433,7 @@ def run_lane(v, folder, mode, state):
         check_worker_base(result, store)
         reference, science = source_reference(gate, private)
         if mode in ("lean", "audit"):
-            a = positive(
-                result, store, reference, gate, private, receipt, uploads, identity
-            )
+            a = positive(result, store, reference, gate, private, receipt, uploads, identity)
             a["source_final"] = science
             return a
         return negative(result, reference, science)
@@ -504,9 +492,7 @@ def main():
             and all(a["science"] is None for a in lean["actor_epochs"]),
             "actor_science_modes",
         )
-    state.update(
-        stage="complete_compose", success=True, actor_quality="ND", physical_speed="ND"
-    )
+    state.update(stage="complete_compose", success=True, actor_quality="ND", physical_speed="ND")
     emit(state)
 
 

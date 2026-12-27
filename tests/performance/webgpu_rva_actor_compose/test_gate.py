@@ -114,8 +114,7 @@ def test_exact_current_and_historical_manifest():
     # CI runs at actual pinned source; local synthetic unit tests may not
     # have dispatch variables but still validate all current bytes.
     env = all(
-        k in os.environ
-        for k in ("CANDIDATE_SHA", "CANDIDATE_TREE", "RVA_COMPOSE_SOURCE_MANIFEST")
+        k in os.environ for k in ("CANDIDATE_SHA", "CANDIDATE_TREE", "RVA_COMPOSE_SOURCE_MANIFEST")
     )
     v = verify(environment=env)
     assert len(v["reverse"]) == 4 and v["paths"] >= 100

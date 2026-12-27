@@ -157,9 +157,7 @@ def verify(root=ROOT, *, environment=True):
         original = reverse_exact(value, delta["files"][name], old)
         # Verify actual historical Git blob, not a new expected baseline.
         if environment:
-            git_bytes = subprocess.check_output(
-                ["git", "cat-file", "blob", old[1]], cwd=root
-            )
+            git_bytes = subprocess.check_output(["git", "cat-file", "blob", old[1]], cwd=root)
             need(original == git_bytes, "historical_git_bytes")
         restored[name] = sha(original)
 

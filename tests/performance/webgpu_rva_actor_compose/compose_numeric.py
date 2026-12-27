@@ -59,17 +59,13 @@ def compact_reference(states64, rows, params, moments, variances):
         "compact_bounds",
     )
     compact = (
-        np.column_stack((states[ids], u.astype("<f4"), q.astype("<f4")))
-        .astype("<f4")
-        .tobytes()
+        np.column_stack((states[ids], u.astype("<f4"), q.astype("<f4"))).astype("<f4").tobytes()
     )
     network = pack_network(params, moments, variances)
     status = np.asarray([1536, 1534, 1534, 323, 969, 0, 2, 0], dtype="<u4").tobytes()
     witness = compact + ids.tobytes() + network + network[:1292] + status
     need(len(witness) == 66560, "compact_layout")
-    return dict(
-        x=x, u=u, q=q, ids=ids, teacher=compact, network=network, witness=witness
-    )
+    return dict(x=x, u=u, q=q, ids=ids, teacher=compact, network=network, witness=witness)
 
 
 def initial():
@@ -174,9 +170,7 @@ def replay(reference, packets, audit):
                 order_sha256=sha(order),
                 loss=float(f[4 * r2.P + 8]),
                 fp64_loss=sum(losses),
-                fp64_drift=float(
-                    np.max(abs(np.frombuffer(prior, "<f4").astype("<f8") - net64))
-                ),
+                fp64_drift=float(np.max(abs(np.frombuffer(prior, "<f4").astype("<f8") - net64))),
                 audit_sha256=sha(raw_audit) if raw_audit is not None else None,
                 science=science,
             )

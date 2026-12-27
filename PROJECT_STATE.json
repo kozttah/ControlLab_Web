@@ -8564,6 +8564,166 @@
         "Somente com recibo real e atestação externa do usuário da máquina/dispositivo e ambiente; não marcar como aceito com software cloud/mocks, receipt sintético ou atestação inferida. Seed0 exact full Q01 u40, same browser/device/runtime; primeira tripla cold diagnostic somente cold-process se fresh profile/cache comprovado, senão first-run; cinco tripletas aquecidas completas predefinidas P-R-G/R-G-P/G-P-R/P-G-R/G-R-P, uma sessão ativa por vez, fresh weights/RNG, sem retune, restart seletivo ou omissão de falhas. Uma tripla é observação piloto, não robust speed; se incompleto ND, reportar individual sem promoção. Timers monotônicos worker+wall, end-to-end e train-only/composição/download/bootstrap/compile/setup/cleanup/quality fora timer, mediana/IQR de razões pareadas P/G e R/G. Actual GPU hardware known e fallback=false, Rust native main counters hybrid, Python no Rust, exact 40 updates/960 clocks/81 teacher/469422 candidates, preserve semantic. Qualidade same profile independente: 4 starts disjuntos, arrival28s/window3s/substeps3/action enumeration3, finite/reached/stayed/window_completed/admissible/outside=exits=0 e zero não trivial; median/max cost≤1.05 ref+.18, ref ineligible ND, TOL64 CPU/Rust, same-snapshot scientific tolerances unchanged FP32; receipt per-run final weights-derived trajectories. Report modeled reserve/explicit bytes vs real memory (ND if not measured), no inferred hardware RAM or generalization. Preserve failed attempts. No Auto promotion, ator or stable/EPI/MEPI edits.",
         "Na mesma máquina/seed do benchmark, comparação modo essencial (sem onBoundary) vs modo auditado full 40 updates, 20 blocos, p/m/v, clocks/target/permutation/snapshot hashes independentes de owner/token, 286 chunks e fresh final teacher, no feedback; RVT05 original same-snapshot/replay/guard tolerâncias ainda aplicáveis, diagnóstico e extra readbacks separados do treino essencial. Não declarar equivalência cross-device por mera estrutura ou aceite software; uma tripla incompleta/isolada não encerra medição formal."
       ]
+    },
+    {
+      "wp_id": "WP-P13-WG-RVA01-F6-R-ORACLE",
+      "front": "f6-optimization-lmi",
+      "phase": "V2.0-Phase-13",
+      "title": "Oráculo privado e independente do ator R sobre crítico Q01 congelado",
+      "allowed_paths": [
+        "control_lab/optimization/optimal_control/webgpu_rva_reference.py",
+        "tests/unit/f6/test_webgpu_rva_reference.py",
+        "docs/audits/handoffs/WP-P13-WG-RVA01-F6-R-ORACLE.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-RVT05-F9-QUALITY-U40"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python -m pytest -q tests/unit/f6/test_webgpu_rva_reference.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_ATOR_RESIDENTE.md",
+      "acceptance_requirements": [
+        "Somente Q01 seed0 exato, crítico final u40 já elegível, fixar hash/dtype/shape do checkpoint antes do treino. Reproduzir teacher de produção fresco com crítico congelado, x/u físicos→normalizados, máscara e IDs em ordem original, score Q, 1534 ativos esperados de 1536 e batch64, ações normalizadas. Separar teacher CPU usado no primeiro diagnóstico da futura composição GPU; sem alegar diagnóstico integrado. R isolado, peso absoluto 1, B/C/D/E=0, 2 epochs prospectivas, rede 6–14–14–2 ReLU/tanh, 338 params em ordem Network. RNG SeedSequence(seed).spawn(2)[1] após inicialização original; permutações NumPy originais, 24 batches (último 62) por epoch. Não editar DTO congelado; configuração privada adicional identifica o ator, sem mudar cap público.",
+        "Referência original production Network/one_step_terms/Adam e oráculo analítico independente same-snapshot FP32/FP64 para ação, MSE, gradiente, redução, p/m/v/clock, bias correction, skip allzero, ReLU zero, tanh, tail; canários não finitos e quantização perto de kink/saturação. F9 fixa tolerâncias/denominadores antes de execução GPU; nenhuma nova perda, retune ou exigência bitwise entre precisões. Exportar only immutable typed arrays/hashes/session input; sem carregar weights públicos nem escolher checkpoint após resultados. Registrar R-only como isolamento sem garantia de controle ou integração."
+      ]
+    },
+    {
+      "wp_id": "WP-P13-WG-RVA02-F1-R-SESSION",
+      "front": "f1-core-io",
+      "phase": "V2.0-Phase-13",
+      "title": "Contrato estrutural privado e reserva do ator R",
+      "allowed_paths": [
+        "control_lab/core/optimal_webgpu_rva_session.py",
+        "tests/unit/f1/test_optimal_webgpu_rva_session.py",
+        "docs/audits/handoffs/WP-P13-WG-RVA02-F1-R-SESSION.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-RVA01-F6-R-ORACLE",
+        "WP-P13-WG-RVT01-F1-TRAIN-SESSION"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python -m pytest -q tests/unit/f1/test_optimal_webgpu_rva_session.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_ATOR_RESIDENTE.md",
+      "acceptance_requirements": [
+        "Contrato aditivo e privado: Q01 seed0, R=1 exclusivamente, 2 epochs, normalizados X/U/Q, criticHash/teacherHash/split/profile/actor init/permutation bound a atributos de fonte, owner/token/generation/prior; 1534 rows, 338 params, FP32 arrays e U32 permutações originais; validar dtype/shape/finite/ticket/clock/epoch/skip/ordem e duplicatas, recusar negativos/stale/foreign/overrun/crítico mutado, 2 epochs e checkpoint atômico somente após completa execução. Não editar RVT01/03/05 nem DTO público/Auto. Nenhuma validação estrutural comprova GPU.",
+        "Modelo conservador de memória e trabalho isolado F1/F7 antes de teste nativo; teto privativo no máximo 16MiB para primeira R se suficiente, enumerar buffers/staging/mirrors/scratch/packing/evidência/limites, cap exato e cap-1 refusal, sem aumentar teto retrospectivamente. F7 não cria segunda fonte de verdade para identidade/permutation; inputs CPU uma vez só, host checks não treinam. Checkpoints compactos por epoch, progress bounded sem dados por minibatch, cancelar/timeout/perda/erro atômicos, liberar buffers e tokens; zero PyProxy durante await. Reserva integrada/composição é gate separado."
+      ]
+    },
+    {
+      "wp_id": "WP-P13-WG-RVA04-F9-REAL-R",
+      "front": "f9-integration-qa",
+      "phase": "V2.0-Phase-13",
+      "title": "Gate independente do ator R isolado em Worker real WebGPU software",
+      "allowed_paths": [
+        "tests/performance/webgpu_rva_actor/",
+        ".github/workflows/wg-rva-actor-r.yml",
+        "docs/audits/FASE_13_WEBGPU_RVA_R_PRE_REGISTRO.md",
+        "docs/audits/handoffs/WP-P13-WG-RVA04-F9-REAL-R.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-RVA01-F6-R-ORACLE",
+        "WP-P13-WG-RVA02-F1-R-SESSION"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python -m pytest -q tests/unit/f6/test_webgpu_rva_reference.py && python -m pytest -q tests/unit/f1/test_optimal_webgpu_rva_session.py && npm --prefix web run typecheck && node --test tests/unit/f7/webgpu_actor_r.test.ts && npm --prefix web run build && RVA_R_RECEIPT=/tmp/wg-rva-r-receipt.json timeout 300s python tests/performance/webgpu_rva_actor/browser_gate.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_ATOR_RESIDENTE.md",
+      "acceptance_requirements": [
+        "Antes de saída nativa, F9 congelar seed/DTO/Q01 crítico final hash/teacher frozen/order/actor settings, pesos p/m/v e clock inicial exatos, tabela de tolerâncias/métricas same-snapshot e comparador FP32 operacional independente+FP64 original/FD. Fixar source commit/tree/manifest, software adapter+locks e flags CPU/browser; não produzir expected values pelo shader sob teste. Candidate R3 modular exact, aceite R3 só após R4. Numérico: duas epochs/48 minibatches planejados, contabilizar clock real (zero grad não aplica Adam), 1534 ativos, tail62; R=MSE sobre todas ações e grad denormalizado NÃO necessário em R; comparar cada batch em replay auditable (diagnóstico separado da execução normal), mesma ordem, canário zero e não finito, saturação e kink, tolerâncias previamente publicadas. Nenhuma exclusão oculta. A referência FP64 e GPU podem divergir gradualmente, reportar drift, não forçar bitwise nem mudar pesos.",
+        "Real Dedicated Worker com Pyodide/F1 quando integrar contrato, software opt-in identificado; observar dispatch/redução/Adam, writes/copies/maps/bytes/buffers, frozen critic/teacher, progress e checkpoints bounded, inputs enviados 1x no início, permutações por época, nenhuma regressão/Adam no host, sem per-minibatch readback na rota essencial, auditoria em fronteira ou replay externo explicitamente separada; negative cap−1/stale/foreign/software-default/invalid packet/cancel/loss e cleanup sem partial commit. Preservar source/pins entre R4 e R3; máximo três campanhas com correção concreta, relatórios bounded sem arrays/tokens/logs sensíveis, nenhuma ciência física/qualidade produto ou Auto."
+      ]
+    },
+    {
+      "wp_id": "WP-P13-WG-RVA03-F7-R-KERNEL",
+      "front": "f7-worker-bridge",
+      "phase": "V2.0-Phase-13",
+      "title": "Ator R modular residente (forward/VJP/redução/Adam)",
+      "allowed_paths": [
+        "web/worker/optimal_webgpu_actor_r.ts",
+        "tests/unit/f7/webgpu_actor_r.test.ts",
+        "docs/audits/handoffs/WP-P13-WG-RVA03-F7-R-KERNEL.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-RVA01-F6-R-ORACLE",
+        "WP-P13-WG-RVA02-F1-R-SESSION",
+        "WP-P13-WG-RVA04-F9-REAL-R"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && npm --prefix web run typecheck && node --test tests/unit/f7/webgpu_actor_r.test.ts && npm --prefix web run build",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_ATOR_RESIDENTE.md",
+      "acceptance_requirements": [
+        "Implementar módulo privado R-only 6→14→14→2 ReLU/tanh, 338 params, init/treino por epoch com X/U/Q congelados no dispositivo, F1 identidade/ordem, p/m/v e Adam residentes, forward/VJP/redução/Adam em passes menores, nenhum download por minibatch nem CPU update; original MSE e grad absoluta R weight1, zero-grad skip, bias-correct Adam, tail, finite. Commit somente checkpoint completo com clock/sums/skip contadores, progress bounded, reserva e cancel/cleanup. Contrato F6 + F1, sem modificar arquivos RVT antigos e sem nova RPC pública. Candidato R3 pode ser preparado em paralelo a R4 após contratos; aceite exclusivo com R4 F9 independente no source/manifest exatos, sem alteração posterior. Sem afirmar integração crítica ou qualidade.",
+        "Testar check de inputs shape/dtype/clip/finitude, identity/frozen hashes, cap e limits, índices e permutação originais, resident allocation once, native instrumentation, p/m/v/clock, no allzero update, cancellation/loss sem publicar parcial, zero PyProxy durante espera e cleanup. O gate não usa dados de rollout como treinamento."
+      ]
+    },
+    {
+      "wp_id": "WP-P13-WG-RVA06-F9-REAL-COMPOSE",
+      "front": "f9-integration-qa",
+      "phase": "V2.0-Phase-13",
+      "title": "Gate independente do handoff GPU→GPU do teacher final para ator R",
+      "allowed_paths": [
+        "tests/performance/webgpu_rva_actor_compose/",
+        ".github/workflows/wg-rva-actor-compose.yml",
+        "docs/audits/FASE_13_WEBGPU_RVA_COMPOSE_PRE_REGISTRO.md",
+        "docs/audits/handoffs/WP-P13-WG-RVA06-F9-REAL-COMPOSE.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-RVA03-F7-R-KERNEL",
+        "WP-P13-WG-RVT03-F7-SELECTIVE-TRAIN",
+        "WP-P13-WG-RVT05-F9-QUALITY-U40"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && npm --prefix web run typecheck && node --test tests/unit/f7/webgpu_actor_r_session.test.ts tests/unit/f7/webgpu_actor_r.test.ts tests/unit/f7/webgpu_rvi_selective_train.test.ts && npm --prefix web run build && RVA_COMPOSE_RECEIPT=/tmp/wg-rva-compose-receipt.json timeout 6600s python tests/performance/webgpu_rva_actor_compose/browser_gate.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_ATOR_RESIDENTE.md",
+      "acceptance_requirements": [
+        "Gate distinto do R4 isolado. Uma sessão/dispositivo Q01 seed0 u40 e R2 epochs. Reusar trajetória RVT05 aceita e seu final teacher fresco; seleção e compactação stable no GPU, sem D2H→H2D de X/U/Q/teacher/pesos para treinar ator; freeze digest e buffers do crítico/teacher, readback final bounded somente para identidade/audit. Mesmo workload crítico 40 updates/960 clocks/66816 origins/469422 candidates, 286 chunks (final fresh), mesma ciência seletiva, same-snapshot check antes/depois. Ator usa 1534 rows, 2 epochs/48 batches planejados, original RNG/permutação e skip zero; todos native traces e ordens provados, sem mock. Não confundir fase extra diagnóstico da CPU com etapa matemática. F9 prospectivamente valida referência R1 e prepara comparador do mesmo snapshot, sem gerar expected pelo produto alvo.",
+        "F9 verifica reservação combinada prospectiva com todos os buffers ativos/staging/mirrors, ≤96MiB fixos Q01 se possível; se não, recusa tipada sem diminuir workload. Progresso/epoch checkpoints bounded, watchdog por bloco limite, cancel/loss e não publicar parcial, lifetime e release; no PyProxy vivo durante espera. Testar stale token/foreign generation, mismatch critic/teacher, mask nonfinite/admissible/order, zero rows, cap-1. R5 aceite após R6 no código exato, preservar RVT05 histórico; nenhuma afirmação física, promoção ou qualidade de controle por prova modular."
+      ]
+    },
+    {
+      "wp_id": "WP-P13-WG-RVA05-F7-R-COMPOSE",
+      "front": "f7-worker-bridge",
+      "phase": "V2.0-Phase-13",
+      "title": "Composição privada do crítico seletivo com ator R residente",
+      "allowed_paths": [
+        "web/worker/optimal_webgpu_rva_actor_session.ts",
+        "web/worker/optimal_webgpu_rva_actor_handoff.ts",
+        "tests/unit/f7/webgpu_actor_r_session.test.ts",
+        "docs/audits/handoffs/WP-P13-WG-RVA05-F7-R-COMPOSE.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-RVA03-F7-R-KERNEL",
+        "WP-P13-WG-RVT03-F7-SELECTIVE-TRAIN",
+        "WP-P13-WG-RVA06-F9-REAL-COMPOSE"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && npm --prefix web run typecheck && node --test tests/unit/f7/webgpu_actor_r_session.test.ts tests/unit/f7/webgpu_actor_r.test.ts tests/unit/f7/webgpu_rvi_selective_train.test.ts && npm --prefix web run build",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_ATOR_RESIDENTE.md",
+      "acceptance_requirements": [
+        "Reusar kernel/teacher/regressão/Adam e contrato aceitos, sem replicar matemática do crítico; nova orquestração privada aditiva atua com acesso validado ao final teacher fresco GPU no mesmo dispositivo, ordenação estável e máscara, freeze durante épocas R. Não baixar teacher/critério/conjunto para reupload na rota integrada; não treinar critic novamente durante R, sem readback por batch. Acoplar R3 exato, preservar arquivos e manifests RVT05, definição R/Adam, RNG/masks e contadores. Se seam estrutural exige alteração em arquivo histórico, parar para definição prospectiva F9 de candidato aditivo com identidade histórica preservada; não alterar arquivo histórico nesta fila.",
+        "F1 identidade critic/teacher/order/owner/token/generation e reserva combinada auditada prospectivamente, 96MiB Q01 no máximo se comportar coexistência. Progress reduzido, checkpoints atômicos, cleanup de buffer/device e tokens; cancel/perda/erro não promove política parcial. Gate R6 independente no source exato antes do aceite R5; 40+2 real apenas engenharia e ciência local. Se implementação inviável, registrar negativo; PH04, Auto, stable e EPI/MEPI intocados."
+      ]
+    },
+    {
+      "wp_id": "WP-P13-WG-RVA07-F9-R-QUALITY",
+      "front": "f9-integration-qa",
+      "phase": "V2.0-Phase-13",
+      "title": "Qualidade fechada do ator R residente em Q01, escala completa",
+      "allowed_paths": [
+        "tests/performance/webgpu_rva_actor_quality/",
+        ".github/workflows/wg-rva-actor-quality.yml",
+        "docs/audits/FASE_13_WEBGPU_RVA_QUALIDADE.md",
+        "docs/audits/handoffs/WP-P13-WG-RVA07-F9-R-QUALITY.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-RVA05-F7-R-COMPOSE",
+        "WP-P13-WG-RVA06-F9-REAL-COMPOSE"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && npm --prefix web run typecheck && npm --prefix web run build && RVA_QUALITY_RECEIPT=/tmp/wg-rva-quality-receipt.json timeout 6600s python tests/performance/webgpu_rva_actor_quality/browser_gate.py && RVA_QUALITY_RECEIPT=/tmp/wg-rva-quality-receipt.json timeout 1200s python tests/performance/webgpu_rva_actor_quality/quality_check.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_ATOR_RESIDENTE.md",
+      "acceptance_requirements": [
+        "F9 pré-registra antes de output de treinamento full o novo perfil privado R-only (peso1 no pretrain, 80 epochs pretrain e refinement=0, sem B/C/D/E/alterar matemática, mesmo schedule/RNG/Adam, H16 apenas metadado pois R não faz rollout), 40 updates do crítico e teacher final fresco Q01, N1536/V96/batch64, pilots seeds0/9/17 com 12 starts, depois somente se pilotos elegíveis e aceitos seeds7/23/41 com 24 starts originais, sem omissões/retune ou seleção de melhor seed. Separar nova configuração do ator de fixture RVT original; F6 e F9 congelam oráculo production R-only com checkpoint FP64 e comparador por mesma precisão, contadores/limites/progresso. R5 gate dois epochs não qualifica qualidade longa. Não treinar ator em labels de validação/teste nem usar resultado dos heldouts para ajuste. R-only full é experimento de referência, não pressupor solução de controle.",
+        "Qualidade externa FP64 da política MLP real (não enumeração do crítico), derived battery explicit action_selection=actor ou diagnose_meshless_actor e nunca critic enumeration fallback, mesmo dt.18/substeps3, 28s chegada/3s permanência e starts disjuntos, avaliação Python ator R e baseline zero, refletir funções/modelo e limites originais. Exigir referência FP64 não trivial elegível, tudo finito/chega/permanece/admissível, nenhum novo exit, custos mediana/máximo≤1.05× referência+.18 no mesmo seed, reportar cada trajectory hash/cost/actions/arrival e drift dos parâmetros/gradientes/resíduos. Referência ineligible/infra incompleta = ND, GPU inferior diante de referência elegível = changes_requested, preserve negativos; nenhum avanço automático com ND. Comparações físicas/formais e B/C/D/E, refino FP64, produto/Auto ou ampliação perfil somente após nova decisão e gates próprios."
+      ]
     }
   ],
   "audit_history": [

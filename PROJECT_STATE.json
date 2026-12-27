@@ -53,7 +53,7 @@
       "2026-12-24": 12,
       "2026-12-25": 4,
       "2026-12-26": 8,
-      "2026-12-27": 2
+      "2026-12-27": 3
     }
   },
   "audit_reference": {
@@ -8195,11 +8195,15 @@
         "WP-P13-WG-RVI02-F1-SESSION"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f1/test_webgpu_rvi_selective_contract.py tests/unit/f1/test_webgpu_rvi_contract.py",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/FASE_13_WEBGPU_VI_RESIDENTE_MODULAR.md",
       "acceptance_requirements": [
         "Contrato aditivo privado separado, após F6/F9 fixarem matemática, precisão e variante A ou B. Não modificar sessão RVI02 aceita nem default. Identidade canonical raw/typed/split/checkpoint/guard mode, dtype f32 exato pesos/estados/ações, guard threshold fixo e algoritmo escolhido explícito, não Automático. Plenos hi/lo para física raw FP64 a partir de constantes originais tipadas IR/dt/quadraturas/geometria/centro/escala, residual de representação documentado (dois f32 não representam toda constante arbitrária exatamente); nunca recuperar low part do buffer truncado. Comparador raw original mandatório, representado snapshot f32 secundário distinto. Preservar token/owner/generation/snapshot/hash/seed/split/shape/dtype/finite/estado e guardas, validação passiva sem atestar GPU, nenhum caminho público. Inventário conservador exato de novos hi/lo, scratch/flags/contadores, compaction/pass, buffers residentes/staging, old/new/coexistência e host/JS/Python copies, margens; cap C256 sem resize ou reduzir carga e sem alterar orçamento. Upload low parts uma vez por descriptor/snapshot conforme legal. Limites reais de buffer/binding/workgroups/invocations/overflow prealocação, cap0/insuficiente/unsupported precisão recusa tipada. Testes fórmula por perfil, falsificação/coerções/tipo/malformado/nonfinite/overflow/foreign/stale/generation, cancel/close sem parcial, sem CPU fallback oculto. Se não couber, parar/dispor; não forçar integração, ator, GPU hardware ou promoção. Modela memória/protocolo, não atesta GPU física."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-WG-RVSP02-F1-SELECTIVE-RESERVATION.md",
+      "assessed_commit": "012f288f6fe9db6534e66a60baa230e087bceb29",
+      "acceptance_scope": "private_cpu_structural_descriptor_snapshot_modeled_selective_reservation_only_no_gpu_qualification"
     },
     {
       "wp_id": "WP-P13-WG-RVSP03-F7-SELECTIVE-KERNEL",

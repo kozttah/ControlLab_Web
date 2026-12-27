@@ -53,7 +53,7 @@
       "2026-12-24": 12,
       "2026-12-25": 4,
       "2026-12-26": 8,
-      "2026-12-27": 6
+      "2026-12-27": 7
     }
   },
   "audit_reference": {
@@ -8308,13 +8308,17 @@
         "WP-P13-WG-RVI01-F6-SCIENCE"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f6/test_webgpu_rvi_selective_train_reference.py tests/unit/f6/test_webgpu_rvi_selective_precision.py tests/unit/f6/test_webgpu_rvi_reference.py tests/unit/f6/test_webgpu_rvi_quality_reference.py",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/FASE_13_WEBGPU_VI_RESIDENTE_TREINO_SELETIVO.md",
       "acceptance_requirements": [
         "Congelar antes de saída GPU os 6 DTOs u2 originais e 6 DTOs Q01 u40 (pilotos e finais já fixados no Q01) com raw/typed/IR/splits/physics/initial/seed hashes, workloads, policy enum diagnosis starts disjuntos, full raw64/represented64/FP32 CPU e oráculo A de máscaras seletivas. F6 pode parametrizar o treino de referência em novo módulo com aliases dos algoritmos originais, sem alterar arquivos históricos; confronte produção FP64, frozen teacher exact current checkpoint, Adam e seed/perm; não criar novo target, não ajustar a função custo, dynamics, action catalog, regra plateau/stop ou precisão após resultados GPU.",
         "Prereg P01/P04 e RVI04A mantido: min|h/k|≤1e−4 apenas initial winner elegível, DS resolve |ref|>1e−9, exact analytical zero inativo, uncertain recusa, não excluir perto de kink no regret; same physical selected command max abs score/endpoint/grad≤1e−4, rel grad p95≤1e−4 conforme predicado original, final regret max≤1e−4 p95≤1e−5 contra FP32 e raw FP64, representado secundário reportado; falha quando falsos negativos fora da guarda ou inesperado unresolved. Full CPU trajectory e replay efetivo FP32 usando targets/mask e permutação observada da GPU, p/m/v atol1e−5 rtol1e−4, clocks/shape/dtype/order exatos, não usar CPU como feedback do treino GPU. Compare gradientes na regressão, loss e Adam com teste FD/canário ReLU0 e exact metadata contra oracle independente. F6 é produtor de oráculo e sanity checks, F9 possui gate independente.",
         "u2 legado exige dois updates reais, 20 chunks com teacher final fresco, sem plateau ausente no baseline, reportar oito starts originais de cada célula sob mesmos catálogos e condições. Reconfirmar que ring original tem contra-factual zero trivial e VANT original não elegível; ND não substitui resultado funcional. Q01 u40 exige 40 updates reais, 960 clocks nas referências quando active1536, teacher final fresco, 286 chunks 40×7+6; se active diferente relatar contagens exatas e replay (não inventar sempre 960 para GPU se masks divergem); sem plateau fictício/encurtamento; referência Q01 prévia elegível (12 piloto +24 final, zero falha; sem tuning). Sempre reportar custo, chegada, permanência/admissibilidade/saídas/tempo e trajetórias hashes. Gera referência independente e não comprova GPU física."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-WG-RVT02-F6-TRAIN-ORACLE.md",
+      "assessed_commit": "27c88674c41d64d8be2b3ad59942877b8122ad9e",
+      "acceptance_scope": "independent_cpu_reference_integrated_training_replay_raw64_fp32_eligibility_q01_quality_only_no_native_gpu_or_production"
     },
     {
       "wp_id": "WP-P13-WG-RVT03-F7-SELECTIVE-TRAIN",

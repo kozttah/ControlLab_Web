@@ -8468,6 +8468,89 @@
       "handoff_ref": "docs/audits/handoffs/WP-P13-WG-RVT04E-F9-INIT-CORRECTION.md",
       "assessed_commit": "85754b4c8c989d65f8496357989c42ab80138546",
       "acceptance_scope": "single_actual_software_native_init_only_corrected_scan_initialized_within_75s_no_training_science_physical_or_product"
+    },
+    {
+      "wp_id": "WP-P13-WG-RVTPH01-F7-PHYSICAL-ADMISSION",
+      "front": "f7-worker-bridge",
+      "phase": "V2.0-Phase-13",
+      "title": "Admissão física privada aditiva do Q01 u40",
+      "allowed_paths": [
+        "web/worker/optimal_webgpu_rvi_physical_session.ts",
+        "tests/unit/f7/webgpu_rvi_physical_session.test.ts",
+        "docs/audits/handoffs/WP-P13-WG-RVTPH01-F7-PHYSICAL-ADMISSION.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-RVT05-F9-QUALITY-U40"
+      ],
+      "acceptance_cmd": "npm --prefix web run typecheck && node --test tests/unit/f7/webgpu_rvi_physical_session.test.ts tests/unit/f7/webgpu_rvi_selective_train.test.ts",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_RVT_DESEMPENHO_FISICO.md",
+      "acceptance_requirements": [
+        "Novo entrypoint exclusivamente privado openPhysicalRVT, opt-in físico explícito e adaptador físico conhecido com fallback false comprovável; rejeitar software, software desconhecido/fallback ou ausência, Q01 não-exato, cap zero/insuficiente, limites/timeout/cancel; nenhuma nova rota pública/Auto. Provar source/diff SHA do RVT05 e reusar exatamente PrivateRVTSession, F1, createSelectiveTrainer e kernels históricos; frozen source e manifests intocados; sem alterações matemáticas, parâmetros, RNG, condições, precisão ou critérios. Cap96MiB Q01 private, reserva71.437.752 B, init físico≤30s, operação≤30s. Testes de admissão/mocks não são medição física; F9 independente e ownership."
+      ]
+    },
+    {
+      "wp_id": "WP-P13-WG-RVTPH02-F6-PRIVATE-COMPARATORS",
+      "front": "f6-optimization-lmi",
+      "phase": "V2.0-Phase-13",
+      "title": "Comparadores privados FP64 para workload Q01 exato",
+      "allowed_paths": [
+        "control_lab/optimization/optimal_control/webgpu_rvt_physical_reference.py",
+        "tests/unit/f6/test_webgpu_rvt_physical_reference.py",
+        "docs/audits/handoffs/WP-P13-WG-RVTPH02-F6-PRIVATE-COMPARATORS.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-RVT05-F9-QUALITY-U40"
+      ],
+      "acceptance_cmd": "python -m pytest -q tests/unit/f6/test_webgpu_rvt_physical_reference.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_RVT_DESEMPENHO_FISICO.md",
+      "acceptance_requirements": [
+        "Same original Q01 seed0 raw/frozen identity, 6D/2u, graph90, N1536/V96,C256,batch64, 40 updates e 960 clocks, dt .18/RK4 substeps1, cost unitário sem GN/warmup, mesmos 4 starts, sem editar DTO público/perfil/cap; verificar original public refusal 4.817.664>4M antes de comparação privada. Chamada direta original train_harmonic_vi(critic_only=True); engine python ou rust_wasm com trusted production bridge; Rust effective hybrid com contadores main teacher reais e zero fallback, retained CPU report. Validar CPython explicitamente diagnóstico e mocks Rust não crédito real WASM. Candidato congelado seed0 actual candidates469422, 81 teachers (incl fresh final), 40 epochs, actual clock960; observar pesos e Adam sem feedback/alterar algoritmo."
+      ]
+    },
+    {
+      "wp_id": "WP-P13-WG-RVTPH03-F9-PACKAGE-GATE",
+      "front": "f9-integration-qa",
+      "phase": "V2.0-Phase-13",
+      "title": "Gate independente e pacote portátil do benchmark Q01",
+      "allowed_paths": [
+        "tests/performance/webgpu_rvt_physical/",
+        "docs/audits/FASE_13_RVT_FISICO_PRE_REGISTRO.md",
+        ".github/workflows/wg-rvt-physical-package.yml",
+        "docs/audits/handoffs/WP-P13-WG-RVTPH03-F9-PACKAGE-GATE.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-RVTPH01-F7-PHYSICAL-ADMISSION",
+        "WP-P13-WG-RVTPH02-F6-PRIVATE-COMPARATORS"
+      ],
+      "acceptance_cmd": "python -m pytest -q tests/performance/webgpu_rvt_physical/test_contract.py && node --test tests/performance/webgpu_rvt_physical/test_observer.mjs && npm --prefix web run typecheck && npm --prefix web run build && python scripts/build_release.py --verify && python tests/performance/webgpu_rvt_physical/pack.py --root . --output /tmp/rvtphys.zip",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_RVT_DESEMPENHO_FISICO.md",
+      "acceptance_requirements": [
+        "Pré-registro F9 independente antes de executar/apurar, fonte/tree/manifest exact, derivados aditivos, build locked wheel/Pyodide/Rust WASM/worker/fixtures/runner/validator. Este gate é exclusivamente entrega de pacote ESSENCIAL (engineering-only); testes de entrada real dedicated Worker software stock/denial física, literal estrutura exact da mesma PrivateRVTSession e método sem auditoria; CPU/Rust WASM main comparadores full Q01 se viável, caso contrário registrar limitação explicitamente, nunca simular hardware ou declarar comparador exato não observado. Validação source structural, adversários receipt/timers/seed/manifests/software/provenance/counters/order/cleanup/timeout/cancel/cap/refusal e assets reais. ZIP local-loopback stdlib Python3, Chrome/Edge, sem npm/cargo no usuário, JSON download passivo sem upload automático; F9 testa entrada concreta e identidade pacote, README user e logs. Não exigir reexecutar 40 updates auditados como bloqueador da entrega; equivalência audit vs lean full na máquina física será PH04, não inferir hardware, speed ou qualidade formal do smoke. Permite primeiro piloto físico observado apenas, não benchmark qualificado. Auto, stable, EPI/MEPI intocados."
+      ]
+    },
+    {
+      "wp_id": "WP-P13-WG-RVTPH04-F9-PHYSICAL-RECEIPT",
+      "front": "f9-integration-qa",
+      "phase": "V2.0-Phase-13",
+      "title": "Validar recibos de desempenho físico pareado Q01",
+      "allowed_paths": [
+        "tests/performance/webgpu_rvt_physical/",
+        "docs/audits/FASE_13_RVT_FISICO_RESULTADOS.md",
+        "docs/audits/handoffs/WP-P13-WG-RVTPH04-F9-PHYSICAL-RECEIPT.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-RVTPH03-F9-PACKAGE-GATE"
+      ],
+      "acceptance_cmd": "python -m pytest -q tests/performance/webgpu_rvt_physical/test_contract.py && node --test tests/performance/webgpu_rvt_physical/test_observer.mjs && python tests/performance/webgpu_rvt_physical/validate_receipt.py --device-confirmed /tmp/rvtphys-physical-receipt.json",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_RVT_DESEMPENHO_FISICO.md",
+      "acceptance_requirements": [
+        "Somente com recibo real e atestação externa do usuário da máquina/dispositivo e ambiente; não marcar como aceito com software cloud/mocks, receipt sintético ou atestação inferida. Seed0 exact full Q01 u40, same browser/device/runtime; primeira tripla cold diagnostic somente cold-process se fresh profile/cache comprovado, senão first-run; cinco tripletas aquecidas completas predefinidas P-R-G/R-G-P/G-P-R/P-G-R/G-R-P, uma sessão ativa por vez, fresh weights/RNG, sem retune, restart seletivo ou omissão de falhas. Uma tripla é observação piloto, não robust speed; se incompleto ND, reportar individual sem promoção. Timers monotônicos worker+wall, end-to-end e train-only/composição/download/bootstrap/compile/setup/cleanup/quality fora timer, mediana/IQR de razões pareadas P/G e R/G. Actual GPU hardware known e fallback=false, Rust native main counters hybrid, Python no Rust, exact 40 updates/960 clocks/81 teacher/469422 candidates, preserve semantic. Qualidade same profile independente: 4 starts disjuntos, arrival28s/window3s/substeps3/action enumeration3, finite/reached/stayed/window_completed/admissible/outside=exits=0 e zero não trivial; median/max cost≤1.05 ref+.18, ref ineligible ND, TOL64 CPU/Rust, same-snapshot scientific tolerances unchanged FP32; receipt per-run final weights-derived trajectories. Report modeled reserve/explicit bytes vs real memory (ND if not measured), no inferred hardware RAM or generalization. Preserve failed attempts. No Auto promotion, ator or stable/EPI/MEPI edits.",
+        "Na mesma máquina/seed do benchmark, comparação modo essencial (sem onBoundary) vs modo auditado full 40 updates, 20 blocos, p/m/v, clocks/target/permutation/snapshot hashes independentes de owner/token, 286 chunks e fresh final teacher, no feedback; RVT05 original same-snapshot/replay/guard tolerâncias ainda aplicáveis, diagnóstico e extra readbacks separados do treino essencial. Não declarar equivalência cross-device por mera estrutura ou aceite software; uma tripla incompleta/isolada não encerra medição formal."
+      ]
     }
   ],
   "audit_history": [

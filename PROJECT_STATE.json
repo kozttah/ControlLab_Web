@@ -8782,6 +8782,30 @@
       "handoff_ref": "docs/audits/handoffs/WP-P13-WG-RVA05A-F1-COMPOSE-SESSION.md",
       "assessed_commit": "9823aabf3691d612a1d262aec77d0ccf65ed691c",
       "acceptance_scope": "private_composed_r2_session_structural_source_binding_reservation_one_shot_atomic_checkpoint_no_actual_gpu_composition_or_quality"
+    },
+    {
+      "wp_id": "WP-P13-WG-RVA06D-F9-PREFLIGHT-DIAGNOSTIC",
+      "front": "f9-integration-qa",
+      "phase": "V2.0-Phase-13",
+      "title": "Localizar falha A2 pré-nativa via diagnóstico isolado sem gasto de tentativa científica",
+      "allowed_paths": [
+        "tests/performance/webgpu_rva_actor_compose/preflight_diagnostic/",
+        ".github/workflows/wg-rva-compose-preflight-diagnostic.yml",
+        "docs/audits/handoffs/WP-P13-WG-RVA06D-F9-PREFLIGHT-DIAGNOSTIC.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-RVA05A-F1-COMPOSE-SESSION",
+        "WP-P13-WG-RVA04-F9-REAL-R",
+        "WP-P13-WG-RVT05-F9-QUALITY-U40",
+        "WP-P13-WG-RVTPH03-F9-PACKAGE-GATE"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/performance/webgpu_rva_actor_compose/preflight_diagnostic/test_preflight_diagnostic.py && python tests/performance/webgpu_rva_actor_compose/preflight_diagnostic/preflight_diagnostic.py --validate-receipt /tmp/rva06-preflight-diag.json",
+      "status": "PENDING",
+      "origin_ref": "tests/performance/webgpu_rva_actor_compose/preflight_diagnostic/PREREG.md",
+      "acceptance_requirements": [
+        "Diagnóstico único e limitado pré-nativo do resultado A2 literal RC1 sem receipt, source imutável012c65fc9305c7529648966936c7e0ef7b3e04c1/treee0336561a2cfdb5cf6ac516310f85fc34805d1c3/manifest1896277f98454a00e692edb0ded0c4eda205addf49e3033cd5b9a786f156ae16, todos162 paths, mesmos locks, Node/Python/Rustup e variáveis, mesmos comandos do preflight e prefixo literal do WP RVA06 antes de legacy/composto, extração e comparação exata do literal em PROJECT_STATE histórico. Em seguida apenas source_gate.verify(environment=True), nunca chamar legacy_regression.main/browser_gate/main, launch browser/Worker ou treino (browser install permitido apenas como dependência exata). Não gastar/alterar campanha A2 ou tentativa A3; no native. Workflow novo source check exact de seu script e checkout da revisão A2 isolada, max90min, sem alterar timeouts originais. Única execução, se não reproduzido ND e não reexecutar indefinidamente.",
+        "Evidência bounded por etapa, rc e Git head/tree/clean, classificar somente metadados sanitizados allowlist (classe de exceção, código HTTP/Rust, nodeid seguro, classe de falha), sem raw logs, tokens, dados, paths locais ou URLs; logs privados descartados, receipt<=128KiB, checks de identidade/roster e zero native/legacy/composto. Guardar A1/A2 históricos. F9 independente valida receipt (não classificar success do diagnóstico como êxito científico): se falha reproduzida, exigir causa concreta antes de A3; se não reproduzida, ND, mantém RVA05/06 pendentes, sem retune, retry ou alegação de qualidade/desempenho. Nenhum efeito em R80, PH04, Auto, produto, stable, EPI/MEPI. Não alterar linhas existentes ou escopo de aceites."
+      ]
     }
   ],
   "audit_history": [

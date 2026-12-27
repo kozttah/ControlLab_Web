@@ -53,7 +53,7 @@
       "2026-12-24": 12,
       "2026-12-25": 4,
       "2026-12-26": 8,
-      "2026-12-27": 5
+      "2026-12-27": 6
     }
   },
   "audit_reference": {
@@ -8277,7 +8277,7 @@
         "WP-P13-WG-RVSQ01-F6-QUALITY-REFERENCE"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f1/test_webgpu_rvi_selective_train_contract.py tests/unit/f1/test_webgpu_rvi_selective_contract.py tests/unit/f1/test_webgpu_rvi_contract.py",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/FASE_13_WEBGPU_VI_RESIDENTE_TREINO_SELETIVO.md",
       "acceptance_requirements": [
         "Novo contrato estrutural privado versionado e isolado, sem mutar RVI02/P02/P03, sem reabrir RVI04A/RVI04. Whitelist exata de DTOs RVI01 ring/VANT×0/9/17 u2 e seis Q01 u40 (pilotos 0/9/17 e finais 7/23/41), hash raw/typed, splits e IR realmente compilado com validação F6/F9; perfil mobile C256 N1536 V96 test1 batch64 block5, warmup0, dt.18 RK4/1, custo unitário, ação nominal0 e caixa, sem GN ou ator. Sem aceitar arbitrary graph, cap ou número de updates. Q01 não é RVI01 ring; validar requisitos de precisão e domínio numérico do novo grafo antes da implementação.",
@@ -8285,7 +8285,11 @@
         "Reserva modelada prospectiva inclui alocação P03 hi/lo raw física, metadata100 words por linha, staging512*C, tape DS, toda base trainer, scan guard residente, pack 3P+2S+1 words e progress ≤128B, margens e copies JS/Python/staging/old-new/redução, história ≤40 e diagnóstico privado limitado por fronteira; cada limite do dispositivo (8 storage bindings ou maior conforme ABI antes de freeze, ceil(pack_words/64)=67 workgroups, buffer/binding/overflow) verificado. u2 cap64MiB fixo, sem alterar budget histórico/público. Q01 K90, estimate de memória de referência 12.430.976 B e workload do budget 4.817.664 (2.408.832 forward+2.408.832 reverse) excede 4M público mobile; fórmula P02 67.168.440 B excede 64MiB por 59.576 B. Novo envelope experimental privado explicitamente autorizado para Q01: cap de 96MiB (100.663.296 B), estimativa de trabalho 4.817.664 exacta e teto privado igual, não usar para autorizar produto/mobile. DTO Q01, perfil como metadado e workload matemático fixos, recusar teto de memória exato−1 e work acima do envelope. Não editar/enganar budget público ou P02; reproduzir fórmula base de estimativa em novo contrato com prova independente. Se inventário completo não couber, recusa/ND e disposição, não aumentar cap após resultado. Não reduzir C/pontos/updates. Recusas cap zero/insuficiente, malformed, stale/foreign, concorrência, nonfinite, abort/cancel/close, negativa de orçamento, exact continuation. Preserve low parts derivado do raw original, hash representado secundário separado, não recuperar bits da entrada truncada. Confronto analítico F9 das fórmulas e identidades; regressões antigas intactas.",
         "Inventário extra fixo por fronteira S=N+V=1632, metadata corrente 400*S=652.800 B, testemunho nativo de lane 36*S=58.752 B; 2 device +4 host mirrors => 4.269.312 B sobre reserva P02. Ring original total 67.003.184 B (margem 105.680), VANT total 63.333.592 B, Q01 K90 total 71.437.752 B sob envelope96MiB, antes de quaisquer extras: reconciliação independente obrigatória, não alegar alocação real nem ocultar novos bytes. Pack=3*323+2*1632+1=4.234 words, duas alocações=33.872 B (teto base34.084 B; solicitar e validar 67 workgroups). Dados auditoria externa CPU/disk não residentes no Worker, bound por fronteira ≤2MiB e total privado ≤64MiB (estimativa binária 34,26MiB por seed, sem armazenar codificação JSON inflada; auditar antes do freeze); entregar uma fronteira/checkpoint/digest e permutação por vez com isolamento, ack unicamente de persistência/flow control sem feedback. Qualquer retenção/cópia adicional requer cálculo antes do freeze e cabe no envelope, senão recusa.",
         "Hashes typed originais Q01 a fixar antes de qualquer execução: 0 a9069316b53fccc3d49bd6918446398078a82dfd51627aa5e2131f677b0a682e; 9 d7e00d15bb9e849efd78477045f9d2740cacb930e3b3acbff0bf2dfd54d63932; 17 f3966e973ef6d8f148ddfd812a9296fe4f63699c6faa3432a86d2753a1c8453f; 7 c0cf68eff7fc7d9c2e412317065d9c2ec5c6af32fa9c1ffbd34f65d34af87714; 23 ec1fd15d396ed5e45dcd954dfed2dbeb480566e703a7651a205f93821722099d; 41 3c18549e156af8407e57cd8db3ae80915b066a97a45de82b9eccee2152496974. F6/f9 recompilar e checar K90/IR/typed byte a byte. Q01 sin domínio igual intervalo P03 (|t|≤1 devido teste de caixa em RK4), fora da faixa recusa/ND, sem extrapolar certificado."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-WG-RVT01-F1-TRAIN-SESSION.md",
+      "assessed_commit": "c831989010f31d90d666ee45dd3d4211aa7cd6f1",
+      "acceptance_scope": "private_cpu_structural_exact_roster_selective_training_contract_reservation_rng_checkpoint_only_no_gpu_or_training_quality"
     },
     {
       "wp_id": "WP-P13-WG-RVT02-F6-TRAIN-ORACLE",

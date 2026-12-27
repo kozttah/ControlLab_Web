@@ -53,7 +53,7 @@
       "2026-12-24": 12,
       "2026-12-25": 4,
       "2026-12-26": 8,
-      "2026-12-27": 17
+      "2026-12-27": 18
     }
   },
   "audit_reference": {
@@ -8632,12 +8632,16 @@
         "WP-P13-WG-RVA02-F1-R-SESSION"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python -m pytest -q tests/unit/f6/test_webgpu_rva_reference.py && python -m pytest -q tests/unit/f1/test_optimal_webgpu_rva_session.py && npm --prefix web run typecheck && node --test tests/unit/f7/webgpu_actor_r.test.ts && npm --prefix web run build && RVA_R_RECEIPT=/tmp/wg-rva-r-receipt.json timeout 300s python tests/performance/webgpu_rva_actor/browser_gate.py",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/FASE_13_WEBGPU_ATOR_RESIDENTE.md",
       "acceptance_requirements": [
         "Antes de saída nativa, F9 congelar seed/DTO/Q01 crítico final hash/teacher frozen/order/actor settings, pesos p/m/v e clock inicial exatos, tabela de tolerâncias/métricas same-snapshot e comparador FP32 operacional independente+FP64 original/FD. Fixar source commit/tree/manifest, software adapter+locks e flags CPU/browser; não produzir expected values pelo shader sob teste. Candidate R3 modular exact, aceite R3 só após R4. Numérico: duas epochs/48 minibatches planejados, contabilizar clock real (zero grad não aplica Adam), 1534 ativos, tail62; R=MSE sobre todas ações e grad denormalizado NÃO necessário em R; comparar cada batch em replay auditable (diagnóstico separado da execução normal), mesma ordem, canário zero e não finito, saturação e kink, tolerâncias previamente publicadas. Nenhuma exclusão oculta. A referência FP64 e GPU podem divergir gradualmente, reportar drift, não forçar bitwise nem mudar pesos.",
         "Real Dedicated Worker com Pyodide/F1 quando integrar contrato, software opt-in identificado; observar dispatch/redução/Adam, writes/copies/maps/bytes/buffers, frozen critic/teacher, progress e checkpoints bounded, inputs enviados 1x no início, permutações por época, nenhuma regressão/Adam no host, sem per-minibatch readback na rota essencial, auditoria em fronteira ou replay externo explicitamente separada; negative cap−1/stale/foreign/software-default/invalid packet/cancel/loss e cleanup sem partial commit. Preservar source/pins entre R4 e R3; máximo três campanhas com correção concreta, relatórios bounded sem arrays/tokens/logs sensíveis, nenhuma ciência física/qualidade produto ou Auto."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-WG-RVA04-F9-REAL-R.md",
+      "assessed_commit": "375d61b5584c31e2a7c3dff2fbbf7353ae81ef62",
+      "acceptance_scope": "private_q01_r2_actual_dedicated_software_worker_numeric_and_transactional_gate_no_closed_loop_quality_composition_hardware_auto"
     },
     {
       "wp_id": "WP-P13-WG-RVA03-F7-R-KERNEL",

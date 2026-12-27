@@ -53,7 +53,7 @@
       "2026-12-24": 12,
       "2026-12-25": 4,
       "2026-12-26": 8,
-      "2026-12-27": 3
+      "2026-12-27": 5
     }
   },
   "audit_reference": {
@@ -8222,13 +8222,17 @@
         "WP-P13-WG-RVSP04-F9-REAL-WORKER"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && npm --prefix web run typecheck && node --test tests/unit/f7/webgpu_rvi_selective.test.ts tests/unit/f7/webgpu_rvi_kernel_async.test.ts && npm --prefix web run build",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/FASE_13_WEBGPU_VI_RESIDENTE_MODULAR.md",
       "acceptance_requirements": [
         "Portar unicamente variante formal escolhida P01 em novo modo privado experimental separado, após P02 aprovado. Se A, reavaliar resident forward initial (RK4 completo/normalização/h,k) em double-single/compensada usando constantes hi/lo raw, recuperar sinais confiáveis no escopo empírico e usar apenas máscaras no adjunto FP32 original, score preservado; se B, nova proposta/prova F7 de adjunto high precision antes da implementação, não recategorizar sign-only como B. Guard min|h/k|≤1e−4 fixo, não substituir por enclosure calibrado; magnitude-aware somente hipótese prospectiva separada, certificado só com enclosure/precisão efetiva WGSL demonstrados. Nenhuma ação extra, dual sided ou troca de operador. Não alterar byte a byte históricos RVI03/RVI04 ou caminhos originais. Terminal/no-proposta bypass; irresolvido recusa tipada sem seleção arbitrária/fallback oculto.",
         "Prereg conformance real no P04: manifesto de twoSum/quickTwoSum/produtos compensados, arredondamento, constantes/dt/termos1/6/RK4, sin polinômio ímpar grau17 em |t|≤1 (resto≤1/19! mais erro representado), rejeitar fora da faixa e sem supor FMA fundido/Dekker/subnormal/FTZ correto sem teste. Corpus antes de resultado: 10.000 dots cancellation-heavy de 14 termos seed fixa, truth Fraction binário32 exato; vetores zeros/±ULP/extremos finitos, produto/soma, divisão constante, sin 1.025 pontos fixos [-1,1] e adjacências zero/bordas, truth alta precisão física (Decimal/mpmath); native DS erro abs max≤1e−9 para dot/forward h,k/sin em intervalos qualificados. Sign agreement todos resolvíveis |ref|>1e−9, ≤1e−9 unresolved salvo zero exato analítico provado→inativo, sem forçar derivada; qualquer unresolved inesperado em teacher admissível falha gate, não remover linha. Testes Node estruturais/geração WGSL, adversários ambos layers e witness1141±ULP e counters; nenhum mock substitui prova nativa. Congelar corpus, seeds/operação/intervalo antes do candidato, se necessário propor justificativa prospectiva antes de implementar, não relaxar depois de resultado.",
         "Render/compute apenas device, buffers persistentes e low parts/weights upload único por snapshot, sem leitura CPU entre score inicial→guard/VJP→descida e VJP final; passagem adicional residente/compaction somente se prereg ordem e bytes, sem duplicar candidatos. Instrumentar contadores de safe/guarded/recomputed/resolved/unresolved e native trace, guard overhead/alloc/copy/maps; zero proxies vivo em espera GPU, cap C256, limits e reserva P02, uma leitura terminal por chamada diagnóstico, timeout/cancel/loss/malformed/nonfinite/cleanup/último válido sem publish parcial. Default experimental sem fallback CPU; nenhuma rota produto/EPI/Auto, treino integrado, ator ou ganho físico. Aceite P03 requer parecer independente P04 positivo no mesmo candidato exato fonte/árvore/manifesto, preparação paralela após P02 autorizada, P04 não depende P03 aceito, sem ciclo."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-WG-RVSP03-F7-SELECTIVE-KERNEL.md",
+      "assessed_commit": "7ccd877ff22ecd769129aaecefe231221e7a5df9",
+      "acceptance_scope": "isolated_same_snapshot_initial_relu_mask_selective_native_webgpu_software_teacher_only_no_integrated_training_physical_auto_product"
     },
     {
       "wp_id": "WP-P13-WG-RVSP04-F9-REAL-WORKER",
@@ -8245,13 +8249,17 @@
         "WP-P13-WG-RVI03-F7-KERNEL-ASYNC"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && npm --prefix web run typecheck && node --test tests/unit/f7/webgpu_rvi_selective.test.ts tests/unit/f7/webgpu_rvi_kernel_async.test.ts && npm --prefix web run build && RVSP_RECEIPT=/tmp/wg-rvsp-worker-receipt.json RVSP_PRIVATE=/tmp/wg-rvsp-worker-private.json timeout 300s python tests/performance/webgpu_rvi_selective/browser_gate.py && RVSP_RECEIPT=/tmp/wg-rvsp-worker-receipt.json RVSP_PRIVATE=/tmp/wg-rvsp-worker-private.json timeout 300s python tests/performance/webgpu_rvi_selective/cpu_check.py",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/FASE_13_WEBGPU_VI_RESIDENTE_MODULAR.md",
       "acceptance_requirements": [
         "F9 gate separado prospectivamente, fixar SHA/árvore/manifesto/pins source/fixture/oracle/locks/wheel/Worker/adapter/Node/Python/Playwright/Chromium/Pyodide antes de execução. Matriz fixa seis células ring/VANT×0/9/17, cinco boundaries/célula (train/val u1/u2 e teacher treino final fresco com snapshots CPU RVI01 congelados, 20 chunks C256 por célula), todas quatro fixtures RVS00 originais e conformance/witness/adversários P01/P03, mesma fonte e workload, nenhuma redução, seleção/skip ou A3. Timeout browser300s/watchdog285s, CPU check separado300s, setup60min se necessário. Raw RVSP_PRIVATE efêmero privado 0600 eliminado por trap inclusive falha, sem artifact/log; somente recibo/status sanitizado bounded agregado. Literal P03 intocado e completo; máximo três campanhas prospectivas com negativos preservados e correção concreta conforme AGENTS.",
         "Comparar real shader/teacher com três comparadores FP32/FP64 raw original/secondary represented em mesmos snapshots/origens/comandos conforme P01, máscaras/admissibilidade/terminal exatas, ordem/desempate por precisão, score/endpoint/grad max abs≤1e−4/rel95≤1e−4, regret local max≤1e−4/p95≤1e−5 e regret final teacher same snapshot contra ambos greedy FP32 e raw FP64 max≤1e−4/p95≤1e−5 sem excluir perto de kink. Conformance real P03: 10.000 cancellation-heavy 14-term dots e sin1.025 pontos etc, native abs≤1e−9 em faixas qualificadas, reconstrução sinais iniciais ambos layers; guard fixo≤1e−4, zero falsos negativos fora do guard; testemunho construtivo não vácuo e VANT0 row1141 guard dispara e recupera ramo/direção de referência quando resolvível, sem mudar forward/score/candidatos em A. Exact zero analítico→inativo, |ref|≤1e−9 unresolved salvo prova; qualquer unresolved inesperado admissível falha no roster qualificado, não remover linha ou fingir sucesso. Reportar separadamente sinais, escolhas, admissibilidade e regret/contagens; se comparadores incompatíveis além dos limites, registrar negativo e não ajustar tolerâncias. Não alegar certificado universal sem prova efetiva WGSL. Requisito de eficácia não vacuamente positivo: demonstrar em WebGPU software nativo real pelo menos um desacordo de sinal inicial h/k da rota FP32 sem guard versus oráculo independente corrigido pela rota seletiva, fora dos casos terminal/no-proposal, com adversário binário determinístico congelado antes do candidato. Exercitar ambas camadas h e k e ambos lados do zero, comprovar máscara correta alimentando VJP/descida por direção ou derivada observável; mero contador de gatilho ou dot standalone não substitui prova. Se corpus não gerar desacordo real, registrar ausência de witness e não qualificar eficácia de recuperação, não escolher adversário retrospectivamente. Preservar ordem e scores na mesma precisão, métricas históricas.",
         "Native Worker dedicado experimental real adapter software opt-in, execução GPU real, fonte RVI03/RVS00 histórica e common kernel regression preservados; trace independente stage order (incluindo pass seletivo extra prereg se houver), contagens safe/guarded/recomputed/resolved/unresolved/refusado, low/model upload uma vez por snapshot, native buffers/bind/pipelines/copies/alloc/max limits e bytes/overhead e leitura terminal única por chamada diagnóstico, zero readback intermediário para influir CPU, zero proxies em espera GPU, cap/reserva P02, typed cap/limits/loss/timeout/cancel/malformed/nonfinite/unresolved, cleanup e recovery. Traces completos só no gate teacher diagnóstico isolado, não treino completo/Adam/política, software não GPU física, nenhuma alegação de desempenho ou memória física. F9 handoff Apêndice E de aceite restrito, fonte F7 invariável para aceite P03. Q01/P04 elegíveis/aprovados permitem apenas disposição para nova campanha separada de treino integrado/qualidade; mesmo ambos positivos não promovem ou liberam u40/ator; nova decisão coordenador e WPs separados, ato só após novo gate. RVI04/RVI04A PENDING, A1/A2 preservados, A3 não utilizada, RVI05/06 bloqueados. Nenhuma alteração EPI/MEPI, stable, Auto, MP04/05/06, RVI00/MP18 ou produto."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-WG-RVSP04-F9-REAL-WORKER.md",
+      "assessed_commit": "7ccd877ff22ecd769129aaecefe231221e7a5df9",
+      "acceptance_scope": "isolated_same_snapshot_initial_relu_mask_selective_native_webgpu_software_teacher_only_no_integrated_training_physical_auto_product"
     }
   ],
   "audit_history": [

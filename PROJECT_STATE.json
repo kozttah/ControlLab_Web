@@ -53,7 +53,7 @@
       "2026-12-24": 12,
       "2026-12-25": 4,
       "2026-12-26": 8,
-      "2026-12-27": 27
+      "2026-12-27": 28
     }
   },
   "audit_reference": {
@@ -8971,14 +8971,18 @@
         "WP-P13-WG-RVA06E-F1-PORTABLE-FIXTURE"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f1/test_optimal_webgpu_rva_r80_session.py tests/unit/f1/test_optimal_webgpu_rva_compose_session.py tests/unit/f1/test_optimal_webgpu_rva_session.py tests/unit/f1/test_rva_historical_portability.py",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/FASE_13_WEBGPU_RVA_R80_ADENDO.md",
       "acceptance_requirements": [
         "Q01 original six seeds0/9/17 pilots, 7/23/41 heldouts; original 40 updates critic/960 clock training, N1536/V96/B64/C256, no GN, actor 6–14–14–2 P338 R=1 only, exactly80 pretrain/0 refinement, rows1534 seed0/17/7 tail62, 1535 seed9/23/41 tail63, 24 batches/epoch=1920 attempts per cell, Adam clock only observed nonzero grad. Derived actor identity separate from original, no retune/early stop/labels from validation/tests. Preserve original RVA_R_PRE_REGISTRO criteria and old accepted scopes.",
         "Nova API privada versionada para R80 allowlist apenas 6 seeds da referência A, RVT u40 real fonte viva mesmo owner/token, seed/provenance/identity/layout/physics/ABI/p/m/v/targets/history digest e source reservation, masks exact per seed (pre/post). Reusar validações formais RVA05A e parser R2 estruturalmente sem copiar matemática; nenhum alargamento de R2 API. Exceção aditiva prospectiva nos dois módulos históricos: optimal_webgpu_rva_session.py somente extrair _stats row/epoch bounds (defaults N/EPOCHS antigos), _Session private accessors de perfil validado para rows/epoch/order e reusar guard begin/commit/status; nenhum caller público ou rota R2 aceita novo perfil. optimal_webgpu_rva_compose_session.py somente extrair _source_proof seed/pins, _final_progress roster por seed e _witness layout/mask/rows como helpers privados parametrizados, manter defaults, calls, tombstone e condições R2 exatas. R80 módulo próprio e admissão seis perfis; não monkeypatch globals ou duplicar guard/commit matemática. F9 fixa delta byte inverso e hashes de ambos antes de gate; preserva os fixtures portáteis e provas históricas RVA06E/F/G (Node R2 com source pins exatos no carrier histórico; não editar seus pins). exige testes históricos literais e recusa R2→R80, sem reescrever manifests. Alteração fora seam exige nova disposição. Native witness compact X/U/Q, active IDs/order/source params/checkpoint/status, labels GPU reais; não retorna teacher/critic como entrada, apenas init p/m/v e ordem epoch. Uma permutação NumPy do RNG original por epoch; ticket bound prior generation/digest, não reemitir ordem nem reuse após abort/close. 80 resumos/hashes de tamanho explícito, uma ordem/cp completo + staged final, audit digest por epoch somente; validar clock≤1920, skip exact bytes, atomicity post-seal, cleanup source lease; recusar mutations, stale/foreign/concurrency, invalid packet, source closed, repeated/failed consume; cap−1 e device bounds antes alocar. F1 sem attestation GPU; F9 prova nativa depois.",
         "Reserva exata combinada por seed e arm, incluir source u40, compact teacher alocado uma vez, handoff witness/status/model, actor scratch, buffers lean/audit, host mirror/packing e 80 resumos/hashes/ticket/order stream e todos picos/coexistências. Hard cap 96MiB inalterado, no public budget expansion. R2 baseline totals 77030944/82416544 B são apenas referência prévia. Active1535 teacher+36B, order+4B, audit/auditMap +144B cada, witness+40B; mesma fórmula R2 adiciona +480B lean/+2208B audit composto =77031424/82418752 antes de overhead explícito80. Valores preliminares, calcular e fixar reserva total completa antes de execução. Sem reter audit bruto de 80 epochs, um epoch in flight, cap disco explícito F9. Testes ambas rows e todos seeds, cap−1, overflow, bounds, 80 tickets/terminal seal, cancellation/invalid after prior commit, all-zero, source proof tampering, R2 regression.",
         "Private only, no production/Auto/stable/EPI/MEPI/PH04, no physical speed/qualification or B/C/D/E. Negative and ND retained; no expansion based on partial results. Old R2 manifests and mathematical semantics remain unchanged."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-WG-RVA07B-F1-R80-SESSION.md",
+      "assessed_commit": "59b06b7a4b044473ce9f27d469c8253df3bdbd62",
+      "acceptance_scope": "private_r80_session_structural_reservation_atomicity_and_one_shot_source_lease_no_native_training_or_quality"
     },
     {
       "wp_id": "WP-P13-WG-RVA07C-F7-R80-RESIDENT",

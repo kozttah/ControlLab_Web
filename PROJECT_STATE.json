@@ -8755,14 +8755,18 @@
       ],
       "dependencies": [
         "WP-P13-WG-RVA05-F7-R-COMPOSE",
-        "WP-P13-WG-RVA06-F9-REAL-COMPOSE"
+        "WP-P13-WG-RVA06-F9-REAL-COMPOSE",
+        "WP-P13-WG-RVA07A-F6-R80-ORACLE",
+        "WP-P13-WG-RVA07B-F1-R80-SESSION",
+        "WP-P13-WG-RVA07C-F7-R80-RESIDENT"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && npm --prefix web run typecheck && npm --prefix web run build && RVA_QUALITY_RECEIPT=/tmp/wg-rva-quality-receipt.json timeout 6600s python tests/performance/webgpu_rva_actor_quality/browser_gate.py && RVA_QUALITY_RECEIPT=/tmp/wg-rva-quality-receipt.json timeout 1200s python tests/performance/webgpu_rva_actor_quality/quality_check.py",
       "status": "PENDING",
       "origin_ref": "docs/architecture/FASE_13_WEBGPU_ATOR_RESIDENTE.md",
       "acceptance_requirements": [
         "F9 pré-registra antes de output de treinamento full o novo perfil privado R-only (peso1 no pretrain, 80 epochs pretrain e refinement=0, sem B/C/D/E/alterar matemática, mesmo schedule/RNG/Adam, H16 apenas metadado pois R não faz rollout), 40 updates do crítico e teacher final fresco Q01, N1536/V96/batch64, pilots seeds0/9/17 com 12 starts, depois somente se pilotos elegíveis e aceitos seeds7/23/41 com 24 starts originais, sem omissões/retune ou seleção de melhor seed. Separar nova configuração do ator de fixture RVT original; F6 e F9 congelam oráculo production R-only com checkpoint FP64 e comparador por mesma precisão, contadores/limites/progresso. R5 gate dois epochs não qualifica qualidade longa. Não treinar ator em labels de validação/teste nem usar resultado dos heldouts para ajuste. R-only full é experimento de referência, não pressupor solução de controle.",
-        "Qualidade externa FP64 da política MLP real (não enumeração do crítico), derived battery explicit action_selection=actor ou diagnose_meshless_actor e nunca critic enumeration fallback, mesmo dt.18/substeps3, 28s chegada/3s permanência e starts disjuntos, avaliação Python ator R e baseline zero, refletir funções/modelo e limites originais. Exigir referência FP64 não trivial elegível, tudo finito/chega/permanece/admissível, nenhum novo exit, custos mediana/máximo≤1.05× referência+.18 no mesmo seed, reportar cada trajectory hash/cost/actions/arrival e drift dos parâmetros/gradientes/resíduos. Referência ineligible/infra incompleta = ND, GPU inferior diante de referência elegível = changes_requested, preserve negativos; nenhum avanço automático com ND. Comparações físicas/formais e B/C/D/E, refino FP64, produto/Auto ou ampliação perfil somente após nova decisão e gates próprios."
+        "Qualidade externa FP64 da política MLP real (não enumeração do crítico), derived battery explicit action_selection=actor ou diagnose_meshless_actor e nunca critic enumeration fallback, mesmo dt.18/substeps3, 28s chegada/3s permanência e starts disjuntos, avaliação Python ator R e baseline zero, refletir funções/modelo e limites originais. Exigir referência FP64 não trivial elegível, tudo finito/chega/permanece/admissível, nenhum novo exit, custos mediana/máximo≤1.05× referência+.18 no mesmo seed, reportar cada trajectory hash/cost/actions/arrival e drift dos parâmetros/gradientes/resíduos. Referência ineligible/infra incompleta = ND, GPU inferior diante de referência elegível = changes_requested, preserve negativos; nenhum avanço automático com ND. Comparações físicas/formais e B/C/D/E, refino FP64, produto/Auto ou ampliação perfil somente após nova decisão e gates próprios.",
+        "ADENDO docs/architecture/FASE_13_WEBGPU_RVA_R80_ADENDO.md: A/B/C must be ACCEPTED_BY_F9 before this sole full R80 quality gate; no retroactive R2 claim. F9 prospectively freezes exact source/tree/manifest and byte reverse seams, inventory/cap per seed/arm, timeouts/roster/observer/audit streaming and actual old-path regressions. Every lean/audit arm gets its own fresh u40 GPU critic and verified actual teacher, same-device GPU→GPU no teacher swap. Stock independent CPU actor and same-native-label FP64 actor replay diagnostic only; primary quality reference is independent stock CPU actor with independent stock CPU teacher, ND if ineligible regardless of same-label success; compare same-snapshot all 1920 actual batch attempts, exact clocks/orders/masks and numeric original tolerances; report teacher/actor drift separately. Preserve original prereg and quality acceptance requirements, no subset/retune, ND on ineligible reference. Pilots prior heldouts and no output from heldouts for tuning. No quality from producer gates, physical/Auto/deployment claims excluded."
       ]
     },
     {
@@ -8916,6 +8920,94 @@
       "handoff_ref": "docs/audits/handoffs/WP-P13-WG-RVA06G-F6-CRITIC-FIXTURE-PORTABILITY.md",
       "assessed_commit": "2847fbf26292ee71cdda29edaa0533f0ccaf3ce6",
       "acceptance_scope": "test_only_critic_fixture_portability_six_pinned_checkpoints_fresh_stock_quality_ordinary_b_sdp_passed"
+    },
+    {
+      "wp_id": "WP-P13-WG-RVA07A-F6-R80-ORACLE",
+      "front": "f6-optimization-lmi",
+      "phase": "V2.0-Phase-13",
+      "title": "R80: referência científica e identidades congeladas dos seis perfis Q01",
+      "allowed_paths": [
+        "control_lab/optimization/optimal_control/webgpu_rva_r80_reference.py",
+        "tests/unit/f6/test_webgpu_rva_r80_reference.py",
+        "docs/audits/handoffs/WP-P13-WG-RVA07A-F6-R80-ORACLE.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-RVA01-F6-R-ORACLE",
+        "WP-P13-WG-RVA05-F7-R-COMPOSE",
+        "WP-P13-WG-RVA06-F9-REAL-COMPOSE",
+        "WP-P13-WG-RVA06E-F1-PORTABLE-FIXTURE",
+        "WP-P13-WG-RVA06F-F6-HISTORICAL-R-PORTABILITY",
+        "WP-P13-WG-RVA06G-F6-CRITIC-FIXTURE-PORTABILITY"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f6/test_webgpu_rva_r80_reference.py tests/unit/f6/test_webgpu_rva_reference.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_RVA_R80_ADENDO.md",
+      "acceptance_requirements": [
+        "Q01 original six seeds0/9/17 pilots, 7/23/41 heldouts; original 40 updates critic/960 clock training, N1536/V96/B64/C256, no GN, actor 6–14–14–2 P338 R=1 only, exactly80 pretrain/0 refinement, rows1534 seed0/17/7 tail62, 1535 seed9/23/41 tail63, 24 batches/epoch=1920 attempts per cell, Adam clock only observed nonzero grad. Derived actor identity separate from original, no retune/early stop/labels from validation/tests. Preserve original RVA_R_PRE_REGISTRO criteria and old accepted scopes.",
+        "Novo helper privado, reusar referência/actor_loss_train/vi_targets stock e oráculos R2 sem alterar source antigo. Congelar identidades por seed raw/typed/model/split/physics/ABI, histórico de máscaras/IDs e contagens, parâmetros stock init, 80 ordens exatas do RNG original depois de init (stream por epoch, hash completo), não arbitrary pins. Distinguir hashes históricos CPython dos seis críticos stock (RVT05) e hashes genuinely unknown Pyodide fora seed0; verificar proveniência stock actual same-runtime de cada célula sem impor cross-runtime bitwise ou inventar hashes. Máscara/labels nativos reais observados/validados após admissão da célula; antes dos pilotos apenas inputs/splits/orders/expected counts congelados para heldouts. Prova independent CPython/Pyodide da geração/shape/dtypes/tail/hash; F9 valida contra fixture stock original. Não usar teacher CPU como entrada GPU nem exigir igualdade do hash das ações CPU stock com teacher GPU real. Reusar actor_r_batch e generic adam_step aceitos (actor_r_adam e run_actor_r_reference antigos limitados ao R2, não usá-los fora dos limites); mesmas fórmulas/zero skip, nova guarda relógio≤1920 somente no novo helper. Oráculos same-snapshot raw64 e represented32/F64, mesma matemática/tolerâncias R2 (FD, ReLU, allzero, Adam, tail), referência actor stock full R80 com teacher stock próprio e referência R80 FP64 nas labels GPU efetivas, ambas sem feedback na execução nativa. Antes de treinamento full congela fonte/identidade do método de comparação; avaliar R80 quality outputs apenas em pilot gate F9, heldouts após decisão dos pilotos, não gerar/selecionar resultados dos heldouts para ajuste. Diagnostic actor explicit action_selection=actor/diagnose_meshless_actor e zero-control negative, sem alterar original enumeration fixture. Unitários curtos podem verificar 80 ordens ou estrutural schedule sem produzir resultados de qualidade/retuning; nenhuma classificação de qualidade antecipada.",
+        "Private only, no production/Auto/stable/EPI/MEPI/PH04, no physical speed/qualification or B/C/D/E. Negative and ND retained; no expansion based on partial results. Old R2 manifests and mathematical semantics remain unchanged."
+      ]
+    },
+    {
+      "wp_id": "WP-P13-WG-RVA07B-F1-R80-SESSION",
+      "front": "f1-core-io",
+      "phase": "V2.0-Phase-13",
+      "title": "R80: admissão, reserva e checkpoint privado composto multi-seed",
+      "allowed_paths": [
+        "control_lab/core/optimal_webgpu_rva_r80_session.py",
+        "tests/unit/f1/test_optimal_webgpu_rva_r80_session.py",
+        "control_lab/core/optimal_webgpu_rva_session.py",
+        "control_lab/core/optimal_webgpu_rva_compose_session.py",
+        "docs/audits/handoffs/WP-P13-WG-RVA07B-F1-R80-SESSION.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-RVA07A-F6-R80-ORACLE",
+        "WP-P13-WG-RVA05A-F1-COMPOSE-SESSION",
+        "WP-P13-WG-RVA06-F9-REAL-COMPOSE",
+        "WP-P13-WG-RVA06E-F1-PORTABLE-FIXTURE"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f1/test_optimal_webgpu_rva_r80_session.py tests/unit/f1/test_optimal_webgpu_rva_compose_session.py tests/unit/f1/test_optimal_webgpu_rva_session.py tests/unit/f1/test_rva_historical_portability.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_RVA_R80_ADENDO.md",
+      "acceptance_requirements": [
+        "Q01 original six seeds0/9/17 pilots, 7/23/41 heldouts; original 40 updates critic/960 clock training, N1536/V96/B64/C256, no GN, actor 6–14–14–2 P338 R=1 only, exactly80 pretrain/0 refinement, rows1534 seed0/17/7 tail62, 1535 seed9/23/41 tail63, 24 batches/epoch=1920 attempts per cell, Adam clock only observed nonzero grad. Derived actor identity separate from original, no retune/early stop/labels from validation/tests. Preserve original RVA_R_PRE_REGISTRO criteria and old accepted scopes.",
+        "Nova API privada versionada para R80 allowlist apenas 6 seeds da referência A, RVT u40 real fonte viva mesmo owner/token, seed/provenance/identity/layout/physics/ABI/p/m/v/targets/history digest e source reservation, masks exact per seed (pre/post). Reusar validações formais RVA05A e parser R2 estruturalmente sem copiar matemática; nenhum alargamento de R2 API. Exceção aditiva prospectiva nos dois módulos históricos: optimal_webgpu_rva_session.py somente extrair _stats row/epoch bounds (defaults N/EPOCHS antigos), _Session private accessors de perfil validado para rows/epoch/order e reusar guard begin/commit/status; nenhum caller público ou rota R2 aceita novo perfil. optimal_webgpu_rva_compose_session.py somente extrair _source_proof seed/pins, _final_progress roster por seed e _witness layout/mask/rows como helpers privados parametrizados, manter defaults, calls, tombstone e condições R2 exatas. R80 módulo próprio e admissão seis perfis; não monkeypatch globals ou duplicar guard/commit matemática. F9 fixa delta byte inverso e hashes de ambos antes de gate; preserva os fixtures portáteis e provas históricas RVA06E/F/G (Node R2 com source pins exatos no carrier histórico; não editar seus pins). exige testes históricos literais e recusa R2→R80, sem reescrever manifests. Alteração fora seam exige nova disposição. Native witness compact X/U/Q, active IDs/order/source params/checkpoint/status, labels GPU reais; não retorna teacher/critic como entrada, apenas init p/m/v e ordem epoch. Uma permutação NumPy do RNG original por epoch; ticket bound prior generation/digest, não reemitir ordem nem reuse após abort/close. 80 resumos/hashes de tamanho explícito, uma ordem/cp completo + staged final, audit digest por epoch somente; validar clock≤1920, skip exact bytes, atomicity post-seal, cleanup source lease; recusar mutations, stale/foreign/concurrency, invalid packet, source closed, repeated/failed consume; cap−1 e device bounds antes alocar. F1 sem attestation GPU; F9 prova nativa depois.",
+        "Reserva exata combinada por seed e arm, incluir source u40, compact teacher alocado uma vez, handoff witness/status/model, actor scratch, buffers lean/audit, host mirror/packing e 80 resumos/hashes/ticket/order stream e todos picos/coexistências. Hard cap 96MiB inalterado, no public budget expansion. R2 baseline totals 77030944/82416544 B são apenas referência prévia. Active1535 teacher+36B, order+4B, audit/auditMap +144B cada, witness+40B; mesma fórmula R2 adiciona +480B lean/+2208B audit composto =77031424/82418752 antes de overhead explícito80. Valores preliminares, calcular e fixar reserva total completa antes de execução. Sem reter audit bruto de 80 epochs, um epoch in flight, cap disco explícito F9. Testes ambas rows e todos seeds, cap−1, overflow, bounds, 80 tickets/terminal seal, cancellation/invalid after prior commit, all-zero, source proof tampering, R2 regression.",
+        "Private only, no production/Auto/stable/EPI/MEPI/PH04, no physical speed/qualification or B/C/D/E. Negative and ND retained; no expansion based on partial results. Old R2 manifests and mathematical semantics remain unchanged."
+      ]
+    },
+    {
+      "wp_id": "WP-P13-WG-RVA07C-F7-R80-RESIDENT",
+      "front": "f7-worker-bridge",
+      "phase": "V2.0-Phase-13",
+      "title": "R80: execução residente modular privada com envelope separado",
+      "allowed_paths": [
+        "web/worker/optimal_webgpu_rva_r80_session.ts",
+        "web/worker/optimal_webgpu_rva_r80_handoff.ts",
+        "web/worker/optimal_webgpu_rva_actor_handoff.ts",
+        "web/worker/optimal_webgpu_actor_r.ts",
+        "web/worker/optimal_webgpu_rvi_selective_train.ts",
+        "web/worker/optimal_webgpu_rvi_selective_train_session.ts",
+        "tests/unit/f7/webgpu_actor_r80_session.test.ts",
+        "tests/unit/f7/webgpu_actor_r_session.test.ts",
+        "tests/unit/f7/webgpu_rvi_physical_session.test.ts",
+        "docs/audits/handoffs/WP-P13-WG-RVA07C-F7-R80-RESIDENT.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-RVA07A-F6-R80-ORACLE",
+        "WP-P13-WG-RVA07B-F1-R80-SESSION",
+        "WP-P13-WG-RVA05-F7-R-COMPOSE",
+        "WP-P13-WG-RVA06-F9-REAL-COMPOSE"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && node --test tests/unit/f7/webgpu_actor_r80_session.test.ts tests/unit/f7/webgpu_actor_r_session.test.ts tests/unit/f7/webgpu_actor_r.test.ts tests/unit/f7/webgpu_rvi_selective_train.test.ts tests/unit/f7/webgpu_rvi_selective.test.ts tests/unit/f7/webgpu_rvi_critic.test.ts tests/unit/f7/webgpu_rvi_kernel_async.test.ts tests/unit/f7/webgpu_rvi_physical_session.test.ts && npm --prefix web run typecheck && npm --prefix web run build",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_RVA_R80_ADENDO.md",
+      "acceptance_requirements": [
+        "Q01 original six seeds0/9/17 pilots, 7/23/41 heldouts; original 40 updates critic/960 clock training, N1536/V96/B64/C256, no GN, actor 6–14–14–2 P338 R=1 only, exactly80 pretrain/0 refinement, rows1534 seed0/17/7 tail62, 1535 seed9/23/41 tail63, 24 batches/epoch=1920 attempts per cell, Adam clock only observed nonzero grad. Derived actor identity separate from original, no retune/early stop/labels from validation/tests. Preserve original RVA_R_PRE_REGISTRO criteria and old accepted scopes.",
+        "Nova sessão R80 e compactor com mesmos algoritmos/helper/kernels resident RVA05/RVA03; allowlist de seis seeds/2 active counts e 80 epochs apenas pela nova capability privada F1; não expor perfil arbitrário. Reusar source same device u40, GPU→GPU teacher uma vez, audit/readback pre/post apenas witness, sem repack pós ou H2D teacher/CPU optimize. R2 route mantém seed0/1534/2/48, sem ampliar max clock/epochs de rota antiga. Se engine actor compartilhado, mudança somente separação de capability/plan R80 (row count, bounds/clock/epochs, audit tail layout), sem alterar WGSL matemática, stock candidate/model/gradients/Adam, sem duplicar shader. RVI training source seam somente lease private per-seed final p/roster (active1534/1535, counters exatos originais per-seed, u40/clock960), sem alterar opening/stock math/layout. Handoff histórico somente factoring layout/shader assembly parametrizado privado immutable profile R2/R80 e capability WeakMap bound to exact profile/one-shot transfer; new wrapper thin optional, não duplicar compactor, sem widened ordinary R2 constructor. R80 lease privada requer tratamento próprio e finito do tempo (existing R2 trainingOperation(..,75000) inclui callback inteiro, não assumir 80 epochs cabem). Preservar caminho R2 75s literalmente; novo lease scoped same source locks and generation, original native map/op 30s, init ≤75s, per-stage/epoch bounds ≤75s, overall finite prospec. F9 antes de gate (sem deadline extension pós-outcome), cancel/device loss/timeout and no escaping handle; nova seam kernel apenas se estritamente lifecycle e autorizada por F9. Testes históricos físico e actor_r_session somente adaptar reconstrução reversa exata de novas inserções/deltas, assinatura dos asserts anteriores, mantendo hashes/manifests históricos e testes old literais. F9 fixa delta exato/source manifest antes de execução; se diff não estritamente seam, parar e regressões ampliadas por disposição F9. Nenhum candidate source outcome usado para escolher expected.",
+        "80 epochs resident actor p/m/v/scratch/audit; one-time initial p/m/v upload + order u32 per epoch e compact progress/checkpoint at boundary, no per-batch map/CPU optimizer; 24 actual batch attempts per epoch, exact tail62/63 audit and Adam skipped clock. Retain one audit epoch buffer reusable, bounded observer streaming no feedback; distinct lean and audit arms independently fresh native source not sharing labels. Source immutable, cleanup once, progress/cancel/rollback last own, stale/foreign/one-shot/cap−1 and device-loss refusal. Unitários de shape/reservation/negative/layout and legacy R2 regression only until F9 real gate; no full quality training before F9 source pin/prereg.",
+        "Private only, no production/Auto/stable/EPI/MEPI/PH04, no physical speed/qualification or B/C/D/E. Negative and ND retained; no expansion based on partial results. Old R2 manifests and mathematical semantics remain unchanged."
+      ]
     }
   ],
   "audit_history": [

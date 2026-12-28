@@ -1,0 +1,267 @@
+"""Offline prereg, schema and reverse/source tests, not native evidence."""
+
+from __future__ import annotations
+import json
+from pathlib import Path
+import sys
+import tempfile
+import subprocess
+import numpy as np
+import pytest
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[2]
+sys.path.insert(0, str(HERE))
+from canaries import build, expected, preflight, wire, score_fixture, upload_hashes  # noqa:E402
+from rb_numeric import (  # noqa: E402
+    ReferenceND,
+    compare_oracle_branches,
+    compare_score_branch,
+    pack_header,
+    P,
+    PACK_WORDS,
+    bits,
+    r2,
+)  # noqa:E402
+from source_gate import verify, verify_prior  # noqa:E402
+from check_receipt import ROSTER, FAULTS, check_epoch  # noqa:E402
+import derive_rb  # noqa:E402
+
+
+@pytest.fixture(scope="module")
+def cells():
+    return build()
+
+
+def test_fixed_synthetic_canaries_and_fd(cells):
+    assert [(c["name"], c["profile"], len(c["x"])) for c in cells] == [
+        ("zero", "B", 4),
+        ("nonunit_b", "B", 4),
+        ("nonunit_rb", "RB", 4),
+    ]
+    assert (
+        r2.sha(score_fixture.canonical(wire(cells)))
+        == "020eef1c6e1535acb07fb661c247e7d8b637ff87810953d9395cf28ad1cb0ae3"
+    )
+    reports = [preflight(c) for c in cells]
+    assert sum(n for n, _ in reports) == 4 and max(v for _, v in reports) <= 1e-8
+    for c in cells:
+        assert len(upload_hashes(c)) == 7 and all(len(h) == 64 for h in upload_hashes(c))
+    e = expected(cells[0])["raw64"]
+    assert e["clock"] == 3 and np.any(cells[0]["m"][0]) and np.any(cells[0]["v"][0])
+
+
+def test_roster_exact():
+    assert ROSTER == [
+        (0, "B", "lean"),
+        (0, "B", "audit"),
+        (0, "RB", "lean"),
+        (0, "RB", "audit"),
+        (9, "B", "lean"),
+        (9, "B", "audit"),
+        (9, "RB", "lean"),
+        (9, "RB", "audit"),
+    ]
+    assert FAULTS == [(0, "B", "cancel"), (0, "B", "device_loss"), (0, "B", "bad_pack")]
+    assert len(ROSTER) * 2 * 24 == 384 and sum(m == "audit" for _, _, m in ROSTER) * 2 * 24 == 192
+
+
+def make_reference(terminal, gap, value):
+    return dict(
+        hold=dict(
+            valid=np.array([True]),
+            finite=np.array([True]),
+            terminal=np.array([terminal]),
+            terminal_origin=np.array([False]),
+            dx=np.zeros((1, 6)),
+            du=np.zeros((1, 2)),
+            dm=np.ones(1),
+            tm=np.ones(1),
+            value=np.array([value]),
+        ),
+        gap=np.array([gap]),
+    )
+
+
+def test_endpoint_only_exact_representation_exception():
+    q = np.float32(0.18 / 1.18)
+    raw = make_reference(True, np.float64(0.18 / 1.18) - np.float64(q), 0.18 / 1.18)
+    rep = make_reference(True, np.float64(0.18 / 1.18) - np.float64(q), 0.18 / 1.18)
+    ordered = make_reference(True, 0.0, q)
+    native = dict(
+        score=np.zeros((1, 24), dtype="<f4"),
+        meta=np.zeros((1, 100), dtype="<f4"),
+        gap=np.zeros(1, dtype="<f4"),
+    )
+    native["score"][0, :4] = [q, 1, 1, 1]
+    native["meta"][0, 0] = 1
+    o = {"raw64": raw, "represented64": rep, "ordered32": ordered}
+    endpoint = compare_oracle_branches(o)
+    assert endpoint.tolist() == [True]
+    assert compare_score_branch(native, raw, "raw64", endpoint, ordered) == 1
+    assert compare_score_branch(native, ordered, "ordered32", endpoint, ordered) == 0
+    native["score"][0, 0] = np.nextafter(q, np.float32(1))
+    with pytest.raises(ValueError):
+        compare_score_branch(native, raw, "raw64", endpoint, ordered)
+
+
+def test_active_hinge_difference_is_not_relaxed():
+    a = make_reference(False, 2e-8, 0.3)
+    b = make_reference(False, 0.0, 0.3)
+    with pytest.raises(ReferenceND):
+        compare_oracle_branches({"raw64": a, "represented64": a, "ordered32": b})
+    native = dict(
+        score=np.zeros((1, 24), dtype="<f4"),
+        meta=np.zeros((1, 100), dtype="<f4"),
+        gap=np.array([0.0], dtype="<f4"),
+    )
+    native["score"][0, :4] = [0.3, 1, 0, 1]
+    native["meta"][0, 0] = 2
+    with pytest.raises(ReferenceND):
+        compare_score_branch(native, a, "raw64", np.array([False]), b)
+    with pytest.raises(ValueError):
+        compare_score_branch(native, make_reference(False, 0.3, 0.6), "raw64", np.array([False]), b)
+
+
+def make_pack():
+    n = 1534
+    w = np.zeros(PACK_WORDS, dtype="<u4")
+    f = w.view("<f4")
+    f[P : 2 * P] = 0.2
+    f[2 * P : 3 * P] = 0.3
+    p = w[6 * P :]
+    p[0] = p[1] = n
+    f[6 * P + 10] = 1.0
+    p[2] = p[3] = 3
+    p[5] = 24
+    p[7] = 24
+    p[23] = n
+    p[28] = n
+    p[32] = n
+    p[33] = p[36] = n % 64
+    p[38] = 1
+    return w, w[: 3 * P].tobytes()
+
+
+def test_structural_zero_and_term_sum_refusals():
+    w, prior = make_pack()
+    pack_header(w.tobytes(), prior, 3, 1534, "B")
+    for k, v in (
+        (6 * P + 3, 9),
+        (6 * P + 31, 1),
+        (P, bits(np.array([0.21], dtype="<f4"))[0]),
+        (4 * P, 1),
+        (3 * P, 1),
+    ):
+        q = w.copy()
+        q[k] = v
+        with pytest.raises(ValueError):
+            pack_header(q.tobytes(), prior, 3, 1534, "B")
+
+
+def test_receipt_counter_refuses_false_partition():
+    e = dict(
+        epoch=1,
+        clock=24,
+        updates=24,
+        skipped=0,
+        counts=[1534, 0, 0, 0, 1000, 0, 534, 0, 0, 0],
+        terms={"R": 0.0, "B": 0.2},
+        loss=0.2,
+        fp64_loss=0.2,
+        fp64_drift=0.0,
+        pack_sha256="0" * 64,
+        network_sha256="1" * 64,
+        native={"pack_sha": "0" * 64},
+    )
+    assert check_epoch(e, 1534, 1, 0) == 24
+    with pytest.raises(ValueError):
+        check_epoch({**e, "counts": [1535, 0, 0, 0, 1000, 0, 534, 0, 0, 0]}, 1534, 1, 0)
+
+
+def test_source_prior_and_new_manifest():
+    old, reverse = verify_prior()
+    assert len(old) == 252 and len(reverse) == 18
+    r = verify(environment=False)
+    assert r["paths"] == 273 and len(r["reverse"]) == 18
+
+
+def test_exact_derived_anchors_and_js_parse():
+    p = json.loads((HERE / "BUNDLE_PINS.json").read_text())
+    worker = derive_rb.worker_body()
+    observer = derive_rb.compose_native()
+    assert (
+        "trainPrivateRVARB" in worker
+        and "createRBObserver" in worker
+        and "rb_published_after_seal" in worker
+    )
+    assert "rb_exact_epoch_chronology" in observer and "rb_negative_cleanup" in observer
+    assert r2.sha(worker.encode()) == p["worker_body_derived"]
+    assert r2.sha(observer.encode()) == p["observer_derived"]
+    with tempfile.TemporaryDirectory(prefix="rb-offline-") as t:
+        for name, s in (
+            ("worker", worker),
+            ("observer", observer),
+            ("canary", (HERE / "canary.mjs").read_text()),
+        ):
+            f = Path(t) / (name + ".mjs")
+            f.write_text(s)
+            subprocess.run(["node", "--check", str(f)], check=True, capture_output=True)
+
+
+def test_zero_canary_checker_on_offline_oracle_packet(cells):
+    """A fabricated CPU oracle packet checks the verifier only, not GPU."""
+    from canaries import verify as verify_canary
+    from rb_numeric import ROW, CELL, MODE, flags
+
+    c = cells[0]
+    r = expected(c)["ordered32"]
+    n = len(c["x"])
+    a = np.zeros(n * ROW + CELL, dtype="<u4")
+    rows = a[: n * ROW].reshape(n, ROW)
+    f = rows.view("<f4")
+    rows[:, 0] = np.arange(n, dtype="<u4")
+    f[:, 1:3] = r["y"]
+    f[:, 3:5] = r["raw"]
+    rows[:, 5] = flags(r["h"])
+    rows[:, 6] = flags(r["z"])
+    f[:, 7] = np.minimum(np.min(abs(r["h"]), axis=1), np.min(abs(r["z"]), axis=1))
+    rows[:, 8] = (abs(r["h"]) <= np.float32(1e-4)).sum(axis=1) + (
+        abs(r["z"]) <= np.float32(1e-4)
+    ).sum(axis=1)
+    f[:, 10] = np.maximum(r["gap"], np.float32(0))
+    f[:, 11] = c["q"]
+    f[:, 12] = r["gap"]
+    rows[:, 13] = np.where(r["gap"] > 0, 2, np.where(r["gap"] < 0, 0, 1))
+    f[:, 14:28] = r["h"]
+    f[:, 28:42] = r["z"]
+    q = f[:, 42:66]
+    q[:, 0] = r["hold"]["value"]
+    q[:, 1] = r["hold"]["valid"]
+    q[:, 2] = r["hold"]["terminal"]
+    q[:, 3] = r["hold"]["finite"]
+    q[:, 4:10] = c["x32"]
+    q[:, 21:23] = r["commands"]
+    f[:, 66] = np.where(r["hold"]["terminal_origin"], 5, 0)
+    cell = a[n * ROW :]
+    cf = cell.view("<f4")
+    cell[[0, 1, 2]] = [3, 3, n]
+    cf[9] = r["terms"]["B"]["value"]
+    cf[5] = cf[9]
+    initial = r2.flatten((*c["p"], *c["m"], *c["v"]))
+    cf[24 : 24 + 3 * P] = initial
+    cf[24 + 3 * P : 24 + 6 * P] = initial
+    w = np.zeros(PACK_WORDS, dtype="<u4")
+    w[: 3 * P] = bits(initial)
+    p = w[6 * P :]
+    p[[0, 1, 2, 3, 5, 7, 38]] = [n, n, 3, 3, 1, 1, MODE["B"]]
+    result = verify_canary(c, w.tobytes(), a.tobytes())
+    assert (
+        result["exact_skip"]
+        and result["clock"] == 3
+        and result["counts"] == [2, 2, 2, 0, 1, 2, 1, 0, 0]
+    )
+    bad = a.copy()
+    bad[13] = 2
+    with pytest.raises(ValueError):
+        verify_canary(c, w.tobytes(), bad.tobytes())

@@ -1,0 +1,168 @@
+"""Immutable prospective source/bundle/ancestral locks for native RB short."""
+
+from __future__ import annotations
+import hashlib
+import importlib.util
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[2]
+A2 = ROOT / "tests/performance/webgpu_rva_actor_quality"
+SCORE = Path("tests/performance/webgpu_rvb_score_native")
+SETUP = Path("tests/performance/webgpu_rva_setup_wave")
+SCORE_CANDIDATE = "324dfbf2337707401c4a591d8406bbcc9163d0d4"
+SCORE_PIN = "7e88c424b42a2db34cb5234c04ea959b400c285000aa22e4ece7d929c49a0e0d"
+WP = "WP-P13-WG-RVB06-F9-RB-SHORT"
+NEW = {
+    ".github/workflows/wg-rva-rb-short.yml",
+    "docs/audits/FASE_13_WEBGPU_RVA_RB_PRE_REGISTRO.md",
+    "docs/audits/handoffs/WP-P13-WG-RVB04-F9-SCORE-NATIVE.md",
+    "docs/audits/handoffs/WP-P13-WG-RVB05-F7-RB-RESIDENT.md",
+    "web/worker/optimal_webgpu_actor_vi_rb.ts",
+    "web/worker/optimal_webgpu_rva_rb_session.ts",
+    "tests/unit/f7/webgpu_actor_vi_rb.test.ts",
+    "tests/unit/f7/webgpu_rva_rb_session.test.ts",
+}
+GATE_FILES = {
+    str(HERE.relative_to(ROOT) / p)
+    for p in (
+        "BUNDLE_PINS.json",
+        "rb_numeric.py",
+        "canaries.py",
+        "canary.mjs",
+        "derive_rb.py",
+        "rb_native_stream.mjs",
+        "actor_boundary.mjs",
+        "actor_finish.mjs",
+        "browser_gate.py",
+        "check_receipt.py",
+        "source_gate.py",
+        "test_gate.py",
+    )
+}
+
+
+def need(ok, label):
+    if not bool(ok):
+        raise ValueError(label)
+
+
+def sha(b):
+    return hashlib.sha256(b).hexdigest()
+
+
+def load(path, name):
+    spec = importlib.util.spec_from_file_location(name, path)
+    assert spec and spec.loader
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+def load_a2():
+    return load(A2 / "source_gate.py", "_rb_ancestor_a2")
+
+
+def git(*args, root=ROOT):
+    return subprocess.check_output(["git", *args], cwd=root)
+
+
+def verify_prior(root=ROOT):
+    prior = load(root / SCORE / "source_gate.py", "_rb_ancestor_score")
+    setup = load(root / SETUP / "source_gate.py", "_rb_ancestor_setup")
+    mf = root / SCORE / "SOURCE_SHA256.txt"
+    need(sha(mf.read_bytes()) == SCORE_PIN, "score_manifest_pin")
+    rows = setup.manifest(mf)
+    # Prior RVB04 source gate was executed PENDING; reconstruct that exact
+    # historical state from its Git object rather than edit current status.
+    state = git("show", SCORE_CANDIDATE + ":PROJECT_STATE.json", root=root)
+    with tempfile.TemporaryDirectory(prefix="rb-short-prior-") as t:
+        t = Path(t)
+        for n in (*rows, str(SCORE / "SOURCE_SHA256.txt")):
+            p = t / n
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes((root / n).read_bytes())
+        (t / "PROJECT_STATE.json").write_bytes(state)
+        v = prior.verify(t, environment=False)
+        need(v["manifest"] == SCORE_PIN and v["paths"] == 252, "score_nested_gate")
+    # Restore RVB03 score delta to R80/RVA11-era bytes and prove nested prior
+    # setup/fusion/A2 hashes needed by the historical legacy source prelude.
+    restored = {}
+    rs = json.loads((root / SCORE / "SCORE_REVERSE.json").read_text())
+    for row in rs:
+        n = row["path"]
+        restored[n] = setup.reverse((root / n).read_bytes(), row)
+    with tempfile.TemporaryDirectory(prefix="rb-short-reverse-") as t:
+        t = Path(t)
+        old = setup.manifest(root / SETUP / "SOURCE_SHA256.txt")
+        for n in (*old, str(SETUP / "SOURCE_SHA256.txt")):
+            p = t / n
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(restored.get(n, (root / n).read_bytes()))
+        sv = setup.verify(t, environment=False)
+    return rows, {
+        **{n: sha(b) for n, b in restored.items()},
+        **sv["setup_reverse"],
+        **sv["fusion_reverse"],
+        **sv["nested"],
+    }
+
+
+def verify(root=ROOT, *, environment=True):
+    p = root / HERE.relative_to(ROOT) / "SOURCE_SHA256.txt"
+    pins = root / HERE.relative_to(ROOT) / "BUNDLE_PINS.json"
+    m = load(root / SETUP / "source_gate.py", "_rb_manifest_parser")
+    rows = m.manifest(p)
+    pin = sha(p.read_bytes())
+    if environment:
+        need(
+            re.fullmatch("[0-9a-f]{40}", os.environ["CANDIDATE_SHA"])
+            and re.fullmatch("[0-9a-f]{40}", os.environ["CANDIDATE_TREE"]),
+            "source_format",
+        )
+        need(
+            os.environ["RVA_RB_SOURCE_MANIFEST"] == pin
+            and git("rev-parse", "HEAD", root=root).decode().strip() == os.environ["CANDIDATE_SHA"]
+            and git("rev-parse", "HEAD^{tree}", root=root).decode().strip()
+            == os.environ["CANDIDATE_TREE"]
+            and not git("status", "--porcelain", "--untracked-files=no", root=root).strip(),
+            "source_identity",
+        )
+    previous, reverse = verify_prior(root)
+    need(
+        set(rows) == set(previous) | NEW | GATE_FILES | {str(SCORE / "SOURCE_SHA256.txt")},
+        "manifest_exact_roster",
+    )
+    need(all(rows[n] == h for n, h in previous.items()), "no_historical_edits")
+    for n, d in rows.items():
+        f = root / n
+        need(f.is_file() and not f.is_symlink() and sha(f.read_bytes()) == d, "manifest_exact")
+    state = json.loads((root / "PROJECT_STATE.json").read_text())
+    ws = {w["wp_id"]: w for w in state["work_packages"]}
+    need(
+        ws[WP]["status"] == "PENDING"
+        and all(ws[w]["status"] == "ACCEPTED_BY_F9" for w in ws[WP]["dependencies"]),
+        "dependencies",
+    )
+    bundles = json.loads(pins.read_text())
+    need(
+        bundles["session_source"]
+        == "fc38e9af7611c7165742be37e333d52e62f4c9b6501c33342b4297eeb0d5d48b",
+        "legacy_bundle_pin",
+    )
+    return dict(
+        source=dict(
+            commit=os.environ.get("CANDIDATE_SHA"),
+            tree=os.environ.get("CANDIDATE_TREE"),
+            source_manifest=pin,
+        ),
+        prior_manifest=SCORE_PIN,
+        reverse=reverse,
+        paths=len(rows),
+        bundle=bundles["session_source"],
+    )

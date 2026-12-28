@@ -54,7 +54,7 @@
       "2026-12-25": 4,
       "2026-12-26": 8,
       "2026-12-27": 29,
-      "2026-12-28": 13
+      "2026-12-28": 14
     }
   },
   "audit_reference": {
@@ -9391,12 +9391,16 @@
         "WP-P13-WG-RVC01-F6-C-ORACLE"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && node --test tests/unit/f7/*webgpu*test.ts && npm --prefix web run typecheck && npm --prefix web run build",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/FASE_13_WEBGPU_RVC_CONTINUACAO.md",
       "acceptance_requirements": [
         "Trilha privada experimental Q01 C/RBC, sem mudança de matemática, A5/R80/RB/históricos, produto, stable, Auto, EPI/MEPI, GPI, hardware, desempenho, qualidade longa ou D/E. Nenhum dado móvel. F9 independente e revisão prospectiva literal conforme adendo; novos paths somente. Não expandir seam histórica sem adendo, preservar 273 pins A5 e reversões; não executar native sem prereg e autorização específica.",
         "Rollout detached snapshot ator fixo: RK4 domínio todas as etapas e endpoint, target origem excluído, origem antes de hold inválido incluída, stop target/invalid/H16; 0..16n≤1024 visitas origin-major/time com IDs/sucessores/flags/margens, tail62/63/B64; sem critic, teacher ou gradiente para continuar. ABI F1, capacidade, buffers e cleanup bounded, zero readback por minibatch, nenhum CPU sampler. Testes offline de ordem, branches, cap e cancel; não alegar native."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-WG-RVC03-F7-C-ROLLOUT.md",
+      "assessed_commit": "4044fcb239bbf5d5ea29474c55ff397f6ce3d2b6",
+      "acceptance_scope": "private_q01_C_RBC_detached_forward_rollout_fixed_H16_ABI_structural_only_no_native_hardware_speed_quality"
     },
     {
       "wp_id": "WP-P13-WG-RVC04-F7-C-TERM",

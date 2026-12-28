@@ -54,7 +54,7 @@
       "2026-12-25": 4,
       "2026-12-26": 8,
       "2026-12-27": 29,
-      "2026-12-28": 12
+      "2026-12-28": 13
     }
   },
   "audit_reference": {
@@ -9364,13 +9364,17 @@
         "WP-P13-WG-RVB06-F9-RB-SHORT"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f1/test_optimal_webgpu_rva_actor_terms_session.py tests/unit/f1/test_optimal_webgpu_rva_r80_session.py tests/unit/f1/test_optimal_webgpu_rva_compose_session.py tests/unit/f1/test_optimal_webgpu_rva_session.py tests/unit/f1/test_rva_historical_portability.py tests/unit/f1/test_optimal_webgpu_rva_c_session.py",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/FASE_13_WEBGPU_RVC_CONTINUACAO.md",
       "acceptance_requirements": [
         "Trilha privada experimental Q01 C/RBC, sem mudança de matemática, A5/R80/RB/históricos, produto, stable, Auto, EPI/MEPI, GPI, hardware, desempenho, qualidade longa ou D/E. Nenhum dado móvel. F9 independente e revisão prospectiva literal conforme adendo; novos paths somente. Não expandir seam histórica sem adendo, preservar 273 pins A5 e reversões; não executar native sem prereg e autorização específica.",
         "Capability C nova privada, Q01 seed0/9 u40, teacher/model/physics/actor/owner/device/lease/ordem/hashes imutáveis, 2 epochs pretrain e H16, C/RBC pesos unitários. Ordem, staging/commit/rollback, invalid/cancel/loss, stale/foreign/duplicate; 0 visitas recusa atômica, sem Adam. Sem publicar CPython/mock como native.",
         "Reserva inteira conservadora peak source+resident+rollout+score/VJP+Adam+buffers+staging+host+transient+audit e cap spool; 96MiB e limites WebGPU individuais, cap−1/0 antes de alocação, sem teacher reupload, nenhum readback por minibatch. Descrever ABI e lifetimes exatos; bloco audit estático >=2 batches se necessário, não alterar H, B, precisão ou evidência. Bloquear se não couber."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-WG-RVC02-F1-C-SESSION.md",
+      "assessed_commit": "f425e1886977a3674d647c92b0f00cee093da58e",
+      "acceptance_scope": "private_q01_C_RBC_immutable_session_contract_modeled_96MiB_two_batch_audit_atomic_cpu_structural_only_no_native_hardware_speed_quality"
     },
     {
       "wp_id": "WP-P13-WG-RVC03-F7-C-ROLLOUT",

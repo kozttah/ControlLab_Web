@@ -215,7 +215,7 @@ ${progress}${storage(1,"summed","read")}${storage(2,"stats","read")}${common}
   ok=ok&&finite(g)&&finite(gr)&&finite(gb)&&bitcast<u32>(g)==bitcast<u32>(gr+gb)&&(mode!=1u||bitcast<u32>(gr)==0u);actual_nonzero=actual_nonzero||g!=0.;norm2+=g*g;rn2+=gr*gr;bn2+=gb*gb;
  }
  rl/=f32(n);bl/=f32(n);let loss=rl+bl;let norm=sqrt(norm2);let rn=sqrt(rn2);let bn=sqrt(bn2);let frac=f32(n)/f32(atomicLoad(&pr[0]));
- ok=ok&&row_ok&&flag==select(0u,1u,actual_nonzero)&&finite(loss)&&finite(norm)&&finite(rn)&&finite(bn)&&(mode!=1u||rl==0.&&rn==0.);
+ ok=ok&&row_ok&&flag==select(0u,1u,actual_nonzero)&&finite(loss)&&finite(norm)&&finite(rn)&&finite(bn)&&(mode!=1u||(rl==0.&&rn==0.));
  let v=array<f32,6>(loss,norm,rl,rn,bl,bn);let eidx=array<u32,6>(8u,9u,15u,16u,17u,18u);let lidx=array<u32,6>(13u,14u,19u,20u,21u,22u);
  for(var k=0u;k<6u;k++){let e=bitcast<f32>(atomicLoad(&pr[eidx[k]]))+v[k]*frac;if(!finite(e)){ok=false;}}
  if(!ok){atomicOr(&pr[4],4u);return;}

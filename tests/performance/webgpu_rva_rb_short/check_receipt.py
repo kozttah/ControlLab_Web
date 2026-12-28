@@ -6,10 +6,12 @@ import os
 from pathlib import Path
 import re
 import math
+import sys
 from source_gate import verify, need
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
+sys.path.insert(0, str(ROOT))
 ROSTER = [(s, p, m) for s in (0, 9) for p in ("B", "RB") for m in ("lean", "audit")]
 FAULTS = [(0, "B", m) for m in ("cancel", "device_loss", "bad_pack")]
 SOURCE = json.loads(
@@ -48,6 +50,61 @@ def pair(lean, audit):
         [e["pack_sha256"] for e in lean["epochs"]] == [e["pack_sha256"] for e in audit["epochs"]],
         "epoch_pairs_exact",
     )
+
+
+def check_compile_preflight(record, pins):
+    """Exact compact source-hash roster and no-compute native observation."""
+    names = [
+        "actor_rb_forward",
+        "actor_rb_r_vjp",
+        "actor_rb_b_vjp",
+        "actor_rb_reduce",
+        "actor_rb_decide",
+        "actor_adam",
+        "actor_advance",
+        "actor_rb_pack",
+    ]
+    expected = [(False, n) for n in names] + [
+        (True, n) for n in (*names, "actor_rb_audit_pre", "actor_rb_audit_post")
+    ]
+    pinned = pins["compile_preflight"]
+    need(
+        type(record) is dict
+        and set(record)
+        == {
+            "software",
+            "cleanup",
+            "modules",
+            "events",
+            "buffers",
+            "dispatches",
+            "submits",
+            "maps",
+            "pipelines",
+        }
+        and record["software"] is record["cleanup"] is True
+        and type(record["events"]) is int
+        and record["events"] == 38
+        and all(
+            type(record[k]) is int and record[k] == 0
+            for k in ("buffers", "dispatches", "submits", "maps", "pipelines")
+        )
+        and type(record["modules"]) is list
+        and len(record["modules"]) == len(expected) == len(pinned) == 18,
+        "compile_preflight_proof",
+    )
+    for row, pin, (audit, entry) in zip(record["modules"], pinned, expected, strict=True):
+        need(
+            type(row) is dict
+            and set(row) == {"audit", "entry", "sha256", "errors"}
+            and row["audit"] is audit
+            and row["entry"] == entry
+            and hex64(row["sha256"])
+            and type(row["errors"]) is int
+            and row["errors"] == 0
+            and row == pin,
+            "compile_preflight_proof",
+        )
 
 
 def check_canaries(c):
@@ -302,13 +359,23 @@ def validate(r, v):
         and r["prior_manifest"] == v["prior_manifest"]
         and r["reverse"] == v["reverse"]
         and r["a1_reverse"] == v["a1_reverse"]
+        and r["a2_reverse"] == v["a2_reverse"]
         and r["paths"] == v["paths"],
         "receipt_source",
     )
     need(r["hardware"] is r["qualified"] is r["full_r80"] is False, "scope")
+    preflight = r.get("compile_preflight")
+    pins = json.loads((HERE / "BUNDLE_PINS.json").read_text())
+    if preflight is not None:
+        check_compile_preflight(preflight, pins)
     if r["stage"] != "complete" or r["success"] is not True:
         partial = r.get("canary_partial", [])
         need(type(partial) is list and len(partial) <= 3, "partial_length")
+        need(
+            preflight is not None
+            or not (partial or r.get("canaries") or r.get("results") or r.get("faults")),
+            "compile_preflight_proof",
+        )
         need(
             [(a["name"], a["profile"]) for a in partial]
             == [("zero", "B"), ("nonunit_b", "B"), ("nonunit_rb", "RB")][: len(partial)],
@@ -322,6 +389,7 @@ def validate(r, v):
             diagnostic = r["failure"].get("diagnostic")
             need(diagnostic == safe_diagnostic(diagnostic), "diagnostic_enums")
         return "ND"
+    need(preflight is not None, "compile_preflight_proof")
     check_canaries(r["canaries"])
     ls = r["results"]
     fs = r["faults"]

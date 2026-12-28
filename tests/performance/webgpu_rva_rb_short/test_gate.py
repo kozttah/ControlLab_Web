@@ -294,7 +294,7 @@ def test_a2_propagation_and_safe_partial_callback(monkeypatch):
 
     calls = []
 
-    def failure(folder, pins, callback, mark):
+    def failure(folder, pins, callback, mark, on_preflight):
         callback({"offline": True})
         mark("compare", "nonunit_b")
         raise ValueError("canary_strict_hinge")
@@ -307,7 +307,7 @@ def test_a2_propagation_and_safe_partial_callback(monkeypatch):
         stage="compare", cell="nonunit_b", entry="none", check="canary_strict_hinge"
     )
 
-    def opaque(folder, pins, callback, mark):
+    def opaque(folder, pins, callback, mark, on_preflight):
         mark("browser_launch")
         raise RuntimeError("arbitrary raw exception")
 
@@ -316,7 +316,7 @@ def test_a2_propagation_and_safe_partial_callback(monkeypatch):
         canaries.run_canaries(None, None, calls.append)
     assert e.value.diagnostic["check"] == "python_error_other"
 
-    def typed(folder, pins, callback, mark):
+    def typed(folder, pins, callback, mark, on_preflight):
         raise canaries.CanaryDiagnostic(
             dict(stage="pipeline", cell="zero", entry="actor_rb_b_vjp", check="compute_failed")
         )
@@ -361,6 +361,7 @@ def test_a2_nd_receipt_rejects_bad_labels_or_prefix():
         prior_manifest=v["prior_manifest"],
         reverse=v["reverse"],
         a1_reverse=v["a1_reverse"],
+        a2_reverse=v["a2_reverse"],
         paths=v["paths"],
         hardware=False,
         qualified=False,
@@ -389,3 +390,34 @@ def test_a2_nd_receipt_rejects_bad_labels_or_prefix():
     bad["canary_partial"] = [dict(name="nonunit_b", profile="B")]
     with pytest.raises(ValueError):
         validate(bad, v)
+
+
+def test_a3_compile_preflight_exact_roster():
+    from check_receipt import check_compile_preflight
+    import copy
+
+    pins = json.loads((HERE / "BUNDLE_PINS.json").read_text())
+    good = dict(
+        software=True,
+        cleanup=True,
+        modules=copy.deepcopy(pins["compile_preflight"]),
+        events=38,
+        buffers=0,
+        dispatches=0,
+        submits=0,
+        maps=0,
+        pipelines=0,
+    )
+    check_compile_preflight(good, pins)
+    for changed in (
+        dict(events=37),
+        dict(buffers=1),
+        dict(dispatches=1),
+        dict(cleanup=False),
+        dict(modules=good["modules"][:-1]),
+        dict(modules=list(reversed(good["modules"]))),
+        dict(modules=[{**good["modules"][0], "errors": 1}, *good["modules"][1:]]),
+        dict(modules=[{**good["modules"][0], "sha256": "0" * 64}, *good["modules"][1:]]),
+    ):
+        with pytest.raises(ValueError, match="compile_preflight_proof"):
+            check_compile_preflight({**good, **changed}, pins)

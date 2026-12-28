@@ -294,6 +294,7 @@ def main():
             prior_manifest=v["prior_manifest"],
             reverse=v["reverse"],
             a1_reverse=v["a1_reverse"],
+            a2_reverse=v["a2_reverse"],
             paths=v["paths"],
             stage="canaries",
         )
@@ -307,8 +308,14 @@ def main():
                 state["canary_partial"].append(record)
                 emit(path, state)
 
+            def completed_compile(record):
+                state["compile_preflight"] = record
+                emit(path, state)
+
             try:
-                state["canaries"] = run_canaries(folder / "canaries", pins, completed_canary)
+                state["canaries"] = run_canaries(
+                    folder / "canaries", pins, completed_canary, completed_compile
+                )
             except CanaryDiagnostic as e:
                 state["failure"] = {
                     "disposition": "ND",

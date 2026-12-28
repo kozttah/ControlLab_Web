@@ -92,6 +92,13 @@ test("RB exact F1 inventory/ABI and stock Adam, advance, MLP splice",()=>{
  const reserved=new Set(("NULL Self abstract active alignas alignof as asm asm_fragment async attribute auto await become cast catch class co_await co_return co_yield coherent column_major common compile compile_fragment concept const_cast consteval constexpr constinit crate debugger decltype delete demote demote_to_helper do dynamic_cast enum explicit export extends extern external fallthrough filter final finally friend from fxgroup get goto groupshared highp impl implements import inline instanceof interface layout lowp macro macro_rules match mediump meta mod module move mut mutable namespace new nil noexcept noinline nointerpolation non_coherent noncoherent noperspective null nullptr of operator package packoffset partition pass patch pixelfragment precise precision premerge priv protected pub public readonly ref regardless register reinterpret_cast require resource restrict self set shared sizeof smooth snorm static static_assert static_cast std subroutine super target template this thread_local throw trait try type typedef typeid typename typeof union unless unorm unsafe unsized use using varying virtual volatile wgsl where with writeonly yield").split(" "));
  for(const shader of Object.values(next)){const tokens=shader.replace(/\/\*[\s\S]*?\*\//g,"").replace(/\/\/[^\n]*/g,"").match(/\b[A-Za-z_][A-Za-z_0-9]*\b/g)??[];assert.deepEqual(tokens.filter(t=>reserved.has(t)),[]);}
 });
+test("RB WGSL decision explicitly groups B-only loss/gradient checks",()=>{
+ for(const audit of [false,true]){
+  const {actor_rb_decide}=prepareActorRBShaders(audit,K);
+  assert.ok(actor_rb_decide.includes("&&(mode!=1u||(rl==0.&&rn==0.))"));
+  assert.ok(!actor_rb_decide.includes("(mode!=1u||rl==0.&&rn==0.)"));
+ }
+});
 test("RB structural two epochs B/RB both seeds and modes: one teacher transfer, exact per-epoch roster and audit",async()=>{
  for(const seed of [0,9])for(const mode of ["B","RB"] as const)for(const audit of [false,true]){
   const g=double(seed),h=new ResidentRBHandoff(g.lease,seed,MAX,audit);await h.init();const pre=await h.preseal(),inp=inputs(g,pre),ticket=h.transfer(inp.criticHash,inp.teacherHash);

@@ -132,6 +132,42 @@ A2_CHANGED = {
 }
 
 
+A2_COMMIT = "2056a6592f72d599dadb051d44a49d19a523a7cb"
+A2_MANIFEST = "8e748d0afc10d182dd038287cd784057e4471dad8784d5f598085e43f38105ac"
+A3_CHANGED = A2_CHANGED | {
+    "web/worker/optimal_webgpu_actor_vi_rb.ts",
+    "tests/unit/f7/webgpu_actor_vi_rb.test.ts",
+}
+
+
+def verify_a2(root, rows, parser):
+    name = str(HERE.relative_to(ROOT) / "SOURCE_SHA256.txt")
+    raw = git("show", A2_COMMIT + ":" + name, root=root)
+    need(sha(raw) == A2_MANIFEST, "a2_manifest")
+    with tempfile.TemporaryDirectory(prefix="rb-a2-reverse-") as tmp:
+        path = Path(tmp) / "manifest.txt"
+        path.write_bytes(raw)
+        original = parser.manifest(path)
+    need(set(original) == set(rows), "a2_roster")
+    need({n for n in rows if rows[n] != original[n]} == A3_CHANGED, "a3_delta")
+    reverse = {}
+    for n in sorted(A3_CHANGED):
+        old = git("show", A2_COMMIT + ":" + n, root=root)
+        need(sha(old) == original[n], "a2_reverse")
+        reverse[n] = original[n]
+    # The only producer change is the exact WGSL parenthesis addition; check
+    # independent source bytes, not an equivalent-looking alternative.
+    producer = "web/worker/optimal_webgpu_actor_vi_rb.ts"
+    old = git("show", A2_COMMIT + ":" + producer, root=root)
+    pre = b"(mode!=1u||rl==0.&&rn==0.)"
+    post = b"(mode!=1u||(rl==0.&&rn==0.))"
+    need(
+        old.count(pre) == 1 and (root / producer).read_bytes() == old.replace(pre, post),
+        "a3_producer_exact",
+    )
+    return original, reverse
+
+
 def verify_a1(root, rows, parser):
     name = str(HERE.relative_to(ROOT) / "SOURCE_SHA256.txt")
     raw = git("show", A1_COMMIT + ":" + name, root=root)
@@ -171,7 +207,8 @@ def verify(root=ROOT, *, environment=True):
             "source_identity",
         )
     previous, reverse = verify_prior(root)
-    a1_reverse = verify_a1(root, rows, m)
+    a2_rows, a2_reverse = verify_a2(root, rows, m)
+    a1_reverse = verify_a1(root, a2_rows, m)
     need(
         set(rows) == set(previous) | NEW | GATE_FILES | {str(SCORE / "SOURCE_SHA256.txt")},
         "manifest_exact_roster",
@@ -202,6 +239,7 @@ def verify(root=ROOT, *, environment=True):
         prior_manifest=SCORE_PIN,
         reverse=reverse,
         a1_reverse=a1_reverse,
+        a2_reverse=a2_reverse,
         paths=len(rows),
         bundle=bundles["session_source"],
     )

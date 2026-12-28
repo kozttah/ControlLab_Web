@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 import importlib.util
+import json
 from pathlib import Path
 import numpy as np
 from control_lab.optimization.optimal_control.webgpu_rva_rb_reference import rb_batch
@@ -311,6 +312,10 @@ CANARY_CHECKS = frozenset(
         "canary_cleanup",
         "canary_clock_skip",
         "canary_compile",
+        "compile_preflight_trace",
+        "compile_preflight_roster",
+        "compile_preflight_nodes",
+        "compile_preflight_proof",
         "canary_device_close",
         "canary_exact_skip",
         "canary_fd",
@@ -425,6 +430,13 @@ CANARY_CHECKS = (
 CANARY_STAGES = frozenset(
     [
         "prepare",
+        "preflight_source",
+        "preflight_adapter",
+        "preflight_device",
+        "preflight_lean",
+        "preflight_audit",
+        "preflight_cleanup",
+        "preflight_verify",
         "fixture_hash",
         "bundle",
         "browser_launch",
@@ -493,14 +505,14 @@ class CanaryDiagnostic(ValueError):
         super().__init__("canary_diagnostic")
 
 
-def run_canaries(folder, pins, on_partial=lambda record: None):
+def run_canaries(folder, pins, on_partial=lambda record: None, on_preflight=lambda record: None):
     stage = {"stage": "prepare", "cell": "none", "entry": "none"}
 
     def mark(s, cell="none"):
         stage.update(stage=s, cell=cell)
 
     try:
-        return _run_canaries(folder, pins, on_partial, mark)
+        return _run_canaries(folder, pins, on_partial, mark, on_preflight)
     except CanaryDiagnostic:
         raise
     except Exception as e:
@@ -509,7 +521,7 @@ def run_canaries(folder, pins, on_partial=lambda record: None):
         raise CanaryDiagnostic({**stage, "check": label}) from None
 
 
-def _run_canaries(folder, pins, on_partial, mark):
+def _run_canaries(folder, pins, on_partial, mark, on_preflight):
     """Dedicated Worker software-only self-contained native direct shader canaries."""
     import base64
     import functools
@@ -529,6 +541,11 @@ def _run_canaries(folder, pins, on_partial, mark):
         "canary_fixture_pin",
     )
     (folder / "fixture.json").write_bytes(fixture)
+    # Python independently compares the received exact list after Worker
+    # return; the Worker also checks it before its first canary allocation.
+    (folder / "compile-pins.json").write_text(
+        json.dumps(pins["compile_preflight"], separators=(",", ":"))
+    )
     (folder / "index.html").write_text("<!doctype html><title>Private RB canaries</title>")
     shutil.copyfile(HERE / "canary.mjs", folder / "worker.mjs")
     shutil.copyfile(ROOT / "tests/performance/webgpu_rva_actor/native.mjs", folder / "native.mjs")
@@ -600,7 +617,7 @@ def _run_canaries(folder, pins, on_partial, mark):
                 need(page.evaluate("isSecureContext&&crossOriginIsolated"), "canary_secure")
                 mark("worker_transport")
                 got = page.evaluate(
-                    """async()=>await new Promise(resolve=>{const w=new Worker('/worker.mjs',{type:'module'}),records=[];let closed=false;const done=x=>{if(closed)return;closed=true;clearTimeout(timer);w.terminate();resolve({...x,records});};const bad=check=>done({success:false,failure:{stage:'worker_transport',cell:'none',entry:'none',check}});const timer=setTimeout(()=>bad('worker_timeout'),240000);w.onmessage=e=>{const d=e.data;if(Number.isInteger(d?.progress)){if(d.progress!==records.length+1||records.length>=3||!d.record)return bad('worker_bad_progress');records.push(d.record);return;}done(d);};w.onerror=()=>bad('worker_error');})"""
+                    """async()=>await new Promise(resolve=>{const w=new Worker('/worker.mjs',{type:'module'}),records=[];let closed=false,preflight=null;const done=x=>{if(closed)return;closed=true;clearTimeout(timer);w.terminate();resolve({...x,records,preflight});};const bad=check=>done({success:false,failure:{stage:'worker_transport',cell:'none',entry:'none',check}});const timer=setTimeout(()=>bad('worker_timeout'),240000);w.onmessage=e=>{const d=e.data;if(d?.preflight){if(preflight||records.length)return bad('worker_bad_progress');preflight=d.preflight;return;}if(Number.isInteger(d?.progress)){if(!preflight||d.progress!==records.length+1||records.length>=3||!d.record)return bad('worker_bad_progress');records.push(d.record);return;}done(d);};w.onerror=()=>bad('worker_error');})"""
                 )
             finally:
                 browser.close()
@@ -610,6 +627,14 @@ def _run_canaries(folder, pins, on_partial, mark):
         thread.join(timeout=2)
     need(type(got) is dict and type(got.get("records")) is list, "canaries_worker")
     records = got["records"]
+    if got.get("preflight") is not None:
+        mark("preflight_verify")
+        from check_receipt import check_compile_preflight
+
+        check_compile_preflight(got["preflight"], pins)
+        on_preflight(got["preflight"])
+    else:
+        need(not records and got.get("success") is not True, "compile_preflight_proof")
     need(len(records) <= len(cells), "canary_roster")
     out = []
     for c, r in zip(cells[: len(records)], records, strict=True):

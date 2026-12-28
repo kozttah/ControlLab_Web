@@ -7,7 +7,7 @@ const bytes=v=>new Uint8Array(v.buffer,v.byteOffset,v.byteLength);
 const eq=(a,b)=>a.length===b.length&&a.every((x,i)=>x===b[i]);
 const b64=v=>{let chunks=[];for(let i=0;i<v.length;i+=8192)chunks.push(String.fromCharCode(...v.subarray(i,i+8192)));return btoa(chunks.join(""));};
 const P=338,PACK=8272;
-const LABELS=new Set(["bind_index", "canary_actual_bytes", "canary_bind_roster", "canary_buffer_roster", "canary_chronology", "canary_cleanup", "canary_compile", "canary_device_close", "canary_fixed_rows", "canary_fixture_fetch", "canary_pipeline_roster", "canary_software_device", "canary_work", "dispatch", "native_identity", "native_method", "one_device", "pass", "trace_bound","compute_failed","resource_limit","timeout","cancelled","device_lost","unsupported_profile","invalid_readback"]);
+const LABELS=new Set(["bind_index", "canary_actual_bytes", "canary_bind_roster", "canary_buffer_roster", "canary_chronology", "canary_cleanup", "canary_compile","compile_preflight_trace","compile_preflight_roster","compile_preflight_nodes","compile_preflight_proof", "canary_device_close", "canary_fixed_rows", "canary_fixture_fetch", "canary_pipeline_roster", "canary_software_device", "canary_work", "dispatch", "native_identity", "native_method", "one_device", "pass", "trace_bound","compute_failed","resource_limit","timeout","cancelled","device_lost","unsupported_profile","invalid_readback"]);
 const ENTRIES=new Set(["actor_rb_forward", "actor_rb_r_vjp", "actor_rb_b_vjp", "actor_rb_reduce", "actor_rb_decide", "actor_adam", "actor_advance", "actor_rb_pack", "actor_rb_audit_pre", "actor_rb_audit_post", "actor_vi_score"]);
 const CELLS=new Set(["zero","nonunit_b","nonunit_rb"]);
 let diagnostic={stage:"worker_init",cell:"none",entry:"none"};
@@ -90,5 +90,36 @@ async function cell(c){
  need(trace.events.filter(e=>e[0]==="device_destroy").length===1&&trace.errors===0,"canary_device_close");
  return {...summary,cleanup:true};
 }
-async function run(){const records=[];try{install();mark("fixture_fetch");const f=await fetch('/fixture.json');need(f.ok,"canary_fixture_fetch");const fixtures=await f.json();for(const c of fixtures){records.push(await cell(c));postMessage({progress:records.length,record:records.at(-1)});}return {success:true,software:true};}catch(e){return {success:false,failure:failure(e)};}}
+// A3: independent compilation-info only, on a dedicated device and trace.
+// No allocations, bind groups, pipelines, writes, encoder, dispatch or readback.
+async function compilePreflight(fixtures){
+ diagnostic={stage:"preflight_source",cell:"none",entry:"none"};
+ need(fixtures.length===3&&fixtures.every(f=>f.model.ir.nodes.length===90),"compile_preflight_nodes");
+ const trace=beginTrace();mark("preflight_adapter");
+ const adapter=await navigator.gpu.requestAdapter();need(isSoftware(adapter),"canary_software_device");
+ mark("preflight_device");const d=await adapter.requestDevice(),rows=[];
+ const lean=["actor_rb_forward","actor_rb_r_vjp","actor_rb_b_vjp","actor_rb_reduce","actor_rb_decide","actor_adam","actor_advance","actor_rb_pack"];
+ try{
+  for(const audit of [false,true]){
+   const shaders=prepareActorRBShaders(audit,90),names=audit?[...lean,"actor_rb_audit_pre","actor_rb_audit_post"]:lean;
+   need(JSON.stringify(Object.keys(shaders))===JSON.stringify(names),"compile_preflight_roster");
+   for(const entry of names){
+    mark(audit?"preflight_audit":"preflight_lean",entry);
+    const source=shaders[entry],module=d.createShaderModule({code:source});
+    const info=await module.getCompilationInfo();
+    need(!info.messages.some(x=>x.type==="error"),"canary_compile");
+    rows.push({audit,entry,sha256:await sha(new TextEncoder().encode(source)),errors:0});
+   }
+  }
+ }finally{d.destroy();}
+ mark("preflight_cleanup");
+ const expect=[["device"],...rows.flatMap(()=>[["module"],["compile_info"]]),["device_destroy"]];
+ exact(trace.events,expect,"compile_preflight_trace");
+ need(trace.errors===0&&trace.buffers.length===0&&trace.writes.length===0&&trace.reads.length===0,"compile_preflight_trace");
+ mark("preflight_verify");
+ const pinned=await fetch('/compile-pins.json');need(pinned.ok,"compile_preflight_proof");
+ const expected=await pinned.json();need(Array.isArray(expected)&&expected.length===rows.length&&rows.every((r,i)=>Object.keys(expected[i]).length===4&&Object.keys(r).every(k=>r[k]===expected[i][k])),"compile_preflight_proof");
+ return {software:true,cleanup:true,modules:rows,events:trace.events.length,buffers:0,dispatches:0,submits:0,maps:0,pipelines:0};
+}
+async function run(){const records=[];try{install();mark("fixture_fetch");const f=await fetch('/fixture.json');need(f.ok,"canary_fixture_fetch");const fixtures=await f.json();postMessage({preflight:await compilePreflight(fixtures)});for(const c of fixtures){records.push(await cell(c));postMessage({progress:records.length,record:records.at(-1)});}return {success:true,software:true};}catch(e){return {success:false,failure:failure(e)};}}
 run().then(result=>postMessage(result));

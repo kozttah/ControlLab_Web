@@ -1,0 +1,72 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {actorRBReservation} from "../../../web/worker/optimal_webgpu_actor_vi_rb.ts";
+import {r80HandoffProfile} from "../../../web/worker/optimal_webgpu_rva_actor_handoff.ts";
+import {trainPrivateRVARB,type RVARBOptions} from "../../../web/worker/optimal_webgpu_rva_rb_session.ts";
+import {PyProxyRegistry} from "../../../web/worker/pyproxy_guard.ts";
+import type {PyodideInterfaceLike} from "../../../web/worker/pyodide_worker.ts";
+
+const MAX=96*1024**2,base={capacity:256,maxBytes:MAX,audit:false,mode:"B"} as RVARBOptions;
+const raw={profile:"mobile",training:{seed:0,updates:40}};
+test("RVB05 cap, mode, seed and cancellation preflight refuses before Python or adapter",async()=>{
+ const registry=new PyProxyRegistry();let calls=0;const py={pyimport(){calls++;throw Error("unexpected");}} as unknown as PyodideInterfaceLike;
+ for(const [dto,opt,reason] of [
+  [{...raw,training:{seed:17,updates:40}},base,"unsupported_profile"],
+  [{...raw,training:{seed:0,updates:2}},base,"unsupported_profile"],
+  [{...raw,profile:"ring"},base,"unsupported_profile"],
+  [raw,{...base,mode:"RBC"},"unsupported_profile"],
+  [raw,{...base,experimentalFusedR80:false},"unsupported_profile"],
+  [raw,{...base,mode:"RB",maxBytes:79914263},"resource_limit"],
+  [raw,{...base,audit:true,maxBytes:95816471},"resource_limit"],
+  [raw,{...base,maxBytes:MAX+1},"resource_limit"],
+  [raw,{...base,runTimeoutMs:30001},"timeout"],
+ ] as const){
+  const r=await trainPrivateRVARB(py,registry,dto,opt as never);assert.equal(r.status,"failed");assert.equal(r.reason,reason);assert.equal(r.cleanup,true);
+ }
+ const abort=new AbortController();abort.abort();const r=await trainPrivateRVARB(py,registry,raw,{...base,signal:abort.signal});assert.equal(r.reason,"cancelled");
+ assert.equal(calls,0);assert.equal(registry.activeProxies,0);
+});
+/** Cross-check against the independent frozen F1 inventory before opening any
+ * adapter. The synthetic DTO deliberately stops at a rejected adapter. */
+function reservation(seed:number,mode:string,audit:boolean,maxBytes:number,limits:Record<string,number>){
+ const {layout:L,reservation:R}=r80HandoffProfile(seed),a=actorRBReservation(seed,audit);
+ return {seed,mode,rows:a.rows,epochs:2,history_reserve:2*1024**2,profile_cap:MAX,requested_cap:maxBytes,audited:audit,
+  total_bytes:R.criticBytes+R.extraBytes+a.totalBytes+2*1024**2,source_reservation:{total_bytes:R.criticBytes},
+  actor_reservation:{rows:a.rows,epochs:2,total_bytes:a.totalBytes,minibatch_attempts:48,max_adam_updates:48,audit_bytes:a.auditWords*4,audit_disk_cap:a.auditWords*8,
+   device_bytes:a.deviceBytes,host_bytes:a.hostBytes,gpu_buffers:a.buffers.map(b=>[b.name,b.size])},
+  handoff_device_bytes:R.explicitBytes,handoff_host_bytes:4*R.explicitBytes+2*1024**2,handoff_total_bytes:R.extraBytes,witness_bytes:L.witnessBytes,teacher_bytes:L.teacherBytes,
+  actor_input_bytes:4056,order_bytes:4*a.rows,pack_bytes:8272,handoff_buffers:[["handoff_status",L.statusBytes],["handoff_modelWitness",L.modelBytes],["handoff_sealMap",L.witnessBytes]],device_limits:Object.entries(limits)};
+}
+test("RVB05 cross-checks complete F1 reservation and distinguishes B/RB before opening",async()=>{
+ const own=Object.getOwnPropertyDescriptor(globalThis,"navigator"),secure=Object.getOwnPropertyDescriptor(globalThis,"isSecureContext"),ctor=Object.getOwnPropertyDescriptor(globalThis,"constructor");
+ let adapter=0,pyCalls=0,malformed=false;
+ try{
+  Object.defineProperty(globalThis,"navigator",{value:{gpu:{requestAdapter:async()=>{adapter++;return null;}}},configurable:true});
+  Object.defineProperty(globalThis,"isSecureContext",{value:true,configurable:true});Object.defineProperty(globalThis,"constructor",{value:class DedicatedWorkerGlobalScope{},configurable:true});
+  const registry=new PyProxyRegistry(),py={pyimport(name:string){
+   assert.equal(name,"control_lab.core.optimal_webgpu_rva_actor_terms_session");pyCalls++;
+   const f=Object.assign(()=>{}, {callKwargs:(caps:Record<string,unknown>)=>{
+    const {seed,mode,audit,max_bytes,...limits}=caps;const r=reservation(seed as number,mode as string,audit as boolean,max_bytes as number,limits as Record<string,number>);
+    if(malformed)r.actor_reservation.gpu_buffers[3][1]=1;return r;
+   }});return {rva_terms_reservation:f};
+  },toPy(v:unknown){return v;}} as unknown as PyodideInterfaceLike;
+  for(const seed of [0,9])for(const mode of ["B","RB"] as const)for(const audit of [false,true]){
+   const r=await trainPrivateRVARB(py,registry,{profile:"mobile",training:{seed,updates:40}},{...base,mode,audit,allowSoftwareDiagnostic:true});
+   assert.equal(r.status,"failed");assert.equal(r.reason,"adapter_unavailable");assert.equal(r.cleanup,true);
+  }
+  assert.equal(pyCalls,8);assert.equal(adapter,8);
+  malformed=true;const r=await trainPrivateRVARB(py,registry,raw,{...base,mode:"RB"});assert.equal(r.reason,"resource_limit");assert.equal(adapter,8);assert.equal(registry.activeProxies,0);
+ }finally{
+  for(const [name,d] of [["navigator",own],["isSecureContext",secure],["constructor",ctor]] as const){if(d)Object.defineProperty(globalThis,name,d);else Reflect.deleteProperty(globalThis,name);}
+ }
+});
+test("RVB05 source-only route uses old u40 sole source, private typed lease, actual final seal and no public dispatch",()=>{
+ const read=(f:string)=>readFileSync(new URL("../../../web/worker/"+f,import.meta.url).pathname,"utf8"),s=read("optimal_webgpu_rva_rb_session.ts");
+ assert.ok(s.includes("source=await openPrivateRVT(")&&s.includes("source.consumeFinalTeacherRB(seed,")&&s.includes("handoff=new ResidentRBHandoff("));
+ assert.ok(s.includes("for(let b=0;b<20;b++)")&&s.includes("for(let epoch=1;epoch<=2;epoch++)")&&s.includes("awaiting_post_seal"));
+ assert.ok(s.indexOf("await handoff.postseal()")<s.indexOf("get(\"rva_terms_finish\")"));
+ assert.ok(s.includes("gradient_sha256")&&s.includes("r_gradient_sha256")&&s.includes("b_gradient_sha256")&&s.includes("registry.activeProxies===0"));
+ assert.ok(!s.includes("requestAdapter")&&!s.includes("queue.writeBuffer")&&!s.includes("rva_r80_commit")&&!s.includes("createR80Handoff"));
+ assert.ok(!read("pyodide_worker.ts").includes("optimal_webgpu_rva_rb_session"),"no public route");
+});

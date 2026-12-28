@@ -1,3 +1,4 @@
+import {compileWaves} from "./optimal_webgpu_compile_wave.ts";
 /** RVT03 private integrated selective training. No public route.
  * P03 numerical shaders and RVI04 regression/Adam/pack are imported, not changed.
  * New resident wrapper owns the training buffers and validates native selection.
@@ -161,12 +162,12 @@ class TrainingKernel {
  readonly allocatedBytes:number; readonly maxRows:number;
  readonly counters={modelUploads:0,physicsUploads:0,uploadBytes:0,dispatches:0,pipelineCreates:0,buffersCreated:0,buffersDestroyed:0,allocatedBytes:0};
  readonly diagnostic={stage:'buffers',compilation:{error:0,warning:0,info:0}};
- private readonly device:Device; private readonly buffers:Buffer[]=[]; private readonly modules:SelectivePrepared['modules'];
+ private readonly setupParallelSupported:boolean;private readonly device:Device; private readonly buffers:Buffer[]=[]; private readonly modules:SelectivePrepared['modules'];
  private readonly pipelines:Record<string,unknown>={};private bind:unknown; private closed=false;private initialized=false;private busy=false;private lost=false;private stopPending:((reason:Reason)=>void)|undefined;
  constructor(device:Device,p:SelectivePrepared,plan:LimitsPlan,initial:Float32Array){
   const k=p.graph;checkPlan(device,plan,k);requireThat(initial.length===3*P&&initial.every(Number.isFinite)&&p.stock.buffer.length===k+366&&p.physics.length===2*(k+46));
   const sizes=rvtiSizes(k).slice(0,7);const bytes=sizes.reduce((a,b)=>a+b,0);
-  this.device=device;this.maxRows=C;this.allocatedBytes=bytes;this.counters.allocatedBytes=bytes;this.modules={...p.modules};
+  this.setupParallelSupported=k===90;this.device=device;this.maxRows=C;this.allocatedBytes=bytes;this.counters.allocatedBytes=bytes;this.modules={...p.modules};
   const model=p.stock.buffer.slice();requireThat(model.subarray(0,k+43).every((v,i)=>v===p.physics[i])&&model.subarray(k+43).every((v,i)=>v===initial[i]));model.set(p.physics.subarray(0,k+43),0);model.set(initial.subarray(0,P),k+43);
   try{
    const usages=[136,136,132,9,128,136,132];
@@ -191,20 +192,37 @@ class TrainingKernel {
   try{check();return await work(wait,check);}catch(err){this.stopPending=undefined;this.close();throw err instanceof RVIError||err instanceof RVSPUncertain?err:new RVIError('compute_failed');}
   finally{this.stopPending=undefined;clearTimeout(timer);signal?.removeEventListener('abort',cancel);this.busy=false;}
  }
- async init(signal?:AbortSignal,timeoutMs=30000){
+ async init(signal?:AbortSignal,timeoutMs=30000,parallel=false){
+  if(typeof parallel!=="boolean"||parallel&&!this.setupParallelSupported)throw new RVIError("unsupported_profile");
   if(this.initialized)throw new RVIError('unsupported_profile');
   await this.bounded(signal,timeoutMs,async(wait,check)=>{
    const modules:Record<string,ReturnType<Device['createShaderModule']>>={};
+   if(parallel){
+    this.diagnostic.stage='compilation_info_wave';
+    const names=['vjp','score','reduce'] as const;
+    const diagnostics:Partial<Record<(typeof names)[number],{error:number;warning:number;info:number}>>={};
+    try{await compileWaves(names,async name=>{check();const m=this.device.createShaderModule({code:this.modules[name]});const info=await wait(m.getCompilationInfo());check();
+      diagnostics[name]={error:info.messages.filter(x=>x.type==='error').length,warning:info.messages.filter(x=>x.type==='warning').length,info:info.messages.filter(x=>x.type==='info').length};
+      if(diagnostics[name]!.error)throw new RVIError('compute_failed');return m;
+     },(name,m)=>{modules[name]=m;},check);
+    }finally{for(const name of names){const d=diagnostics[name];if(d)for(const kind of ['error','warning','info'] as const)this.diagnostic.compilation[kind]+=d[kind];}}
+   }else{
    for(const name of ['vjp','score','reduce'] as const){check();this.diagnostic.stage='shader_module_'+name;const m=this.device.createShaderModule({code:this.modules[name]});modules[name]=m;this.diagnostic.stage='compilation_info_'+name;
     const info=await wait(m.getCompilationInfo());check();
     for(const kind of ['error','warning','info'] as const)this.diagnostic.compilation[kind]+=info.messages.filter(x=>x.type===kind).length;
     if(info.messages.some(x=>x.type==='error'))throw new RVIError('compute_failed');
    }
+   }
    check();this.diagnostic.stage='bind_group';
    const layout=this.device.createBindGroupLayout({entries:['read-only-storage','read-only-storage','storage','storage','read-only-storage','storage'].map((type,binding)=>({binding,visibility:4,buffer:{type}}))});
    const pipelineLayout=this.device.createPipelineLayout({bindGroupLayouts:[layout]});
    this.bind=this.device.createBindGroup({layout,entries:[0,1,2,4,5,6].map((i,binding)=>({binding,resource:{buffer:this.buffers[i]}}))});
+   if(parallel){
+    this.diagnostic.stage='pipeline_wave';
+    await compileWaves([['score_lanes','score'],['reduce_initial','reduce'],['reduce_final','reduce'],['selected_vjp','vjp']],async ([name,moduleName])=>{check();const p=await wait(this.device.createComputePipelineAsync({layout:pipelineLayout,compute:{module:modules[moduleName],entryPoint:name}}));check();return p;},([name],p)=>{this.pipelines[name]=p;this.counters.pipelineCreates++;},check);
+   }else{
    for(const [name,moduleName] of [['score_lanes','score'],['reduce_initial','reduce'],['reduce_final','reduce'],['selected_vjp','vjp']]){check();this.diagnostic.stage='pipeline_'+name;const p=await wait(this.device.createComputePipelineAsync({layout:pipelineLayout,compute:{module:modules[moduleName],entryPoint:name}}));check();this.pipelines[name]=p;this.counters.pipelineCreates++;}
+   }
    check();this.initialized=true;this.diagnostic.stage='initialized';
   });
  }
@@ -274,8 +292,8 @@ export class SelectiveTrainingResident {
  private copy(e:Encoder,a:Buffer,ao:number,b:Buffer,bo:number,n:number){e.copyBufferToBuffer(a,ao,b,bo,n);this.counters.copies++;this.counters.copyBytes+=n;}
  private submit(e:Encoder){this.device.queue.submit([e.finish()]);this.counters.submits++;}
  private pass(e:Encoder,name:string,x:number){const op=this.ops[name];requireThat(op);const p=e.beginComputePass();p.setPipeline(op.pipeline);p.setBindGroup(0,op.bind);p.dispatchWorkgroups(x,1);p.end();this.counters.dispatches++;}
- async init(timeoutMs=75000){
-  this.check();requireThat(!this.initialized);const b=this.buffers,g=this.kernel.trainingBuffers(),shaders=prepareSelectiveTrainingShaders(this.graphNodes);
+ async init(timeoutMs=75000,parallel=false){
+  this.check();requireThat(!this.initialized&&typeof parallel==="boolean"&&(!parallel||this.graphNodes===90&&this.updatesLimit===40));const b=this.buffers,g=this.kernel.trainingBuffers(),shaders=prepareSelectiveTrainingShaders(this.graphNodes);
   const entries:[string,string,Buffer[],string[]][]=[
    ["pack_witness",shaders.witness,[g.input,g.model,g.output,g.scratch,g.metadata,b.progress,b.witness],["r","r","r","r","r","w","w"]],
    // Teacher validation uses the first S words of the existing regression scratch.
@@ -286,11 +304,20 @@ export class SelectiveTrainingResident {
    ["adam",shaders.adam,[b.network,b.gradient,b.sum,b.progress],["w","r","w","w"]],
    ["pack",shaders.pack,[b.network,b.current,b.pack,b.progress],["r","r","w","w"]]];
   await this.kernel.trainingOperation(this.signal,timeoutMs,async(wait,check)=>{
+   if(parallel){
+   await compileWaves(entries,async ([entry,code,buffers,access])=>{check();const module=this.device.createShaderModule({code});const info=await wait(module.getCompilationInfo());check();if(info.messages.some(x=>x.type==="error"))throw new RVIError("compute_failed");
+    const layout=this.device.createBindGroupLayout({entries:access.map((v,binding)=>({binding,visibility:4,buffer:{type:v==="r"?"read-only-storage":"storage"}}))});
+    const pipelineLayout=this.device.createPipelineLayout({bindGroupLayouts:[layout]});
+    const bind=this.device.createBindGroup({layout,entries:buffers.map((buffer,binding)=>({binding,resource:{buffer}}))});
+    const pipeline=await wait(this.device.createComputePipelineAsync({layout:pipelineLayout,compute:{module,entryPoint:entry}}));check();return {entry,pipeline,bind};
+   },([entry],op)=>{this.ops[entry]=op;this.counters.pipelineCreates++;},check);
+   }else{
    for(const [entry,code,buffers,access] of entries){check();const module=this.device.createShaderModule({code});const info=await wait(module.getCompilationInfo());check();if(info.messages.some(x=>x.type==="error"))throw new RVIError("compute_failed");
     const layout=this.device.createBindGroupLayout({entries:access.map((v,binding)=>({binding,visibility:4,buffer:{type:v==="r"?"read-only-storage":"storage"}}))});
     const pipelineLayout=this.device.createPipelineLayout({bindGroupLayouts:[layout]});
     const bind=this.device.createBindGroup({layout,entries:buffers.map((buffer,binding)=>({binding,resource:{buffer}}))});
     const pipeline=await wait(this.device.createComputePipelineAsync({layout:pipelineLayout,compute:{module,entryPoint:entry}}));check();this.ops[entry]={entry,pipeline,bind};this.counters.pipelineCreates++;
+   }
    }
    this.initialized=true;
   });

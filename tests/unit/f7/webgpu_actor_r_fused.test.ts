@@ -153,5 +153,19 @@ function restoreFused(source:Uint8Array,path:string){
  assert.equal(sha(source),pin.oldSHA,path);return source;
 }
 test("fused candidate exact reverse preserves all four accepted source/test SHA pins",()=>{
- for(const p of FusedPins){const raw=new TextEncoder().encode(readFileSync(new URL("../../../"+p.path,import.meta.url).pathname,"utf8"));restoreFused(raw,p.path);}
+ for(const p of FusedPins){const raw=new TextEncoder().encode(readFileSync(new URL("../../../"+p.path,import.meta.url).pathname,"utf8"));restoreFused(restoreSetup(raw,p.path),p.path);}
 });
+
+// Private setup experiment: reverse only exact hashed edits to accepted bytes.
+const SetupPins=[{"path":"tests/unit/f7/webgpu_actor_r_session.test.ts","oldSHA":"5ec9d2a4dfe84725ad0f0d64f7266e74a9518e490320d6ac29a53369a06a552c","revisedSHA":"3bc5ea04eb7cd0d33353d9110e29abb882ed7321857d2779824153e49e70b935","edits":[{"start":20610,"newLength":40,"newSHA":"b71494a1adfea85690aace9f5004e7debaa5b62464b82ce492dd54b24a966bab","oldBase64":""},{"start":33626,"newLength":8078,"newSHA":"2ea29e7a4d029719a969e2042ef1e0b6b6173d4b2abe399bce60a2a133c212b4","oldBase64":""}]},{"path":"tests/unit/f7/webgpu_actor_r80_session.test.ts","oldSHA":"9bfa8684c526c9dfbd37dad0aed1dd24f77d4852c0a56c3d89dfc2434dbf6988","revisedSHA":"13c2c4a546001ad56a247efe4f9eb7d7de699e7ebd860124de59522de696fd0e","edits":[{"start":22951,"newLength":279,"newSHA":"ee1bbf930f444c4e3b3b9c18eade9561a613f56f278265571a77553985dc16f0","oldBase64":"dGVzdCgiUjgwIHNjb3BlZCBlZGl0cyByZXZlcnNlIGV4YWN0bHkgdG8gYWxsIHNpeCBwcmlvciBmdWxsIFNIQSBwaW5zIiwoKT0+e2Zvcihjb25zdCBwIG9mIFI4MFBpbnMpe2NvbnN0IHJhdz1uZXcgVGV4dEVuY29kZXIoKS5lbmNvZGUocmVhZEZpbGVTeW5jKG5ldyBVUkwoIi4uLy4uLy4uLyIrcC5wYXRoLGltcG9ydC5tZXRhLnVybCkucGF0aG5hbWUsInV0ZjgiKSk7cmVzdG9yZVIyKHJlc3RvcmVGdXNlZChyYXcscC5wYXRoKSxwLnBhdGgpO319KTsK"},{"start":26505,"newLength":8546,"newSHA":"177d22a00528633f23e436c6f3c7c01f253882fdf3b4df0e19bcfd8ba699f696","oldBase64":""}]}] as const;
+function restoreSetup(source:Uint8Array,path:string){
+ const pin=SetupPins.find(p=>p.path===path);if(!pin)return source;
+ const hash=(x:Uint8Array)=>createHash("sha256").update(x).digest("hex");
+ assert.equal(hash(source),pin.revisedSHA,path);
+ for(const edit of [...pin.edits].reverse()){
+  assert.equal(hash(source.subarray(edit.start,edit.start+edit.newLength)),edit.newSHA,path);
+  const previous=Uint8Array.from(atob(edit.oldBase64),c=>c.charCodeAt(0)),restored=new Uint8Array(source.length-edit.newLength+previous.length);
+  restored.set(source.subarray(0,edit.start));restored.set(previous,edit.start);restored.set(source.subarray(edit.start+edit.newLength),edit.start+previous.length);source=restored;
+ }
+ assert.equal(hash(source),pin.oldSHA,path);return source;
+}

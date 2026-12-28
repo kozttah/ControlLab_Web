@@ -1,3 +1,4 @@
+import {privateSetupTimer,type PrivateSetupProfile,type PrivateSetupMode} from "./optimal_webgpu_compile_wave.ts";
 /** RVT03 private software-diagnostic resident training session. No public RPC. */
 import {RVIError,type Device,type Model,type Limits,type Reason} from "./optimal_webgpu_rvi_kernel.ts";
 import {prepareSelective,RVSPUncertain,CAPACITY} from "./optimal_webgpu_rvi_selective.ts";
@@ -10,7 +11,7 @@ type Fn=((...args:unknown[])=>unknown)&{callKwargs?:(...args:unknown[])=>unknown
 type Adapter={limits:Limits;info?:{isFallbackAdapter?:boolean;architecture?:string;device?:string;description?:string;vendor?:string};isFallbackAdapter?:boolean;requestDevice():Promise<Device>};
 type GPU={requestAdapter():Promise<Adapter|null>};
 type Obj=Record<string,unknown>;
-export interface RVIOptions{capacity:number;maxBytes:number;signal?:AbortSignal;allowSoftwareDiagnostic?:boolean;initTimeoutMs?:number;runTimeoutMs?:number}
+export interface RVIOptions{experimentalSetup?:PrivateSetupMode;capacity:number;maxBytes:number;signal?:AbortSignal;allowSoftwareDiagnostic?:boolean;initTimeoutMs?:number;runTimeoutMs?:number}
 const version="optimal-webgpu-rvi-selective-train-session/1";
 const digest=(x:unknown)=>typeof x==="string"&&/^[a-f0-9]{64}$/.test(x);
 const plain=(x:unknown):x is Obj=>isPlainObject(x);
@@ -101,12 +102,12 @@ export class PrivateRVTSession{
  private ticket?:Ticket;private busy=false;private closed=false;private done=false;private generation=0;
  private checkpoint:Obj;
  private readonly py:PyodideInterfaceLike;private readonly registry:PyProxyRegistry;private readonly device:Device;private readonly pair:TrainerPair;private readonly identity:Obj;private readonly owner:string;private readonly token:string;private readonly options:RVIOptions;private readonly infoData:Obj;private readonly updatesLimit:2|40;
- readonly softwareDiagnostic:boolean;
+ readonly softwareDiagnostic:boolean;readonly setupProfile?:PrivateSetupProfile;
  // RVA05_COMPOSE_SESSION_STATE_BEGIN
  private finalProgress?:Progress;private handoffConsumed=false;
  // RVA05_COMPOSE_SESSION_STATE_END
- constructor(py:PyodideInterfaceLike,registry:PyProxyRegistry,device:Device,pair:TrainerPair,d:Desc,owner:string,token:string,options:RVIOptions,software:boolean,updates:2|40){
-  this.py=py;this.registry=registry;this.device=device;this.pair=pair;this.identity=d.identity;this.owner=owner;this.token=token;this.options={...options};this.checkpoint=d.checkpoint;this.softwareDiagnostic=software;this.updatesLimit=updates;
+ constructor(py:PyodideInterfaceLike,registry:PyProxyRegistry,device:Device,pair:TrainerPair,d:Desc,owner:string,token:string,options:RVIOptions,software:boolean,updates:2|40,setupProfile?:PrivateSetupProfile){
+  this.py=py;this.registry=registry;this.device=device;this.pair=pair;this.identity=d.identity;this.owner=owner;this.token=token;this.options={...options};this.checkpoint=d.checkpoint;this.softwareDiagnostic=software;this.updatesLimit=updates;this.setupProfile=setupProfile;
   this.infoData=owned({identity:d.identity,reservation:d.reservation,admission:d.admission}) as Obj;
  }
  get info(){return owned(this.infoData);}
@@ -236,27 +237,29 @@ export class PrivateRVTSession{
 }
 export async function openPrivateRVT(py:PyodideInterfaceLike,registry:PyProxyRegistry,raw:Obj,opt:RVIOptions):Promise<PrivateRVTSession>{
  ensure(plain(raw));raw=owned(raw) as Obj;rejectRawNegativeZero(raw);opt={...opt};check(opt.signal);
+ ensure(opt.experimentalSetup===undefined||((opt.experimentalSetup==="serial"||opt.experimentalSetup==="width2")&&raw.profile==="mobile"&&plain(raw.training)&&raw.training.updates===40&&[0,9,17,7,23,41].includes(raw.training.seed as number)));
+ const setup=privateSetupTimer(opt.experimentalSetup),mark=setup.mark,parallel=opt.experimentalSetup==="width2";
  const dedicated=Object.prototype.toString.call(globalThis)==="[object DedicatedWorkerGlobalScope]"||globalThis.constructor?.name==="DedicatedWorkerGlobalScope";
  ensure(dedicated&&globalThis.isSecureContext===true&&registry.activeProxies===0);
  ensure(opt.capacity===CAPACITY&&Number.isSafeInteger(opt.maxBytes)&&opt.maxBytes>=1&&opt.maxBytes<=96*1024**2,"resource_limit");
  const gpu=(navigator as unknown as {gpu?:GPU}).gpu;if(!gpu)throw new RVIError("adapter_unavailable");
  const timeout=opt.initTimeoutMs??30000,run=opt.runTimeoutMs??30000;ensure(Number.isFinite(timeout)&&timeout>0&&timeout<=(opt.allowSoftwareDiagnostic?75000:30000)&&Number.isFinite(run)&&run>0&&run<=30000,"timeout");
- const deadline=performance.now()+timeout,adapter=await pending(gpu.requestAdapter(),opt.signal,deadline);if(!adapter)throw new RVIError("adapter_unavailable");
+ mark("adapter_start");const deadline=performance.now()+timeout,adapter=await pending(gpu.requestAdapter(),opt.signal,deadline);mark("adapter_end");if(!adapter)throw new RVIError("adapter_unavailable");
  const info=adapter.info,software=info?.isFallbackAdapter===true||adapter.isFallbackAdapter===true||/swiftshader|llvmpipe|software rasterizer/i.test([info?.architecture,info?.device,info?.description,info?.vendor].join(" "));
  if(software&&!opt.allowSoftwareDiagnostic)throw new RVIError("software_refused");ensure(!opt.allowSoftwareDiagnostic||software);
- const device=await pending(adapter.requestDevice(),opt.signal,deadline,d=>d.destroy()),owner=generateUuid();let token:string|undefined,pair:TrainerPair|undefined,success=false;
+ mark("device_start");const device=await pending(adapter.requestDevice(),opt.signal,deadline,d=>d.destroy()),owner=generateUuid();mark("device_end");let token:string|undefined,pair:TrainerPair|undefined,success=false;
  try{
   check(opt.signal);
-  const result=sync(py,registry,(get,convert,copy)=>{const fn=get("begin_rvt_session");ensure(fn.callKwargs);const value=fn.callKwargs!(owner,convert(raw),{mode:"mask_only",capacity:CAPACITY,max_bytes:opt.maxBytes,...limits(device.limits)});const t=typeof value==="string"?value:copy(value);if(typeof t==="string"&&digest(t))token=t;return t;});
+  mark("source_start");const result=sync(py,registry,(get,convert,copy)=>{const fn=get("begin_rvt_session");ensure(fn.callKwargs);const value=fn.callKwargs!(owner,convert(raw),{mode:"mask_only",capacity:CAPACITY,max_bytes:opt.maxBytes,...limits(device.limits)});const t=typeof value==="string"?value:copy(value);if(typeof t==="string"&&digest(t))token=t;return t;});
   ensure(typeof result==="string"&&digest(result)&&token===result);
-  const d=sync(py,registry,(get,_convert,copy)=>copy(get("rvt_descriptor")(owner,token))) as Desc;const updates=validate(d,raw,owner,token!,opt,device.limits),k=d.model.ir.nodes.length;
-  const rawBytes=(name:string,n:number)=>sync(py,registry,(get,_convert,copy)=>byteArray(copy(get(name)(owner,token)),n));
+  mark("source_end");mark("descriptor_start");const d=sync(py,registry,(get,_convert,copy)=>copy(get("rvt_descriptor")(owner,token))) as Desc;const updates=validate(d,raw,owner,token!,opt,device.limits),k=d.model.ir.nodes.length;
+  mark("descriptor_end");mark("bytes_start");const rawBytes=(name:string,n:number)=>sync(py,registry,(get,_convert,copy)=>byteArray(copy(get(name)(owner,token)),n));
   const initial=new Float32Array(rawBytes("rvt_network_bytes",12*P).buffer),splits=new Float32Array(rawBytes("rvt_split_bytes",24*S).buffer),physics=new Float32Array(rawBytes("rvt_physics_bytes",8*(k+46)).buffer);
   ensure(splits.every((v,j)=>v===(j<6*N?d.split.train[Math.floor(j/6)][j%6]:d.split.validation[Math.floor((j-6*N)/6)][j%6])));
-  pair=createSelectiveTrainer({device,prepared:prepareSelective(d.model,d.nominal,physics),plan:d.reservation,splits,initial,updates,signal:opt.signal,runTimeoutMs:run});
-  ensure(registry.activeProxies===0);await pair.kernel.init(opt.signal,deadline-performance.now());check(opt.signal);
-  ensure(registry.activeProxies===0);await pair.trainer.init(deadline-performance.now());check(opt.signal);ensure(registry.activeProxies===0);
-  success=true;return new PrivateRVTSession(py,registry,device,pair,d,owner,token!,opt,software,updates);
+  mark("bytes_end");mark("buffers_start");pair=createSelectiveTrainer({device,prepared:prepareSelective(d.model,d.nominal,physics),plan:d.reservation,splits,initial,updates,signal:opt.signal,runTimeoutMs:run});
+  mark("buffers_end");mark("kernel_start");ensure(registry.activeProxies===0);await pair.kernel.init(opt.signal,deadline-performance.now(),parallel);check(opt.signal);mark("kernel_end");
+  mark("trainer_start");ensure(registry.activeProxies===0);await pair.trainer.init(deadline-performance.now(),parallel);check(opt.signal);ensure(registry.activeProxies===0);mark("trainer_end");
+  success=true;return new PrivateRVTSession(py,registry,device,pair,d,owner,token!,opt,software,updates,setup.finish());
  }finally{if(!success){pair?.trainer.close();pair?.kernel.close();try{device.destroy();}catch{/* lost */}if(token)sync(py,registry,(get)=>{get("rvt_close")(owner,token);});}}
 }
 /** Private u2 convenience; u40 uses one session with 20 successive trainBlock calls. */

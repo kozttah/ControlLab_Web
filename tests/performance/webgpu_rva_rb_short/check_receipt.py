@@ -65,41 +65,45 @@ def check_canaries(c):
         "canaries_roster",
     )
     for a in c["records"]:
-        z = a["name"] == "zero"
-        n = a["native"]
-        need(
-            a["clock"] == (3 if z else 4)
-            and a["nonzero"] == (0 if z else 1)
-            and a["exact_skip"] is z
-            and a["cleanup"] is True,
-            "canary_clock_skip",
-        )
-        need(
-            a["counts"] == ([2, 2, 2, 0, 1, 2, 1, 0, 0] if z else [4, 0, 0, 0, 2, 0, 2, 0, 0]),
-            "canary_branches",
-        )
-        need(
-            a["fd_count"] == (0 if z else 2)
-            and 0 <= a["fd_error"] <= 1e-8
-            and valid_metrics(a["metrics"]),
-            "canary_numeric",
-        )
-        need(
-            hex64(a["pack_sha256"]) and hex64(a["audit_sha256"]) and hex64(n["trace_sha"]),
-            "canary_native_hash",
-        )
-        from canaries import build, upload_hashes
+        check_canary_record(a)
 
-        c0 = next(zc for zc in build() if zc["name"] == a["name"])
-        need(n["upload_sha"] == upload_hashes(c0), "canary_upload_hashes")
-        need(
-            n["buffers"] == 18
-            and n["dispatches"] == 11
-            and n["copies"] == n["maps"] == n["submits"] == 2
-            and n["pipelines"] == 11
-            and n["writes"] == 7,
-            "canary_native_roster",
-        )
+
+def check_canary_record(a):
+    z = a["name"] == "zero"
+    n = a["native"]
+    need(
+        a["clock"] == (3 if z else 4)
+        and a["nonzero"] == (0 if z else 1)
+        and a["exact_skip"] is z
+        and a["cleanup"] is True,
+        "canary_clock_skip",
+    )
+    need(
+        a["counts"] == ([2, 2, 2, 0, 1, 2, 1, 0, 0] if z else [4, 0, 0, 0, 2, 0, 2, 0, 0]),
+        "canary_branches",
+    )
+    need(
+        a["fd_count"] == (0 if z else 2)
+        and 0 <= a["fd_error"] <= 1e-8
+        and valid_metrics(a["metrics"]),
+        "canary_numeric",
+    )
+    need(
+        hex64(a["pack_sha256"]) and hex64(a["audit_sha256"]) and hex64(n["trace_sha"]),
+        "canary_native_hash",
+    )
+    from canaries import build, upload_hashes
+
+    c0 = next(zc for zc in build() if zc["name"] == a["name"])
+    need(n["upload_sha"] == upload_hashes(c0), "canary_upload_hashes")
+    need(
+        n["buffers"] == 18
+        and n["dispatches"] == 11
+        and n["copies"] == n["maps"] == n["submits"] == 2
+        and n["pipelines"] == 11
+        and n["writes"] == 7,
+        "canary_native_roster",
+    )
 
 
 def check_epoch(e, rows, epoch, clock):
@@ -297,11 +301,26 @@ def validate(r, v):
         and r["source"] == v["source"]
         and r["prior_manifest"] == v["prior_manifest"]
         and r["reverse"] == v["reverse"]
+        and r["a1_reverse"] == v["a1_reverse"]
         and r["paths"] == v["paths"],
         "receipt_source",
     )
     need(r["hardware"] is r["qualified"] is r["full_r80"] is False, "scope")
     if r["stage"] != "complete" or r["success"] is not True:
+        partial = r.get("canary_partial", [])
+        need(type(partial) is list and len(partial) <= 3, "partial_length")
+        need(
+            [(a["name"], a["profile"]) for a in partial]
+            == [("zero", "B"), ("nonunit_b", "B"), ("nonunit_rb", "RB")][: len(partial)],
+            "partial_prefix",
+        )
+        for record in partial:
+            check_canary_record(record)
+        if r.get("failure", {}).get("label") == "canary_diagnostic":
+            from canaries import safe_diagnostic
+
+            diagnostic = r["failure"].get("diagnostic")
+            need(diagnostic == safe_diagnostic(diagnostic), "diagnostic_enums")
         return "ND"
     check_canaries(r["canaries"])
     ls = r["results"]

@@ -20,7 +20,7 @@ sys.path.insert(0, str(ROOT))
 from source_gate import verify, need, sha, load_a2  # noqa:E402
 import derive_rb  # noqa:E402
 from rb_numeric import check_actor_epoch, critic_from_witness, r2, groups, ReferenceND  # noqa:E402
-from canaries import run_canaries  # noqa:E402
+from canaries import run_canaries, CanaryDiagnostic, safe_diagnostic  # noqa:E402
 from check_receipt import check_canaries, check_lane, pair, validate  # noqa:E402
 from control_lab.optimization.optimal_control.webgpu_rva_rb_reference import rb_batch  # noqa:E402
 from control_lab.optimization.optimal_control.webgpu_rva_reference import actor_r_adam  # noqa:E402
@@ -293,6 +293,7 @@ def main():
             source=v["source"],
             prior_manifest=v["prior_manifest"],
             reverse=v["reverse"],
+            a1_reverse=v["a1_reverse"],
             paths=v["paths"],
             stage="canaries",
         )
@@ -300,7 +301,22 @@ def main():
         pins = json.loads((HERE / "BUNDLE_PINS.json").read_text())
         with tempfile.TemporaryDirectory(prefix="rb-short-") as tmp:
             folder = Path(tmp)
-            state["canaries"] = run_canaries(folder / "canaries", pins)
+            state["canary_partial"] = []
+
+            def completed_canary(record):
+                state["canary_partial"].append(record)
+                emit(path, state)
+
+            try:
+                state["canaries"] = run_canaries(folder / "canaries", pins, completed_canary)
+            except CanaryDiagnostic as e:
+                state["failure"] = {
+                    "disposition": "ND",
+                    "label": "canary_diagnostic",
+                    "diagnostic": safe_diagnostic(e.diagnostic),
+                }
+                raise
+            del state["canary_partial"]
             check_canaries(state["canaries"])
             emit(path, state)
             a, legacy, old = prepare_base(v, folder, pins)

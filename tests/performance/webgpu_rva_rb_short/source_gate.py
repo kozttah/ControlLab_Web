@@ -113,6 +113,43 @@ def verify_prior(root=ROOT):
     }
 
 
+A1_COMMIT = "c3d288108d11695b3fdc5ee1a39457534c38a278"
+A1_MANIFEST = "057e6cb5d727dd7f222419328cd47b8bcd7f0760e5596fb08add0611515dde86"
+A2_CHANGED = {
+    "docs/audits/FASE_13_WEBGPU_RVA_RB_PRE_REGISTRO.md",
+    *(
+        str(HERE.relative_to(ROOT) / n)
+        for n in (
+            "BUNDLE_PINS.json",
+            "canary.mjs",
+            "canaries.py",
+            "browser_gate.py",
+            "check_receipt.py",
+            "source_gate.py",
+            "test_gate.py",
+        )
+    ),
+}
+
+
+def verify_a1(root, rows, parser):
+    name = str(HERE.relative_to(ROOT) / "SOURCE_SHA256.txt")
+    raw = git("show", A1_COMMIT + ":" + name, root=root)
+    need(sha(raw) == A1_MANIFEST, "a1_manifest")
+    with tempfile.TemporaryDirectory(prefix="rb-a1-reverse-") as tmp:
+        path = Path(tmp) / "manifest.txt"
+        path.write_bytes(raw)
+        original = parser.manifest(path)
+    need(set(original) == set(rows), "a1_roster")
+    need({n for n in rows if rows[n] != original[n]} == A2_CHANGED, "a2_delta")
+    reverse = {}
+    for n in sorted(A2_CHANGED):
+        old = git("show", A1_COMMIT + ":" + n, root=root)
+        need(sha(old) == original[n], "a1_reverse")
+        reverse[n] = original[n]
+    return reverse
+
+
 def verify(root=ROOT, *, environment=True):
     p = root / HERE.relative_to(ROOT) / "SOURCE_SHA256.txt"
     pins = root / HERE.relative_to(ROOT) / "BUNDLE_PINS.json"
@@ -134,6 +171,7 @@ def verify(root=ROOT, *, environment=True):
             "source_identity",
         )
     previous, reverse = verify_prior(root)
+    a1_reverse = verify_a1(root, rows, m)
     need(
         set(rows) == set(previous) | NEW | GATE_FILES | {str(SCORE / "SOURCE_SHA256.txt")},
         "manifest_exact_roster",
@@ -163,6 +201,7 @@ def verify(root=ROOT, *, environment=True):
         ),
         prior_manifest=SCORE_PIN,
         reverse=reverse,
+        a1_reverse=a1_reverse,
         paths=len(rows),
         bundle=bundles["session_source"],
     )

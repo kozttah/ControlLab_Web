@@ -265,3 +265,127 @@ def test_zero_canary_checker_on_offline_oracle_packet(cells):
     bad[13] = 2
     with pytest.raises(ValueError):
         verify_canary(c, w.tobytes(), bad.tobytes())
+
+
+def test_a2_diagnostic_enum_and_redaction():
+    from canaries import safe_diagnostic, CanaryDiagnostic
+
+    good = dict(
+        stage="shader_compile", cell="nonunit_b", entry="actor_rb_forward", check="canary_compile"
+    )
+    assert safe_diagnostic(good) == good
+    hostile = dict(
+        stage="private text",
+        cell="serial",
+        entry="phone label",
+        check="https://private.test",
+        secret="raw",
+    )
+    assert safe_diagnostic(hostile) == dict(
+        stage="worker_transport", cell="none", entry="none", check="python_error_other"
+    )
+    assert str(CanaryDiagnostic(hostile)) == "canary_diagnostic"
+    assert safe_diagnostic({"check": "raw64_gB_tolerance"})["check"] == "raw64_gB_tolerance"
+    assert safe_diagnostic({"check": ["canary_compile"]})["check"] == "python_error_other"
+
+
+def test_a2_propagation_and_safe_partial_callback(monkeypatch):
+    import canaries
+
+    calls = []
+
+    def failure(folder, pins, callback, mark):
+        callback({"offline": True})
+        mark("compare", "nonunit_b")
+        raise ValueError("canary_strict_hinge")
+
+    monkeypatch.setattr(canaries, "_run_canaries", failure)
+    with pytest.raises(canaries.CanaryDiagnostic) as e:
+        canaries.run_canaries(None, None, calls.append)
+    assert calls == [{"offline": True}]
+    assert e.value.diagnostic == dict(
+        stage="compare", cell="nonunit_b", entry="none", check="canary_strict_hinge"
+    )
+
+    def opaque(folder, pins, callback, mark):
+        mark("browser_launch")
+        raise RuntimeError("arbitrary raw exception")
+
+    monkeypatch.setattr(canaries, "_run_canaries", opaque)
+    with pytest.raises(canaries.CanaryDiagnostic) as e:
+        canaries.run_canaries(None, None, calls.append)
+    assert e.value.diagnostic["check"] == "python_error_other"
+
+    def typed(folder, pins, callback, mark):
+        raise canaries.CanaryDiagnostic(
+            dict(stage="pipeline", cell="zero", entry="actor_rb_b_vjp", check="compute_failed")
+        )
+
+    monkeypatch.setattr(canaries, "_run_canaries", typed)
+    with pytest.raises(canaries.CanaryDiagnostic) as e:
+        canaries.run_canaries(None, None)
+    assert e.value.diagnostic == dict(
+        stage="pipeline", cell="zero", entry="actor_rb_b_vjp", check="compute_failed"
+    )
+
+
+def test_a2_worker_labels_offline_only():
+    source = (HERE / "canary.mjs").read_text()
+    start, end = source.index("const LABELS="), source.index("async function cell")
+    js = (
+        source[start:end]
+        + """
+diagnostic={stage:"worker_init",cell:"zero",entry:"none"};mark("shader_compile","actor_rb_r_vjp");
+console.log(JSON.stringify(failure(new Error("canary_compile"))));
+mark("pipeline","arbitrary raw entry");
+console.log(JSON.stringify(failure(new Error("private arbitrary text"))));
+console.log(JSON.stringify(failure({reason:"resource_limit",message:"hidden raw text"})));
+"""
+    )
+    out = subprocess.check_output(["node", "-e", js], text=True)
+    a, b, c = map(json.loads, out.splitlines())
+    assert a == dict(
+        stage="shader_compile", cell="zero", entry="actor_rb_r_vjp", check="canary_compile"
+    )
+    assert b == dict(stage="pipeline", cell="zero", entry="none", check="worker_error_other")
+    assert c["check"] == "resource_limit"
+
+
+def test_a2_nd_receipt_rejects_bad_labels_or_prefix():
+    from check_receipt import validate
+
+    v = verify(environment=False)
+    receipt = dict(
+        schema="rva-rb-short/1",
+        source=v["source"],
+        prior_manifest=v["prior_manifest"],
+        reverse=v["reverse"],
+        a1_reverse=v["a1_reverse"],
+        paths=v["paths"],
+        hardware=False,
+        qualified=False,
+        full_r80=False,
+        success=False,
+        stage="canaries",
+        results=[],
+        faults=[],
+        canary_partial=[],
+        failure=dict(
+            disposition="ND",
+            label="canary_diagnostic",
+            diagnostic=dict(
+                stage="pipeline", cell="zero", entry="actor_rb_b_vjp", check="compute_failed"
+            ),
+        ),
+    )
+    assert validate(receipt, v) == "ND"
+    import copy
+
+    bad = copy.deepcopy(receipt)
+    bad["failure"]["diagnostic"]["check"] = "arbitrary text"
+    with pytest.raises(ValueError):
+        validate(bad, v)
+    bad = copy.deepcopy(receipt)
+    bad["canary_partial"] = [dict(name="nonunit_b", profile="B")]
+    with pytest.raises(ValueError):
+        validate(bad, v)

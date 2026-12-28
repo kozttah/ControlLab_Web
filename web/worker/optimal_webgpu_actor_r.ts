@@ -7,6 +7,7 @@
  */
 import {RVIError,type Buffer,type Device,type Encoder,type Reason} from "./optimal_webgpu_rvi_kernel.ts";
 // RVA05_ACTOR_TRANSFER_IMPORT_BEGIN
+import {prepareActorRFusedShader} from "./optimal_webgpu_actor_r_fused.ts";
 import {r80Roster} from "./optimal_webgpu_rvi_selective_train.ts";
 import {claimNativeTeacher,type NativeTeacherTransfer} from "./optimal_webgpu_rva_actor_handoff.ts";
 // RVA05_ACTOR_TRANSFER_IMPORT_END
@@ -245,7 +246,7 @@ export class ResidentActorR {
  private readonly device:Device;private readonly audit:boolean;private readonly signal?:AbortSignal;private readonly timeoutMs:number;
  private readonly frozenScores:Float32Array;private readonly buffers=new Map<string,Buffer>();private readonly ops=new Map<string,Work>();
  private initialized=false;private closed=false;private lost=false;private busy=false;private stopPending?:((reason:Reason)=>void);
- private readonly maxClock:number;private readonly maxEpochs:number;private clock:number;private epoch=0;private lastState:Uint32Array;
+ private readonly fused:boolean;private readonly maxClock:number;private readonly maxEpochs:number;private clock:number;private epoch=0;private lastState:Uint32Array;
  private readonly abort=()=>this.close();
  // RVA05_ACTOR_FACTORY_BEGIN
  static fromResidentTeacher(device:Device,inputs:ActorRTransferredInputs,options:ActorROptions,transfer:NativeTeacherTransfer):ResidentActorR{
@@ -254,11 +255,17 @@ export class ResidentActorR {
  static fromResidentTeacherR80(seed:number,device:Device,inputs:ActorRTransferredInputs,options:ActorROptions,transfer:NativeTeacherTransfer):ResidentActorR{
   requireThat(transfer!==null&&typeof transfer==="object");return new ResidentActorR(device,inputs,options,transfer,seed);
  }
+ /** Experimental opt-in only; legacy R2/R80 factory remains modular. */
+ static fromResidentTeacherR80Fused(seed:number,device:Device,inputs:ActorRTransferredInputs,options:ActorROptions,transfer:NativeTeacherTransfer):ResidentActorR{
+  requireThat(transfer!==null&&typeof transfer==="object");return new ResidentActorR(device,inputs,options,transfer,seed,true);
+ }
+ get experimentalFusedR80(){return this.fused;}
  private transferred=false;
  get teacherTransferred(){return this.transferred;}
  // RVA05_ACTOR_FACTORY_END
- constructor(device:Device,inputs:ActorRInputs|ActorRTransferredInputs,options:ActorROptions,transfer?:NativeTeacherTransfer,r80Seed?:number){
+ constructor(device:Device,inputs:ActorRInputs|ActorRTransferredInputs,options:ActorROptions,transfer?:NativeTeacherTransfer,r80Seed?:number,fused=false){
   requireThat(inputs!==null&&typeof inputs==="object"&&options!==null&&typeof options==="object"&&(options.audit===undefined||typeof options.audit==="boolean"));
+  requireThat(typeof fused==="boolean"&&(!fused||r80Seed!==undefined&&transfer!==undefined));this.fused=fused;
   this.rows=inputs.rows;this.audit=options.audit===true;this.maxClock=r80Seed===undefined?MAX_CLOCK:1920;this.maxEpochs=r80Seed===undefined?MAX_EPOCHS:80;
   requireThat(r80Seed===undefined||transfer!==undefined&&this.rows===r80Roster(r80Seed)[0]);
   this.reservation=r80Seed===undefined?actorRReservation(this.rows,this.audit):actorR80Reservation(r80Seed,this.audit);
@@ -323,7 +330,7 @@ export class ResidentActorR {
  async init(){
   this.check();requireThat(!this.initialized);
   await this.bounded(async(wait,check)=>{
-   const shader=prepareActorRShaders(this.audit);
+   const shader:Record<string,string>=prepareActorRShaders(this.audit);
    const specs:[string,string[],string[]][]=[
     ["actor_forward_vjp",["teacher","permutation","network","rowGradient","rowStats","progress",...(this.audit?["audit"]:[])],["r","r","r","w","w","w",...(this.audit?["w"]:[])]],
     ["actor_reduce",["rowGradient","reduced","progress"],["r","w","w"]],
@@ -333,6 +340,12 @@ export class ResidentActorR {
     ["actor_pack",["network","reduced","progress","pack"],["r","r","w","w"]],
    ];
    if(this.audit)specs.push(["actor_audit_pre",["network","progress","audit"],["r","w","w"]],["actor_audit_post",["network","reduced","progress","audit"],["r","r","w","w"]]);
+   if(this.fused){
+    shader.actor_fused_step=prepareActorRFusedShader(shader,this.audit);
+    const remove=new Set(["actor_reduce","actor_decide","actor_adam","actor_advance","actor_audit_post"]);
+    for(let i=specs.length-1;i>=0;i--)if(remove.has(specs[i][0]))specs.splice(i,1);
+    specs.push(["actor_fused_step",["rowGradient","reduced","rowStats","network","corrections","progress",...(this.audit?["audit"]:[])],["r","w","r","w","r","w",...(this.audit?["w"]:[])]]);
+   }
    for(const [entry,names,access] of specs){
     check();const module=this.device.createShaderModule({code:(shader as Record<string,string>)[entry]});
     const info=await wait(module.getCompilationInfo());check();if(info.messages.some(m=>m.type==="error"))throw new RVIError("compute_failed");
@@ -401,10 +414,14 @@ export class ResidentActorR {
    const e=this.device.createCommandEncoder();
    for(let b=0;b<batches;b++){
     check();if(this.audit)this.pass(e,"actor_audit_pre",Math.ceil(3*P/64));
-    this.pass(e,"actor_forward_vjp",1);this.pass(e,"actor_reduce",Math.ceil(P/64));
-    this.pass(e,"actor_decide",1);this.pass(e,"actor_adam",Math.ceil(P/64));
-    if(this.audit)this.pass(e,"actor_audit_post",Math.ceil(3*P/64));
-    this.pass(e,"actor_advance",1);
+    this.pass(e,"actor_forward_vjp",1);
+    if(this.fused)this.pass(e,"actor_fused_step",1);
+    else{
+     this.pass(e,"actor_reduce",Math.ceil(P/64));
+     this.pass(e,"actor_decide",1);this.pass(e,"actor_adam",Math.ceil(P/64));
+     if(this.audit)this.pass(e,"actor_audit_post",Math.ceil(3*P/64));
+     this.pass(e,"actor_advance",1);
+    }
    }
    this.pass(e,"actor_pack",Math.ceil(PACK/64));this.copy(e,"pack","packMap",4*PACK);this.submit(e);
    const bytes=await this.map(wait,check,"packMap",4*PACK);

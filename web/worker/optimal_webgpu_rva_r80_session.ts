@@ -84,7 +84,7 @@ export type ComposeHandoffEvent={phase:"pre"|"post";witness:Uint8Array;identity:
 export type ComposeActorEvent={epoch:number;staged:boolean;order:Uint32Array;checkpoint:Obj;actorStatus:Obj;pack:Uint8Array;audit?:Uint32Array;counters:Obj};
 export type ComposeActorProgress={epoch:number;clock:number;completed:number;total:80;value:number;gradientNorm:number};
 export type RVAR80Options=RVIOptions&{
- audit:boolean;onCriticProgress?:(p:Progress)=>void;onCriticBoundary?:(p:BoundaryEvent)=>void|Promise<void>;
+ audit:boolean;experimentalFusedR80?:boolean;onCriticProgress?:(p:Progress)=>void;onCriticBoundary?:(p:BoundaryEvent)=>void|Promise<void>;
  onHandoff?:(p:ComposeHandoffEvent)=>void|Promise<void>;onActorBoundary?:(p:ComposeActorEvent)=>void|Promise<void>;onActorProgress?:(p:ComposeActorProgress)=>void|Promise<void>;
 };
 export type RVAR80Result={status:"complete"|"failed";reason:Failure|null;critic?:BlockResult;actor?:Obj;actorStatus?:Obj;
@@ -115,11 +115,11 @@ export async function trainPrivateRVAR80(py:PyodideInterfaceLike,registry:PyProx
   }
   // The handoff owns the compact teacher until transfer. After transfer the
   // actor destroys it, so closing both never double-destroys a buffer.
-  if(actor){actor.close();counters.actor={...actor.counters,teacherTransferred:actor.teacherTransferred};actor=undefined;}
+  if(actor){actor.close();counters.actor={...actor.counters,teacherTransferred:actor.teacherTransferred,...(actor.experimentalFusedR80?{experimentalFusedR80:true}:{})};actor=undefined;}
   if(handoff){handoff.close();counters.handoff={...handoff.counters};handoff=undefined;}
  };
  try{
-  live();ensure(plain(raw)&&plain(raw.training)&&[0,9,17,7,23,41].includes(raw.training.seed as number)&&raw.training.updates===40&&raw.profile==="mobile"&&opt.capacity===256&&typeof opt.audit==="boolean","unsupported_profile");
+  live();ensure(plain(raw)&&plain(raw.training)&&[0,9,17,7,23,41].includes(raw.training.seed as number)&&raw.training.updates===40&&raw.profile==="mobile"&&opt.capacity===256&&typeof opt.audit==="boolean"&&(opt.experimentalFusedR80===undefined||typeof opt.experimentalFusedR80==="boolean"),"unsupported_profile");
   ensure(Number.isFinite(opt.runTimeoutMs??30000)&&(opt.runTimeoutMs??30000)>0&&(opt.runTimeoutMs??30000)<=30000,"timeout");
   const seed=raw.training.seed as number,{layout:L,reservation:R}=r80HandoffProfile(seed),A=L.active,AUDIT=actorR80Reservation(seed,true).auditWords*4;
   ensure(Number.isSafeInteger(opt.maxBytes)&&opt.maxBytes>=(opt.audit?R.auditBytes:R.leanBytes)&&opt.maxBytes<=R.maximumBytes,"resource_limit");
@@ -164,7 +164,7 @@ export async function trainPrivateRVAR80(py:PyodideInterfaceLike,registry:PyProx
    for(const k of ["params","moments","variances"]){const a=byteArray(inputs[k],4*P);ensure(await lease.wait(hashBytes(a))===hashes[k]);initial[k]=new Float32Array(a.buffer);}
    check();ensure(initial.moments.every(x=>x===0)&&initial.variances.every(x=>x===0));
    const transfer=handoff.transfer(identity.critic_hash as string,identity.teacher_hash as string);
-   actor=ResidentActorR.fromResidentTeacherR80(seed,lease.device,{rows:A,params:initial.params,moments:initial.moments,variances:initial.variances,clock:0,criticHash:identity.critic_hash as string,teacherHash:identity.teacher_hash as string},{maxBytes:ACTOR_CAP,audit:opt.audit,signal:opt.signal,timeoutMs:opt.runTimeoutMs??30000},transfer);
+   actor=(opt.experimentalFusedR80===true?ResidentActorR.fromResidentTeacherR80Fused:ResidentActorR.fromResidentTeacherR80)(seed,lease.device,{rows:A,params:initial.params,moments:initial.moments,variances:initial.variances,clock:0,criticHash:identity.critic_hash as string,teacherHash:identity.teacher_hash as string},{maxBytes:ACTOR_CAP,audit:opt.audit,signal:opt.signal,timeoutMs:opt.runTimeoutMs??30000},transfer);
    await lease.wait(actor.init());check();ensure(actor.teacherTransferred&&actor.counters.teacherUploads===0);
    let prior=cp0.digest,clock=0,staged:Obj|undefined,last:ActorRCheckpoint|undefined;
    for(let epoch=1;epoch<=80;epoch++){
@@ -187,7 +187,7 @@ export async function trainPrivateRVAR80(py:PyodideInterfaceLike,registry:PyProx
     ensure(state.trained_epochs===epoch&&state.committed===(epoch===80?79:epoch)&&state.state===(epoch===80?"awaiting_post_seal":"ready")&&state.checkpoint_digest===(epoch===80?prior:committed.digest));
     prior=committed.digest;clock=last.clock;
     if(epoch===80)staged=committed;
-    if(opt.onActorBoundary)await lease.wait(Promise.resolve(opt.onActorBoundary({epoch,staged:epoch===80,order:order.slice(),checkpoint:sanitized(committed),actorStatus:sanitized(state),pack:last.bytes.slice(),...(last.audit?{audit:last.audit.slice()}:{}),counters:{...actor.counters,teacherTransferred:true}})));
+    if(opt.onActorBoundary)await lease.wait(Promise.resolve(opt.onActorBoundary({epoch,staged:epoch===80,order:order.slice(),checkpoint:sanitized(committed),actorStatus:sanitized(state),pack:last.bytes.slice(),...(last.audit?{audit:last.audit.slice()}:{}),counters:{...actor.counters,teacherTransferred:true,...(actor.experimentalFusedR80?{experimentalFusedR80:true}:{})}})));
     check();if(epoch<80&&opt.onActorProgress)await lease.wait(Promise.resolve(opt.onActorProgress({epoch,clock,completed:epoch,total:80,value:last.value,gradientNorm:last.gradientNorm})));check();if(epoch<80)last=undefined;
    }
    ensure(staged&&last&&last.epoch===80);check();const post=await handoff.postseal();check();

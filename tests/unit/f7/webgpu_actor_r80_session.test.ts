@@ -154,4 +154,18 @@ function restoreR2(source:Uint8Array,path:string){
  }
  assert.equal(sha(source),pin.oldSHA,path);return source;
 }
-test("R80 scoped edits reverse exactly to all six prior full SHA pins",()=>{for(const p of R80Pins){const raw=new TextEncoder().encode(readFileSync(new URL("../../../"+p.path,import.meta.url).pathname,"utf8"));restoreR2(raw,p.path);}});
+test("R80 scoped edits reverse exactly to all six prior full SHA pins",()=>{for(const p of R80Pins){const raw=new TextEncoder().encode(readFileSync(new URL("../../../"+p.path,import.meta.url).pathname,"utf8"));restoreR2(restoreFused(raw,p.path),p.path);}});
+
+// Experimental fused route: reverse only exact hashed edits to the accepted bytes.
+const FusedPins=[{"path":"web/worker/optimal_webgpu_actor_r.ts","oldSHA":"d0d886f27e19fd000df535b611856d07ee6b0e62ab6a0e5bd68a2039403f3efe","revisedSHA":"74256c0913d412caf4ba59a3445c827f430bf30486f3f9cfbf6e03e8deec08b2","edits":[{"start":546,"newLength":76,"newSHA":"33696d6f131cc21b6cd7b57f850d6ecdc29f4ddb73d2fe6057f3f312e98f174b","oldBase64":""},{"start":15161,"newLength":167,"newSHA":"46f55ab93b12dc65a55268e4e3da608ffe97c99754a1f69f85ee9b5c347447a9","oldBase64":"IHByaXZhdGUgcmVhZG9ubHkgbWF4Q2xvY2s6bnVtYmVyO3ByaXZhdGUgcmVhZG9ubHkgbWF4RXBvY2hzOm51bWJlcjtwcml2YXRlIGNsb2NrOm51bWJlcjtwcml2YXRlIGVwb2NoPTA7cHJpdmF0ZSBsYXN0U3RhdGU6VWludDMyQXJyYXk7Cg=="},{"start":15948,"newLength":415,"newSHA":"c0cf120b36e4cf5ae208076ce7ac322cfbe73e4435d2559c1e1e0d616b96d55e","oldBase64":""},{"start":16471,"newLength":155,"newSHA":"b95f486bd6c43fe331fc067abe57efca5504f98dc316bdce55691a49b2ab6ce5","oldBase64":"IGNvbnN0cnVjdG9yKGRldmljZTpEZXZpY2UsaW5wdXRzOkFjdG9yUklucHV0c3xBY3RvclJUcmFuc2ZlcnJlZElucHV0cyxvcHRpb25zOkFjdG9yUk9wdGlvbnMsdHJhbnNmZXI/Ok5hdGl2ZVRlYWNoZXJUcmFuc2ZlcixyODBTZWVkPzpudW1iZXIpewo="},{"start":16788,"newLength":111,"newSHA":"45178e88b2d13f98a2368de928e6374b55562816a5d36c5e6be88471eddd1f5b","oldBase64":""},{"start":22705,"newLength":72,"newSHA":"72fc753e2cd2ef290ee4e61021d0508371f788988a682d822e987b492229d214","oldBase64":"ICAgY29uc3Qgc2hhZGVyPXByZXBhcmVBY3RvclJTaGFkZXJzKHRoaXMuYXVkaXQpOwo="},{"start":23531,"newLength":478,"newSHA":"533615843b532544bdd4fb7005038e0076755d38a0b8c591aca3cfaadc57f77f","oldBase64":""},{"start":29014,"newLength":344,"newSHA":"7294ddb5e7bcb88f5c1c84afcb983b5f89952dd53e0563caec9f40705f190c11","oldBase64":"ICAgIHRoaXMucGFzcyhlLCJhY3Rvcl9mb3J3YXJkX3ZqcCIsMSk7dGhpcy5wYXNzKGUsImFjdG9yX3JlZHVjZSIsTWF0aC5jZWlsKFAvNjQpKTsKICAgIHRoaXMucGFzcyhlLCJhY3Rvcl9kZWNpZGUiLDEpO3RoaXMucGFzcyhlLCJhY3Rvcl9hZGFtIixNYXRoLmNlaWwoUC82NCkpOwogICAgaWYodGhpcy5hdWRpdCl0aGlzLnBhc3MoZSwiYWN0b3JfYXVkaXRfcG9zdCIsTWF0aC5jZWlsKDMqUC82NCkpOwogICAgdGhpcy5wYXNzKGUsImFjdG9yX2FkdmFuY2UiLDEpOwo="}]},{"path":"tests/unit/f7/webgpu_actor_r_session.test.ts","oldSHA":"286361abd0948b18f48c034d5ecfb188d1869ae51b37a7a1ed3c65b9987911b1","revisedSHA":"5ec9d2a4dfe84725ad0f0d64f7266e74a9518e490320d6ac29a53369a06a552c","edits":[{"start":20610,"newLength":40,"newSHA":"a28d940e48cce387ba1917f5ec60ed6ffb960411017a0761fadd2f41de440590","oldBase64":""},{"start":30779,"newLength":2807,"newSHA":"7993dba9629d7401dfbbe775f4f56675f1351a6ad27d207c84e334601461d94c","oldBase64":""}]}] as const;
+function restoreFused(source:Uint8Array,path:string){
+ const pin=FusedPins.find(p=>p.path===path);if(!pin)return source;
+ assert.equal(sha(source),pin.revisedSHA,path);
+ for(const edit of [...pin.edits].reverse()){
+  assert.equal(sha(source.subarray(edit.start,edit.start+edit.newLength)),edit.newSHA,path);
+  const previous=Uint8Array.from(atob(edit.oldBase64),c=>c.charCodeAt(0)),restored=new Uint8Array(source.length-edit.newLength+previous.length);
+  restored.set(source.subarray(0,edit.start));restored.set(previous,edit.start);
+  restored.set(source.subarray(edit.start+edit.newLength),edit.start+previous.length);source=restored;
+ }
+ assert.equal(sha(source),pin.oldSHA,path);return source;
+}

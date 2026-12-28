@@ -158,6 +158,7 @@ function checkPlan(device:Device,plan:LimitsPlan,k:number){
  const bound=Math.min(l.maxBufferSize,l.maxStorageBufferBindingSize);
  requireThat(Number.isSafeInteger(bound)&&s.every(n=>n<=bound)&&l.maxStorageBuffersPerShaderStage>=8&&l.maxComputeWorkgroupsPerDimension>=Math.ceil(PACK_WORDS/64)&&l.maxComputeInvocationsPerWorkgroup>=64&&l.maxComputeWorkgroupSizeX>=64,"resource_limit");
 }
+const RB_SCORE_CAPABILITY=Symbol("RVB03 read-only source");
 class TrainingKernel {
  readonly allocatedBytes:number; readonly maxRows:number;
  readonly counters={modelUploads:0,physicsUploads:0,uploadBytes:0,dispatches:0,pipelineCreates:0,buffersCreated:0,buffersDestroyed:0,allocatedBytes:0};
@@ -230,6 +231,10 @@ class TrainingKernel {
   this.check();requireThat(this.initialized);
   return Object.freeze({input:this.buffers[0],model:this.buffers[1],output:this.buffers[2],staging:this.buffers[3],scratch:this.buffers[4],metadata:this.buffers[6]});
  }
+ /** Borrowed immutable score resources, available only during the explicit RB lease. */
+ actorScoreResources(capability:typeof RB_SCORE_CAPABILITY):Readonly<{physics:Buffer;vjp:string}>{
+  this.check();requireThat(this.initialized&&capability===RB_SCORE_CAPABILITY);return Object.freeze({physics:this.buffers[5],vjp:this.modules.vjp});
+ }
  encodeTrainingGreedy(e:Encoder,count:number){
   this.check();requireThat(this.initialized&&this.busy&&Number.isSafeInteger(count)&&count>=1&&count<=C);
   const x=Math.ceil(count/64);
@@ -267,6 +272,8 @@ export type FinalTeacherLease=Readonly<{
  progress:Readonly<Progress>;signal?:AbortSignal;
  check:()=>void;wait:<T>(p:Promise<T>)=>Promise<T>;
 }>;
+/** Unlike R80, the RB capability adds immutable objective resources. */
+export type FinalTeacherRBLease=Readonly<Omit<FinalTeacherLease,"r80Seed">&{rbSeed:number;graphNodes:90;physics:Buffer;vjp:string}>;
 // RVA05_COMPOSE_LEASE_TYPES_END
 export class SelectiveTrainingResident {
  private readonly device:Device;private readonly kernel:TrainingKernel;private readonly signal?:AbortSignal;private readonly timeoutMs:number;private readonly graphNodes:number;private readonly updatesLimit:number;private readonly allocations:Buffer[]=[];private buffers!:Buffers;private readonly ops:Record<string,Work>={};private closed=false;private initialized=false;
@@ -452,6 +459,16 @@ export class SelectiveTrainingResident {
   try{await Promise.race([consume(lease),interrupted]);check();}finally{alive=false;clearTimeout(total);this.signal?.removeEventListener("abort",cancel);}
  }
 
+ /** RB shares the existing one-shot final lease lifecycle, not its R80 capability. */
+ async withFinalTeacherRB(p:Progress,seed:number,consume:(lease:FinalTeacherRBLease)=>Promise<void>):Promise<void>{
+  requireThat([0,9].includes(seed)&&typeof consume==="function");
+  await this.withFinalTeacherR80(p,seed,async l=>{
+   l.check();const g=this.kernel.actorScoreResources(RB_SCORE_CAPABILITY);
+   const lease=Object.freeze({device:l.device,split:l.split,current:l.current,active:l.active,network:l.network,model:l.model,metadata:l.metadata,
+    progress:l.progress,signal:l.signal,check:l.check,wait:l.wait,rbSeed:seed,graphNodes:90 as const,physics:g.physics,vjp:g.vjp});
+   await consume(lease);l.check();
+  });
+ }
  /** Bounded diagnostic readback at confirmed checkpoint/final boundary; no training reads. */
  async teacherSnapshot(count:number):Promise<BoundaryTeacher>{
   this.check();requireThat(count===this.processed&&(count===N||count===S)&&this.initialized);

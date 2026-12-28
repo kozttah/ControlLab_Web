@@ -159,6 +159,7 @@ test("fused candidate exact reverse preserves all four accepted source/test SHA 
 // Private setup experiment: reverse only exact hashed edits to accepted bytes.
 const SetupPins=[{"path":"tests/unit/f7/webgpu_actor_r_session.test.ts","oldSHA":"5ec9d2a4dfe84725ad0f0d64f7266e74a9518e490320d6ac29a53369a06a552c","revisedSHA":"3bc5ea04eb7cd0d33353d9110e29abb882ed7321857d2779824153e49e70b935","edits":[{"start":20610,"newLength":40,"newSHA":"b71494a1adfea85690aace9f5004e7debaa5b62464b82ce492dd54b24a966bab","oldBase64":""},{"start":33626,"newLength":8078,"newSHA":"2ea29e7a4d029719a969e2042ef1e0b6b6173d4b2abe399bce60a2a133c212b4","oldBase64":""}]},{"path":"tests/unit/f7/webgpu_actor_r80_session.test.ts","oldSHA":"9bfa8684c526c9dfbd37dad0aed1dd24f77d4852c0a56c3d89dfc2434dbf6988","revisedSHA":"13c2c4a546001ad56a247efe4f9eb7d7de699e7ebd860124de59522de696fd0e","edits":[{"start":22951,"newLength":279,"newSHA":"ee1bbf930f444c4e3b3b9c18eade9561a613f56f278265571a77553985dc16f0","oldBase64":"dGVzdCgiUjgwIHNjb3BlZCBlZGl0cyByZXZlcnNlIGV4YWN0bHkgdG8gYWxsIHNpeCBwcmlvciBmdWxsIFNIQSBwaW5zIiwoKT0+e2Zvcihjb25zdCBwIG9mIFI4MFBpbnMpe2NvbnN0IHJhdz1uZXcgVGV4dEVuY29kZXIoKS5lbmNvZGUocmVhZEZpbGVTeW5jKG5ldyBVUkwoIi4uLy4uLy4uLyIrcC5wYXRoLGltcG9ydC5tZXRhLnVybCkucGF0aG5hbWUsInV0ZjgiKSk7cmVzdG9yZVIyKHJlc3RvcmVGdXNlZChyYXcscC5wYXRoKSxwLnBhdGgpO319KTsK"},{"start":26505,"newLength":8546,"newSHA":"177d22a00528633f23e436c6f3c7c01f253882fdf3b4df0e19bcfd8ba699f696","oldBase64":""}]}] as const;
 function restoreSetup(source:Uint8Array,path:string){
+ source=restoreRBScore(source,path);
  const pin=SetupPins.find(p=>p.path===path);if(!pin)return source;
  const hash=(x:Uint8Array)=>createHash("sha256").update(x).digest("hex");
  assert.equal(hash(source),pin.revisedSHA,path);
@@ -166,6 +167,21 @@ function restoreSetup(source:Uint8Array,path:string){
   assert.equal(hash(source.subarray(edit.start,edit.start+edit.newLength)),edit.newSHA,path);
   const previous=Uint8Array.from(atob(edit.oldBase64),c=>c.charCodeAt(0)),restored=new Uint8Array(source.length-edit.newLength+previous.length);
   restored.set(source.subarray(0,edit.start));restored.set(previous,edit.start);restored.set(source.subarray(edit.start+edit.newLength),edit.start+previous.length);source=restored;
+ }
+ assert.equal(hash(source),pin.oldSHA,path);return source;
+}
+
+// RVB03: exact byte-level reversal before historical setup/fused/R80 pins.
+const RBScorePins=[{"path":"web/worker/optimal_webgpu_rvi_selective_train.ts","oldSHA":"a5a340d53b13af38b8d8cebc9faead2df10083aec0f2c05d51cdd51712f192e0","revisedSHA":"fed4d1782ef8257d4a6a9beacb2636fa46b01909e2c16fa99e399656b77ca5a4","edits":[{"start":11554,"newLength":60,"newSHA":"7dda7df2de8b005494418f8bca64606d070f26585e3659807ea5d584d3ac9ef7","oldBase64":""},{"start":18576,"newLength":340,"newSHA":"63b54ec24b4eb16666466dbaff8a78fba1d3891b64c113419205f708bed841d2","oldBase64":""},{"start":22023,"newLength":206,"newSHA":"088e0315273246c8b996249a1bb7d60972149aaf0fbcc871b06b55a178ed29cf","oldBase64":""},{"start":39821,"newLength":718,"newSHA":"77f954a18575c64190c52f88dd48bd7da37c780e01e40679b88eaff8cf043c69","oldBase64":""}]},{"path":"web/worker/optimal_webgpu_rvi_selective_train_session.ts","oldSHA":"dd8a8c4f56186c8a0e3546fe96abfc2cbe789d29b59a589559ee31deba26ba46","revisedSHA":"8cdd42d9b8756733d220ba56dd5b5382eff426a13998c41748adc0d7eec248d8","edits":[{"start":21573,"newLength":1064,"newSHA":"85d7bb84e1e2c69001a172925cc62ad37fda9ec3842987ed27825d90c155d95f","oldBase64":""}]},{"path":"tests/unit/f7/webgpu_rvi_physical_session.test.ts","oldSHA":"798b675ec11bfb3910da3a06ca94ea58e1e0058468cf8f09edc5f932898a7cae","revisedSHA":"4f4a489cf1e2cc713d82af811bf0c396a8454933e707d005b01fc6c7fb88cb7e","edits":[{"start":31385,"newLength":37,"newSHA":"13007136b39df94ae794a3d2b3b3fd7f36432375e31a94b02dcfee7a2773ab77","oldBase64":""},{"start":32142,"newLength":1963,"newSHA":"526b31827c4f5f4ae2c37f273f1248705f955ecd46361788639d555c1b9e6a09","oldBase64":""}]},{"path":"tests/unit/f7/webgpu_actor_r_session.test.ts","oldSHA":"3bc5ea04eb7cd0d33353d9110e29abb882ed7321857d2779824153e49e70b935","revisedSHA":"4e01babfa4264110ca3e07e7fb4c2236a2104162f591b60fdd919ec966900d53","edits":[{"start":40984,"newLength":37,"newSHA":"13007136b39df94ae794a3d2b3b3fd7f36432375e31a94b02dcfee7a2773ab77","oldBase64":""},{"start":41741,"newLength":2436,"newSHA":"3ae7364a158a5890cacee7c2f3d94e340da7e551f0500ae18164eb2bc8b3c73d","oldBase64":""}]},{"path":"tests/unit/f7/webgpu_actor_r80_session.test.ts","oldSHA":"13c2c4a546001ad56a247efe4f9eb7d7de699e7ebd860124de59522de696fd0e","revisedSHA":"5f0caa0cd06f45a49ada9e32fbec7d8484d7b75f1be4054c5280144a8c007e37","edits":[{"start":34331,"newLength":37,"newSHA":"13007136b39df94ae794a3d2b3b3fd7f36432375e31a94b02dcfee7a2773ab77","oldBase64":""},{"start":35088,"newLength":2904,"newSHA":"4777fe9222b78be0f3fb3979b96e085cbe00e12cd90be8f5f04e2c678b8805e3","oldBase64":""}]}] as const;
+function restoreRBScore(source:Uint8Array,path:string){
+ const pin=RBScorePins.find(p=>p.path===path);if(!pin)return source;
+ const hash=(x:Uint8Array)=>createHash("sha256").update(x).digest("hex");
+ assert.equal(hash(source),pin.revisedSHA,path);
+ for(const edit of [...pin.edits].reverse()){
+  assert.equal(hash(source.subarray(edit.start,edit.start+edit.newLength)),edit.newSHA,path);
+  const previous=Uint8Array.from(atob(edit.oldBase64),c=>c.charCodeAt(0)),restored=new Uint8Array(source.length-edit.newLength+previous.length);
+  restored.set(source.subarray(0,edit.start));restored.set(previous,edit.start);
+  restored.set(source.subarray(edit.start+edit.newLength),edit.start+previous.length);source=restored;
  }
  assert.equal(hash(source),pin.oldSHA,path);return source;
 }

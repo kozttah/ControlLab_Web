@@ -54,7 +54,7 @@
       "2026-12-25": 4,
       "2026-12-26": 8,
       "2026-12-27": 29,
-      "2026-12-28": 9
+      "2026-12-28": 10
     }
   },
   "audit_reference": {
@@ -9283,12 +9283,16 @@
         "WP-P13-WG-RVB02-F1-TERMS-SESSION"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && node --test tests/unit/f7/*webgpu*test.ts && npm --prefix web run typecheck && npm --prefix web run build",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/FASE_13_WEBGPU_RVA_RB_C_ADENDO.md",
       "acceptance_requirements": [
         "Trilha privada experimental, Q01 genérico (anel acoplado), sem alteração de matemática stock, Auto, produto, stable, EPI/MEPI, GPI ou aceites históricos R80/fusão/setup/PH04. Sem novo treino longo, hardware ou ganho de velocidade. Preservar manifestos e delta reverso exato quando a seam histórica estritamente autorizada mudar; qualquer ampliação requer disposição F9 prospectiva. Nenhum aceite por mocks de execução GPU real.",
         "F7 usa score aceite + teacher final same-device, congelado, máscara compacta, original MLP/VJP/Adam helper, R/B reduções separadas em ordem exata, pesos absolutos R then B, um Adam com grad combinado, no term-specific update. Modular pequenos kernels, sem reaproveitar fusão R80 por implicação. p/m/v/scratch e teacher residente; no CPU optimization ou per-batch map/teacher H2D, host somente ordem original e progresso/checkpoint/audit na fronteira. Handoff histórico somente claim typed aditivo se indispensável e reverse exact. Footprint e watchdog prospectivos sem redução de carga, 2 epochs/48 tentativas Q01 seed0/9, audit/lean, atomicidade, cancel/loss, integrity pre/post. Aceite estrutural com mock/literal tests/build, native gate separado."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-WG-RVB05-F7-RB-RESIDENT.md",
+      "assessed_commit": "76d714506443ec6e0835625544328e1f1d863de5",
+      "acceptance_scope": "private_Q01_B_RB_resident_actor_structural_math_ownership_build_only_no_native_training_quality_speed"
     },
     {
       "wp_id": "WP-P13-WG-RVB06-F9-RB-SHORT",

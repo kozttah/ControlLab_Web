@@ -54,7 +54,7 @@
       "2026-12-25": 4,
       "2026-12-26": 8,
       "2026-12-27": 29,
-      "2026-12-28": 5
+      "2026-12-28": 6
     }
   },
   "audit_reference": {
@@ -9158,13 +9158,17 @@
         "WP-P13-WG-RVA11-F9-SETUP-NATIVE"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f6/test_webgpu_rva_rb_reference.py tests/unit/f6/test_webgpu_rva_r80_reference.py tests/unit/f6/test_webgpu_rva_reference.py",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/FASE_13_WEBGPU_RVA_RB_C_ADENDO.md",
       "acceptance_requirements": [
         "Trilha privada experimental, Q01 genérico (anel acoplado), sem alteração de matemática stock, Auto, produto, stable, EPI/MEPI, GPI ou aceites históricos R80/fusão/setup/PH04. Sem novo treino longo, hardware ou ganho de velocidade. Preservar manifestos e delta reverso exato quando a seam histórica estritamente autorizada mudar; qualquer ampliação requer disposição F9 prospectiva. Nenhum aceite por mocks de execução GPU real.",
         "B=mean(max(q_actor−q_teacher,0)) por minibatch real, hinge estrito >0, derivative dq/du físico convertido pela semiamplitude da ação para VJP ator; invalid q=1/du=0 permanece no denominador; terminal origem q=0 válido/du=0; endpoint no alvo q=dt/(1+dt) unit-cost/du=0. R original MSE por elemento; B-only e R+B com pesos absolutos unitários, soma ordenada R depois B e única Adam do gradiente combinado, skip exato se zero. Não alterar oráculo RVI teacher-only nem funções stock.",
         "Referência analítica/FD fora dos kinks, raw64/represented64/ordered32 independente, comparação stock mesma amostra/snapshot, tolerâncias herdadas 1e−10+1e−8 relativa FP64, 1e−5+1e−4 FP32, flags exatas ou incerteza tipada sem epsilon dead zone. Canários hinge positivo/negativo/zero, terminal origem/endpoint, inválido, fora/borda/normalização/du em ambos canais, zero com momentos antigos, máscara e tail62/63. Preparar perfil derivado Q01 seed0/9 crítico u40 freeze, B-only R0/B1 e RB R1/B1, demais0, pretrain2/refinement0, B64/24 tentativas por epoch; não treinar GPU nem full antes de gate F9."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-WG-RVB01-F6-RB-ORACLE.md",
+      "assessed_commit": "0a6d67479180cf75e1d9076bce08c2e2449c212a",
+      "acceptance_scope": "private_Q01_RB_independent_oracle_and_stock_same_snapshot_cpython_only_no_native_or_quality"
     },
     {
       "wp_id": "WP-P13-WG-RVB02-F1-TERMS-SESSION",

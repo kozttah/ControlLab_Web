@@ -17,6 +17,7 @@ from rb_numeric import (  # noqa: E402
     ReferenceND,
     compare_oracle_branches,
     compare_score_branch,
+    check_critic_ds,
     pack_header,
     P,
     PACK_WORDS,
@@ -185,6 +186,7 @@ def test_source_prior_and_new_manifest():
     r = verify(environment=False)
     assert r["paths"] == 273 and len(r["reverse"]) == 18
     assert len(r["a1_reverse"]) == 8 and len(r["a2_reverse"]) == 10 and len(r["a3_reverse"]) == 11
+    assert len(r["a4_reverse"]) == 7
 
 
 def test_exact_derived_anchors_and_js_parse():
@@ -364,6 +366,7 @@ def test_a2_nd_receipt_rejects_bad_labels_or_prefix():
         a1_reverse=v["a1_reverse"],
         a2_reverse=v["a2_reverse"],
         a3_reverse=v["a3_reverse"],
+        a4_reverse=v["a4_reverse"],
         paths=v["paths"],
         hardware=False,
         qualified=False,
@@ -540,6 +543,7 @@ def test_a4_receipt_canonical_diagnostic_only_nd():
         a1_reverse=v["a1_reverse"],
         a2_reverse=v["a2_reverse"],
         a3_reverse=v["a3_reverse"],
+        a4_reverse=v["a4_reverse"],
         paths=v["paths"],
         hardware=False,
         qualified=False,
@@ -576,3 +580,188 @@ def test_a4_receipt_canonical_diagnostic_only_nd():
     x["a3_reverse"] = {}
     with pytest.raises(ValueError, match="receipt_source"):
         validate(x, v)
+
+
+def test_a5_ds_same_input_identification_and_strict_refusals():
+    """Synthetic historical fixture: exact hi/lo of actual state, not GPU evidence."""
+    from control_lab.optimization.optimal_control.webgpu_rvi_selective_precision import (
+        represented64,
+        masked_evaluate,
+    )
+
+    problem, params, raw = score_fixture.historical()
+    m32, m64, _ = score_fixture.physical(problem, params)
+    x = np.asarray(raw[7:8], dtype="<f8")
+    x32 = x.astype("<f4")
+    command = np.array([[-0.25, 0.125]], dtype="<f4")
+    h_raw = masked_evaluate(m64, x, command.astype("<f8"))
+    h_rep = masked_evaluate(represented64(m32), x32.astype("<f8"), command.astype("<f8"))
+    h_hybrid = masked_evaluate(m64, x32.astype("<f8"), command.astype("<f8"))
+    h_ordered = masked_evaluate(m32, x32, command)
+    for h in (h_raw, h_rep, h_hybrid, h_ordered):
+        assert h["valid"].all() and not h["terminal"].any()
+
+    def hk(h):
+        return np.r_[h["hidden_h"][0], h["hidden_k"][0]]
+
+    hs, rs, hybrid, ordinary = (hk(h) for h in (h_raw, h_rep, h_hybrid, h_ordered))
+    assert np.min(abs(ordinary)) <= 1e-4
+    raw_mask = hs > 0
+    assert np.array_equal(raw_mask, rs > 0) and np.array_equal(raw_mask, hybrid > 0)
+    m = np.zeros(100, dtype="<f4")
+    m[41:69] = hybrid.astype("<f4")
+    m[69:97] = (hybrid - m[41:69].astype("<f8")).astype("<f4")
+    ds = m[41:69].astype("<f8") + m[69:97].astype("<f8")
+    assert np.array_equal(ds > 0, raw_mask)
+    assert np.max(abs(ds - hs)) > 1e-9  # old incorrect input-identification gate
+    assert np.max(abs(ds - hybrid)) <= 1e-9
+    check_critic_ds(m64, x32, command, raw_mask, raw_mask, m)
+    # Hybrid sign disagreement with original FP64 remains ineligible.
+    bad_mask = raw_mask.copy()
+    j = int(np.argmax(abs(hybrid)))
+    bad_mask[j] = ~bad_mask[j]
+    with pytest.raises(ReferenceND, match="critic_DS_hybrid_mask"):
+        check_critic_ds(m64, x32, command, bad_mask, bad_mask, m)
+    # False native used mask / corrupted DS sign fail the structural check.
+    with pytest.raises(r2.GateError, match="critic_DS_mask"):
+        check_critic_ds(m64, x32, command, raw_mask, bad_mask, m)
+    bad = m.copy()
+    bad[41 + j] *= -1
+    bad[69 + j] *= -1
+    with pytest.raises(r2.GateError, match="critic_DS_mask"):
+        check_critic_ds(m64, x32, command, raw_mask, raw_mask, bad)
+    # A magnitude violation with unchanged masks still fails at 1e-9.
+    bad = m.copy()
+    bad[69 + j] += np.float32(2e-9 * np.sign(hybrid[j]))
+    assert np.array_equal((bad[41:69].astype("<f8") + bad[69:97].astype("<f8")) > 0, raw_mask)
+    with pytest.raises(r2.GateError, match="critic_DS_magnitude"):
+        check_critic_ds(m64, x32, command, raw_mask, raw_mask, bad)
+
+
+def test_a5_numeric_vocabulary_covers_finite_call_families():
+    """All literal and constructed labels on the RB audit path are closed."""
+    import ast
+
+    literal, close_names = {"parameter_count", "parameter_layout"}, set()
+    for node in ast.walk(ast.parse((HERE / "rb_numeric.py").read_text())):
+        if not isinstance(node, ast.Call):
+            continue
+        function = ast.unparse(node.func)
+        positions = {"need": 1, "eligible": 1, "close": 2, "r2.words": 2, "r2.array": 3}
+        if function not in positions or len(node.args) <= positions[function]:
+            continue
+        arg = node.args[positions[function]]
+        if not isinstance(arg, ast.Constant) or type(arg.value) is not str:
+            continue
+        label = arg.value
+        if function == "close":
+            close_names.add(label)
+        elif function == "r2.words":
+            literal.add(label + "_length")
+        elif function == "r2.array":
+            literal.update((label + "_shape", label + "_finite"))
+        else:
+            literal.add(label)
+    for oracle in ("raw64", "represented64", "ordered32"):
+        literal.update(
+            oracle + "_" + s
+            for s in (
+                "score_branch_far",
+                "score_branch_precision",
+                "finite_branch",
+                "gap_far",
+                "gap_precision",
+                "hinge_reference_branch",
+                "score_reference_branch",
+                "adam_clock",
+                "actor_mask_far",
+                "actor_mask_precision",
+            )
+        )
+        close_names.update(
+            oracle + "_" + s
+            for s in (
+                "actor_y",
+                "actor_raw",
+                "actor_h",
+                "actor_z",
+                "command",
+                "q",
+                "gap",
+                "endpoint",
+                "score_grad",
+                "g",
+                "post_p",
+                "post_m",
+                "post_v",
+                "gB",
+                "loss_B",
+                "gR",
+                "loss_R",
+            )
+        )
+    for term in "RB":
+        for suffix in ("loss", "grad"):
+            base = f"stock_{term}_{suffix}"
+            literal.add(base + "_TOL64")
+            close_names.add(base)
+    close_names.update(f"epoch_metric_{k}" for k in (8, 9, 15, 16, 17, 18))
+    close_names.update(f"batch_norm_{k}" for k in (6, 10, 11))
+    literal.update(
+        f"{name}_{suffix}" for name in close_names for suffix in ("shape", "finite", "tolerance")
+    )
+    assert literal <= derive_rb.COMPOSE_CHECKS
+    assert all(derive_rb.enum_value(label, derive_rb.COMPOSE_CHECKS) == label for label in literal)
+    for arbitrary in (
+        "raw64_unknown_tolerance",
+        "raw64_q_tolerance_secret",
+        "secret message: foo",
+        "critic_DS magnitude: 1.2e-9",
+    ):
+        assert derive_rb.enum_value(arbitrary, derive_rb.COMPOSE_CHECKS) == "other"
+
+
+def test_a5_historical_a4_bundle_and_receipt_reversal():
+    import subprocess
+    from check_receipt import validate
+    from source_gate import A4_COMMIT, A4_MANIFEST, A5_CHANGED
+
+    def old(name):
+        return subprocess.check_output(["git", "show", f"{A4_COMMIT}:{name}"], cwd=ROOT)
+
+    manifest = str(HERE.relative_to(ROOT) / "SOURCE_SHA256.txt")
+    bundles = str(HERE.relative_to(ROOT) / "BUNDLE_PINS.json")
+    assert r2.sha(old(manifest)) == A4_MANIFEST
+    assert old(bundles) == (ROOT / bundles).read_bytes()
+    pins = json.loads(old(bundles))
+    assert r2.sha(derive_rb.worker_body().encode()) == pins["worker_body_derived"]
+    assert derive_rb.A4_COMPOSE_CHECKS < derive_rb.COMPOSE_CHECKS
+    v = verify(environment=False)
+    assert set(v["a4_reverse"]) == A5_CHANGED
+    assert all(r2.sha(old(name)) == h for name, h in v["a4_reverse"].items())
+    r = dict(
+        schema="rva-rb-short/1",
+        source=v["source"],
+        prior_manifest=v["prior_manifest"],
+        reverse=v["reverse"],
+        a1_reverse=v["a1_reverse"],
+        a2_reverse=v["a2_reverse"],
+        a3_reverse=v["a3_reverse"],
+        a4_reverse=v["a4_reverse"],
+        paths=v["paths"],
+        stage="0-B-audit",
+        success=False,
+        hardware=False,
+        qualified=False,
+        full_r80=False,
+        results=[],
+        faults=[],
+        failure={
+            "disposition": "changes_requested",
+            "numeric": "critic_DS_magnitude",
+            "host_persist": {"epoch": 1, "kind": "actor", "label": "critic_DS_magnitude"},
+        },
+    )
+    assert validate(r, v) == "ND"
+    with pytest.raises(ValueError, match="receipt_source"):
+        validate(dict(r, a4_reverse={}), v)

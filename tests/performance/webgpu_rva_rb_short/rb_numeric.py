@@ -339,6 +339,21 @@ def compare_score_branch(native, ref, label, endpoint, ordered):
     return int(np.count_nonzero(~same & allowed))
 
 
+def check_critic_ds(raw_model, actual_x, actual_u, raw_mask, used, meta):
+    """Certify DS against its actual FP32 inputs and original physical constants.
+
+    DS starts from (x32, 0) and (u32, 0), not the original FP64 states. The
+    raw64/represented64 branch and sign requirements remain independent.
+    """
+    hybrid = masked_evaluate(raw_model, actual_x.astype("<f8"), actual_u.astype("<f8"))
+    eligible(hybrid["valid"].all() and not hybrid["terminal"].any(), "critic_DS_hybrid_branch")
+    expected = np.r_[hybrid["hidden_h"][0], hybrid["hidden_k"][0]]
+    eligible(np.array_equal(expected > 0, raw_mask), "critic_DS_hybrid_mask")
+    ds = meta[41:69].astype("<f8") + meta[69:97].astype("<f8")
+    need(np.array_equal(used, raw_mask) and np.array_equal(ds > 0, used), "critic_DS_mask")
+    need(np.max(abs(ds - expected)) <= 1e-9, "critic_DS_magnitude")
+
+
 def corrected_ordered(reference, raw_model, rep_model, model32, raw_x, x32, pp, mm, vv, clock):
     """Independent conditional ordered32 VJP where DS guard corrected a mask."""
     ref = dict(reference)
@@ -613,10 +628,13 @@ def check_actor_epoch(
                     "critic_guard_margin",
                 )
                 if m[0] == 3:
-                    ds = m[41:69].astype("<f8") + m[69:97].astype("<f8")
-                    need(
-                        np.array_equal(ds > 0, used) and np.max(abs(ds - hs[j])) <= 1e-9,
-                        "critic_DS",
+                    check_critic_ds(
+                        raw_model,
+                        x32[i : i + 1].copy(),
+                        score[i : i + 1, 21:23].copy(),
+                        want[j],
+                        used,
+                        m,
                     )
                     guards += 1
                 else:

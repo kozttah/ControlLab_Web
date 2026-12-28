@@ -164,6 +164,49 @@ A4_CHANGED = set(A4_PRODUCER) | {
 }
 
 
+A4_COMMIT = "2cd883066ff36c8b6addf8dcb587c341d6737f12"
+A4_MANIFEST = "b1056ccac74ed1d5f1a25d1256c259eec25f80f8d0dc3fdf5ea4aab59cadff2f"
+A5_CHANGED = {
+    "docs/audits/FASE_13_WEBGPU_RVA_RB_PRE_REGISTRO.md",
+    *(
+        str(HERE.relative_to(ROOT) / n)
+        for n in (
+            "source_gate.py",
+            "derive_rb.py",
+            "rb_numeric.py",
+            "browser_gate.py",
+            "check_receipt.py",
+            "test_gate.py",
+        )
+    ),
+}
+
+
+def verify_a4(root, rows, parser):
+    """Restore exact A4 manifest, retaining its historical scientific evidence."""
+    name = str(HERE.relative_to(ROOT) / "SOURCE_SHA256.txt")
+    raw = git("show", A4_COMMIT + ":" + name, root=root)
+    need(sha(raw) == A4_MANIFEST, "a4_manifest")
+    with tempfile.TemporaryDirectory(prefix="rb-a4-reverse-") as tmp:
+        path = Path(tmp) / "manifest.txt"
+        path.write_bytes(raw)
+        original = parser.manifest(path)
+    need(set(original) == set(rows), "a4_roster")
+    need({n for n in rows if rows[n] != original[n]} == A5_CHANGED, "a5_delta")
+    reverse = {}
+    for n in sorted(A5_CHANGED):
+        old = git("show", A4_COMMIT + ":" + n, root=root)
+        need(sha(old) == original[n], "a4_reverse")
+        reverse[n] = original[n]
+    # Explicitly preserve every byte of the established A4 worker/fixture pins.
+    bundles = str(HERE.relative_to(ROOT) / "BUNDLE_PINS.json")
+    need(
+        (root / bundles).read_bytes() == git("show", A4_COMMIT + ":" + bundles, root=root),
+        "a5_bundle_exact",
+    )
+    return original, reverse
+
+
 def verify_a3(root, rows, parser):
     name = str(HERE.relative_to(ROOT) / "SOURCE_SHA256.txt")
     raw = git("show", A3_COMMIT + ":" + name, root=root)
@@ -266,7 +309,8 @@ def verify(root=ROOT, *, environment=True):
             "source_identity",
         )
     previous, reverse = verify_prior(root)
-    a3_rows, a3_reverse = verify_a3(root, rows, m)
+    a4_rows, a4_reverse = verify_a4(root, rows, m)
+    a3_rows, a3_reverse = verify_a3(root, a4_rows, m)
     a2_rows, a2_reverse = verify_a2(root, a3_rows, m)
     a1_reverse = verify_a1(root, a2_rows, m)
     need(
@@ -301,6 +345,7 @@ def verify(root=ROOT, *, environment=True):
         a1_reverse=a1_reverse,
         a2_reverse=a2_reverse,
         a3_reverse=a3_reverse,
+        a4_reverse=a4_reverse,
         paths=len(rows),
         bundle=bundles["session_source"],
     )

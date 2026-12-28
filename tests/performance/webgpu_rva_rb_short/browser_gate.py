@@ -316,6 +316,7 @@ def main():
             a1_reverse=v["a1_reverse"],
             a2_reverse=v["a2_reverse"],
             a3_reverse=v["a3_reverse"],
+            a4_reverse=v["a4_reverse"],
             paths=v["paths"],
             stage="canaries",
         )

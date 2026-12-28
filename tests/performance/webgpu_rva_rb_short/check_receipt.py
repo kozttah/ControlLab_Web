@@ -370,6 +370,7 @@ def validate(r, v):
         and r["a1_reverse"] == v["a1_reverse"]
         and r["a2_reverse"] == v["a2_reverse"]
         and r["a3_reverse"] == v["a3_reverse"]
+        and r["a4_reverse"] == v["a4_reverse"]
         and r["paths"] == v["paths"],
         "receipt_source",
     )

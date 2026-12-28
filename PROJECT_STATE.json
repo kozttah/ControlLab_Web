@@ -54,7 +54,7 @@
       "2026-12-25": 4,
       "2026-12-26": 8,
       "2026-12-27": 29,
-      "2026-12-28": 2
+      "2026-12-28": 3
     }
   },
   "audit_reference": {
@@ -9079,7 +9079,7 @@
     },
     {
       "phase": "V2.0-Phase-13",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/FASE_13_WEBGPU_RVA_SETUP_ADENDO.md",
       "wp_id": "WP-P13-WG-RVA10-F7-SETUP-WAVE",
       "front": "f7-worker-bridge",
@@ -9103,7 +9103,11 @@
       "acceptance_cmd": "python scripts/project_governance.py && node --test tests/unit/f7/webgpu_actor_r.test.ts tests/unit/f7/webgpu_actor_r80_session.test.ts tests/unit/f7/webgpu_actor_r_fused.test.ts tests/unit/f7/webgpu_actor_r_session.test.ts tests/unit/f7/webgpu_capability.test.ts tests/unit/f7/webgpu_mp20_guard.test.ts tests/unit/f7/webgpu_mp_residency.test.ts tests/unit/f7/webgpu_mp_worker.test.ts tests/unit/f7/webgpu_optimal_async.test.ts tests/unit/f7/webgpu_rvi_critic.test.ts tests/unit/f7/webgpu_rvi_kernel_async.test.ts tests/unit/f7/webgpu_rvi_physical_session.test.ts tests/unit/f7/webgpu_rvi_selective.test.ts tests/unit/f7/webgpu_rvi_selective_train.test.ts tests/unit/f7/webgpu_rvi_setup_wave.test.ts && npm --prefix web run typecheck && npm --prefix web run build",
       "acceptance_requirements": [
         "Aceite estrutural apenas, modo privado explícito serial/width2 Q01 u40 seis seeds; ausência mantém serial sem marcas. Mesmo dispositivo, reserva, data, WGSL, 21 buffers, 9 compilation infos e 10 pipelines, zero compute/readback; ordem original publicada somente depois de sucesso de todo grupo, larguras 1/2, timeout original e cleanup. Perfil imutável 18 marcas, não mede boot Pyodide ou reserva anterior. Reverse exato sete arquivos até SHA histórico de fusão, preservando toda cadeia R80/A3/R2 e testes. F9 independente 162/162, typecheck e literal build exato. Sem execução nativa, aceleração, qualidade, PH04 ou Auto."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-WG-RVA10-F7-SETUP-WAVE.md",
+      "assessed_commit": "bd0d569881f8be9421aa152a1c657911ba6ffdf9",
+      "acceptance_scope": "private_Q01_compile_wave_setup_profile_structural_mock_exact_build_no_native_timing_or_training"
     },
     {
       "phase": "V2.0-Phase-13",

@@ -54,7 +54,7 @@
       "2026-12-25": 4,
       "2026-12-26": 8,
       "2026-12-27": 29,
-      "2026-12-28": 14
+      "2026-12-28": 15
     }
   },
   "audit_reference": {
@@ -9418,12 +9418,16 @@
         "WP-P13-WG-RVC02-F1-C-SESSION"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && node --test tests/unit/f7/*webgpu*test.ts && npm --prefix web run typecheck && npm --prefix web run build",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/FASE_13_WEBGPU_RVC_CONTINUACAO.md",
       "acceptance_requirements": [
         "Trilha privada experimental Q01 C/RBC, sem mudança de matemática, A5/R80/RB/históricos, produto, stable, Auto, EPI/MEPI, GPI, hardware, desempenho, qualidade longa ou D/E. Nenhum dado móvel. F9 independente e revisão prospectiva literal conforme adendo; novos paths somente. Não expandir seam histórica sem adendo, preservar 273 pins A5 e reversões; não executar native sem prereg e autorização específica.",
         "Reusar score arbitrary e seletividade A5, mesma física congelada, avaliar q/du atuador em visitas destacadas, chunks B64 até 1024, divisor Nvis real, flags invalid/terminal, sem B hinge, D ou BPTT. VJP actor e redução per-term sem optimizer; nenhum gradiente/denominador/controle proveniente do host; zero visita recusa. Guardas/tolerâncias ciência originais, sem CPU fallback. Testes estruturais de ABI/caps, reuse/cleanup, scoped regressões históricas; native só etapa F9."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-WG-RVC04-F7-C-TERM.md",
+      "assessed_commit": "92a78c29f261221be936c56c7c12d5528ebc7e8b",
+      "acceptance_scope": "private_q01_C_RBC_detached_score_VJP_ordered_actual_visit_denominator_structural_only_no_native_hardware_speed_quality"
     },
     {
       "wp_id": "WP-P13-WG-RVC05-F9-C-COMPONENT-NATIVE",

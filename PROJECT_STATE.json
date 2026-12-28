@@ -9348,6 +9348,149 @@
       "handoff_ref": "docs/audits/handoffs/WP-P13-WG-RVC01-F6-C-ORACLE.md",
       "assessed_commit": "46cc4bb56620e763ecd5edc59a2cb6d791579358",
       "acceptance_scope": "private_q01_cpu_detached_C_RBC_oracle_visit_order_fixed_set_stock_fd_single_adam_no_native_training_hardware_speed_quality"
+    },
+    {
+      "wp_id": "WP-P13-WG-RVC02-F1-C-SESSION",
+      "front": "f1-core-io",
+      "phase": "V2.0-Phase-13",
+      "title": "Contrato C/RBC privado, proveniência imutável e reserva integral",
+      "allowed_paths": [
+        "control_lab/core/optimal_webgpu_rva_c_session.py",
+        "tests/unit/f1/test_optimal_webgpu_rva_c_session.py",
+        "docs/audits/handoffs/WP-P13-WG-RVC02-F1-C-SESSION.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-RVC01-F6-C-ORACLE",
+        "WP-P13-WG-RVB06-F9-RB-SHORT"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f1/test_optimal_webgpu_rva_actor_terms_session.py tests/unit/f1/test_optimal_webgpu_rva_r80_session.py tests/unit/f1/test_optimal_webgpu_rva_compose_session.py tests/unit/f1/test_optimal_webgpu_rva_session.py tests/unit/f1/test_rva_historical_portability.py tests/unit/f1/test_optimal_webgpu_rva_c_session.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_RVC_CONTINUACAO.md",
+      "acceptance_requirements": [
+        "Trilha privada experimental Q01 C/RBC, sem mudança de matemática, A5/R80/RB/históricos, produto, stable, Auto, EPI/MEPI, GPI, hardware, desempenho, qualidade longa ou D/E. Nenhum dado móvel. F9 independente e revisão prospectiva literal conforme adendo; novos paths somente. Não expandir seam histórica sem adendo, preservar 273 pins A5 e reversões; não executar native sem prereg e autorização específica.",
+        "Capability C nova privada, Q01 seed0/9 u40, teacher/model/physics/actor/owner/device/lease/ordem/hashes imutáveis, 2 epochs pretrain e H16, C/RBC pesos unitários. Ordem, staging/commit/rollback, invalid/cancel/loss, stale/foreign/duplicate; 0 visitas recusa atômica, sem Adam. Sem publicar CPython/mock como native.",
+        "Reserva inteira conservadora peak source+resident+rollout+score/VJP+Adam+buffers+staging+host+transient+audit e cap spool; 96MiB e limites WebGPU individuais, cap−1/0 antes de alocação, sem teacher reupload, nenhum readback por minibatch. Descrever ABI e lifetimes exatos; bloco audit estático >=2 batches se necessário, não alterar H, B, precisão ou evidência. Bloquear se não couber."
+      ]
+    },
+    {
+      "wp_id": "WP-P13-WG-RVC03-F7-C-ROLLOUT",
+      "front": "f7-worker-bridge",
+      "phase": "V2.0-Phase-13",
+      "title": "Módulo forward-only de visitação C residente",
+      "allowed_paths": [
+        "web/worker/optimal_webgpu_actor_c_rollout.ts",
+        "tests/unit/f7/webgpu_actor_c_rollout.test.ts",
+        "docs/audits/handoffs/WP-P13-WG-RVC03-F7-C-ROLLOUT.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-RVC02-F1-C-SESSION",
+        "WP-P13-WG-RVC01-F6-C-ORACLE"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && node --test tests/unit/f7/*webgpu*test.ts && npm --prefix web run typecheck && npm --prefix web run build",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_RVC_CONTINUACAO.md",
+      "acceptance_requirements": [
+        "Trilha privada experimental Q01 C/RBC, sem mudança de matemática, A5/R80/RB/históricos, produto, stable, Auto, EPI/MEPI, GPI, hardware, desempenho, qualidade longa ou D/E. Nenhum dado móvel. F9 independente e revisão prospectiva literal conforme adendo; novos paths somente. Não expandir seam histórica sem adendo, preservar 273 pins A5 e reversões; não executar native sem prereg e autorização específica.",
+        "Rollout detached snapshot ator fixo: RK4 domínio todas as etapas e endpoint, target origem excluído, origem antes de hold inválido incluída, stop target/invalid/H16; 0..16n≤1024 visitas origin-major/time com IDs/sucessores/flags/margens, tail62/63/B64; sem critic, teacher ou gradiente para continuar. ABI F1, capacidade, buffers e cleanup bounded, zero readback por minibatch, nenhum CPU sampler. Testes offline de ordem, branches, cap e cancel; não alegar native."
+      ]
+    },
+    {
+      "wp_id": "WP-P13-WG-RVC04-F7-C-TERM",
+      "front": "f7-worker-bridge",
+      "phase": "V2.0-Phase-13",
+      "title": "Score/VJP e redução C destacada em chunks residentes",
+      "allowed_paths": [
+        "web/worker/optimal_webgpu_actor_c_term.ts",
+        "tests/unit/f7/webgpu_actor_c_term.test.ts",
+        "docs/audits/handoffs/WP-P13-WG-RVC04-F7-C-TERM.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-RVC03-F7-C-ROLLOUT",
+        "WP-P13-WG-RVB04-F9-SCORE-NATIVE",
+        "WP-P13-WG-RVC02-F1-C-SESSION"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && node --test tests/unit/f7/*webgpu*test.ts && npm --prefix web run typecheck && npm --prefix web run build",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_RVC_CONTINUACAO.md",
+      "acceptance_requirements": [
+        "Trilha privada experimental Q01 C/RBC, sem mudança de matemática, A5/R80/RB/históricos, produto, stable, Auto, EPI/MEPI, GPI, hardware, desempenho, qualidade longa ou D/E. Nenhum dado móvel. F9 independente e revisão prospectiva literal conforme adendo; novos paths somente. Não expandir seam histórica sem adendo, preservar 273 pins A5 e reversões; não executar native sem prereg e autorização específica.",
+        "Reusar score arbitrary e seletividade A5, mesma física congelada, avaliar q/du atuador em visitas destacadas, chunks B64 até 1024, divisor Nvis real, flags invalid/terminal, sem B hinge, D ou BPTT. VJP actor e redução per-term sem optimizer; nenhum gradiente/denominador/controle proveniente do host; zero visita recusa. Guardas/tolerâncias ciência originais, sem CPU fallback. Testes estruturais de ABI/caps, reuse/cleanup, scoped regressões históricas; native só etapa F9."
+      ]
+    },
+    {
+      "wp_id": "WP-P13-WG-RVC05-F9-C-COMPONENT-NATIVE",
+      "front": "f9-integration-qa",
+      "phase": "V2.0-Phase-13",
+      "title": "Gate nativo isolado de rollout e score/VJP C",
+      "allowed_paths": [
+        "tests/performance/webgpu_rvc_component_native/",
+        ".github/workflows/wg-rvc-component-native.yml",
+        "docs/audits/FASE_13_WEBGPU_RVC_COMPONENT_PRE_REGISTRO.md",
+        "docs/audits/evidence/WG_RVC_COMPONENT/",
+        "docs/audits/handoffs/WP-P13-WG-RVC05-F9-C-COMPONENT-NATIVE.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-RVC03-F7-C-ROLLOUT",
+        "WP-P13-WG-RVC04-F7-C-TERM",
+        "WP-P13-WG-RVC01-F6-C-ORACLE"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/performance/webgpu_rvc_component_native/test_gate.py && npm --prefix web run typecheck && npm --prefix web run build && RVC_COMPONENT_RECEIPT=/tmp/wg-rvc-component-native.json timeout 1800s python tests/performance/webgpu_rvc_component_native/browser_gate.py && RVC_COMPONENT_RECEIPT=/tmp/wg-rvc-component-native.json timeout 120s python tests/performance/webgpu_rvc_component_native/check_receipt.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_RVC_CONTINUACAO.md",
+      "acceptance_requirements": [
+        "Trilha privada experimental Q01 C/RBC, sem mudança de matemática, A5/R80/RB/históricos, produto, stable, Auto, EPI/MEPI, GPI, hardware, desempenho, qualidade longa ou D/E. Nenhum dado móvel. F9 independente e revisão prospectiva literal conforme adendo; novos paths somente. Não expandir seam histórica sem adendo, preservar 273 pins A5 e reversões; não executar native sem prereg e autorização específica.",
+        "Pré-registro fixado antes native, candidate/tree/source/lock/fixture/bundle/observer/cap; explicitamente congelar roster mínimo em adendo §4: terminal vazio, invalid, endpoint, H16, mixed, tails 62/63/64, 1024, C não hinge, semiamplitudes, FD suaves, zero grad/momentos, RBC per-term, guard, cap−1 e erros. Dedicated Worker software native actual; comparação trajetória independente e local detached separadas raw64/represented64/ordered32/stock, ordem/flags/denominador exatos, TOL64/TOL32 herdadas, DS híbrido 1e-9. Sem treino/epoch/critic u40. Fail-stop ND ou changes_requested, sanitização e cleanup; nenhuma nova execução automática."
+      ]
+    },
+    {
+      "wp_id": "WP-P13-WG-RVC06-F7-C-RESIDENT",
+      "front": "f7-worker-bridge",
+      "phase": "V2.0-Phase-13",
+      "title": "Composição residente C-only/RBC com uma Adam combinada",
+      "allowed_paths": [
+        "web/worker/optimal_webgpu_actor_vi_rbc.ts",
+        "web/worker/optimal_webgpu_rva_c_session.ts",
+        "tests/unit/f7/webgpu_actor_vi_rbc.test.ts",
+        "tests/unit/f7/webgpu_rva_c_session.test.ts",
+        "docs/audits/handoffs/WP-P13-WG-RVC06-F7-C-RESIDENT.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-RVC05-F9-C-COMPONENT-NATIVE",
+        "WP-P13-WG-RVB05-F7-RB-RESIDENT",
+        "WP-P13-WG-RVC02-F1-C-SESSION"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && node --test tests/unit/f7/*webgpu*test.ts && npm --prefix web run typecheck && npm --prefix web run build",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_RVC_CONTINUACAO.md",
+      "acceptance_requirements": [
+        "Trilha privada experimental Q01 C/RBC, sem mudança de matemática, A5/R80/RB/históricos, produto, stable, Auto, EPI/MEPI, GPI, hardware, desempenho, qualidade longa ou D/E. Nenhum dado móvel. F9 independente e revisão prospectiva literal conforme adendo; novos paths somente. Não expandir seam histórica sem adendo, preservar 273 pins A5 e reversões; não executar native sem prereg e autorização específica.",
+        "Source próprio u40/selo/teacher handoff residente, C amostra e computa grad detached no mesmo snapshot que RB origens. R,B,C ordem unitária, única Adam, zero grad skip p/m/v/clock, Nvis0 recusa. Prova de atomicidade epoch1/2 e cancel/loss/readback inválido, handles e source cleanup, reserva 96MiB e cap−1, buffer lifetimes/blocos bounded. Sem CPU per-batch readback/optimizer ou source/teacher upload. Novo módulo privado sem modificar RB/Auto/rotas antigas. Offline estrutura/Node somente, native no F9 seguinte."
+      ]
+    },
+    {
+      "wp_id": "WP-P13-WG-RVC07-F9-C-SHORT",
+      "front": "f9-integration-qa",
+      "phase": "V2.0-Phase-13",
+      "title": "Gate C short independente, perfil C/RBC e critic u40",
+      "allowed_paths": [
+        "tests/performance/webgpu_rva_c_short/",
+        ".github/workflows/wg-rva-c-short.yml",
+        "docs/audits/FASE_13_WEBGPU_RVC_SHORT_PRE_REGISTRO.md",
+        "docs/audits/evidence/WG_RVA_C/",
+        "docs/audits/handoffs/WP-P13-WG-RVC07-F9-C-SHORT.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-RVC06-F7-C-RESIDENT",
+        "WP-P13-WG-RVC05-F9-C-COMPONENT-NATIVE",
+        "WP-P13-WG-RVB06-F9-RB-SHORT"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/performance/webgpu_rva_c_short/test_gate.py && npm --prefix web run typecheck && npm --prefix web run build && RVC_SHORT_RECEIPT=/tmp/wg-rva-c-short.json timeout 10800s python tests/performance/webgpu_rva_c_short/browser_gate.py && RVC_SHORT_RECEIPT=/tmp/wg-rva-c-short.json timeout 1200s python tests/performance/webgpu_rva_c_short/check_receipt.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_WEBGPU_RVC_CONTINUACAO.md",
+      "acceptance_requirements": [
+        "Trilha privada experimental Q01 C/RBC, sem mudança de matemática, A5/R80/RB/históricos, produto, stable, Auto, EPI/MEPI, GPI, hardware, desempenho, qualidade longa ou D/E. Nenhum dado móvel. F9 independente e revisão prospectiva literal conforme adendo; novos paths somente. Não expandir seam histórica sem adendo, preservar 273 pins A5 e reversões; não executar native sem prereg e autorização específica.",
+        "Prospectivo exact source/manifest/reversões A5, blockers e caps do adendo; 8 fresh cells seed0/9×C/RBC×lean/audit em ordem fixa, cada own u40/teacher source, N1536/V96/B64, H16, 2 epochs/24 tentativas cada, 384/192 auditadas, tails62/63. IDs/ordem/Nvis variável e denom real, trajectory e local detached same-snapshot separadas, per-term loss/grad/Adam, mask/guard/clock/skip exatos, lean/audit pack/network/witness iguais. 0 visita ND não imputar. Três faults fresh seed0 C lean (cancel após epoch1, device loss, bad pack NaN), reter epoch1 exata, limpeza. Não omitir casos, relaxar ciência/precisão/cap, usar CPU por minibatch, nem alegar hardware/performance/política. Receipt sanitizado ≤1MiB, um único run pré-autorizado, checker próprio independente."
+      ]
     }
   ],
   "audit_history": [

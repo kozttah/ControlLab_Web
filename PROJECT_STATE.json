@@ -54,7 +54,7 @@
       "2026-12-25": 4,
       "2026-12-26": 8,
       "2026-12-27": 29,
-      "2026-12-28": 10
+      "2026-12-28": 11
     }
   },
   "audit_reference": {
@@ -9312,12 +9312,16 @@
         "WP-P13-WG-RVB01-F6-RB-ORACLE"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/performance/webgpu_rva_rb_short/test_gate.py && npm --prefix web run typecheck && npm --prefix web run build && RVA_RB_SHORT_RECEIPT=/tmp/wg-rva-rb-short.json timeout 5400s python tests/performance/webgpu_rva_rb_short/browser_gate.py && RVA_RB_SHORT_RECEIPT=/tmp/wg-rva-rb-short.json timeout 1200s python tests/performance/webgpu_rva_rb_short/check_receipt.py",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/FASE_13_WEBGPU_RVA_RB_C_ADENDO.md",
       "acceptance_requirements": [
         "Trilha privada experimental, Q01 genérico (anel acoplado), sem alteração de matemática stock, Auto, produto, stable, EPI/MEPI, GPI ou aceites históricos R80/fusão/setup/PH04. Sem novo treino longo, hardware ou ganho de velocidade. Preservar manifestos e delta reverso exato quando a seam histórica estritamente autorizada mudar; qualquer ampliação requer disposição F9 prospectiva. Nenhum aceite por mocks de execução GPU real.",
         "Prospectivo freeze exact source/tree/manifest and inverse seams, locks/toolchain, fixture and report roster before output. 8 fresh actual software Dedicated Worker cells: seed0/9 × B-only/R+B × lean/audit. Cada uma usa própria fonte u40/960 e actual teacher 81, 1536/96, active1534/1535, 286 chunks seed0, exact per-seed stock roster; one device/source own lease, independently verified no swap or host reupload. Dois epochs/24 batches cada, 384 attempts total/192 audit; all actual counters/masks/order/IDs/branches/clock/skip and native witness per term q/du/loss/grad/gap and combined Adam, weight exact. B positive/negative gaps actual, strict zero gap synthetic and positive/negative/invalid/terminal/nonunit scaling, nontrivial B not dominated by R, nonzero and zero Adam with moments. Independent stock same-profile and same native teacher raw64/represented64/ordered32 same-snapshot, FD away kink, original tolerances; exact discrete or declared selective guard, no hidden fallback. Lean/audit exact when actual teacher exact; any divergence ND/changes_requested with evidence, no retune. Epoch-bounded audit streaming, allocation guard cap−1, stale/foreign/cancel/loss/invalid, pre/post freeze and cleanup. Retain complete epochs, terminal short exactly2 not long quality. Old R regressions; if shared math changed stop and approve wider regressions. Report real counters, no physical speed/quality claim."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-WG-RVB06-F9-RB-SHORT.md",
+      "assessed_commit": "b1bce0b3ac4fa98dffd7793758d0ab75d6e9dd96",
+      "acceptance_scope": "private_resident_B_RB_short_composed_u40_actual_software_worker_no_hardware_speed_policy_quality_full_r80_or_auto"
     },
     {
       "wp_id": "WP-P13-WG-RVC01-F6-C-ORACLE",

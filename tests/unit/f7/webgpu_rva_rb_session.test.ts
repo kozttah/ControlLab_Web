@@ -70,3 +70,21 @@ test("RVB05 source-only route uses old u40 sole source, private typed lease, act
  assert.ok(!s.includes("requestAdapter")&&!s.includes("queue.writeBuffer")&&!s.includes("rva_r80_commit")&&!s.includes("createR80Handoff"));
  assert.ok(!read("pyodide_worker.ts").includes("optimal_webgpu_rva_rb_session"),"no public route");
 });
+test("RB opt-in diagnostic uses closed outcome, stage and bounded counters without arbitrary errors",async()=>{
+ const registry=new PyProxyRegistry();
+ const py={pyimport(){throw Error("untrusted details must not appear");},toPy(v:unknown){return v;}} as unknown as PyodideInterfaceLike;
+ const absent={actorEpoch:0,status:"failed",actorState:"absent",committed:null,trainedEpochs:null,
+  handoffs:{started:0,completed:0},actorBoundaries:{started:0,completed:0},actorProgress:{started:0,completed:0},cleanupFailed:false};
+ const plain=await trainPrivateRVARB(py,registry,raw,base);assert.equal(plain.diagnostic,undefined);
+ const cap=await trainPrivateRVARB(py,registry,raw,{...base,maxBytes:0,diagnostic:true});
+ assert.deepEqual(cap.diagnostic,{...absent,stage:"admission",reason:"resource_limit"});
+ const rejected=await trainPrivateRVARB(py,registry,raw,{...base,diagnostic:true});
+ assert.deepEqual(rejected.diagnostic,{...absent,stage:"reserve_preflight",reason:"invalid_readback"});
+ assert.ok(!JSON.stringify(rejected.diagnostic).includes("untrusted"));
+ assert.equal(registry.activeProxies,0);
+});
+test("RB composition forwards the separate validated opener/init budget only for the actual software path",()=>{
+ const s=readFileSync(new URL("../../../web/worker/optimal_webgpu_rva_rb_session.ts",import.meta.url).pathname,"utf8");
+ assert.ok(s.includes("timeoutMs:opt.runTimeoutMs??30000,initTimeoutMs:opt.initTimeoutMs??30000,softwareDiagnostic:opt.allowSoftwareDiagnostic===true&&source?.softwareDiagnostic===true"));
+ assert.ok(s.includes("(opt.runTimeoutMs??30000)<=30000"));
+});

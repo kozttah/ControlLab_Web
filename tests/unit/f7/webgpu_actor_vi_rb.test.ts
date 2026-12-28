@@ -169,3 +169,98 @@ test("RB nonzero combined gradient pack validates one clock and refuses mismatch
  v[o+8]=v[o+13]=Math.fround(Math.fround(.1)+Math.fround(.2));v[o+9]=v[o+14]=.5;v[o+15]=v[o+19]=.1;v[o+16]=v[o+20]=1;v[o+17]=v[o+21]=.2;v[o+18]=v[o+22]=.5;
  validateRBPack(pack,rows,"RB",0,new Uint32Array(3*P));pack[3*P]=0;assert.throws(()=>validateRBPack(pack,rows,"RB",0,new Uint32Array(3*P)),reason("invalid_readback"));
 });
+
+/** Deliberately deferred native promises: test only timer/ownership behavior,
+ * not GPU mathematics or physical compilation speed. */
+function deferPromise<T>(){
+ let resolve!:(value:T)=>void;
+ const promise=new Promise<T>(done=>{resolve=done;});
+ return {promise,resolve};
+}
+// The project intentionally uses minimal Node test declarations and ES2022.
+// Adapt just the Node24 fake timer used by these tests; no production typing.
+function fakeTimers(t:unknown){
+ const timers=(t as {mock:{timers:{enable:(opt:{apis:["setTimeout"]})=>void;tick:(ms:number)=>void}}}).mock.timers;
+ timers.enable({apis:["setTimeout"]});return timers;
+}
+async function drainPromises(){for(let i=0;i<30;i++)await Promise.resolve();}
+async function pendingScore(g:ReturnType<typeof double>){
+ const original=g.device.createComputePipelineAsync.bind(g.device);
+ const later=deferPromise<unknown>();let started=false;
+ g.device.createComputePipelineAsync=async opts=>{
+  const entry=(opts as {compute:{entryPoint:string}}).compute.entryPoint;
+  if(entry==="actor_vi_score"){started=true;return later.promise;}
+  return original(opts);
+ };
+ return {later,started:()=>started};
+}
+async function spinUntil(predicate:()=>boolean){
+ for(let i=0;i<200&&!predicate();i++)await Promise.resolve();
+ assert.ok(predicate(),"deferred native stage reached");
+}
+test("RB constructor independently caps init and epoch deadlines before consuming teacher or allocating",async()=>{
+ const g=double(),h=new ResidentRBHandoff(g.lease,0,MAX,false);await h.init();const pre=await h.preseal(),inp=inputs(g,pre),ticket=h.transfer(inp.criticHash,inp.teacherHash);
+ const normal={maxBytes:MAX,audit:false};
+ for(const options of [
+  {...normal,initTimeoutMs:0},
+  {...normal,initTimeoutMs:NaN},
+  {...normal,initTimeoutMs:30001},
+  {...normal,initTimeoutMs:75001,softwareDiagnostic:true},
+  {...normal,initTimeoutMs:75000,softwareDiagnostic:false},
+  {...normal,timeoutMs:30001,initTimeoutMs:75000,softwareDiagnostic:true},
+ ])assert.throws(()=>ResidentActorRB.fromResidentTeacher(0,"B",g.device,inp,options,ticket),reason("timeout"));
+ assert.equal(g.created.length,4);assert.equal(h.counters.teacherTransfers,0);
+ const r=ResidentActorRB.fromResidentTeacher(0,"B",g.device,inp,{...normal,initTimeoutMs:75000,softwareDiagnostic:true},ticket);
+ await r.init();assert.equal(r.counters.pipelineCreates,9);r.close();h.close();assert.ok(g.created.every(b=>b.destroyCalls===1));
+});
+test("RB explicit software init may cross 30s but epoch timeout remains 30s",async t=>{
+ const g=double(),h=new ResidentRBHandoff(g.lease,0,MAX,false);await h.init();const pre=await h.preseal(),inp=inputs(g,pre),ticket=h.transfer(inp.criticHash,inp.teacherHash),deferred=await pendingScore(g);
+ const r=ResidentActorRB.fromResidentTeacher(0,"B",g.device,inp,{maxBytes:MAX,audit:false,initTimeoutMs:75000,softwareDiagnostic:true,timeoutMs:30000},ticket);
+ const timers=fakeTimers(t);
+ const init=r.init();await spinUntil(deferred.started);
+ assert.equal(r.counters.pipelineCreates,8);timers.tick(60000);
+ assert.equal(r.isClosed,false);deferred.later.resolve("actor_vi_score");
+ await init;assert.equal(r.counters.pipelineCreates,9);assert.equal(r.isClosed,false);
+ const packMap=g.created.find(b=>b.size===ABI.packBytes&&b.usage===9)!;assert.ok(packMap);
+ const lateMap=deferPromise<void>();let mapStarted=false;
+ packMap.mapAsync=()=>{mapStarted=true;return lateMap.promise;};
+ const ep=r.trainEpoch(Uint32Array.from({length:g.A},(_,i)=>i)),failure=assert.rejects(ep,reason("timeout"));
+ await spinUntil(()=>mapStarted);timers.tick(30000);await failure;
+ assert.equal(r.isClosed,true);assert.equal(r.counters.epochs,0);assert.equal(r.counters.batches,0);
+ lateMap.resolve(undefined);await drainPromises();r.close();h.close();assert.ok(g.created.every(b=>b.destroyCalls===1));
+ assert.equal(r.counters.pipelineCreates,9);
+});
+test("RB default init times out at 30s and late native score cannot publish",async t=>{
+ const g=double(),h=new ResidentRBHandoff(g.lease,0,MAX,false);await h.init();const pre=await h.preseal(),inp=inputs(g,pre),ticket=h.transfer(inp.criticHash,inp.teacherHash),deferred=await pendingScore(g);
+ const r=ResidentActorRB.fromResidentTeacher(0,"B",g.device,inp,{maxBytes:MAX,audit:false,softwareDiagnostic:true},ticket);
+ const timers=fakeTimers(t);
+ const init=r.init(),failure=assert.rejects(init,reason("timeout"));await spinUntil(deferred.started);
+ assert.equal(r.counters.pipelineCreates,8);timers.tick(30000);await failure;
+ assert.equal(r.isClosed,true);deferred.later.resolve("actor_vi_score");await drainPromises();
+ assert.equal(r.counters.pipelineCreates,8);assert.equal(r.counters.epochs,0);
+ r.close();h.close();assert.ok(g.created.every(b=>b.destroyCalls===1));
+});
+test("RB extended software init times out at 75s and late native score cannot publish",async t=>{
+ const g=double(),h=new ResidentRBHandoff(g.lease,0,MAX,false);await h.init();const pre=await h.preseal(),inp=inputs(g,pre),ticket=h.transfer(inp.criticHash,inp.teacherHash),deferred=await pendingScore(g);
+ const r=ResidentActorRB.fromResidentTeacher(0,"B",g.device,inp,{maxBytes:MAX,audit:false,initTimeoutMs:75000,softwareDiagnostic:true},ticket);
+ const timers=fakeTimers(t);
+ const init=r.init(),failure=assert.rejects(init,reason("timeout"));await spinUntil(deferred.started);
+ timers.tick(74999);assert.equal(r.isClosed,false);
+ timers.tick(1);await failure;assert.ok(r.isClosed);
+ deferred.later.resolve("actor_vi_score");await drainPromises();
+ assert.equal(r.counters.pipelineCreates,8);assert.equal(r.counters.epochs,0);
+ r.close();h.close();assert.ok(g.created.every(b=>b.destroyCalls===1));
+});
+test("RB extended init cancellation and device loss close once without late pipeline publication",async()=>{
+ for(const mode of ["cancelled","device_lost"] as const){
+  const g=double(),h=new ResidentRBHandoff(g.lease,0,MAX,false);await h.init();const pre=await h.preseal(),inp=inputs(g,pre),ticket=h.transfer(inp.criticHash,inp.teacherHash),deferred=await pendingScore(g);
+  const controller=new AbortController();
+  const r=ResidentActorRB.fromResidentTeacher(0,"B",g.device,inp,{maxBytes:MAX,audit:false,initTimeoutMs:75000,softwareDiagnostic:true,signal:controller.signal},ticket);
+  const init=r.init(),failure=assert.rejects(init,reason(mode));await spinUntil(deferred.started);
+  if(mode==="cancelled")controller.abort();else g.loss();
+  await failure;assert.equal(r.isClosed,true);deferred.later.resolve("actor_vi_score");
+  await drainPromises();assert.equal(r.counters.pipelineCreates,8);assert.equal(r.counters.epochs,0);
+  r.close();h.close();assert.ok(g.created.every(b=>b.destroyCalls===1));
+  assert.ok(Object.values(g.source).every(b=>b.destroyCalls===0));
+ }
+});

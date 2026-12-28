@@ -83,17 +83,35 @@ const abortReason=(r:Failure)=>["cancelled","device_lost","timeout","invalid_rea
 export type ComposeHandoffEvent={phase:"pre"|"post";witness:Uint8Array;identity:Obj;reservation:Obj;progress:Readonly<Progress>;counters:Obj};
 export type ComposeActorEvent={epoch:number;staged:boolean;order:Uint32Array;checkpoint:Obj;actorStatus:Obj;pack:Uint8Array;audit?:Uint32Array;counters:Obj};
 export type ComposeActorProgress={epoch:number;clock:number;completed:number;total:2;value:number;gradientNorm:number};
+/** Closed opt-in diagnostic for the private integration test, never a trace of
+ * state, parameters, witness, hashes, exceptions, or arbitrary text. */
+export type RBComposeStage="admission"|"reserve_preflight"|"source_open"|"critic_block"|"critic_final"|"source_lease"|"lease_check"|"reserve_actual"|"handoff_init"|"preseal"|"begin"|"descriptor"|"descriptor_identity"|"descriptor_layout"|"witness_hash"|"handoff_pre_callback"|"input_bytes"|"input_hash"|"transfer"|"actor_init"|"actor_init_check"|"epoch_begin"|"epoch_ticket"|"epoch_order"|"epoch_train"|"epoch_result"|"epoch_audit"|"epoch_commit"|"epoch_commit_check"|"epoch_gradient_hash"|"epoch_status"|"epoch_boundary_callback"|"epoch_progress_callback"|"postseal"|"handoff_post_callback"|"finish"|"finish_check"|"final_progress_callback"|"lease_exit"|"cleanup"|"complete";
+type ActorStage="absent"|"ready"|"active"|"awaiting_post_seal"|"complete"|"aborted"|"closed"|"other";
+type CallbackCounts={started:number;completed:number};
+type DiagnosticReason=Failure|"other"|null;
+export type RBComposeDiagnostic={stage:RBComposeStage;actorEpoch:0|1|2;status:"complete"|"failed";reason:DiagnosticReason;actorState:ActorStage;committed:0|1|2|null;trainedEpochs:0|1|2|null;handoffs:CallbackCounts;actorBoundaries:CallbackCounts;actorProgress:CallbackCounts;cleanupFailed:boolean};
+function diagnosticActorState(x:unknown):ActorStage{
+ switch(x){case "ready":case "active":case "awaiting_post_seal":case "complete":case "aborted":case "closed":return x;case undefined:return "absent";default:return "other";}
+}
+function diagnosticEpoch(x:unknown):0|1|2|null{return x===0||x===1||x===2?x:null;}
+function diagnosticReason(x:unknown):DiagnosticReason{
+ switch(x){case null:case "cancelled":case "timeout":case "device_lost":case "closed":case "invalid_readback":case "resource_limit":case "unsupported_profile":case "adapter_unavailable":case "software_refused":case "compute_failed":case "numerically_uncertain":return x;default:return "other";}
+}
 export type RVARBOptions=RVIOptions&{
+ diagnostic?:true;
  audit:boolean;mode:RBMode;onCriticProgress?:(p:Progress)=>void;onCriticBoundary?:(p:BoundaryEvent)=>void|Promise<void>;
  onHandoff?:(p:ComposeHandoffEvent)=>void|Promise<void>;onActorBoundary?:(p:ComposeActorEvent)=>void|Promise<void>;onActorProgress?:(p:ComposeActorProgress)=>void|Promise<void>;
 };
 export type RVARBResult={status:"complete"|"failed";reason:Failure|null;critic?:BlockResult;actor?:Obj;actorStatus?:Obj;
- counters:{critic?:Obj;actor?:Obj;handoff?:Obj};reservation?:Obj;cleanup:boolean;softwareDiagnostic:boolean};
+ counters:{critic?:Obj;actor?:Obj;handoff?:Obj};reservation?:Obj;cleanup:boolean;softwareDiagnostic:boolean;diagnostic?:RBComposeDiagnostic};
 export async function trainPrivateRVARB(py:PyodideInterfaceLike,registry:PyProxyRegistry,raw:Obj,opt:RVARBOptions):Promise<RVARBResult>{
  opt={...opt};let source:PrivateRVTSession|undefined,handoff:ResidentRBHandoff|undefined,actor:ResidentActorRB|undefined;
  let critic:BlockResult|undefined,actorExport:Obj|undefined,actorStatus:Obj|undefined,reservation:Obj|undefined;
  let token:string|undefined,owner:string|undefined,ticket:Obj|undefined,reason:Failure|null=null,complete=false,cleanup=true;
  const counters:RVARBResult["counters"]={};
+ let stage:RBComposeStage="admission",failureStage:RBComposeStage|undefined,actorEpoch:0|1|2=0;
+ const handoffs:CallbackCounts={started:0,completed:0},actorBoundaries:CallbackCounts={started:0,completed:0},actorProgress:CallbackCounts={started:0,completed:0};
+ const mark=(next:RBComposeStage)=>{stage=next;};
  const live=()=>{ensure(!opt.signal?.aborted,"cancelled");ensure(registry.activeProxies===0);};
  const cleanupActor=(why:Failure|null)=>{
   // Outer and lease-finally can both execute (e.g. timeout racing the callback).
@@ -124,91 +142,93 @@ export async function trainPrivateRVARB(py:PyodideInterfaceLike,registry:PyProxy
   const seed=raw.training.seed as number,mode=opt.mode,{layout:L,reservation:R}=r80HandoffProfile(seed),A=L.active,AUDIT=actorRBReservation(seed,true).auditWords*4;
   const combined=R.criticBytes+R.extraBytes+actorRBReservation(seed,opt.audit).totalBytes+2*1024**2;
   ensure(Number.isSafeInteger(opt.maxBytes)&&opt.maxBytes>=combined&&opt.maxBytes<=R.maximumBytes,"resource_limit");
-  reserve(py,registry,seed,mode,opt.maxBytes,opt.audit,MIN_LIMITS);live();
+  mark("reserve_preflight");reserve(py,registry,seed,mode,opt.maxBytes,opt.audit,MIN_LIMITS);live();
   // No new adapter request or changed opening path. Source validates its
   // original actual device limits and owns the sole device lifetime.
-  source=await openPrivateRVT(py,registry,raw,{capacity:256,maxBytes:opt.maxBytes,signal:opt.signal,allowSoftwareDiagnostic:opt.allowSoftwareDiagnostic,initTimeoutMs:opt.initTimeoutMs,runTimeoutMs:opt.runTimeoutMs});
+  mark("source_open");source=await openPrivateRVT(py,registry,raw,{capacity:256,maxBytes:opt.maxBytes,signal:opt.signal,allowSoftwareDiagnostic:opt.allowSoftwareDiagnostic,initTimeoutMs:opt.initTimeoutMs,runTimeoutMs:opt.runTimeoutMs});
   live();
   for(let b=0;b<20;b++){
-   critic=await source.trainBlock({onProgress:opt.onCriticProgress,onBoundary:opt.onCriticBoundary});live();
+   mark("critic_block");critic=await source.trainBlock({onProgress:opt.onCriticProgress,onBoundary:opt.onCriticBoundary});live();
    if(critic.status==="failed"){reason=critic.reason??"invalid_readback";throw new RVIError(reason==="numerically_uncertain"?"invalid_readback":reason);}
    ensure(critic.completed===2*(b+1)&&critic.stopReason==="updates"&&critic.status===(b===19?"complete":"continue"));
   }
-  ensure(critic&&critic.checkpoint.update===40&&critic.checkpoint.clock===960);
-  await source.consumeFinalTeacherRB(seed,async(lease,context)=>{
-   const check=()=>{lease.check();live();};check();owner=context.owner;
+  mark("critic_final");ensure(critic&&critic.checkpoint.update===40&&critic.checkpoint.clock===960);
+  mark("source_lease");await source.consumeFinalTeacherRB(seed,async(lease,context)=>{
+   mark("lease_check");const check=()=>{lease.check();live();};check();owner=context.owner;
    const actualLimits=limits(lease.device.limits);
-   reservation=reserve(py,registry,seed,mode,opt.maxBytes,opt.audit,actualLimits);check();
-   handoff=new ResidentRBHandoff(lease,seed,opt.maxBytes,opt.audit);
-   await handoff.init();check();const pre=await handoff.preseal();check();
-   const created=sync(py,registry,(get,convert,copy,bytes)=>{
+   mark("reserve_actual");reservation=reserve(py,registry,seed,mode,opt.maxBytes,opt.audit,actualLimits);check();
+   mark("handoff_init");handoff=new ResidentRBHandoff(lease,seed,opt.maxBytes,opt.audit);
+   await handoff.init();check();mark("preseal");const pre=await handoff.preseal();check();
+   mark("begin");const created=sync(py,registry,(get,convert,copy,bytes)=>{
     const f=get("begin_rva_terms");ensure(f.callKwargs);const v=f.callKwargs(context.owner,context.sourceToken,bytes(pre),convert(lease.progress),capOptions(seed,mode,opt.maxBytes,opt.audit,actualLimits));
     const t=typeof v==="string"?v:copy(v);if(isDigest(t))token=t;return t;
    });
    ensure(isDigest(created)&&created===token);const t=token!;
-   const desc=sync(py,registry,(get,_convert,copy)=>object(copy(get("rva_terms_descriptor")(context.owner,t))));
+   mark("descriptor");const desc=sync(py,registry,(get,_convert,copy)=>object(copy(get("rva_terms_descriptor")(context.owner,t))));
    const identity=object(desc.identity),cp0=object(desc.checkpoint);
-   ensure(identity.owner===context.owner&&identity.token===t&&identity.version==="optimal-webgpu-rva-actor-terms-session/1"&&identity.scope==="private_rvb_q01_u40_b_rb_compose_structural_unverified"
+   mark("descriptor_identity");ensure(identity.owner===context.owner&&identity.token===t&&identity.version==="optimal-webgpu-rva-actor-terms-session/1"&&identity.scope==="private_rvb_q01_u40_b_rb_compose_structural_unverified"
     &&identity.source_checkpoint_digest===context.checkpointDigest&&identity.source_generation===40&&identity.source_clock===960&&identity.source_updates===40
     &&identity.source_raw_hash===context.sourceIdentity.raw_hash&&identity.source_typed_hash===context.sourceIdentity.typed_hash&&identity.source_split_hash===context.sourceIdentity.split_hash
     &&identity.profile==="q01"&&identity.seed===seed&&identity.epochs===2&&identity.mode===mode&&identity.mode_tag===(mode==="B"?1:2)&&identity.precision==="fp32_actor_rb_selective_score"&&identity.rows===A&&identity.batch_size===64
     &&key(identity.terms)===key(Array.from(mode))&&key(identity.weights)===key({R:mode==="RB"?1:0,B:1,C:0,D:0,E:0})&&isDigest(identity.critic_hash)&&isDigest(identity.teacher_hash)&&isDigest(desc.identity_hash)
-    &&cp0.epoch===0&&cp0.clock===0&&isDigest(cp0.digest)&&cp0.identity_hash===desc.identity_hash
-    &&desc.pack_bytes===PACK&&desc.pack_words===ACTOR_RB_LAYOUT.packWords&&desc.audit_row_words===ACTOR_RB_LAYOUT.rowAuditWords&&desc.audit_batch_words===ACTOR_RB_LAYOUT.batchAuditWords
+    &&cp0.epoch===0&&cp0.clock===0&&isDigest(cp0.digest)&&cp0.identity_hash===desc.identity_hash);
+   mark("descriptor_layout");ensure(desc.pack_bytes===PACK&&desc.pack_words===ACTOR_RB_LAYOUT.packWords&&desc.audit_row_words===ACTOR_RB_LAYOUT.rowAuditWords&&desc.audit_batch_words===ACTOR_RB_LAYOUT.batchAuditWords
     &&key(desc.pack_sections)===key(["params","moments","variances","combined_gradient","r_gradient","b_gradient"].map((k,i)=>[k,i*P,P,"<f4"]))
     &&key(desc.progress_layout)===key(["rows","consumed","clock","start_clock","error","batches","updates","skipped","value","gradient_norm","min_margin","near_kinks","nonzero","last_batch_loss","last_batch_norm","r_value","r_gradient_norm","b_value","b_gradient_norm","last_r_value","last_r_norm","last_b_value","last_b_norm","b_valid","b_invalid","terminal_origin","terminal_endpoint","gap_positive","gap_equal","gap_negative","guard_resolved","guard_unresolved","near_hinge","last_valid","last_invalid","last_positive","last_equal","last_negative","mode","reserved"].map((k,i)=>[k,6*P+i,[8,9,10,13,14,15,16,17,18,19,20,21,22].includes(i)?"<f4":"<u4"]))
     &&key(desc.input_layout)===key(["params","moments","variances"].map(k=>[k,[P],"<f4"]))&&key(desc.reservation)===key(reservation));
-   ensure(await lease.wait(hashBytes(pre))===identity.witness_sha256&&await lease.wait(hashBytes(pre.subarray(0,L.teacherBytes)))===identity.teacher_hash
+   mark("witness_hash");ensure(await lease.wait(hashBytes(pre))===identity.witness_sha256&&await lease.wait(hashBytes(pre.subarray(0,L.teacherBytes)))===identity.teacher_hash
     &&await lease.wait(hashBytes(pre.subarray(L.modelOffset,L.statusOffset)))===identity.critic_hash);check();
-   if(opt.onHandoff)await lease.wait(Promise.resolve(opt.onHandoff({phase:"pre",witness:pre.slice(),identity:sanitized(identity),reservation:object(detached(reservation)),progress:lease.progress,counters:{...handoff.counters}})));
+   if(opt.onHandoff){mark("handoff_pre_callback");handoffs.started++;await lease.wait(Promise.resolve(opt.onHandoff({phase:"pre",witness:pre.slice(),identity:sanitized(identity),reservation:object(detached(reservation)),progress:lease.progress,counters:{...handoff.counters}})));handoffs.completed++;}
    check();
-   const inputs=sync(py,registry,(get,_convert,copy)=>object(copy(get("rva_terms_input_bytes")(context.owner,t))));
+   mark("input_bytes");const inputs=sync(py,registry,(get,_convert,copy)=>object(copy(get("rva_terms_input_bytes")(context.owner,t))));
    ensure(key(Object.keys(inputs).sort())===key(["moments","params","variances"]));
    const initial:Record<string,Float32Array>={};const hashes=object(identity.input_hashes);
-   for(const k of ["params","moments","variances"]){const a=byteArray(inputs[k],4*P);ensure(await lease.wait(hashBytes(a))===hashes[k]);initial[k]=new Float32Array(a.buffer);}
+   mark("input_hash");for(const k of ["params","moments","variances"]){const a=byteArray(inputs[k],4*P);ensure(await lease.wait(hashBytes(a))===hashes[k]);initial[k]=new Float32Array(a.buffer);}
    check();ensure(initial.moments.every(x=>x===0)&&initial.variances.every(x=>x===0));
-   const transfer=handoff.transfer(identity.critic_hash as string,identity.teacher_hash as string);
-   actor=ResidentActorRB.fromResidentTeacher(seed,mode,lease.device,{rows:A,params:initial.params,moments:initial.moments,variances:initial.variances,clock:0,criticHash:identity.critic_hash as string,teacherHash:identity.teacher_hash as string},{maxBytes:opt.maxBytes,audit:opt.audit,signal:opt.signal,timeoutMs:opt.runTimeoutMs??30000},transfer);
-   await lease.wait(actor.init());check();ensure(actor.teacherTransferred&&actor.counters.teacherUploads===0);
+   mark("transfer");const transfer=handoff.transfer(identity.critic_hash as string,identity.teacher_hash as string);
+   actor=ResidentActorRB.fromResidentTeacher(seed,mode,lease.device,{rows:A,params:initial.params,moments:initial.moments,variances:initial.variances,clock:0,criticHash:identity.critic_hash as string,teacherHash:identity.teacher_hash as string},{maxBytes:opt.maxBytes,audit:opt.audit,signal:opt.signal,timeoutMs:opt.runTimeoutMs??30000,initTimeoutMs:opt.initTimeoutMs??30000,softwareDiagnostic:opt.allowSoftwareDiagnostic===true&&source?.softwareDiagnostic===true},transfer);
+   mark("actor_init");await lease.wait(actor.init());check();mark("actor_init_check");ensure(actor.teacherTransferred&&actor.counters.teacherUploads===0);
    let prior=cp0.digest,clock=0,staged:Obj|undefined,last:ActorRBCheckpoint|undefined;
    for(let epoch=1;epoch<=2;epoch++){
-    ticket=sync(py,registry,(get,_convert,copy)=>object(copy(get("rva_terms_begin_epoch")(context.owner,t))));
-    ensure(ticket.owner===context.owner&&ticket.token===t&&ticket.epoch===epoch&&ticket.generation===epoch&&ticket.identity_hash===desc.identity_hash&&ticket.prior===prior&&isDigest(ticket.order_sha256)&&Array.isArray(identity.order_sha256)&&identity.order_sha256.length===2&&ticket.order_sha256===identity.order_sha256[epoch-1]);
-    const orderBytes=sync(py,registry,(get,convert,copy)=>byteArray(copy(get("rva_terms_order_bytes")(context.owner,t,convert(ticket))),4*A));
+    actorEpoch=epoch===1?1:2;mark("epoch_begin");ticket=sync(py,registry,(get,_convert,copy)=>object(copy(get("rva_terms_begin_epoch")(context.owner,t))));
+    mark("epoch_ticket");ensure(ticket.owner===context.owner&&ticket.token===t&&ticket.epoch===epoch&&ticket.generation===epoch&&ticket.identity_hash===desc.identity_hash&&ticket.prior===prior&&isDigest(ticket.order_sha256)&&Array.isArray(identity.order_sha256)&&identity.order_sha256.length===2&&ticket.order_sha256===identity.order_sha256[epoch-1]);
+    mark("epoch_order");const orderBytes=sync(py,registry,(get,convert,copy)=>byteArray(copy(get("rva_terms_order_bytes")(context.owner,t,convert(ticket))),4*A));
     ensure(await lease.wait(hashBytes(orderBytes))===ticket.order_sha256);check();
-    const order=new Uint32Array(orderBytes.buffer);last=await lease.wait(actor.trainEpoch(order));check();
-    ensure(last.epoch===epoch&&last.clock===clock+last.updates&&last.batches===24&&last.updates+last.skipped===24&&last.bytes.length===PACK&&last.criticHash===identity.critic_hash&&last.teacherHash===identity.teacher_hash);
-    const auditBytes=last.audit?new Uint8Array(last.audit.buffer,last.audit.byteOffset,last.audit.byteLength):undefined;
+    const order=new Uint32Array(orderBytes.buffer);mark("epoch_train");last=await lease.wait(actor.trainEpoch(order));check();
+    mark("epoch_result");ensure(last.epoch===epoch&&last.clock===clock+last.updates&&last.batches===24&&last.updates+last.skipped===24&&last.bytes.length===PACK&&last.criticHash===identity.critic_hash&&last.teacherHash===identity.teacher_hash);
+    mark("epoch_audit");const auditBytes=last.audit?new Uint8Array(last.audit.buffer,last.audit.byteOffset,last.audit.byteLength):undefined;
     ensure(opt.audit?auditBytes?.length===AUDIT:auditBytes===undefined);
     const auditSha=auditBytes?await lease.wait(hashBytes(auditBytes)):null,packSha=await lease.wait(hashBytes(last.bytes));check();
-    const committed=sync(py,registry,(get,convert,copy,bytes)=>{
+    mark("epoch_commit");const committed=sync(py,registry,(get,convert,copy,bytes)=>{
      const f=get("rva_terms_commit");ensure(f.callKwargs);return object(copy(f.callKwargs(context.owner,t,convert(ticket),bytes(last!.bytes),ticket!.order_sha256,{completed:true,audit_sha256:auditSha})));
     });
-    const history=committed.history;ensure(committed.epoch===epoch&&committed.clock===last.clock&&isDigest(committed.digest)&&committed.identity_hash===desc.identity_hash&&Array.isArray(history)&&history.length===epoch);
+    mark("epoch_commit_check");const history=committed.history;ensure(committed.epoch===epoch&&committed.clock===last.clock&&isDigest(committed.digest)&&committed.identity_hash===desc.identity_hash&&Array.isArray(history)&&history.length===epoch);
     const entry=object(history[epoch-1]);ensure(entry.pack_sha256===packSha&&entry.audit_sha256===auditSha&&entry.order_sha256===ticket.order_sha256&&entry.prior===prior);
-    for(const [field,i] of [["gradient_sha256",3],["r_gradient_sha256",4],["b_gradient_sha256",5]] as const)ensure(entry[field]===await lease.wait(hashBytes(last.bytes.subarray(4*P*i,4*P*(i+1)))));check();
+    mark("epoch_gradient_hash");for(const [field,i] of [["gradient_sha256",3],["r_gradient_sha256",4],["b_gradient_sha256",5]] as const)ensure(entry[field]===await lease.wait(hashBytes(last.bytes.subarray(4*P*i,4*P*(i+1)))));check();
     ticket=undefined;
-    const state=sync(py,registry,(get,_convert,copy)=>object(copy(get("rva_terms_status")(context.owner,t))));
+    mark("epoch_status");const state=sync(py,registry,(get,_convert,copy)=>object(copy(get("rva_terms_status")(context.owner,t))));
     ensure(state.trained_epochs===epoch&&state.committed===(epoch===2?1:epoch)&&state.state===(epoch===2?"awaiting_post_seal":"ready")&&state.checkpoint_digest===(epoch===2?prior:committed.digest));
     prior=committed.digest;clock=last.clock;
     if(epoch===2)staged=committed;
-    if(opt.onActorBoundary)await lease.wait(Promise.resolve(opt.onActorBoundary({epoch,staged:epoch===2,order:order.slice(),checkpoint:sanitized(committed),actorStatus:sanitized(state),pack:last.bytes.slice(),...(last.audit?{audit:last.audit.slice()}:{}),counters:{...actor.counters,teacherTransferred:true}})));
-    check();if(epoch<2&&opt.onActorProgress)await lease.wait(Promise.resolve(opt.onActorProgress({epoch,clock,completed:epoch,total:2,value:last.value,gradientNorm:last.gradientNorm})));check();if(epoch<2)last=undefined;
+    if(opt.onActorBoundary){mark("epoch_boundary_callback");actorBoundaries.started++;await lease.wait(Promise.resolve(opt.onActorBoundary({epoch,staged:epoch===2,order:order.slice(),checkpoint:sanitized(committed),actorStatus:sanitized(state),pack:last.bytes.slice(),...(last.audit?{audit:last.audit.slice()}:{}),counters:{...actor.counters,teacherTransferred:true}})));actorBoundaries.completed++;}
+    check();if(epoch<2&&opt.onActorProgress){mark("epoch_progress_callback");actorProgress.started++;await lease.wait(Promise.resolve(opt.onActorProgress({epoch,clock,completed:epoch,total:2,value:last.value,gradientNorm:last.gradientNorm})));actorProgress.completed++;}check();if(epoch<2)last=undefined;
    }
-   ensure(staged&&last&&last.epoch===2);check();const post=await handoff.postseal();check();
-   if(opt.onHandoff)await lease.wait(Promise.resolve(opt.onHandoff({phase:"post",witness:post.slice(),identity:sanitized(identity),reservation:object(detached(reservation)),progress:lease.progress,counters:{...handoff.counters}})));
-   check();const final=sync(py,registry,(get,_convert,copy,bytes)=>object(copy(get("rva_terms_finish")(context.owner,t,bytes(post)))));
-   ensure(key(final)===key(staged));complete=true;cleanupActor(null);
+   mark("postseal");ensure(staged&&last&&last.epoch===2);check();const post=await handoff.postseal();check();
+   if(opt.onHandoff){mark("handoff_post_callback");handoffs.started++;await lease.wait(Promise.resolve(opt.onHandoff({phase:"post",witness:post.slice(),identity:sanitized(identity),reservation:object(detached(reservation)),progress:lease.progress,counters:{...handoff.counters}})));handoffs.completed++;}
+   check();mark("finish");const final=sync(py,registry,(get,_convert,copy,bytes)=>object(copy(get("rva_terms_finish")(context.owner,t,bytes(post)))));
+   mark("finish_check");ensure(key(final)===key(staged));complete=true;mark("cleanup");cleanupActor(null);
    // Final progress is emitted only after the staged final epoch and post-seal
    // have both committed. It cannot feed the optimizer.
-   if(opt.onActorProgress)await lease.wait(Promise.resolve(opt.onActorProgress({epoch:2,clock:last.clock,completed:2,total:2,value:last.value,gradientNorm:last.gradientNorm})));
-   check();
+   if(opt.onActorProgress){mark("final_progress_callback");actorProgress.started++;await lease.wait(Promise.resolve(opt.onActorProgress({epoch:2,clock:last.clock,completed:2,total:2,value:last.value,gradientNorm:last.gradientNorm})));actorProgress.completed++;}
+   check();mark("lease_exit");
   });
- }catch(e){if(!complete)reason=reason??classify(e);}
+ }catch(e){failureStage=stage;if(!complete)reason=reason??classify(e);}
  finally{
   cleanupActor(complete?null:reason??"invalid_readback");
   if(source){try{source.close(reason??"cancelled");}catch{cleanup=false;}counters.critic=source.counters;}
   cleanup=cleanup&&registry.activeProxies===0;
  }
- return {status:complete?"complete":"failed",reason:complete?null:reason??"invalid_readback",...(critic?{critic}:{}),...(actorExport?{actor:sanitized(actorExport)}:{}),...(actorStatus?{actorStatus:sanitized(actorStatus)}:{}),counters,...(reservation?{reservation}:{}),cleanup,softwareDiagnostic:source?.softwareDiagnostic===true};
+ const status=complete?"complete":"failed",resultReason=complete?null:reason??"invalid_readback";
+ const diagnostic:RBComposeDiagnostic={stage:failureStage??(!cleanup?"cleanup":"complete"),actorEpoch,status,reason:diagnosticReason(resultReason),actorState:diagnosticActorState(actorStatus?.state),committed:diagnosticEpoch(actorStatus?.committed),trainedEpochs:diagnosticEpoch(actorStatus?.trained_epochs),handoffs,actorBoundaries,actorProgress,cleanupFailed:!cleanup};
+ return {status,reason:resultReason,...(critic?{critic}:{}),...(actorExport?{actor:sanitized(actorExport)}:{}),...(actorStatus?{actorStatus:sanitized(actorStatus)}:{}),counters,...(reservation?{reservation}:{}),cleanup,softwareDiagnostic:source?.softwareDiagnostic===true,...(opt.diagnostic===true?{diagnostic}:{})};
 }

@@ -253,7 +253,9 @@ ${progress}${storage(1,"net","read")}${storage(2,"summed","read")}${storage(3,"s
 }
 
 export type RBInputs=Readonly<{rows:number;params:Float32Array;moments:Float32Array;variances:Float32Array;clock:number;criticHash:string;teacherHash:string}>;
-type RBOptions=Readonly<{maxBytes:number;audit:boolean;signal?:AbortSignal;timeoutMs?:number}>;
+// Separate the already-admitted software initialization envelope from each
+// epoch's runtime deadline; do not grant more runtime because compilation is slow.
+type RBOptions=Readonly<{maxBytes:number;audit:boolean;signal?:AbortSignal;timeoutMs?:number;initTimeoutMs?:number;softwareDiagnostic?:boolean}>;
 export type ActorRBCheckpoint={epoch:number;clock:number;batches:number;updates:number;skipped:number;value:number;weighted:number;gradientNorm:number;minMargin:number;nearKinks:number;
  params:Float32Array;moments:Float32Array;variances:Float32Array;lastGradient:Float32Array;rGradient:Float32Array;bGradient:Float32Array;
  criticHash:string;teacherHash:string;bytes:Uint8Array;audit?:Uint32Array};
@@ -288,7 +290,7 @@ export function validateRBPack(u:Uint32Array,rows:number,mode:RBMode,clock:numbe
 export class ResidentActorRB {
  readonly reservation:ReturnType<typeof actorRBReservation>;readonly rows:number;readonly mode:RBMode;readonly criticHash:string;readonly teacherHash:string;
  readonly counters={allocatedBytes:0,buffersCreated:0,buffersDestroyed:0,pipelineCreates:0,writes:0,uploadBytes:0,submits:0,dispatches:0,copies:0,copyBytes:0,maps:0,checkpointReads:0,checkpointBytes:0,auditReads:0,auditBytes:0,batches:0,updates:0,skipped:0,epochs:0,teacherUploads:0};
- private readonly device:Device;private readonly audit:boolean;private readonly signal?:AbortSignal;private readonly timeoutMs:number;
+ private readonly device:Device;private readonly audit:boolean;private readonly signal?:AbortSignal;private readonly timeoutMs:number;private readonly initTimeoutMs:number;
  private readonly buffers=new Map<string,Buffer>();private readonly ops=new Map<string,Work>();private readonly source:ReturnType<typeof claimNativeRBTeacher>;
  private score?:Awaited<ReturnType<typeof createActorVIScore>>;private initialized=false;private closed=false;private lost=false;private busy=false;private stopPending?:(reason:Reason)=>void;
  private clock=0;private epoch=0;private lastState:Uint32Array;private readonly abort=()=>this.close();
@@ -298,9 +300,10 @@ export class ResidentActorRB {
  }
  private constructor(seed:number,mode:RBMode,device:Device,input:RBInputs,opt:RBOptions,ticket:NativeRBTeacherTransfer){
   ensure((mode==="B"||mode==="RB")&&[0,9].includes(seed)&&input!==null&&typeof input==="object"&&opt!==null&&typeof opt==="object"&&typeof opt.audit==="boolean");
-  this.device=device;this.signal=opt.signal;this.timeoutMs=opt.timeoutMs??30000;this.audit=opt.audit;this.mode=mode;
+  this.device=device;this.signal=opt.signal;this.timeoutMs=opt.timeoutMs??30000;this.initTimeoutMs=opt.initTimeoutMs??30000;this.audit=opt.audit;this.mode=mode;
   this.reservation=actorRBReservation(seed,this.audit);this.rows=this.reservation.rows;
-  ensure(!this.signal?.aborted,"cancelled");ensure(Number.isFinite(this.timeoutMs)&&this.timeoutMs>0&&this.timeoutMs<=75000,"timeout");
+  ensure(!this.signal?.aborted,"cancelled");ensure(Number.isFinite(this.timeoutMs)&&this.timeoutMs>0&&this.timeoutMs<=30000
+   &&Number.isFinite(this.initTimeoutMs)&&this.initTimeoutMs>0&&this.initTimeoutMs<=(opt.softwareDiagnostic===true?75000:30000),"timeout");
   const l=device.limits;ensure(Number.isSafeInteger(opt.maxBytes)&&opt.maxBytes<=CAP&&opt.maxBytes>=this.reservation.totalBytes
    &&[l.maxBufferSize,l.maxStorageBufferBindingSize,l.maxStorageBuffersPerShaderStage,l.maxComputeInvocationsPerWorkgroup,l.maxComputeWorkgroupSizeX,l.maxComputeWorkgroupsPerDimension].every(Number.isSafeInteger)
    &&this.reservation.buffers.every(b=>b.size<=Math.min(l.maxBufferSize,l.maxStorageBufferBindingSize))&&l.maxStorageBuffersPerShaderStage>=8
@@ -327,17 +330,17 @@ export class ResidentActorRB {
  private pass(e:Encoder,n:string,x:number){const op=this.ops.get(n);ensure(op);const p=e.beginComputePass();p.setPipeline(op.pipeline);p.setBindGroup(0,op.bind);p.dispatchWorkgroups(x,1);p.end();this.counters.dispatches++;}
  private copy(e:Encoder,from:string,to:string,n:number){e.copyBufferToBuffer(this.buffer(from),0,this.buffer(to),0,n);this.counters.copies++;this.counters.copyBytes+=n;}
  private submit(e:Encoder){this.device.queue.submit([e.finish()]);this.counters.submits++;}
- private async bounded<T>(work:(wait:<V>(p:Promise<V>)=>Promise<V>,check:()=>void)=>Promise<T>):Promise<T>{
+ private async bounded<T>(timeoutMs:number,work:(wait:<V>(p:Promise<V>)=>Promise<V>,check:()=>void)=>Promise<T>):Promise<T>{
   this.check();ensure(!this.busy);this.busy=true;
   let stop!:(reason:Reason)=>void;const interrupted=new Promise<never>((_,reject)=>{stop=reason=>reject(new RVIError(reason));});void interrupted.catch(()=>{});
-  this.stopPending=stop;const cancel=()=>stop("cancelled");this.signal?.addEventListener("abort",cancel,{once:true});const deadline=performance.now()+this.timeoutMs,timer=setTimeout(()=>stop("timeout"),this.timeoutMs);
+  this.stopPending=stop;const cancel=()=>stop("cancelled");this.signal?.addEventListener("abort",cancel,{once:true});const deadline=performance.now()+timeoutMs,timer=setTimeout(()=>stop("timeout"),timeoutMs);
   const check=()=>{this.check();ensure(performance.now()<deadline,"timeout");},wait=<V>(p:Promise<V>)=>Promise.race([p,interrupted]);
   try{check();return await work(wait,check);}
   catch(e){this.stopPending=undefined;this.close();throw e instanceof RVIError||e instanceof RVSPUncertain?e:new RVIError("compute_failed");}
   finally{this.stopPending=undefined;clearTimeout(timer);this.signal?.removeEventListener("abort",cancel);this.busy=false;}
  }
  async init(){
-  this.check();ensure(!this.initialized);await this.bounded(async(wait,check)=>{
+  this.check();ensure(!this.initialized);await this.bounded(this.initTimeoutMs,async(wait,check)=>{
    const shaders:Record<string,string>=prepareActorRBShaders(this.audit,90);
    const specs:[string,string[],string[]][]=[
     ["actor_rb_forward",["progress","teacher","permutation","network","rowGR","rowGB","scoreInput","model"],["w","r","r","r","w","w","w","r"]],
@@ -357,7 +360,7 @@ export class ResidentActorRB {
     const bind=this.device.createBindGroup({layout,entries:names.map((name,binding)=>({binding,resource:{buffer:name==="model"?this.source.model:this.buffer(name)}}))});
     const pipeline=await wait(this.device.createComputePipelineAsync({layout:pipelineLayout,compute:{module,entryPoint:entry}}));check();this.ops.set(entry,{pipeline,bind});this.counters.pipelineCreates++;
    }
-   const score=await wait(createActorVIScore(this.device,{graphNodes:90,vjp:this.source.vjp,model:this.source.model,physics:this.source.physics,input:this.buffer("scoreInput"),output:this.buffer("scoreOut"),guard:this.buffer("guardMeta")},{signal:this.signal,timeoutMs:this.timeoutMs,check:()=>this.check()}));
+   const score=await wait(createActorVIScore(this.device,{graphNodes:90,vjp:this.source.vjp,model:this.source.model,physics:this.source.physics,input:this.buffer("scoreInput"),output:this.buffer("scoreOut"),guard:this.buffer("guardMeta")},{signal:this.signal,timeoutMs:this.initTimeoutMs,check:()=>this.check()}));
    this.score=score;check();this.counters.pipelineCreates+=score.counters.pipelineCreates;this.initialized=true;
   });
  }
@@ -401,7 +404,7 @@ export class ResidentActorRB {
  async trainEpoch(order:Uint32Array):Promise<ActorRBCheckpoint>{
   this.check();ensure(this.initialized&&!this.busy&&this.score&&order instanceof Uint32Array&&order.length===this.rows&&order.every(v=>v<this.rows)&&new Set(order).size===this.rows);
   ensure(this.clock+24<=48&&this.epoch<EPOCHS);const permutation=order.slice();
-  return this.bounded(async(wait,check)=>{
+  return this.bounded(this.timeoutMs,async(wait,check)=>{
    const p=new Uint32Array(W),f=new Float32Array(p.buffer);p[0]=this.rows;p[2]=p[3]=this.clock;f[10]=1e30;p[38]=tag(this.mode);
    const corrections=new Float32Array(48);for(let i=0;i<24;i++){const t=this.clock+i+1;corrections[2*i]=1-.9**t;corrections[2*i+1]=1-.999**t;}
    check();this.write("permutation",permutation);this.write("progress",p);this.write("corrections",corrections);

@@ -10,7 +10,6 @@ from pathlib import Path
 import sys
 import tempfile
 import types
-import re
 import numpy as np
 
 HERE = Path(__file__).resolve().parent
@@ -41,10 +40,19 @@ def emit(path, state):
 
 def safe_failure(r):
     out = {}
-    for k in ("stage", "reason", "check"):
-        v = r.get(k)
-        if type(v) is str and re.fullmatch(r"[A-Za-z0-9_+.-]{1,80}", v):
-            out[k] = v
+    for k, choices in (
+        ("stage", derive_rb.WORKER_STAGES),
+        ("reason", derive_rb.COMPOSE_REASONS),
+        ("check", derive_rb.COMPOSE_CHECKS),
+    ):
+        if k in r:
+            out[k] = derive_rb.enum_value(r[k], choices)
+    diagnostic = derive_rb.safe_compose_diagnostic(r.get("rbDiagnostic"))
+    callback = derive_rb.safe_callback(r.get("rbCallback"))
+    if diagnostic is not None:
+        out["compose_diagnostic"] = diagnostic
+    if callback is not None:
+        out["observer_callback"] = callback
     return out
 
 
@@ -78,6 +86,18 @@ def actor_store(a):
             self.eligibility_failure = None
 
         def persist(self, source, meta, encoded):
+            try:
+                return self._persist_checked(source, meta, encoded)
+            except Exception as e:
+                bounded_meta = meta if type(meta) is dict else {}
+                a._rb_failure["host_persist"] = derive_rb.safe_host(
+                    dict(
+                        kind=bounded_meta.get("kind"), epoch=bounded_meta.get("epoch"), label=str(e)
+                    )
+                )
+                raise
+
+        def _persist_checked(self, source, meta, encoded):
             if meta.get("kind") != "actor":
                 return self.source.persist(source, meta, encoded)
             try:
@@ -162,11 +182,11 @@ def actor_store(a):
             except ReferenceND as e:
                 # The browser binding stops the lane; preserve only fixed safe
                 # diagnostics. It returns no fallback labels or gradients.
-                self.eligibility_failure = str(e)
-                a._rb_failure["eligibility"] = str(e)
+                self.eligibility_failure = derive_rb.enum_value(str(e), derive_rb.COMPOSE_CHECKS)
+                a._rb_failure["eligibility"] = self.eligibility_failure
                 raise
             except r2.GateError as e:
-                a._rb_failure["numeric"] = str(e)
+                a._rb_failure["numeric"] = derive_rb.enum_value(str(e), derive_rb.COMPOSE_CHECKS)
                 raise
 
     return RBStore
@@ -295,6 +315,7 @@ def main():
             reverse=v["reverse"],
             a1_reverse=v["a1_reverse"],
             a2_reverse=v["a2_reverse"],
+            a3_reverse=v["a3_reverse"],
             paths=v["paths"],
             stage="canaries",
         )
@@ -338,9 +359,7 @@ def main():
                     lane = a.run_lane(v, legacy, old, p, seed, mode)
                 except Exception as e:
                     failure = {**a._rb_failure}
-                    label = str(e)
-                    if type(label) is str and re.fullmatch(r"[A-Za-z0-9_+.-]{1,80}", label):
-                        failure["label"] = label
+                    failure["label"] = derive_rb.enum_value(str(e), derive_rb.COMPOSE_CHECKS)
                     failure["disposition"] = (
                         "ND"
                         if "eligibility" in failure

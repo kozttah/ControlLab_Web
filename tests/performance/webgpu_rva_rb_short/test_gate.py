@@ -184,6 +184,7 @@ def test_source_prior_and_new_manifest():
     assert len(old) == 252 and len(reverse) == 18
     r = verify(environment=False)
     assert r["paths"] == 273 and len(r["reverse"]) == 18
+    assert len(r["a1_reverse"]) == 8 and len(r["a2_reverse"]) == 10 and len(r["a3_reverse"]) == 11
 
 
 def test_exact_derived_anchors_and_js_parse():
@@ -362,6 +363,7 @@ def test_a2_nd_receipt_rejects_bad_labels_or_prefix():
         reverse=v["reverse"],
         a1_reverse=v["a1_reverse"],
         a2_reverse=v["a2_reverse"],
+        a3_reverse=v["a3_reverse"],
         paths=v["paths"],
         hardware=False,
         qualified=False,
@@ -421,3 +423,156 @@ def test_a3_compile_preflight_exact_roster():
     ):
         with pytest.raises(ValueError, match="compile_preflight_proof"):
             check_compile_preflight({**good, **changed}, pins)
+
+
+def diagnostic_fixture():
+    return dict(
+        stage="actor_init",
+        actorEpoch=0,
+        status="failed",
+        reason="timeout",
+        actorState="aborted",
+        committed=0,
+        trainedEpochs=0,
+        handoffs=dict(started=1, completed=1),
+        actorBoundaries=dict(started=0, completed=0),
+        actorProgress=dict(started=0, completed=0),
+        cleanupFailed=False,
+    )
+
+
+def test_a4_closed_compose_diagnostic():
+    from browser_gate import safe_failure
+
+    good = diagnostic_fixture()
+    result = dict(
+        stage="compose",
+        reason="gate_failure",
+        check="rb_success_state",
+        rbDiagnostic=good,
+        rbCallback=dict(name="onActorBoundary", label="rb_native_clock"),
+    )
+    assert safe_failure(result) == dict(
+        stage="compose",
+        reason="gate_failure",
+        check="rb_success_state",
+        compose_diagnostic=good,
+        observer_callback=dict(name="onActorBoundary", label="rb_native_clock"),
+    )
+    hostile = {
+        **good,
+        "stage": "untrusted text",
+        "reason": ["timeout"],
+        "actorEpoch": True,
+        "committed": 3,
+        "handoffs": {"started": 1, "completed": 2},
+        "cleanupFailed": 0,
+        "secret": "untrusted details",
+    }
+    bad = safe_failure(
+        {
+            **result,
+            "check": "arbitrary_reason",
+            "rbDiagnostic": hostile,
+            "rbCallback": {"name": "other callback", "label": "raw text", "secret": "raw"},
+        }
+    )
+    assert bad["check"] == "other"
+    d = bad["compose_diagnostic"]
+    assert d["stage"] == d["reason"] == "other"
+    assert d["actorEpoch"] is d["committed"] is d["handoffs"] is d["cleanupFailed"] is None
+    assert "secret" not in d and "untrusted" not in json.dumps(bad)
+    assert bad["observer_callback"] == dict(name="other", label="other")
+    assert derive_rb.safe_host(
+        {"kind": "actor", "epoch": 1, "label": "rb_native_numeric_link"}
+    ) == dict(kind="actor", epoch=1, label="rb_native_numeric_link")
+
+
+def test_a4_worker_callback_exact_propagation_without_gpu():
+    body = derive_rb.worker_body()
+    start = body.index('import {trainPrivateRVARB as diagnosedRB} from "/gate/compose.js";')
+    end = body.index("import {createRBObserver}", start)
+    section = body[start:end].replace(
+        'import {trainPrivateRVARB as diagnosedRB} from "/gate/compose.js";',
+        """class GateError extends Error {constructor(label){super("gate");this.label=label;}}
+const diagnosedRB=async(py,registry,raw,opt)=>{
+ if(raw==="admission")return {diagnostic:opt.diagnostic??null};
+ let syncReturn=opt.onHandoff(),asyncError=null;
+ try{await opt.onActorBoundary()}catch(e){asyncError=e===wanted;}
+ let syncError=null;
+ try{opt.onActorProgress()}catch(e){syncError=e===wanted;}
+ return {diagnostic:opt.diagnostic,asyncError,syncError,syncReturn};
+};""",
+    )
+    js = (
+        section
+        + r"""
+const wanted=new GateError("rb_native_clock");
+const assert=(x)=>{if(!x)throw Error("test")};
+(async()=>{
+ let a=await trainPrivateRVACompose(null,null,"admission",{});
+ assert(a.diagnostic===null);
+ let b=await trainPrivateRVACompose(null,null,"compose",{
+    onHandoff:()=>7,
+    onActorBoundary:async()=>{throw wanted},
+    onActorProgress:()=>{throw wanted},
+ });
+ assert(b.diagnostic===true&&b.asyncError&&b.syncError&&b.syncReturn===7);
+ assert(rbDiagnostic===true);
+ assert(rbCallback.name==="onActorProgress"&&rbCallback.label==="rb_native_clock");
+ assert(rbFailLabel(new GateError("arbitrary raw"))==="other");
+})().catch(e=>{console.error("wrapper test failed");process.exitCode=1;});
+"""
+    )
+    subprocess.run(["node", "-e", js], check=True, capture_output=True)
+
+
+def test_a4_receipt_canonical_diagnostic_only_nd():
+    import copy
+    from check_receipt import validate
+
+    v = verify(environment=False)
+    rec = dict(
+        schema="rva-rb-short/1",
+        source=v["source"],
+        prior_manifest=v["prior_manifest"],
+        reverse=v["reverse"],
+        a1_reverse=v["a1_reverse"],
+        a2_reverse=v["a2_reverse"],
+        a3_reverse=v["a3_reverse"],
+        paths=v["paths"],
+        hardware=False,
+        qualified=False,
+        full_r80=False,
+        success=False,
+        stage="0-B-lean",
+        results=[],
+        faults=[],
+        failure=dict(
+            disposition="ND", label="worker_result", compose_diagnostic=diagnostic_fixture()
+        ),
+    )
+    assert validate(rec, v) == "ND"
+    for bad in (
+        {"stage": "arbitrary raw"},
+        {**diagnostic_fixture(), "actorEpoch": 3},
+        {**diagnostic_fixture(), "handoffs": dict(started=0, completed=1)},
+        {**diagnostic_fixture(), "secret": "raw"},
+        {**diagnostic_fixture(), "cleanupFailed": "true"},
+    ):
+        x = copy.deepcopy(rec)
+        x["failure"]["compose_diagnostic"] = bad
+        with pytest.raises(ValueError, match="compose_diagnostic_enums"):
+            validate(x, v)
+    x = copy.deepcopy(rec)
+    x["failure"]["raw_untrusted"] = "arbitrary details"
+    with pytest.raises(ValueError, match="compose_diagnostic_enums"):
+        validate(x, v)
+    x = copy.deepcopy(rec)
+    x["failure"]["reason"] = "arbitrary private"
+    with pytest.raises(ValueError, match="compose_diagnostic_enums"):
+        validate(x, v)
+    x = copy.deepcopy(rec)
+    x["a3_reverse"] = {}
+    with pytest.raises(ValueError, match="receipt_source"):
+        validate(x, v)

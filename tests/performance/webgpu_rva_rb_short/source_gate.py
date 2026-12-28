@@ -140,6 +140,64 @@ A3_CHANGED = A2_CHANGED | {
 }
 
 
+A3_COMMIT = "cb211c5f64a1a9ffdbd9efd731eee11f64f8ec3f"
+A3_MANIFEST = "467c7b095ecee1032f26980f1febfb5c6aea0bfd33952e95113d975c0118a9a9"
+A4_PRODUCER = {
+    "web/worker/optimal_webgpu_actor_vi_rb.ts": "f5e54921500012de3ce68adbfd6c5dc23d1c07ff4cd4e90e3fbf67f45912f642",
+    "web/worker/optimal_webgpu_rva_rb_session.ts": "5ade7e683afe5729f9f1b318d1a3f216206230d33905c4b4745f6688cfbd43f6",
+    "tests/unit/f7/webgpu_actor_vi_rb.test.ts": "a342c7cb1a3f94e82996fd37a07256657cef0a25e7890e0ad235b8ec98b29d39",
+    "tests/unit/f7/webgpu_rva_rb_session.test.ts": "9be52aad1f73f7c3931c84d25fe0064356463e847907a02282e4f21bf7a9cf41",
+}
+A4_CHANGED = set(A4_PRODUCER) | {
+    "docs/audits/FASE_13_WEBGPU_RVA_RB_PRE_REGISTRO.md",
+    *(
+        str(HERE.relative_to(ROOT) / n)
+        for n in (
+            "BUNDLE_PINS.json",
+            "source_gate.py",
+            "derive_rb.py",
+            "browser_gate.py",
+            "check_receipt.py",
+            "test_gate.py",
+        )
+    ),
+}
+
+
+def verify_a3(root, rows, parser):
+    name = str(HERE.relative_to(ROOT) / "SOURCE_SHA256.txt")
+    raw = git("show", A3_COMMIT + ":" + name, root=root)
+    need(sha(raw) == A3_MANIFEST, "a3_manifest")
+    with tempfile.TemporaryDirectory(prefix="rb-a3-reverse-") as tmp:
+        path = Path(tmp) / "manifest.txt"
+        path.write_bytes(raw)
+        original = parser.manifest(path)
+    need(set(original) == set(rows), "a3_roster")
+    need({n for n in rows if rows[n] != original[n]} == A4_CHANGED, "a4_delta")
+    reverse = {}
+    for n in sorted(A4_CHANGED):
+        old = git("show", A3_COMMIT + ":" + n, root=root)
+        need(sha(old) == original[n], "a3_reverse")
+        reverse[n] = original[n]
+    for n, expected in A4_PRODUCER.items():
+        need(rows[n] == expected == sha((root / n).read_bytes()), "a4_producer_exact")
+    # The timer separation and composition diagnostics must not change any
+    # generated shader or preceding definitions. Re-read the historical A3
+    # Git object, never an updated working-tree producer masquerading as A3.
+    producer = "web/worker/optimal_webgpu_actor_vi_rb.ts"
+    marker = b"export type RBInputs="
+    historical = git("show", A3_COMMIT + ":" + producer, root=root)
+    now = (root / producer).read_bytes()
+    need(
+        historical.count(marker) == now.count(marker) == 1
+        and historical.split(marker)[0] == now.split(marker)[0]
+        and sha(now.split(marker)[0])
+        == "9f9590a34ede3d971824fcad65af9c473c9271d563f7ee1ef75e38f58f14e060",
+        "a4_wgsl_exact",
+    )
+    return original, reverse
+
+
 def verify_a2(root, rows, parser):
     name = str(HERE.relative_to(ROOT) / "SOURCE_SHA256.txt")
     raw = git("show", A2_COMMIT + ":" + name, root=root)
@@ -162,7 +220,8 @@ def verify_a2(root, rows, parser):
     pre = b"(mode!=1u||rl==0.&&rn==0.)"
     post = b"(mode!=1u||(rl==0.&&rn==0.))"
     need(
-        old.count(pre) == 1 and (root / producer).read_bytes() == old.replace(pre, post),
+        old.count(pre) == 1
+        and git("show", A3_COMMIT + ":" + producer, root=root) == old.replace(pre, post),
         "a3_producer_exact",
     )
     return original, reverse
@@ -207,7 +266,8 @@ def verify(root=ROOT, *, environment=True):
             "source_identity",
         )
     previous, reverse = verify_prior(root)
-    a2_rows, a2_reverse = verify_a2(root, rows, m)
+    a3_rows, a3_reverse = verify_a3(root, rows, m)
+    a2_rows, a2_reverse = verify_a2(root, a3_rows, m)
     a1_reverse = verify_a1(root, a2_rows, m)
     need(
         set(rows) == set(previous) | NEW | GATE_FILES | {str(SCORE / "SOURCE_SHA256.txt")},
@@ -240,6 +300,7 @@ def verify(root=ROOT, *, environment=True):
         reverse=reverse,
         a1_reverse=a1_reverse,
         a2_reverse=a2_reverse,
+        a3_reverse=a3_reverse,
         paths=len(rows),
         bundle=bundles["session_source"],
     )

@@ -8,6 +8,15 @@ import re
 import math
 import sys
 from source_gate import verify, need
+from derive_rb import (
+    safe_compose_diagnostic,
+    safe_callback,
+    safe_host,
+    enum_value,
+    WORKER_STAGES,
+    COMPOSE_REASONS,
+    COMPOSE_CHECKS,
+)
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
@@ -360,6 +369,7 @@ def validate(r, v):
         and r["reverse"] == v["reverse"]
         and r["a1_reverse"] == v["a1_reverse"]
         and r["a2_reverse"] == v["a2_reverse"]
+        and r["a3_reverse"] == v["a3_reverse"]
         and r["paths"] == v["paths"],
         "receipt_source",
     )
@@ -388,6 +398,52 @@ def validate(r, v):
 
             diagnostic = r["failure"].get("diagnostic")
             need(diagnostic == safe_diagnostic(diagnostic), "diagnostic_enums")
+        failure = r.get("failure", {})
+        allowed_failure = {
+            "disposition",
+            "label",
+            "stage",
+            "reason",
+            "check",
+            "numeric",
+            "eligibility",
+            "diagnostic",
+            "compose_diagnostic",
+            "observer_callback",
+            "host_persist",
+        }
+        need(
+            type(failure) is dict
+            and set(failure) <= allowed_failure
+            and (
+                "disposition" not in failure
+                or failure["disposition"] in ("ND", "changes_requested")
+            ),
+            "compose_diagnostic_enums",
+        )
+        for k, choices in (
+            ("label", COMPOSE_CHECKS),
+            ("stage", WORKER_STAGES),
+            ("reason", COMPOSE_REASONS),
+            ("check", COMPOSE_CHECKS),
+            ("numeric", COMPOSE_CHECKS),
+            ("eligibility", COMPOSE_CHECKS),
+        ):
+            if k in failure:
+                need(
+                    type(failure[k]) is str and failure[k] == enum_value(failure[k], choices),
+                    "compose_diagnostic_enums",
+                )
+        for k, sanitizer in (
+            ("compose_diagnostic", safe_compose_diagnostic),
+            ("observer_callback", safe_callback),
+            ("host_persist", safe_host),
+        ):
+            if k in failure:
+                need(
+                    type(failure[k]) is dict and failure[k] == sanitizer(failure[k]),
+                    "compose_diagnostic_enums",
+                )
         return "ND"
     need(preflight is not None, "compile_preflight_proof")
     check_canaries(r["canaries"])

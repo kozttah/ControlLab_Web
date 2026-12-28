@@ -54,7 +54,7 @@
       "2026-12-25": 4,
       "2026-12-26": 8,
       "2026-12-27": 29,
-      "2026-12-28": 8
+      "2026-12-28": 9
     }
   },
   "audit_reference": {
@@ -9249,12 +9249,16 @@
         "WP-P13-WG-RVB01-F6-RB-ORACLE"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/performance/webgpu_rvb_score_native/test_gate.py && npm --prefix web run typecheck && npm --prefix web run build && RVB_SCORE_RECEIPT=/tmp/wg-rvb-score-native.json timeout 1800s python tests/performance/webgpu_rvb_score_native/browser_gate.py && RVB_SCORE_RECEIPT=/tmp/wg-rvb-score-native.json timeout 120s python tests/performance/webgpu_rvb_score_native/check_receipt.py",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/FASE_13_WEBGPU_RVA_RB_C_ADENDO.md",
       "acceptance_requirements": [
         "Trilha privada experimental, Q01 genérico (anel acoplado), sem alteração de matemática stock, Auto, produto, stable, EPI/MEPI, GPI ou aceites históricos R80/fusão/setup/PH04. Sem novo treino longo, hardware ou ganho de velocidade. Preservar manifestos e delta reverso exato quando a seam histórica estritamente autorizada mudar; qualquer ampliação requer disposição F9 prospectiva. Nenhum aceite por mocks de execução GPU real.",
         "Pré-registro F9 antes de output: pin exato source/tree/manifest e locks históricos, fixture/canários sintéticos + linhas legais Q01 frozen identity, caps e observer nativo (roster/tamanhos/dispatch/copy/map/cleanup). Comparar raw64/represented64/ordered32 e FD longe dos branches, tolerâncias herdadas, exact discrete or explicit predeclared guard. Canários origem terminal q0/du0, endpoint q=dt/(1+dt)/du0, invalid q1/du0, inside/target/outside/boundary, q/dq ambos canais e ação fora, cadeia harmônica e escala crítico, sem NaN coercion/CPU substitution. Actual Dedicated Worker software opt-in, GPU real API; observer native tied to outputs, malformed/limit−1/readback/nonfinite/cancel/cleanup. Sem optimizer/train e sem claim resident B, qualidade/speed. Uma execução prospectiva fail-stop; novos retries só após correção concreta e autorização."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-WG-RVB04-F9-SCORE-NATIVE.md",
+      "assessed_commit": "324dfbf2337707401c4a591d8406bbcc9163d0d4",
+      "acceptance_scope": "private_arbitrary_action_harmonic_score_vjp_actual_software_worker_component_only_no_training_hardware_speed_quality"
     },
     {
       "wp_id": "WP-P13-WG-RVB05-F7-RB-RESIDENT",

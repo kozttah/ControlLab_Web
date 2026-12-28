@@ -54,7 +54,7 @@
       "2026-12-25": 4,
       "2026-12-26": 8,
       "2026-12-27": 29,
-      "2026-12-28": 4
+      "2026-12-28": 5
     }
   },
   "audit_reference": {
@@ -9115,7 +9115,7 @@
     },
     {
       "phase": "V2.0-Phase-13",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/FASE_13_WEBGPU_RVA_SETUP_ADENDO.md",
       "wp_id": "WP-P13-WG-RVA11-F9-SETUP-NATIVE",
       "front": "f9-integration-qa",
@@ -9133,7 +9133,11 @@
       "acceptance_cmd": "python scripts/project_governance.py && python -m pytest -q tests/performance/webgpu_rva_setup_wave/test_gate.py && npm --prefix web run typecheck && npm --prefix web run build && RVA_SETUP_RECEIPT=/tmp/wg-rva-setup-wave.json timeout 1800s python tests/performance/webgpu_rva_setup_wave/browser_gate.py && RVA_SETUP_RECEIPT=/tmp/wg-rva-setup-wave.json timeout 60s python tests/performance/webgpu_rva_setup_wave/check_receipt.py",
       "acceptance_requirements": [
         "Prospectivo: fixar source commit/tree/manifest e reverse de sete paths até fusão, daí até A2/A3/R2, sem reescrever históricos. Build de checkout regular sem symlinks com esbuild 0.25.5, bundle hash canônico. F9 revisão prévia completa do harness e fixture; browser Chromium 151.0.7922.34 Dedicated Worker software opt-in e Pyodide/NumPy do release pinado. Cada célula própria instância Worker/Pyodide/device, seed0 Q01 u40 1536/96 só abertura, cap96MiB reserva71437752, mesma fonte/seed/identidade descontando owner/token, mesmo WGSL, layouts, bytes dos uploads e inventário de 21 buffers. 5 pares alternados consecutivos serial→width2/width2→serial (total10 cold fresh openings, sem warmup), medir boot Pyodide separado da abertura e dezenove chamadas de compilação nativas com timestamp relativo; 18 marcas exatas ordenadas e finitas. Medir picos de concurrency outstanding no hook de promise real (serial1, width2=2 onde wave aplicável), registrar ordem start e resolve separadamente, 9 compilationInfo requests e 10 async pipelines compilados, nenhuma falha nativa nem pipeline síncrona. Validar efeitos reais por GPUDevice/queue/buffers, zero encoder/dispatch/submit/copy/map/readback, mesmos uploads iniciais stock; inicial checkpoint generation0/clock0 e nenhum treino em Python/GPU. Close token/source registry/proxy vazio e device destroy1, buffers destroy21 exatamente. Guardas de modo ausente/default serial, cap e software refusal e falhas/cancel no meio de wave apenas mediante injeção no wrapper da promessa real, sem falsificar resposta positiva ou tocar shader; liveness e no partial session, nunca iniciar wave seguinte ou publish após abort, late promise nativa não é segundo owner. Exercícios negativos separados, não usados na estatística; política de timeout inalterada. Limite job60min, browser1800s, sem retry seletivo; saída parcial ND se incompleto e fail-stop primeiro desacordo, receipt <=256KiB só métricas e hashes, sem raw source/data. Comparar mediana/IQR paired opening e estágios (boot separado), não tratar software/cache/clock como hardware, não inferir ganho do primeiro trabalho, do treino, custo do ator, nem promover Auto. Não executar sequer micro-work neste WP; primeiro trabalho/lazy compile reservado a protocolo prospectivo separado. Se compiler overlap não ocorre ou ganho inconsistente, registrar; não inventar redução nem exigir melhoria numérica. Aceite engineering somente se equivalência exata de setup, real roster e guards demonstrados; redução observada é métrica diagnóstica, não critério de velocidade física."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-WG-RVA11-F9-SETUP-NATIVE.md",
+      "assessed_commit": "3e5608cc241c89ae222d7921329c749174cbd9cc",
+      "acceptance_scope": "private_software_worker_opening_only_5_pairs_6_guards_native_compile_equivalence_no_consistent_speed_gain_no_physical_or_training"
     }
   ],
   "audit_history": [

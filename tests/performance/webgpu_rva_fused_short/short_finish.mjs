@@ -1,0 +1,8 @@
+ check(result.status==="failed"&&result.reason==="cancelled"&&faultHit&&epochPackets.length===2&&handoffs.length===1,"short_cancel_after_two");
+ const retained=epochPackets[1],h=result.actor?.checkpoint;
+ check(h?.epoch===2&&h.clock===retained.clock&&h.digest===retained.checkpoint_digest&&sameBytes(Uint8Array.from(result.actor.network),lastPack.slice(0,4056)),"short_previous_epoch_retained");
+ const proof=observer.cancelFinish(events,actualWrites,actualReads,errors);
+ const a=result.counters.actor,q=result.counters.handoff,fused=fx.experimentalFused;
+ check(a.teacherTransferred===true&&a.teacherUploads===0&&a.batches===48&&a.updates+a.skipped===48&&a.updates===h.clock&&a.writes===7&&a.uploadBytes===4056+2*(4*rows+256)&&a.buffersCreated===(opt.audit?11:9)&&a.buffersDestroyed===(opt.audit?12:10)&&a.maps===proof.native.actorMaps&&a.dispatches===proof.native.actorDispatches&&a.dispatches===2*(fused?(opt.audit?73:49):(opt.audit?169:121))&&a.pipelineCreates===(fused?(opt.audit?4:3):(opt.audit?8:6))&&Boolean(a.experimentalFusedR80)===fused,"short_actor_counts");
+ check(q.buffersCreated===4&&q.buffersDestroyed===3&&q.allocatedBytes===36*rows+32+1292+witnessSize&&q.teacherTransfers===1&&q.dispatches===2&&q.pipelineCreates===2&&q.submits===1&&q.copies===5&&q.copyBytes===witnessSize&&q.downloadBytes===witnessSize&&q.maps===1&&q.writes===0&&q.uploadBytes===0&&q.seals===1,"short_handoff_counts");
+ return {...base,variant:fused?"fused":"modular",actor:{native:proof.native,epochs:epochPackets,counters:a,handoffCounters:q,identity:handoffs[0].identity,checkpoint:h,reservation:result.reservation},raw:{network:b64(Uint8Array.from(result.actor.network))},fault:{reason:"cancelled",retained_epoch:2,epochs:2,clock:h.clock,actual:true},cleanup:true};

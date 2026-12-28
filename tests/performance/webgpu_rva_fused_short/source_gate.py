@@ -14,6 +14,8 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 A2 = ROOT / "tests/performance/webgpu_rva_actor_quality"
+A1_COMMIT = "658951b1a647393f6e5371a09d0962200a76ac57"
+A1_PIN = "7c5ffa49fbfdbf1b3f641289755d7f51e52aa24851a08460065d2d975798b69c"
 A2_PIN = "47bc722233866ba93b8025308a2f900b3357957f367cf5c0e2c743029785480b"
 
 
@@ -63,6 +65,12 @@ def verify(*, environment=True):
             and old.git(ROOT, "status", "--porcelain", "--untracked-files=no") == "",
             "fused_source",
         )
+    if environment:
+        old_manifest = subprocess.check_output(
+            ["git", "show", A1_COMMIT + ":" + str((HERE / "SOURCE_SHA256.txt").relative_to(ROOT))],
+            cwd=ROOT,
+        )
+        need(sha(old_manifest) == A1_PIN, "rva09_a1_historical_pin")
     for name, digest in rows.items():
         q = ROOT / name
         need(q.is_file() and not q.is_symlink() and sha(q.read_bytes()) == digest, "fused_manifest")
@@ -71,7 +79,8 @@ def verify(*, environment=True):
     historical = old.manifest(mf)
     d = json.loads((HERE / "SEAM_DELTA.json").read_text())
     need(
-        set(d) == {"schema", "files", "session_bundle_sha256"} and d["schema"] == "fused-reverse/1",
+        set(d) == {"schema", "files", "setup_files", "session_bundle_sha256"}
+        and d["schema"] == "fused-reverse/2",
         "fused_sidecar",
     )
     changes = {r["path"]: r for r in d["files"]}
@@ -85,9 +94,33 @@ def verify(*, environment=True):
         },
         "fused_reverse_roster",
     )
+    setup = {r["path"]: r for r in d["setup_files"]}
+    need(
+        set(setup)
+        == {
+            "web/worker/optimal_webgpu_rvi_selective_train.ts",
+            "web/worker/optimal_webgpu_rvi_selective_train_session.ts",
+            "web/worker/optimal_webgpu_rvi_physical_session.ts",
+            "tests/unit/f7/webgpu_rvi_physical_session.test.ts",
+            "tests/unit/f7/webgpu_actor_r_session.test.ts",
+            "tests/unit/f7/webgpu_actor_r80_session.test.ts",
+            "tests/unit/f7/webgpu_actor_r_fused.test.ts",
+        },
+        "setup_reverse_roster",
+    )
+    setup_restored = {}
+    for n, e in setup.items():
+        raw = reverse((ROOT / n).read_bytes(), e)
+        if environment:
+            need(
+                raw
+                == subprocess.check_output(["git", "cat-file", "blob", old.blob(raw)], cwd=ROOT),
+                "setup_ancestor_blob",
+            )
+        setup_restored[n] = raw
     restored = {}
     for n, e in changes.items():
-        raw = reverse((ROOT / n).read_bytes(), e)
+        raw = reverse(setup_restored.get(n, (ROOT / n).read_bytes()), e)
         need(historical[n] == sha(raw), "fused_a2_row")
         if environment:
             need(
@@ -103,7 +136,7 @@ def verify(*, environment=True):
         q.write_bytes(mf.read_bytes())
         for name, digest in historical.items():
             need(name in rows, "fused_ancestor_omission")
-            b = restored.get(name, (ROOT / name).read_bytes())
+            b = restored.get(name, setup_restored.get(name, (ROOT / name).read_bytes()))
             need(sha(b) == digest, "a2_exact")
             q = tmp / name
             q.parent.mkdir(parents=True, exist_ok=True)
@@ -121,6 +154,11 @@ def verify(*, environment=True):
         "manifest": pin,
         "paths": len(rows),
         "fused_reverse": {k: sha(v) for k, v in restored.items()},
-        "reverse": {**{k: sha(v) for k, v in restored.items()}, **v["reverse"]},
+        "setup_reverse": {k: sha(v) for k, v in setup_restored.items()},
+        "reverse": {
+            **{k: sha(v) for k, v in setup_restored.items()},
+            **{k: sha(v) for k, v in restored.items()},
+            **v["reverse"],
+        },
         "bundle": d["session_bundle_sha256"],
     }

@@ -14,6 +14,15 @@ ROSTER = [(s, v, m) for s in (0, 9) for v in ("modular", "fused") for m in ("lea
 def compare(lanes):
     need(len(lanes) == 4, "four_short_cells")
     first = lanes[0]
+    digests = [x["source_digest"] for x in lanes]
+    need(
+        len(set(digests)) == 4
+        and all(
+            type(x) is str and len(x) == 64 and all(c in "0123456789abcdef" for c in x)
+            for x in digests
+        ),
+        "own_source_session_digests",
+    )
     for x in lanes[1:]:
         need(
             all(
@@ -23,7 +32,6 @@ def compare(lanes):
                     "witness_sha256",
                     "network_sha256",
                     "clock",
-                    "source_digest",
                 )
             )
             and [e["pack_sha256"] for e in x["epochs"]]
@@ -37,7 +45,8 @@ def validate(r, v):
     need(
         r["source"] == v["source"]
         and r["fused_reverse"] == v["fused_reverse"]
-        and r["reverse"] == v["reverse"],
+        and r["reverse"] == v["reverse"]
+        and r["setup_reverse"] == v["setup_reverse"],
         "source_receipt",
     )
     need(r["hardware"] is r["qualified"] is r["full_r80"] is False, "scope")

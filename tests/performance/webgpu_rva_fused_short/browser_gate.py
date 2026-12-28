@@ -31,6 +31,11 @@ def emit(state):
 
 def load_a2_browser(folder):
     os.environ["RVA_QUALITY_RECEIPT"] = str(folder / "a2-unused.json")
+    # The short gate intentionally skips old_regression; establish the exact
+    # private unused legacy release import context before loading its verifier.
+    os.environ["RVI03_RECEIPT"] = str(folder / "legacy-release-unused.json")
+    if "RVA_COMPOSE_SETUP_STARTED" in os.environ:
+        os.environ["RVT_SETUP_STARTED"] = os.environ["RVA_COMPOSE_SETUP_STARTED"]
     sys.path.insert(0, str(A2))
     sys.modules["source_gate"] = load_a2()
     # Explicitly use A2 module source and normal import route; source verifier
@@ -105,6 +110,15 @@ def load_a2_browser(folder):
 def compare(lanes):
     need(len(lanes) == 4, "four_short_cells")
     first = lanes[0]
+    digests = [x["source_digest"] for x in lanes]
+    need(
+        len(set(digests)) == 4
+        and all(
+            type(x) is str and len(x) == 64 and all(c in "0123456789abcdef" for c in x)
+            for x in digests
+        ),
+        "own_source_session_digests",
+    )
     for x in lanes[1:]:
         need(
             all(
@@ -114,7 +128,6 @@ def compare(lanes):
                     "witness_sha256",
                     "network_sha256",
                     "clock",
-                    "source_digest",
                 )
             )
             and [e["pack_sha256"] for e in x["epochs"]]
@@ -145,6 +158,7 @@ def main():
         source=v["source"],
         fused_reverse=v["fused_reverse"],
         reverse=v["reverse"],
+        setup_reverse=v["setup_reverse"],
         success=False,
         stage="opening",
         results=[],

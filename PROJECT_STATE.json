@@ -54,7 +54,7 @@
       "2026-12-25": 4,
       "2026-12-26": 8,
       "2026-12-27": 29,
-      "2026-12-28": 11
+      "2026-12-28": 12
     }
   },
   "audit_reference": {
@@ -9338,12 +9338,16 @@
         "WP-P13-WG-RVB01-F6-RB-ORACLE"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f6/test_webgpu_rva_rb_reference.py tests/unit/f6/test_webgpu_rva_r80_reference.py tests/unit/f6/test_webgpu_rva_reference.py && python -m pytest -q tests/unit/f6/test_webgpu_rva_c_reference.py",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/FASE_13_WEBGPU_RVA_RB_C_ADENDO.md",
       "acceptance_requirements": [
         "Trilha privada experimental, Q01 genérico (anel acoplado), sem alteração de matemática stock, Auto, produto, stable, EPI/MEPI, GPI ou aceites históricos R80/fusão/setup/PH04. Sem novo treino longo, hardware ou ganho de velocidade. Preservar manifestos e delta reverso exato quando a seam histórica estritamente autorizada mudar; qualquer ampliação requer disposição F9 prospectiva. Nenhum aceite por mocks de execução GPU real.",
         "C distinto de B: rollout do ator corrente até H16 por origem, estados visitados destacados da diferenciação, origem-major/tempo estável, incluir origem antes de hold inválido, excluir origem terminal e parar alvo/invalid/horizonte; 0..1024 estados por minibatch, denominador Nvisitado real; avaliar q/du e VJP do ator em cada estado, sem BPTT/D. C-only e R+B+C pesos absolutos unitários, uma Adam do grad combinado no mesmo snapshot. Oráculo independente, stock, FD para conjunto visitado fixo, tolerâncias e flags originais, variável visitação e H/tail/zero/terminal/invalid/admissibilidade. Após RB short e aceite RVC01, abrir contratos/kernels pequenos e gate independente C short em adendo prospectivo com cap/roster exatos; qualidade longa e D/E posteriores, sem duplicar C como one-step."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-WG-RVC01-F6-C-ORACLE.md",
+      "assessed_commit": "46cc4bb56620e763ecd5edc59a2cb6d791579358",
+      "acceptance_scope": "private_q01_cpu_detached_C_RBC_oracle_visit_order_fixed_set_stock_fd_single_adam_no_native_training_hardware_speed_quality"
     }
   ],
   "audit_history": [

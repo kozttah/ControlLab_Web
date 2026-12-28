@@ -27,7 +27,7 @@ On detached visited states, compute q using the already accepted independent har
 
 Disposition: candidate delivered to Maestro/F9, not accepted by producer. F9 must issue independent disposition and Maestro alone publishes.
 
-## Parecer independente F9 — ACEITO
+### Parecer independente F9 — ACEITO
 
 Data UTC: 2026-12-28. Base auditada `34e2ad68b1c10f271a3a7d28d24dc8c2724110e7` / árvore `cded81ac4261245953aa755aacef9b270454ea36`, checkout detached próprio. Somente três adições permitidas; hashes do código e teste exatamente os acima, handoff original F6 SHA256 `e702a254a3a01cd78d76e9f54dc59c28321458b3fdf18dd7a34a19d1abce5049` preservado como prefixo. A F9 não alterou código científico ou teste produtor. Verificou que os 273/273 hashes do manifesto A5 permanecem idênticos (inclusive os métodos R/B/RB e witnesses anteriores). Nenhum dado de dispositivo móvel.
 
@@ -52,11 +52,13 @@ A F9 criou seus próprios snapshots de parâmetros ator/crítico sintéticos fix
 
 Erro máximo visitação versus stock `1.1102230246251565e-16`, gradiente combinado `5.551115123125783e-17`, FD central no conjunto de visitas fixado (dois vieses por semente, quatro componentes, ramo válido/terminal igual nas perturbações) `6.159647097936372e-11`, e parâmetros/momentos/variâncias após **uma** atualização Adam `6.938893903907228e-18`. Uma origem não vazia alcançando o endpoint terminal teve gradiente exatamente zero e preservou parâmetros, antigos momentos, variâncias e relógio. Minibatch apenas de alvos iniciais produziu zero visitas e recusou a perda indefinida. Oráculo prospectivo raw64/represented64/ordered32 e a comparação local em visitas nativas futuras são separadas; não usar a comparação local como substituto da validação de trajetória.
 
-### Resultado e escopo do aceite
+## 5. Resultado e escopo do aceite
 
 Literal aprovado pelo F9: governança 473 pacotes/430 aceitos/33 corretivos, formato 508 arquivos estritos e 1982 blocos legados em 141 arquivos, 53 históricos + 14 novos testes = 67/67, Ruff sem cache passou. A auditoria independente adicional acima não treinou redes nem executou uma política fechada para qualidade. Nenhum dado móvel ou medição física. Sem contrato/produto, Worker nativo, hardware, desempenho, garantia de convergência/qualidade, GPI, stable, EPI/MEPI ou Automático. Os próximos contratos, kernels e gate C short exigem WorkPackages prospectivos, não são cobertos por este aceite.
 
-- Revisor: F9 independente.
-- Parecer: **accepted**.
+- Revisor independente: F9.
+- Commit SHA auditado: `46cc4bb56620e763ecd5edc59a2cb6d791579358`.
+- Data (UTC): 2026-12-28.
+- Parecer F9: accepted.
 - Escopo: `private_q01_cpu_detached_C_RBC_oracle_visit_order_fixed_set_stock_fd_single_adam_no_native_training_hardware_speed_quality`.
 - Identidade científica auditada: base + dois blobs exatos de código e teste registrados no início do documento. O Maestro deve publicar primeiro o candidato PENDING (código, teste e o presente handoff com parecer), confirmar SHA remoto e usá-lo em `assessed_commit` na transição de estado; contabilizar aprovação uma única vez. Sem qualquer autorização automática a release, fase nova ou alteração de critérios.

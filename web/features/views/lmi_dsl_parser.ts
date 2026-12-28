@@ -526,7 +526,7 @@ function expandMacrosInExpr(
   while (i < expr.length) {
     const rest = expr.slice(i);
     const callStart = /^([A-Za-z_][A-Za-z0-9_]*)\s*\(/.exec(rest);
-    if (callStart) {
+    if (callStart && (i === 0 || !/[A-Za-z0-9_]/.test(expr[i - 1]))) {
       const fnName = callStart[1];
       const macro = macros.get(fnName);
       if (macro) {
@@ -542,13 +542,20 @@ function expandMacrosInExpr(
           const argsRaw = expr.slice(openIdx + 1, closeIdx - 1);
           const args = splitTopLevelDelimiter(argsRaw, ",");
           if (args.length === macro.params.length) {
-            let expandedBody = macro.body;
-            for (let pIdx = 0; pIdx < macro.params.length; pIdx += 1) {
-              const paramName = macro.params[pIdx];
-              const argVal = args[pIdx];
-              const pRe = new RegExp(`\\b${paramName}\\b`, "g");
-              expandedBody = expandedBody.replace(pRe, argVal);
-            }
+            // Substituir apenas os identificadores do corpo original. Em M(j,i),
+            // o j inserido no lugar de i não deve sofrer a segunda substituição.
+            const bindings = new Map<string, string>();
+            macro.params.forEach((param, index) => {
+              const arg = args[index];
+              // Índices como A[i] exigem o nome sem parênteses. Agrupar somas e produtos.
+              const atomic = /^[A-Za-z_][A-Za-z0-9_]*(?:\s*\[[A-Za-z0-9_,\s]+\])?$/.test(arg)
+                || /^\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(arg);
+              bindings.set(param, atomic ? arg : "(" + arg + ")");
+            });
+            const expandedBody = macro.body.replace(
+              /\.T\b|\b[A-Za-z_][A-Za-z0-9_]*\b/g,
+              (token) => bindings.get(token) ?? token,
+            );
             result += `(${expandedBody})`;
             i = closeIdx;
             changed = true;
@@ -1054,10 +1061,13 @@ export function parseLmiDsl(
     const macroMatch = /^macro\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)\s*=\s*(.+)$/i.exec(lineTxt);
     if (macroMatch) {
       const name = macroMatch[1];
-      const mParams = macroMatch[2]
-        .split(",")
-        .map((p) => p.trim())
-        .filter((p) => p.length > 0);
+      const formals = macroMatch[2].trim();
+      const mParams = formals ? formals.split(",").map((p) => p.trim()) : [];
+      if (new Set(mParams).size !== mParams.length ||
+          mParams.some((p) => !/^[A-Za-z_][A-Za-z0-9_]*$/.test(p))) {
+        errors.push({ line: stmt.line, message: "Os parâmetros da macro devem ser identificadores distintos." });
+        continue;
+      }
       const body = macroMatch[3].trim();
       const macroObj: LmiDslMacro = { name, params: mParams, body, line: stmt.line };
       macroList.push(macroObj);

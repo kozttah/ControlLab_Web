@@ -54,7 +54,7 @@
       "2026-12-25": 4,
       "2026-12-26": 8,
       "2026-12-27": 29,
-      "2026-12-28": 1
+      "2026-12-28": 2
     }
   },
   "audit_reference": {
@@ -9045,11 +9045,15 @@
         "WP-P13-WG-RVA07C-F7-R80-RESIDENT"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && node --test tests/unit/f7/webgpu_actor_r_fused.test.ts tests/unit/f7/webgpu_actor_r_session.test.ts tests/unit/f7/webgpu_actor_r80_session.test.ts tests/unit/f7/webgpu_actor_r.test.ts tests/unit/f7/webgpu_rvi_selective_train.test.ts tests/unit/f7/webgpu_rvi_selective.test.ts tests/unit/f7/webgpu_rvi_critic.test.ts tests/unit/f7/webgpu_rvi_kernel_async.test.ts tests/unit/f7/webgpu_rvi_physical_session.test.ts && npm --prefix web run typecheck && npm --prefix web run build",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/FASE_13_WEBGPU_RVA_FUSAO_ADENDO.md",
       "acceptance_requirements": [
         "Engineering acceptance only: explicit private R80 opt-in, source gate typed boolean, only resident teacher R80, default R2/R80 unchanged. Fused shader includes exact original scalar bodies (do not duplicate or rewrite math), ordered reduction of each gradient component, serial loss/norm/nonzero/canonical clock decisions, disjoint param Adam, uniform workgroup storage barriers, post witness before advance, tail62/63 exact; sticky errors and all-zero preserve Adam clock/network, old rollback semantics, memory cap unchanged. Structural mocks for both row counts, fused/audit roster, all-zero, invalid readback, cancellation, admission and lifecycle; no native credit. Exact byte reversals 4 files (8/5/2/1 spans) preserve A2 source and old tests. Run literal including pinned build (if local toolchain unavailable verify exact immutable CI build); no global CI claim. F9 review and actual return stage separate."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-WG-RVA08-F7-FUSED-R80.md",
+      "assessed_commit": "45b1c2d54f9f5d08441c023c1cab9c6c73bb44c0",
+      "acceptance_scope": "private_R80_fused_actor_structural_mock_and_exact_build_no_native_quality_speed"
     },
     {
       "wp_id": "WP-P13-WG-RVA09-F9-FUSED-NATIVE",

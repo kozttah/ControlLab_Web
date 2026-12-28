@@ -54,7 +54,7 @@
       "2026-12-25": 4,
       "2026-12-26": 8,
       "2026-12-27": 29,
-      "2026-12-28": 6
+      "2026-12-28": 7
     }
   },
   "audit_reference": {
@@ -9187,12 +9187,16 @@
         "WP-P13-WG-RVA06-F9-REAL-COMPOSE"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/unit/f1/test_optimal_webgpu_rva_actor_terms_session.py tests/unit/f1/test_optimal_webgpu_rva_r80_session.py tests/unit/f1/test_optimal_webgpu_rva_compose_session.py tests/unit/f1/test_optimal_webgpu_rva_session.py tests/unit/f1/test_rva_historical_portability.py",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/FASE_13_WEBGPU_RVA_RB_C_ADENDO.md",
       "acceptance_requirements": [
         "Trilha privada experimental, Q01 genérico (anel acoplado), sem alteração de matemática stock, Auto, produto, stable, EPI/MEPI, GPI ou aceites históricos R80/fusão/setup/PH04. Sem novo treino longo, hardware ou ganho de velocidade. Preservar manifestos e delta reverso exato quando a seam histórica estritamente autorizada mudar; qualquer ampliação requer disposição F9 prospectiva. Nenhum aceite por mocks de execução GPU real.",
         "Novo contrato distinto, não modificar sessão/versão R2/R80, composição owner/token/generation com tombstone compartilhado e fonte real u40 própria, uma lease nativa actor teacher/critic/physics congelados, sem swap ou replay, sem reupload host. Roster seed0/9, 1534/1535 ativos, 24 batches/epoch, 48 tentativas, 2 épocas pretrain, zero refinamento; B e RB apenas, C/D/E e perfis arbitrários recusados. Perfil/DTO/weights/seed/order/membership/network/teacher/witness imutáveis, seen/invalid/gap counters/per-term value e grad norm/combined clock, finite, cap prospectivo ≤96MiB combinado se suficiente, recusa cap−1 e device-limits antes de alocar, sem redução de carga. Atomicity, cancel/error/timeout/device loss/foreign/stale/one-shot, cleanup e zero proxy during await. Parser e commit privados novos; qualquer fatoração histórica requer adendo anterior a output."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-WG-RVB02-F1-TERMS-SESSION.md",
+      "assessed_commit": "7c859640c5dd3566c0e1fe29b4d5c1909386d52e",
+      "acceptance_scope": "private_Q01_RB_composed_session_contract_reservation_atomic_structural_cpython_only_no_native_or_quality"
     },
     {
       "wp_id": "WP-P13-WG-RVB03-F7-SCORE",

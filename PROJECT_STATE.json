@@ -54,7 +54,7 @@
       "2026-12-25": 4,
       "2026-12-26": 8,
       "2026-12-27": 29,
-      "2026-12-28": 7
+      "2026-12-28": 8
     }
   },
   "audit_reference": {
@@ -9220,13 +9220,17 @@
         "WP-P13-WG-RVB02-F1-TERMS-SESSION"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && node --test tests/unit/f7/*webgpu*test.ts && npm --prefix web run typecheck && npm --prefix web run build",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/FASE_13_WEBGPU_RVA_RB_C_ADENDO.md",
       "acceptance_requirements": [
         "Trilha privada experimental, Q01 genérico (anel acoplado), sem alteração de matemática stock, Auto, produto, stable, EPI/MEPI, GPI ou aceites históricos R80/fusão/setup/PH04. Sem novo treino longo, hardware ou ganho de velocidade. Preservar manifestos e delta reverso exato quando a seam histórica estritamente autorizada mudar; qualquer ampliação requer disposição F9 prospectiva. Nenhum aceite por mocks de execução GPU real.",
         "Novo componente pequeno; reutilizar math/expressões e held RK4/adjunto do avaliador aceito sem duplicar dinâmica, modelo/physics/critério congelados. Seam histórica somente acesso read-only de recursos nativos ao capability RB explicitamente tipado, sem ampliar lease R80 default, sem upload host. Reverse byte-exato e assert locks históricos, old-path tests. Terminal origem/endpoint/invalid q/du stock, ação arbitrária (não substituir por greedy), derivative dq/du físico e flags, sem epsilon no hinge. Guardas seletivas/replay prospectivas ou recusa numerical_uncertain quando ambíguo, sem ocultar caso ou corrigir com resposta CPU. Mocks/ABI/shader layout/limit/cleanup; aceite estrutural somente antes RVB04.",
         "Se necessário, selective_train_session.ts apenas nova consumeFinalTeacherRB que utiliza máquina de lease one-shot com capability read-only, sem ampliar consumeFinalTeacherR80, ownership e lifecycle antigos intactos; reverse exato inclusive teste físico. Modelo e física emprestados do device source, nenhum upload adicional. Dimensões/ABI pack e reserva exatos congelados por F1/F9 antes de implementação e gate, não tratar estimativa preliminar como medição."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-WG-RVB03-F7-SCORE.md",
+      "assessed_commit": "545338949394659141d6a87ae196b28872010dea",
+      "acceptance_scope": "private_actor_arbitrary_action_score_structural_contract_build_only_no_native_or_training"
     },
     {
       "wp_id": "WP-P13-WG-RVB04-F9-SCORE-NATIVE",

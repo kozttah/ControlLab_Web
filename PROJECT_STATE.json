@@ -53,7 +53,8 @@
       "2026-12-24": 12,
       "2026-12-25": 4,
       "2026-12-26": 8,
-      "2026-12-27": 29
+      "2026-12-27": 29,
+      "2026-12-28": 1
     }
   },
   "audit_reference": {
@@ -8761,13 +8762,17 @@
         "WP-P13-WG-RVA07C-F7-R80-RESIDENT"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && npm --prefix web run typecheck && npm --prefix web run build && RVA_QUALITY_RECEIPT=/tmp/wg-rva-quality-receipt.json timeout 6600s python tests/performance/webgpu_rva_actor_quality/browser_gate.py && RVA_QUALITY_RECEIPT=/tmp/wg-rva-quality-receipt.json timeout 1200s python tests/performance/webgpu_rva_actor_quality/quality_check.py",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/FASE_13_WEBGPU_ATOR_RESIDENTE.md",
       "acceptance_requirements": [
         "F9 pré-registra antes de output de treinamento full o novo perfil privado R-only (peso1 no pretrain, 80 epochs pretrain e refinement=0, sem B/C/D/E/alterar matemática, mesmo schedule/RNG/Adam, H16 apenas metadado pois R não faz rollout), 40 updates do crítico e teacher final fresco Q01, N1536/V96/batch64, pilots seeds0/9/17 com 12 starts, depois somente se pilotos elegíveis e aceitos seeds7/23/41 com 24 starts originais, sem omissões/retune ou seleção de melhor seed. Separar nova configuração do ator de fixture RVT original; F6 e F9 congelam oráculo production R-only com checkpoint FP64 e comparador por mesma precisão, contadores/limites/progresso. R5 gate dois epochs não qualifica qualidade longa. Não treinar ator em labels de validação/teste nem usar resultado dos heldouts para ajuste. R-only full é experimento de referência, não pressupor solução de controle.",
         "Qualidade externa FP64 da política MLP real (não enumeração do crítico), derived battery explicit action_selection=actor ou diagnose_meshless_actor e nunca critic enumeration fallback, mesmo dt.18/substeps3, 28s chegada/3s permanência e starts disjuntos, avaliação Python ator R e baseline zero, refletir funções/modelo e limites originais. Exigir referência FP64 não trivial elegível, tudo finito/chega/permanece/admissível, nenhum novo exit, custos mediana/máximo≤1.05× referência+.18 no mesmo seed, reportar cada trajectory hash/cost/actions/arrival e drift dos parâmetros/gradientes/resíduos. Referência ineligible/infra incompleta = ND, GPU inferior diante de referência elegível = changes_requested, preserve negativos; nenhum avanço automático com ND. Comparações físicas/formais e B/C/D/E, refino FP64, produto/Auto ou ampliação perfil somente após nova decisão e gates próprios.",
         "ADENDO docs/architecture/FASE_13_WEBGPU_RVA_R80_ADENDO.md: A/B/C must be ACCEPTED_BY_F9 before this sole full R80 quality gate; no retroactive R2 claim. F9 prospectively freezes exact source/tree/manifest and byte reverse seams, inventory/cap per seed/arm, timeouts/roster/observer/audit streaming and actual old-path regressions. Every lean/audit arm gets its own fresh u40 GPU critic and verified actual teacher, same-device GPU→GPU no teacher swap. Stock independent CPU actor and same-native-label FP64 actor replay diagnostic only; primary quality reference is independent stock CPU actor with independent stock CPU teacher, ND if ineligible regardless of same-label success; compare same-snapshot all 1920 actual batch attempts, exact clocks/orders/masks and numeric original tolerances; report teacher/actor drift separately. Preserve original prereg and quality acceptance requirements, no subset/retune, ND on ineligible reference. Pilots prior heldouts and no output from heldouts for tuning. No quality from producer gates, physical/Auto/deployment claims excluded."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-WG-RVA07-F9-R-QUALITY.md",
+      "assessed_commit": "e82abe3c5616e2c68c4a08c599611e12a19dea05",
+      "acceptance_scope": "private_Q01_R80_R_only_six_seeds_software_worker_resident_critic_actor_quality_independent_fp64_reference_no_physical_speed_auto_production"
     },
     {
       "wp_id": "WP-P13-WG-RVA05A-F1-COMPOSE-SESSION",

@@ -54,7 +54,8 @@
       "2026-12-25": 4,
       "2026-12-26": 8,
       "2026-12-27": 29,
-      "2026-12-28": 15
+      "2026-12-28": 15,
+      "2026-12-29": 1
     }
   },
   "audit_reference": {
@@ -9521,12 +9522,16 @@
         "WP-P13-WG-RVC04-F7-C-TERM"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && node --test tests/unit/f7/*webgpu*test.ts && npm --prefix web run typecheck && npm --prefix web run build && python -m pytest -q tests/performance/webgpu_rvc_component_native/correction/test_d2.py && RVC_D2_RECEIPT=/tmp/wg-rvc-component-d2.json timeout 300s python tests/performance/webgpu_rvc_component_native/correction/browser.py && RVC_D2_RECEIPT=/tmp/wg-rvc-component-d2.json timeout 120s python tests/performance/webgpu_rvc_component_native/correction/check.py",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/FASE_13_WEBGPU_RVC_TANH_ADENDO.md",
       "acceptance_requirements": [
         "Correção localizada C-only, exclusivamente saturação tanh finita corretamente arredondada em FP32 para |raw|>=10; manter signed zero, rejeição não finita, built-in em |raw|<10, semântica de derivada e identidade bitwise entre rollout e termo. Preservar todos os aceites, pins A1/D1 e reversões, sem alterar R/RB/R80/A5, produto, stable, EPI/MEPI, GPI, Auto ou dados móveis.",
         "F9 independente: validação estrutural/offline, depois exatamente uma célula nativa guard_h_+1 com fixture/contadores/discrete e comparador original A1, nenhuma tolerância alterada, DS 1e-9, 16 visitas, score/VJP e p/m/v imutável. D2 não é A2 nem aceite RVC05. A1 ND permanece, não repetir automaticamente; gate completo exige novo registro/autorização."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-WG-RVC05A-F7-C-TANH-SATURATION.md",
+      "assessed_commit": "00309d3668ff649e997965ecf8f3a50ef9c9bd71",
+      "acceptance_scope": "private_c_only_tanh_f32_saturation_d2_single_guard_h_plus_1_software_no_rvc05_acceptance_training_hardware"
     }
   ],
   "audit_history": [

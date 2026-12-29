@@ -88,6 +88,8 @@ jobs:
           run_stage governance python scripts/project_governance.py
           run_stage format python scripts/check_python_format.py
           run_stage lint python -m ruff check tests/performance/webgpu_rva_c_short
+          # Dedicated sanitized stage label and exit code; traceback stays private.
+          run_stage browser-import env -u PYTHONPATH python tests/performance/webgpu_rva_c_short/browser_gate.py --import-only
           run_stage fixtures python -m pytest -q tests/performance/webgpu_rva_c_short/test_gate.py
           run_stage f1 python -m pytest -q tests/unit/f1/test_optimal_webgpu_rva_c_session.py tests/unit/f1/test_optimal_webgpu_rva_actor_terms_session.py tests/unit/f1/test_optimal_webgpu_rva_r80_session.py tests/unit/f1/test_optimal_webgpu_rva_compose_session.py tests/unit/f1/test_optimal_webgpu_rva_session.py tests/unit/f1/test_rva_historical_portability.py
           run_stage f6 python -m pytest -q tests/unit/f6/test_webgpu_rva_c_reference.py tests/unit/f6/test_webgpu_rva_rb_reference.py tests/unit/f6/test_webgpu_rva_r80_reference.py tests/unit/f6/test_webgpu_rva_reference.py

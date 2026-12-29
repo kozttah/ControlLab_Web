@@ -12,10 +12,15 @@ import sys
 import tempfile
 import types
 
-from source_gate import ROOT, HERE, verify, need, sha
-from check_receipt import ROSTER, FAULTS, check_lane, pair, validate
-import derive_c
-from c_numeric import check_actor_epoch, GateError, ReferenceND
+# Literal script execution has only its own directory on sys.path; unlike
+# pytest it does not expose the checkout root. Import the exact pinned source,
+# not an optionally installed host package.
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+
+from source_gate import ROOT, HERE, verify, need, sha  # noqa:E402
+from check_receipt import ROSTER, FAULTS, check_lane, pair, validate  # noqa:E402
+import derive_c  # noqa:E402
+from c_numeric import check_actor_epoch, GateError, ReferenceND  # noqa:E402
 
 OLD = ROOT / "tests/performance/webgpu_rva_actor_quality"
 RB = ROOT / "tests/performance/webgpu_rva_rb_short"
@@ -324,4 +329,11 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    # The import-only route exercises the exact CLI bootstrap without
+    # loading the browser, starting a worker, or creating a gate receipt.
+    if sys.argv[1:] == ["--import-only"]:
+        print("rvc07-import-ok")
+    elif not sys.argv[1:]:
+        main()
+    else:
+        raise SystemExit("unsupported RVC07 command arguments")

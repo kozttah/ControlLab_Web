@@ -24,6 +24,24 @@ from test_c_numeric import (  # noqa:E402,F401
 )
 
 
+def test_literal_cli_import_without_pythonpath(tmp_path):
+    env = os.environ.copy()
+    env.pop("PYTHONPATH", None)
+    receipt = tmp_path / "unused.json"
+    env["RVC_SHORT_RECEIPT"] = str(receipt)
+    result = subprocess.run(
+        [sys.executable, str(sg.HERE / "browser_gate.py"), "--import-only"],
+        cwd=sg.ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    assert result.stdout == "rvc07-import-ok\n"
+    assert not receipt.exists()
+
+
 def test_exact_history_and_bundle_pins(tmp_path):
     v = sg.verify(environment=False)
     need = sg.need

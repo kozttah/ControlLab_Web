@@ -55,7 +55,7 @@
       "2026-12-26": 8,
       "2026-12-27": 29,
       "2026-12-28": 15,
-      "2026-12-29": 2
+      "2026-12-29": 3
     }
   },
   "audit_reference": {
@@ -9481,12 +9481,16 @@
         "WP-P13-WG-RVC02-F1-C-SESSION"
       ],
       "acceptance_cmd": "python scripts/project_governance.py && node --test tests/unit/f7/*webgpu*test.ts && npm --prefix web run typecheck && npm --prefix web run build",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/FASE_13_WEBGPU_RVC_CONTINUACAO.md",
       "acceptance_requirements": [
         "Trilha privada experimental Q01 C/RBC, sem mudança de matemática, A5/R80/RB/históricos, produto, stable, Auto, EPI/MEPI, GPI, hardware, desempenho, qualidade longa ou D/E. Nenhum dado móvel. F9 independente e revisão prospectiva literal conforme adendo; novos paths somente. Não expandir seam histórica sem adendo, preservar 273 pins A5 e reversões; não executar native sem prereg e autorização específica.",
         "Source próprio u40/selo/teacher handoff residente, C amostra e computa grad detached no mesmo snapshot que RB origens. R,B,C ordem unitária, única Adam, zero grad skip p/m/v/clock, Nvis0 recusa. Prova de atomicidade epoch1/2 e cancel/loss/readback inválido, handles e source cleanup, reserva 96MiB e cap−1, buffer lifetimes/blocos bounded. Sem CPU per-batch readback/optimizer ou source/teacher upload. Novo módulo privado sem modificar RB/Auto/rotas antigas. Offline estrutura/Node somente, native no F9 seguinte."
-      ]
+      ],
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-WG-RVC06-F7-C-RESIDENT.md",
+      "assessed_commit": "8afe70eda6ff4cd47ec063f8e370a51bb79a9445",
+      "acceptance_scope": "private_q01_C_RBC_resident_composed_frozen_critic_single_adam_structural_mock_build_no_native_training_hardware_speed_quality_auto"
     },
     {
       "wp_id": "WP-P13-WG-RVC07-F9-C-SHORT",

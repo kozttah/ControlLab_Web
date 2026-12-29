@@ -1,0 +1,29 @@
+{
+  "wp_id": "WP-P13-WG-RVC05-F9-C-COMPONENT-NATIVE",
+  "front": "f9-integration-qa",
+  "phase": "V2.0-Phase-13",
+  "title": "Gate nativo isolado de rollout e score/VJP C",
+  "allowed_paths": [
+    "tests/performance/webgpu_rvc_component_native/",
+    ".github/workflows/wg-rvc-component-native.yml",
+    "docs/audits/FASE_13_WEBGPU_RVC_COMPONENT_PRE_REGISTRO.md",
+    "docs/audits/evidence/WG_RVC_COMPONENT/",
+    "docs/audits/handoffs/WP-P13-WG-RVC05-F9-C-COMPONENT-NATIVE.md",
+    ".github/workflows/wg-rvc-component-a2.yml",
+    "docs/audits/FASE_13_WEBGPU_RVC_COMPONENT_A2_PRE_REGISTRO.md"
+  ],
+  "dependencies": [
+    "WP-P13-WG-RVC03-F7-C-ROLLOUT",
+    "WP-P13-WG-RVC04-F7-C-TERM",
+    "WP-P13-WG-RVC01-F6-C-ORACLE",
+    "WP-P13-WG-RVC05A-F7-C-TANH-SATURATION"
+  ],
+  "acceptance_cmd": "python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/performance/webgpu_rvc_component_native/full_a2/test_a2.py && npm --prefix web run typecheck && npm --prefix web run build && RVC_COMPONENT_RECEIPT=/tmp/wg-rvc-component-a2.json timeout 1800s python tests/performance/webgpu_rvc_component_native/full_a2/entry.py browser && RVC_COMPONENT_RECEIPT=/tmp/wg-rvc-component-a2.json timeout 120s python tests/performance/webgpu_rvc_component_native/full_a2/entry.py check",
+  "status": "PENDING",
+  "origin_ref": "docs/architecture/FASE_13_WEBGPU_RVC_CONTINUACAO.md",
+  "acceptance_requirements": [
+    "Trilha privada experimental Q01 C/RBC, sem mudança de matemática, A5/R80/RB/históricos, produto, stable, Auto, EPI/MEPI, GPI, hardware, desempenho, qualidade longa ou D/E. Nenhum dado móvel. F9 independente e revisão prospectiva literal conforme adendo; novos paths somente. Não expandir seam histórica sem adendo, preservar 273 pins A5 e reversões; não executar native sem prereg e autorização específica.",
+    "Pré-registro fixado antes native, candidate/tree/source/lock/fixture/bundle/observer/cap; explicitamente congelar roster mínimo em adendo §4: terminal vazio, invalid, endpoint, H16, mixed, tails 62/63/64, 1024, C não hinge, semiamplitudes, FD suaves, zero grad/momentos, RBC per-term, guard, cap−1 e erros. Dedicated Worker software native actual; comparação trajetória independente e local detached separadas raw64/represented64/ordered32/stock, ordem/flags/denominador exatos, TOL64/TOL32 herdadas, DS híbrido 1e-9. Sem treino/epoch/critic u40. Fail-stop ND ou changes_requested, sanitização e cleanup; nenhuma nova execução automática.",
+    "A2 autorizado em 28/12 23:59 BRT: um native do roster A1 de 15 células/2297 visitas, preservando A1 ND e D2 aceito. Somente 2 bundles C corrigidos, 30 shaders reversíveis, 105 idênticos; mesmos fixtures, oráculos, critérios, sem retry automático."
+  ]
+}

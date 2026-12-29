@@ -1,0 +1,103 @@
+name: Private RVC07 D1 isolated first-profile diagnostic
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: wg-rva-c-short
+  cancel-in-progress: false
+env:
+  CANDIDATE_SHA: 83ca85309aa7f088e4e985a1f8e30fb4878303d7
+  CANDIDATE_TREE: 5bd94041122f3113ffad7c1a16bc81c4351544be
+  RVC_SHORT_SOURCE_MANIFEST: 69831a835e9c34c6630f157d6694c200811efec019d270cc678e5c0754b3258b
+  OPENBLAS_NUM_THREADS: "1"
+  OMP_NUM_THREADS: "1"
+  RUSTUP_TOOLCHAIN: "1.100.1"
+jobs:
+  software:
+    if: github.repository == 'kozttah/ControlLab_Web' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 220
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ env.CANDIDATE_SHA }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "24.22.1"
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.12.14"
+      - name: Exact A2 source, isolated C lean diagnostic (not acceptance)
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          export RVA_COMPOSE_SETUP_STARTED="$(date +%s)"
+          export RVC_SHORT_RECEIPT=/tmp/wg-rva-c-short.json
+          public="$RUNNER_TEMP/rvc07-public"
+          mkdir "$public"
+          printf '{"stage":"source","success":false}\n' > "$public/status.json"
+          trap 'rm -f "$RUNNER_TEMP"/rvc07-*.private.log /tmp/wg-rva-c-short.json' EXIT
+          [[ "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ && "$CANDIDATE_TREE" =~ ^[0-9a-f]{40}$ && "$RVC_SHORT_SOURCE_MANIFEST" =~ ^[0-9a-f]{64}$ ]]
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          test "$(git write-tree)" = "$CANDIDATE_TREE"
+          git merge-base --is-ancestor "$CANDIDATE_SHA" "$GITHUB_SHA"
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse "$GITHUB_SHA^{commit}")" = "$GITHUB_SHA"
+          test "$(sha256sum tests/performance/webgpu_rva_c_short/SOURCE_SHA256.txt | cut -d' ' -f1)" = "$RVC_SHORT_SOURCE_MANIFEST"
+          sha256sum -c tests/performance/webgpu_rva_c_short/SOURCE_SHA256.txt > "$RUNNER_TEMP/rvc07-source.private.log" 2>&1
+          git diff --quiet HEAD
+          python - <<'PY'
+          import json,os,subprocess
+          for state in (json.load(open("PROJECT_STATE.json")),json.loads(subprocess.check_output(["git","show",os.environ["GITHUB_SHA"]+":PROJECT_STATE.json"]))):
+              rows={r["wp_id"]:r for r in state["work_packages"]}
+              wp=rows["WP-P13-WG-RVC07-F9-C-SHORT"]
+              assert wp["status"]=="PENDING"
+              assert all(rows[d]["status"]=="ACCEPTED_BY_F9" for d in wp["dependencies"])
+          PY
+          run_stage(){
+            local stage="$1"; shift; local rc=0
+            printf '{"stage":"%s","success":false}\n' "$stage" > "$public/status.json"
+            "$@" > "$RUNNER_TEMP/rvc07-$stage.private.log" 2>&1 || rc=$?
+            if [ "$rc" -ne 0 ]; then
+              printf '{"stage":"%s","returncode":%d,"success":false}\n' "$stage" "$rc" > "$public/status.json"
+              if [ -f "$RVC_SHORT_RECEIPT" ] && [ "$(stat -c '%s' "$RVC_SHORT_RECEIPT")" -le 1048576 ]; then cp "$RVC_SHORT_RECEIPT" "$public/receipt.json"; fi
+              echo "RVC07 stage $stage failed; private log withheld"
+              exit "$rc"
+            fi
+          }
+          run_stage dependencies python -m pip install -r scripts/requirements-ci.lock -r scripts/requirements-browser.lock
+          run_stage browser-install python -m playwright install --with-deps chromium
+          run_stage rustup rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target wasm32-unknown-unknown
+          run_stage npm-ci npm --prefix web ci
+          run_stage governance python scripts/project_governance.py
+          run_stage format python scripts/check_python_format.py
+          run_stage lint python -m ruff check tests/performance/webgpu_rva_c_short
+          # Dedicated sanitized stage label and exit code; traceback stays private.
+          run_stage browser-import env -u PYTHONPATH python tests/performance/webgpu_rva_c_short/browser_gate.py --import-only
+          run_stage fixtures python -m pytest -q tests/performance/webgpu_rva_c_short/test_gate.py
+          run_stage f1 python -m pytest -q tests/unit/f1/test_optimal_webgpu_rva_c_session.py tests/unit/f1/test_optimal_webgpu_rva_actor_terms_session.py tests/unit/f1/test_optimal_webgpu_rva_r80_session.py tests/unit/f1/test_optimal_webgpu_rva_compose_session.py tests/unit/f1/test_optimal_webgpu_rva_session.py tests/unit/f1/test_rva_historical_portability.py
+          run_stage f6 python -m pytest -q tests/unit/f6/test_webgpu_rva_c_reference.py tests/unit/f6/test_webgpu_rva_rb_reference.py tests/unit/f6/test_webgpu_rva_r80_reference.py tests/unit/f6/test_webgpu_rva_reference.py
+          run_stage old-new-node bash -ec 'node --test tests/unit/f7/*webgpu*test.ts'
+          diagnostic="$RUNNER_TEMP/rvc07-d1-code"
+          mkdir "$diagnostic"
+          for file in diagnose.py test_diagnostic.py; do
+            git show "$GITHUB_SHA:tests/performance/webgpu_rvc07_d1/$file" > "$diagnostic/$file"
+            test "$(git hash-object "$diagnostic/$file")" = "$(git rev-parse "$GITHUB_SHA:tests/performance/webgpu_rvc07_d1/$file")"
+          done
+          run_stage d1-smoke python -B "$diagnostic/test_diagnostic.py"
+          run_stage typecheck npm --prefix web run typecheck
+          run_stage build npm --prefix web run build
+          export D1_RECEIPT="$public/diagnostic.json"
+          run_stage diagnostic env -u PYTHONPATH python -B "$diagnostic/diagnose.py"
+          printf '{"stage":"complete","success":true,"diagnostic_only":true,"accepted":false}\n' > "$public/status.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: wg-rvc07-d1-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/rvc07-public/
+          if-no-files-found: warn
+          retention-days: 7

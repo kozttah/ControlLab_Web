@@ -3,6 +3,7 @@
  * caller owns the device and the epoch transaction. */
 import {RVIError,type Buffer,type Device,type Encoder,type Reason} from "./optimal_webgpu_rvi_kernel.ts";
 import {prepareActorRShaders,ACTOR_R_PARAMS as P} from "./optimal_webgpu_actor_r.ts";
+import {ACTOR_C_TANH_WGSL} from "./optimal_webgpu_actor_c_tanh.ts";
 
 const B=64,H=16,W=21,MAX=B*H,PROGRESS=56,STORAGE=128;
 export const C_ROLLOUT_LAYOUT=Object.freeze({
@@ -74,7 +75,7 @@ export function prepareActorCRolloutShader(vjp:string,graphNodes:number,rows:num
  const original=prepareActorRShaders(true).actor_forward_vjp;
  let actor=between(original," var x:array<f32,6>;"," var loss=0.;");
  actor=replaceOnce(actor,"x[i]=teacher[9u*row+i];",`x[i]=(state[i]-model[${graphNodes+24}u+i])/model[${graphNodes+30}u+i];`);
- const head=between(original,"  var raw=net[336u+k];","let target_u=teacher");
+ const head=replaceOnce(between(original,"  var raw=net[336u+k];","let target_u=teacher"),"y[k]=tanh(raw);","y[k]=actor_c_tanh(raw);");
  // Keep the exact f32 scalar RK weighted endpoint from the accepted physics.
  const rk=between(vjp," var y:State;for(var i=0u;i<6u;i++){y[i]=x[i]+dt*(","\n dm=min(dm,margin(y,false));");
  const controls=`
@@ -121,7 +122,7 @@ fn command(state:State)->Command{
 @group(0) @binding(3) var<storage,read> model:array<f32>;
 @group(0) @binding(5) var<storage,read_write> visits:array<u32>;
 ${controls}
-${types}${finite}${flow}${geometry}${hold}
+${types}${finite}${ACTOR_C_TANH_WGSL}${flow}${geometry}${hold}
 @compute @workgroup_size(64) fn actor_c_rollout(@builtin(global_invocation_id) id:vec3u){
  let j=id.x;if(j>=64u){return;}let n=count();let base=j*336u;
  // Every slot and tail is canonical zero before any new visit.

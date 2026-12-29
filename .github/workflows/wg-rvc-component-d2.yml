@@ -1,0 +1,116 @@
+name: Private RVC05 D2 isolated correction gate
+on:
+  workflow_dispatch:
+    inputs:
+      candidate_sha:
+        description: Reviewed immutable diagnostic candidate commit
+        required: true
+        type: string
+      candidate_tree:
+        description: Reviewed immutable diagnostic tree
+        required: true
+        type: string
+      source_manifest:
+        description: Reviewed diagnostic source SHA256
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: wg-rvc-component-d2
+  cancel-in-progress: false
+env:
+  CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+  CANDIDATE_TREE: ${{ inputs.candidate_tree }}
+  RVC_D2_SOURCE_MANIFEST: ${{ inputs.source_manifest }}
+  OPENBLAS_NUM_THREADS: "1"
+  OMP_NUM_THREADS: "1"
+  RUSTUP_TOOLCHAIN: "1.100.1"
+jobs:
+  software:
+    if: github.repository == 'kozttah/ControlLab_Web' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ env.CANDIDATE_SHA }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "24.22.1"
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.12.14"
+      - name: Single frozen guard_h_+1 correction only
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          d=tests/performance/webgpu_rvc_component_native/correction
+          export RVC_D2_RECEIPT=/tmp/wg-rvc-component-d2.json
+          public="$RUNNER_TEMP/rvc05-d2-public"
+          mkdir "$public"
+          printf '{"stage":"source","success":false}\n' > "$public/status.json"
+          trap 'rm -f "$RUNNER_TEMP"/rvc05-d2-*.private.log /tmp/wg-rvc-component-d2.json' EXIT
+          [[ "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ && "$CANDIDATE_TREE" =~ ^[0-9a-f]{40}$ && "$RVC_D2_SOURCE_MANIFEST" =~ ^[0-9a-f]{64}$ ]]
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          test "$(git write-tree)" = "$CANDIDATE_TREE"
+          git merge-base --is-ancestor "$CANDIDATE_SHA" "$GITHUB_SHA"
+          test "$(git show "$GITHUB_SHA":.github/workflows/wg-rvc-component-d2.yml | sha256sum | cut -d' ' -f1)" = "$(sha256sum .github/workflows/wg-rvc-component-d2.yml | cut -d' ' -f1)"
+          test "$(sha256sum "$d/SOURCE_SHA256.txt" | cut -d' ' -f1)" = "$RVC_D2_SOURCE_MANIFEST"
+          sha256sum -c "$d/SOURCE_SHA256.txt" > "$RUNNER_TEMP/rvc05-d2-source.private.log" 2>&1
+          git diff --quiet HEAD
+          python - <<'PY'
+          import json,os,subprocess
+          for state in (json.load(open("PROJECT_STATE.json")),json.loads(subprocess.check_output(["git","show",os.environ["GITHUB_SHA"]+":PROJECT_STATE.json"]))):
+              rows={r["wp_id"]:r for r in state["work_packages"]}
+              wp=rows["WP-P13-WG-RVC05-F9-C-COMPONENT-NATIVE"]
+              assert wp["status"]=="PENDING"
+              row=rows["WP-P13-WG-RVC05A-F7-C-TANH-SATURATION"]
+              assert row["status"]=="PENDING" and all(rows[d]["status"]=="ACCEPTED_BY_F9" for d in row["dependencies"])
+              assert all(rows[d]["status"]=="ACCEPTED_BY_F9" for d in wp["dependencies"])
+          PY
+          run_stage(){
+            local stage="$1"; shift; local rc=0
+            printf '{"stage":"%s","success":false}\n' "$stage" > "$public/status.json"
+            "$@" > "$RUNNER_TEMP/rvc05-d2-$stage.private.log" 2>&1 || rc=$?
+            if [ "$rc" -ne 0 ]; then
+              printf '{"stage":"%s","returncode":%d,"success":false}\n' "$stage" "$rc" > "$public/status.json"
+              if [ -f "$RVC_D2_RECEIPT" ] && [ "$(stat -c '%s' "$RVC_D2_RECEIPT")" -le 65536 ]; then cp "$RVC_D2_RECEIPT" "$public/receipt.json"; fi
+              echo "RVC05 D2 stage $stage failed; private log withheld"
+              exit "$rc"
+            fi
+          }
+          run_stage dependencies python -m pip install -r scripts/requirements-ci.lock -r scripts/requirements-browser.lock
+          run_stage browser-install python -m playwright install --with-deps chromium
+          run_stage rustup rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target wasm32-unknown-unknown
+          run_stage npm-ci npm --prefix web ci
+          run_stage governance python scripts/project_governance.py
+          run_stage format python scripts/check_python_format.py
+          run_stage lint python -m ruff check "$d"
+          run_stage node bash -c 'node --test tests/unit/f7/*webgpu*test.ts'
+          run_stage typecheck npm --prefix web run typecheck
+          run_stage build npm --prefix web run build
+          run_stage offline python -m pytest -q "$d/test_d2.py"
+          run_stage native timeout 300s python "$d/browser.py"
+          run_stage receipt timeout 120s python "$d/check.py"
+          python - <<'PY'
+          import json,os,shutil
+          from pathlib import Path
+          out=Path(os.environ["RUNNER_TEMP"])/"rvc05-d2-public"
+          p=Path(os.environ["RVC_D2_RECEIPT"])
+          assert p.is_file() and p.stat().st_size<=65536
+          r=json.loads(p.read_text())
+          assert r["stage"]=="correction_complete" and r["success"] is True and r["scope"]=="single_cell_correction_not_rvc05_acceptance"
+          shutil.copyfile(p,out/"receipt.json")
+          (out/"status.json").write_text(json.dumps({"stage":"correction_complete","success":True,"scope":"single_cell_correction_not_rvc05_acceptance"})+"\n")
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: wg-rvc-component-d2-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/rvc05-d2-public/
+          if-no-files-found: warn
+          retention-days: 7

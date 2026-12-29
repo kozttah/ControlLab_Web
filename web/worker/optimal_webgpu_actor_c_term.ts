@@ -2,6 +2,7 @@
  * all buffers are borrowed; no CPU value, gradient, denominator or fallback. */
 import {RVIError,type Buffer,type Device,type Encoder,type Reason} from "./optimal_webgpu_rvi_kernel.ts";
 import {prepareActorRShaders,ACTOR_R_PARAMS as P} from "./optimal_webgpu_actor_r.ts";
+import {ACTOR_C_TANH_WGSL} from "./optimal_webgpu_actor_c_tanh.ts";
 import {prepareActorVIScoreShader} from "./optimal_webgpu_actor_vi_score.ts";
 import {C_ROLLOUT_LAYOUT as L} from "./optimal_webgpu_actor_c_rollout.ts";
 
@@ -58,7 +59,7 @@ export function prepareActorCTermShaders(vjp:string,graphNodes:number,rows:numbe
  const old=prepareActorRShaders(true).actor_forward_vjp;
  let forwardBody=between(old," var x:array<f32,6>;"," var loss=0.;");
  forwardBody=replaceOnce(forwardBody,"x[i]=teacher[9u*row+i];",`x[i]=(physical_x[i]-model[${graphNodes+24}u+i])/model[${graphNodes+30}u+i];`);
- const yHead=replaceOnce(between(old,"  var raw=net[336u+k];","let target_u=teacher"),"y[k]=tanh(raw);","raw_y[k]=raw;y[k]=tanh(raw);");
+ const yHead=replaceOnce(between(old,"  var raw=net[336u+k];","let target_u=teacher"),"y[k]=tanh(raw);","raw_y[k]=raw;y[k]=actor_c_tanh(raw);");
  const vjpBody=between(old," for(var k=0u;k<14u;k++){var v=0.;for(var i=0u;i<2u;i++)"," if(!ok||!finite(loss)");
  const ctl=(mode:"read"|"read_write")=>storage(1,"ctl",mode,"u32");
  const init=`
@@ -72,7 +73,7 @@ ${progress()}${ctl("read")}${storage(2,"acc","read_write")}${helpers}
  const forward=`
 ${progress()}${ctl("read")}${storage(2,"rollout","read","u32")}${storage(3,"net","read")}${storage(4,"grad","read_write")}${storage(5,"score_in","read_write")}${storage(6,"model","read")}
 ${audit?storage(7,"witness","read_write","u32"):""}
-${helpers}${audit?auditBase:""}
+${helpers}${ACTOR_C_TANH_WGSL}${audit?auditBase:""}
 @compute @workgroup_size(64) fn actor_c_forward(@builtin(global_invocation_id) id:vec3u){
  let j=id.x;let n=tile_count();if(atomicLoad(&pr[4])!=0u){return;}
  if(ctl[65]>=16u||ctl[67]!=min(ctl[65]*64u,ctl[64])){fail_c();return;}

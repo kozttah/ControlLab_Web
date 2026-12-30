@@ -27,7 +27,7 @@ function scoreSource(){
 }
 /** Structural transaction fixture only. No GPU mathematical result is mocked
  * as evidence: F9 exercises the actual WGSL separately in RVB06. */
-function double(seed=0,options:{allocationFailure?:number;compileFailure?:boolean}={}){
+function double(seed=0,options:{allocationFailure?:number;compileFailure?:boolean;pipelineFailure?:string}={}){
  const [A,descent]=r80Roster(seed),L=r80HandoffProfile(seed).layout,created:Mem[]=[],events:{kind:string;name?:string;buffers?:Mem[];x?:number;dst?:Mem;src?:Mem;bytes?:number}[]=[];
  const source={split:mem(6*1632*4),current:mem(28*1632*4),active:mem(N*4),network:mem((3*PC+64)*4),model:mem((K+366)*4),physics:mem(2*(K+46)*4),metadata:mem(400*1632)};
  const score=scoreSource();f(source.model).set(score.stock.buffer);f(source.physics).set(score.physics);
@@ -39,7 +39,7 @@ function double(seed=0,options:{allocationFailure?:number;compileFailure?:boolea
   queue:{writeBuffer(b:Mem,o:number,a:ArrayBufferView){assert.ok((b.usage&8)!==0);events.push({kind:"write",dst:b,bytes:a.byteLength});new Uint8Array(b.data,o,a.byteLength).set(new Uint8Array(a.buffer,a.byteOffset,a.byteLength));},submit(c:(()=>void)[][]){events.push({kind:"submit"});c.flat().forEach(fn=>fn());}},
   createBuffer({size,usage}:{size:number;usage:number}){if(created.length===options.allocationFailure)throw Error("allocation");const b=mem(size,usage);created.push(b);events.push({kind:"new",dst:b,bytes:size});b.mapAsync=async()=>{events.push({kind:"map",src:b});};return b;},
   createShaderModule:()=>({getCompilationInfo:async()=>({messages:options.compileFailure?[{type:"error"}]:[]})}),createBindGroupLayout:()=>({}),createPipelineLayout:()=>({}),
-  createBindGroup:({entries}:{entries:{resource:{buffer:Mem}}[]})=>entries.map(e=>e.resource.buffer),createComputePipelineAsync:async({compute}:{compute:{entryPoint:string}})=>compute.entryPoint,
+  createBindGroup:({entries}:{entries:{resource:{buffer:Mem}}[]})=>entries.map(e=>e.resource.buffer),createComputePipelineAsync:async({compute}:{compute:{entryPoint:string}})=>{events.push({kind:"compile",name:compute.entryPoint});if(compute.entryPoint===options.pipelineFailure)throw Error("pipeline");return compute.entryPoint;},
   createCommandEncoder(){
    const commands:(()=>void)[]=[];return {beginComputePass(){
     let name="",b:Mem[]=[];return {setPipeline(s:string){name=s;},setBindGroup(_i:number,group:Mem[]){b=group;binding.set(name,b);},dispatchWorkgroups(x:number){
@@ -98,7 +98,13 @@ test("RVC structural zero epoch, both seeds and losses, one Adam and no minibatc
   const g=double(seed),h=new ResidentCHandoff(g.lease,seed,MAX,audit);await h.init();const pre=await h.preseal(),inp=inputs(g,pre),ticket=h.transfer(inp.criticHash,inp.teacherHash);
   assert.throws(()=>claimNativeTeacher(ticket as never,g.device,inp.criticHash,inp.teacherHash,seed),reason("unsupported_profile"));
   let blocks=0;const opt={maxBytes:MAX,audit,...(audit?{onAuditBlock:async(_epoch:number,_block:number,w:Uint32Array)=>{assert.equal(w.byteLength,CL.auditBytes);blocks++;}}:{})};
-  const r=ResidentActorC.fromResidentTeacher(seed,mode,g.device,inp,opt,ticket);await r.init();
+  const r=ResidentActorC.fromResidentTeacher(seed,mode,g.device,inp,opt,ticket);
+  const compileStart=g.events.length;await r.init();
+  const compiled=g.events.slice(compileStart).filter(e=>e.kind==="compile").map(e=>e.name);
+  assert.equal(compiled.length,(audit?23:20)-(mode==="C"?1:0));
+  assert.equal(r.counters.pipelineCreates,compiled.length);
+  assert.equal(compiled.filter(name=>name==="actor_vi_score").length,mode==="RBC"?1:0);
+  assert.equal(compiled.filter(name=>name==="actor_c_score").length,1);
   assert.throws(()=>ResidentActorC.fromResidentTeacher(seed,mode,g.device,inp,opt,ticket),reason("unsupported_profile"));
   const order=Uint32Array.from({length:g.A},(_,i)=>i);
   for(let ep=1;ep<=2;ep++){
@@ -144,5 +150,16 @@ test("RVC typed claim closes partially allocated/compiled buffers, rejects dupli
   else if(fail==="stale"){g.expire();assert.throws(()=>ResidentActorC.fromResidentTeacher(0,"C",g.device,inp,{maxBytes:MAX,audit:false},ticket),reason("closed"));}
   else{const r=ResidentActorC.fromResidentTeacher(0,"C",g.device,inp,{maxBytes:MAX,audit:false},ticket);cfg.compileFailure=true;await assert.rejects(r.init(),reason("compute_failed"));assert.ok(r.isClosed);}
   h.close();assert.ok(g.created.every(b=>b.destroyCalls===1));assert.ok(Object.values(g.source).every(b=>b.destroyCalls===0));
+ }
+});
+
+test("C omission does not depend on the VI evaluator and preserves cleanup on relevant pipeline failures",async()=>{
+ for(const [mode,failure,success] of [["C","actor_vi_score",true],["RBC","actor_vi_score",false],["C","actor_c_score",false],["RBC","actor_c_score",false]] as const){
+  const g=double(0,{pipelineFailure:failure}),h=new ResidentCHandoff(g.lease,0,MAX,false);await h.init();
+  const pre=await h.preseal(),inp=inputs(g,pre);
+  const r=ResidentActorC.fromResidentTeacher(0,mode,g.device,inp,{maxBytes:MAX,audit:false},h.transfer(inp.criticHash,inp.teacherHash));
+  if(success){await r.init();assert.equal(r.counters.pipelineCreates,19);await r.trainEpoch(Uint32Array.from({length:g.A},(_,i)=>i));}
+  else{await assert.rejects(r.init(),reason("compute_failed"));assert.ok(r.isClosed);}
+  r.close();h.close();assert.ok(g.created.every(b=>b.destroyCalls===1));assert.ok(Object.values(g.source).every(b=>b.destroyCalls===0));
  }
 });

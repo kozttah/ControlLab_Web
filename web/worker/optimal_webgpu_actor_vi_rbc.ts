@@ -216,12 +216,15 @@ export class ResidentActorC {
     const bind=this.device.createBindGroup({layout,entries:names.map((name,binding)=>({binding,resource:{buffer:name==="model"?this.source.model:this.buffer(name)}}))});
     const pipeline=await wait(this.device.createComputePipelineAsync({layout:pipelineLayout,compute:{module,entryPoint:entry}}));check();this.ops.set(entry,{pipeline,bind});this.counters.pipelineCreates++;
    }
-   const score=await wait(createActorVIScore(this.device,{graphNodes:90,vjp:this.source.vjp,model:this.source.model,physics:this.source.physics,input:this.buffer("scoreInput"),output:this.buffer("scoreOut"),guard:this.buffer("guardMeta")},{signal:this.signal,timeoutMs:this.initTimeoutMs,check:()=>this.check()}));
-   this.score=score;check();
+   // C-only uses the term evaluator; the separate VI score is exclusive to R+B+C.
+   if(this.mode==="RBC"){
+    const score=await wait(createActorVIScore(this.device,{graphNodes:90,vjp:this.source.vjp,model:this.source.model,physics:this.source.physics,input:this.buffer("scoreInput"),output:this.buffer("scoreOut"),guard:this.buffer("guardMeta")},{signal:this.signal,timeoutMs:this.initTimeoutMs,check:()=>this.check()}));
+    this.score=score;check();
+   }
    const b=(name:string)=>this.buffer(name),base={graphNodes:90,rows:this.rows,vjp:this.source.vjp,model:this.source.model,physics:this.source.physics,progress:b("progress"),network:b("network"),rollout:b("rollout"),rolloutControl:b("rolloutControl")},opt={signal:this.signal,timeoutMs:this.initTimeoutMs,check:()=>this.check()};
    this.rollout=await wait(createActorCRollout(this.device,{...base,origins:b("teacher"),permutation:b("permutation")},opt));check();
    this.term=await wait(createActorCTerm(this.device,{...base,rowGB:b("rowGB"),rowStats:b("rowStats"),cAccumulator:b("cAccumulator"),reduced:b("reduced"),scoreInput:b("scoreInput"),scoreOut:b("scoreOut"),guardMeta:b("guardMeta"),...(this.audit?{audit:b("audit")}:{})},opt));check();
-   this.counters.pipelineCreates+=score.counters.pipelineCreates+this.rollout.counters.pipelineCreates+this.term.counters.pipelineCreates;this.initialized=true;
+   this.counters.pipelineCreates+=(this.score?.counters.pipelineCreates??0)+this.rollout.counters.pipelineCreates+this.term.counters.pipelineCreates;this.initialized=true;
   });
  }
  private async map(wait:<T>(p:Promise<T>)=>Promise<T>,check:()=>void,name:string,n:number):Promise<ArrayBuffer>{
@@ -263,7 +266,7 @@ export class ResidentActorC {
   return {previous,clock};
  }
  async trainEpoch(order:Uint32Array):Promise<ActorCCheckpoint>{
-  this.check();ensure(this.initialized&&!this.busy&&this.score&&order instanceof Uint32Array&&order.length===this.rows&&order.every(v=>v<this.rows)&&new Set(order).size===this.rows);
+  this.check();ensure(this.initialized&&!this.busy&&(this.mode==="C"||this.score)&&order instanceof Uint32Array&&order.length===this.rows&&order.every(v=>v<this.rows)&&new Set(order).size===this.rows);
   ensure(this.clock+24<=48&&this.epoch<EPOCHS);const permutation=order.slice();
   return this.bounded(this.timeoutMs,async(wait,check)=>{
    const p=new Uint32Array(W),f=new Float32Array(p.buffer);p[0]=this.rows;p[2]=p[3]=this.clock;f[10]=1e30;p[38]=tag(this.mode);

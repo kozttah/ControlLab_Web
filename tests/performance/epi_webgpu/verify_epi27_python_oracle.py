@@ -186,7 +186,9 @@ def eval_critic(w: list[float], offset: int, phi: list[float], B: int) -> float:
     return 0.0 if s <= 0.0 else (min(1.0, s))
 
 
-def eval_actor(spec: dict[str, Any], theta: list[float], offset: int, phi: list[float], B: int) -> list[float]:
+def eval_actor(
+    spec: dict[str, Any], theta: list[float], offset: int, phi: list[float], B: int
+) -> list[float]:
     m = int(spec["m"])
     u_norm = []
     for a in range(m):
@@ -215,7 +217,9 @@ def is_in_target(spec: dict[str, Any], x: list[float]) -> bool:
     return all(abs(v) <= r for v in x)
 
 
-def integrate_one_step(spec: dict[str, Any], x: list[float], u: list[float]) -> tuple[list[float], float]:
+def integrate_one_step(
+    spec: dict[str, Any], x: list[float], u: list[float]
+) -> tuple[list[float], float]:
     dt = float(spec["dt"])
     substeps = int(spec.get("substeps", 4))
     h = dt / substeps
@@ -246,7 +250,9 @@ def integrate_one_step(spec: dict[str, Any], x: list[float], u: list[float]) -> 
             k3, _ = rhs_and_cost(x3)
             x4 = [cur[i] + h * k3[i] for i in range(d)]
             k4, _ = rhs_and_cost(x4)
-            cur = [cur[i] + (h / 6.0) * (k1[i] + 2.0 * k2[i] + 2.0 * k3[i] + k4[i]) for i in range(d)]
+            cur = [
+                cur[i] + (h / 6.0) * (k1[i] + 2.0 * k2[i] + 2.0 * k3[i] + k4[i]) for i in range(d)
+            ]
         _, r1 = rhs_and_cost(cur)
         stage_cost = 0.5 * dt * (r0 + r1)
         return cur, stage_cost
@@ -299,15 +305,23 @@ def load_payload(file_path: Path) -> dict[str, Any]:
     if file_path.suffix.lower() == ".zip":
         with zipfile.ZipFile(file_path, "r") as zf:
             names = zf.namelist()
-            target_name = next(
-                (n for n in names if n.endswith("bellman_research_export.json")),
-                None,
-            ) or next(
-                (n for n in names if n.endswith("bellman_export.json")),
-                None,
-            ) or next(
-                (n for n in names if n.endswith(".json") and "manifest" not in n and "summary" not in n),
-                None,
+            target_name = (
+                next(
+                    (n for n in names if n.endswith("bellman_research_export.json")),
+                    None,
+                )
+                or next(
+                    (n for n in names if n.endswith("bellman_export.json")),
+                    None,
+                )
+                or next(
+                    (
+                        n
+                        for n in names
+                        if n.endswith(".json") and "manifest" not in n and "summary" not in n
+                    ),
+                    None,
+                )
             )
             if target_name is None:
                 raise ValueError(f"Nenhum JSON de exportação encontrado em {file_path}")
@@ -322,11 +336,15 @@ def verify_export(file_path: Path) -> dict[str, Any]:
     if data.get("evaluationMode") != "fitted_bellman":
         raise AssertionError(f"evaluationMode != fitted_bellman: {data.get('evaluationMode')}")
     if data.get("criticTrainingSource") != "fitted_bellman":
-        raise AssertionError(f"criticTrainingSource != fitted_bellman: {data.get('criticTrainingSource')}")
+        raise AssertionError(
+            f"criticTrainingSource != fitted_bellman: {data.get('criticTrainingSource')}"
+        )
 
     counters = data.get("counters", {})
     if counters.get("training_full_rollouts", -1) != 0:
-        raise AssertionError(f"training_full_rollouts != 0: {counters.get('training_full_rollouts')}")
+        raise AssertionError(
+            f"training_full_rollouts != 0: {counters.get('training_full_rollouts')}"
+        )
     if counters.get("gating_full_rollouts", -1) != 0:
         raise AssertionError(f"gating_full_rollouts != 0: {counters.get('gating_full_rollouts')}")
 
@@ -435,7 +453,10 @@ def verify_export(file_path: Path) -> dict[str, Any]:
 
 def main(argv: list[str]) -> int:
     if len(argv) < 2:
-        print("Uso: python3 verify_epi27_python_oracle.py <arquivo.json|arquivo.zip> [...]", file=sys.stderr)
+        print(
+            "Uso: python3 verify_epi27_python_oracle.py <arquivo.json|arquivo.zip> [...]",
+            file=sys.stderr,
+        )
         return 2
     for arg in argv[1:]:
         p = Path(arg)

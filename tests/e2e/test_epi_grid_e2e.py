@@ -20,7 +20,9 @@ class QuietHandler(SimpleHTTPRequestHandler):
 
 
 def main() -> int:
-    srv = ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(QuietHandler, directory=str(DIST)))
+    srv = ThreadingHTTPServer(
+        ("127.0.0.1", 0), functools.partial(QuietHandler, directory=str(DIST))
+    )
     port = srv.server_address[1]
     thread = threading.Thread(target=srv.serve_forever, daemon=True)
     thread.start()
@@ -83,7 +85,9 @@ def main() -> int:
             epi_grid_disabled_4d = page.evaluate(
                 "() => Boolean(document.querySelector('#optimal-grid-solver-method option[value=\"epi_grid\"]')?.disabled)"
             )
-            assert not epi_grid_disabled_4d, "EPI em malha uniforme deve ficar habilitado para 4 estados"
+            assert not epi_grid_disabled_4d, (
+                "EPI em malha uniforme deve ficar habilitado para 4 estados"
+            )
             page.select_option("#optimal-grid-kind", "uniform")
             page.select_option("#optimal-grid-solver-method", "epi_grid")
             for idx in range(4):

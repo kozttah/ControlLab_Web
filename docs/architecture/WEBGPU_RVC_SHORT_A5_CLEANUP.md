@@ -1,0 +1,17 @@
+# RVC07 A5 — correção do executor e gate curto completo
+
+**Candidata prospectiva; não constitui aceite, nem execução autorizada por si só.**
+
+O diagnóstico A4 V2 no run 52828014037 (artifact 18272693193) registrou conclusão no Worker, 41 pacotes do crítico, 40 atualizações confirmadas, dois pacotes de ator, duas épocas verificadas e relógio Adam 48, sem erro de página. O primeiro bloqueio foi `source_quality / GateError / private roster`, após verificações da identidade e do ator, antes do replay independente da qualidade do crítico.
+
+O executor histórico `CStore.verify_epochs` verifica e remove os arquivos auditados, confirma o total e que a pasta `actor-audit` ficou vazia, mas mantém a pasta. A qualidade histórica exige precisamente os 82 arquivos privados de fronteira regulares, sem entrada adicional. O overlay em memória insere **uma linha** `self.spool.rmdir()` entre a checagem de vazio e o retorno. O hash do arquivo histórico e a unicidade da âncora são obrigatórios. A operação não é recursiva e recusa pasta não-vazia, symlink ou remoção impossível. Nenhum comparador, tolerância, fixture, código de produto ou shader muda.
+
+O workflow manual reconstrói a árvore histórica A4 (397 pins) e todos os pré-testes originais, preservando os dois guardas de finitude e 11 hashes dos bundles. O código de observação é o V2 exato, extraído da revisão imutável e validado por manifesto; o código da correção também é extraído e autenticado. Os manifests incluem todos os arquivos de cada adição (exceto o próprio manifesto) e há verificação estrita das listas adicionadas e árvores.
+
+O **mesmo** `main()` original continua dono dos oito perfis (seed 0/9, C/RBC, lean/audit) e três faults, da execução serial, da verificação de pares e do recibo independente. Os limites de tempo, 2 épocas, condições de falha, 24 tentativas/época, critérios de qualidade, auditoria de minibatches, pesos, precisão, memória e contadores continuam os mesmos. Não há ajuste de parâmetro ou fallback. A verificação do recibo do comando literal continua obrigatória.
+
+A observação envolve cada chamada de lane com o V2 e publica apenas o último estágio, perfil, contadores limitados e rótulos estáticos. O recibo original conserva todos os perfis finalizados; o campo `returned_lanes` do observador conta retornos das lanes, não aceites. A fase independent_checker separa a conclusão da lane da comparação final. Exceção terminal prevalece sem apagar a primeira exceção da lane. Nenhum buffer privado, traceback, dispositivo, parâmetro de rede, arquivo de auditoria ou log bruto é publicado. São permitidos apenas `status.json`, `receipt.json` (recibo sanitizado histórico) e `observation.json`.
+
+O teste offline executa lógica real de armazenamento/verificação do diretório e o guardião histórico de qualidade, com pacotes sintéticos e reporte numérico mockado, interrompendo antes da computação numérica. Para lean e audit, comprova a falha original, a passagem do guardião após correção, a recusa de entrada privada estranha, a recusa de spool não-vazio e de symlink. Também verifica observação terminal positiva/negativa. A prova é de engenharia; não substitui treinamento nativo ou replay científico.
+
+Se autorizado, dispachar uma única vez `wg-rva-c-short-a5.yml` com SHA, árvore e manifesto revisados. Exigir F9 independente ao término. Não promover Auto, não publicar correção de produto e não inferir qualidade, desempenho ou hardware a partir desta preparação.

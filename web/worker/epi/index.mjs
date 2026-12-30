@@ -115,4 +115,22 @@ export {
   buildBellmanScientificExport,
   importBellmanScientificExport,
 } from "./bellman_validation.mjs";
+export {
+  GRID_EPI_KERNEL_VERSION,
+  GRID_EPI_CONTROLLER_SCHEMA,
+  GRID_EPI_MAX_DIM,
+  GRID_EPI_MAX_NODES,
+  buildUniformAxis,
+  computeStrides,
+  estimateGridEpiBytes,
+  interpScalarGridND,
+  interpPolicyGridND,
+  prolongGridPopulation,
+  refineAdaptiveAxesND,
+  solveGridEPI,
+  simulateGridEpiEpisode,
+  serializeGridEpiController,
+  deserializeGridEpiController,
+} from "./grid_epi.mjs";
+
 

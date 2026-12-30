@@ -8,6 +8,7 @@
 
 import { probeOptimalWebGpu } from "./optimal_webgpu_capability.ts";
 import {
+  ARCHIVE_SCHEMA,
   adaptBellmanArchiveForRolloutReference,
   buildBellmanFrozenArchive,
   buildDetailedResearchExport,
@@ -19,21 +20,26 @@ import {
   createUserProblemSpec,
   deserializeArchive,
   deserializeBellmanArchive,
+  deserializeGridEpiController,
   estimateMeshfreeBytes,
   fitArchiveCriticsFP32,
   probeEpiPreviewCapability,
   sampleUserStates,
   serializeArchive,
   serializeBellmanArchive,
+  serializeGridEpiController,
   simulateBellmanMoeEpisode,
   simulateClosedLoopEpisode,
   simulateCriticEpisode,
+  simulateGridEpiEpisode,
   solveBellmanEPI,
+  solveGridEPI,
   solveMeshfreeEPI,
   type EpiBellmanGatingMode,
   type EpiCompiledUserSpec,
   type EpiEpisodeResult,
   type EpiFrozenArchive,
+  type EpiSerializedArchive,
   type EpiWorkbenchSelectorMode,
 } from "./epi/index.mjs";
 import {
@@ -575,6 +581,93 @@ function runBellmanModeSimulation(
   };
 }
 
+function runGridEpiSimulation(
+  controller: Record<string, unknown>,
+  config: EpiTrainingConfig,
+  initialStates: readonly (readonly number[])[],
+): EpiSimulationSummary {
+  const t0 = performance.now();
+  const staySteps = config.permanenceMode === "arrival_with_stay" ? config.staySteps : 0;
+  const runs: EpiNormalizedRun[] = [];
+  for (let i = 0; i < initialStates.length; i++) {
+    const x0 = Float64Array.from(initialStates[i]);
+    const ep = simulateGridEpiEpisode(controller, x0, {
+      substeps: config.substeps,
+      staySteps,
+      stayTolFactor: 1.05,
+      stayObjectiveMode:
+        config.stayCostInclusion === "include_in_objective" ? "include_stay_cost" : "admissibility_only",
+    }) as Record<string, unknown>;
+    const states = (ep.states as number[][]) ?? [Array.from(x0)];
+    const actions = (ep.actions as number[][]) ?? [];
+    const times = (ep.times as number[]) ?? [0];
+    const costVal = typeof ep.cost === "number" && Number.isFinite(ep.cost) ? ep.cost : null;
+    runs.push({
+      originIndex: i,
+      initialState: Array.from(x0),
+      mode: "champ",
+      status: String(ep.status ?? "timeout"),
+      reason: null,
+      outcomeClass: String(ep.outcome ?? ep.status ?? "timeout"),
+      arrived: ep.arrived === true,
+      cost: costVal,
+      arrivalCost: costVal,
+      stayCost: 0,
+      steps: Number(ep.steps ?? 0),
+      stayStrict: typeof ep.stayStrict === "boolean" ? ep.stayStrict : null,
+      stayTolerated: typeof ep.stayTolerated === "boolean" ? ep.stayTolerated : null,
+      asymptoticInvarianceCertified: false,
+      initialChanged: false,
+      switches: 0,
+      controlTotalVariation: Number(ep.controlTotalVariation ?? 0),
+      periodsIntegrated: Number(ep.steps ?? 0),
+      periodsSavedByReuse: 0,
+      continuationsReused: 0,
+      earlyPrunes: 0,
+      dynamicsEvaluations: Number(ep.steps ?? 0) * 4 * config.substeps,
+      criticCalls: 0,
+      confirmationsAccepted: 0,
+      confirmationsRejected: 0,
+      elapsedMs: Number(ep.elapsedMs ?? 0),
+      times,
+      states,
+      actions,
+      actorTimeline: actions.map(() => "Grid"),
+      regionTimeline: actions.map(() => 0),
+      switchSteps: [],
+      violatedConstraints: Array.isArray(ep.violatedConstraints)
+        ? (ep.violatedConstraints as string[])
+        : [],
+    });
+  }
+  const arrivedRuns = runs.filter((r) => r.arrived && r.cost !== null);
+  const meanCostArrived =
+    arrivedRuns.length > 0
+      ? arrivedRuns.reduce((acc, r) => acc + (r.cost ?? 0), 0) / arrivedRuns.length
+      : null;
+  const meanStepsArrived =
+    arrivedRuns.length > 0
+      ? arrivedRuns.reduce((acc, r) => acc + r.steps, 0) / arrivedRuns.length
+      : null;
+  return {
+    mode: "champ",
+    totalOrigins: runs.length,
+    arrivedCount: arrivedRuns.length,
+    stayStrictCount: runs.filter((r) => r.stayStrict === true).length,
+    stayToleratedCount: runs.filter((r) => r.stayTolerated === true).length,
+    violationCount: runs.filter((r) => r.violatedConstraints.length > 0).length,
+    meanCostArrived,
+    meanArrivalCostArrived: meanCostArrived,
+    meanStepsArrived,
+    totalSwitches: 0,
+    totalInitialChanges: 0,
+    totalPeriodsIntegrated: runs.reduce((acc, r) => acc + r.periodsIntegrated, 0),
+    totalPeriodsSaved: 0,
+    elapsedMs: performance.now() - t0,
+    runs,
+  };
+}
+
 export async function handleEpiWorkerRequest(
   request: EpiWorkerRequest,
   deps: EpiWorkerDependencies = {},
@@ -631,6 +724,124 @@ export async function handleEpiWorkerRequest(
       });
 
       const { spec, estimate } = prepareEpiEstimate(request.problem, request.config);
+
+      // WP-EPI-28: EPI em Malha (Uniforme e Adaptativa, d = 1..3, Bellman 1 passo, 0 rollouts no treino)
+      if (request.config.gridConfig) {
+        const gc = request.config.gridConfig;
+        const deviceDiag = await probeEpiDevice({ ...deps, signal: controller.signal });
+        const gridRes = (await solveGridEPI({
+          userProblem: spec,
+          gridKind: gc.gridKind,
+          nodesPerAxis: gc.nodesPerAxis,
+          policies: request.config.policies,
+          generations: request.config.generations,
+          evalSweeps: request.config.evalSweeps,
+          mutationRate: request.config.mutationRate,
+          mutationSigma: request.config.mutationSigma,
+          nSwitchParents: request.config.switchParents,
+          seed: request.config.seed,
+          substeps: request.config.substeps,
+          adaptiveTolerance: gc.adaptiveTolerance ?? 0.02,
+          maxRefinements: gc.maxRefinements ?? 2,
+          maxMemoryBytes: Math.floor(request.config.maxMemoryMiB * 1024 * 1024),
+          signal: controller.signal,
+          onProgress: (prog: Record<string, unknown>) => {
+            emitProgress({
+              stage: "training",
+              generation: Number(prog.generation ?? 0),
+              totalGenerations: Number(prog.totalGenerations ?? request.config.generations),
+              elapsedMs: Number(prog.elapsedMs ?? 0),
+              accepted: prog.accepted === true,
+              championPhysicalCost: Number(prog.championPhysicalCost ?? Number.NaN),
+              championHarmonicCost: Number(prog.championHarmonicCost ?? Number.NaN),
+              championArrivalRate: 0,
+              message: String(prog.message ?? "Treinando EPI em malha…"),
+            });
+          },
+        })) as Record<string, unknown>;
+
+        if (controller.signal.aborted) {
+          throw new DOMException("Cancelado", "AbortError");
+        }
+
+        const ctrl = gridRes.controller as Record<string, unknown>;
+        const serializedGridController = serializeGridEpiController(ctrl);
+        const simulation = runGridEpiSimulation(ctrl, request.config, request.initialStates);
+        const rawHistory = (gridRes.history as Array<Record<string, unknown>>) ?? [];
+        const normalizedHistory = rawHistory.map((h, idx) => ({
+          gen: Number(h.gen ?? idx + 1),
+          bestMeanV: Number(h.bestMeanV ?? 1),
+          champMeanV: Number(h.champMeanV ?? 1),
+          champMeanPhys: Number(h.champMeanPhys ?? Number.NaN),
+          champArrival: simulation.totalOrigins > 0 ? simulation.arrivedCount / simulation.totalOrigins : 0,
+          accepted: h.accepted === true,
+        }));
+        const axes = (ctrl.axes as Float64Array[]) ?? [];
+        const totalNodes = Number(ctrl.totalNodes ?? 0);
+        const stubArchive = {
+          schema: ARCHIVE_SCHEMA,
+          specHash: estimate.problemSpecHash,
+          basisHash: "grid",
+          actorCount: 1,
+          regionCount: 1,
+          actorIds: ["Grid"],
+          leader: [0],
+        } as unknown as EpiSerializedArchive;
+
+        const bundle: EpiTrainedBundle = {
+          problemSpecHash: estimate.problemSpecHash,
+          serializedArchive: stubArchive,
+          serializedGridController,
+          criticsW: [],
+          trainingSummary: {
+            kernelVersion: `${String(ctrl.kernelVersion)} (${gc.gridKind})`,
+            basisType: request.config.basisType,
+            d: spec.d,
+            m: spec.m,
+            H: totalNodes,
+            B: totalNodes,
+            N: totalNodes,
+            P: request.config.policies,
+            K: request.config.evalSweeps,
+            G: rawHistory.length,
+            elapsedMs: Number(gridRes.totalMs ?? 0),
+            archiveBuildMs: 0,
+            criticFitMs: 0,
+            estimatedBytes: Number(gridRes.estimatedBytes ?? 0),
+            acceptedGenerations: Number(gridRes.acceptedGenerations ?? 0),
+            champMeanV: Number(gridRes.eliteMeanHarmonic ?? Number.NaN),
+            champMeanPhys: simulation.meanCostArrived ?? Number.NaN,
+            champArrivalRate:
+              simulation.totalOrigins > 0 ? simulation.arrivedCount / simulation.totalOrigins : 0,
+            actorCount: 1,
+            actorIds: ["Grid"],
+            regionCount: 1,
+            regionLeaders: [0],
+            rejectedCandidateCount: 0,
+            nonNegativeStageCostVerified: estimate.nonNegativeStageCostVerified,
+            history: normalizedHistory,
+            bellmanDiagnostics: {
+              evaluationMode: "fitted_bellman",
+              criticTrainingSource: "fitted_bellman",
+              parameterDeltaInf: Number(gridRes.lastParamDeltaInf ?? 0),
+              policyBellmanResidualRms: Number(gridRes.eliteResidualRms ?? 0),
+              popBellmanResidualRms: Number(gridRes.lastPopResidualRms ?? 0),
+              trainingFullRollouts: 0,
+              gatingFullRollouts: 0,
+            },
+            gridSummary: {
+              gridKind: gc.gridKind,
+              totalNodes,
+              axisLengths: axes.map((a) => a.length),
+              refinementStages: (ctrl.refinementStages as Record<string, unknown>[]) ?? [],
+            },
+          },
+          simulation,
+          device: deviceDiag,
+        };
+        return { type: "result", requestId: reqId, operation: "train", payload: bundle };
+      }
+
       if (!estimate.withinMemoryBudget) {
         return {
           type: "error",
@@ -1021,6 +1232,11 @@ export async function handleEpiWorkerRequest(
     }
 
     if (request.type === "simulate") {
+      if (request.serializedGridController) {
+        const ctrl = deserializeGridEpiController(request.serializedGridController);
+        const summary = runGridEpiSimulation(ctrl, request.config, request.initialStates);
+        return { type: "result", requestId: reqId, operation: "simulate", payload: summary };
+      }
       validateEpiConfig({ ...request.config, selectorMode: request.selectorMode });
       if (isBellmanSelectorMode(request.selectorMode)) {
         if (!request.serializedBellmanArchive) {

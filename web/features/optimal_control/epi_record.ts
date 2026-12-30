@@ -106,6 +106,7 @@ export interface EpiWorkbenchRecord {
   readonly initialStates: readonly (readonly number[])[];
   readonly serializedArchive: EpiSerializedArchive;
   readonly serializedBellmanArchive?: Record<string, unknown>;
+  readonly serializedGridController?: Record<string, unknown>;
   readonly criticsW: readonly number[];
   readonly trainingSummary: EpiTrainingSummary;
   readonly lastSimulation?: EpiSimulationSummary;
@@ -196,6 +197,17 @@ export function validateEpiWorkbenchRecord(raw: unknown): EpiWorkbenchRecord | n
     validatedBellmanArchive = structuredClone(raw.serializedBellmanArchive);
   }
 
+  let validatedGridController: Record<string, unknown> | undefined;
+  if (raw.serializedGridController !== undefined) {
+    if (
+      !isPlainRecord(raw.serializedGridController) ||
+      raw.serializedGridController.schema !== "epi-grid-controller/1"
+    ) {
+      return null;
+    }
+    validatedGridController = structuredClone(raw.serializedGridController);
+  }
+
   return {
     schema: EPI_WORKBENCH_RECORD_SCHEMA,
     experimental: true,
@@ -208,6 +220,7 @@ export function validateEpiWorkbenchRecord(raw: unknown): EpiWorkbenchRecord | n
     initialStates: (raw.initialStates as number[][]).map((row) => [...row]),
     serializedArchive: structuredClone(raw.serializedArchive) as unknown as EpiSerializedArchive,
     ...(validatedBellmanArchive ? { serializedBellmanArchive: validatedBellmanArchive } : {}),
+    ...(validatedGridController ? { serializedGridController: validatedGridController } : {}),
     criticsW: [...raw.criticsW],
     trainingSummary: structuredClone(raw.trainingSummary) as unknown as EpiTrainingSummary,
     lastSimulation: isPlainRecord(raw.lastSimulation)

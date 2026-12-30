@@ -243,6 +243,7 @@ export class EpiWebGpuClient {
   public async simulate(params: {
     readonly serializedArchive: EpiSerializedArchive;
     readonly serializedBellmanArchive?: Record<string, unknown>;
+    readonly serializedGridController?: Record<string, unknown>;
     readonly criticsW: readonly number[];
     readonly config: EpiTrainingConfig;
     readonly selectorMode: EpiWorkbenchSelectorMode;

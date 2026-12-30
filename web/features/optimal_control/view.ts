@@ -127,6 +127,7 @@ export class OptimalControlView {
   private readonly costs: HTMLInputElement;
   private readonly costMode: HTMLSelectElement;
   private readonly gridType: HTMLSelectElement;
+  private readonly gridSolverMethod: HTMLSelectElement;
   private readonly profile: HTMLSelectElement;
   private readonly exampleStatus: HTMLElement;
   private readonly dt: HTMLInputElement;
@@ -300,6 +301,14 @@ export class OptimalControlView {
     this.meshFields.append(this.el("p","Na síntese, estado e custo usam o passo trapezoidal com ação constante. O método compara um conjunto discreto de ações."));
     const gridFields=this.el("div",undefined,"optimal-fields"); this.meshFields.append(gridFields);
     this.gridType=this.select(gridFields,"grid-kind","Tipo de malha",[["uniform","Uniforme"],["adaptive","Adaptativa (1 a 3 estados)"]],"grid.kind");
+    this.gridSolverMethod=this.select(gridFields,"grid-solver-method","Método em malha",[
+      ["traditional_dp","DP / VI tradicional (padrão)"],
+      ["epi_grid","EPI em malha — Iteração Evolucionária (experimental, 1 a 3 estados)"],
+    ]);
+    this.gridSolverMethod.addEventListener("change",()=>{
+      if(this.isGridEpi()&&!this.epiProbed) void this.probeEpiDevice(false);
+      this.updateControls();
+    });
     const common=this.el("div",undefined,"optimal-fields"); grid.append(common);
     this.profile=this.select(common,"profile","Perfil de recursos",[["desktop","Desktop"],["mobile","Móvel (menor)"]],"grid.profile");
     this.dt=this.field(common,"dt","Passo da síntese Δt (s)","0,125",true,32,"dt");
@@ -353,7 +362,7 @@ export class OptimalControlView {
       onExportScientific: (format) => void this.exportEpiScientific(format),
       onProbeRefresh: () => void this.probeEpiDevice(true),
     });
-    this.approximation.append(this.epiPanel.root);
+    grid.append(this.epiPanel.root);
     this.batteryFields=this.el("details");this.batteryFields.append(this.el("summary","Partidas e janela da bateria obrigatória"));this.approximation.append(this.batteryFields);
     this.batteryFields.append(this.el("p","Uma partida por linha. Separe coordenadas por ponto e vírgula. Em branco, use duas partidas determinísticas fora do alvo; os valores usados aparecem na prévia."));
     const startsLabel=this.el("label","Partidas inéditas (opcional)");
@@ -589,6 +598,8 @@ export class OptimalControlView {
     const supportsAdaptive = this.states.length <= 3;
     if(!supportsAdaptive&&this.gridType.value==="adaptive") this.gridType.value="uniform";
     this.gridType.options[1].disabled=!supportsAdaptive;
+    if(!supportsAdaptive&&this.gridSolverMethod.value==="epi_grid") this.gridSolverMethod.value="traditional_dp";
+    this.gridSolverMethod.options[1].disabled=!supportsAdaptive;
     this.invalidate(); this.refreshHints();
   }
 
@@ -717,11 +728,11 @@ export class OptimalControlView {
       this.diagnosticCatalog.hidden=true;
     }
     this.refitActor.hidden=!criticReady;this.refitActor.disabled=this.busy;
-    this.prepare.textContent=epi?"Verificar sistema e WebGPU":vi?(criticReady?"Verificar orçamento do ator":"Verificar orçamento do crítico"):"Verificar configuração";
+    this.prepare.textContent=this.isGridEpi()?"Verificar sistema e malha EPI":epi?"Verificar sistema e WebGPU":vi?(criticReady?"Verificar orçamento do ator":"Verificar orçamento do crítico"):"Verificar configuração";
     this.actorLoss.panel.hidden=vi?!criticReady:true;
     this.architecture.setActorVisible(!vi||criticReady);
     this.criticView.hidden=!vi;
-    this.solve.textContent=epi?"Treinar EPI em WebGPU":vi?"Treinar crítico":this.isMeshless()?"Treinar e testar em malha fechada":"Calcular política";
+    this.solve.textContent=this.isGridEpi()?"Treinar EPI em malha":epi?"Treinar EPI em WebGPU":vi?"Treinar crítico":this.isMeshless()?"Treinar e testar em malha fechada":"Calcular política";
     this.rerun.hidden=!this.isMeshless()||epi;this.rerun.disabled=this.busy||!this.meshlessResult?.weights;
     this.solve.disabled=this.busy; this.prepare.disabled=this.busy; this.cancel.disabled=!this.busy;
     this.rollout.disabled=this.busy||!this.session?.token;
@@ -955,7 +966,8 @@ export class OptimalControlView {
     this.progress.textContent=`${caption}: ${show(progress.completed)} de ${show(progress.total)}.`;
   }
   private isMeshless():boolean { return this.mode.value==="meshless"; }
-  private isEpi():boolean { return this.isMeshless()&&this.trainingMethod.value==="epi_webgpu"; }
+  private isGridEpi():boolean { return !this.isMeshless()&&this.gridSolverMethod.value==="epi_grid"; }
+  private isEpi():boolean { return (this.isMeshless()&&this.trainingMethod.value==="epi_webgpu")||this.isGridEpi(); }
   private lastWideMethod:"direct_gpi"|"harmonic_vi"="harmonic_vi";
   private isVi():boolean { return this.isMeshless()&&this.trainingMethod.value==="harmonic_vi"; }
   private useWideActions():boolean { return this.isDirect()||this.isVi()||this.isEpi(); }
@@ -1404,8 +1416,14 @@ export class OptimalControlView {
     if (!record) return;
     if (this.busy) void this.stop();
     const p = record.problem;
-    this.mode.value = "meshless";
-    this.trainingMethod.value = "epi_webgpu";
+    if (record.serializedGridController && record.config.gridConfig) {
+      this.mode.value = "grid";
+      this.gridType.value = record.config.gridConfig.gridKind;
+      this.gridSolverMethod.value = "epi_grid";
+    } else {
+      this.mode.value = "meshless";
+      this.trainingMethod.value = "epi_webgpu";
+    }
     this.applyMode(false);
     this.refreshStateOptionsForMethod();
     this.shapeStates.value = String(p.states.length);
@@ -1499,11 +1517,6 @@ export class OptimalControlView {
 
   private readEpiProblem(config: EpiTrainingConfig): EpiUserProblemInput {
     const target = this.readTarget();
-    if (pointTarget(target)) {
-      throw new RangeError(
-        "O método EPI experimental utiliza alvo em caixa fechada ('Caixa manual'). Altere a Forma do alvo para 'Caixa manual' para treinar em WebGPU.",
-      );
-    }
     const getVar = (row: Row) => ({
       name: row.name.value.trim(),
       unit: row.unit.value.trim(),
@@ -1512,6 +1525,26 @@ export class OptimalControlView {
     });
     const states = this.states.map(getVar);
     const actions = this.actions.map(getVar);
+    let boxTarget: { readonly lower: number[]; readonly upper: number[] };
+    if (pointTarget(target)) {
+      if (!config.gridConfig) {
+        throw new RangeError(
+          "O método EPI experimental sem malha utiliza alvo em caixa fechada ('Caixa manual'). Altere a Forma do alvo para 'Caixa manual' para treinar em WebGPU.",
+        );
+      }
+      boxTarget = {
+        lower: states.map((s, i) => {
+          const half = 0.08 * Math.max(1e-6, s.upper - s.lower);
+          return Math.max(s.lower, (target.point[i] ?? 0) - half);
+        }),
+        upper: states.map((s, i) => {
+          const half = 0.08 * Math.max(1e-6, s.upper - s.lower);
+          return Math.min(s.upper, (target.point[i] ?? 0) + half);
+        }),
+      };
+    } else {
+      boxTarget = { lower: target.lower, upper: target.upper };
+    }
     const dt = numberFrom(this.dt);
     const arrivalSec = numberFrom(this.arrival);
     if (!Number.isFinite(dt) || dt <= 0) throw new RangeError("Passo Δt deve ser positivo.");
@@ -1533,7 +1566,7 @@ export class OptimalControlView {
       states,
       actions,
       dynamics: this.states.map((row) => expressionToWire(row.expression.value)),
-      target: { lower: target.lower, upper: target.upper },
+      target: boxTarget,
       cost,
       dt,
       horizonSteps,
@@ -1655,13 +1688,34 @@ export class OptimalControlView {
     }
   }
 
+  private readEpiTrainingConfig(): EpiTrainingConfig {
+    const base = this.epiPanel.readConfig();
+    if (!this.isGridEpi()) return base;
+    const gridKind = this.gridType.value === "adaptive" ? "adaptive" : "uniform";
+    const nodesPerAxis = this.states.map((row) => Math.max(3, Math.round(numberFrom(row.points))));
+    const tolField = this.settingFields.get("adaptive_tolerance");
+    const refField = this.settingFields.get("max_refinements");
+    const adaptiveTolerance = tolField ? numberFrom(tolField) : 0.02;
+    const maxRefinements = refField ? (readAdaptiveRefinementLimit(refField) ?? 2) : 2;
+    return {
+      ...base,
+      evaluationMode: "fitted_bellman",
+      gridConfig: {
+        gridKind,
+        nodesPerAxis,
+        adaptiveTolerance: Number.isFinite(adaptiveTolerance) && adaptiveTolerance > 0 ? adaptiveTolerance : 0.02,
+        maxRefinements,
+      },
+    };
+  }
+
   private async trainEpi(): Promise<void> {
     if (this.busy) return;
     let config: EpiTrainingConfig;
     let problem: EpiUserProblemInput;
     let initialStates: number[][];
     try {
-      config = this.epiPanel.readConfig();
+      config = this.readEpiTrainingConfig();
       problem = this.readEpiProblem(config);
       initialStates = this.readEpiInitialStates(problem);
     } catch (error) {
@@ -1677,7 +1731,11 @@ export class OptimalControlView {
     this.resultView.replaceChildren();
     this.observationView.replaceChildren();
     this.updateControls();
-    this.say("Iniciando treinamento EPI em Worker WebGPU…");
+    this.say(
+      config.gridConfig
+        ? `Iniciando treinamento EPI em malha ${config.gridConfig.gridKind === "adaptive" ? "adaptativa" : "uniforme"} (Bellman 1 passo)…`
+        : "Iniciando treinamento EPI em Worker WebGPU…",
+    );
 
     try {
       const bundle = await this.epiClient.train(
@@ -1722,6 +1780,9 @@ export class OptimalControlView {
         ...(bundle.serializedBellmanArchive
           ? { serializedBellmanArchive: bundle.serializedBellmanArchive }
           : {}),
+        ...(bundle.serializedGridController
+          ? { serializedGridController: bundle.serializedGridController }
+          : {}),
         criticsW: bundle.criticsW,
         trainingSummary: bundle.trainingSummary,
         lastSimulation: bundle.simulation,
@@ -1730,8 +1791,11 @@ export class OptimalControlView {
       this.epiRecord = newRecord;
       this.opts.onEpiRecordChange?.();
       this.drawEpiResults(newRecord);
+      const gridInfo = bundle.trainingSummary.gridSummary
+        ? ` · malha ${bundle.trainingSummary.gridSummary.gridKind === "adaptive" ? "adaptativa" : "uniforme"} (${bundle.trainingSummary.gridSummary.totalNodes} nós)`
+        : "";
       this.say(
-        `Treinamento EPI concluído em ${show(bundle.trainingSummary.elapsedMs / 1000)} s · ` +
+        `Treinamento EPI concluído em ${show(bundle.trainingSummary.elapsedMs / 1000)} s${gridInfo} · ` +
         `${bundle.trainingSummary.actorCount} especialista(s), ${bundle.trainingSummary.acceptedGenerations} melhoria(s) aceita(s). ` +
         `Chegadas: ${bundle.simulation.arrivedCount}/${bundle.simulation.totalOrigins}.`,
       );
@@ -1750,7 +1814,7 @@ export class OptimalControlView {
     let config: EpiTrainingConfig;
     let initialStates: number[][];
     try {
-      config = { ...this.epiPanel.readConfig(), selectorMode: mode };
+      config = { ...this.readEpiTrainingConfig(), selectorMode: mode };
       const problem = this.readEpiProblem(config);
       const stale = isEpiRecordStale(this.epiRecord, problem);
       if (stale.stale) {
@@ -1771,6 +1835,9 @@ export class OptimalControlView {
         serializedArchive: this.epiRecord.serializedArchive,
         ...(this.epiRecord.serializedBellmanArchive
           ? { serializedBellmanArchive: this.epiRecord.serializedBellmanArchive }
+          : {}),
+        ...(this.epiRecord.serializedGridController
+          ? { serializedGridController: this.epiRecord.serializedGridController }
           : {}),
         criticsW: this.epiRecord.criticsW,
         config,

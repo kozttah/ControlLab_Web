@@ -171,6 +171,26 @@ test("validação passiva de registro EPI aceita round-trip íntegro e rejeita a
   };
   assert.equal(validateEpiWorkbenchRecord(tamperedBellman), null);
 
+  // WP-EPI-28: preserva serializedGridController válido e rejeita schema inválido
+  const withGrid = {
+    ...structuredClone(valid),
+    serializedGridController: {
+      schema: "epi-grid-controller/1",
+      gridKind: "adaptive",
+      totalNodes: 81,
+    },
+  };
+  const parsedGrid = validateEpiWorkbenchRecord(withGrid);
+  assert.ok(parsedGrid !== null);
+  assert.equal(parsedGrid.serializedGridController?.schema, "epi-grid-controller/1");
+  assert.equal(
+    validateEpiWorkbenchRecord({
+      ...structuredClone(valid),
+      serializedGridController: { schema: "invalid-schema" },
+    }),
+    null,
+  );
+
   // Extração a partir da estrutura artifacts retornada por io.import_ctrlab
   const restored = extractEpiRecordFromCtrlabResult({
     artifacts: {

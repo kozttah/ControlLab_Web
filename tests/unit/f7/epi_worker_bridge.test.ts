@@ -344,3 +344,64 @@ test("simulate, compare_selectors e export_scientific (v1 JSON e v2 ZIP) operam 
   assert.equal(cancelled.code, "CANCELLED");
   client.dispose();
 });
+
+test("WP-EPI-28: EPI em malha uniforme e adaptativa treina com 0 rollouts e ressimula sem retreinamento", async () => {
+  const client = new EpiWebGpuClient({ inProcessDeps: { isDedicatedWorker: false } });
+  const problem2D = {
+    id: "bridge_double_integrator_2x1",
+    label: "Integrador Duplo 2D",
+    states: [
+      { name: "x1", lower: -1, upper: 1 },
+      { name: "x2", lower: -1, upper: 1 },
+    ],
+    actions: [{ name: "u", lower: -1, upper: 1 }],
+    dynamics: ["x2", "u"],
+    target: { lower: [-0.15, -0.15], upper: [0.15, 0.15] },
+    cost: {
+      constant: 0.2,
+      q: [
+        [1, 0],
+        [0, 0.5],
+      ],
+      r: [[0.2]],
+    },
+    dt: 0.15,
+    horizonSteps: 40,
+    substeps: 4,
+  };
+  const cfg = {
+    ...DEFAULT_EPI_TRAINING_CONFIG,
+    policies: 8,
+    generations: 4,
+    evalSweeps: 14,
+    gridConfig: {
+      gridKind: "adaptive" as const,
+      nodesPerAxis: [7, 7],
+      adaptiveTolerance: 0.02,
+      maxRefinements: 1,
+    },
+  };
+  const bundle = await client.train({
+    problem: problem2D,
+    config: cfg,
+    initialStates: [[0.55, -0.2]],
+  });
+  assert.equal(bundle.trainingSummary.bellmanDiagnostics?.trainingFullRollouts, 0);
+  assert.equal(bundle.trainingSummary.gridSummary?.gridKind, "adaptive");
+  assert.ok((bundle.trainingSummary.gridSummary?.totalNodes ?? 0) > 49);
+  assert.ok(bundle.serializedGridController !== undefined);
+  assert.equal(bundle.simulation.arrivedCount, 1);
+
+  const resim = await client.simulate({
+    serializedArchive: bundle.serializedArchive,
+    serializedGridController: bundle.serializedGridController,
+    criticsW: bundle.criticsW,
+    config: cfg,
+    selectorMode: "champ",
+    initialStates: [[-0.5, 0.2]],
+  });
+  assert.equal(resim.totalOrigins, 1);
+  assert.equal(resim.arrivedCount, 1);
+  client.dispose();
+});
+

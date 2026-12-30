@@ -43,8 +43,23 @@ export interface EpiBellmanDiagnostics {
   readonly gatingFullRollouts: number;
 }
 
+export interface EpiGridTrainingConfig {
+  readonly gridKind: "uniform" | "adaptive";
+  readonly nodesPerAxis?: readonly number[];
+  readonly adaptiveTolerance?: number;
+  readonly maxRefinements?: number;
+}
+
+export interface EpiGridSummary {
+  readonly gridKind: "uniform" | "adaptive";
+  readonly totalNodes: number;
+  readonly axisLengths: readonly number[];
+  readonly refinementStages: readonly Record<string, unknown>[];
+}
+
 export interface EpiTrainingConfig {
   readonly evaluationMode?: EpiWorkbenchEvaluationMode;
+  readonly gridConfig?: EpiGridTrainingConfig;
   readonly basisType: EpiBasisType;
   readonly policies: number;
   readonly generations: number;
@@ -225,12 +240,14 @@ export interface EpiTrainingSummary {
   readonly nonNegativeStageCostVerified: boolean;
   readonly history: readonly EpiHistoryEntry[];
   readonly bellmanDiagnostics?: EpiBellmanDiagnostics;
+  readonly gridSummary?: EpiGridSummary;
 }
 
 export interface EpiTrainedBundle {
   readonly problemSpecHash: string;
   readonly serializedArchive: EpiSerializedArchive;
   readonly serializedBellmanArchive?: Record<string, unknown>;
+  readonly serializedGridController?: Record<string, unknown>;
   readonly criticsW: readonly number[];
   readonly trainingSummary: EpiTrainingSummary;
   readonly simulation: EpiSimulationSummary;
@@ -281,6 +298,7 @@ export type EpiWorkerRequest =
       readonly requestId: string;
       readonly serializedArchive: EpiSerializedArchive;
       readonly serializedBellmanArchive?: Record<string, unknown>;
+      readonly serializedGridController?: Record<string, unknown>;
       readonly criticsW: readonly number[];
       readonly config: EpiTrainingConfig;
       readonly selectorMode: EpiWorkbenchSelectorMode;

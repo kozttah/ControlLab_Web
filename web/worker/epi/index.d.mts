@@ -522,3 +522,63 @@ export function importBellmanScientificExport(
   payload: Record<string, unknown>,
 ): Record<string, unknown>;
 
+export type EpiGridKind = "uniform" | "adaptive";
+export const GRID_EPI_KERNEL_VERSION: string;
+export const GRID_EPI_CONTROLLER_SCHEMA: string;
+export const GRID_EPI_MAX_DIM: number;
+export const GRID_EPI_MAX_NODES: number;
+
+export function buildUniformAxis(lo: number, hi: number, count: number): Float64Array;
+export function computeStrides(axes: readonly Float64Array[]): {
+  readonly strides: Int32Array;
+  readonly totalNodes: number;
+};
+export function estimateGridEpiBytes(opts: {
+  readonly totalNodes: number;
+  readonly policies: number;
+  readonly m: number;
+  readonly d: number;
+}): number;
+export function interpScalarGridND(
+  axes: readonly Float64Array[],
+  strides: Int32Array,
+  values: Float64Array,
+  x: Float64Array | readonly number[],
+  valueOffset?: number,
+): number;
+export function interpPolicyGridND(
+  axes: readonly Float64Array[],
+  strides: Int32Array,
+  actions: Float32Array,
+  spec: EpiCompiledUserSpec,
+  x: Float64Array | readonly number[],
+  policyOffset?: number,
+): Float64Array;
+export function prolongGridPopulation(
+  oldAxes: readonly Float64Array[],
+  newAxes: readonly Float64Array[],
+  oldPop: Float32Array,
+  policies: number,
+  spec: EpiCompiledUserSpec,
+): Float32Array;
+export function refineAdaptiveAxesND(
+  axes: readonly Float64Array[],
+  strides: Int32Array,
+  eliteValues: Float64Array,
+  nodeResiduals: Float64Array,
+  opts?: Record<string, unknown>,
+): Record<string, unknown>;
+export function solveGridEPI(opts: Record<string, unknown>): Promise<Record<string, unknown>>;
+export function simulateGridEpiEpisode(
+  controller: Record<string, unknown>,
+  x0: Float64Array | readonly number[],
+  opts?: Record<string, unknown>,
+): Record<string, unknown>;
+export function serializeGridEpiController(
+  controller: Record<string, unknown>,
+): Record<string, unknown>;
+export function deserializeGridEpiController(
+  jsonObj: Record<string, unknown>,
+): Record<string, unknown>;
+
+

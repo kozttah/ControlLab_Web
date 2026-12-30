@@ -1,0 +1,130 @@
+name: Private RVC07 shared C/RBC actor short native gate
+on:
+  workflow_dispatch:
+    inputs:
+      candidate_sha:
+        description: Reviewed immutable candidate commit SHA
+        required: true
+        type: string
+      candidate_tree:
+        description: Reviewed immutable candidate tree SHA
+        required: true
+        type: string
+      source_manifest:
+        description: Reviewed SHA256 C source manifest
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: wg-rva-c-short
+  cancel-in-progress: false
+env:
+  CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+  CANDIDATE_TREE: ${{ inputs.candidate_tree }}
+  RVC_SHORT_SOURCE_MANIFEST: ${{ inputs.source_manifest }}
+  OPENBLAS_NUM_THREADS: "1"
+  OMP_NUM_THREADS: "1"
+  RUSTUP_TOOLCHAIN: "1.100.1"
+jobs:
+  software:
+    if: github.repository == 'kozttah/ControlLab_Web' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 220
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ env.CANDIDATE_SHA }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "24.22.1"
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.12.14"
+      - name: Exact source, short C/RBC native gate (no full R80)
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          export RVA_COMPOSE_SETUP_STARTED="$(date +%s)"
+          export RVC_SHORT_RECEIPT=/tmp/wg-rva-c-short.json
+          public="$RUNNER_TEMP/rvc07-public"
+          mkdir "$public"
+          printf '{"stage":"source","success":false}\n' > "$public/status.json"
+          trap 'git restore -- web/worker/optimal_webgpu_actor_c_term.ts web/worker/optimal_webgpu_actor_c_term_shared.ts; rm -f "$RUNNER_TEMP"/rvc07-*.private.log /tmp/wg-rva-c-short.json' EXIT
+          [[ "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ && "$CANDIDATE_TREE" =~ ^[0-9a-f]{40}$ && "$RVC_SHORT_SOURCE_MANIFEST" =~ ^[0-9a-f]{64}$ ]]
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          test "$(git write-tree)" = "$CANDIDATE_TREE"
+          git diff --quiet HEAD
+          git merge-base --is-ancestor "$CANDIDATE_SHA" "$GITHUB_SHA"
+          test "$(git show "$GITHUB_SHA":.github/workflows/wg-rva-c-short-shared.yml | sha256sum | cut -d' ' -f1)" = "$(sha256sum .github/workflows/wg-rva-c-short-shared.yml | cut -d' ' -f1)"
+          test "$(sha256sum tests/performance/webgpu_rva_c_short_shared/SOURCE_SHA256.txt | cut -d' ' -f1)" = "$RVC_SHORT_SOURCE_MANIFEST"
+          python -B tests/performance/webgpu_rva_c_short_shared/apply_finite.py
+          test "$(git diff --name-only HEAD | sort | tr '\n' ' ')" = "web/worker/optimal_webgpu_actor_c_term.ts web/worker/optimal_webgpu_actor_c_term_shared.ts "
+          sha256sum -c tests/performance/webgpu_rva_c_short_shared/SOURCE_SHA256.txt > "$RUNNER_TEMP/rvc07-source.private.log" 2>&1
+          python - <<'PY'
+          import json,os,subprocess
+          for state in (json.load(open("PROJECT_STATE.json")),json.loads(subprocess.check_output(["git","show",os.environ["GITHUB_SHA"]+":PROJECT_STATE.json"]))):
+              rows={r["wp_id"]:r for r in state["work_packages"]}
+              wp=rows["WP-P13-WG-RVC07-F9-C-SHORT"]
+              assert wp["status"]=="PENDING"
+              assert all(rows[d]["status"]=="ACCEPTED_BY_F9" for d in wp["dependencies"])
+          PY
+          run_stage(){
+            local stage="$1"; shift; local rc=0
+            printf '{"stage":"%s","success":false}\n' "$stage" > "$public/status.json"
+            "$@" > "$RUNNER_TEMP/rvc07-$stage.private.log" 2>&1 || rc=$?
+            if [ "$rc" -ne 0 ]; then
+              printf '{"stage":"%s","returncode":%d,"success":false}\n' "$stage" "$rc" > "$public/status.json"
+              if [ -f "$RVC_SHORT_RECEIPT" ] && [ "$(stat -c '%s' "$RVC_SHORT_RECEIPT")" -le 1048576 ]; then cp "$RVC_SHORT_RECEIPT" "$public/receipt.json"; fi
+              echo "RVC07 stage $stage failed; private log withheld"
+              exit "$rc"
+            fi
+          }
+          run_stage dependencies python -m pip install -r scripts/requirements-ci.lock -r scripts/requirements-browser.lock
+          run_stage browser-install python -m playwright install --with-deps chromium
+          run_stage rustup rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target wasm32-unknown-unknown
+          run_stage npm-ci npm --prefix web ci
+          run_stage governance python scripts/project_governance.py
+          run_stage format python scripts/check_python_format.py
+          run_stage lint python -m ruff check tests/performance/webgpu_rva_c_short_shared
+          # Dedicated sanitized stage label and exit code; traceback stays private.
+          run_stage browser-import env -u PYTHONPATH python tests/performance/webgpu_rva_c_short_shared/browser_gate.py --import-only
+          run_stage fixtures python -m pytest -q tests/performance/webgpu_rva_c_short_shared/test_gate.py
+          run_stage f1 python -m pytest -q tests/unit/f1/test_optimal_webgpu_rva_c_session.py tests/unit/f1/test_optimal_webgpu_rva_actor_terms_session.py tests/unit/f1/test_optimal_webgpu_rva_r80_session.py tests/unit/f1/test_optimal_webgpu_rva_compose_session.py tests/unit/f1/test_optimal_webgpu_rva_session.py tests/unit/f1/test_rva_historical_portability.py
+          run_stage f6 python -m pytest -q tests/unit/f6/test_webgpu_rva_c_reference.py tests/unit/f6/test_webgpu_rva_rb_reference.py tests/unit/f6/test_webgpu_rva_r80_reference.py tests/unit/f6/test_webgpu_rva_reference.py
+          run_stage boundary-offline node --test tests/performance/webgpu_rvc_finite_guard/boundary_contract.mjs
+          run_stage old-new-node bash -ec 'node --test tests/unit/f7/*webgpu*test.ts'
+          acceptance="$(python - <<'PY'
+          import json
+          rows=[r for r in json.load(open("PROJECT_STATE.json"))["work_packages"] if r["wp_id"]=="WP-P13-WG-RVC07-F9-C-SHORT"]
+          assert len(rows)==1 and rows[0]["status"]=="PENDING"
+          c=rows[0]["acceptance_cmd"]
+          assert c=='python scripts/project_governance.py && python scripts/check_python_format.py && python -m pytest -q tests/performance/webgpu_rva_c_short/test_gate.py && npm --prefix web run typecheck && npm --prefix web run build && RVC_SHORT_RECEIPT=/tmp/wg-rva-c-short.json timeout 10800s python tests/performance/webgpu_rva_c_short/browser_gate.py && RVC_SHORT_RECEIPT=/tmp/wg-rva-c-short.json timeout 1200s python tests/performance/webgpu_rva_c_short/check_receipt.py'
+          print(c.replace('tests/performance/webgpu_rva_c_short/', 'tests/performance/webgpu_rva_c_short_shared/'))
+          PY
+          )"
+          mapfile -t parts < <(printf '%s\n' "$acceptance" | sed 's/ \&\& /\n/g')
+          labels=(governance format fixtures typecheck build browser receipt)
+          test "${#parts[@]}" = "${#labels[@]}"
+          for i in "${!labels[@]}"; do run_stage "literal-${labels[$i]}" bash -ec "${parts[$i]}"; done
+          python - <<'PY'
+          import json,os,shutil
+          from pathlib import Path
+          out=Path(os.environ["RUNNER_TEMP"])/"rvc07-public"
+          p=Path(os.environ["RVC_SHORT_RECEIPT"])
+          assert p.is_file() and p.stat().st_size<=1024*1024
+          r=json.loads(p.read_text())
+          assert r["stage"]=="complete" and r["success"] is True and r["hardware"] is r["qualified"] is r["full_r80"] is False
+          shutil.copyfile(p,out/"receipt.json")
+          (out/"status.json").write_text(json.dumps({"stage":"complete","success":True,"hardware":False,"qualified":False,"full_r80":False})+"\n")
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: wg-rva-c-short-shared-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/rvc07-public/
+          if-no-files-found: warn
+          retention-days: 7

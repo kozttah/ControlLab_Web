@@ -1,0 +1,82 @@
+name: Private RVC07 D4 C-only score omission diagnostic (CI repair)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: wg-rva-c-short
+  cancel-in-progress: false
+env:
+  CANDIDATE_SHA: 83ca85309aa7f088e4e985a1f8e30fb4878303d7
+  CANDIDATE_TREE: 5bd94041122f3113ffad7c1a16bc81c4351544be
+  RVC_SHORT_SOURCE_MANIFEST: 69831a835e9c34c6630f157d6694c200811efec019d270cc678e5c0754b3258b
+  OPENBLAS_NUM_THREADS: "1"
+  OMP_NUM_THREADS: "1"
+jobs:
+  software:
+    if: github.repository == 'kozttah/ControlLab_Web' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ env.CANDIDATE_SHA }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "24.22.1"
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.12.14"
+      - name: Exact source, compiler-only alternating diagnostic
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          public="$RUNNER_TEMP/rvc07-d4-public"
+          mkdir "$public"
+          printf '{"stage":"preflight","success":false}\n' > "$public/status.json"
+          trap 'rm -f "$RUNNER_TEMP"/rvc07-d4.private.log' EXIT
+          test "$(node --version)" = v24.22.1
+          test "$(python --version)" = "Python 3.12.14"
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          test "$(git write-tree)" = "$CANDIDATE_TREE"
+          git merge-base --is-ancestor "$CANDIDATE_SHA" "$GITHUB_SHA"
+          test "$(sha256sum tests/performance/webgpu_rva_c_short/SOURCE_SHA256.txt | cut -d ' ' -f1)" = "$RVC_SHORT_SOURCE_MANIFEST"
+          sha256sum -c tests/performance/webgpu_rva_c_short/SOURCE_SHA256.txt > "$RUNNER_TEMP/rvc07-d4.private.log" 2>&1
+          python -m pip install -r scripts/requirements-ci.lock -r scripts/requirements-browser.lock > "$RUNNER_TEMP/rvc07-d4.private.log" 2>&1
+          python -m playwright install --with-deps chromium > "$RUNNER_TEMP/rvc07-d4.private.log" 2>&1
+          npm --prefix web ci > "$RUNNER_TEMP/rvc07-d4.private.log" 2>&1
+          diagnostic="$RUNNER_TEMP/rvc07-d4"
+          mkdir -p "$diagnostic/d2" "$diagnostic/d4"
+          d2=3e9ba38941f4d0ed602cc63f917323999add46ef
+          git merge-base --is-ancestor "$d2" "$GITHUB_SHA"
+          for file in runner.py smoke.mjs worker.mjs diagnose.mjs candidate.txt pins.json; do
+            path="tests/performance/webgpu_rvc07_d2/$file"
+            git show "$d2:$path" > "$diagnostic/d2/$file"
+            test "$(git hash-object "$diagnostic/d2/$file")" = "$(git rev-parse "$d2:$path")"
+          done
+          d4=e28af05d213b5dc9cb5eb9b254988a2ac4d8a28c
+          git merge-base --is-ancestor "$d4" "$GITHUB_SHA"
+          for file in runner.py smoke.mjs worker.mjs compile.mjs diagnose.mjs; do
+            path="tests/performance/webgpu_rvc07_d4/$file"
+            git show "$d4:$path" > "$diagnostic/d4/$file"
+            test "$(git hash-object "$diagnostic/d4/$file")" = "$(git rev-parse "$d4:$path")"
+          done
+          export D4_SOURCE="$diagnostic/actor.ts"
+          path="web/worker/optimal_webgpu_actor_vi_rbc.ts"
+          git show "$d4:$path" > "$D4_SOURCE"
+          test "$(git hash-object "$D4_SOURCE")" = d3dbd53be590486e14b88dfac18e955b2c6002a0
+          test -z "$(git status --porcelain --untracked-files=no)"
+          export D4_RECEIPT="$public/diagnostic.json"
+          printf '{"stage":"diagnostic","success":false}\n' > "$public/status.json"
+          timeout 480s env -u PYTHONPATH python -B "$diagnostic/d4/runner.py" > "$RUNNER_TEMP/rvc07-d4.private.log" 2>&1
+          printf '{"stage":"diagnostic_terminal","diagnostic_only":true,"accepted":false}\n' > "$public/status.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: wg-rvc07-d4-ci-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/rvc07-d4-public/
+          if-no-files-found: warn
+          retention-days: 7

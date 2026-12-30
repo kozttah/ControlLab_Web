@@ -74,6 +74,29 @@ def main() -> int:
             )
             msg_2d_adaptive = page.locator("#optimal-status").text_content() or ""
 
+            # 4. Malha Uniforme 4D + EPI em malha (adaptativa deve ficar desabilitada em 4D)
+            page.select_option("#optimal-states-count", "4")
+            adaptive_disabled_4d = page.evaluate(
+                "() => Boolean(document.querySelector('#optimal-grid-kind option[value=\"adaptive\"]')?.disabled)"
+            )
+            assert adaptive_disabled_4d, "Malha adaptativa deve ficar desabilitada para 4 estados"
+            epi_grid_disabled_4d = page.evaluate(
+                "() => Boolean(document.querySelector('#optimal-grid-solver-method option[value=\"epi_grid\"]')?.disabled)"
+            )
+            assert not epi_grid_disabled_4d, "EPI em malha uniforme deve ficar habilitado para 4 estados"
+            page.select_option("#optimal-grid-kind", "uniform")
+            page.select_option("#optimal-grid-solver-method", "epi_grid")
+            for idx in range(4):
+                page.fill(f"#optimal-state-points-{idx}", "3")
+            page.fill("#optimal-epi-policies", "6")
+            page.fill("#optimal-epi-generations", "2")
+            page.click("#optimal-solve")
+            page.wait_for_function(
+                "() => { const t = document.querySelector('#optimal-status')?.textContent || ''; return t.includes('Treinamento EPI concluído') && t.includes('malha uniforme'); }",
+                timeout=25000,
+            )
+            msg_4d_uniform = page.locator("#optimal-status").text_content() or ""
+
             assert errors == [], f"Erros de página inesperados: {errors}"
             print(
                 json.dumps(
@@ -83,6 +106,8 @@ def main() -> int:
                         "adaptive_1d": msg_1d_adaptive,
                         "resim_1d": msg_1d_resim,
                         "adaptive_2d": msg_2d_adaptive,
+                        "uniform_4d": msg_4d_uniform,
+                        "adaptive_disabled_4d": adaptive_disabled_4d,
                         "page_errors": errors,
                     },
                     ensure_ascii=False,

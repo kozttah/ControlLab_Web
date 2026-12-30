@@ -205,4 +205,188 @@ await runTest("G5", "EPI Malha Adaptativa 3D personalizado (2 ações) funciona 
   assert.equal(ep.arrived, true, `3D adaptativa deveria chegar (status=${ep.status})`);
 });
 
-console.log(`\nResumo WP-EPI-28 Malha Uniforme/Adaptativa: ${passed}/5 blocos PASS.`);
+await runTest("G6", "EPI Malha Uniforme 4D/5D (interpolação multilinear exata, treino sem rollouts e bloqueio adaptativa 4D)", async () => {
+  // 4D multilinear exactness: f(x0,x1,x2,x3) = 0.1 + 0.2*x0 - 0.15*x1 + 0.3*x2 - 0.25*x3 + 0.05*x0*x3
+  const ax4 = [
+    buildUniformAxis(-1, 1, 3),
+    buildUniformAxis(-1, 1, 3),
+    buildUniformAxis(-1, 1, 3),
+    buildUniformAxis(-1, 1, 3),
+  ];
+  const g4 = computeStrides(ax4);
+  const v4 = new Float64Array(g4.totalNodes);
+  for (let i0 = 0; i0 < 3; i0++) {
+    for (let i1 = 0; i1 < 3; i1++) {
+      for (let i2 = 0; i2 < 3; i2++) {
+        for (let i3 = 0; i3 < 3; i3++) {
+          const idx =
+            i0 * g4.strides[0] + i1 * g4.strides[1] + i2 * g4.strides[2] + i3 * g4.strides[3];
+          v4[idx] =
+            0.1 +
+            0.2 * ax4[0][i0] -
+            0.15 * ax4[1][i1] +
+            0.3 * ax4[2][i2] -
+            0.25 * ax4[3][i3] +
+            0.05 * ax4[0][i0] * ax4[3][i3];
+        }
+      }
+    }
+  }
+  const pt4 = [0.33, -0.41, 0.72, -0.19];
+  const got4 = interpScalarGridND(ax4, g4.strides, v4, pt4);
+  const exp4 = 0.1 + 0.2 * pt4[0] - 0.15 * pt4[1] + 0.3 * pt4[2] - 0.25 * pt4[3] + 0.05 * pt4[0] * pt4[3];
+  assert.ok(Math.abs(got4 - exp4) < 1e-14, `4D interp err: ${Math.abs(got4 - exp4)}`);
+
+  // 5D multilinear exactness: f(x) = 0.05 + sum c_k x_k
+  const ax5 = Array.from({ length: 5 }, () => buildUniformAxis(-1, 1, 3));
+  const g5 = computeStrides(ax5);
+  const v5 = new Float64Array(g5.totalNodes);
+  const c5 = [0.12, -0.18, 0.24, -0.09, 0.31];
+  for (let idx = 0; idx < g5.totalNodes; idx++) {
+    let rem = idx;
+    let val = 0.05;
+    for (let k = 0; k < 5; k++) {
+      const ik = Math.floor(rem / g5.strides[k]);
+      rem -= ik * g5.strides[k];
+      val += c5[k] * ax5[k][ik];
+    }
+    v5[idx] = val;
+  }
+  const pt5 = [0.21, -0.63, 0.44, -0.12, 0.87];
+  const got5 = interpScalarGridND(ax5, g5.strides, v5, pt5);
+  const exp5 = 0.05 + c5.reduce((s, ck, k) => s + ck * pt5[k], 0);
+  assert.ok(Math.abs(got5 - exp5) < 1e-14, `5D interp err: ${Math.abs(got5 - exp5)}`);
+
+  // 4D uniform grid EPI (5^4 = 625 nós)
+  const spec4 = createUserProblemSpec({
+    id: "custom_4d_ast",
+    label: "Sistema Linear 4D Personalizado",
+    states: [
+      { name: "x1", lower: -1, upper: 1 },
+      { name: "x2", lower: -1, upper: 1 },
+      { name: "x3", lower: -1, upper: 1 },
+      { name: "x4", lower: -1, upper: 1 },
+    ],
+    actions: [
+      { name: "u1", lower: -1, upper: 1 },
+      { name: "u2", lower: -1, upper: 1 },
+    ],
+    dynamics: [
+      "-0.5*x1 + 0.1*x2 + u1",
+      "-0.5*x2 + 0.1*x3 + 0.5*u1",
+      "-0.5*x3 + 0.1*x4 + u2",
+      "-0.5*x4 + 0.5*u2",
+    ],
+    target: { lower: [-0.25, -0.25, -0.25, -0.25], upper: [0.25, 0.25, 0.25, 0.25] },
+    cost: {
+      constant: 0.2,
+      q: [
+        [1, 0, 0, 0],
+        [0, 1, 0, 0],
+        [0, 0, 1, 0],
+        [0, 0, 0, 1],
+      ],
+      r: [
+        [0.1, 0],
+        [0, 0.1],
+      ],
+    },
+    dt: 0.2,
+    horizonSteps: 25,
+    substeps: 2,
+  });
+  const res4 = await solveGridEPI({
+    userProblem: spec4,
+    gridKind: "uniform",
+    nodesPerAxis: [5, 5, 5, 5],
+    policies: 6,
+    generations: 3,
+    evalSweeps: 10,
+    seed: 404,
+  });
+  assert.equal(res4.counters.training_full_rollouts, 0);
+  assert.equal(res4.controller.d, 4);
+  assert.equal(res4.controller.totalNodes, 625);
+  const ser4 = serializeGridEpiController(res4.controller);
+  const restored4 = deserializeGridEpiController(JSON.parse(JSON.stringify(ser4)));
+  const ep4a = simulateGridEpiEpisode(res4.controller, [0.6, -0.5, 0.5, -0.4]);
+  const ep4b = simulateGridEpiEpisode(restored4, [0.6, -0.5, 0.5, -0.4]);
+  assert.equal(ep4a.cost, ep4b.cost);
+  assert.equal(ep4a.arrived, true, `4D uniforme deveria chegar (status=${ep4a.status})`);
+
+  // Adaptive grid on 4D must reject with RangeError
+  await assert.rejects(
+    () =>
+      solveGridEPI({
+        userProblem: spec4,
+        gridKind: "adaptive",
+        nodesPerAxis: [3, 3, 3, 3],
+        policies: 4,
+        generations: 2,
+        evalSweeps: 6,
+        seed: 404,
+      }),
+    RangeError,
+  );
+
+  // 5D uniform grid EPI (3^5 = 243 nós)
+  const spec5 = createUserProblemSpec({
+    id: "custom_5d_ast",
+    label: "Sistema Linear 5D Personalizado",
+    states: [
+      { name: "x1", lower: -1, upper: 1 },
+      { name: "x2", lower: -1, upper: 1 },
+      { name: "x3", lower: -1, upper: 1 },
+      { name: "x4", lower: -1, upper: 1 },
+      { name: "x5", lower: -1, upper: 1 },
+    ],
+    actions: [
+      { name: "u1", lower: -1, upper: 1 },
+      { name: "u2", lower: -1, upper: 1 },
+    ],
+    dynamics: [
+      "-0.6*x1 + u1",
+      "-0.6*x2 + 0.5*u1",
+      "-0.6*x3 + u2",
+      "-0.6*x4 + 0.5*u2",
+      "-0.6*x5 + 0.3*u1 + 0.3*u2",
+    ],
+    target: {
+      lower: [-0.25, -0.25, -0.25, -0.25, -0.25],
+      upper: [0.25, 0.25, 0.25, 0.25, 0.25],
+    },
+    cost: {
+      constant: 0.2,
+      q: [
+        [1, 0, 0, 0, 0],
+        [0, 1, 0, 0, 0],
+        [0, 0, 1, 0, 0],
+        [0, 0, 0, 1, 0],
+        [0, 0, 0, 0, 1],
+      ],
+      r: [
+        [0.1, 0],
+        [0, 0.1],
+      ],
+    },
+    dt: 0.2,
+    horizonSteps: 25,
+    substeps: 2,
+  });
+  const res5 = await solveGridEPI({
+    userProblem: spec5,
+    gridKind: "uniform",
+    nodesPerAxis: [3, 3, 3, 3, 3],
+    policies: 6,
+    generations: 3,
+    evalSweeps: 8,
+    seed: 505,
+  });
+  assert.equal(res5.counters.training_full_rollouts, 0);
+  assert.equal(res5.controller.d, 5);
+  assert.equal(res5.controller.totalNodes, 243);
+  const ep5 = simulateGridEpiEpisode(res5.controller, [0.5, -0.4, 0.5, -0.4, 0.3]);
+  assert.equal(ep5.arrived, true, `5D uniforme deveria chegar (status=${ep5.status})`);
+});
+
+console.log(`\nResumo WP-EPI-28 Malha Uniforme/Adaptativa: ${passed}/6 blocos PASS.`);

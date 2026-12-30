@@ -526,6 +526,7 @@ export type EpiGridKind = "uniform" | "adaptive";
 export const GRID_EPI_KERNEL_VERSION: string;
 export const GRID_EPI_CONTROLLER_SCHEMA: string;
 export const GRID_EPI_MAX_DIM: number;
+export const GRID_EPI_ADAPTIVE_MAX_DIM: number;
 export const GRID_EPI_MAX_NODES: number;
 
 export function buildUniformAxis(lo: number, hi: number, count: number): Float64Array;

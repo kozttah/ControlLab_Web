@@ -41,7 +41,8 @@ import { harmonicBellmanOp } from "./bellman_epi.mjs";
 
 export const GRID_EPI_KERNEL_VERSION = "epi28-grid-bellman-ast-v1";
 export const GRID_EPI_CONTROLLER_SCHEMA = "epi-grid-controller/1";
-export const GRID_EPI_MAX_DIM = 3;
+export const GRID_EPI_MAX_DIM = 5;
+export const GRID_EPI_ADAPTIVE_MAX_DIM = 3;
 export const GRID_EPI_MAX_NODES = 65536;
 
 function makeRng(seed) {
@@ -127,20 +128,48 @@ export function interpScalarGridND(axes, strides, values, x, valueOffset = 0) {
     const v1 = (1.0 - l1.t) * values[i10] + l1.t * values[i11];
     return (1.0 - l0.t) * v0 + l0.t * v1;
   }
-  // d === 3
-  const l0 = locateInAxis(axes[0], x[0]);
-  const l1 = locateInAxis(axes[1], x[1]);
-  const l2 = locateInAxis(axes[2], x[2]);
-  const s0 = strides[0];
-  const s1 = strides[1];
-  const base = valueOffset + l0.idx * s0 + l1.idx * s1 + l2.idx;
-  const c00 = (1.0 - l2.t) * values[base] + l2.t * values[base + 1];
-  const c01 = (1.0 - l2.t) * values[base + s1] + l2.t * values[base + s1 + 1];
-  const c10 = (1.0 - l2.t) * values[base + s0] + l2.t * values[base + s0 + 1];
-  const c11 = (1.0 - l2.t) * values[base + s0 + s1] + l2.t * values[base + s0 + s1 + 1];
-  const c0 = (1.0 - l1.t) * c00 + l1.t * c01;
-  const c1 = (1.0 - l1.t) * c10 + l1.t * c11;
-  return (1.0 - l0.t) * c0 + l0.t * c1;
+  if (d === 3) {
+    const l0 = locateInAxis(axes[0], x[0]);
+    const l1 = locateInAxis(axes[1], x[1]);
+    const l2 = locateInAxis(axes[2], x[2]);
+    const s0 = strides[0];
+    const s1 = strides[1];
+    const base = valueOffset + l0.idx * s0 + l1.idx * s1 + l2.idx;
+    const c00 = (1.0 - l2.t) * values[base] + l2.t * values[base + 1];
+    const c01 = (1.0 - l2.t) * values[base + s1] + l2.t * values[base + s1 + 1];
+    const c10 = (1.0 - l2.t) * values[base + s0] + l2.t * values[base + s0 + 1];
+    const c11 = (1.0 - l2.t) * values[base + s0 + s1] + l2.t * values[base + s0 + s1 + 1];
+    const c0 = (1.0 - l1.t) * c00 + l1.t * c01;
+    const c1 = (1.0 - l1.t) * c10 + l1.t * c11;
+    return (1.0 - l0.t) * c0 + l0.t * c1;
+  }
+
+  // d === 4 ou 5 (interpolação multilinear genérica 2^d vértices)
+  const idxs = new Int32Array(d);
+  const ts = new Float64Array(d);
+  let base = valueOffset;
+  for (let k = 0; k < d; k++) {
+    const loc = locateInAxis(axes[k], x[k]);
+    idxs[k] = loc.idx;
+    ts[k] = loc.t;
+    base += loc.idx * strides[k];
+  }
+  const nCorners = 1 << d;
+  let sum = 0.0;
+  for (let mask = 0; mask < nCorners; mask++) {
+    let w = 1.0;
+    let off = base;
+    for (let k = 0; k < d; k++) {
+      if ((mask >> k) & 1) {
+        w *= ts[k];
+        off += strides[k];
+      } else {
+        w *= 1.0 - ts[k];
+      }
+    }
+    sum += w * values[off];
+  }
+  return sum;
 }
 
 /**
@@ -180,30 +209,61 @@ export function interpPolicyGridND(axes, strides, actions, spec, x, policyOffset
     return out;
   }
 
-  // d === 3
-  const l0 = locateInAxis(axes[0], x[0]);
-  const l1 = locateInAxis(axes[1], x[1]);
-  const l2 = locateInAxis(axes[2], x[2]);
-  const s0 = strides[0];
-  const s1 = strides[1];
-  const base = l0.idx * s0 + l1.idx * s1 + l2.idx;
-  const i000 = policyOffset + base * m;
-  const i001 = policyOffset + (base + 1) * m;
-  const i010 = policyOffset + (base + s1) * m;
-  const i011 = policyOffset + (base + s1 + 1) * m;
-  const i100 = policyOffset + (base + s0) * m;
-  const i101 = policyOffset + (base + s0 + 1) * m;
-  const i110 = policyOffset + (base + s0 + s1) * m;
-  const i111 = policyOffset + (base + s0 + s1 + 1) * m;
+  if (d === 3) {
+    const l0 = locateInAxis(axes[0], x[0]);
+    const l1 = locateInAxis(axes[1], x[1]);
+    const l2 = locateInAxis(axes[2], x[2]);
+    const s0 = strides[0];
+    const s1 = strides[1];
+    const base = l0.idx * s0 + l1.idx * s1 + l2.idx;
+    const i000 = policyOffset + base * m;
+    const i001 = policyOffset + (base + 1) * m;
+    const i010 = policyOffset + (base + s1) * m;
+    const i011 = policyOffset + (base + s1 + 1) * m;
+    const i100 = policyOffset + (base + s0) * m;
+    const i101 = policyOffset + (base + s0 + 1) * m;
+    const i110 = policyOffset + (base + s0 + s1) * m;
+    const i111 = policyOffset + (base + s0 + s1 + 1) * m;
+    for (let a = 0; a < m; a++) {
+      const c00 = (1.0 - l2.t) * actions[i000 + a] + l2.t * actions[i001 + a];
+      const c01 = (1.0 - l2.t) * actions[i010 + a] + l2.t * actions[i011 + a];
+      const c10 = (1.0 - l2.t) * actions[i100 + a] + l2.t * actions[i101 + a];
+      const c11 = (1.0 - l2.t) * actions[i110 + a] + l2.t * actions[i111 + a];
+      const c0 = (1.0 - l1.t) * c00 + l1.t * c01;
+      const c1 = (1.0 - l1.t) * c10 + l1.t * c11;
+      const v = (1.0 - l0.t) * c0 + l0.t * c1;
+      out[a] = Math.max(spec.actionLower[a], Math.min(spec.actionUpper[a], v));
+    }
+    return out;
+  }
+
+  // d === 4 ou 5 (interpolação multilinear genérica 2^d vértices)
+  const ts = new Float64Array(d);
+  let baseNode = 0;
+  for (let k = 0; k < d; k++) {
+    const loc = locateInAxis(axes[k], x[k]);
+    ts[k] = loc.t;
+    baseNode += loc.idx * strides[k];
+  }
+  const nCorners = 1 << d;
+  for (let mask = 0; mask < nCorners; mask++) {
+    let w = 1.0;
+    let nodeOff = baseNode;
+    for (let k = 0; k < d; k++) {
+      if ((mask >> k) & 1) {
+        w *= ts[k];
+        nodeOff += strides[k];
+      } else {
+        w *= 1.0 - ts[k];
+      }
+    }
+    const actOff = policyOffset + nodeOff * m;
+    for (let a = 0; a < m; a++) {
+      out[a] += w * actions[actOff + a];
+    }
+  }
   for (let a = 0; a < m; a++) {
-    const c00 = (1.0 - l2.t) * actions[i000 + a] + l2.t * actions[i001 + a];
-    const c01 = (1.0 - l2.t) * actions[i010 + a] + l2.t * actions[i011 + a];
-    const c10 = (1.0 - l2.t) * actions[i100 + a] + l2.t * actions[i101 + a];
-    const c11 = (1.0 - l2.t) * actions[i110 + a] + l2.t * actions[i111 + a];
-    const c0 = (1.0 - l1.t) * c00 + l1.t * c01;
-    const c1 = (1.0 - l1.t) * c10 + l1.t * c11;
-    const v = (1.0 - l0.t) * c0 + l0.t * c1;
-    out[a] = Math.max(spec.actionLower[a], Math.min(spec.actionUpper[a], v));
+    out[a] = Math.max(spec.actionLower[a], Math.min(spec.actionUpper[a], out[a]));
   }
   return out;
 }
@@ -681,13 +741,16 @@ export async function solveGridEPI({
   const d = spec.d;
   const m = spec.m;
 
-  if (d < 1 || d > GRID_EPI_MAX_DIM) {
-    throw new RangeError(
-      `EPI em malha (${gridKind}) suporta 1 a ${GRID_EPI_MAX_DIM} estados (recebido d=${d}). Para 4+ estados use o modo sem malha.`,
-    );
-  }
   if (gridKind !== "uniform" && gridKind !== "adaptive") {
     throw new RangeError(`gridKind inválido: "${gridKind}". Use "uniform" ou "adaptive".`);
+  }
+  const maxAllowedDim = gridKind === "adaptive" ? GRID_EPI_ADAPTIVE_MAX_DIM : GRID_EPI_MAX_DIM;
+  if (d < 1 || d > maxAllowedDim) {
+    throw new RangeError(
+      gridKind === "adaptive"
+        ? `EPI em malha adaptativa suporta 1 a ${GRID_EPI_ADAPTIVE_MAX_DIM} estados (recebido d=${d}). Para 4 ou 5 estados use malha uniforme; para 6+ estados use o modo sem malha.`
+        : `EPI em malha uniforme suporta 1 a ${GRID_EPI_MAX_DIM} estados (recebido d=${d}). Para 6+ estados use o modo sem malha.`,
+    );
   }
 
   const defaultPerAxis =
@@ -701,7 +764,9 @@ export async function solveGridEPI({
         ? 33
         : d === 2
           ? 15
-          : 7;
+          : d === 3
+            ? 7
+            : 5;
 
   const initCounts = Array.from({ length: d }, (_, k) => {
     const raw = Array.isArray(nodesPerAxis) ? nodesPerAxis[k] : nodesPerAxis;

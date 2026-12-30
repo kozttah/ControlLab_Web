@@ -303,7 +303,7 @@ export class OptimalControlView {
     this.gridType=this.select(gridFields,"grid-kind","Tipo de malha",[["uniform","Uniforme"],["adaptive","Adaptativa (1 a 3 estados)"]],"grid.kind");
     this.gridSolverMethod=this.select(gridFields,"grid-solver-method","Método em malha",[
       ["traditional_dp","DP / VI tradicional (padrão)"],
-      ["epi_grid","EPI em malha — Iteração Evolucionária (experimental, 1 a 3 estados)"],
+      ["epi_grid","EPI em malha — Iteração Evolucionária (experimental)"],
     ]);
     this.gridSolverMethod.addEventListener("change",()=>{
       if(this.isGridEpi()&&!this.epiProbed) void this.probeEpiDevice(false);
@@ -596,10 +596,11 @@ export class OptimalControlView {
     this.costWeights=this.states.map((_,i)=>this.field(this.structured,`cost-state-${i}`,`Peso do estado ${i+1} (quadrado)`,oldW[i]?.value??"0",true,32,`cost.state_weights[${i}]`));
     this.costMatrix=this.actions.map((_,i)=>this.actions.map((__,j)=>this.field(this.structured,`cost-action-${i}-${j}`,`Matriz R · linha ${i+1}, coluna ${j+1}`,oldR[i]?.[j]?.value??"0",true,32,`cost.action_matrix[${i}][${j}]`)));
     const supportsAdaptive = this.states.length <= 3;
+    const supportsGridEpi = this.states.length <= 5;
     if(!supportsAdaptive&&this.gridType.value==="adaptive") this.gridType.value="uniform";
     this.gridType.options[1].disabled=!supportsAdaptive;
-    if(!supportsAdaptive&&this.gridSolverMethod.value==="epi_grid") this.gridSolverMethod.value="traditional_dp";
-    this.gridSolverMethod.options[1].disabled=!supportsAdaptive;
+    if(!supportsGridEpi&&this.gridSolverMethod.value==="epi_grid") this.gridSolverMethod.value="traditional_dp";
+    this.gridSolverMethod.options[1].disabled=!supportsGridEpi;
     this.invalidate(); this.refreshHints();
   }
 

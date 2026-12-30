@@ -1,0 +1,149 @@
+name: Private RVC07 A4 isolated first-profile diagnostic
+on:
+  workflow_dispatch:
+    inputs:
+      diagnostic_sha:
+        description: Reviewed immutable diagnostic commit SHA
+        required: true
+        type: string
+      diagnostic_tree:
+        description: Reviewed immutable diagnostic tree SHA
+        required: true
+        type: string
+      diagnostic_manifest:
+        description: Reviewed diagnostic SHA256 manifest
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: wg-rva-c-short
+  cancel-in-progress: false
+env:
+  CANDIDATE_SHA: 0971a59af8b00b4454b196cb5731b4763de4ddd2
+  DIAGNOSTIC_SHA: ${{ inputs.diagnostic_sha }}
+  DIAGNOSTIC_TREE: ${{ inputs.diagnostic_tree }}
+  DIAGNOSTIC_MANIFEST: ${{ inputs.diagnostic_manifest }}
+  CANDIDATE_TREE: 5af9891404f46babdb8f7b280c8a7bcd98e3076b
+  RVC_SHORT_SOURCE_MANIFEST: 9f5dadd9d11c703acd3312a434b8fec617b0c639f1f39541392c4430cb209c14
+  OPENBLAS_NUM_THREADS: "1"
+  OMP_NUM_THREADS: "1"
+  RUSTUP_TOOLCHAIN: "1.100.1"
+jobs:
+  software:
+    if: github.repository == 'kozttah/ControlLab_Web' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 220
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ env.CANDIDATE_SHA }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "24.22.1"
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.12.14"
+      - name: Exact A4 source, isolated C lean diagnostic (not acceptance)
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          export RVA_COMPOSE_SETUP_STARTED="$(date +%s)"
+          export RVC_SHORT_RECEIPT=/tmp/wg-rva-c-short.json
+          public="$RUNNER_TEMP/rvc07-public"
+          mkdir "$public"
+          printf '{"stage":"source","success":false}\n' > "$public/status.json"
+          trap 'git restore -- web/worker/optimal_webgpu_actor_c_term.ts web/worker/optimal_webgpu_actor_c_term_shared.ts; rm -f "$RUNNER_TEMP"/rvc07-*.private.log /tmp/wg-rva-c-short.json' EXIT
+          [[ "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ && "$CANDIDATE_TREE" =~ ^[0-9a-f]{40}$ && "$RVC_SHORT_SOURCE_MANIFEST" =~ ^[0-9a-f]{64}$ ]]
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          test "$(git write-tree)" = "$CANDIDATE_TREE"
+          git diff --quiet HEAD
+          git merge-base --is-ancestor "$CANDIDATE_SHA" "$GITHUB_SHA"
+          [[ "$DIAGNOSTIC_SHA" =~ ^[0-9a-f]{40}$ && "$DIAGNOSTIC_TREE" =~ ^[0-9a-f]{40}$ && "$DIAGNOSTIC_MANIFEST" =~ ^[0-9a-f]{64}$ ]]
+          test "$GITHUB_SHA" = "$DIAGNOSTIC_SHA"
+          test "$(git rev-parse "$DIAGNOSTIC_SHA^{tree}")" = "$DIAGNOSTIC_TREE"
+          diagnostic="$RUNNER_TEMP/rvc07-a4-diagnostic-code"
+          mkdir "$diagnostic"
+          export DIAGNOSTIC_DIR="$diagnostic"
+          python - <<'PY'
+          import hashlib, os, subprocess
+          from pathlib import Path
+          root=Path(os.environ["DIAGNOSTIC_DIR"])
+          commit=os.environ["DIAGNOSTIC_SHA"]
+          base=os.environ["CANDIDATE_SHA"]
+          prefix="tests/performance/webgpu_rvc07_a4_diagnostic/"
+          manifest=prefix+"DIAGNOSTIC_SHA256.txt"
+          paths=sorted([
+              prefix+"diagnose.py",
+              prefix+"test_diagnostic.py",
+              ".github/workflows/wg-rva-c-short-a4-diagnostic.yml",
+              "docs/architecture/WEBGPU_RVC_SHORT_A4_DIAGNOSTIC.md",
+          ])
+          changed=subprocess.check_output(["git","diff","--name-status",base,commit],text=True).splitlines()
+          assert changed==["A\t"+p for p in sorted(paths+[manifest])]
+          raw=subprocess.check_output(["git","show",commit+":"+manifest])
+          assert hashlib.sha256(raw).hexdigest()==os.environ["DIAGNOSTIC_MANIFEST"]
+          rows=[]
+          for path in paths:
+              data=subprocess.check_output(["git","show",commit+":"+path])
+              rows.append(hashlib.sha256(data).hexdigest()+"  "+path+"\n")
+              if path.startswith(prefix):
+                  (root/Path(path).name).write_bytes(data)
+          assert raw=="".join(rows).encode()
+          PY
+          test "$(sha256sum tests/performance/webgpu_rva_c_short_a4/SOURCE_SHA256.txt | cut -d' ' -f1)" = "$RVC_SHORT_SOURCE_MANIFEST"
+          python -B tests/performance/webgpu_rva_c_short_a4/entry.py apply
+          test "$(git diff --name-only HEAD | sort | tr '\n' ' ')" = "web/worker/optimal_webgpu_actor_c_term.ts web/worker/optimal_webgpu_actor_c_term_shared.ts "
+          sha256sum -c tests/performance/webgpu_rva_c_short_a4/SOURCE_SHA256.txt > "$RUNNER_TEMP/rvc07-source.private.log" 2>&1
+          python - <<'PY'
+          import json,os,subprocess
+          for state in (json.load(open("PROJECT_STATE.json")),json.loads(subprocess.check_output(["git","show",os.environ["GITHUB_SHA"]+":PROJECT_STATE.json"]))):
+              rows={r["wp_id"]:r for r in state["work_packages"]}
+              wp=rows["WP-P13-WG-RVC07-F9-C-SHORT"]
+              assert wp["status"]=="PENDING"
+              assert all(rows[d]["status"]=="ACCEPTED_BY_F9" for d in wp["dependencies"])
+          PY
+          run_stage(){
+            local stage="$1"; shift; local rc=0
+            printf '{"stage":"%s","success":false}\n' "$stage" > "$public/status.json"
+            "$@" > "$RUNNER_TEMP/rvc07-$stage.private.log" 2>&1 || rc=$?
+            if [ "$rc" -ne 0 ]; then
+              printf '{"stage":"%s","returncode":%d,"success":false}\n' "$stage" "$rc" > "$public/status.json"
+              echo "RVC07 stage $stage failed; private log withheld"
+              exit "$rc"
+            fi
+          }
+          run_stage dependencies python -m pip install -r scripts/requirements-ci.lock -r scripts/requirements-browser.lock
+          run_stage browser-install python -m playwright install --with-deps chromium
+          run_stage rustup rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target wasm32-unknown-unknown
+          run_stage npm-ci npm --prefix web ci
+          run_stage governance python scripts/project_governance.py
+          run_stage format python scripts/check_python_format.py
+          run_stage lint python -m ruff check tests/performance/webgpu_rva_c_short_shared tests/performance/webgpu_rva_c_short_a4
+          # Dedicated sanitized stage label and exit code; traceback stays private.
+          run_stage browser-import env -u PYTHONPATH python tests/performance/webgpu_rva_c_short_a4/entry.py browser --import-only
+          run_stage fixtures python tests/performance/webgpu_rva_c_short_a4/entry.py fixtures
+          run_stage f1 python -m pytest -q tests/unit/f1/test_optimal_webgpu_rva_c_session.py tests/unit/f1/test_optimal_webgpu_rva_actor_terms_session.py tests/unit/f1/test_optimal_webgpu_rva_r80_session.py tests/unit/f1/test_optimal_webgpu_rva_compose_session.py tests/unit/f1/test_optimal_webgpu_rva_session.py tests/unit/f1/test_rva_historical_portability.py
+          run_stage f6 python -m pytest -q tests/unit/f6/test_webgpu_rva_c_reference.py tests/unit/f6/test_webgpu_rva_rb_reference.py tests/unit/f6/test_webgpu_rva_r80_reference.py tests/unit/f6/test_webgpu_rva_reference.py
+          run_stage boundary-offline node --test tests/performance/webgpu_rvc_finite_guard/boundary_contract.mjs
+          run_stage old-new-node python tests/performance/webgpu_rva_c_short_a4/entry.py node-suite
+          run_stage diagnostic-format python -m ruff format --check "$diagnostic/diagnose.py" "$diagnostic/test_diagnostic.py"
+          run_stage diagnostic-lint python -m ruff check "$diagnostic/diagnose.py" "$diagnostic/test_diagnostic.py"
+          run_stage diagnostic-smoke env -u PYTHONPATH python -B "$diagnostic/test_diagnostic.py"
+          run_stage typecheck npm --prefix web run typecheck
+          run_stage build npm --prefix web run build
+          export A4_DIAGNOSTIC_RECEIPT="$public/diagnostic.json"
+          run_stage diagnostic env -u PYTHONPATH timeout 10800s python -B "$diagnostic/diagnose.py"
+          printf '{"stage":"complete","success":true,"diagnostic_only":true,"accepted":false}\n' > "$public/status.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: wg-rvc07-a4-diagnostic-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/rvc07-public/status.json
+            ${{ runner.temp }}/rvc07-public/diagnostic.json
+          if-no-files-found: warn
+          retention-days: 7

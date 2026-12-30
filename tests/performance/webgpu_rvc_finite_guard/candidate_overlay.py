@@ -1,4 +1,5 @@
 """Exact local overlay recipe for the two C-phase finite guards; no product edits."""
+
 from __future__ import annotations
 
 import hashlib
@@ -33,8 +34,10 @@ def build(role, raw):
     patched = anchor.replace(b"let base=", GUARD + b"let base=")
     updated = raw.replace(anchor, patched, 1)
     if (
-        sha(updated) != pin["new"] or len(updated) - len(raw) != len(GUARD)
-        or updated.count(patched) != 1 or updated.replace(patched, anchor, 1) != raw
+        sha(updated) != pin["new"]
+        or len(updated) - len(raw) != len(GUARD)
+        or updated.count(patched) != 1
+        or updated.replace(patched, anchor, 1) != raw
     ):
         raise ValueError("overlay_new_pin")
     return updated

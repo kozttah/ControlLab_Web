@@ -52,7 +52,6 @@ PAGE_RUN = """i=>new Promise(resolve=>{
 })"""
 
 
-
 class Handler(SimpleHTTPRequestHandler):
     extensions_map = {
         **SimpleHTTPRequestHandler.extensions_map,
@@ -149,7 +148,8 @@ def main():
         raw = canonical(wire(cells))
         require(sha(raw) == FIXTURE and len(cells) == 8, "fixture_pin")
         require(
-            cells[0]["name"] == "q01" and len(cells[0]["x"]) == 64
+            cells[0]["name"] == "q01"
+            and len(cells[0]["x"]) == 64
             and sum(len(c["x"]) for c in cells) == 74,
             "fixture_roster",
         )
@@ -214,10 +214,15 @@ def main():
                         if result.get("ok") is not True:
                             transport = result.get("transport")
                             receipt["worker_transport"] = (
-                                transport if transport in {
-                                    "worker_failure", "worker_timeout", "worker_error",
+                                transport
+                                if transport
+                                in {
+                                    "worker_failure",
+                                    "worker_timeout",
+                                    "worker_error",
                                     "progress_schema",
-                                } else "worker_failure"
+                                }
+                                else "worker_failure"
                             )
                             require(False, receipt["worker_transport"])
                         require("progress" in receipt, "incomplete_trace")

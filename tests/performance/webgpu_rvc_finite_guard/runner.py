@@ -58,7 +58,6 @@ PAGE_RUN = """i=>new Promise(resolve=>{
 })"""
 
 
-
 class Handler(SimpleHTTPRequestHandler):
     extensions_map = {
         **SimpleHTTPRequestHandler.extensions_map,
@@ -122,7 +121,9 @@ def pack(site, fixture):
                     "--legal-comments=none",
                     f"--outfile={site / dest}",
                 ],
-                cwd=ROOT, check=True, capture_output=True,
+                cwd=ROOT,
+                check=True,
+                capture_output=True,
             )
         return {p.name: sha(p.read_bytes()) for p in sorted(site.iterdir())}
 
@@ -137,7 +138,9 @@ def pack(site, fixture):
         SCORE.write_bytes(corrected_shared)
         subprocess.run(
             ["node", "--test", str(HERE / "boundary_contract.mjs")],
-            cwd=ROOT, check=True, capture_output=True,
+            cwd=ROOT,
+            check=True,
+            capture_output=True,
         )
         hashes = bundle()
         require(all(hashes.get(k) == v for k, v in CANDIDATE_BUNDLES.items()), "bundle_pin")
@@ -183,7 +186,8 @@ def main():
         raw = canonical(wire(cells))
         require(sha(raw) == FIXTURE and len(cells) == 8, "fixture_pin")
         require(
-            cells[0]["name"] == "q01" and len(cells[0]["x"]) == 64
+            cells[0]["name"] == "q01"
+            and len(cells[0]["x"]) == 64
             and sum(len(c["x"]) for c in cells) == 74,
             "fixture_roster",
         )
@@ -254,10 +258,16 @@ def main():
                         if not worker_ok:
                             transport = result.get("transport")
                             receipt["worker_transport"] = (
-                                transport if type(transport) is str and transport in {
-                                    "worker_failure", "worker_timeout", "worker_error",
+                                transport
+                                if type(transport) is str
+                                and transport
+                                in {
+                                    "worker_failure",
+                                    "worker_timeout",
+                                    "worker_error",
                                     "progress_schema",
-                                } else "worker_failure"
+                                }
+                                else "worker_failure"
                             )
                         # Scientific refusal failure is still a failed test, but the
                         # completed observation survives and distinguishes its cause.
@@ -273,7 +283,9 @@ def main():
                                     receipt["arm_assessments"][arm] = {
                                         "diagnostic_complete": False,
                                         "scientific_case_compliant": False,
-                                        "evidence_failure": public_exception(exc, stage="finite_guard_arm"),
+                                        "evidence_failure": public_exception(
+                                            exc, stage="finite_guard_arm"
+                                        ),
                                     }
                             for arm, state in receipt["arm_execution"].items():
                                 if state == "in_progress":
@@ -294,14 +306,27 @@ def main():
                             require(False, receipt["worker_transport"])
                         require(receipt["diagnostic_complete"], "incomplete_trace")
                         require(receipt["scientific_case_compliant"], "guard_inconsistent")
-                        require(receipt["arm_execution"] == {"c": "completed", "shared": "completed"}, "incomplete_trace")
-                        require(result.get("result") == {
-                            "name": "q01", "case": "c_nan_count", "arms": ["c", "shared"],
-                        }, "cell_roster")
+                        require(
+                            receipt["arm_execution"] == {"c": "completed", "shared": "completed"},
+                            "incomplete_trace",
+                        )
+                        require(
+                            result.get("result")
+                            == {
+                                "name": "q01",
+                                "case": "c_nan_count",
+                                "arms": ["c", "shared"],
+                            },
+                            "cell_roster",
+                        )
                         for arm in ("c", "shared"):
-                            receipt["records"].append({
-                                "name": "q01", "case": "c_nan_count", "arm": arm,
-                            })
+                            receipt["records"].append(
+                                {
+                                    "name": "q01",
+                                    "case": "c_nan_count",
+                                    "arm": arm,
+                                }
+                            )
                         atom(path, receipt)
                     finally:
                         browser.close()

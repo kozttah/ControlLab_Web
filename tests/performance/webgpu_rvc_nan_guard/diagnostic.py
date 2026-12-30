@@ -3,6 +3,7 @@
 Only finite enum fields and bounded counters cross the public diagnostic
 boundary. Exception text, stacks and arbitrary fields are never retained.
 """
+
 from __future__ import annotations
 
 ARMS = {"setup", "c"}
@@ -34,33 +35,43 @@ CODES = set(
     "native_identity one_device pass bind_index dispatch cleanup_scope_timeout".split()
 ) | {"bitwise_" + c for c in CASES - {"none"}}
 PY_CLASSES = {
-    "ValueError", "TypeError", "KeyError", "IndexError", "RuntimeError",
-    "TimeoutError", "AssertionError", "Error", "OSError", "CalledProcessError",
+    "ValueError",
+    "TypeError",
+    "KeyError",
+    "IndexError",
+    "RuntimeError",
+    "TimeoutError",
+    "AssertionError",
+    "Error",
+    "OSError",
+    "CalledProcessError",
 }
-PY_CODES = set(
-    "fixture_pin fixture_roster bundle_pin receipt_bound overlay_collision shared_pin browser_pin "
-    "secure_worker result_type worker_timeout worker_error worker_failure progress_schema "
-    "progress_sequence incomplete_trace trace_counts complete_roster guard_input guard_inconsistent guard_identity "
-    "cell_roster observer_readback_hash flags meta_reserved fixture_branch_raw_rep "
-    "fixture_branch_fp32 uncertain_explicit_refusal uncertain_sentinel uncertain_state "
-    "uncertain_command no_unresolved_success valid_branch terminal_branch terminal_origin "
-    "invalid_status endpoint_status active_status bounded_score finite_branch valid_finite "
-    "invalid_sentinel terminal_gradient invalid_state origin_state origin_meta_canonical "
-    "invalid_meta_canonical actual_command mask_word raw_rep_mask conditional_fp32_gradient "
-    "origin_mask_bits used_mask_exact metadata_margin guard_threshold metadata_actual_command "
-    "metadata_score metadata_used_du ordinary_du ds_mask_exact ds_sign_accuracy far_mask "
-    "far_du far_meta_reserved guard_witness_actual exact_zero_guard fd_branch fd_h_mask "
-    "fd_k_mask fd_physical_du stock_fixture_name stock_fixture_states stock_fixture_actions "
-    "stock_fixture_kind stock_reference_branch stock_reference_value stock_reference_du "
-    "hybrid_branch hybrid_raw_rep_sign hybrid_raw_sign hybrid_ds_used_mask hybrid_ds_sign "
-    "hybrid_ds_magnitude".split()
-) | {
-    f"{p} {s}" for p in ("score", "meta", "shared_meta")
-    for s in ("encoding", "size", "finite")
-} | {
-    f"{p}_{s}" for p in ("raw64", "represented64", "ordered32")
-    for s in ("score", "endpoint", "gradient")
-}
+PY_CODES = (
+    set(
+        "fixture_pin fixture_roster bundle_pin receipt_bound overlay_collision shared_pin browser_pin "
+        "secure_worker result_type worker_timeout worker_error worker_failure progress_schema "
+        "progress_sequence incomplete_trace trace_counts complete_roster guard_input guard_inconsistent guard_identity "
+        "cell_roster observer_readback_hash flags meta_reserved fixture_branch_raw_rep "
+        "fixture_branch_fp32 uncertain_explicit_refusal uncertain_sentinel uncertain_state "
+        "uncertain_command no_unresolved_success valid_branch terminal_branch terminal_origin "
+        "invalid_status endpoint_status active_status bounded_score finite_branch valid_finite "
+        "invalid_sentinel terminal_gradient invalid_state origin_state origin_meta_canonical "
+        "invalid_meta_canonical actual_command mask_word raw_rep_mask conditional_fp32_gradient "
+        "origin_mask_bits used_mask_exact metadata_margin guard_threshold metadata_actual_command "
+        "metadata_score metadata_used_du ordinary_du ds_mask_exact ds_sign_accuracy far_mask "
+        "far_du far_meta_reserved guard_witness_actual exact_zero_guard fd_branch fd_h_mask "
+        "fd_k_mask fd_physical_du stock_fixture_name stock_fixture_states stock_fixture_actions "
+        "stock_fixture_kind stock_reference_branch stock_reference_value stock_reference_du "
+        "hybrid_branch hybrid_raw_rep_sign hybrid_raw_sign hybrid_ds_used_mask hybrid_ds_sign "
+        "hybrid_ds_magnitude".split()
+    )
+    | {f"{p} {s}" for p in ("score", "meta", "shared_meta") for s in ("encoding", "size", "finite")}
+    | {
+        f"{p}_{s}"
+        for p in ("raw64", "represented64", "ordered32")
+        for s in ("score", "endpoint", "gradient")
+    }
+)
 
 
 def require_schema(ok):
@@ -132,9 +143,10 @@ def sanitize_guard(value):
     require_schema(out["pr4_matches_expected"] == (out["pr4_class"] == "one"))
     require_schema(out["other_pr_unchanged"] == (out["other_pr_mismatch_count"] == 0))
     require_schema(out["ctl_unchanged"] == (out["ctl_mismatch_count"] == 0))
-    require_schema(out["control_ok"] == (
-        out["pr4_matches_expected"] and out["other_pr_unchanged"] and out["ctl_unchanged"]
-    ))
+    require_schema(
+        out["control_ok"]
+        == (out["pr4_matches_expected"] and out["other_pr_unchanged"] and out["ctl_unchanged"])
+    )
     require_schema(not (out["score_unchanged"] and out["score_failed_sentinel_all64"]))
     require_schema(not (out["guard_unchanged"] and out["guard_zero_all64"]))
     require_schema(not out["host_count_is_canonical_nan"] or out["host_count_is_nan"])
@@ -147,10 +159,23 @@ def sanitize_guard(value):
 
 
 def sanitize_progress(value):
-    object_keys(value, {
-        "schema", "sequence", "arm", "stage", "case", "last_event", "counts",
-        "uncaptured", "primary", "guard", "cleanup", "finished",
-    })
+    object_keys(
+        value,
+        {
+            "schema",
+            "sequence",
+            "arm",
+            "stage",
+            "case",
+            "last_event",
+            "counts",
+            "uncaptured",
+            "primary",
+            "guard",
+            "cleanup",
+            "finished",
+        },
+    )
     require_schema(value["schema"] == "rvc-nan-guard-progress/1")
     prim = value["primary"]
     if prim is not None:
@@ -166,8 +191,10 @@ def sanitize_progress(value):
     arms = value["finished"]
     require_schema(type(arms) is dict and set(arms) <= GPU_ARMS)
     return {
-        "schema": "rvc-nan-guard-progress/1", "sequence": count(value["sequence"]),
-        "arm": enum(value["arm"], ARMS), "stage": enum(value["stage"], STAGES),
+        "schema": "rvc-nan-guard-progress/1",
+        "sequence": count(value["sequence"]),
+        "arm": enum(value["arm"], ARMS),
+        "stage": enum(value["stage"], STAGES),
         "case": enum(value["case"], CASES),
         "last_event": enum(value["last_event"], EVENTS | {"none"}),
         **sanitize_arm({k: value[k] for k in ("counts", "uncaptured", "cleanup")}),
@@ -201,10 +228,24 @@ def verify_observation(progress, *, worker_ok):
     if any(progress[k] != row[k] for k in ("counts", "uncaptured", "cleanup")):
         raise ValueError("incomplete_trace")
     expected = {
-        "device": 1, "device_destroy": 1, "new": 8, "destroy": 8,
-        "module": 1, "compile_info": 1, "pipeline": 1, "sync_pipeline": 0,
-        "bind": 1, "dispatch": 1, "indirect": 0, "encoder": 1, "write": 7,
-        "copy": 4, "submit": 1, "map": 1, "range": 1, "unmap": 1,
+        "device": 1,
+        "device_destroy": 1,
+        "new": 8,
+        "destroy": 8,
+        "module": 1,
+        "compile_info": 1,
+        "pipeline": 1,
+        "sync_pipeline": 0,
+        "bind": 1,
+        "dispatch": 1,
+        "indirect": 0,
+        "encoder": 1,
+        "write": 7,
+        "copy": 4,
+        "submit": 1,
+        "map": 1,
+        "range": 1,
+        "unmap": 1,
     }
     if row["counts"] != expected or row["uncaptured"] != 0:
         raise ValueError("trace_counts")
@@ -214,11 +255,19 @@ def verify_observation(progress, *, worker_ok):
     obs = progress["guard"]
     if obs is None or not obs["actual_map_equal"] or not obs["native_identity"]:
         raise ValueError("guard_identity")
-    if not all(obs[k] for k in (
-        "host_count_is_nan", "uploaded_count_is_nan", "host_count_is_canonical_nan",
-        "uploaded_count_is_canonical_nan", "upload_count_bits_match", "input_upload_matches",
-        "progress_upload_matches", "ctl_upload_matches",
-    )):
+    if not all(
+        obs[k]
+        for k in (
+            "host_count_is_nan",
+            "uploaded_count_is_nan",
+            "host_count_is_canonical_nan",
+            "uploaded_count_is_canonical_nan",
+            "upload_count_bits_match",
+            "input_upload_matches",
+            "progress_upload_matches",
+            "ctl_upload_matches",
+        )
+    ):
         raise ValueError("guard_input")
     compliant = obs["control_ok"] and obs["score_unchanged"] and obs["guard_unchanged"]
     if worker_ok != compliant:
@@ -230,10 +279,17 @@ def verify_observation(progress, *, worker_ok):
     else:
         require_schema(progress["stage"] == "cleanup" and progress["case"] == "c_nan_count")
         expected_failure = "control" if not obs["control_ok"] else "no_write"
-        require_schema(progress["primary"] == {
-            "arm": "c", "stage": "validate", "case": "c_nan_count",
-            "class": "Error", "category": "invariant", "code": expected_failure,
-        })
+        require_schema(
+            progress["primary"]
+            == {
+                "arm": "c",
+                "stage": "validate",
+                "case": "c_nan_count",
+                "class": "Error",
+                "category": "invariant",
+                "code": expected_failure,
+            }
+        )
         if obs["pr4_class"] == "zero" and obs["other_pr_unchanged"] and obs["ctl_unchanged"]:
             if obs["score_failed_sentinel_all64"] and obs["guard_zero_all64"]:
                 diagnosis = "missing_progress_with_vi_sentinel"

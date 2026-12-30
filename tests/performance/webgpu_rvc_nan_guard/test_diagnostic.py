@@ -1,4 +1,5 @@
 """Offline strict-schema evidence tests and JS/Python cross-check."""
+
 import copy
 import json
 from pathlib import Path
@@ -6,14 +7,20 @@ import subprocess
 import unittest
 
 from diagnostic import (
-    EVENTS, public_exception, sanitize_progress, verify_observation,
+    EVENTS,
+    public_exception,
+    sanitize_progress,
+    verify_observation,
 )
 
 
 def packets():
     path = Path(__file__).with_name("test_diagnostic.mjs")
     result = subprocess.run(
-        ["node", str(path), "--emit"], text=True, capture_output=True, check=True,
+        ["node", str(path), "--emit"],
+        text=True,
+        capture_output=True,
+        check=True,
     )
     return {
         packet["mode"]: packet
@@ -47,11 +54,14 @@ class DiagnosticTests(unittest.TestCase):
             with self.subTest(mode=mode):
                 ok, p = self.packet(mode)
                 clean = sanitize_progress(p)
-                self.assertEqual(verify_observation(clean, worker_ok=ok), {
-                    "diagnostic_complete": True,
-                    "scientific_case_compliant": mode == "compliant",
-                    "diagnosis": tag,
-                })
+                self.assertEqual(
+                    verify_observation(clean, worker_ok=ok),
+                    {
+                        "diagnostic_complete": True,
+                        "scientific_case_compliant": mode == "compliant",
+                        "diagnosis": tag,
+                    },
+                )
                 serialized = json.dumps(clean)
                 self.assertNotIn("2143289344", serialized)
                 self.assertNotIn("3735928559", serialized)
@@ -59,7 +69,8 @@ class DiagnosticTests(unittest.TestCase):
 
     def test_map_and_input_are_not_trusted_on_mismatch(self):
         for mode, tag in (
-            ("wrong_map", "guard_identity"), ("wrong_upload", "guard_input"),
+            ("wrong_map", "guard_identity"),
+            ("wrong_upload", "guard_input"),
         ):
             with self.subTest(mode=mode):
                 ok, p = self.packet(mode)
@@ -113,7 +124,7 @@ class DiagnosticTests(unittest.TestCase):
             ("ctl_unchanged", False),
             ("uploaded_count_is_nan", False),
         ):
-            with self.subTest(key=key,value=value):
+            with self.subTest(key=key, value=value):
                 _, p = self.packet("missing_flag_sentinel")
                 p["guard"][key] = value
                 with self.assertRaisesRegex(ValueError, "progress_schema"):
@@ -132,7 +143,9 @@ class DiagnosticTests(unittest.TestCase):
             verify_observation(sanitize_progress(p), worker_ok=ok)
 
     def test_public_exception_exact_allowlist(self):
-        self.assertEqual(public_exception(ValueError("guard_identity"), stage="native")["code"], "guard_identity")
+        self.assertEqual(
+            public_exception(ValueError("guard_identity"), stage="native")["code"], "guard_identity"
+        )
         secret = public_exception(RuntimeError("secret user payload"), stage="native")
         self.assertEqual(secret["code"], "unclassified")
         self.assertNotIn("secret", json.dumps(secret))

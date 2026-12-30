@@ -20,8 +20,12 @@ from rvb_score_fixtures import build_cases, canonical, sha, wire  # noqa: E402
 from rvb_score_numeric import require  # noqa: E402
 from playwright.sync_api import sync_playwright  # noqa: E402
 from diagnostic import (  # noqa: E402
-    PROFILE_ROSTER, public_exception, sanitize_progress, sanitize_summary,
-    validate_record_metadata, verify_success,
+    PROFILE_ROSTER,
+    public_exception,
+    sanitize_progress,
+    sanitize_summary,
+    validate_record_metadata,
+    verify_success,
 )
 from shared_numeric import compare  # noqa: E402
 
@@ -60,7 +64,6 @@ PAGE_RUN = """i=>new Promise(resolve=>{
     };
     w.postMessage(i);
 })"""
-
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -126,7 +129,9 @@ def pack(site, fixture):
                     "--legal-comments=none",
                     f"--outfile={site / dest}",
                 ],
-                cwd=ROOT, check=True, capture_output=True,
+                cwd=ROOT,
+                check=True,
+                capture_output=True,
             )
         return {p.name: sha(p.read_bytes()) for p in sorted(site.iterdir())}
 
@@ -141,7 +146,9 @@ def pack(site, fixture):
         SCORE.write_bytes(corrected_shared)
         subprocess.run(
             ["node", "--test", str(HERE / "boundary_contract.mjs")],
-            cwd=ROOT, check=True, capture_output=True,
+            cwd=ROOT,
+            check=True,
+            capture_output=True,
         )
         hashes = bundle()
         require(all(hashes.get(k) == v for k, v in CANDIDATE_BUNDLES.items()), "bundle_pin")
@@ -167,8 +174,9 @@ def main():
         full_component_accepted=False,
         qualified=False,
         previous_run=52773913594,
-        expected_profiles=[{"name": name, "rows": n, "kind": kind}
-                           for name, n, kind in PROFILE_ROSTER],
+        expected_profiles=[
+            {"name": name, "rows": n, "kind": kind} for name, n, kind in PROFILE_ROSTER
+        ],
         success=False,
         stage="preflight",
         source=os.environ["CANDIDATE_SHA"],
@@ -258,10 +266,16 @@ def main():
                             if result.get("ok") is not True:
                                 transport = result.get("transport")
                                 receipt["worker_transport"] = (
-                                    transport if type(transport) is str and transport in {
-                                        "worker_failure", "worker_timeout", "worker_error",
+                                    transport
+                                    if type(transport) is str
+                                    and transport
+                                    in {
+                                        "worker_failure",
+                                        "worker_timeout",
+                                        "worker_error",
                                         "progress_schema",
-                                    } else "worker_failure"
+                                    }
+                                    else "worker_failure"
                                 )
                                 require(False, receipt["worker_transport"])
                             require("progress" in receipt, "incomplete_trace")
@@ -275,11 +289,17 @@ def main():
                             # The original F6/F9 numerical comparator remains byte-identical
                             # and receives the actual native score/meta, not a surrogate.
                             summary = sanitize_summary(compare(c, record), i)
-                            require(summary["sha256_score"] == record["score_sha256"]
-                                    and summary["sha256_meta"] == record["meta_sha256"], "observer_readback_hash")
+                            require(
+                                summary["sha256_score"] == record["score_sha256"]
+                                and summary["sha256_meta"] == record["meta_sha256"],
+                                "observer_readback_hash",
+                            )
                             # Never serialize raw readback arrays in the public receipt.
                             summary.update(
-                                name=c["name"], index=i, **metadata, progress=receipt["progress"],
+                                name=c["name"],
+                                index=i,
+                                **metadata,
+                                progress=receipt["progress"],
                             )
                             receipt["records"].append(summary)
                             atom(path, receipt)
@@ -291,24 +311,58 @@ def main():
                 thread.join(timeout=2)
         records = receipt["records"]
         require(
-            len(records) == 8 and sum(r["n"] for r in records) == 74
+            len(records) == 8
+            and sum(r["n"] for r in records) == 74
             and [r["name"] for r in records] == [name for name, _, _ in PROFILE_ROSTER],
             "complete_roster",
         )
         totals = {
-            key: sum(arm["counts"][key] for r in records for arm in r["progress"]["finished"].values())
-            for key in ("device", "device_destroy", "pipeline", "bind", "dispatch", "copy", "submit",
-                        "map", "range", "unmap", "encoder", "write", "new", "destroy")
+            key: sum(
+                arm["counts"][key] for r in records for arm in r["progress"]["finished"].values()
+            )
+            for key in (
+                "device",
+                "device_destroy",
+                "pipeline",
+                "bind",
+                "dispatch",
+                "copy",
+                "submit",
+                "map",
+                "range",
+                "unmap",
+                "encoder",
+                "write",
+                "new",
+                "destroy",
+            )
         }
-        require(totals == {
-            "device": 24, "device_destroy": 24, "pipeline": 24, "bind": 40,
-            "dispatch": 75, "copy": 300, "submit": 75, "map": 75,
-            "range": 75, "unmap": 75, "encoder": 75, "write": 447,
-            "new": 216, "destroy": 216,
-        }, "trace_counts")
+        require(
+            totals
+            == {
+                "device": 24,
+                "device_destroy": 24,
+                "pipeline": 24,
+                "bind": 40,
+                "dispatch": 75,
+                "copy": 300,
+                "submit": 75,
+                "map": 75,
+                "range": 75,
+                "unmap": 75,
+                "encoder": 75,
+                "write": 447,
+                "new": 216,
+                "destroy": 216,
+            },
+            "trace_counts",
+        )
         receipt.update(
-            success=True, stage="complete", component_gate_complete=True,
-            scientific_component_compliant=True, native_totals=totals,
+            success=True,
+            stage="complete",
+            component_gate_complete=True,
+            scientific_component_compliant=True,
+            native_totals=totals,
         )
         receipt.pop("current_cell", None)
         receipt.pop("current_index", None)

@@ -3,6 +3,7 @@
 Only finite enum fields and bounded counters cross the public diagnostic
 boundary. Exception text, stacks and arbitrary fields are never retained.
 """
+
 from __future__ import annotations
 
 import math
@@ -11,10 +12,24 @@ import re
 ARMS = {"setup", "rb", "c", "shared", "comparison"}
 GPU_ARMS = {"rb", "c", "shared"}
 CASES = {
-    "none", "rb_valid", "c_valid", "rb_revisit", "c_empty", "c_empty_late",
-    "c_last_tile", "c_sticky", "c_bad_cursor", "c_bad_chunk", "c_bad_count",
-    "c_nan_count", "wrong_phase", "rb_bad_0", "rb_bad_1", "rb_bad_2",
-    "rb_bad_3", "rb_nan_input",
+    "none",
+    "rb_valid",
+    "c_valid",
+    "rb_revisit",
+    "c_empty",
+    "c_empty_late",
+    "c_last_tile",
+    "c_sticky",
+    "c_bad_cursor",
+    "c_bad_chunk",
+    "c_bad_count",
+    "c_nan_count",
+    "wrong_phase",
+    "rb_bad_0",
+    "rb_bad_1",
+    "rb_bad_2",
+    "rb_bad_3",
+    "rb_nan_input",
 }
 STAGES = set(
     "start secure_worker install fixture adapter device prepare_selective "
@@ -42,33 +57,43 @@ CODES = set(
     "native_identity one_device pass bind_index dispatch cleanup_scope_timeout".split()
 ) | {"bitwise_" + c for c in CASES - {"none"}}
 PY_CLASSES = {
-    "ValueError", "TypeError", "KeyError", "IndexError", "RuntimeError",
-    "TimeoutError", "AssertionError", "Error", "OSError", "CalledProcessError",
+    "ValueError",
+    "TypeError",
+    "KeyError",
+    "IndexError",
+    "RuntimeError",
+    "TimeoutError",
+    "AssertionError",
+    "Error",
+    "OSError",
+    "CalledProcessError",
 }
-PY_CODES = set(
-    "fixture_pin fixture_roster bundle_pin receipt_bound overlay_collision shared_pin browser_pin "
-    "secure_worker result_type worker_timeout worker_error worker_failure progress_schema "
-    "progress_sequence incomplete_trace trace_counts complete_roster overlay_role overlay_old_pin overlay_new_pin receipt_result_schema "
-    "cell_roster observer_readback_hash flags meta_reserved fixture_branch_raw_rep "
-    "fixture_branch_fp32 uncertain_explicit_refusal uncertain_sentinel uncertain_state "
-    "uncertain_command no_unresolved_success valid_branch terminal_branch terminal_origin "
-    "invalid_status endpoint_status active_status bounded_score finite_branch valid_finite "
-    "invalid_sentinel terminal_gradient invalid_state origin_state origin_meta_canonical "
-    "invalid_meta_canonical actual_command mask_word raw_rep_mask conditional_fp32_gradient "
-    "origin_mask_bits used_mask_exact metadata_margin guard_threshold metadata_actual_command "
-    "metadata_score metadata_used_du ordinary_du ds_mask_exact ds_sign_accuracy far_mask "
-    "far_du far_meta_reserved guard_witness_actual exact_zero_guard fd_branch fd_h_mask "
-    "fd_k_mask fd_physical_du stock_fixture_name stock_fixture_states stock_fixture_actions "
-    "stock_fixture_kind stock_reference_branch stock_reference_value stock_reference_du "
-    "hybrid_branch hybrid_raw_rep_sign hybrid_raw_sign hybrid_ds_used_mask hybrid_ds_sign "
-    "hybrid_ds_magnitude".split()
-) | {
-    f"{p} {s}" for p in ("score", "meta", "shared_meta")
-    for s in ("encoding", "size", "finite")
-} | {
-    f"{p}_{s}" for p in ("raw64", "represented64", "ordered32")
-    for s in ("score", "endpoint", "gradient")
-}
+PY_CODES = (
+    set(
+        "fixture_pin fixture_roster bundle_pin receipt_bound overlay_collision shared_pin browser_pin "
+        "secure_worker result_type worker_timeout worker_error worker_failure progress_schema "
+        "progress_sequence incomplete_trace trace_counts complete_roster overlay_role overlay_old_pin overlay_new_pin receipt_result_schema "
+        "cell_roster observer_readback_hash flags meta_reserved fixture_branch_raw_rep "
+        "fixture_branch_fp32 uncertain_explicit_refusal uncertain_sentinel uncertain_state "
+        "uncertain_command no_unresolved_success valid_branch terminal_branch terminal_origin "
+        "invalid_status endpoint_status active_status bounded_score finite_branch valid_finite "
+        "invalid_sentinel terminal_gradient invalid_state origin_state origin_meta_canonical "
+        "invalid_meta_canonical actual_command mask_word raw_rep_mask conditional_fp32_gradient "
+        "origin_mask_bits used_mask_exact metadata_margin guard_threshold metadata_actual_command "
+        "metadata_score metadata_used_du ordinary_du ds_mask_exact ds_sign_accuracy far_mask "
+        "far_du far_meta_reserved guard_witness_actual exact_zero_guard fd_branch fd_h_mask "
+        "fd_k_mask fd_physical_du stock_fixture_name stock_fixture_states stock_fixture_actions "
+        "stock_fixture_kind stock_reference_branch stock_reference_value stock_reference_du "
+        "hybrid_branch hybrid_raw_rep_sign hybrid_raw_sign hybrid_ds_used_mask hybrid_ds_sign "
+        "hybrid_ds_magnitude".split()
+    )
+    | {f"{p} {s}" for p in ("score", "meta", "shared_meta") for s in ("encoding", "size", "finite")}
+    | {
+        f"{p}_{s}"
+        for p in ("raw64", "represented64", "ordered32")
+        for s in ("score", "endpoint", "gradient")
+    }
+)
 
 
 def require_schema(ok):
@@ -116,10 +141,22 @@ def sanitize_arm(value):
 
 
 def sanitize_progress(value):
-    object_keys(value, {
-        "schema", "sequence", "arm", "stage", "case", "last_event", "counts",
-        "uncaptured", "primary", "cleanup", "finished",
-    })
+    object_keys(
+        value,
+        {
+            "schema",
+            "sequence",
+            "arm",
+            "stage",
+            "case",
+            "last_event",
+            "counts",
+            "uncaptured",
+            "primary",
+            "cleanup",
+            "finished",
+        },
+    )
     require_schema(value["schema"] == "rvc-full-component-progress/1")
     prim = value["primary"]
     if prim is not None:
@@ -135,8 +172,10 @@ def sanitize_progress(value):
     arms = value["finished"]
     require_schema(type(arms) is dict and set(arms) <= GPU_ARMS)
     return {
-        "schema": "rvc-full-component-progress/1", "sequence": count(value["sequence"]),
-        "arm": enum(value["arm"], ARMS), "stage": enum(value["stage"], STAGES),
+        "schema": "rvc-full-component-progress/1",
+        "sequence": count(value["sequence"]),
+        "arm": enum(value["arm"], ARMS),
+        "stage": enum(value["stage"], STAGES),
         "case": enum(value["case"], CASES),
         "last_event": enum(value["last_event"], EVENTS | {"none"}),
         **sanitize_arm({k: value[k] for k in ("counts", "uncaptured", "cleanup")}),
@@ -170,18 +209,30 @@ def verify_success(progress, index):
         raise ValueError("incomplete_trace")
     for arm, dispatches, buffers, bindings, writes in (
         (("rb", 7, 8, 1, 37), ("c", 9, 8, 1, 47), ("shared", 17, 11, 3, 90))
-        if index == 0 else
-        (("rb", 2, 8, 1, 12), ("c", 1, 8, 1, 7), ("shared", 3, 11, 3, 20))
+        if index == 0
+        else (("rb", 2, 8, 1, 12), ("c", 1, 8, 1, 7), ("shared", 3, 11, 3, 20))
     ):
         row = progress["finished"][arm]
         counts = row["counts"]
         expected = {
-            "device": 1, "device_destroy": 1, "new": buffers, "destroy": buffers,
-            "module": 1, "compile_info": 1, "pipeline": 1, "sync_pipeline": 0,
-            "bind": bindings, "dispatch": dispatches, "indirect": 0,
-            "encoder": dispatches, "write": writes,
-            "copy": 4 * dispatches, "submit": dispatches, "map": dispatches,
-            "range": dispatches, "unmap": dispatches,
+            "device": 1,
+            "device_destroy": 1,
+            "new": buffers,
+            "destroy": buffers,
+            "module": 1,
+            "compile_info": 1,
+            "pipeline": 1,
+            "sync_pipeline": 0,
+            "bind": bindings,
+            "dispatch": dispatches,
+            "indirect": 0,
+            "encoder": dispatches,
+            "write": writes,
+            "copy": 4 * dispatches,
+            "submit": dispatches,
+            "map": dispatches,
+            "range": dispatches,
+            "unmap": dispatches,
         }
         if any(counts[k] != n for k, n in expected.items()) or row["uncaptured"] != 0:
             raise ValueError("trace_counts")
@@ -189,18 +240,33 @@ def verify_success(progress, index):
             if row["cleanup"][key] != {"attempt": n, "success": n, "failed": 0}:
                 raise ValueError("incomplete_trace")
 
+
 PROFILE_ROSTER = (
-    ("q01", 64, "regular"), ("asymmetric", 4, "regular"),
-    ("guard_h_+1", 1, "guard"), ("guard_h_-1", 1, "guard"),
-    ("guard_k_+1", 1, "guard"), ("guard_k_-1", 1, "guard"),
-    ("guard_zero_+0", 1, "guard"), ("guard_uncertain_+0", 1, "uncertain"),
+    ("q01", 64, "regular"),
+    ("asymmetric", 4, "regular"),
+    ("guard_h_+1", 1, "guard"),
+    ("guard_h_-1", 1, "guard"),
+    ("guard_k_+1", 1, "guard"),
+    ("guard_k_-1", 1, "guard"),
+    ("guard_zero_+0", 1, "guard"),
+    ("guard_uncertain_+0", 1, "uncertain"),
 )
 COMMON_CASES = (("rb_valid", 0), ("c_valid", 1), ("rb_revisit", 0))
 Q01_CASES = COMMON_CASES + (
-    ("c_empty", 1), ("c_empty_late", 1), ("c_last_tile", 1), ("c_sticky", 1),
-    ("c_bad_cursor", 1), ("c_bad_chunk", 1), ("c_bad_count", 1), ("c_nan_count", 1),
-    ("wrong_phase", 2), ("rb_bad_0", 0), ("rb_bad_1", 0), ("rb_bad_2", 0),
-    ("rb_bad_3", 0), ("rb_nan_input", 0),
+    ("c_empty", 1),
+    ("c_empty_late", 1),
+    ("c_last_tile", 1),
+    ("c_sticky", 1),
+    ("c_bad_cursor", 1),
+    ("c_bad_chunk", 1),
+    ("c_bad_count", 1),
+    ("c_nan_count", 1),
+    ("wrong_phase", 2),
+    ("rb_bad_0", 0),
+    ("rb_bad_1", 0),
+    ("rb_bad_2", 0),
+    ("rb_bad_3", 0),
+    ("rb_nan_input", 0),
 )
 NAN_READBACK_SHA256 = "96ab79d234327272f0f7c2cdad9482236d1c46f912722d46991c052f5267ada8"
 
@@ -249,10 +315,21 @@ def validate_record_metadata(value, index):
     """
     roster = profile_cases(index)
     name, n, kind = PROFILE_ROSTER[index]
-    result_schema(type(value) is dict and set(value) == {
-        "name", "n", "reason", "score", "meta", "score_sha256", "meta_sha256",
-        "comparison", "native",
-    })
+    result_schema(
+        type(value) is dict
+        and set(value)
+        == {
+            "name",
+            "n",
+            "reason",
+            "score",
+            "meta",
+            "score_sha256",
+            "meta_sha256",
+            "comparison",
+            "native",
+        }
+    )
     result_schema(value["name"] == name and type(value["n"]) is int and value["n"] == n)
     result_schema(value["reason"] == ("numerically_uncertain" if kind == "uncertain" else None))
     # Exactly bounded encoded payload lengths, never copied into the receipt.
@@ -264,7 +341,9 @@ def validate_record_metadata(value, index):
     comparison = value["comparison"]
     result_schema(type(comparison) is list and len(comparison) == len(roster))
     for rec, (case, phase) in zip(comparison, roster, strict=True):
-        result_schema(type(rec) is dict and set(rec) == {"id", "sha", "stock_sha"} and rec["id"] == case)
+        result_schema(
+            type(rec) is dict and set(rec) == {"id", "sha", "stock_sha"} and rec["id"] == case
+        )
         dig = digest(rec["sha"])
         if phase == 2:
             result_schema(rec["stock_sha"] is None and case == "wrong_phase")
@@ -277,17 +356,39 @@ def validate_record_metadata(value, index):
     arms = value["native"]
     result_schema(type(arms) is list and len(arms) == 3)
     for arm, rec in zip(("rb", "c", "shared"), arms, strict=True):
-        result_schema(type(rec) is dict and set(rec) == {
-            "kind", "entry", "elapsed", "phaseWrites", "shader", "created",
-            "binds", "dispatches", "buffers", "destroyed", "device_destroy", "errors",
-        } and rec["kind"] == arm)
+        result_schema(
+            type(rec) is dict
+            and set(rec)
+            == {
+                "kind",
+                "entry",
+                "elapsed",
+                "phaseWrites",
+                "shader",
+                "created",
+                "binds",
+                "dispatches",
+                "buffers",
+                "destroyed",
+                "device_destroy",
+                "errors",
+            }
+            and rec["kind"] == arm
+        )
         shared = arm == "shared"
-        entry = "actor_shared_score" if shared else "actor_vi_score" if arm == "rb" else "actor_c_score"
+        entry = (
+            "actor_shared_score" if shared else "actor_vi_score" if arm == "rb" else "actor_c_score"
+        )
         buffers = 11 if shared else 8
         result_schema(rec["entry"] == entry and finite_nonnegative(rec["elapsed"]) <= 75000)
         digest(rec["shader"])
-        for key, expected in (("created", 1), ("buffers", buffers), ("destroyed", buffers),
-                              ("device_destroy", 1), ("errors", 0)):
+        for key, expected in (
+            ("created", 1),
+            ("buffers", buffers),
+            ("destroyed", buffers),
+            ("device_destroy", 1),
+            ("errors", 0),
+        ):
             result_schema(type(rec[key]) is int and rec[key] == expected)
         phases = [0, 1, 2] if shared else [0 if arm == "rb" else 1]
         phase_writes = [["write", 8 + i, 0, 4, 0] for i in range(3)] if shared else []
@@ -311,23 +412,43 @@ def sanitize_summary(summary, index):
     """Bound only aggregate typed outputs of the untouched scientific comparator."""
     name, n, kind = PROFILE_ROSTER[index]
     common = {
-        "n", "sha256_score", "sha256_meta", "reason", "status_counts", "valid",
-        "stock_value_error", "stock_du_error", "hybrid_ds_checked", "hybrid_ds_error",
+        "n",
+        "sha256_score",
+        "sha256_meta",
+        "reason",
+        "status_counts",
+        "valid",
+        "stock_value_error",
+        "stock_du_error",
+        "hybrid_ds_checked",
+        "hybrid_ds_error",
     }
     ordinary = {
-        "terminal", "origin", "invalid", "score_error", "endpoint_error", "gradient_error",
-        "conditional_fp32_error", "ds_error", "ordinary_mask_disagreement", "corrected",
-        "fd_count", "fd_max_error",
+        "terminal",
+        "origin",
+        "invalid",
+        "score_error",
+        "endpoint_error",
+        "gradient_error",
+        "conditional_fp32_error",
+        "ds_error",
+        "ordinary_mask_disagreement",
+        "corrected",
+        "fd_count",
+        "fd_max_error",
     }
-    result_schema(type(summary) is dict and set(summary) == (
-        common if kind == "uncertain" else common | ordinary
-    ))
+    result_schema(
+        type(summary) is dict
+        and set(summary) == (common if kind == "uncertain" else common | ordinary)
+    )
     result_schema(type(summary["n"]) is int and summary["n"] == n)
     result_schema(summary["reason"] == ("numerically_uncertain" if kind == "uncertain" else None))
     digest(summary["sha256_score"])
     digest(summary["sha256_meta"])
     status = summary["status_counts"]
-    result_schema(type(status) is list and len(status) == 6 and sum(bounded_int(k, n) for k in status) == n)
+    result_schema(
+        type(status) is list and len(status) == 6 and sum(bounded_int(k, n) for k in status) == n
+    )
     for key in ("valid", "hybrid_ds_checked"):
         bounded_int(summary[key], n)
     for key in ("stock_value_error", "stock_du_error", "hybrid_ds_error"):
@@ -340,7 +461,9 @@ def sanitize_summary(summary, index):
             finite_nonnegative(summary[key])
         for key in ("score_error", "endpoint_error", "gradient_error"):
             errors = summary[key]
-            result_schema(type(errors) is dict and set(errors) == {"raw64", "represented64", "ordered32"})
+            result_schema(
+                type(errors) is dict and set(errors) == {"raw64", "represented64", "ordered32"}
+            )
             for error in errors.values():
                 finite_nonnegative(error)
     return summary

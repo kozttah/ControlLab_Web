@@ -51,7 +51,6 @@ PAGE_RUN = """i=>new Promise(resolve=>{
 })"""
 
 
-
 class Handler(SimpleHTTPRequestHandler):
     extensions_map = {
         **SimpleHTTPRequestHandler.extensions_map,
@@ -152,7 +151,8 @@ def main():
         raw = canonical(wire(cells))
         require(sha(raw) == FIXTURE and len(cells) == 8, "fixture_pin")
         require(
-            cells[0]["name"] == "q01" and len(cells[0]["x"]) == 64
+            cells[0]["name"] == "q01"
+            and len(cells[0]["x"]) == 64
             and sum(len(c["x"]) for c in cells) == 74,
             "fixture_roster",
         )
@@ -218,10 +218,16 @@ def main():
                         if not worker_ok:
                             transport = result.get("transport")
                             receipt["worker_transport"] = (
-                                transport if type(transport) is str and transport in {
-                                    "worker_failure", "worker_timeout", "worker_error",
+                                transport
+                                if type(transport) is str
+                                and transport
+                                in {
+                                    "worker_failure",
+                                    "worker_timeout",
+                                    "worker_error",
                                     "progress_schema",
-                                } else "worker_failure"
+                                }
+                                else "worker_failure"
                             )
                         # Scientific refusal failure is still a failed test, but the
                         # completed observation survives and distinguishes its cause.
@@ -243,12 +249,21 @@ def main():
                             require(False, receipt["worker_transport"])
                         require(receipt["diagnostic_complete"], "incomplete_trace")
                         require(receipt["scientific_case_compliant"], "guard_inconsistent")
-                        require(result.get("result") == {
-                            "name": "q01", "case": "c_nan_count",
-                        }, "cell_roster")
-                        receipt["records"].append({
-                            "name": "q01", "case": "c_nan_count", "arm": "c",
-                        })
+                        require(
+                            result.get("result")
+                            == {
+                                "name": "q01",
+                                "case": "c_nan_count",
+                            },
+                            "cell_roster",
+                        )
+                        receipt["records"].append(
+                            {
+                                "name": "q01",
+                                "case": "c_nan_count",
+                                "arm": "c",
+                            }
+                        )
                         atom(path, receipt)
                     finally:
                         browser.close()

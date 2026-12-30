@@ -1,21 +1,39 @@
 """Offline receipt schema and acceptance-boundary tests only."""
+
 import json
 import unittest
 
 from diagnostic import (
-    CLEANUP, EVENTS, public_exception, sanitize_progress, verify_success,
+    CLEANUP,
+    EVENTS,
+    public_exception,
+    sanitize_progress,
+    verify_success,
 )
 
 
 def arm(dispatches, buffers, bindings, writes):
     counters = dict.fromkeys(EVENTS, 0)
-    counters.update({
-        "device": 1, "device_destroy": 1, "new": buffers, "destroy": buffers,
-        "module": 1, "compile_info": 1, "pipeline": 1, "bind": bindings,
-        "dispatch": dispatches, "encoder": dispatches, "write": writes,
-        "copy": 4 * dispatches, "submit": dispatches,
-        "map": dispatches, "range": dispatches, "unmap": dispatches,
-    })
+    counters.update(
+        {
+            "device": 1,
+            "device_destroy": 1,
+            "new": buffers,
+            "destroy": buffers,
+            "module": 1,
+            "compile_info": 1,
+            "pipeline": 1,
+            "bind": bindings,
+            "dispatch": dispatches,
+            "encoder": dispatches,
+            "write": writes,
+            "copy": 4 * dispatches,
+            "submit": dispatches,
+            "map": dispatches,
+            "range": dispatches,
+            "unmap": dispatches,
+        }
+    )
     clean = {
         key: {"attempt": n, "success": n, "failed": 0}
         for key, n in (("scope", 1), ("unmap", 0), ("buffer", buffers), ("device", 1))
@@ -25,10 +43,15 @@ def arm(dispatches, buffers, bindings, writes):
 
 def terminal():
     return {
-        "schema": "rvc-q01-progress/1", "sequence": 321,
-        "arm": "comparison", "stage": "complete", "case": "none",
-        "last_event": "none", "counts": dict.fromkeys(EVENTS, 0),
-        "uncaptured": 0, "primary": None,
+        "schema": "rvc-q01-progress/1",
+        "sequence": 321,
+        "arm": "comparison",
+        "stage": "complete",
+        "case": "none",
+        "last_event": "none",
+        "counts": dict.fromkeys(EVENTS, 0),
+        "uncaptured": 0,
+        "primary": None,
         "cleanup": {k: {"attempt": 0, "success": 0, "failed": 0} for k in CLEANUP},
         "finished": {"rb": arm(7, 8, 1, 37), "c": arm(9, 8, 1, 47), "shared": arm(17, 11, 3, 90)},
     }
@@ -46,8 +69,16 @@ class DiagnosticTests(unittest.TestCase):
 
     def test_tamper_counts(self):
         for arm_name in ("rb", "c", "shared"):
-            for key in ("pipeline", "dispatch", "map", "copy", "submit", "destroy",
-                        "write", "encoder"):
+            for key in (
+                "pipeline",
+                "dispatch",
+                "map",
+                "copy",
+                "submit",
+                "destroy",
+                "write",
+                "encoder",
+            ):
                 for value in (0, 4096):
                     with self.subTest(arm=arm_name, key=key, value=value):
                         p = terminal()
@@ -101,10 +132,16 @@ class DiagnosticTests(unittest.TestCase):
     def test_primary_and_partial_cleanup(self):
         p = terminal()
         p.update(
-            arm="shared", stage="cleanup", case="c_bad_cursor",
+            arm="shared",
+            stage="cleanup",
+            case="c_bad_cursor",
             primary={
-                "arm": "shared", "stage": "map", "case": "c_bad_cursor",
-                "class": "OperationError", "category": "exception", "code": "unclassified",
+                "arm": "shared",
+                "stage": "map",
+                "case": "c_bad_cursor",
+                "class": "OperationError",
+                "category": "exception",
+                "code": "unclassified",
             },
         )
         p["cleanup"]["buffer"] = {"attempt": 4, "success": 3, "failed": 1}

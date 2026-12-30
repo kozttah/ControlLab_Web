@@ -8,6 +8,8 @@
 
 import { probeOptimalWebGpu } from "./optimal_webgpu_capability.ts";
 import {
+  adaptBellmanArchiveForRolloutReference,
+  buildBellmanFrozenArchive,
   buildDetailedResearchExport,
   buildFrozenArchive,
   buildResearchExportZip,
@@ -16,14 +18,19 @@ import {
   computeSpecHash,
   createUserProblemSpec,
   deserializeArchive,
+  deserializeBellmanArchive,
   estimateMeshfreeBytes,
   fitArchiveCriticsFP32,
   probeEpiPreviewCapability,
   sampleUserStates,
   serializeArchive,
+  serializeBellmanArchive,
+  simulateBellmanMoeEpisode,
   simulateClosedLoopEpisode,
   simulateCriticEpisode,
+  solveBellmanEPI,
   solveMeshfreeEPI,
+  type EpiBellmanGatingMode,
   type EpiCompiledUserSpec,
   type EpiEpisodeResult,
   type EpiFrozenArchive,
@@ -439,6 +446,135 @@ function classifyError(error: unknown): {
   return { code: "INTERNAL_ERROR", message: msg };
 }
 
+function isBellmanSelectorMode(mode: EpiWorkbenchSelectorMode): boolean {
+  return (
+    mode === "bellman_switch" ||
+    mode === "regional_bellman_switch" ||
+    mode === "value_switch"
+  );
+}
+
+function runBellmanModeSimulation(
+  bellmanArchive: Record<string, unknown>,
+  config: EpiTrainingConfig,
+  mode: EpiWorkbenchSelectorMode,
+  initialStates: readonly (readonly number[])[],
+): EpiSimulationSummary {
+  const bellmanMode: EpiBellmanGatingMode =
+    mode === "champ" ? "champion" : (mode as EpiBellmanGatingMode);
+  const spec = bellmanArchive.spec as EpiCompiledUserSpec;
+  const dt = spec.dt;
+  const staySteps = config.permanenceMode === "arrival_with_stay" ? config.staySteps : 0;
+  const t0 = performance.now();
+  const runs: EpiNormalizedRun[] = [];
+
+  for (let i = 0; i < initialStates.length; i++) {
+    const x0 = Float64Array.from(initialStates[i]);
+    const ep = simulateBellmanMoeEpisode(bellmanArchive, x0, bellmanMode, {
+      envelopeScope: "global",
+      substeps: config.substeps,
+      precision: "f64",
+      staySteps,
+      stayTolFactor: 1.05,
+      stayObjectiveMode:
+        config.stayCostInclusion === "include_in_objective" ? "include_stay_cost" : "admissibility_only",
+      tieTol: config.tieTol,
+      recordTrace: true,
+    }) as Record<string, unknown>;
+
+    const rawTrace = (ep.trace as Array<Record<string, unknown>>) ?? [];
+    const times: number[] = [0];
+    const states: number[][] = [Array.from(x0)];
+    const actions: number[][] = [];
+    const actorTimeline: string[] = [];
+    const regionTimeline: number[] = [];
+    const switchSteps: number[] = [];
+    let prevActorId: string | null = null;
+    for (let k = 0; k < rawTrace.length; k++) {
+      const tr = rawTrace[k];
+      times.push((k + 1) * dt);
+      states.push(Array.from((tr.nextState as number[]) ?? x0));
+      actions.push(Array.from((tr.action as number[]) ?? []));
+      const aid = String(tr.actorId ?? "C");
+      actorTimeline.push(aid);
+      regionTimeline.push(Number(tr.region ?? 0));
+      if (prevActorId !== null && aid !== prevActorId) switchSteps.push(k);
+      prevActorId = aid;
+    }
+
+    const counters = (ep.counters as Record<string, number>) ?? {};
+    const phys = Number(ep.physicalCost);
+    runs.push({
+      originIndex: i,
+      initialState: Array.from(x0),
+      mode,
+      status: String(ep.status ?? "timeout"),
+      reason: null,
+      outcomeClass: String(ep.outcome ?? ep.status ?? "timeout"),
+      arrived: ep.arrived === true,
+      cost: Number.isFinite(phys) ? phys : null,
+      arrivalCost: Number.isFinite(phys) ? phys : null,
+      stayCost: 0,
+      steps: Number(ep.steps ?? 0),
+      stayStrict: typeof ep.stayStrict === "boolean" ? ep.stayStrict : null,
+      stayTolerated: typeof ep.stayTolerated === "boolean" ? ep.stayTolerated : null,
+      asymptoticInvarianceCertified: false,
+      initialChanged: ep.initialSelectionChanged === true,
+      switches: Number(ep.subsequentSwitchCount ?? 0),
+      controlTotalVariation: Number(ep.controlTV ?? 0),
+      periodsIntegrated: Number(counters.bellmanTransitions ?? 0),
+      periodsSavedByReuse: 0,
+      continuationsReused: 0,
+      earlyPrunes: 0,
+      dynamicsEvaluations: Number(counters.bellmanTransitions ?? 0) * 4 * config.substeps,
+      criticCalls: Number(counters.criticEvaluations ?? 0),
+      confirmationsAccepted: 0,
+      confirmationsRejected: 0,
+      elapsedMs: Number(ep.totalMs ?? 0),
+      times,
+      states,
+      actions,
+      actorTimeline,
+      regionTimeline,
+      switchSteps,
+      violatedConstraints:
+        ep.status === "out_of_domain"
+          ? ["domain_exit"]
+          : ep.status === "numeric_failure"
+            ? ["numeric_failure"]
+            : [],
+    });
+  }
+
+  const arrivedRuns = runs.filter((r) => r.arrived && r.cost !== null);
+  const meanCostArrived =
+    arrivedRuns.length > 0
+      ? arrivedRuns.reduce((acc, r) => acc + (r.cost ?? 0), 0) / arrivedRuns.length
+      : null;
+  const meanStepsArrived =
+    arrivedRuns.length > 0
+      ? arrivedRuns.reduce((acc, r) => acc + r.steps, 0) / arrivedRuns.length
+      : null;
+
+  return {
+    mode,
+    totalOrigins: runs.length,
+    arrivedCount: arrivedRuns.length,
+    stayStrictCount: runs.filter((r) => r.stayStrict === true).length,
+    stayToleratedCount: runs.filter((r) => r.stayTolerated === true).length,
+    violationCount: runs.filter((r) => r.violatedConstraints.length > 0).length,
+    meanCostArrived,
+    meanArrivalCostArrived: meanCostArrived,
+    meanStepsArrived,
+    totalSwitches: runs.reduce((acc, r) => acc + r.switches, 0),
+    totalInitialChanges: runs.reduce((acc, r) => acc + (r.initialChanged ? 1 : 0), 0),
+    totalPeriodsIntegrated: runs.reduce((acc, r) => acc + r.periodsIntegrated, 0),
+    totalPeriodsSaved: 0,
+    elapsedMs: performance.now() - t0,
+    runs,
+  };
+}
+
 export async function handleEpiWorkerRequest(
   request: EpiWorkerRequest,
   deps: EpiWorkerDependencies = {},
@@ -542,6 +678,147 @@ export async function handleEpiWorkerRequest(
 
       try {
         const validationPoints = Math.min(256, Math.max(64, Math.floor(request.config.collocationPoints / 2)));
+
+        if (request.config.evaluationMode === "fitted_bellman") {
+          const bellmanRes = (await solveBellmanEPI(device, {
+            userProblem: spec,
+            basisType: request.config.basisType,
+            hiddenUnits: request.config.basisUnits,
+            collocationPoints: request.config.collocationPoints,
+            validationPoints,
+            policies: request.config.policies,
+            evalSweeps: request.config.evalSweeps,
+            generations: request.config.generations,
+            ridge: request.config.ridge,
+            rate: request.config.mutationRate,
+            sigma: request.config.mutationSigma,
+            nSwitchParents: request.config.switchParents,
+            seed: request.config.seed,
+            substeps: request.config.substeps,
+            precision: "f64",
+            signal: controller.signal,
+            onProgress: (prog: Record<string, unknown>) => {
+              emitProgress({
+                stage: "training",
+                generation: Number(prog.generation ?? 0),
+                totalGenerations: Number(prog.totalGenerations ?? request.config.generations),
+                elapsedMs: Number(prog.elapsedMs ?? 0),
+                accepted: prog.accepted === true,
+                championPhysicalCost: Number(prog.incMeanPhysical ?? Number.NaN),
+                championHarmonicCost: Number(prog.incMeanHarmonic ?? Number.NaN),
+                championArrivalRate: 0,
+                message: `Bellman FPE Geração ${prog.generation}/${prog.totalGenerations} · Vbar: ${
+                  Number.isFinite(Number(prog.incMeanHarmonic)) ? Number(prog.incMeanHarmonic).toFixed(4) : "—"
+                } · 0 rollouts no treino`,
+              });
+            },
+          })) as Record<string, unknown>;
+
+          if (deviceLostReason) {
+            throw new Error(`Device lost during EPI training: ${deviceLostReason}`);
+          }
+          if (controller.signal.aborted) {
+            throw new DOMException("Cancelado", "AbortError");
+          }
+
+          const selectionCount = Math.min(256, Math.max(64, request.config.collocationPoints));
+          const selectionStates = sampleUserStates(spec, selectionCount, request.config.seed + 7919).physicalF64;
+          const tArch0 = performance.now();
+          const bellmanArchive = buildBellmanFrozenArchive({
+            spec,
+            basis: bellmanRes.basis,
+            finalTheta: bellmanRes.finalTheta,
+            finalW: bellmanRes.finalWF64,
+            archiveSnapshot: bellmanRes.archiveSnapshot,
+            selectionStates,
+            selectionCount,
+            maxRegions: request.config.maxRegions,
+            minOccupancy: Math.max(4, Math.floor(selectionCount / (request.config.maxRegions * 4))),
+            maxSpecialists: request.config.maxSpecialists,
+            ridge: request.config.ridge,
+            evalSweeps: request.config.evalSweeps,
+            substeps: request.config.substeps,
+            precision: "f64",
+          }) as Record<string, unknown>;
+          const archiveBuildMs = performance.now() - tArch0;
+
+          const serializedBellmanArchive = serializeBellmanArchive(bellmanArchive);
+          const compatArchive = adaptBellmanArchiveForRolloutReference(bellmanArchive);
+          const serializedArchive = serializeArchive(compatArchive);
+          const criticsWF32 = bellmanArchive.criticsW as Float32Array;
+          const activeSel: EpiWorkbenchSelectorMode =
+            request.config.selectorMode === "switch_screen" ? "bellman_switch" : request.config.selectorMode;
+
+          const simulation = isBellmanSelectorMode(activeSel)
+            ? runBellmanModeSimulation(bellmanArchive, request.config, activeSel, request.initialStates)
+            : runSingleModeSimulation(compatArchive, criticsWF32, request.config, activeSel, request.initialStates, false);
+
+          const rawHistory = (bellmanRes.history as Array<Record<string, unknown>>) ?? [];
+          const normalizedHistory = rawHistory.map((h, idx) => ({
+            gen: typeof h.generation === "number" ? h.generation : idx + 1,
+            bestMeanV: Number(h.champFitnessHarmonic ?? h.incMeanHarmonic ?? 1),
+            champMeanV: Number(h.champFitnessHarmonic ?? h.incMeanHarmonic ?? 1),
+            champMeanPhys: Number(h.champRecoveredPhysical ?? h.incMeanPhysical ?? Number.NaN),
+            champArrival: 0,
+            accepted: h.accepted === true,
+          }));
+
+          const counters = (bellmanRes.counters as Record<string, number>) ?? {};
+          const finalRes = bellmanRes.finalBellmanResidual as { rms?: number } | null;
+          const finalPopRes = bellmanRes.finalPopBellmanResidual as { rms?: number } | null;
+          const lastEntry = rawHistory.at(-1);
+
+          const bundle: EpiTrainedBundle = {
+            problemSpecHash: estimate.problemSpecHash,
+            serializedArchive,
+            serializedBellmanArchive,
+            criticsW: Array.from(criticsWF32),
+            trainingSummary: {
+              kernelVersion: `${String(bellmanRes.kernelVersion)} (${String(bellmanRes.dynamicSource)})`,
+              basisType: request.config.basisType,
+              d: spec.d,
+              m: spec.m,
+              H: request.config.basisUnits,
+              B: Number(bellmanRes.B ?? 0),
+              N: request.config.collocationPoints,
+              P: request.config.policies,
+              K: request.config.evalSweeps,
+              G: request.config.generations,
+              elapsedMs: Number(bellmanRes.totalMs ?? 0),
+              archiveBuildMs,
+              criticFitMs: 0,
+              estimatedBytes: Number(bellmanRes.estimatedBytes ?? 0),
+              acceptedGenerations: Number(bellmanRes.acceptedGenerations ?? 0),
+              champMeanV: Number(bellmanRes.finalFitnessHarmonic ?? Number.NaN),
+              champMeanPhys: Number(bellmanRes.finalRecoveredPhysical ?? Number.NaN),
+              champArrivalRate:
+                simulation.totalOrigins > 0 ? simulation.arrivedCount / simulation.totalOrigins : 0,
+              actorCount: Number(bellmanArchive.actorCount ?? 1),
+              actorIds: Array.from((bellmanArchive.actorIds as string[]) ?? ["C"]),
+              regionCount: Number(bellmanArchive.regionCount ?? 1),
+              regionLeaders: Array.from((bellmanArchive.leader as Int32Array) ?? []),
+              rejectedCandidateCount: Number(
+                ((bellmanArchive.diagnostics as Record<string, unknown>)?.rejectedCandidates as unknown[])?.length ?? 0,
+              ),
+              nonNegativeStageCostVerified: estimate.nonNegativeStageCostVerified,
+              history: normalizedHistory,
+              bellmanDiagnostics: {
+                evaluationMode: "fitted_bellman",
+                criticTrainingSource: "fitted_bellman",
+                parameterDeltaInf:
+                  typeof lastEntry?.parameterDeltaInf === "number" ? lastEntry.parameterDeltaInf : null,
+                policyBellmanResidualRms: typeof finalRes?.rms === "number" ? finalRes.rms : null,
+                popBellmanResidualRms: typeof finalPopRes?.rms === "number" ? finalPopRes.rms : null,
+                trainingFullRollouts: Number(counters.training_full_rollouts ?? 0),
+                gatingFullRollouts: 0,
+              },
+            },
+            simulation,
+            device: deviceDiag,
+          };
+          return { type: "result", requestId: reqId, operation: "train", payload: bundle };
+        }
+
         const solveResult = await solveMeshfreeEPI(device, {
           userProblem: spec,
           basisType: request.config.basisType,
@@ -745,6 +1022,21 @@ export async function handleEpiWorkerRequest(
 
     if (request.type === "simulate") {
       validateEpiConfig({ ...request.config, selectorMode: request.selectorMode });
+      if (isBellmanSelectorMode(request.selectorMode)) {
+        if (!request.serializedBellmanArchive) {
+          throw new RangeError(
+            `O seletor "${request.selectorMode}" exige um controlador treinado em modo Bellman projetado (fitted_bellman). Críticos de regressão por rollout não podem ser usados no gating Bellman.`,
+          );
+        }
+        const bellmanArchive = deserializeBellmanArchive(request.serializedBellmanArchive);
+        const summary = runBellmanModeSimulation(
+          bellmanArchive,
+          request.config,
+          request.selectorMode,
+          request.initialStates,
+        );
+        return { type: "result", requestId: reqId, operation: "simulate", payload: summary };
+      }
       const archive = deserializeArchive(request.serializedArchive as Record<string, unknown>);
       const criticsW = Float32Array.from(request.criticsW);
       const summary = runSingleModeSimulation(
@@ -760,6 +1052,9 @@ export async function handleEpiWorkerRequest(
 
     if (request.type === "compare_selectors") {
       const archive = deserializeArchive(request.serializedArchive as Record<string, unknown>);
+      const bellmanArchive = request.serializedBellmanArchive
+        ? deserializeBellmanArchive(request.serializedBellmanArchive)
+        : null;
       const criticsW = Float32Array.from(request.criticsW);
       const modesToRun = request.modes.filter((m) => EPI_WORKBENCH_ALLOWED_SELECTORS.includes(m));
       if (modesToRun.length === 0) {
@@ -768,7 +1063,16 @@ export async function handleEpiWorkerRequest(
       const t0 = performance.now();
       const summaries = new Map<EpiWorkbenchSelectorMode, EpiSimulationSummary>();
       for (const mode of modesToRun) {
-        summaries.set(mode, runSingleModeSimulation(archive, criticsW, request.config, mode, request.initialStates, false));
+        if (isBellmanSelectorMode(mode)) {
+          if (!bellmanArchive) {
+            throw new RangeError(
+              `O seletor "${mode}" exige arquivo Bellman (fitted_bellman).`,
+            );
+          }
+          summaries.set(mode, runBellmanModeSimulation(bellmanArchive, request.config, mode, request.initialStates));
+        } else {
+          summaries.set(mode, runSingleModeSimulation(archive, criticsW, request.config, mode, request.initialStates, false));
+        }
       }
       const champSummary =
         summaries.get("champ") ??

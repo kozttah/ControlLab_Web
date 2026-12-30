@@ -65,6 +65,27 @@ export const EPI_SELECTOR_OPTIONS: readonly EpiSelectorMetadata[] = [
     description:
       "Usa críticos FP32 para ordenar os candidatos mais promissores e exige confirmação por simulação antes de aceitar uma troca.",
   },
+  {
+    value: "bellman_switch",
+    label: "MoE guloso por Bellman (1 passo, sem rollouts)",
+    shortLabel: "Bellman MoE",
+    description:
+      "Modalidade WP-EPI-27: integra 1 passo para cada especialista e escolhe argmin_i H(g_i, min_j Vbar_j(x_next)) usando apenas críticos treinados por FPE (0 rollouts no gating).",
+  },
+  {
+    value: "regional_bellman_switch",
+    label: "MoE regional por Bellman (1 passo, sem rollouts)",
+    shortLabel: "Bellman Regional",
+    description:
+      "Restringe os candidatos a {campeã, líder regional, especialista ativo} avaliados pelo operador harmônico de 1 passo com envelope dos críticos Bellman.",
+  },
+  {
+    value: "value_switch",
+    label: "MoE por valor instantâneo (referência Bellman)",
+    shortLabel: "Bellman Valor",
+    description:
+      "Referência de custo mínimo por passo: escolhe argmin_i Vbar_i(x) diretamente no estado corrente usando apenas críticos Bellman.",
+  },
 ];
 
 export function describeEpiSelector(mode: EpiWorkbenchSelectorMode): EpiSelectorMetadata {
@@ -84,6 +105,7 @@ export interface EpiWorkbenchRecord {
   readonly selectorMode: EpiWorkbenchSelectorMode;
   readonly initialStates: readonly (readonly number[])[];
   readonly serializedArchive: EpiSerializedArchive;
+  readonly serializedBellmanArchive?: Record<string, unknown>;
   readonly criticsW: readonly number[];
   readonly trainingSummary: EpiTrainingSummary;
   readonly lastSimulation?: EpiSimulationSummary;
@@ -162,6 +184,18 @@ export function validateEpiWorkbenchRecord(raw: unknown): EpiWorkbenchRecord | n
 
   if (!isPlainRecord(raw.trainingSummary) || !isPlainRecord(raw.device)) return null;
 
+  let validatedBellmanArchive: Record<string, unknown> | undefined;
+  if (raw.serializedBellmanArchive !== undefined) {
+    if (
+      !isPlainRecord(raw.serializedBellmanArchive) ||
+      raw.serializedBellmanArchive.schema !== "epi-bellman-moe-archive/1" ||
+      raw.serializedBellmanArchive.criticSource !== "fitted_bellman"
+    ) {
+      return null;
+    }
+    validatedBellmanArchive = structuredClone(raw.serializedBellmanArchive);
+  }
+
   return {
     schema: EPI_WORKBENCH_RECORD_SCHEMA,
     experimental: true,
@@ -173,6 +207,7 @@ export function validateEpiWorkbenchRecord(raw: unknown): EpiWorkbenchRecord | n
     selectorMode: rawSelector as EpiWorkbenchSelectorMode,
     initialStates: (raw.initialStates as number[][]).map((row) => [...row]),
     serializedArchive: structuredClone(raw.serializedArchive) as unknown as EpiSerializedArchive,
+    ...(validatedBellmanArchive ? { serializedBellmanArchive: validatedBellmanArchive } : {}),
     criticsW: [...raw.criticsW],
     trainingSummary: structuredClone(raw.trainingSummary) as unknown as EpiTrainingSummary,
     lastSimulation: isPlainRecord(raw.lastSimulation)

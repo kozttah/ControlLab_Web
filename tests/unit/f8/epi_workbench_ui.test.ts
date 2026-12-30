@@ -124,7 +124,16 @@ test("seletores da bancada usam 'fixed' como padrão econômico e nunca expõem 
   assert.equal(DEFAULT_EPI_TRAINING_CONFIG.selectorMode, "fixed");
   assert.equal(EPI_SELECTOR_OPTIONS[0].value, "fixed");
   const values = EPI_SELECTOR_OPTIONS.map((o) => o.value);
-  assert.deepEqual(values, ["fixed", "champ", "memory", "switch_opt", "switch_screen"]);
+  assert.deepEqual(values, [
+    "fixed",
+    "champ",
+    "memory",
+    "switch_opt",
+    "switch_screen",
+    "bellman_switch",
+    "regional_bellman_switch",
+    "value_switch",
+  ]);
   assert.equal(values.some((v) => v.includes("critic")), false);
   for (const opt of EPI_SELECTOR_OPTIONS) {
     assert.ok(describeEpiSelector(opt.value).description.length > 20);
@@ -138,6 +147,29 @@ test("validação passiva de registro EPI aceita round-trip íntegro e rejeita a
   assert.equal(parsed.experimental, true);
   assert.equal(parsed.production_enabled, false);
   assert.equal(parsed.problemSpecHash, valid.problemSpecHash);
+
+  // WP-EPI-27: preserva serializedBellmanArchive válido e recusa adulteração de criticSource
+  const withBellman = {
+    ...structuredClone(valid),
+    serializedBellmanArchive: {
+      schema: "epi-bellman-moe-archive/1",
+      criticSource: "fitted_bellman",
+      actorCount: 2,
+    },
+  };
+  const parsedBellman = validateEpiWorkbenchRecord(withBellman);
+  assert.ok(parsedBellman !== null);
+  assert.equal(parsedBellman.serializedBellmanArchive?.schema, "epi-bellman-moe-archive/1");
+  assert.equal(parsedBellman.serializedBellmanArchive?.criticSource, "fitted_bellman");
+
+  const tamperedBellman = {
+    ...structuredClone(valid),
+    serializedBellmanArchive: {
+      schema: "epi-bellman-moe-archive/1",
+      criticSource: "rollout_regression",
+    },
+  };
+  assert.equal(validateEpiWorkbenchRecord(tamperedBellman), null);
 
   // Extração a partir da estrutura artifacts retornada por io.import_ctrlab
   const restored = extractEpiRecordFromCtrlabResult({

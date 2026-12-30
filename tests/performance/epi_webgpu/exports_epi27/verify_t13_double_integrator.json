@@ -1,0 +1,1168 @@
+{
+  "schema": "epi-bellman-moe-scientific-export/1",
+  "exportedAt": "2026-12-30T15:02:22.000Z",
+  "evaluationMode": "fitted_bellman",
+  "criticTrainingSource": "fitted_bellman",
+  "gatingMode": "bellman_switch",
+  "envelopeScope": "global",
+  "precision": "f64",
+  "seed": 2027,
+  "referenceSha": "local-verify-epi27",
+  "evalSweeps": 8,
+  "acceptanceCriteria": {
+    "mode": "bellman_validation_fitness_with_residual_guard",
+    "usesRolloutsForAcceptance": false,
+    "usesRolloutsForCriticFit": false,
+    "usesRolloutsForGating": false
+  },
+  "counters": {
+    "training_full_rollouts": 0,
+    "gating_full_rollouts": 0,
+    "validation_full_rollouts": 219,
+    "bellmanTransitionsTraining": 2404,
+    "dynamicEvalsTraining": 38464
+  },
+  "convergenceHistory": [
+    {
+      "generation": 1,
+      "accepted": true,
+      "acceptMode": "bellman_elite_proj",
+      "parameterDeltaInf": 0.6169625043271925,
+      "deltaVInf": 0.040416506146504716,
+      "deltaVRms": 0.015702016722030355,
+      "sweepsExecuted": 8,
+      "champFitnessHarmonic": 0.3931918855897096,
+      "champRecoveredPhysical": 2.1042570670466305,
+      "collocationPolicyResidual": {
+        "count": 40,
+        "totalCount": 40,
+        "infNorm": 0.14050580873525598,
+        "rms": 0.05633447487705387,
+        "meanAbs": 0.043117710983836266,
+        "meanSigned": -0.013261864438477178,
+        "p50": 0.03130156065640888,
+        "p95": 0.12499934621011272,
+        "saturatedCount": 2,
+        "infeasibleCount": 0
+      },
+      "validationPolicyResidual": {
+        "count": 24,
+        "totalCount": 24,
+        "infNorm": 0.12486288626390218,
+        "rms": 0.044626142047431955,
+        "meanAbs": 0.03404350925111157,
+        "meanSigned": -0.02511864993932939,
+        "p50": 0.03210982882681446,
+        "p95": 0.06410657266943154,
+        "saturatedCount": 1,
+        "infeasibleCount": 0
+      },
+      "validationPopResidual": {
+        "count": 24,
+        "totalCount": 24,
+        "infNorm": 0.15391817454037732,
+        "rms": 0.05119265539270802,
+        "meanAbs": 0.032197504453999944,
+        "meanSigned": 0.011212706519112646,
+        "p50": 0.014168837901178843,
+        "p95": 0.09556838235326004,
+        "saturatedCount": 1,
+        "infeasibleCount": 0
+      },
+      "gen": 1,
+      "incMeanHarmonic": 0.3931918855897096,
+      "incMeanPhysical": 2.1042570670466305
+    },
+    {
+      "generation": 2,
+      "accepted": false,
+      "acceptMode": "rejected",
+      "parameterDeltaInf": 0.6424206616453119,
+      "deltaVInf": 0.008747596033120697,
+      "deltaVRms": 0.004149467186825131,
+      "sweepsExecuted": 8,
+      "champFitnessHarmonic": 0.38579061252624197,
+      "champRecoveredPhysical": 1.2725797531917815,
+      "collocationPolicyResidual": {
+        "count": 40,
+        "totalCount": 40,
+        "infNorm": 0.08100913626201964,
+        "rms": 0.032075060708952274,
+        "meanAbs": 0.023317913609925744,
+        "meanSigned": 0.0018836812457264727,
+        "p50": 0.013243772113744945,
+        "p95": 0.06974700108193849,
+        "saturatedCount": 0,
+        "infeasibleCount": 0
+      },
+      "validationPolicyResidual": {
+        "count": 24,
+        "totalCount": 24,
+        "infNorm": 0.07899123411284148,
+        "rms": 0.02935521869982102,
+        "meanAbs": 0.018420436965540646,
+        "meanSigned": 0.0008031230952920861,
+        "p50": 0.005917142542856746,
+        "p95": 0.05057736162413462,
+        "saturatedCount": 1,
+        "infeasibleCount": 0
+      },
+      "validationPopResidual": {
+        "count": 24,
+        "totalCount": 24,
+        "infNorm": 0.07899123411284148,
+        "rms": 0.03738450273931918,
+        "meanAbs": 0.028502688392625996,
+        "meanSigned": -0.01698900523916583,
+        "p50": 0.02601117131714939,
+        "p95": 0.06523255018717217,
+        "saturatedCount": 0,
+        "infeasibleCount": 0
+      },
+      "gen": 2,
+      "incMeanHarmonic": 0.38579061252624197,
+      "incMeanPhysical": 1.2725797531917815
+    },
+    {
+      "generation": 3,
+      "accepted": false,
+      "acceptMode": "rejected",
+      "parameterDeltaInf": 0.3935515911501941,
+      "deltaVInf": 0.022885284159944286,
+      "deltaVRms": 0.004711141238262851,
+      "sweepsExecuted": 8,
+      "champFitnessHarmonic": 0.38318272709323414,
+      "champRecoveredPhysical": 1.2931466619123988,
+      "collocationPolicyResidual": {
+        "count": 40,
+        "totalCount": 40,
+        "infNorm": 0.06938871722053319,
+        "rms": 0.03137421684352388,
+        "meanAbs": 0.023900036713741687,
+        "meanSigned": -0.0013468622943088025,
+        "p50": 0.013332998988561107,
+        "p95": 0.061658976472109495,
+        "saturatedCount": 0,
+        "infeasibleCount": 0
+      },
+      "validationPolicyResidual": {
+        "count": 24,
+        "totalCount": 24,
+        "infNorm": 0.08241510101277966,
+        "rms": 0.02920482260557004,
+        "meanAbs": 0.019171217656638793,
+        "meanSigned": -0.002277557585778423,
+        "p50": 0.010058072095677217,
+        "p95": 0.05172891032221971,
+        "saturatedCount": 1,
+        "infeasibleCount": 0
+      },
+      "validationPopResidual": {
+        "count": 24,
+        "totalCount": 24,
+        "infNorm": 0.08241510101277966,
+        "rms": 0.03707631712780244,
+        "meanAbs": 0.026072155784464073,
+        "meanSigned": -0.013413376060846844,
+        "p50": 0.015338878086801122,
+        "p95": 0.06533272777285992,
+        "saturatedCount": 0,
+        "infeasibleCount": 0
+      },
+      "gen": 3,
+      "incMeanHarmonic": 0.38318272709323414,
+      "incMeanPhysical": 1.2931466619123988
+    }
+  ],
+  "finalBellmanResidual": {
+    "count": 24,
+    "totalCount": 24,
+    "infNorm": 0.08241510101277966,
+    "rms": 0.02920482260557004,
+    "meanAbs": 0.019171217656638793,
+    "meanSigned": -0.002277557585778423,
+    "p50": 0.010058072095677217,
+    "p95": 0.05172891032221971,
+    "saturatedCount": 1,
+    "infeasibleCount": 0
+  },
+  "finalPopBellmanResidual": {
+    "count": 24,
+    "totalCount": 24,
+    "infNorm": 0.08241510101277966,
+    "rms": 0.03707631712780244,
+    "meanAbs": 0.026072155784464073,
+    "meanSigned": -0.013413376060846844,
+    "p50": 0.015338878086801122,
+    "p95": 0.06533272777285992,
+    "saturatedCount": 0,
+    "infeasibleCount": 0
+  },
+  "archive": {
+    "schema": "epi-bellman-moe-archive/1",
+    "evaluationMode": "fitted_bellman",
+    "criticSource": "fitted_bellman",
+    "precision": "f64",
+    "specHash": "df3091867f46aa4d",
+    "basisHash": "e579a04b24bba1c0",
+    "spec": {
+      "kind": "user_ast",
+      "contractVersion": "epi-user-problem/1.0",
+      "name": "user_custom_system",
+      "d": 2,
+      "m": 1,
+      "dt": 0.15,
+      "horizonSteps": 40,
+      "substeps": 4,
+      "costKind": "quadratic",
+      "costExpr": "0.25 + (1)*(x1)^2 + (0.5)*(x2)^2 + (0.2)*(u)^2",
+      "costSpec": {
+        "constant": 0.25,
+        "q": [
+          [
+            1,
+            0
+          ],
+          [
+            0,
+            0.5
+          ]
+        ],
+        "r": [
+          [
+            0.2
+          ]
+        ]
+      },
+      "dynamics": [
+        "x2",
+        "u"
+      ],
+      "states": [
+        {
+          "name": "x1",
+          "lower": -1,
+          "upper": 1,
+          "unit": "m"
+        },
+        {
+          "name": "x2",
+          "lower": -1,
+          "upper": 1,
+          "unit": "m/s"
+        }
+      ],
+      "actions": [
+        {
+          "name": "u",
+          "lower": -1,
+          "upper": 1,
+          "unit": "m/s^2"
+        }
+      ],
+      "target": {
+        "lower": [
+          -0.12,
+          -0.12
+        ],
+        "upper": [
+          0.12,
+          0.12
+        ]
+      },
+      "nominal_action": [
+        0
+      ],
+      "initial_states": null,
+      "initialFeedback": null,
+      "parameters": null
+    },
+    "basis": {
+      "basisType": "elm",
+      "d": 2,
+      "H": 12,
+      "B": 15,
+      "params": [
+        0.23186536133289337,
+        -0.019526466727256775,
+        0.0995943546295166,
+        -0.1549621969461441,
+        -0.6423858404159546,
+        -0.37648171186447144,
+        0.3643447160720825,
+        -0.4034782648086548,
+        0.33618345856666565,
+        0.7950645089149475,
+        0.027599947527050972,
+        0.11891289055347443,
+        0.28368788957595825,
+        0.21176373958587646,
+        -0.2435717135667801,
+        0.5005613565444946,
+        0.3727150559425354,
+        -0.22140297293663025,
+        -0.3853404223918915,
+        -0.8115025758743286,
+        -0.3809381425380707,
+        -0.010510344989597797,
+        0.6413790583610535,
+        -0.27889618277549744,
+        0.233978733420372,
+        -0.3153119683265686,
+        -0.3397733271121979,
+        -0.26791417598724365,
+        -0.3349897563457489,
+        -0.02005305327475071,
+        -0.3764963448047638,
+        0.09085451066493988,
+        0.16075845062732697,
+        0.6693695783615112,
+        -0.8250961899757385,
+        -0.3250246047973633
+      ]
+    },
+    "actorCount": 3,
+    "regionCount": 4,
+    "actorIds": [
+      "C",
+      "E1",
+      "E2"
+    ],
+    "actorRoles": [
+      "champion",
+      "pop_3",
+      "pop_2"
+    ],
+    "actorThetaHashes": [
+      "bc5e7c67ad3a9d76",
+      "dd6f8af490378c34",
+      "feb9e2a366939238"
+    ],
+    "theta": [
+      -2.7521517276763916,
+      5.636137008666992,
+      8.013835906982422,
+      0.9166805744171143,
+      -6.38078498840332,
+      -5.26251220703125,
+      2.9442005157470703,
+      -1.1323530673980713,
+      -9.800897598266602,
+      8.354050636291504,
+      -9.141012191772461,
+      -0.5327551364898682,
+      2.180114984512329,
+      -3.2036235332489014,
+      -1.2864289283752441,
+      -0.0915764644742012,
+      1.2581350803375244,
+      -1.264959692955017,
+      0.2882961332798004,
+      0.019008254632353783,
+      -2.422797441482544,
+      0.22577473521232605,
+      -0.20536459982395172,
+      -0.4122498333454132,
+      -0.20821568369865417,
+      -0.4206637144088745,
+      -0.05234740674495697,
+      0.3758360743522644,
+      -0.05567798390984535,
+      -0.5762191414833069,
+      -0.20375658571720123,
+      0.2516481876373291,
+      -0.13794220983982086,
+      -0.26921650767326355,
+      0.10482211410999298,
+      0.07265536487102509,
+      -0.06326255202293396,
+      0.0816950649023056,
+      -0.025237472727894783,
+      -0.03946024924516678,
+      -0.09581945091485977,
+      -0.026311812922358513,
+      -0.08594094216823578,
+      0.017116544768214226,
+      0.08644577115774155
+    ],
+    "criticsW": [
+      2.931746244430542,
+      0.6925845146179199,
+      0.12870436906814575,
+      0.1215580403804779,
+      -0.7596144676208496,
+      0.5538967251777649,
+      -3.444884777069092,
+      1.2990825176239014,
+      3.5576555728912354,
+      3.2398951053619385,
+      1.6109976768493652,
+      -0.7636537551879883,
+      0.1612376570701599,
+      -1.6297913789749146,
+      0.7040482759475708,
+      1.7221559286117554,
+      0.9923655390739441,
+      0.49932923913002014,
+      0.14700695872306824,
+      -1.4352251291275024,
+      -0.4782257676124573,
+      -2.686858654022217,
+      0.674411952495575,
+      1.7716236114501953,
+      2.4684979915618896,
+      -0.027755310758948326,
+      -0.46502357721328735,
+      0.15685193240642548,
+      -1.2107174396514893,
+      0.7341927289962769,
+      2.458265542984009,
+      3.9935152530670166,
+      2.8599932193756104,
+      0.7924244999885559,
+      -3.246678113937378,
+      -1.680883765220642,
+      -3.6364612579345703,
+      0.42446669936180115,
+      -1.1096863746643066,
+      6.081046104431152,
+      0.08128757774829865,
+      -0.5178012847900391,
+      0.4269874393939972,
+      -2.161712646484375,
+      1.0806885957717896
+    ],
+    "criticsWF64Hex": [
+      "400774376e9ed25b",
+      "3fe629a706c76cea",
+      "3fc079628d0273be",
+      "3fbf1e6d880fcbec",
+      "bfe84ec2fcf4d588",
+      "3fe1b985a1ac56cd",
+      "c00b8f1fb8885a4a",
+      "3ff4c90ac5dd7d46",
+      "400c761422a9034f",
+      "4009eb4e219e0988",
+      "3ff9c6a58678b930",
+      "bfe86fd9f50d084c",
+      "3fc4a36f85ea71c6",
+      "bffa13a027a2092a",
+      "3fe687904150e0d0",
+      "3ffb8df360000000",
+      "3fefc17560000000",
+      "3fdff502a0000000",
+      "3fc2d11fc0000000",
+      "bff6f6aea0000000",
+      "bfde9b4040000000",
+      "c0057eafc0000000",
+      "3fe594c860000000",
+      "3ffc589200000000",
+      "4003bf7be0000000",
+      "bf9c6be360000000",
+      "bfddc2f240000000",
+      "3fc413b960000000",
+      "bff35f1940000000",
+      "3fe77e81c0000000",
+      "4003aa8720000000",
+      "400ff2b820000000",
+      "4006e14420000000",
+      "3fe95b8aa0000000",
+      "c009f93260000000",
+      "bffae4e660000000",
+      "c00d177900000000",
+      "3fdb2a7660000000",
+      "bff1c14680000000",
+      "401852fdc0000000",
+      "3fb4cf4340000000",
+      "bfe091d400000000",
+      "3fdb53c320000000",
+      "c0014b3000000000",
+      "3ff14a8020000000"
+    ],
+    "regionCenters": [
+      0.7849644381785765,
+      -0.8452987347263843,
+      -0.6786974602146074,
+      0.6551194890867919,
+      -0.7506818081252277,
+      -0.81445361119695,
+      0.6738887774758041,
+      0.47582233978901056
+    ],
+    "regionCounts": [
+      8,
+      15,
+      12,
+      8
+    ],
+    "leader": [
+      1,
+      0,
+      2,
+      1
+    ],
+    "criticDiagnostics": [
+      {
+        "actorId": "C",
+        "meanHarmonicSelection": 0.3288071376971805,
+        "meanRecoveredPhysicalSelection": 2.2573914368395513,
+        "bellmanResidual": {
+          "count": 48,
+          "totalCount": 48,
+          "infNorm": 0.0838564608793427,
+          "rms": 0.029467722625240955,
+          "meanAbs": 0.021608358567470856,
+          "meanSigned": -0.010752920786345216,
+          "p50": 0.013523331623049528,
+          "p95": 0.05479749973939396,
+          "saturatedCount": 0,
+          "infeasibleCount": 0
+        },
+        "regionScores": [
+          0.3340469488655734,
+          0.1996718260763655,
+          0.49128335878786117,
+          0.5274861652425327
+        ]
+      },
+      {
+        "actorId": "E1",
+        "meanHarmonicSelection": 0.2553095791611983,
+        "meanRecoveredPhysicalSelection": 0.40766531500904746,
+        "bellmanResidual": {
+          "count": 48,
+          "totalCount": 48,
+          "infNorm": 0.08023090498583463,
+          "rms": 0.044757551041868675,
+          "meanAbs": 0.03781913278162518,
+          "meanSigned": -0.03700978562858011,
+          "p50": 0.037914744034925396,
+          "p95": 0.06932431008963286,
+          "saturatedCount": 0,
+          "infeasibleCount": 0
+        },
+        "regionScores": [
+          0.2673070341457403,
+          0.20373038480848174,
+          0.39948242580190146,
+          0.2833323306026932
+        ]
+      },
+      {
+        "actorId": "E2",
+        "meanHarmonicSelection": 0.36407297217562956,
+        "meanRecoveredPhysicalSelection": 3.1988009786446256,
+        "bellmanResidual": {
+          "count": 48,
+          "totalCount": 48,
+          "infNorm": 0.09468450658669936,
+          "rms": 0.0417854743516318,
+          "meanAbs": 0.032279457294968575,
+          "meanSigned": -0.01149959020974139,
+          "p50": 0.026727251028511145,
+          "p95": 0.07113640624759848,
+          "saturatedCount": 1,
+          "infeasibleCount": 0
+        },
+        "regionScores": [
+          0.5903414025490918,
+          0.25148093318293335,
+          0.3714386872483211,
+          0.565411649914205
+        ]
+      }
+    ],
+    "populationBellmanResidualSelection": {
+      "count": 48,
+      "totalCount": 48,
+      "infNorm": 0.10053111318722158,
+      "rms": 0.03694247035331863,
+      "meanAbs": 0.027487284020063937,
+      "meanSigned": -0.01587493113837227,
+      "p50": 0.020470008179952537,
+      "p95": 0.07099894648970653,
+      "saturatedCount": 0,
+      "infeasibleCount": 0
+    }
+  },
+  "initialStates": [
+    [
+      0.08108561757020652,
+      -0.01814899580553174
+    ],
+    [
+      0.02324229476507753,
+      0.7481584743596613
+    ],
+    [
+      -0.5783820470795035,
+      -0.27892844160087404
+    ],
+    [
+      0.7101939701242372,
+      0.15100907639134675
+    ],
+    [
+      -0.31682686381973324,
+      -0.1619525552727282
+    ],
+    [
+      0.0528134060325101,
+      -0.8101713336072862
+    ],
+    [
+      -0.43211492781993,
+      -0.5606093648588285
+    ],
+    [
+      -0.514016131637618,
+      0.7336530254455284
+    ]
+  ],
+  "intermediateBellmanValues": [
+    {
+      "index": 0,
+      "state": [
+        0.08108561757020652,
+        -0.01814899580553174
+      ],
+      "vValuesAtX": [
+        0.06387830594750102,
+        0.0673636754055151,
+        0.12437436398392027
+      ],
+      "champAction": [
+        0.12221850778104346
+      ],
+      "champNextState": [
+        0.0797382264119135,
+        0.00018378036162478018
+      ],
+      "champStageCost": 0.03893045381233009,
+      "champCriticAtNext": 0,
+      "champBellmanTarget": 0.03747166489294421,
+      "champPolicyResidual": 0.026406641054556805,
+      "gatingDecision": {
+        "mode": "bellman_switch",
+        "envelopeScope": "global",
+        "chosenActorIdx": 0,
+        "chosenActorId": "C",
+        "qValues": [
+          0.03747166489294421,
+          0.03969770748562654,
+          0.038395347263371765
+        ],
+        "envAtNext": [
+          0,
+          0,
+          0
+        ],
+        "bestGap": 0.0009236823704275518
+      }
+    },
+    {
+      "index": 1,
+      "state": [
+        0.02324229476507753,
+        0.7481584743596613
+      ],
+      "vValuesAtX": [
+        0.5511686416461785,
+        0.27715859172311186,
+        0.5603928140460143
+      ],
+      "champAction": [
+        -0.6809015150090179
+      ],
+      "champNextState": [
+        0.12780592387517525,
+        0.6460232471083088
+      ],
+      "champStageCost": 0.08931516577353252,
+      "champCriticAtNext": 0.4892907326979268,
+      "champBellmanTarget": 0.5115700183573363,
+      "champPolicyResidual": 0.03959862328884223,
+      "gatingDecision": {
+        "mode": "bellman_switch",
+        "envelopeScope": "global",
+        "chosenActorIdx": 0,
+        "chosenActorId": "C",
+        "qValues": [
+          0.2760042195780359,
+          0.2768451064214335,
+          0.29449347982629914
+        ],
+        "envAtNext": [
+          0.22595128590291147,
+          0.22716700583912675,
+          0.2507273168377647
+        ],
+        "bestGap": 0.0008408868433976147
+      }
+    },
+    {
+      "index": 2,
+      "state": [
+        -0.5783820470795035,
+        -0.27892844160087404
+      ],
+      "vValuesAtX": [
+        0.3321252847245062,
+        0.33094325024968624,
+        0.37469207302288887
+      ],
+      "champAction": [
+        0.668516613185764
+      ],
+      "champNextState": [
+        -0.6127005014212947,
+        -0.17865094962300943
+      ],
+      "champStageCost": 0.10826640752516072,
+      "champCriticAtNext": 0.2746419244774546,
+      "champBellmanTarget": 0.3274579390972716,
+      "champPolicyResidual": 0.004667345627234587,
+      "gatingDecision": {
+        "mode": "bellman_switch",
+        "envelopeScope": "global",
+        "chosenActorIdx": 0,
+        "chosenActorId": "C",
+        "qValues": [
+          0.3274579390972716,
+          0.4016838861592687,
+          0.4020650072224325
+        ],
+        "envAtNext": [
+          0.2746419244774546,
+          0.36310898340560094,
+          0.36348679582105947
+        ],
+        "bestGap": 0.07422594706199709
+      }
+    },
+    {
+      "index": 3,
+      "state": [
+        0.7101939701242372,
+        0.15100907639134675
+      ],
+      "vValuesAtX": [
+        0.6278924456973345,
+        0.3741184694761609,
+        0.6882665238614316
+      ],
+      "champAction": [
+        -0.5037533916633504
+      ],
+      "champNextState": [
+        0.7271781059267264,
+        0.07544606764184421
+      ],
+      "champStageCost": 0.12366887924418986,
+      "champCriticAtNext": 0.5993816317674467,
+      "champBellmanTarget": 0.6182929359407043,
+      "champPolicyResidual": 0.009599509756630153,
+      "gatingDecision": {
+        "mode": "bellman_switch",
+        "envelopeScope": "global",
+        "chosenActorIdx": 0,
+        "chosenActorId": "C",
+        "qValues": [
+          0.4186055962941174,
+          0.42373999446612437,
+          0.4319658532113238
+        ],
+        "envAtNext": [
+          0.3735646474382409,
+          0.3810458798517011,
+          0.3913962933544686
+        ],
+        "bestGap": 0.005134398172006949
+      }
+    },
+    {
+      "index": 4,
+      "state": [
+        -0.31682686381973324,
+        -0.1619525552727282
+      ],
+      "vValuesAtX": [
+        0.15512807412322882,
+        0.19201084613093905,
+        0.26102112568179264
+      ],
+      "champAction": [
+        0.5385698771245861
+      ],
+      "champNextState": [
+        -0.33506083599299086,
+        -0.08116707370404028
+      ],
+      "champStageCost": 0.06338072943593161,
+      "champCriticAtNext": 0.12235145464630814,
+      "champBellmanTarget": 0.16859897236086588,
+      "champPolicyResidual": -0.013470898237637058,
+      "gatingDecision": {
+        "mode": "bellman_switch",
+        "envelopeScope": "global",
+        "chosenActorIdx": 0,
+        "chosenActorId": "C",
+        "qValues": [
+          0.16859897236086588,
+          0.22726109029835279,
+          0.2248477097265623
+        ],
+        "envAtNext": [
+          0.12235145464630814,
+          0.19025774927305333,
+          0.18793028087054614
+        ],
+        "bestGap": 0.05624873736569641
+      }
+    },
+    {
+      "index": 5,
+      "state": [
+        0.0528134060325101,
+        -0.8101713336072862
+      ],
+      "vValuesAtX": [
+        0.4829051666318185,
+        0.36220940826549763,
+        0.7188527506657283
+      ],
+      "champAction": [
+        0.553772300005078
+      ],
+      "champNextState": [
+        -0.06248235563352571,
+        -0.7271054886065245
+      ],
+      "champStageCost": 0.0916416596552854,
+      "champCriticAtNext": 0.46842116900396324,
+      "champBellmanTarget": 0.49311400194506766,
+      "champPolicyResidual": -0.010208835313249176,
+      "gatingDecision": {
+        "mode": "bellman_switch",
+        "envelopeScope": "global",
+        "chosenActorIdx": 0,
+        "chosenActorId": "C",
+        "qValues": [
+          0.3991677174702134,
+          0.42664561358980085,
+          0.4278367911838608
+        ],
+        "envAtNext": [
+          0.3641574190010046,
+          0.3964602824808178,
+          0.39770192936243826
+        ],
+        "bestGap": 0.027477896119587453
+      }
+    },
+    {
+      "index": 6,
+      "state": [
+        -0.43211492781993,
+        -0.5606093648588285
+      ],
+      "vValuesAtX": [
+        0.5004349894956694,
+        0.4082106937134918,
+        0.5284827369842011
+      ],
+      "champAction": [
+        0.5600401447493564
+      ],
+      "champNextState": [
+        -0.509905880920324,
+        -0.47660334314642505
+      ],
+      "champStageCost": 0.10071765803003933,
+      "champCriticAtNext": 0.46261716687690824,
+      "champBellmanTarget": 0.49020906127020575,
+      "champPolicyResidual": 0.010225928225463699,
+      "gatingDecision": {
+        "mode": "bellman_switch",
+        "envelopeScope": "global",
+        "chosenActorIdx": 0,
+        "chosenActorId": "C",
+        "qValues": [
+          0.42932167979025315,
+          0.4737516215082835,
+          0.47314592313916864
+        ],
+        "envAtNext": [
+          0.3945202900582444,
+          0.44520140633617267,
+          0.44458615718104444
+        ],
+        "bestGap": 0.04382424334891549
+      }
+    },
+    {
+      "index": 7,
+      "state": [
+        -0.514016131637618,
+        0.7336530254455284
+      ],
+      "vValuesAtX": [
+        0.35222396231608954,
+        0.2988104256022721,
+        0.4281223412191174
+      ],
+      "champAction": [
+        -0.7975810350634502
+      ],
+      "champNextState": [
+        -0.4129409644652525,
+        0.6140158701860107
+      ],
+      "champStageCost": 0.12351136140053838,
+      "champCriticAtNext": 0.2672771716142077,
+      "champBellmanTarget": 0.32808518923360624,
+      "champPolicyResidual": 0.0241387730824833,
+      "gatingDecision": {
+        "mode": "bellman_switch",
+        "envelopeScope": "global",
+        "chosenActorIdx": 0,
+        "chosenActorId": "C",
+        "qValues": [
+          0.29296162965261086,
+          0.2944296402243583,
+          0.3038628301189274
+        ],
+        "envAtNext": [
+          0.2253100718238994,
+          0.22808658580030383,
+          0.24346986406235394
+        ],
+        "bestGap": 0.0014680105717474468
+      }
+    }
+  ],
+  "validationAudit": {
+    "criticQuality": {
+      "aggregateMae": 0.4077582027871931,
+      "aggregateRmse": 0.4738981935500052,
+      "aggregateSignedBias": -0.38469607606289385,
+      "aggregateMaxAbsError": 0.8079891538690609,
+      "perActor": [
+        {
+          "actorId": "C",
+          "mae": 0.3237178499346332,
+          "rmse": 0.3649065934545371,
+          "signedBias": -0.30774827344775796,
+          "maxAbsError": 0.6477760376839105
+        },
+        {
+          "actorId": "E1",
+          "mae": 0.5228323190423815,
+          "rmse": 0.5894736661751412,
+          "signedBias": -0.5059914001910027,
+          "maxAbsError": 0.8079891538690609
+        },
+        {
+          "actorId": "E2",
+          "mae": 0.37672443938456485,
+          "rmse": 0.43943425957623977,
+          "signedBias": -0.34034855454992097,
+          "maxAbsError": 0.7389788743182073
+        }
+      ]
+    },
+    "optimisticBiasAnalysis": {
+      "actorCount": 3,
+      "testCount": 8,
+      "envelopeMeanPredicted": 0.2838071523876188,
+      "envelopeMeanTrueMin": 0.6108124525323859,
+      "envelopeOptimisticBias": -0.32700530014476714,
+      "chosenExpertMeanBias": -0.44958751469848646,
+      "chosenExpertUnderestimationRate": 0.875,
+      "chosenExpertMeanTrueHarmonicRegret": 0.12258221455371932,
+      "top1RankingAgreement": 0.625,
+      "pairwiseInversionRate": 0.36363636363636365
+    },
+    "closedLoop": {
+      "champion": {
+        "totalOrigins": 8,
+        "arrived": 5,
+        "arrivalRate": 0.625,
+        "stayStrict": 0,
+        "stayTolerated": 0,
+        "domainExits": 0,
+        "timeouts": 3,
+        "numericFailures": 0,
+        "meanPhysicalCostOnArrived": 1.4515390949939229,
+        "arrivedDenominator": 5,
+        "meanHarmonicAll": 0.5778430479164917,
+        "meanSwitchFrequency": 0,
+        "meanControlTV": 0.6756659965997581,
+        "meanBestGap": 0,
+        "totalMs": 5.091952999999876,
+        "medianStepMs": 0.005812999999989188,
+        "gating_full_rollouts": 0,
+        "vsBaseline": null
+      },
+      "value_switch": {
+        "totalOrigins": 8,
+        "arrived": 3,
+        "arrivalRate": 0.375,
+        "stayStrict": 0,
+        "stayTolerated": 0,
+        "domainExits": 5,
+        "timeouts": 0,
+        "numericFailures": 0,
+        "meanPhysicalCostOnArrived": 0.48023619549224844,
+        "arrivedDenominator": 3,
+        "meanHarmonicAll": 0.729348358101913,
+        "meanSwitchFrequency": 0.10464679691653377,
+        "meanControlTV": 0.4163684133225442,
+        "meanBestGap": 0.08495999194852795,
+        "totalMs": 2.2354350000000522,
+        "medianStepMs": 0.0066579999999589745,
+        "gating_full_rollouts": 0,
+        "vsBaseline": {
+          "improved": 2,
+          "regressed": 3,
+          "tied": 1,
+          "comparableArrived": 2,
+          "meanPhysicalComparable": 0.40129036623126163,
+          "baselineMeanPhysicalComparable": 0.5170886652378454,
+          "relativeGainComparable": 0.2239428299077489,
+          "worstRegressionPhysical": null,
+          "worstRegressionOrigin": 6
+        }
+      },
+      "bellman_switch": {
+        "totalOrigins": 8,
+        "arrived": 6,
+        "arrivalRate": 0.75,
+        "stayStrict": 0,
+        "stayTolerated": 0,
+        "domainExits": 0,
+        "timeouts": 2,
+        "numericFailures": 0,
+        "meanPhysicalCostOnArrived": 1.234663344141785,
+        "arrivedDenominator": 6,
+        "meanHarmonicAll": 0.5343149489843606,
+        "meanSwitchFrequency": 0.24759062776304158,
+        "meanControlTV": 2.604095065772006,
+        "meanBestGap": 0.009809472191661261,
+        "totalMs": 11.35799000000003,
+        "medianStepMs": 0.03686400000003687,
+        "gating_full_rollouts": 0,
+        "vsBaseline": {
+          "improved": 5,
+          "regressed": 0,
+          "tied": 1,
+          "comparableArrived": 5,
+          "meanPhysicalComparable": 1.346575039323552,
+          "baselineMeanPhysicalComparable": 1.4515390949939229,
+          "relativeGainComparable": 0.07231224844881645,
+          "worstRegressionPhysical": 0,
+          "worstRegressionOrigin": -1
+        }
+      },
+      "regional_bellman_switch_global": {
+        "totalOrigins": 8,
+        "arrived": 6,
+        "arrivalRate": 0.75,
+        "stayStrict": 0,
+        "stayTolerated": 0,
+        "domainExits": 0,
+        "timeouts": 2,
+        "numericFailures": 0,
+        "meanPhysicalCostOnArrived": 1.2009475224656296,
+        "arrivedDenominator": 6,
+        "meanHarmonicAll": 0.5326757215217944,
+        "meanSwitchFrequency": 0.040458497319910365,
+        "meanControlTV": 0.8525618169149829,
+        "meanBestGap": 0.007918168781926846,
+        "totalMs": 7.459958999999969,
+        "medianStepMs": 0.01309499999996433,
+        "gating_full_rollouts": 0,
+        "vsBaseline": {
+          "improved": 5,
+          "regressed": 0,
+          "tied": 1,
+          "comparableArrived": 5,
+          "meanPhysicalComparable": 1.2974263747939798,
+          "baselineMeanPhysicalComparable": 1.4515390949939229,
+          "relativeGainComparable": 0.10617193896564545,
+          "worstRegressionPhysical": 0,
+          "worstRegressionOrigin": -1
+        }
+      },
+      "regional_bellman_switch_regional": {
+        "totalOrigins": 8,
+        "arrived": 6,
+        "arrivalRate": 0.75,
+        "stayStrict": 0,
+        "stayTolerated": 0,
+        "domainExits": 0,
+        "timeouts": 2,
+        "numericFailures": 0,
+        "meanPhysicalCostOnArrived": 1.2009475224656296,
+        "arrivedDenominator": 6,
+        "meanHarmonicAll": 0.5326757215217944,
+        "meanSwitchFrequency": 0.040458497319910365,
+        "meanControlTV": 0.8525618169149829,
+        "meanBestGap": 0.009033804964488629,
+        "totalMs": 4.821819000000062,
+        "medianStepMs": 0.01153199999998833,
+        "gating_full_rollouts": 0,
+        "vsBaseline": {
+          "improved": 5,
+          "regressed": 0,
+          "tied": 1,
+          "comparableArrived": 5,
+          "meanPhysicalComparable": 1.2974263747939798,
+          "baselineMeanPhysicalComparable": 1.4515390949939229,
+          "relativeGainComparable": 0.10617193896564545,
+          "worstRegressionPhysical": 0,
+          "worstRegressionOrigin": -1
+        }
+      },
+      "switch_opt_reference": {
+        "totalOrigins": 8,
+        "arrived": 6,
+        "arrivalRate": 0.75,
+        "stayStrict": 0,
+        "stayTolerated": 0,
+        "domainExits": 0,
+        "timeouts": 2,
+        "numericFailures": 0,
+        "meanPhysicalCostOnArrived": 1.0932906591822291,
+        "arrivedDenominator": 6,
+        "meanHarmonicAll": 0.5854040023888321,
+        "meanSwitchFrequency": 0.05398102802994107,
+        "meanControlTV": 0.6299458530110975,
+        "meanBestGap": 0,
+        "totalMs": 0,
+        "medianStepMs": 0,
+        "gating_full_rollouts": 195,
+        "vsBaseline": {
+          "improved": 5,
+          "regressed": 0,
+          "tied": 1,
+          "comparableArrived": 5,
+          "meanPhysicalComparable": 1.2006997080145774,
+          "baselineMeanPhysicalComparable": 1.4515390949939229,
+          "relativeGainComparable": 0.17280925318817933,
+          "worstRegressionPhysical": 0,
+          "worstRegressionOrigin": -1
+        }
+      }
+    },
+    "counters": {
+      "validation_full_rollouts": 219
+    }
+  },
+  "provenance": {
+    "kernelVersion": "epi27-fitted-bellman-fpe-v1",
+    "formatVersion": "epi-bellman-moe-scientific-export/1",
+    "referenceSha": "local-verify-epi27",
+    "campaign": "verify_epi27_node"
+  }
+}

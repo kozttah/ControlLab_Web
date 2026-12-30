@@ -26,9 +26,25 @@ export const EPI_WORKBENCH_ALLOWED_SELECTORS: readonly EpiWorkbenchSelectorMode[
   "memory",
   "switch_opt",
   "switch_screen",
+  "bellman_switch",
+  "regional_bellman_switch",
+  "value_switch",
 ];
 
+export type EpiWorkbenchEvaluationMode = "fitted_bellman" | "epi16_rollout_audit";
+
+export interface EpiBellmanDiagnostics {
+  readonly evaluationMode: EpiWorkbenchEvaluationMode;
+  readonly criticTrainingSource: "fitted_bellman" | "rollout_regression";
+  readonly parameterDeltaInf: number | null;
+  readonly policyBellmanResidualRms: number | null;
+  readonly popBellmanResidualRms: number | null;
+  readonly trainingFullRollouts: number;
+  readonly gatingFullRollouts: number;
+}
+
 export interface EpiTrainingConfig {
+  readonly evaluationMode?: EpiWorkbenchEvaluationMode;
   readonly basisType: EpiBasisType;
   readonly policies: number;
   readonly generations: number;
@@ -55,6 +71,7 @@ export interface EpiTrainingConfig {
 }
 
 export const DEFAULT_EPI_TRAINING_CONFIG: EpiTrainingConfig = {
+  evaluationMode: "epi16_rollout_audit",
   basisType: "elm",
   policies: 16,
   generations: 8,
@@ -207,11 +224,13 @@ export interface EpiTrainingSummary {
   readonly rejectedCandidateCount: number;
   readonly nonNegativeStageCostVerified: boolean;
   readonly history: readonly EpiHistoryEntry[];
+  readonly bellmanDiagnostics?: EpiBellmanDiagnostics;
 }
 
 export interface EpiTrainedBundle {
   readonly problemSpecHash: string;
   readonly serializedArchive: EpiSerializedArchive;
+  readonly serializedBellmanArchive?: Record<string, unknown>;
   readonly criticsW: readonly number[];
   readonly trainingSummary: EpiTrainingSummary;
   readonly simulation: EpiSimulationSummary;
@@ -261,6 +280,7 @@ export type EpiWorkerRequest =
       readonly type: "simulate";
       readonly requestId: string;
       readonly serializedArchive: EpiSerializedArchive;
+      readonly serializedBellmanArchive?: Record<string, unknown>;
       readonly criticsW: readonly number[];
       readonly config: EpiTrainingConfig;
       readonly selectorMode: EpiWorkbenchSelectorMode;
@@ -271,6 +291,7 @@ export type EpiWorkerRequest =
       readonly type: "compare_selectors";
       readonly requestId: string;
       readonly serializedArchive: EpiSerializedArchive;
+      readonly serializedBellmanArchive?: Record<string, unknown>;
       readonly criticsW: readonly number[];
       readonly config: EpiTrainingConfig;
       readonly modes: readonly EpiWorkbenchSelectorMode[];

@@ -1005,15 +1005,24 @@ export function importDetailedResearchExport(jsonObj) {
  * manifesto com SHA-256 de cada membro) em um único arquivo ZIP padrão (STORE).
  */
 export async function buildResearchExportZip(researchExport, { extraFiles = {} } = {}) {
-  if (!researchExport || researchExport.schema !== SCIENTIFIC_RESEARCH_EXPORT_SCHEMA) {
-    throw new RangeError("buildResearchExportZip exige objeto epi-mono-scientific-export/2");
+  const isV2 = researchExport?.schema === SCIENTIFIC_RESEARCH_EXPORT_SCHEMA;
+  const isBellman = researchExport?.schema === "epi-bellman-moe-scientific-export/1";
+  if (!researchExport || (!isV2 && !isBellman)) {
+    throw new RangeError(
+      "buildResearchExportZip exige objeto epi-mono-scientific-export/2 ou epi-bellman-moe-scientific-export/1",
+    );
   }
   const enc = new TextEncoder();
-  const rawMembers = {
-    "scientific_export_v1.json": enc.encode(JSON.stringify(researchExport.standardExportV1, null, 2)),
-    "frozen_archive.json": enc.encode(JSON.stringify(researchExport.groupA_frozenArchive.serializedArchive, null, 2)),
-    "research_export_v2.json": enc.encode(JSON.stringify(researchExport, null, 2)),
-  };
+  const rawMembers = isV2
+    ? {
+        "scientific_export_v1.json": enc.encode(JSON.stringify(researchExport.standardExportV1, null, 2)),
+        "frozen_archive.json": enc.encode(JSON.stringify(researchExport.groupA_frozenArchive.serializedArchive, null, 2)),
+        "research_export_v2.json": enc.encode(JSON.stringify(researchExport, null, 2)),
+      }
+    : {
+        "bellman_frozen_archive.json": enc.encode(JSON.stringify(researchExport.archive, null, 2)),
+        "bellman_research_export.json": enc.encode(JSON.stringify(researchExport, null, 2)),
+      };
   for (const [name, content] of Object.entries(extraFiles)) {
     rawMembers[name] =
       content instanceof Uint8Array
@@ -1027,10 +1036,16 @@ export async function buildResearchExportZip(researchExport, { extraFiles = {} }
   }
   const manifest = {
     schema: "epi-research-bundle-zip/1",
-    formatVersion: SCIENTIFIC_RESEARCH_CONTRACT_VERSION,
-    campaignId: researchExport.groupE_provenance.campaignId,
-    codeSha: researchExport.groupE_provenance.codeSha,
-    createdAt: researchExport.groupE_provenance.exportedAt,
+    formatVersion: isV2 ? SCIENTIFIC_RESEARCH_CONTRACT_VERSION : "epi-bellman-moe-scientific-export/1",
+    campaignId: isV2
+      ? researchExport.groupE_provenance.campaignId
+      : (researchExport.provenance?.campaign ?? "epi27-bellman"),
+    codeSha: isV2
+      ? researchExport.groupE_provenance.codeSha
+      : (researchExport.referenceSha ?? researchExport.provenance?.codeSha ?? null),
+    createdAt: isV2
+      ? researchExport.groupE_provenance.exportedAt
+      : (researchExport.exportedAt ?? new Date().toISOString()),
     hashes,
   };
   const entries = {
@@ -1064,7 +1079,14 @@ export async function parseResearchExportZip(zipBytes) {
       throw new RangeError(`SHA-256 divergente para membro ${name}`);
     }
   }
-  const researchExport = JSON.parse(dec.decode(files["research_export_v2.json"]));
-  const imported = importDetailedResearchExport(researchExport);
-  return { manifest, researchExport, imported, files };
+  if (files["research_export_v2.json"]) {
+    const researchExport = JSON.parse(dec.decode(files["research_export_v2.json"]));
+    const imported = importDetailedResearchExport(researchExport);
+    return { manifest, researchExport, imported, files };
+  }
+  if (files["bellman_research_export.json"]) {
+    const researchExport = JSON.parse(dec.decode(files["bellman_research_export.json"]));
+    return { manifest, researchExport, imported: researchExport, files };
+  }
+  throw new RangeError("Pacote ZIP científico não contém research_export_v2.json nem bellman_research_export.json");
 }

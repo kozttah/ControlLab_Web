@@ -229,6 +229,19 @@ test("simulate, compare_selectors e export_scientific (v1 JSON e v2 ZIP) operam 
     ["champ", "fixed", "memory", "switch_opt", "switch_screen"],
   );
 
+  // WP-EPI-27 (§9): recusa gating Bellman sobre arquivo treinado por regressão de rollouts
+  await assert.rejects(
+    () =>
+      client.simulate({
+        serializedArchive,
+        criticsW,
+        config: DEFAULT_EPI_TRAINING_CONFIG,
+        selectorMode: "bellman_switch",
+        initialStates,
+      }),
+    /Bellman|fitted_bellman/i,
+  );
+
   const expV1 = await client.exportScientific({
     format: "v1_json",
     serializedArchive,

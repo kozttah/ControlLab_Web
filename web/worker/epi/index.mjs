@@ -86,3 +86,33 @@ export {
   isSoftwareAdapterInfo,
   probeEpiPreviewCapability,
 } from "./workbench_preview_session.mjs";
+export {
+  BELLMAN_EPI_KERNEL_VERSION,
+  EVALUATION_MODES,
+  harmonicBellmanOp,
+  createDoubleIntegratorUserSpec,
+  evalCriticFromPhi,
+  buildFixedPolicyTransitionCache,
+  runFittedPolicyEvaluation,
+  evaluateBellmanDiagnosticsOnStates,
+  buildGreedyBellmanPolicy,
+  solveBellmanEPI,
+} from "./bellman_epi.mjs";
+export {
+  BELLMAN_ARCHIVE_SCHEMA,
+  BELLMAN_GATING_MODES,
+  ENVELOPE_SCOPES,
+  buildBellmanFrozenArchive,
+  selectBellmanMoeAction,
+  simulateBellmanMoeEpisode,
+  serializeBellmanArchive,
+  deserializeBellmanArchive,
+} from "./bellman_moe.mjs";
+export {
+  BELLMAN_SCIENTIFIC_EXPORT_SCHEMA,
+  adaptBellmanArchiveForRolloutReference,
+  auditBellmanMoeAgainstRollouts,
+  buildBellmanScientificExport,
+  importBellmanScientificExport,
+} from "./bellman_validation.mjs";
+

@@ -10,7 +10,10 @@ export type EpiWorkbenchSelectorMode =
   | "memory"
   | "switch"
   | "switch_opt"
-  | "switch_screen";
+  | "switch_screen"
+  | "bellman_switch"
+  | "regional_bellman_switch"
+  | "value_switch";
 export type EpiPermanenceMode = "arrival_only" | "arrival_with_stay";
 export type EpiStayLevel = "strict" | "tolerated";
 export type EpiStayCostInclusion = "admissibility_only" | "include_in_objective";
@@ -424,3 +427,98 @@ export function probeEpiPreviewCapability(opts?: {
   readonly signal?: AbortSignal | null;
   readonly requirePhysicalGpu?: boolean;
 }): Promise<EpiCapabilityProbe>;
+
+export type EpiEvaluationMode = "fitted_bellman" | "rollout_regression";
+export type EpiBellmanGatingMode =
+  | "champion"
+  | "value_switch"
+  | "bellman_switch"
+  | "regional_bellman_switch";
+export type EpiBellmanEnvelopeScope = "global" | "regional";
+
+export const BELLMAN_EPI_KERNEL_VERSION: string;
+export const EVALUATION_MODES: readonly EpiEvaluationMode[];
+export const BELLMAN_ARCHIVE_SCHEMA: string;
+export const BELLMAN_GATING_MODES: readonly EpiBellmanGatingMode[];
+export const ENVELOPE_SCOPES: readonly EpiBellmanEnvelopeScope[];
+export const BELLMAN_SCIENTIFIC_EXPORT_SCHEMA: string;
+
+export function harmonicBellmanOp(g: number, v: number): number;
+export function createDoubleIntegratorUserSpec(opts?: Record<string, unknown>): EpiCompiledUserSpec;
+export function evalCriticFromPhi(
+  w: Float32Array | Float64Array,
+  wOffset: number,
+  phi: Float32Array | Float64Array,
+  B: number,
+  precision?: string,
+): number;
+export function buildFixedPolicyTransitionCache(
+  spec: Record<string, unknown>,
+  basis: Record<string, unknown>,
+  popTheta: Float32Array,
+  X: Float64Array,
+  N: number,
+  opts?: Record<string, unknown>,
+): Record<string, unknown>;
+export function runFittedPolicyEvaluation(
+  spec: Record<string, unknown>,
+  basis: Record<string, unknown>,
+  popTheta: Float32Array,
+  X: Float64Array,
+  N: number,
+  opts?: Record<string, unknown>,
+): Record<string, unknown>;
+export function evaluateBellmanDiagnosticsOnStates(
+  spec: Record<string, unknown>,
+  basis: Record<string, unknown>,
+  popTheta: Float32Array,
+  popW: Float32Array | Float64Array,
+  states: Float64Array,
+  count: number,
+  opts?: Record<string, unknown>,
+): Record<string, unknown>;
+export function buildGreedyBellmanPolicy(
+  spec: Record<string, unknown>,
+  basis: Record<string, unknown>,
+  popTheta: Float32Array,
+  popW: Float32Array | Float64Array,
+  subsetIndices: readonly number[],
+  X: Float64Array,
+  N: number,
+  Mproj: Float64Array,
+  opts?: Record<string, unknown>,
+): Record<string, unknown>;
+export function solveBellmanEPI(
+  device: unknown,
+  opts: Record<string, unknown>,
+): Promise<Record<string, unknown>>;
+export function buildBellmanFrozenArchive(opts: Record<string, unknown>): Record<string, unknown>;
+export function selectBellmanMoeAction(
+  archive: Record<string, unknown>,
+  x: Float64Array | readonly number[],
+  mode?: EpiBellmanGatingMode,
+  state?: Record<string, unknown> | null,
+  opts?: Record<string, unknown>,
+): Record<string, unknown>;
+export function simulateBellmanMoeEpisode(
+  archive: Record<string, unknown>,
+  x0: Float64Array | readonly number[],
+  mode?: EpiBellmanGatingMode,
+  opts?: Record<string, unknown>,
+): Record<string, unknown>;
+export function serializeBellmanArchive(archive: Record<string, unknown>): Record<string, unknown>;
+export function deserializeBellmanArchive(jsonObj: Record<string, unknown>): Record<string, unknown>;
+export function adaptBellmanArchiveForRolloutReference(
+  archive: Record<string, unknown>,
+): EpiFrozenArchive;
+export function auditBellmanMoeAgainstRollouts(
+  archive: Record<string, unknown>,
+  testStates: Float64Array,
+  testCount: number,
+  opts?: Record<string, unknown>,
+): Record<string, unknown>;
+export function buildBellmanScientificExport(opts: Record<string, unknown>): Record<string, unknown>;
+export function importBellmanScientificExport(
+  payload: Record<string, unknown>,
+): Record<string, unknown>;
+

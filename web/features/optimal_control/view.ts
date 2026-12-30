@@ -1719,6 +1719,9 @@ export class OptimalControlView {
         selectorMode: config.selectorMode,
         initialStates,
         serializedArchive: bundle.serializedArchive,
+        ...(bundle.serializedBellmanArchive
+          ? { serializedBellmanArchive: bundle.serializedBellmanArchive }
+          : {}),
         criticsW: bundle.criticsW,
         trainingSummary: bundle.trainingSummary,
         lastSimulation: bundle.simulation,
@@ -1766,6 +1769,9 @@ export class OptimalControlView {
     try {
       const simulation = await this.epiClient.simulate({
         serializedArchive: this.epiRecord.serializedArchive,
+        ...(this.epiRecord.serializedBellmanArchive
+          ? { serializedBellmanArchive: this.epiRecord.serializedBellmanArchive }
+          : {}),
         criticsW: this.epiRecord.criticsW,
         config,
         selectorMode: mode,
@@ -1817,17 +1823,23 @@ export class OptimalControlView {
     this.updateControls();
     this.say("Comparando seletores EPI sobre o mesmo arquivo de especialistas (sem retreinar)…");
     try {
+      const modesToCompare: EpiWorkbenchSelectorMode[] = this.epiRecord.serializedBellmanArchive
+        ? ["champ", "value_switch", "bellman_switch", "regional_bellman_switch", "fixed", "switch_opt"]
+        : ["champ", "fixed", "memory", "switch_opt", "switch_screen"];
       const comparison = await this.epiClient.compareSelectors({
         serializedArchive: this.epiRecord.serializedArchive,
+        ...(this.epiRecord.serializedBellmanArchive
+          ? { serializedBellmanArchive: this.epiRecord.serializedBellmanArchive }
+          : {}),
         criticsW: this.epiRecord.criticsW,
         config,
-        modes: ["champ", "fixed", "memory", "switch_opt", "switch_screen"],
+        modes: modesToCompare,
         initialStates,
       });
       if (!this.epiActive || this.disposed) return;
       this.epiComparison = comparison;
       this.drawEpiResults(this.epiRecord, comparison);
-      this.say(`Comparação dos 5 seletores concluída em ${show(comparison.elapsedMs)} ms sem retreinamento.`);
+      this.say(`Comparação dos ${modesToCompare.length} seletores concluída em ${show(comparison.elapsedMs)} ms sem retreinamento.`);
     } catch (error) {
       if (this.epiActive && !this.disposed) this.failure(error);
     } finally {

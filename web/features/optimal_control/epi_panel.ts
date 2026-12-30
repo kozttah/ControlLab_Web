@@ -45,6 +45,7 @@ export class EpiConfigPanel {
   private readonly probeBtn: HTMLButtonElement;
 
   // Configuração básica
+  private readonly evaluationMode: HTMLSelectElement;
   private readonly basisType: HTMLSelectElement;
   private readonly policies: HTMLInputElement;
   private readonly generations: HTMLInputElement;
@@ -125,6 +126,11 @@ export class EpiConfigPanel {
     const basicFields = element(doc, "div", undefined, "optimal-fields");
     basicBox.append(basicFields);
 
+    this.evaluationMode = this.select(basicFields, "epi-evaluation-mode", "Avaliação das políticas (EPI)", [
+      ["epi16_rollout_audit", "EPI-16 original (auditoria por rollout — referência)"],
+      ["fitted_bellman", "Bellman projetado — FPE 1 passo (WP-EPI-27, 0 rollouts no treino)"],
+    ]);
+    this.evaluationMode.value = DEFAULT_EPI_TRAINING_CONFIG.evaluationMode ?? "epi16_rollout_audit";
     this.basisType = this.select(basicFields, "epi-basis-type", "Representação (sem malha)", [
       ["elm", "ELM — Extreme Learning Machine"],
       ["ts", "TS-RBF — Takagi–Sugeno RBF"],
@@ -324,6 +330,7 @@ export class EpiConfigPanel {
   public readConfig(): EpiTrainingConfig {
     const swParents = Number(this.switchParents.value) === 3 ? 3 : 2;
     return {
+      evaluationMode: this.evaluationMode.value === "fitted_bellman" ? "fitted_bellman" : "epi16_rollout_audit",
       basisType: this.basisType.value === "ts" ? "ts" : "elm",
       policies: Math.round(numberFrom(this.policies)),
       generations: Math.round(numberFrom(this.generations)),
@@ -351,6 +358,7 @@ export class EpiConfigPanel {
   }
 
   public restoreConfig(config: EpiTrainingConfig, activeSelector?: EpiWorkbenchSelectorMode): void {
+    this.evaluationMode.value = config.evaluationMode === "fitted_bellman" ? "fitted_bellman" : "epi16_rollout_audit";
     this.basisType.value = config.basisType as EpiBasisType;
     this.policies.value = numberText(config.policies);
     this.generations.value = numberText(config.generations);

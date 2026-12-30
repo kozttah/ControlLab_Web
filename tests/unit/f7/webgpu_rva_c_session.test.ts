@@ -17,7 +17,7 @@ test("RVC06 cap, mode, seed and cancellation preflight refuses before Python or 
   [{...raw,profile:"ring"},base,"unsupported_profile"],
   [raw,{...base,mode:"B"},"unsupported_profile"],
   [raw,{...base,experimentalFusedR80:false},"unsupported_profile"],
-  [raw,{...base,mode:"RBC",maxBytes:combinedCReservation(0,false)-1},"resource_limit"],
+  [raw,{...base,mode:"RBC",maxBytes:combinedCReservation(0,false,"RBC")-1},"resource_limit"],
   [raw,{...base,audit:true,onAuditBlock:async()=>{},maxBytes:combinedCReservation(0,true)-1},"resource_limit"],
   [raw,{...base,maxBytes:MAX+1},"resource_limit"],
   [raw,{...base,runTimeoutMs:30001},"timeout"],
@@ -30,7 +30,7 @@ test("RVC06 cap, mode, seed and cancellation preflight refuses before Python or 
 /** Cross-check against the independent frozen F1 inventory before opening any
  * adapter. The synthetic DTO deliberately stops at a rejected adapter. */
 function reservation(seed:number,mode:string,audit:boolean,maxBytes:number,limits:Record<string,number>){
- const {layout:L,reservation:R}=r80HandoffProfile(seed),a=actorCReservation(seed,audit);
+ const {layout:L,reservation:R}=r80HandoffProfile(seed),a=actorCReservation(seed,audit,mode as "C"|"RBC");
  return {seed,mode,rows:a.rows,epochs:2,history_reserve:2*1024**2,profile_cap:MAX,requested_cap:maxBytes,audited:audit,
   total_bytes:R.criticBytes+R.extraBytes+a.totalBytes+2*1024**2,source_reservation:{total_bytes:R.criticBytes},
   actor_reservation:{rows:a.rows,epochs:2,total_bytes:a.totalBytes,minibatch_attempts:48,max_adam_updates:48,audit_bytes:a.auditWords*4,audit_disk_cap:a.auditWords*96,

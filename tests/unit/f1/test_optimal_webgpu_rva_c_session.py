@@ -115,7 +115,24 @@ def packet(network, rows, clock, mode, zero=False):
 @pytest.mark.parametrize("audit", (False, True))
 def test_reserve(seed, mode, audit):
     plan = c.reserve_rva_c(seed=seed, mode=mode, audit=audit, **OPTIONS)
-    assert plan.total_bytes == (100406328 if audit else 80465592) + 480 * (seed == 9)
+    phase_bytes = 8 if mode == "RBC" else 0
+    assert (
+        plan.total_bytes == (100406328 if audit else 80465592) + 480 * (seed == 9) + 6 * phase_bytes
+    )
+    inventory = dict(plan.actor_reservation.gpu_buffers)
+    if mode == "RBC":
+        assert (inventory["scorePhaseRB"], inventory["scorePhaseC"]) == (4, 4)
+        assert tuple(inventory)[17:19] == ("scorePhaseRB", "scorePhaseC")
+        base = c.reserve_rva_c(seed=seed, mode="C", audit=audit, **OPTIONS)
+        base_inventory = dict(base.actor_reservation.gpu_buffers)
+        assert {
+            k: v for k, v in inventory.items() if k not in ("scorePhaseRB", "scorePhaseC")
+        } == base_inventory
+        assert plan.actor_reservation.device_bytes == base.actor_reservation.device_bytes + 8
+        assert plan.actor_reservation.host_bytes == base.actor_reservation.host_bytes + 32
+        assert plan.actor_reservation.total_bytes == base.actor_reservation.total_bytes + 48
+    else:
+        assert "scorePhaseRB" not in inventory and "scorePhaseC" not in inventory
     assert plan.actor_reservation.audit_disk_cap == (39881472 if audit else 0)
     for cap in (plan.total_bytes - 1, 0):
         with pytest.raises(ResourceLimitError):

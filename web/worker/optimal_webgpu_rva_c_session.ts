@@ -58,7 +58,7 @@ const limits=(l:Limits)=>({max_buffer_size:l.maxBufferSize,max_storage_binding:l
 const MIN_LIMITS={max_buffer_size:5898240,max_storage_binding:5898240,max_workgroups:67,max_invocations:64,max_workgroup_size_x:64,max_storage_buffers:8};
 function capOptions(seed:number,mode:CMode,maxBytes:number,audit:boolean,deviceLimits:ReturnType<typeof limits>){return {seed,mode,max_bytes:maxBytes,audit,...deviceLimits};}
 function validateReservation(v:Obj,seed:number,mode:CMode,maxBytes:number,audit:boolean,deviceLimits:ReturnType<typeof limits>){
- const s=object(v.source_reservation),a=object(v.actor_reservation),plan=actorCReservation(seed,audit),{layout:L,reservation:R}=r80HandoffProfile(seed),A=L.active;
+ const s=object(v.source_reservation),a=object(v.actor_reservation),plan=actorCReservation(seed,audit,mode),{layout:L,reservation:R}=r80HandoffProfile(seed),A=L.active;
  const combined=R.criticBytes+R.extraBytes+plan.totalBytes+2*1024**2;
  ensure(v.seed===seed&&v.mode===mode&&v.rows===A&&v.epochs===2&&v.history_reserve===2*1024**2&&v.profile_cap===R.maximumBytes&&v.requested_cap===maxBytes&&v.audited===audit&&v.total_bytes===combined&&combined<=maxBytes
   &&s.total_bytes===R.criticBytes&&a.total_bytes===plan.totalBytes&&a.rows===A&&a.epochs===2&&a.minibatch_attempts===48&&a.max_adam_updates===48&&a.audit_bytes===plan.auditWords*4&&a.audit_disk_cap===24*plan.auditWords*4
@@ -141,7 +141,7 @@ export async function trainPrivateRVAC(py:PyodideInterfaceLike,registry:PyProxyR
   live();ensure(plain(raw)&&plain(raw.training)&&[0,9].includes(raw.training.seed as number)&&raw.training.updates===40&&raw.profile==="mobile"&&opt.capacity===256&&typeof opt.audit==="boolean"&&opt.audit===Boolean(opt.onAuditBlock)&&(opt.mode==="C"||opt.mode==="RBC")&&!("experimentalFusedR80" in opt),"unsupported_profile");
   ensure(Number.isFinite(opt.runTimeoutMs??30000)&&(opt.runTimeoutMs??30000)>0&&(opt.runTimeoutMs??30000)<=30000,"timeout");
   const seed=raw.training.seed as number,mode=opt.mode,{layout:L,reservation:R}=r80HandoffProfile(seed),A=L.active;
-  const combined=R.criticBytes+R.extraBytes+actorCReservation(seed,opt.audit).totalBytes+2*1024**2;
+  const combined=R.criticBytes+R.extraBytes+actorCReservation(seed,opt.audit,mode).totalBytes+2*1024**2;
   ensure(Number.isSafeInteger(opt.maxBytes)&&opt.maxBytes>=combined&&opt.maxBytes<=R.maximumBytes,"resource_limit");
   mark("reserve_preflight");reserve(py,registry,seed,mode,opt.maxBytes,opt.audit,MIN_LIMITS);live();
   // No new adapter request or changed opening path. Source validates its
@@ -158,7 +158,7 @@ export async function trainPrivateRVAC(py:PyodideInterfaceLike,registry:PyProxyR
    mark("lease_check");const check=()=>{lease.check();live();};check();owner=context.owner;
    const actualLimits=limits(lease.device.limits);
    mark("reserve_actual");reservation=reserve(py,registry,seed,mode,opt.maxBytes,opt.audit,actualLimits);check();
-   mark("handoff_init");handoff=new ResidentCHandoff(lease,seed,opt.maxBytes,opt.audit);
+   mark("handoff_init");handoff=new ResidentCHandoff(lease,seed,opt.maxBytes,opt.audit,mode);
    await handoff.init();check();mark("preseal");const pre=await handoff.preseal();check();
    mark("begin");const created=sync(py,registry,(get,convert,copy,bytes)=>{
     const f=get("begin_rva_c");ensure(f.callKwargs);const v=f.callKwargs(context.owner,context.sourceToken,bytes(pre),convert(lease.progress),capOptions(seed,mode,opt.maxBytes,opt.audit,actualLimits));

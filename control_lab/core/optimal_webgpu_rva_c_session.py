@@ -225,6 +225,12 @@ def reserve_rva_c(
         ("scoreOut", 4 * 24 * B),
         ("guardMeta", 4 * 100 * B),
     )
+    # Combined mode uses one score pipeline with two immutable phase buffers
+    # selected by distinct bindgroups. Each stores a single u32, initialized
+    # once by the Worker; no per-epoch or per-dispatch host upload is needed.
+    # C-only retains the stage-1 allocation inventory.
+    if mode == "RBC":
+        inventory += (("scorePhaseRB", 4), ("scorePhaseC", 4))
     audit_bytes = (
         4
         * AUDIT_BATCHES

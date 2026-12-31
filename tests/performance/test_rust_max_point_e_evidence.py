@@ -330,10 +330,10 @@ def public_corpus_receipt():
     from tests.wasm.test_rust_max_point_d import validate as validate_d
 
     identity = artifact_identity()
-    # artifact_identity validates each pin and actual 48 build files; expose only
+    # artifact_identity validates each pin and all current build files; expose only
     # source/tree/manifest identity, not arbitrary fields from raw JSON.
     public_identity = {k: identity[k] for k in ("source_sha", "source_tree", "manifest_sha256")}
-    assert identity["asset_count"] == 48
+    assert identity["asset_count"] == 49
     families = {}
     browser_versions = set()
     for family, wp, cases, replay in (

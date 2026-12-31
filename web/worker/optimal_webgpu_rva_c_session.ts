@@ -4,6 +4,7 @@
  */
 import {RVIError,type Limits,type Reason} from "./optimal_webgpu_rvi_kernel.ts";
 import {PrivateRVTSession,openPrivateRVT,type BoundaryEvent,type BlockResult,type RVIOptions} from "./optimal_webgpu_rvi_selective_train_session.ts";
+import {openPhysicalRVT,type PhysicalAdapterEvidence} from "./optimal_webgpu_rvi_physical_session.ts";
 import {type Progress} from "./optimal_webgpu_rvi_selective_train.ts";
 import {ACTOR_R_PARAMS as P} from "./optimal_webgpu_actor_r.ts";
 import {ResidentActorC,ResidentCHandoff,actorCReservation,cHistoryReserve,combinedCReservation,ACTOR_C_LAYOUT,type ActorCCheckpoint,type CMode,type CEpochs} from "./optimal_webgpu_actor_vi_rbc.ts";
@@ -100,13 +101,15 @@ function diagnosticReason(x:unknown):DiagnosticReason{
 }
 export type RVACOptions=RVIOptions&{
  diagnostic?:true;
+ physicalBenchmark?:true;
  audit:boolean;mode:CMode;epochs?:CEpochs;onAuditBlock?:(epoch:number,block:number,words:Uint32Array)=>Promise<void>;onCriticProgress?:(p:Progress)=>void;onCriticBoundary?:(p:BoundaryEvent)=>void|Promise<void>;
  onHandoff?:(p:ComposeHandoffEvent)=>void|Promise<void>;onActorBoundary?:(p:ComposeActorEvent)=>void|Promise<void>;onActorProgress?:(p:ComposeActorProgress)=>void|Promise<void>;
 };
 export type RVACResult={status:"complete"|"failed";reason:Failure|null;critic?:BlockResult;actor?:Obj;actorStatus?:Obj;
- counters:{critic?:Obj;actor?:Obj;handoff?:Obj};reservation?:Obj;cleanup:boolean;softwareDiagnostic:boolean;diagnostic?:CComposeDiagnostic};
+ counters:{critic?:Obj;actor?:Obj;handoff?:Obj};reservation?:Obj;cleanup:boolean;softwareDiagnostic:boolean;adapterEvidence?:PhysicalAdapterEvidence;diagnostic?:CComposeDiagnostic};
 export async function trainPrivateRVAC(py:PyodideInterfaceLike,registry:PyProxyRegistry,raw:Obj,opt:RVACOptions):Promise<RVACResult>{
  opt={...opt};const epochs=opt.epochs??2;let source:PrivateRVTSession|undefined,handoff:ResidentCHandoff|undefined,actor:ResidentActorC|undefined;
+ let adapterEvidence:PhysicalAdapterEvidence|undefined;
  let critic:BlockResult|undefined,actorExport:Obj|undefined,actorStatus:Obj|undefined,reservation:Obj|undefined;
  let token:string|undefined,owner:string|undefined,ticket:Obj|undefined,reason:Failure|null=null,complete=false,cleanup=true;
  const counters:RVACResult["counters"]={};
@@ -138,15 +141,20 @@ export async function trainPrivateRVAC(py:PyodideInterfaceLike,registry:PyProxyR
   if(handoff){handoff.close();counters.handoff={...handoff.counters};handoff=undefined;}
  };
  try{
-  live();ensure(epochs===2||(epochs===80&&!opt.audit),"unsupported_profile");ensure(plain(raw)&&plain(raw.training)&&[0,9].includes(raw.training.seed as number)&&raw.training.updates===40&&raw.profile==="mobile"&&opt.capacity===256&&typeof opt.audit==="boolean"&&opt.audit===Boolean(opt.onAuditBlock)&&(opt.mode==="C"||opt.mode==="RBC")&&!("experimentalFusedR80" in opt),"unsupported_profile");
+  live();ensure(opt.physicalBenchmark!==true||(opt.allowSoftwareDiagnostic===undefined&&epochs===80&&!opt.audit),"unsupported_profile");ensure(epochs===2||(epochs===80&&!opt.audit),"unsupported_profile");ensure(plain(raw)&&plain(raw.training)&&[0,9].includes(raw.training.seed as number)&&raw.training.updates===40&&raw.profile==="mobile"&&opt.capacity===256&&typeof opt.audit==="boolean"&&opt.audit===Boolean(opt.onAuditBlock)&&(opt.mode==="C"||opt.mode==="RBC")&&!("experimentalFusedR80" in opt),"unsupported_profile");
   ensure(Number.isFinite(opt.runTimeoutMs??30000)&&(opt.runTimeoutMs??30000)>0&&(opt.runTimeoutMs??30000)<=30000,"timeout");
   const seed=raw.training.seed as number,mode=opt.mode,{layout:L,reservation:R}=r80HandoffProfile(seed),A=L.active;
   const combined=combinedCReservation(seed,opt.audit,mode,epochs);
   ensure(Number.isSafeInteger(opt.maxBytes)&&opt.maxBytes>=combined&&opt.maxBytes<=R.maximumBytes,"resource_limit");
   mark("reserve_preflight");reserve(py,registry,seed,mode,opt.maxBytes,opt.audit,MIN_LIMITS,epochs);live();
-  // No new adapter request or changed opening path. Source validates its
-  // original actual device limits and owns the sole device lifetime.
-  mark("source_open");source=await openPrivateRVT(py,registry,raw,{capacity:256,maxBytes:opt.maxBytes,signal:opt.signal,allowSoftwareDiagnostic:opt.allowSoftwareDiagnostic,initTimeoutMs:opt.initTimeoutMs,runTimeoutMs:opt.runTimeoutMs});
+  // Both established opening paths validate actual device limits and
+  // own the sole device lifetime; physical mode is an explicit private opt-in.
+  mark("source_open");
+  const opening={capacity:256,maxBytes:opt.maxBytes,signal:opt.signal,initTimeoutMs:opt.initTimeoutMs,runTimeoutMs:opt.runTimeoutMs};
+  if(opt.physicalBenchmark===true){
+   const physical=await openPhysicalRVT(py,registry,raw,{...opening,physicalBenchmark:true});
+   source=physical.session;adapterEvidence=physical.adapterEvidence;
+  }else source=await openPrivateRVT(py,registry,raw,{...opening,allowSoftwareDiagnostic:opt.allowSoftwareDiagnostic});
   live();
   for(let b=0;b<20;b++){
    mark("critic_block");critic=await source.trainBlock({onProgress:opt.onCriticProgress,onBoundary:opt.onCriticBoundary});live();
@@ -229,5 +237,5 @@ export async function trainPrivateRVAC(py:PyodideInterfaceLike,registry:PyProxyR
  }
  const status=complete?"complete":"failed",resultReason=complete?null:reason??"invalid_readback";
  const diagnostic:CComposeDiagnostic={stage:failureStage??(!cleanup?"cleanup":"complete"),actorEpoch,status,reason:diagnosticReason(resultReason),actorState:diagnosticActorState(actorStatus?.state),committed:diagnosticEpoch(actorStatus?.committed,epochs),trainedEpochs:diagnosticEpoch(actorStatus?.trained_epochs,epochs),handoffs,actorBoundaries,actorProgress,cleanupFailed:!cleanup};
- return {status,reason:resultReason,...(critic?{critic}:{}),...(actorExport?{actor:sanitized(actorExport)}:{}),...(actorStatus?{actorStatus:sanitized(actorStatus)}:{}),counters,...(reservation?{reservation}:{}),cleanup,softwareDiagnostic:source?.softwareDiagnostic===true,...(opt.diagnostic===true?{diagnostic}:{})};
+ return {status,reason:resultReason,...(critic?{critic}:{}),...(actorExport?{actor:sanitized(actorExport)}:{}),...(actorStatus?{actorStatus:sanitized(actorStatus)}:{}),counters,...(reservation?{reservation}:{}),cleanup,softwareDiagnostic:source?.softwareDiagnostic===true,...(adapterEvidence?{adapterEvidence}:{}),...(opt.diagnostic===true?{diagnostic}:{})};
 }

@@ -459,6 +459,15 @@ jobs:
           python -m tests.performance.test_rust_cov15_adapt_evidence --receipt reports/public-G/adapt-receipt.json > "$RUNNER_TEMP/G-adapt-receipt.raw.log" 2>&1 || { echo "Independent ADAPT corpus receipt failed"; exit 1; }
           python -m tests.performance.test_rust_cov15_joint_evidence --receipt reports/public-G/joint-receipt.json > "$RUNNER_TEMP/G-joint-receipt.raw.log" 2>&1 || { echo "Independent JOINT corpus receipt failed"; exit 1; }
           python scripts/build_release.py --verify
+      - name: Package the optional C80 physical test separately from the release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: python tests/performance/webgpu_rvc_c80_physical/pack.py build --package c80-physical-page --sha "${GITHUB_SHA}"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4; GitHub ref verified 2026-11-14
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          name: G-c80-physical-page
+          path: c80-physical-page/
+          if-no-files-found: error
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4; GitHub ref verified 2026-11-14
         if: always()
         with:

@@ -81,6 +81,19 @@ jobs:
           CHANNEL: ${{ steps.source.outputs.channel }}
           SHA: ${{ steps.source.outputs.sha }}
         run: python scripts/compose_pages.py --channel "$CHANNEL" --sha "$SHA" --source tested-site --output pages-site
+      - name: Download the separate C80 physical test for preview only
+        if: steps.source.outputs.channel == 'preview' && hashFiles('tests/performance/webgpu_rvc_c80_physical/pack.py') != ''
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: G-c80-physical-page
+          run-id: ${{ steps.source.outputs.run_id }}
+          github-token: ${{ github.token }}
+          path: c80-physical-page
+      - name: Install verified C80 test assets without changing either release
+        if: steps.source.outputs.channel == 'preview' && hashFiles('tests/performance/webgpu_rvc_c80_physical/pack.py') != ''
+        env:
+          SHA: ${{ steps.source.outputs.sha }}
+        run: python tests/performance/webgpu_rvc_c80_physical/pack.py install --package c80-physical-page --site pages-site --sha "$SHA"
       - name: Recheck branch while retaining the deployment lock
         if: steps.source.outputs.channel != ''
         id: current
@@ -153,7 +166,7 @@ jobs:
           site=https://kozttah.github.io/ControlLab_Web/
           for attempt in {1..12}; do
             matches=true
-            for path in pages-channels.json release-manifest.json preview/release-manifest.json; do
+            for path in pages-channels.json release-manifest.json preview/release-manifest.json testes/c80/index.html testes/c80/worker.js testes/c80/fixture.json testes/c80/package-manifest.json; do
               [[ -f pages-site/$path ]] || continue
               if ! curl -fsS --max-time 20 "$site$path?deploy=$GITHUB_RUN_ID-$attempt" | cmp -s "pages-site/$path" -; then
                 matches=false

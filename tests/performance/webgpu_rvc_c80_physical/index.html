@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>ControlLab Web — C80 físico</title>
+<style>body{font:16px system-ui;max-width:44rem;margin:2rem auto;padding:1rem}button,select{padding:.7rem;margin:.4rem 0;font-size:1rem}pre{white-space:pre-wrap;overflow-wrap:anywhere}</style>
+<h1>Teste físico C80</h1><p>Q01 sintético, crítico 40 atualizações, ator 80 épocas, perdas de gradiente determinístico. Compare Python, Rust/WASM e WebGPU. Use o Chrome, mantenha a aba visível e o aparelho carregado. Sem upload; baixe o JSON somente ao final. A primeira rodada é exploratória.</p>
+<label>Ordem <select id="order"><option>python,rust,webgpu</option><option>webgpu,rust,python</option></select></label><br>
+<button id="start">Iniciar três motores</button> <button id="stop" disabled>Cancelar</button> <button id="download" disabled>Baixar JSON</button><pre id="status"></pre>
+<script type="module">
+const $=id=>document.getElementById(id), status=m=>{$("status").textContent=m+"\n"+$("status").textContent;};
+const receipt={schema:"c80-physical/1",fixture:"Q01-C80-seed0",arms:{}};
+let worker,cancelled=false,settle;
+function request(message,kind){
+ return new Promise((resolve,reject)=>{
+  settle=resolve;worker.onmessage=e=>{let r=e.data;if(r.kind==="progress"){status(r.engine+" "+r.stage+" "+r.n);return;}if(r.kind===kind||r.kind==="failed")resolve(r);};
+  worker.onerror=()=>reject(Error("worker_error"));worker.postMessage(message);
+ });
+}
+$("start").onclick=async()=>{
+ $("start").disabled=true;$("stop").disabled=false;$("download").disabled=true;
+ try{
+  const raw=await fetch("./fixture.json").then(r=>{if(!r.ok)throw Error("fixture");return r.json();});
+  const asset=new URL("../../preview/",location.href).href; // Separate /testes/c80/; use the matching preview release.
+  receipt.order=$("order").value.split(",");
+  receipt.visibility_start=document.visibilityState;
+  const manifest=await fetch(new URL("release-manifest.json",asset),{cache:"no-store"}).then(r=>{if(!r.ok)throw Error("release_manifest");return r.arrayBuffer();});
+  receipt.release_manifest_sha=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",manifest)),v=>v.toString(16).padStart(2,"0")).join("");
+  const pack=await fetch("./package-manifest.json",{cache:"no-store"}).then(r=>{if(!r.ok)throw Error("test_manifest");return r.json();});
+  if(pack.schema!=="c80-physical-page/1"||pack.preview_manifest_sha!==receipt.release_manifest_sha)throw Error("A prévia mudou; recarregue a página ou solicite uma versão atualizada do teste.");
+  receipt.source_sha=pack.source_sha;
+  worker=new Worker("./worker.js",{type:"module"});
+  for(const engine of receipt.order){
+   if(cancelled)break;status("Iniciando "+engine);
+   const r=await request({kind:"run",engine,raw,asset},"complete");
+   receipt.arms[engine]=r;status(engine+": "+(r.success?(r.train_ms/1000).toFixed(2)+" s":r.reason));
+  }
+  if(!cancelled&&receipt.arms.python?.success){
+   const q=await request({kind:"quality"},"quality");receipt.quality=q.quality??q;status("Qualidade: "+JSON.stringify(Object.fromEntries(Object.entries(q.quality??{}).map(([k,v])=>[k,v.status]))));
+  }
+ }catch(e){receipt.failure=e.message;status("Falha: "+e.message);}
+ finally{worker?.terminate();$("download").disabled=false;$("stop").disabled=true;status("Fim. Baixe o JSON.");}
+};
+$("stop").onclick=()=>{cancelled=true;worker?.terminate();settle?.({kind:"failed",success:false,reason:"cancelled"});receipt.cancelled=true;$("download").disabled=false;$("stop").disabled=true;status("Cancelado; baixe o resultado parcial.");};
+$("download").onclick=()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(receipt,null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="c80-physical.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+</script></html>

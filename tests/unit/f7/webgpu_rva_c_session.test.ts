@@ -18,6 +18,8 @@ test("RVC06 cap, mode, seed and cancellation preflight refuses before Python or 
   [raw,{...base,mode:"B"},"unsupported_profile"],
   [raw,{...base,experimentalFusedR80:false},"unsupported_profile"],
   [raw,{...base,epochs:3},"unsupported_profile"],
+  [raw,{...base,physicalBenchmark:true},"unsupported_profile"],
+  [raw,{...base,epochs:80,physicalBenchmark:true,allowSoftwareDiagnostic:true},"unsupported_profile"],
   [raw,{...base,epochs:80,audit:true,onAuditBlock:async()=>{}},"unsupported_profile"],
   [raw,{...base,epochs:80,maxBytes:combinedCReservation(0,false,"C",80)-1},"resource_limit"],
   [raw,{...base,mode:"RBC",maxBytes:combinedCReservation(0,false,"RBC")-1},"resource_limit"],
@@ -60,7 +62,8 @@ test("RVC06 cross-checks complete F1 reservation and distinguishes C/RBC before 
   }
   const long=await trainPrivateRVAC(py,registry,raw,{...base,mode:"RBC",epochs:80,allowSoftwareDiagnostic:true});assert.equal(long.reason,"adapter_unavailable");
   assert.equal(pyCalls,9);assert.equal(adapter,9);
-  malformed=true;const r=await trainPrivateRVAC(py,registry,raw,{...base,mode:"RBC"});assert.equal(r.reason,"resource_limit");assert.equal(adapter,9);assert.equal(registry.activeProxies,0);
+  const physical=await trainPrivateRVAC(py,registry,raw,{...base,epochs:80,physicalBenchmark:true});assert.equal(physical.reason,"adapter_unavailable");assert.equal(adapter,10);
+  malformed=true;const r=await trainPrivateRVAC(py,registry,raw,{...base,mode:"RBC"});assert.equal(r.reason,"resource_limit");assert.equal(adapter,10);assert.equal(registry.activeProxies,0);
  }finally{
   for(const [name,d] of [["navigator",own],["isSecureContext",secure],["constructor",ctor]] as const){if(d)Object.defineProperty(globalThis,name,d);else Reflect.deleteProperty(globalThis,name);}
  }

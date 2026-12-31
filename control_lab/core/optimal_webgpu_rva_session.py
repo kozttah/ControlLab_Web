@@ -16,7 +16,7 @@ import secrets
 import struct
 import sys
 from threading import RLock
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 
@@ -170,7 +170,7 @@ def _reserve_profile(
         all(base._integer(v, 1, _MAX_SAFE) for _, v in limits),
         "invalid device limits",
     )
-    inventory = (
+    inventory: tuple[tuple[str, int], ...] = (
         ("teacher", 4 * rows * 9),
         ("permutation", 4 * rows),
         ("network", 4 * 3 * P),
@@ -599,6 +599,7 @@ class _Session:
             self._state == "active" and pending is not None and type(ticket) is dict,
             "no active epoch",
         )
+        pending = cast(dict[str, Any], pending)
         _require(
             base._raw_bytes(ticket) == base._canonical(pending["ticket"]),
             "stale or forged epoch ticket",

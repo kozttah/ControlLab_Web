@@ -7,7 +7,7 @@ import json
 import math
 import secrets
 from threading import RLock
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 
@@ -120,7 +120,7 @@ def _audit_public_budget(problem: MeshlessProblem, *, q01: bool) -> dict[str, An
         public = budget(problem, critic_only=True)
     except ResourceLimitError as exc:
         _require(q01 and type(exc.parameters) is dict, "unexpected public refusal")
-        public = exc.parameters
+        public = cast(dict[str, Any], exc.parameters)
         _require(
             all(public.get(k) == v for k, v in estimate.items())
             and public.get("max_bytes") == U2_CAP
@@ -406,7 +406,7 @@ class _TrainingSession:
         )
         legacy = {**legacy, "substeps": 1}
         nominal = base._array(np.asarray(parsed.nominal_action, dtype=_F32), (2,), "f32")
-        self._data = dict(
+        self._data: dict[str, Any] | None = dict(
             raw=json.loads(encoded),
             typed=typed,
             model=base._freeze_tree(legacy),
@@ -464,8 +464,8 @@ class _TrainingSession:
             reservation_hash=base._digest(asdict(self.reservation)),
             admission_hash=base._digest(admission),
         )
-        self._checkpoint = base._empty_checkpoint(self._identity, params)
-        self._rng = rng
+        self._checkpoint: dict[str, Any] | None = base._empty_checkpoint(self._identity, params)
+        self._rng: np.random.Generator | None = rng
         self._generation = 0
         self._state = "ready"
         self._pending: dict[str, Any] | None = None
@@ -473,7 +473,7 @@ class _TrainingSession:
 
     @property
     def token(self) -> str:
-        return self._identity["token"]
+        return cast(str, self._identity["token"])
 
     def auth(self, owner: str, token: str, *, cleanup: bool = False) -> None:
         _require(
@@ -489,7 +489,7 @@ class _TrainingSession:
     def descriptor(self) -> dict[str, Any]:
         _require(
             self._state == "ready"
-            and self._checkpoint["update"] == 0
+            and cast(dict[str, Any], self._checkpoint)["update"] == 0
             and not self._descriptor_issued,
             "descriptor only once",
         )
@@ -498,7 +498,7 @@ class _TrainingSession:
                 identity=self._identity,
                 reservation=asdict(self.reservation),
                 checkpoint=self._checkpoint,
-                **self._data,
+                **cast(dict[str, Any], self._data),
             )
         )
         self._descriptor_issued = True
@@ -508,15 +508,15 @@ class _TrainingSession:
         _require(
             self._descriptor_issued
             and self._state == "ready"
-            and self._checkpoint["update"] < self._identity["updates"],
+            and cast(dict[str, Any], self._checkpoint)["update"] < self._identity["updates"],
             "update unavailable",
         )
         generation = self._generation + 1
         ticket = dict(
             identity=self._identity.copy(),
             generation=generation,
-            update=self._checkpoint["update"] + 1,
-            prior=self._checkpoint["digest"],
+            update=cast(dict[str, Any], self._checkpoint)["update"] + 1,
+            prior=cast(dict[str, Any], self._checkpoint)["digest"],
         )
         out = selective._detach_tree(ticket)
         self._pending = dict(ticket=ticket, permutation=None)
@@ -529,16 +529,16 @@ class _TrainingSession:
             self._state == "active" and self._pending is not None and type(ticket) is dict,
             "no active update",
         )
-        pending = self._pending
+        pending = cast(dict[str, Any], self._pending)
         _require(
             base._raw_bytes(ticket) == base._canonical(pending["ticket"]), "stale/forged ticket"
         )
         return pending
 
     def plateau(self, score: np.ndarray, mask: np.ndarray) -> bool:
-        if self._checkpoint["update"] == 0:
+        if cast(dict[str, Any], self._checkpoint)["update"] == 0:
             return False
-        prior = self._checkpoint["targets"]["validation"]
+        prior = cast(dict[str, Any], self._checkpoint)["targets"]["validation"]
         active = mask == 1
         return bool(
             np.array_equal(mask, prior["mask"])
@@ -559,8 +559,9 @@ class _TrainingSession:
         )
         if validation_unchanged:
             _require(
-                self._checkpoint["update"] > 0
-                and validation == self._checkpoint["history"][-1]["validation_active"],
+                cast(dict[str, Any], self._checkpoint)["update"] > 0
+                and validation
+                == cast(dict[str, Any], self._checkpoint)["history"][-1]["validation_active"],
                 "invalid plateau observation",
             )
             receipt = {"status": "validation_stop_pending", "indices": None, "digest": None}
@@ -568,7 +569,7 @@ class _TrainingSession:
             return receipt
         _require(active > P, "insufficient admissible coverage")
         rng = np.random.default_rng()
-        rng.bit_generator.state = self._rng.bit_generator.state
+        rng.bit_generator.state = cast(np.random.Generator, self._rng).bit_generator.state
         indices = base._array(rng.permutation(active).astype(_U32), (active,), "u32")
         receipt = selective._detach_tree(
             dict(status="train", indices=indices, digest=base._digest(indices))
@@ -578,7 +579,7 @@ class _TrainingSession:
             active=active,
             validation=validation,
             next_rng=rng,
-            clock=self._checkpoint["clock"] + math.ceil(active / B),
+            clock=cast(dict[str, Any], self._checkpoint)["clock"] + math.ceil(active / B),
         )
         return receipt
 
@@ -611,7 +612,9 @@ class _TrainingSession:
         )
         result = _split_pack(packed_le)
         _require(
-            base._integer(result["clock"], 1, self._identity["updates"] * math.ceil(N / B))
+            base._integer(
+                result["clock"], 1, cast(int, self._identity["updates"]) * math.ceil(N / B)
+            )
             and result["clock"] == pending["clock"],
             "clock mismatch",
         )
@@ -642,7 +645,7 @@ class _TrainingSession:
             params=params,
             moments=moments,
             variances=variances,
-            history=(*self._checkpoint["history"], entry),
+            history=(*cast(dict[str, Any], self._checkpoint)["history"], entry),
             targets=target,
         )
         candidate = {**body, "digest": base._digest(body)}
@@ -667,10 +670,10 @@ class _TrainingSession:
             scope=SCOPE,
             state=self._state,
             generation=self._generation,
-            committed=self._checkpoint["update"],
-            clock=self._checkpoint["clock"],
+            committed=cast(dict[str, Any], self._checkpoint)["update"],
+            clock=cast(dict[str, Any], self._checkpoint)["clock"],
             planned=self._identity["updates"],
-            checkpoint_digest=self._checkpoint["digest"],
+            checkpoint_digest=cast(dict[str, Any], self._checkpoint)["digest"],
         )
 
     def close(self) -> None:
@@ -771,18 +774,20 @@ def rvt_export(owner: str, token: str) -> dict[str, Any]:
 def rvt_network_bytes(owner: str, token: str) -> bytes:
     # Passive binary copy, not permission for repeated host training round-trips.
     with _LOCK:
-        return _network_bytes(_get(owner, token)._checkpoint)
+        return _network_bytes(cast(dict[str, Any], _get(owner, token)._checkpoint))
 
 
 def rvt_split_bytes(owner: str, token: str) -> bytes:
     with _LOCK:
         s = _get(owner, token)
-        return b"".join(s._data["split"][key].tobytes() for key in ("train", "validation"))
+        return b"".join(
+            cast(dict[str, Any], s._data)["split"][key].tobytes() for key in ("train", "validation")
+        )
 
 
 def rvt_physics_bytes(owner: str, token: str) -> bytes:
     with _LOCK:
-        return _get(owner, token)._data["physics_hi_lo"].tobytes()
+        return cast(dict[str, Any], _get(owner, token)._data)["physics_hi_lo"].tobytes()
 
 
 def rvt_status(owner: str, token: str) -> dict[str, Any]:

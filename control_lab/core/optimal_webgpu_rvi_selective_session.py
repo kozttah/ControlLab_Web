@@ -11,7 +11,7 @@ from dataclasses import asdict, dataclass
 import json
 import math
 import secrets
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 
@@ -357,7 +357,7 @@ class _SelectiveSession:
             "split identity/collision",
         )
         legacy = {**legacy, "substeps": 1}
-        self._data = dict(
+        self._data: dict[str, Any] | None = dict(
             raw=json.loads(encoded),
             typed=typed,
             model=base._freeze_tree(legacy),
@@ -412,7 +412,7 @@ class _SelectiveSession:
         self._generation = 0
         self._state = "ready"
         self._descriptor_issued = False
-        self._pending = None
+        self._pending: dict[str, Any] | None = None
 
     def auth(self, owner: str, token: str, *, cleanup: bool = False) -> None:
         _require(
@@ -432,7 +432,11 @@ class _SelectiveSession:
             "descriptor issued only once",
         )
         detached = _detach_tree(
-            dict(identity=self.identity.copy(), reservation=asdict(self.reservation), **self._data)
+            dict(
+                identity=self.identity.copy(),
+                reservation=asdict(self.reservation),
+                **cast(dict[str, Any], self._data),
+            )
         )
         self._descriptor_issued = True
         return detached
@@ -486,7 +490,7 @@ class _SelectiveSession:
             "no active chunk",
         )
         _require(base._raw_bytes(ticket) == base._canonical(self._pending), "stale/forged ticket")
-        return self._pending
+        return cast(dict[str, Any], self._pending)
 
     def finish(self, owner: str, token: str, ticket: Any, result: Any) -> dict[str, Any]:
         current = self.active(owner, token, ticket)
@@ -578,7 +582,7 @@ def begin_rvsp_session(
             max_workgroup_size_x=max_workgroup_size_x,
             max_storage_buffers=max_storage_buffers,
         )
-        token = s.identity["token"]
+        token = cast(str, s.identity["token"])
         _sessions[token] = s
         return token
     finally:

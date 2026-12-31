@@ -1327,6 +1327,10 @@ def gpi_gn_propose_batch_native(
     guarded, errors = _ffi_callback_firewall(callback)
     native_cb = callback_t(guarded)
 
+    lq_a: np.ndarray | None
+    lr_a: np.ndarray | None
+    xr_a: np.ndarray | None
+    ur_a: np.ndarray | None
     if quad_stage is not None:
         dt_val, floor_val, lq, lr, x_ref, u_ref = quad_stage
         lq_a = np.ascontiguousarray(lq, dtype=np.float64)
@@ -1341,6 +1345,8 @@ def gpi_gn_propose_batch_native(
         lq_a = lr_a = xr_a = ur_a = None
         has_quad = 0
 
+    cw_a: np.ndarray | None
+    cp_a: np.ndarray | None
     if critic_mlp is not None:
         cw, cp, slo, shi = critic_mlp
         cw_a = np.ascontiguousarray(cw, dtype=np.int32)

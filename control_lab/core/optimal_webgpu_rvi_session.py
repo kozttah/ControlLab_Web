@@ -7,7 +7,7 @@ import json
 import math
 import secrets
 from dataclasses import asdict, dataclass
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 
@@ -403,20 +403,22 @@ class _RVISession:
             model_hash=_digest(typed_model),
             seed=parsed.training.seed,
         )
-        self._raw = encoded
-        self._typed = parsed.to_dict()
+        self._raw: bytes | None = encoded
+        self._typed: dict[str, Any] | None = parsed.to_dict()
         self._model = _freeze_tree(typed_model)
-        self._split = split
-        self._nominal = _array(np.asarray(parsed.nominal_action, dtype="<f4"), (2,), "f32")
-        self._rng = rng
-        self._checkpoint = _empty_checkpoint(self._identity, params)
+        self._split: dict[str, np.ndarray] | None = split
+        self._nominal: np.ndarray | None = _array(
+            np.asarray(parsed.nominal_action, dtype="<f4"), (2,), "f32"
+        )
+        self._rng: np.random.Generator | None = rng
+        self._checkpoint: dict[str, Any] | None = _empty_checkpoint(self._identity, params)
         self._generation = 0
         self._state = "ready"
-        self._pending = None
+        self._pending: dict[str, Any] | None = None
 
     @property
     def token(self) -> str:
-        return self._identity["token"]
+        return cast(str, self._identity["token"])
 
     def _auth(self, owner: str, token: str) -> None:
         _require(
@@ -431,29 +433,32 @@ class _RVISession:
     def descriptor(self, owner: str, token: str) -> dict[str, Any]:
         self._auth(owner, token)
         _require(
-            self._state == "ready" and self._checkpoint["update"] == 0,
+            self._state == "ready" and cast(dict[str, Any], self._checkpoint)["update"] == 0,
             "descriptor only before training",
         )
         return dict(
             identity=self._identity.copy(),
             reservation=asdict(self.reservation),
-            raw=json.loads(self._raw),
+            raw=json.loads(cast(bytes, self._raw)),
             typed=_copy_tree(self._typed),
             model=_copy_tree(self._model),
             split=_copy_tree(self._split),
-            nominal=self._nominal.view(),
+            nominal=cast(np.ndarray, self._nominal).view(),
             checkpoint=self.export(owner, token),
         )
 
     def begin(self, owner: str, token: str) -> dict[str, Any]:
         self._auth(owner, token)
-        _require(self._state == "ready" and self._checkpoint["update"] < 2, "update unavailable")
+        _require(
+            self._state == "ready" and cast(dict[str, Any], self._checkpoint)["update"] < 2,
+            "update unavailable",
+        )
         generation = self._generation + 1
         ticket = dict(
             identity=self._identity.copy(),
             generation=generation,
-            update=self._checkpoint["update"] + 1,
-            prior=self._checkpoint["digest"],
+            update=cast(dict[str, Any], self._checkpoint)["update"] + 1,
+            prior=cast(dict[str, Any], self._checkpoint)["digest"],
         )
         pending = dict(ticket=ticket, permutation=None)
         detached = _copy_tree(ticket)
@@ -468,13 +473,14 @@ class _RVISession:
             self._state == "active" and self._pending is not None and type(ticket) is dict,
             "no active update",
         )
-        _require(_raw_bytes(ticket) == _canonical(self._pending["ticket"]), "stale/forged ticket")
-        return self._pending
+        pending = cast(dict[str, Any], self._pending)
+        _require(_raw_bytes(ticket) == _canonical(pending["ticket"]), "stale/forged ticket")
+        return pending
 
     def _plateau(self, score: np.ndarray, mask: np.ndarray) -> bool:
-        if self._checkpoint["update"] == 0:
+        if cast(dict[str, Any], self._checkpoint)["update"] == 0:
             return False
-        prior = self._checkpoint["targets"]["validation"]
+        prior = cast(dict[str, Any], self._checkpoint)["targets"]["validation"]
         active = mask == 1
         return bool(
             np.array_equal(mask, prior["mask"])
@@ -505,18 +511,23 @@ class _RVISession:
         # stop/commit boundary. RVI01 tests plateau before admissible count.
         if validation_unchanged:
             _require(
-                self._checkpoint["update"] > 0
-                and validation == self._checkpoint["history"][-1]["validation_active"],
+                cast(dict[str, Any], self._checkpoint)["update"] > 0
+                and validation
+                == cast(dict[str, Any], self._checkpoint)["history"][-1]["validation_active"],
                 "invalid plateau observation",
             )
-            receipt = {"status": "validation_stop_pending", "indices": None, "digest": None}
+            receipt: dict[str, Any] = {
+                "status": "validation_stop_pending",
+                "indices": None,
+                "digest": None,
+            }
             pending["validation_stop"] = validation
             return receipt
         _require(active > P, "insufficient admissible coverage")
         # Keep the independent RNG as an object, never mutate the current RNG
         # until commit. Prepare all returned data before staging.
         rng = np.random.default_rng()
-        rng.bit_generator.state = self._rng.bit_generator.state
+        rng.bit_generator.state = cast(np.random.Generator, self._rng).bit_generator.state
         permutation = _array(rng.permutation(active).astype("<u4"), (active,), "u32")
         receipt = {"status": "train", "indices": permutation.view(), "digest": _digest(permutation)}
         pending.update(
@@ -524,7 +535,7 @@ class _RVISession:
             active=active,
             validation=validation,
             next_rng=rng,
-            clock=self._checkpoint["clock"] + math.ceil(active / B),
+            clock=cast(dict[str, Any], self._checkpoint)["clock"] + math.ceil(active / B),
         )
         return receipt
 
@@ -605,7 +616,7 @@ class _RVISession:
             params=params,
             moments=moments,
             variances=variances,
-            history=(*self._checkpoint["history"], entry),
+            history=(*cast(dict[str, Any], self._checkpoint)["history"], entry),
             targets=target,
         )
         candidate = {**body, "digest": _digest(body)}
@@ -624,7 +635,7 @@ class _RVISession:
     def validate_import(self, owner: str, token: str, checkpoint: Any) -> dict[str, Any]:
         """Passive equality check of the last checkpoint only, never resume or GPU proof."""
         self._auth(owner, token)
-        expected = self._checkpoint
+        expected = cast(dict[str, Any], self._checkpoint)
         _require(type(checkpoint) is dict and set(checkpoint) == set(expected), "checkpoint fields")
 
         # Validate against an explicitly typed, bounded structural template before hashing.

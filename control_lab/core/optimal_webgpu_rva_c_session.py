@@ -13,7 +13,7 @@ import math
 import secrets
 import struct
 from dataclasses import asdict, dataclass, replace
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 
@@ -216,7 +216,7 @@ def reserve_rva_c(
     # released before the next block. Spool storage is disk-only, not RAM.
     # Original model and physical buffers are borrowed read-only from source.
     # The teacher transfer is counted exactly once, in the actor inventory.
-    inventory = (
+    inventory: tuple[tuple[str, int], ...] = (
         ("teacher", teacher),
         ("permutation", 4 * rows),
         ("network", 12 * P),
@@ -476,7 +476,7 @@ def _profile(owner, token, plan):
     # and per-seed source pins. The derived loss DTO is independently F6.
     with source._LOCK:
         profile = r80._profile(owner, token, plan)
-        raw = source._get(owner, token)._data["raw"]
+        raw = cast(dict[str, Any], source._get(owner, token)._data)["raw"]
         derived = cref.c_diagnostic_problem(MeshlessProblem.from_dict(raw), plan.mode)
     # The two-epoch DTO remains byte-identical for the historical diagnostic.
     # Only the configured epoch count changes in the full-training DTO.

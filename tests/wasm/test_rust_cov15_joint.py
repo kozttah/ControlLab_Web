@@ -105,7 +105,14 @@ def identity():
     expected = json.loads(pin.read_bytes())
     raw = (DIST / "release-manifest.json").read_bytes()
     assets = json.loads(raw)["assets"]
-    assert len(assets) == len({x["path"] for x in assets}) == 48
+    expected_paths = {x["path"] for x in assets}
+    # Verify the current release inventory, including the separately bundled EPI Worker.
+    assert len(assets) == len(expected_paths) == 49
+    assert "worker/epi_worker.js" in expected_paths
+    actual_paths = {p.relative_to(DIST).as_posix() for p in DIST.rglob("*") if p.is_file()} - {
+        "release-manifest.json"
+    }
+    assert expected_paths == actual_paths
     for a in assets:
         p = Path(a["path"])
         f = DIST / p

@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import secrets
 from dataclasses import asdict, dataclass
-from typing import Any
+from typing import Any, cast
 
 from control_lab.core import optimal_webgpu_rva_session as actor
 from control_lab.core import optimal_webgpu_rva_compose_session as compose
@@ -133,7 +133,7 @@ def rva_r80_reservation(**kwargs: Any) -> dict[str, Any]:
 def _profile(owner, token, plan):
     with source._LOCK:
         obj = source._get(owner, token)
-        raw = obj._data["raw"]
+        raw = cast(dict[str, Any], obj._data)["raw"]
         p = ref.r80_profile(MeshlessProblem.from_dict(raw), raw=raw)
     _require(p["seed"] == plan.seed and p["rows"] == plan.rows, "R80 source profile mismatch")
     return p

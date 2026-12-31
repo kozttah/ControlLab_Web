@@ -16,7 +16,7 @@ import math
 import secrets
 import struct
 from threading import RLock
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 
@@ -344,7 +344,7 @@ def _source_proof(
         # A completed status is insufficient if the private source object
         # was mutated underneath its identity. Check its actual retained
         # source data and transaction roster against the accepted pins.
-        data = obj._data
+        data = cast(dict[str, Any], obj._data)
         _require(
             base._sha(base._canonical(data["raw"])) == identity["raw_hash"]
             and base._sha(base._canonical(data["typed"])) == identity["typed_hash"]
@@ -737,7 +737,7 @@ class _Compose(actor._Session):
                 "post-actor source/teacher changed",
             )
             # Prepare all outputs before promoting the final epoch.
-            checkpoint, network = self._staged
+            checkpoint, network = cast(tuple[dict[str, Any], bytes], self._staged)
             result = copy.deepcopy(checkpoint)
         except (ValidationError, ResourceLimitError):
             self.invalidate("invalid_readback")

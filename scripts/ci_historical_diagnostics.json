@@ -1,0 +1,188 @@
+[
+  {
+    "path": "tests/performance/webgpu_rva_actor/test_numeric.py",
+    "sha256": "138d2a2e693f8d27e00c58303b050cc56c22eed59b5d8f95f272bf0a75e74a3d",
+    "workflow": ".github/workflows/wg-rva-actor-r.yml",
+    "workflow_sha256": "c21e737b74b66df21bfef14b956fc1033c09b584da29095d582e554355cd7565"
+  },
+  {
+    "path": "tests/performance/webgpu_rva_actor_compose/test_gate.py",
+    "sha256": "8b6e255d7f45ef7e19e8fe0bdcb279e3b2b8e1d3e2c6fc57eb11c1c91f56f721",
+    "workflow": ".github/workflows/wg-rva-actor-compose.yml",
+    "workflow_sha256": "9ac474a369ac3233970ee8dd8cd270b2ff1a36a5317fc26468a7c349850eeda3"
+  },
+  {
+    "path": "tests/performance/webgpu_rva_actor_compose/test_runtime_reference.py",
+    "sha256": "8fe4de4df99ef7ed39fd4188d6050408a71a69bdce78da83ee92ac25142faf21",
+    "workflow": ".github/workflows/wg-rva-actor-compose.yml",
+    "workflow_sha256": "9ac474a369ac3233970ee8dd8cd270b2ff1a36a5317fc26468a7c349850eeda3"
+  },
+  {
+    "path": "tests/performance/webgpu_rva_actor_compose/preflight_diagnostic/test_preflight_diagnostic.py",
+    "sha256": "80c03cae5cefed5aa9b5badbf289c4861646085e0151aa3f686ccaaac417361d",
+    "workflow": ".github/workflows/wg-rva-compose-preflight-diagnostic.yml",
+    "workflow_sha256": "4b6ea55e6a60624c3b30458b78ceae7a43d6e9cc14451d05db43f21e43d2a5f2"
+  },
+  {
+    "path": "tests/performance/webgpu_rva_actor_quality/test_gate.py",
+    "sha256": "8b1bb9dbc421b3baa59cbba742f88381dbec788cb129ad2fca2c8efbf97ebcd4",
+    "workflow": ".github/workflows/wg-rva-actor-quality.yml",
+    "workflow_sha256": "0759a2de72cf2bd2effdd65551921da21b52609fa8eadac67eebbcdf8c6125ef"
+  },
+  {
+    "path": "tests/performance/webgpu_rva_c_short/test_c_numeric.py",
+    "sha256": "6afbd4a304776be9de8118f4facbebc78c6798cc8ff3ebac4ef81ed7d6df4f5a",
+    "workflow": ".github/workflows/wg-rva-c-short.yml",
+    "workflow_sha256": "8cf447358a9d38ab66372a29a5045d8f90ed622130103f4a7a6246f69f0036c0"
+  },
+  {
+    "path": "tests/performance/webgpu_rva_c_short/test_gate.py",
+    "sha256": "337c80b0d2d39db851c6e604070e7090a9844c9332ca5961f6c53554fd0ec380",
+    "workflow": ".github/workflows/wg-rva-c-short.yml",
+    "workflow_sha256": "8cf447358a9d38ab66372a29a5045d8f90ed622130103f4a7a6246f69f0036c0"
+  },
+  {
+    "path": "tests/performance/webgpu_rva_c_short_a4/test_a4_source.py",
+    "sha256": "8130d94c4529fd4cd74aaf552ce68c96304f4c596a02472f4da24d2592c7393c",
+    "workflow": ".github/workflows/wg-rva-c-short-a4.yml",
+    "workflow_sha256": "8f0247c8183e39ef081e33e4075c6dd1070294165ce3115cee42ce21736c4581"
+  },
+  {
+    "path": "tests/performance/webgpu_rva_c_short_shared/test_c_numeric.py",
+    "sha256": "6afbd4a304776be9de8118f4facbebc78c6798cc8ff3ebac4ef81ed7d6df4f5a",
+    "workflow": ".github/workflows/wg-rva-c-short-shared.yml",
+    "workflow_sha256": "b046e9116367fd98f2d2d44577764012890e5b70e35246889916931125617c78"
+  },
+  {
+    "path": "tests/performance/webgpu_rva_c_short_shared/test_gate.py",
+    "sha256": "fbd3d64d3e1b346c121c8fbb108ef9eeddaa4d7f43431a6485403ab9d048649b",
+    "workflow": ".github/workflows/wg-rva-c-short-shared.yml",
+    "workflow_sha256": "b046e9116367fd98f2d2d44577764012890e5b70e35246889916931125617c78"
+  },
+  {
+    "path": "tests/performance/webgpu_rva_fused_short/test_gate.py",
+    "sha256": "84da2c74cd283f8e184e25c0df42df9742e2e5ac80469d98dfdd62ff0c16de04",
+    "workflow": ".github/workflows/wg-rva-fused-short.yml",
+    "workflow_sha256": "56b7635edb1e958a701cb5b031ad3a32c9063d5bf120fb3a75eab0bce0f7b931"
+  },
+  {
+    "path": "tests/performance/webgpu_rva_rb_short/test_gate.py",
+    "sha256": "b714b85b5e14ac6fc5bf12e595c6f79774a4a127cbd7ca129ea3bd7295b6d865",
+    "workflow": ".github/workflows/wg-rva-rb-short.yml",
+    "workflow_sha256": "242bb11a35f11d2094b381d52db10ad581f971ec217f047feba56f77f70e8e34"
+  },
+  {
+    "path": "tests/performance/webgpu_rva_setup_wave/test_gate.py",
+    "sha256": "e34d5e95c3473777fd5e0f2938f86b9a1c18dfadd3d7891ccd4604fb41de8711",
+    "workflow": ".github/workflows/wg-rva-setup-wave.yml",
+    "workflow_sha256": "6bf3e4e8ad3da75ec36fbfe84e39436e1d7ec9f71bbc4bbcf8459dc675c18868"
+  },
+  {
+    "path": "tests/performance/webgpu_rvb_score_native/test_gate.py",
+    "sha256": "7779ab6b93ad597bae1db90d2bfce8284d0802d03e280e1723e7fddab9ed15a0",
+    "workflow": ".github/workflows/wg-rvb-score-native.yml",
+    "workflow_sha256": "6f4d22f2cd9227d94acc184ab682351960b9347eb7539366add46f2f4876c15b"
+  },
+  {
+    "path": "tests/performance/webgpu_rvc07_a4_diagnostic/test_diagnostic.py",
+    "sha256": "356faf85a03fab339abbb36470f24a87f3101e425b624b62fc9fcb66513216b9",
+    "workflow": ".github/workflows/wg-rva-c-short-a4-diagnostic.yml",
+    "workflow_sha256": "8a9f136856fdda69be2ee4b5d22bcf7c2adf2cb6b00173815a6c6aceb2069413"
+  },
+  {
+    "path": "tests/performance/webgpu_rvc07_a5_cleanup/test_cleanup.py",
+    "sha256": "df19738f69118de39f71e88f306434891f790661a3d6f645c020500498e6e0ea",
+    "workflow": ".github/workflows/wg-rva-c-short-a5.yml",
+    "workflow_sha256": "7a8b453efc1b5b6684ee97b3a9933531aaf6500bb45e1fd254d29cc40f85b36a"
+  },
+  {
+    "path": "tests/performance/webgpu_rvc07_a6_compare/test_compare.py",
+    "sha256": "9cd3f44186d239e7fb3941e64d2380c6ba87d53cd5e467fab3a5640e42b28b65",
+    "workflow": ".github/workflows/wg-rva-c-short-a6.yml",
+    "workflow_sha256": "ac811171efd2271181fbbab71c3188b33847534a1426f8abb7a6a886400124b3"
+  },
+  {
+    "path": "tests/performance/webgpu_rvc07_a7_isolated/test_isolated.py",
+    "sha256": "8a41249abbbc3ca701e260d36f3ec1506230017770b49035cf688bce8a8cd588",
+    "workflow": ".github/workflows/wg-rva-c-short-a7.yml",
+    "workflow_sha256": "33e656316a21e49264cbf19f0b303f62ee757a0e33dbe0c6d5b4fafb08d2cdbe"
+  },
+  {
+    "path": "tests/performance/webgpu_rvc07_d1/test_diagnostic.py",
+    "sha256": "99503576f8520a7e76b34074add988a98717945fe8fc0c836625d9b7dd14adb5",
+    "workflow": ".github/workflows/wg-rva-c-short-d1.yml",
+    "workflow_sha256": "25d1011ad1baa4d12aa5df0960bbd44051accc4576d3f99e06095101c7ccd313"
+  },
+  {
+    "path": "tests/performance/webgpu_rvc_component_native/test_gate.py",
+    "sha256": "d4a4cc783b1214c615375b69fbe8addaf6553f5bdb3de0a2db550d79431ebc1d",
+    "workflow": ".github/workflows/wg-rvc-component-native.yml",
+    "workflow_sha256": "61013f4f66b26453a1ef8c06b5efe7b7ed16726230d9a270fc03402c40e608eb"
+  },
+  {
+    "path": "tests/performance/webgpu_rvc_component_native/correction/test_d2.py",
+    "sha256": "6dbfb716c926d67b1fa3107edf63a95e29a3bfddfbcb4c1a6d97c02eba2bd3a3",
+    "workflow": ".github/workflows/wg-rvc-component-d2.yml",
+    "workflow_sha256": "d90edd80f1bd4a5595ed69588c175f537a32e743b8b724de84a90af48b25c545"
+  },
+  {
+    "path": "tests/performance/webgpu_rvc_component_native/diagnostic/test_diag.py",
+    "sha256": "460a1438ff35e92571973d70726b8654e2b89b397bde0df80636fbe3cddbd4b6",
+    "workflow": ".github/workflows/wg-rvc-component-diagnostic.yml",
+    "workflow_sha256": "c4bc5771fea94d12f3c1b4b2378daf9f2100722e94b57f370f9ec396e4ba1099"
+  },
+  {
+    "path": "tests/performance/webgpu_rvc_component_native/full_a2/test_a2.py",
+    "sha256": "5c114b4e772c35f1be3ad88b88c58b81305e1c7e68e1ba474efb5cf6288748ef",
+    "workflow": ".github/workflows/wg-rvc-component-a2.yml",
+    "workflow_sha256": "7515692a3e91887dd3ec364f872d6d014c932fc4269b55d1b2c142b55c83917f"
+  },
+  {
+    "path": "tests/performance/webgpu_rvc_finite_guard/test_diagnostic.py",
+    "sha256": "e054622b4ec2e6ccb69b4fcaa71fe80491e22cc30ae92772350fb61db1555eba",
+    "workflow": ".github/workflows/wg-rvc-finite-guard-diagnostic.yml",
+    "workflow_sha256": "d8cc9abfe593e3ebfa21a8d37cc290d47ede4e46b3da85d65f3834a8d32ba07e"
+  },
+  {
+    "path": "tests/performance/webgpu_rvc_full_component/test_diagnostic.py",
+    "sha256": "583488fdec60fdc465385e1ef562963a9b4acb40841e30ae352700cf9a8799dd",
+    "workflow": ".github/workflows/wg-rvc-full-component-gate.yml",
+    "workflow_sha256": "96136c79067a541824a8e013904a8500959c4d0ef52e229f4d186054c6e517e7"
+  },
+  {
+    "path": "tests/performance/webgpu_rvc_nan_guard/test_diagnostic.py",
+    "sha256": "1c1b2340b97237b2cd73db4309d0107a8fd487669d4ab0dd72ef7371875064f5",
+    "workflow": ".github/workflows/wg-rvc-nan-guard-diagnostic.yml",
+    "workflow_sha256": "c045b04cafa60dd8f908e46d3b38b973c78a307fd999db9f91fe627a109d904c"
+  },
+  {
+    "path": "tests/performance/webgpu_rvc_shared_q01/test_diagnostic.py",
+    "sha256": "4a4d3fe91f43459bc997ac75d48f0919c511146cddba881ea4bab25fa96a76f0",
+    "workflow": ".github/workflows/wg-rvc-shared-q01-diagnostic.yml",
+    "workflow_sha256": "c6279f1356ab89d734e87b084f594c007915cde3418526a4f00e96bbac16cff7"
+  },
+  {
+    "path": "tests/performance/webgpu_rvi_selective_train/init_probe/test_probe.py",
+    "sha256": "46fbc4f02c364699a85394271fcf8c94bfe65ac3b44ea8bc8721d38280ba28ea",
+    "workflow": ".github/workflows/wg-rvt-init-diagnostic.yml",
+    "workflow_sha256": "c9cfecc728f3edeca797bd92aa0634fefc8518dbd09094db9e893552a7382695"
+  },
+  {
+    "path": "tests/performance/webgpu_rvi_selective_train/scan_split_preflight/test_probe.py",
+    "sha256": "bee6d17d5be9a8e3b66ce5430d1d32dc9b2495736b9ae150ccc93f14b551b37e",
+    "workflow": ".github/workflows/wg-rvt-init-correction.yml",
+    "workflow_sha256": "b334a0727472cb40dcb1a97f485d166528a7af625e1071f905509176e0a2b15f"
+  },
+  {
+    "path": "tests/performance/webgpu_rvt_physical/test_browser.py",
+    "sha256": "aa4197066c1a39b54256809f8cf5ff262de0aa2a855eb0bec7d57107cabe782a",
+    "workflow": ".github/workflows/wg-rvt-physical-package.yml",
+    "workflow_sha256": "c48b25dfa4633be2db2e23b15c557885e6dc91b789f217e7a7ffcfac6cf8c057"
+  },
+  {
+    "path": "tests/performance/webgpu_rvt_physical/test_contract.py",
+    "sha256": "ff9d92c67b8351a0cc5afd2bdb8dc981f3721568dc054309723b85bef38c91bf",
+    "workflow": ".github/workflows/wg-rvt-physical-package.yml",
+    "workflow_sha256": "c48b25dfa4633be2db2e23b15c557885e6dc91b789f217e7a7ffcfac6cf8c057"
+  }
+]

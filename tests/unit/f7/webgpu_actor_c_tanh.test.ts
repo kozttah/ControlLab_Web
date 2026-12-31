@@ -105,5 +105,6 @@ test("A1/D1 source bytes recover exactly by reversing only the C seam",()=>{
  let term=once(source("optimal_webgpu_actor_c_term.ts"),importLine,"");
  term=once(term,'raw_y[k]=raw;y[k]=actor_c_tanh(raw);','raw_y[k]=raw;y[k]=tanh(raw);');
  term=once(term,'${helpers}${ACTOR_C_TANH_WGSL}${audit?auditBase:""}','${helpers}${audit?auditBase:""}');
+ term=once(term,'if(!finite(n)){atomicOr(&pr[4],1u);return;}',"");
  assert.equal(sha(term),"edb17dc5243a2626018e2eae1a745ff48df1f4f4a3e057439d4e1fd55fdf9c3c");
 });

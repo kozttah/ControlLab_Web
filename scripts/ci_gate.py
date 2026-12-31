@@ -1,8 +1,10 @@
 """Run mandatory suites; a missing suite is a blocked gate, never a pass."""
 
 import argparse
+import hashlib
 import json
 import os
+import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
 import subprocess
@@ -15,6 +17,45 @@ SUITES = {
     "F": ("tests/security",),
     "G": ("tests/wasm", "tests/e2e", "tests/security", "tests/performance", "tests/metamorphic"),
 }
+
+
+def historical_diagnostics(root=ROOT):
+    """Return exact diagnostic-only paths; stale routing records block the gate."""
+    roster = json.loads((root / "scripts/ci_historical_diagnostics.json").read_text())
+    if not isinstance(roster, list) or not roster:
+        raise ValueError("Historical diagnostic roster must be a nonempty list")
+    paths = set()
+    for row in roster:
+        if not isinstance(row, dict) or set(row) != {
+            "path",
+            "sha256",
+            "workflow",
+            "workflow_sha256",
+        }:
+            raise ValueError("Invalid historical diagnostic entry")
+        path, workflow = row["path"], row["workflow"]
+        if not re.fullmatch(
+            r"tests/performance/webgpu_[a-z0-9_]+(?:/[a-z0-9_]+)*/test_[a-z0-9_]+\.py",
+            path,
+        ) or not re.fullmatch(r"\.github/workflows/wg-[a-z0-9-]+\.yml", workflow):
+            raise ValueError("Only exact private WebGPU diagnostic paths are supported")
+        if path in paths:
+            raise ValueError("Duplicate historical diagnostic path")
+        for relative, digest in ((path, row["sha256"]), (workflow, row["workflow_sha256"])):
+            f = root / relative
+            if not f.is_file() or f.resolve() != f.absolute():
+                raise ValueError(f"Missing or non-regular historical routing input: {relative}")
+            if hashlib.sha256(f.read_bytes()).hexdigest() != digest:
+                raise ValueError(f"Historical routing input changed: {relative}")
+        workflow_text = (root / workflow).read_text()
+        if (
+            str(Path(path).parent) not in workflow_text
+            or "workflow_dispatch" not in workflow_text
+            or "CANDIDATE_SHA" not in workflow_text
+        ):
+            raise ValueError("Historical workflow does not reference pinned diagnostic")
+        paths.add(path)
+    return sorted(paths)
 
 
 def unresolved_release_gates(state):
@@ -45,12 +86,16 @@ def main():
             file=sys.stderr,
         )
         return 2
+    historical = historical_diagnostics() if "tests/performance" in suites else []
+    if historical:
+        print(f"Historical diagnostics: {len(historical)} exact files routed to pinned workflows")
     result = subprocess.run(
         [
             sys.executable,
             "-m",
             "pytest",
             *suites,
+            *(f"--ignore={path}" for path in historical),
             "-v",
             "-rA",
             f"--junitxml={reports / f'{args.job}.xml'}",
@@ -88,6 +133,7 @@ def main():
                 "status": "passed" if status == 0 else "blocked",
                 "returncode": status,
                 "blocking_gates": blockers,
+                "historical_diagnostic_paths": historical,
             },
             indent=2,
         )

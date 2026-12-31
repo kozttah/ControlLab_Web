@@ -357,6 +357,16 @@ def test_preview_prefix_analytic_roundtrip_and_adaptive(preview_browser, width):
     try:
         page.goto(origin + "/preview/")
         probe_nav(page)
+        # Separate engine cold start (existing 120 s initialization contract)
+        # from the existing 45 s RPC response check.
+        page.wait_for_function(
+            "() => ['ready', 'error'].includes("
+            "document.querySelector('#engine-status-badge')?.getAttribute('data-engine-state'))",
+            timeout=120_000,
+        )
+        expect(page.locator("#engine-status-badge")).to_have_attribute("data-engine-state", "ready")
+        assert page.evaluate("f9Rpc.initialized.length > 0")
+        assert page.evaluate("!f9Rpc.sent.some(r=>r.operation==='optimal_control.prepare')")
         probe_bench(page)
         assert not errors, errors
         assert all(

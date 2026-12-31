@@ -32,9 +32,7 @@ def build(package, source):
         check=True,
     )
     need(
-        subprocess.check_output(
-            ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
-        ).strip()
+        subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
         == source,
         "unexpected source",
     )
@@ -60,9 +58,7 @@ def build(package, source):
         "preview_manifest_sha": sha(dist / "release-manifest.json"),
         "assets": {name: sha(package / name) for name in FILES},
     }
-    (package / META).write_text(
-        json.dumps(meta, sort_keys=True) + "\n", encoding="utf-8"
-    )
+    (package / META).write_text(json.dumps(meta, sort_keys=True) + "\n", encoding="utf-8")
 
 
 def install(package, site, source):
@@ -71,8 +67,7 @@ def install(package, site, source):
     need(
         {p.name for p in files} == set(FILES) | {META}
         and all(
-            p.is_file() and not p.is_symlink() and p.stat().st_size <= 2 * 1024**2
-            for p in files
+            p.is_file() and not p.is_symlink() and p.stat().st_size <= 2 * 1024**2 for p in files
         ),
         "invalid diagnostic package",
     )

@@ -34,8 +34,9 @@ function double(rows=64,audit=false,mode:"ok"|"compile_error"|"hang"="ok"){
 }
 test("RVC04 score exact reverse derivation: accepted arbitrary score with only new entry/zero/no-error routing",()=>{
  const vjp=fixture(),score=prepareActorCScoreShader(vjp,2);
+ assert.equal(score.split('if(!finite(n)){atomicOr(&pr[4],1u);return;}').length,2);
  const reversed=score.replace("@group(0) @binding(3) var<storage,read_write> pr:array<atomic<u32>>;@group(0) @binding(6) var<storage,read> c_ctl:array<u32>;\n@compute @workgroup_size(64) fn actor_c_score","@compute @workgroup_size(64) fn actor_vi_score")
-  .replace("let row=id.x;if(row>=64u||atomicLoad(&pr[4])!=0u){return;}let n=inputs_buf[0];let base=c_ctl[65]*64u;let expected=min(64u,c_ctl[64]-min(base,c_ctl[64]));if(c_ctl[65]>=16u||c_ctl[67]!=min(base,c_ctl[64])||n!=f32(expected)){atomicOr(&pr[4],1u);return;}if(n==0.){return;}let o=row*100u;","let row=id.x;if(row>=64u){return;}let n=inputs_buf[0];let o=row*100u;");
+  .replace("let row=id.x;if(row>=64u||atomicLoad(&pr[4])!=0u){return;}let n=inputs_buf[0];if(!finite(n)){atomicOr(&pr[4],1u);return;}let base=c_ctl[65]*64u;let expected=min(64u,c_ctl[64]-min(base,c_ctl[64]));if(c_ctl[65]>=16u||c_ctl[67]!=min(base,c_ctl[64])||n!=f32(expected)){atomicOr(&pr[4],1u);return;}if(n==0.){return;}let o=row*100u;","let row=id.x;if(row>=64u){return;}let n=inputs_buf[0];let o=row*100u;");
  assert.equal(reversed,prepareActorVIScoreShader(vjp,2));assert.throws(()=>prepareActorCScoreShader(vjp,3),reason("unsupported_profile"));
 });
 test("RVC04 native rank, true denominator, zero tiles and serial accumulation, no hinge/trajectory/Adam",()=>{

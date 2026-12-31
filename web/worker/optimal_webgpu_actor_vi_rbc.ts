@@ -14,6 +14,7 @@ import {claimNativeTeacher,ResidentTeacherHandoff,r80HandoffProfile,type NativeT
 
 const B=64,W=56,PACK=7*P+W, ROW=168, BAT=CL.batchAuditWords, STORAGE=128,COPY_SRC=4,COPY_DST=8,MAP_READ=1;
 const CAP=96*1024**2, EPOCHS=2;
+export type CEpochs=2|80;
 export type CMode="C"|"RBC";
 const tag=(mode:CMode)=>mode==="C"?3:4;
 function ensure(ok:unknown,reason:Reason="unsupported_profile"):asserts ok{if(!ok)throw new RVIError(reason);}
@@ -36,11 +37,11 @@ export class ResidentCHandoff {
  private readonly inner:ResidentTeacherHandoff;
  private readonly lease:import("./optimal_webgpu_rvi_selective_train.ts").FinalTeacherRBLease;
  private ticket?:NativeCTeacherTransfer;private readonly mode:CMode;
- constructor(lease:import("./optimal_webgpu_rvi_selective_train.ts").FinalTeacherRBLease,seed:number,maxBytes:number,audit:boolean,mode:CMode="C"){
+ constructor(lease:import("./optimal_webgpu_rvi_selective_train.ts").FinalTeacherRBLease,seed:number,maxBytes:number,audit:boolean,mode:CMode="C",epochs:CEpochs=2){
   lease.check();ensure([0,9].includes(seed)&&lease.rbSeed===seed&&lease.graphNodes===90&&!("r80Seed" in lease)&&lease.physics!==lease.model&&typeof lease.vjp==="string");
   // Exact prospective RVC02 reservation, also independently cross-checked
   // against named inventory and actual device limits by the composition session.
-  const minimum=combinedCReservation(seed,audit,mode);this.mode=mode;
+  const minimum=combinedCReservation(seed,audit,mode,epochs);this.mode=mode;
   ensure(typeof audit==="boolean"&&Number.isSafeInteger(maxBytes)&&maxBytes>=minimum&&maxBytes<=96*1024**2,"resource_limit");
   this.lease=lease;
   const {rbSeed:_seed,graphNodes:_nodes,physics:_physics,vjp:_vjp,...rest}=lease;
@@ -79,7 +80,8 @@ export function actorCReservation(seed:number,audit=false,mode:CMode="C"){
  const deviceBytes=buffers.reduce((n,b)=>n+b.size,0),hostBytes=4*deviceBytes+2*1024**2;
  return Object.freeze({rows,deviceBytes,hostBytes,totalBytes:2*deviceBytes+hostBytes,buffers:Object.freeze(buffers.map(v=>Object.freeze(v))),auditWords});
 }
-export function combinedCReservation(seed:number,audit=false,mode:CMode="C"){const {reservation:r}=r80HandoffProfile(seed);return r.criticBytes+r.extraBytes+actorCReservation(seed,audit,mode).totalBytes+2*1024**2;}
+export function cHistoryReserve(epochs:CEpochs,audit:boolean){ensure(epochs===2||(epochs===80&&!audit));return (epochs===80?4:2)*1024**2;}
+export function combinedCReservation(seed:number,audit=false,mode:CMode="C",epochs:CEpochs=2){const {reservation:r}=r80HandoffProfile(seed);return r.criticBytes+r.extraBytes+actorCReservation(seed,audit,mode).totalBytes+cHistoryReserve(epochs,audit);}
 const finite="fn finite(v:f32)->bool{return (bitcast<u32>(v)&0x7f800000u)!=0x7f800000u;}";
 const pr="@group(0) @binding(0) var<storage,read_write> pr:array<atomic<u32>>;";
 const store=(i:number,name:string,access:string,type="f32")=>`@group(0) @binding(${i}) var<storage,${access}> ${name}:array<${type}>;`;
@@ -119,7 +121,7 @@ export function prepareActorCShaders(audit=false){
 export type CInputs=Readonly<{rows:number;params:Float32Array;moments:Float32Array;variances:Float32Array;clock:number;criticHash:string;teacherHash:string}>;
 // Separate the already-admitted software initialization envelope from each
 // epoch's runtime deadline; do not grant more runtime because compilation is slow.
-type COptions=Readonly<{maxBytes:number;audit:boolean;signal?:AbortSignal;timeoutMs?:number;initTimeoutMs?:number;softwareDiagnostic?:boolean;onAuditBlock?:(epoch:number,block:number,words:Uint32Array)=>Promise<void>}>;
+type COptions=Readonly<{maxBytes:number;audit:boolean;epochs?:CEpochs;signal?:AbortSignal;timeoutMs?:number;initTimeoutMs?:number;softwareDiagnostic?:boolean;onAuditBlock?:(epoch:number,block:number,words:Uint32Array)=>Promise<void>}>;
 export type ActorCCheckpoint={epoch:number;clock:number;batches:number;updates:number;skipped:number;value:number;weighted:number;gradientNorm:number;minMargin:number;nearKinks:number;
  params:Float32Array;moments:Float32Array;variances:Float32Array;lastGradient:Float32Array;rGradient:Float32Array;bGradient:Float32Array;
  criticHash:string;teacherHash:string;bytes:Uint8Array;cGradient:Float32Array;auditHashes?:string[]};
@@ -129,11 +131,11 @@ const floatBits=(x:number)=>new Uint32Array(Float32Array.of(x).buffer)[0];
 const metric=(x:number)=>Number.isFinite(x)&&x>=0;
 const closeMetric=(a:number,b:number)=>Math.abs(a-b)<=1e-5+1e-4*Math.max(Math.abs(a),Math.abs(b));
 
-export function validateCPack(u:Uint32Array,rows:number,mode:CMode,clock:number,prior:Uint32Array){
- const reject=(v:unknown)=>ensure(v,"invalid_readback");reject(u.length===PACK);
+export function validateCPack(u:Uint32Array,rows:number,mode:CMode,clock:number,prior:Uint32Array,epochs:CEpochs=2){
+ const reject=(v:unknown)=>ensure(v,"invalid_readback");reject(u.length===PACK&&(epochs===2||epochs===80));
  const f=new Float32Array(u.buffer,u.byteOffset,u.length),o=7*P,tail=rows%64;
  if(u[o+4]===128&&(u[o+31]>0||u[o+51]>0))throw new RVSPUncertain();
- reject(u[o]===rows&&u[o+1]===rows&&u[o+3]===clock&&u[o+4]===0&&u[o+5]===24&&u[o+6]+u[o+7]===24&&u[o+2]===clock+u[o+6]&&u[o+2]<=48&&u[o+12]===0&&u[o+31]===0&&u[o+51]===0&&u[o+38]===tag(mode)&&u[o+39]===0&&f.subarray(0,o).every(Number.isFinite)&&f.subarray(2*P,3*P).every(v=>v>=0)&&[8,9,10,13,14,15,16,17,18,19,20,21,22,40,41,42,43].every(i=>metric(f[o+i])));
+ reject(u[o]===rows&&u[o+1]===rows&&u[o+3]===clock&&u[o+4]===0&&u[o+5]===24&&u[o+6]+u[o+7]===24&&u[o+2]===clock+u[o+6]&&u[o+2]<=24*epochs&&u[o+12]===0&&u[o+31]===0&&u[o+51]===0&&u[o+38]===tag(mode)&&u[o+39]===0&&f.subarray(0,o).every(Number.isFinite)&&f.subarray(2*P,3*P).every(v=>v>=0)&&[8,9,10,13,14,15,16,17,18,19,20,21,22,40,41,42,43].every(i=>metric(f[o+i])));
  reject(u[o+45]>0&&u[o+45]<=u[o+47]&&u[o+47]<=u[o+46]&&u[o+46]<=1024&&u[o+47]<=16*tail&&u[o+44]<=16*rows&&u[o+48]===u[o+53]&&u[o+49]===u[o+54]&&u[o+52]+u[o+53]+u[o+54]+u[o+55]===rows);
  reject(u[o+44]>=rows-u[o+52]+15*u[o+55]&&u[o+44]<=16*(rows-u[o+52])&&u[o+48]+u[o+49]+u[o+50]<=u[o+44]&&u[o+44]>=24*u[o+45]&&u[o+44]<=24*u[o+46]&&((u[o+48]+u[o+49]!==u[o+44])||(f[o+41]===0&&f[o+43]===0))&&((u[o+6]===0)===(f[o+9]===0)));
  if(mode==="C")reject(positiveZero(u.subarray(4*P,6*P))&&positiveZero(u.subarray(o+15,o+38)));
@@ -147,7 +149,7 @@ export function validateCPack(u:Uint32Array,rows:number,mode:CMode,clock:number,
 export class ResidentActorC {
  readonly reservation:ReturnType<typeof actorCReservation>;readonly rows:number;readonly mode:CMode;readonly criticHash:string;readonly teacherHash:string;
  readonly counters={allocatedBytes:0,buffersCreated:0,buffersDestroyed:0,pipelineCreates:0,writes:0,uploadBytes:0,submits:0,dispatches:0,copies:0,copyBytes:0,maps:0,checkpointReads:0,checkpointBytes:0,auditReads:0,auditBytes:0,batches:0,updates:0,skipped:0,epochs:0,teacherUploads:0};
- private readonly device:Device;private readonly audit:boolean;private readonly signal?:AbortSignal;private readonly timeoutMs:number;private readonly initTimeoutMs:number;
+ private readonly device:Device;private readonly audit:boolean;private readonly epochs:CEpochs;private readonly signal?:AbortSignal;private readonly timeoutMs:number;private readonly initTimeoutMs:number;
  private readonly buffers=new Map<string,Buffer>();private readonly ops=new Map<string,Work>();private readonly source:ReturnType<typeof claimNativeCTeacher>;
  private rollout?:Awaited<ReturnType<typeof createActorCRollout>>;private term?:Awaited<ReturnType<typeof createActorCTerm>|ReturnType<typeof createActorSharedCTerm>>;private readonly sink?:COptions["onAuditBlock"];private initialized=false;private closed=false;private lost=false;private busy=false;private stopPending?:(reason:Reason)=>void;
  private clock=0;private epoch=0;private lastState:Uint32Array;private readonly abort=()=>this.close();
@@ -157,11 +159,11 @@ export class ResidentActorC {
  }
  private constructor(seed:number,mode:CMode,device:Device,input:CInputs,opt:COptions,ticket:NativeCTeacherTransfer){
   ensure((mode==="C"||mode==="RBC")&&[0,9].includes(seed)&&input!==null&&typeof input==="object"&&opt!==null&&typeof opt==="object"&&typeof opt.audit==="boolean");
-  this.device=device;this.signal=opt.signal;this.timeoutMs=opt.timeoutMs??30000;this.initTimeoutMs=opt.initTimeoutMs??30000;this.audit=opt.audit;this.mode=mode;this.sink=opt.onAuditBlock;ensure(this.audit===Boolean(this.sink));
+  this.device=device;this.signal=opt.signal;this.timeoutMs=opt.timeoutMs??30000;this.initTimeoutMs=opt.initTimeoutMs??30000;this.audit=opt.audit;this.epochs=opt.epochs??EPOCHS;ensure(this.epochs===EPOCHS||(this.epochs===80&&!this.audit));this.mode=mode;this.sink=opt.onAuditBlock;ensure(this.audit===Boolean(this.sink));
   this.reservation=actorCReservation(seed,this.audit,mode);this.rows=this.reservation.rows;
   ensure(!this.signal?.aborted,"cancelled");ensure(Number.isFinite(this.timeoutMs)&&this.timeoutMs>0&&this.timeoutMs<=30000
    &&Number.isFinite(this.initTimeoutMs)&&this.initTimeoutMs>0&&this.initTimeoutMs<=(opt.softwareDiagnostic===true?75000:30000),"timeout");
-  const l=device.limits;ensure(Number.isSafeInteger(opt.maxBytes)&&opt.maxBytes<=CAP&&opt.maxBytes>=combinedCReservation(seed,this.audit,mode)
+  const l=device.limits;ensure(Number.isSafeInteger(opt.maxBytes)&&opt.maxBytes<=CAP&&opt.maxBytes>=combinedCReservation(seed,this.audit,mode,this.epochs)
    &&[l.maxBufferSize,l.maxStorageBufferBindingSize,l.maxStorageBuffersPerShaderStage,l.maxComputeInvocationsPerWorkgroup,l.maxComputeWorkgroupSizeX,l.maxComputeWorkgroupsPerDimension].every(Number.isSafeInteger)
    &&this.reservation.buffers.every(b=>b.size<=Math.min(l.maxBufferSize,l.maxStorageBufferBindingSize))&&l.maxStorageBuffersPerShaderStage>=8
    &&l.maxComputeInvocationsPerWorkgroup>=64&&l.maxComputeWorkgroupSizeX>=64&&l.maxComputeWorkgroupsPerDimension>=Math.ceil(PACK/64),"resource_limit");
@@ -266,7 +268,7 @@ export class ResidentActorC {
  }
  async trainEpoch(order:Uint32Array):Promise<ActorCCheckpoint>{
   this.check();ensure(this.initialized&&!this.busy&&this.rollout&&this.term&&order instanceof Uint32Array&&order.length===this.rows&&order.every(v=>v<this.rows)&&new Set(order).size===this.rows);
-  ensure(this.clock+24<=48&&this.epoch<EPOCHS);const permutation=order.slice();
+  ensure(this.clock+24<=24*this.epochs&&this.epoch<this.epochs);const permutation=order.slice();
   return this.bounded(this.timeoutMs,async(wait,check)=>{
    const p=new Uint32Array(W),f=new Float32Array(p.buffer);p[0]=this.rows;p[2]=p[3]=this.clock;f[10]=1e30;p[38]=tag(this.mode);
    const corrections=new Float32Array(48);for(let i=0;i<24;i++){const t=this.clock+i+1;corrections[2*i]=1-.9**t;corrections[2*i+1]=1-.999**t;}
@@ -294,7 +296,7 @@ export class ResidentActorC {
     }
    }
    this.pass(e,"actor_c_pack",Math.ceil(PACK/64));this.copy(e,"pack","packMap",4*PACK);this.submit(e);
-   const bytes=await this.map(wait,check,"packMap",4*PACK),{u,f:v,o}=validateCPack(new Uint32Array(bytes),this.rows,this.mode,this.clock,this.lastState);
+   const bytes=await this.map(wait,check,"packMap",4*PACK),{u,f:v,o}=validateCPack(new Uint32Array(bytes),this.rows,this.mode,this.clock,this.lastState,this.epochs);
    check();if(this.audit)ensure(auditClock===u[o+2]&&auditState.every((x,i)=>x===u[i]),"invalid_readback");this.clock=u[o+2];this.epoch++;this.lastState=u.slice(0,3*P);this.counters.checkpointReads++;this.counters.checkpointBytes+=bytes.byteLength;
    this.counters.batches+=24;this.counters.updates+=u[o+6];this.counters.skipped+=u[o+7];this.counters.epochs++;
    return {epoch:this.epoch,clock:this.clock,batches:24,updates:u[o+6],skipped:u[o+7],value:v[o+8],weighted:v[o+8],gradientNorm:v[o+9],minMargin:v[o+10],nearKinks:u[o+11],

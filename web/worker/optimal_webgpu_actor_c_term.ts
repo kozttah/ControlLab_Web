@@ -48,7 +48,7 @@ export function prepareActorCScoreShader(vjp:string,graphNodes:number){
  let shader=prepareActorVIScoreShader(vjp,graphNodes);
  shader=replaceOnce(shader,"@compute @workgroup_size(64) fn actor_vi_score",progress(3)+storage(6,"c_ctl","read","u32")+"\n@compute @workgroup_size(64) fn actor_c_score");
  shader=replaceOnce(shader,"let row=id.x;if(row>=64u){return;}let n=inputs_buf[0];let o=row*100u;",
-  "let row=id.x;if(row>=64u||atomicLoad(&pr[4])!=0u){return;}let n=inputs_buf[0];let base=c_ctl[65]*64u;let expected=min(64u,c_ctl[64]-min(base,c_ctl[64]));if(c_ctl[65]>=16u||c_ctl[67]!=min(base,c_ctl[64])||n!=f32(expected)){atomicOr(&pr[4],1u);return;}if(n==0.){return;}let o=row*100u;");
+  "let row=id.x;if(row>=64u||atomicLoad(&pr[4])!=0u){return;}let n=inputs_buf[0];if(!finite(n)){atomicOr(&pr[4],1u);return;}let base=c_ctl[65]*64u;let expected=min(64u,c_ctl[64]-min(base,c_ctl[64]));if(c_ctl[65]>=16u||c_ctl[67]!=min(base,c_ctl[64])||n!=f32(expected)){atomicOr(&pr[4],1u);return;}if(n==0.){return;}let o=row*100u;");
  return shader;
 }
 

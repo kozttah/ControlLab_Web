@@ -156,6 +156,11 @@ test("RVC pack ordered three-term cancellation differs from two-term flag and re
  // R+B nonzero, but cancellation by C means a canonical no-Adam epoch.
  f[4*P]=1;f[5*P]=2;f[6*P]=-3;f[o+20]=1;f[o+22]=2;f[o+43]=3;
  validateCPack(pack,rows,"RBC",0,prior);
+ const long=pack.slice();long[o+2]=long[o+3]=1896;validateCPack(long,rows,"RBC",1896,prior,80);
+ assert.throws(()=>validateCPack(long,rows,"RBC",1896,prior),reason("invalid_readback"));
+ long[o+2]=long[o+3]=1921;assert.throws(()=>validateCPack(long,rows,"RBC",1921,prior,80),reason("invalid_readback"));
+ assert.equal(combinedCReservation(0,false,"RBC",80),combinedCReservation(0,false,"RBC")+2*1024**2);
+ assert.throws(()=>combinedCReservation(0,true,"RBC",80),reason("unsupported_profile"));
  const bad=pack.slice();bad[o+44]=bad[o+45]=bad[o+47]=0;assert.throws(()=>validateCPack(bad,rows,"RBC",0,prior),reason("invalid_readback"));
  const mismatch=pack.slice();new Float32Array(mismatch.buffer)[3*P]=3;assert.throws(()=>validateCPack(mismatch,rows,"RBC",0,prior),reason("invalid_readback"));
  const drift=pack.slice();drift[0]=0x3f800000;assert.throws(()=>validateCPack(drift,rows,"RBC",0,prior),reason("invalid_readback"));

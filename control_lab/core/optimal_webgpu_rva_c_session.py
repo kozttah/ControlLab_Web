@@ -12,7 +12,7 @@ import copy
 import math
 import secrets
 import struct
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from typing import Any
 
 import numpy as np
@@ -51,6 +51,12 @@ MAX_VISITS = B * cref.HORIZON
 # Prospective conservative allowance, separate from modeled actor/device and
 # handoff inventory: descriptor/checkpoints, two order vectors, bounded metadata.
 HISTORY_RESERVE = 2 * 1024**2
+# Eighty full epochs reuse lean native buffers, but retain more permutation
+# vectors and scalar summaries. Maintain a separate conservative host envelope
+# (including staged/checkpoint/digest copies) without admitting 80-epoch audit
+# spools under the historical private cap.
+FULL_EPOCHS = r80.EPOCHS
+FULL_HISTORY_RESERVE = 4 * 1024**2
 _SECTIONS = (
     "params",
     "moments",
@@ -154,12 +160,16 @@ def reserve_rva_c(
     max_workgroup_size_x: int,
     max_storage_buffers: int,
     audit: bool = False,
+    epochs: int = EPOCHS,
 ) -> CReservation:
     """Exact prospective named inventory, never an allocation or RSS estimate."""
 
     _require(type(seed) is int and seed in rb.SEEDS, "unfrozen RVC seed")
     _mode(mode)
     _require(type(audit) is bool, "RVC audit mode")
+    _require(type(epochs) is int and epochs in (EPOCHS, FULL_EPOCHS), "RVC epochs")
+    _require(epochs == EPOCHS or not audit, "RVC full training is lean only")
+    history_reserve = HISTORY_RESERVE if epochs == EPOCHS else FULL_HISTORY_RESERVE
     _require(base._integer(max_bytes, 0, compose._ACTOR_MAX_SAFE), "RVC requested cap")
     _resource(0 < max_bytes <= PROFILE_CAP, "fixed Q01 private cap")
     rows = ref._ROWS[seed]
@@ -253,7 +263,7 @@ def reserve_rva_c(
         "RVC actor and handoff device limits",
         largest_buffer=largest,
     )
-    total = src.total_bytes + actor_total + handoff_total + HISTORY_RESERVE
+    total = src.total_bytes + actor_total + handoff_total + history_reserve
     _resource(
         total <= max_bytes,
         "RVC combined reservation exceeds cap",
@@ -276,11 +286,11 @@ def reserve_rva_c(
         PACK_BYTES,
         PROGRESS_BYTES,
         audit_bytes,
-        EPOCHS * AUDIT_BLOCKS * audit_bytes,
-        EPOCHS,
+        epochs * AUDIT_BLOCKS * audit_bytes,
+        epochs,
         rows,
-        EPOCHS * BATCHES,
-        EPOCHS * BATCHES,
+        epochs * BATCHES,
+        epochs * BATCHES,
         0,
         "rvc_composed_actor_modeled_bytes_not_physical_heap",
     )
@@ -305,8 +315,8 @@ def reserve_rva_c(
         seed,
         mode,
         rows,
-        EPOCHS,
-        HISTORY_RESERVE,
+        epochs,
+        history_reserve,
     )
 
 
@@ -338,7 +348,7 @@ def _stats(packed, prior_clock, plan, numeric):
         and s["start_clock"] == prior_clock
         and s["batches"] == BATCHES
         and s["updates"] + s["skipped"] == BATCHES
-        and s["clock"] == prior_clock + s["updates"] <= EPOCHS * BATCHES
+        and s["clock"] == prior_clock + s["updates"] <= plan.epochs * BATCHES
         and s["error"] == s["nonzero"] == s["reserved"] == 0
         and s["guard_unresolved"] == s["c_guard_unresolved"] == 0
         and s["mode"] == MODE_TAGS[plan.mode],
@@ -468,6 +478,14 @@ def _profile(owner, token, plan):
         profile = r80._profile(owner, token, plan)
         raw = source._get(owner, token)._data["raw"]
         derived = cref.c_diagnostic_problem(MeshlessProblem.from_dict(raw), plan.mode)
+    # The two-epoch DTO remains byte-identical for the historical diagnostic.
+    # Only the configured epoch count changes in the full-training DTO.
+    if plan.epochs != EPOCHS:
+        settings = derived.actor_loss
+        derived = replace(
+            derived,
+            actor_loss=replace(settings, pretrain=replace(settings.pretrain, epochs=plan.epochs)),
+        )
     profile["c_actor_dto_hash"] = base._digest(derived.to_dict())
     return profile
 
@@ -479,6 +497,7 @@ class _CSession(compose._Compose):
         self._owner, self._source_token = owner, source_token
         self.token = secrets.token_hex(32)
         self._reservation = plan
+        self._epochs = plan.epochs
         self._rows = plan.rows
         self._pins = r80._pins(profile)
         seals = self._seal_witness(witness_le, proof)
@@ -488,10 +507,10 @@ class _CSession(compose._Compose):
         self._payload = dict(params=flat, moments=bytes(4 * P), variances=bytes(4 * P))
         self._network = b"".join(self._payload.values())
         order_stream = ref.R80OrderStream(plan.seed)
-        order_arrays = tuple(order_stream.next(i) for i in range(EPOCHS))
+        order_arrays = tuple(order_stream.next(i) for i in range(plan.epochs))
         _require(
             tuple(base._digest(order) for order in order_arrays)
-            == profile["order_hashes"][:EPOCHS],
+            == profile["order_hashes"][: plan.epochs],
             "RVC frozen order identity",
         )
         self._orders = tuple(order.tobytes() for order in order_arrays)
@@ -518,7 +537,7 @@ class _CSession(compose._Compose):
             "source_checkpoint_digest": proof.checkpoint_digest,
             "source_identity_hash": proof.identity_hash,
             "final_progress_hash": base._digest(progress),
-            "epochs": EPOCHS,
+            "epochs": plan.epochs,
             "horizon": cref.HORIZON,
             "audit_batches": AUDIT_BATCHES,
             "rows": self._rows,
@@ -649,7 +668,7 @@ class _CSession(compose._Compose):
         self._trained_epochs = epoch
         self._pending = None
         # Never publish the final epoch before exact post-actor source seal.
-        if epoch == EPOCHS:
+        if epoch == self._epochs:
             self._staged = (candidate, network)
             self._state = "awaiting_post_seal"
         else:

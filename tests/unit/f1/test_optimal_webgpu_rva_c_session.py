@@ -34,7 +34,7 @@ def clean(monkeypatch):
         source.rvt_close(OWNER, token)
 
 
-def start(profile, mode, audit=False):
+def start(profile, mode, audit=False, **kwargs):
     src, witness = old.old.open_source(profile)
     p = profile[1]
     token = c.begin_rva_c(
@@ -45,6 +45,7 @@ def start(profile, mode, audit=False):
         seed=p["seed"],
         mode=mode,
         audit=audit,
+        **kwargs,
         **OPTIONS,
     )
     desc = c.rva_c_descriptor(OWNER, token)
@@ -370,3 +371,58 @@ def test_tail_attains_extrema(profiles, low, high, last, visits, accepted):
         with pytest.raises(ValidationError):
             c.rva_c_commit(OWNER, token, ticket, bytes(forged), ticket["order_sha256"])
         assert c.rva_c_export(OWNER, token)["checkpoint"]["clock"] == 0
+
+
+@pytest.mark.parametrize("mode", ("C", "RBC"))
+def test_full_lean_reservation(mode):
+    old_plan = c.reserve_rva_c(seed=0, mode=mode, **OPTIONS)
+    assert old_plan == c.reserve_rva_c(seed=0, mode=mode, epochs=2, **OPTIONS)
+    plan = c.reserve_rva_c(seed=0, mode=mode, epochs=80, **OPTIONS)
+    assert plan.history_reserve == 4 * 1024**2
+    assert plan.total_bytes == old_plan.total_bytes + 2 * 1024**2
+    assert plan.actor_reservation.gpu_buffers == old_plan.actor_reservation.gpu_buffers
+    assert plan.epochs == plan.actor_reservation.epochs == 80
+    assert (
+        plan.actor_reservation.minibatch_attempts == plan.actor_reservation.max_adam_updates == 1920
+    )
+    assert plan.actor_reservation.audit_disk_cap == 0
+    with pytest.raises(ResourceLimitError):
+        c.reserve_rva_c(
+            seed=0, mode=mode, epochs=80, **dict(OPTIONS, max_bytes=plan.total_bytes - 1)
+        )
+
+
+@pytest.mark.parametrize("epochs", (True, 0, 79, 81, 80.0))
+def test_invalid_epoch_count(epochs):
+    with pytest.raises(ValidationError):
+        c.reserve_rva_c(seed=0, mode="C", epochs=epochs, **OPTIONS)
+
+
+def test_full_audit_disallowed():
+    with pytest.raises(ValidationError):
+        c.reserve_rva_c(seed=0, mode="C", epochs=80, audit=True, **OPTIONS)
+
+
+def test_full_lean_stages_final_epoch(profiles):
+    """Exercise all tickets and accumulated clock without running native compute."""
+    _, witness, token, desc, network = start(profiles[0], "RBC", epochs=80)
+    identity = desc["identity"]
+    assert identity["epochs"] == 80
+    assert len(identity["order_sha256"]) == 80
+    for i in range(80):
+        ticket = order(token)
+        assert ticket["epoch"] == i + 1
+        assert ticket["order_sha256"] == identity["order_sha256"][i]
+        p = packet(network, desc["identity"]["rows"], i * 24, "RBC")
+        c.rva_c_commit(OWNER, token, ticket, p, ticket["order_sha256"])
+    status = c.rva_c_status(OWNER, token)
+    assert status["state"] == "awaiting_post_seal"
+    assert status["trained_epochs"] == 80 and status["committed"] == 79
+    assert c.rva_c_export(OWNER, token)["checkpoint"]["epoch"] == 79
+    c.rva_c_finish(OWNER, token, witness)
+    final = c.rva_c_export(OWNER, token)["checkpoint"]
+    assert final["epoch"] == 80 and final["clock"] == 1920
+    assert len(final["history"]) == 80
+    assert c.rva_c_status(OWNER, token)["state"] == "complete"
+    with pytest.raises(ValidationError):
+        c.rva_c_begin_epoch(OWNER, token)

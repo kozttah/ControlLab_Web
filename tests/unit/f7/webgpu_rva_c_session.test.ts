@@ -17,6 +17,9 @@ test("RVC06 cap, mode, seed and cancellation preflight refuses before Python or 
   [{...raw,profile:"ring"},base,"unsupported_profile"],
   [raw,{...base,mode:"B"},"unsupported_profile"],
   [raw,{...base,experimentalFusedR80:false},"unsupported_profile"],
+  [raw,{...base,epochs:3},"unsupported_profile"],
+  [raw,{...base,epochs:80,audit:true,onAuditBlock:async()=>{}},"unsupported_profile"],
+  [raw,{...base,epochs:80,maxBytes:combinedCReservation(0,false,"C",80)-1},"resource_limit"],
   [raw,{...base,mode:"RBC",maxBytes:combinedCReservation(0,false,"RBC")-1},"resource_limit"],
   [raw,{...base,audit:true,onAuditBlock:async()=>{},maxBytes:combinedCReservation(0,true)-1},"resource_limit"],
   [raw,{...base,maxBytes:MAX+1},"resource_limit"],
@@ -29,11 +32,11 @@ test("RVC06 cap, mode, seed and cancellation preflight refuses before Python or 
 });
 /** Cross-check against the independent frozen F1 inventory before opening any
  * adapter. The synthetic DTO deliberately stops at a rejected adapter. */
-function reservation(seed:number,mode:string,audit:boolean,maxBytes:number,limits:Record<string,number>){
+function reservation(seed:number,mode:string,audit:boolean,maxBytes:number,limits:Record<string,number>,epochs=2){
  const {layout:L,reservation:R}=r80HandoffProfile(seed),a=actorCReservation(seed,audit,mode as "C"|"RBC");
- return {seed,mode,rows:a.rows,epochs:2,history_reserve:2*1024**2,profile_cap:MAX,requested_cap:maxBytes,audited:audit,
-  total_bytes:R.criticBytes+R.extraBytes+a.totalBytes+2*1024**2,source_reservation:{total_bytes:R.criticBytes},
-  actor_reservation:{rows:a.rows,epochs:2,total_bytes:a.totalBytes,minibatch_attempts:48,max_adam_updates:48,audit_bytes:a.auditWords*4,audit_disk_cap:a.auditWords*96,
+ return {seed,mode,rows:a.rows,epochs,history_reserve:(epochs===80?4:2)*1024**2,profile_cap:MAX,requested_cap:maxBytes,audited:audit,
+  total_bytes:R.criticBytes+R.extraBytes+a.totalBytes+(epochs===80?4:2)*1024**2,source_reservation:{total_bytes:R.criticBytes},
+  actor_reservation:{rows:a.rows,epochs,total_bytes:a.totalBytes,minibatch_attempts:epochs*24,max_adam_updates:epochs*24,audit_bytes:a.auditWords*4,audit_disk_cap:a.auditWords*96,
    device_bytes:a.deviceBytes,host_bytes:a.hostBytes,gpu_buffers:a.buffers.map(b=>[b.name,b.size])},
   handoff_device_bytes:R.explicitBytes,handoff_host_bytes:4*R.explicitBytes+2*1024**2,handoff_total_bytes:R.extraBytes,witness_bytes:L.witnessBytes,teacher_bytes:L.teacherBytes,
   actor_input_bytes:4056,order_bytes:4*a.rows,pack_bytes:9688,handoff_buffers:[["handoff_status",L.statusBytes],["handoff_modelWitness",L.modelBytes],["handoff_sealMap",L.witnessBytes]],device_limits:Object.entries(limits)};
@@ -47,7 +50,7 @@ test("RVC06 cross-checks complete F1 reservation and distinguishes C/RBC before 
   const registry=new PyProxyRegistry(),py={pyimport(name:string){
    assert.equal(name,"control_lab.core.optimal_webgpu_rva_c_session");pyCalls++;
    const f=Object.assign(()=>{}, {callKwargs:(caps:Record<string,unknown>)=>{
-    const {seed,mode,audit,max_bytes,...limits}=caps;const r=reservation(seed as number,mode as string,audit as boolean,max_bytes as number,limits as Record<string,number>);
+    const {seed,mode,audit,max_bytes,epochs,...limits}=caps;const r=reservation(seed as number,mode as string,audit as boolean,max_bytes as number,limits as Record<string,number>,epochs as number|undefined);
     if(malformed)r.actor_reservation.gpu_buffers[3][1]=1;return r;
    }});return {rva_c_reservation:f};
   },toPy(v:unknown){return v;}} as unknown as PyodideInterfaceLike;
@@ -55,8 +58,9 @@ test("RVC06 cross-checks complete F1 reservation and distinguishes C/RBC before 
    const r=await trainPrivateRVAC(py,registry,{profile:"mobile",training:{seed,updates:40}},{...base,mode,audit,...(audit?{onAuditBlock:async()=>{}}:{}),allowSoftwareDiagnostic:true});
    assert.equal(r.status,"failed");assert.equal(r.reason,"adapter_unavailable");assert.equal(r.cleanup,true);
   }
-  assert.equal(pyCalls,8);assert.equal(adapter,8);
-  malformed=true;const r=await trainPrivateRVAC(py,registry,raw,{...base,mode:"RBC"});assert.equal(r.reason,"resource_limit");assert.equal(adapter,8);assert.equal(registry.activeProxies,0);
+  const long=await trainPrivateRVAC(py,registry,raw,{...base,mode:"RBC",epochs:80,allowSoftwareDiagnostic:true});assert.equal(long.reason,"adapter_unavailable");
+  assert.equal(pyCalls,9);assert.equal(adapter,9);
+  malformed=true;const r=await trainPrivateRVAC(py,registry,raw,{...base,mode:"RBC"});assert.equal(r.reason,"resource_limit");assert.equal(adapter,9);assert.equal(registry.activeProxies,0);
  }finally{
   for(const [name,d] of [["navigator",own],["isSecureContext",secure],["constructor",ctor]] as const){if(d)Object.defineProperty(globalThis,name,d);else Reflect.deleteProperty(globalThis,name);}
  }
@@ -64,7 +68,7 @@ test("RVC06 cross-checks complete F1 reservation and distinguishes C/RBC before 
 test("RVC06 source-only route uses old u40 sole source, private typed lease, actual final seal and no public dispatch",()=>{
  const read=(f:string)=>readFileSync(new URL("../../../web/worker/"+f,import.meta.url).pathname,"utf8"),s=read("optimal_webgpu_rva_c_session.ts");
  assert.ok(s.includes("source=await openPrivateRVT(")&&s.includes("source.consumeFinalTeacherRB(seed,")&&s.includes("handoff=new ResidentCHandoff("));
- assert.ok(s.includes("for(let b=0;b<20;b++)")&&s.includes("for(let epoch=1;epoch<=2;epoch++)")&&s.includes("awaiting_post_seal"));
+ assert.ok(s.includes("for(let b=0;b<20;b++)")&&s.includes("for(let epoch=1;epoch<=epochs;epoch++)")&&s.includes("awaiting_post_seal"));
  assert.ok(s.indexOf("await handoff.postseal()")<s.indexOf("get(\"rva_c_finish\")"));
  assert.ok(s.includes("gradient_sha256")&&s.includes("r_gradient_sha256")&&s.includes("b_gradient_sha256")&&s.includes("registry.activeProxies===0"));
  assert.ok(!s.includes("requestAdapter")&&!s.includes("queue.writeBuffer")&&!s.includes("rva_r80_commit")&&!s.includes("createR80Handoff"));

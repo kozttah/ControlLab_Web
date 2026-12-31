@@ -1,7 +1,15 @@
-name: WebGPU C80 policy quality
+name: WebGPU C/RBC 80 policy quality
 on:
   workflow_dispatch:
     inputs:
+      profile:
+        description: One actor loss profile
+        required: true
+        default: C
+        type: choice
+        options:
+          - C
+          - RBC
       candidate_sha:
         description: Reviewed candidate commit SHA
         required: true
@@ -16,6 +24,7 @@ concurrency:
   group: wg-rvc-policy-quality
   cancel-in-progress: false
 env:
+  RVC_POLICY_PROFILE: ${{ inputs.profile }}
   CANDIDATE_SHA: ${{ inputs.candidate_sha }}
   CANDIDATE_TREE: ${{ inputs.candidate_tree }}
   OPENBLAS_NUM_THREADS: "1"
@@ -47,6 +56,7 @@ jobs:
           mkdir "$public"
           export RVC_POLICY_RECEIPT="$public/receipt.json"
           printf '{"stage":"source","success":false}\n' > "$public/status.json"
+          [[ "$RVC_POLICY_PROFILE" == C || "$RVC_POLICY_PROFILE" == RBC ]]
           [[ "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ && "$CANDIDATE_TREE" =~ ^[0-9a-f]{40}$ ]]
           test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
           test "$(git write-tree)" = "$CANDIDATE_TREE"

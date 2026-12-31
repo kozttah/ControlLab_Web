@@ -58,3 +58,18 @@ experimental do ramo candidato. Artefato somente JSON sanitizado
 dados de dispositivos privados. O verificador de fonte confirma
 manifesto do pacote de release, inclusive o módulo de sessão Python
 realmente embalado; logs técnicos não são publicados.
+
+
+## Extensão prospectiva RBC80
+
+A avaliação C80 anterior (run 52938738538) permanece aceita apenas
+para C80. O mesmo workflow recebe uma escolha explícita de perfil
+C (padrão) ou RBC; cada execução contém um único perfil. Para RBC,
+usar pesos unitários R, B e C, mantendo as demais configurações
+idênticas ao ensaio C80 e o critério de chegada, permanência,
+admissibilidade e custos inalterado, com novo comparador Python RBC80.
+O Worker usa a sessão RBC80 residente já implementada, incluindo
+a pipeline de avaliação compartilhada de B/C; verifica contagens
+agregadas de despacho da pipeline compartilhada e VJPs R e B,
+sem comparação numérica de gradientes. Este ensaio é de qualidade
+funcional em WebGPU software, não de velocidade em hardware real.

@@ -15,10 +15,11 @@ gate = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(gate)
 
 
-def worker_result():
+def worker_result(profile):
     raw = np.zeros(3 * 338, dtype="<f4").tobytes()
     return dict(
         success=True,
+        profile=profile,
         software=True,
         cleanup=True,
         fallback=False,
@@ -48,7 +49,11 @@ def worker_result():
             adam=960,
             score_lanes=1,
             actor_adam=1920,
-            actor_c_score=30720,
+            actor_c_score=30720 if profile == "C" else 0,
+            actor_shared_score=32640 if profile == "RBC" else 0,
+            actor_rb_forward=1920 if profile == "RBC" else 0,
+            actor_rb_r_vjp=1920 if profile == "RBC" else 0,
+            actor_rb_b_vjp=1920 if profile == "RBC" else 0,
             actor_c_pack=80,
         ),
         proxies=0,
@@ -58,9 +63,10 @@ def worker_result():
     )
 
 
-def test_worker_final_parameters_and_rejects_incomplete_or_hidden_work():
-    r = worker_result()
-    assert sum(x.size for x in gate.verify_worker(r)) == 338
+@pytest.mark.parametrize("profile", ["C", "RBC"])
+def test_worker_final_parameters_and_rejects_incomplete_or_hidden_work(profile):
+    r = worker_result(profile)
+    assert sum(x.size for x in gate.verify_worker(r, profile)) == 338
     for key, value in (
         ("epochs", 2),
         ("fallback", True),
@@ -71,12 +77,18 @@ def test_worker_final_parameters_and_rejects_incomplete_or_hidden_work():
         bad = copy.deepcopy(r)
         bad[key] = value
         with pytest.raises(ValueError):
-            gate.verify_worker(bad)
+            gate.verify_worker(bad, profile)
     bad = copy.deepcopy(r)
-    bad["native"]["actor_c_score"] = 0
+    bad["native"]["actor_c_score" if profile == "C" else "actor_shared_score"] = 0
     with pytest.raises(ValueError):
-        gate.verify_worker(bad)
+        gate.verify_worker(bad, profile)
+    if profile == "RBC":
+        for entry in ("actor_rb_forward", "actor_rb_r_vjp", "actor_rb_b_vjp"):
+            bad = copy.deepcopy(r)
+            bad["native"][entry] = 0
+            with pytest.raises(ValueError):
+                gate.verify_worker(bad, profile)
     bad = copy.deepcopy(r)
     bad["network"][0] = 1
     with pytest.raises(ValueError):
-        gate.verify_worker(bad)
+        gate.verify_worker(bad, profile)

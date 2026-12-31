@@ -1,4 +1,4 @@
-"""One Q01 seed0 C-only u40/80 quality run; not an equivalence or hardware gate."""
+"""One Q01 seed0 C or RBC u40/80 quality run; not an equivalence or hardware gate."""
 
 from __future__ import annotations
 
@@ -39,7 +39,8 @@ def load(path, name):
     return module
 
 
-def setup_references():
+def setup_references(profile="C"):
+    need(profile in ("C", "RBC"), "profile")
     from control_lab.optimization.optimal_control.webgpu_rva_c_reference import c_diagnostic_problem
     from control_lab.optimization.optimal_control.actor_loss_train import train_harmonic_vi
     from control_lab.optimization.optimal_control.harmonic_vi import frozen_critic
@@ -54,7 +55,7 @@ def setup_references():
         frozen_critic(p)[1] == "860187f7e7baa419746c8ef5c4d186a9bea30a5c4ab69266a4beaddf27459bc6",
         "critic_fixture",
     )
-    d = c_diagnostic_problem(problem, "C")
+    d = c_diagnostic_problem(problem, profile)
     d = replace(
         d, actor_loss=replace(d.actor_loss, pretrain=replace(d.actor_loss.pretrain, epochs=80))
     )
@@ -84,7 +85,8 @@ def quality(problem, params, candidate=None):
     return q
 
 
-def verify_worker(r):
+def verify_worker(r, profile="C"):
+    need(profile in ("C", "RBC") and r["profile"] == profile, "profile")
     need(
         r["success"] is True
         and r["software"] is True
@@ -126,7 +128,12 @@ def verify_worker(r):
         n["adam"] == 960
         and n["score_lanes"] > 0
         and n["actor_adam"] == 1920
-        and n["actor_c_score"] == 1920 * 16
+        and n["actor_c_score"] == (1920 * 16 if profile == "C" else 0)
+        and n["actor_shared_score"] == (1920 * 17 if profile == "RBC" else 0)
+        and n["actor_rb_forward"]
+        == n["actor_rb_r_vjp"]
+        == n["actor_rb_b_vjp"]
+        == (1920 if profile == "RBC" else 0)
         and n["actor_c_pack"] == n["packMaps"] == 80,
         "native_dispatch",
     )
@@ -153,7 +160,7 @@ class Quiet(SimpleHTTPRequestHandler):
         pass
 
 
-def worker(problem, folder):
+def worker(problem, folder, profile="C"):
     from playwright.sync_api import sync_playwright
 
     dist = ROOT / "web/dist"
@@ -167,7 +174,7 @@ def worker(problem, folder):
     site = folder / "site"
     site.mkdir()
     (site / "dist").symlink_to(dist, target_is_directory=True)
-    (site / "index.html").write_text("<!doctype html><title>Q01 C80 quality</title>")
+    (site / "index.html").write_text("<!doctype html><title>Q01 policy quality</title>")
     (site / "fixture.json").write_text(json.dumps(problem.to_dict(), allow_nan=False))
     script = site / "worker.mjs"
     subprocess.run(
@@ -205,14 +212,17 @@ def worker(problem, folder):
                 errors = []
                 page.on("pageerror", lambda _: errors.append(True))
                 page.goto(f"http://127.0.0.1:{server.server_port}")
-                result = page.evaluate("""() => new Promise(resolve => {
+                result = page.evaluate(
+                    """(profile) => new Promise(resolve => {
                   const w = new Worker('/worker.mjs',{type:'module'});
                   const finish = r => {clearTimeout(timer);w.terminate();resolve(r);};
                   const timer=setTimeout(()=>finish({success:false,stage:'timeout',reason:'timeout'}),6600000);
                   w.onmessage=e=>{if(e.data.kind==='complete')finish(e.data);};
                   w.onerror=()=>finish({success:false,stage:'worker',reason:'worker_error'});
-                  w.postMessage('run');
-                })""")
+                  w.postMessage(profile);
+                })""",
+                    profile,
+                )
                 need(not errors, "page_errors")
             finally:
                 browser.close()
@@ -234,19 +244,21 @@ def emit(path, state):
 
 def main():
     path = Path(os.environ["RVC_POLICY_RECEIPT"])
+    profile = os.environ.get("RVC_POLICY_PROFILE", "C")
+    need(profile in ("C", "RBC"), "profile")
     state = dict(
         schema=SCHEMA,
         success=False,
         stage="cpu",
         hardware=False,
         qualified=False,
-        profile="Q01-C80-seed0",
-        reference="historical CPython U40 critic + fresh stock C80",
+        profile=f"Q01-{profile}80-seed0",
+        reference=f"historical CPython U40 critic + fresh stock {profile}80",
         source=os.environ.get("CANDIDATE_SHA"),
     )
     emit(path, state)
     try:
-        problem, params = setup_references()
+        problem, params = setup_references(profile)
         baseline = quality(problem, params)
         state["baseline"] = baseline
         if not baseline["eligible"]:
@@ -260,7 +272,7 @@ def main():
         state.update(stage="worker")
         emit(path, state)
         with tempfile.TemporaryDirectory(prefix="rvc-quality-") as tmp:
-            result, release, bundle = worker(problem, Path(tmp))
+            result, release, bundle = worker(problem, Path(tmp), profile)
         if not result["success"]:
             state.update(
                 stage="worker_failed",
@@ -268,7 +280,7 @@ def main():
                 failure={k: result[k] for k in ("stage", "reason")},
             )
         else:
-            candidate = verify_worker(result)
+            candidate = verify_worker(result, profile)
             q = quality(problem, params, candidate)
             state.update(
                 stage="complete",

@@ -3,7 +3,7 @@ import {trainPrivateRVAC} from "../../../web/worker/optimal_webgpu_rva_c_session
 import {PyProxyRegistry} from "../../../web/worker/pyproxy_guard.ts";
 
 const check=(x,label)=>{if(!x)throw Error(label);};
-const counts={score_lanes:0,adam:0,actor_c_score:0,actor_adam:0,actor_c_pack:0};
+const counts={score_lanes:0,adam:0,actor_c_score:0,actor_shared_score:0,actor_rb_forward:0,actor_rb_r_vjp:0,actor_rb_b_vjp:0,actor_adam:0,actor_c_pack:0};
 const entries=new WeakMap(), passes=new WeakMap();
 let devices=0,destroyed=0,errors=0,packMaps=0,lastNetwork=null;
 const restore=[];
@@ -45,7 +45,7 @@ self.addEventListener("unhandledrejection",()=>errors++);
 self.addEventListener("message",async e=>{
  if(started)return;started=true;
  try{
-  check(e.data==="run","invocation");
+  const profile=e.data;check(profile==="C"||profile==="RBC","invocation");
   check(isSecureContext && (self.constructor?.name==="DedicatedWorkerGlobalScope"||Object.prototype.toString.call(self)==="[object DedicatedWorkerGlobalScope]"),"dedicated");
   observe();
   stage="load";
@@ -56,7 +56,7 @@ self.addEventListener("message",async e=>{
   const registry=new PyProxyRegistry();
   stage="train";
   const result=await trainPrivateRVAC(py,registry,raw,{
-   capacity:256,maxBytes:96*1024**2,mode:"C",epochs:80,audit:false,
+   capacity:256,maxBytes:96*1024**2,mode:profile,epochs:80,audit:false,
    allowSoftwareDiagnostic:true,initTimeoutMs:75000,runTimeoutMs:30000,diagnostic:true,
    onActorProgress:p=>{if(p.epoch%10===0)self.postMessage({kind:"progress",epoch:p.epoch});}
   });
@@ -72,7 +72,7 @@ self.addEventListener("message",async e=>{
   check(hash===result.actor.checkpoint.network_sha256,"checkpoint");
   const remaining=py.runPython("sum(len(__import__(m,fromlist=['_sessions'])._sessions) for m in ('control_lab.core.optimal_webgpu_rva_c_session','control_lab.core.optimal_webgpu_rvi_selective_train_session'))");
   self.postMessage({
-   kind:"complete",success:true,software:result.softwareDiagnostic,cleanup:result.cleanup,
+   kind:"complete",success:true,profile,software:result.softwareDiagnostic,cleanup:result.cleanup,
    sourceUpdates:result.critic.completed,sourceClock:result.critic.checkpoint.clock,
    epochs:result.actorStatus.committed,trainedEpochs:result.actorStatus.trained_epochs,
    actorClock:result.actor.checkpoint.clock,route:"trainPrivateRVAC",fallback:false,

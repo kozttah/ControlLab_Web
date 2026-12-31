@@ -1,0 +1,11 @@
+# RVC07 A6 — correção de seleção no comparador histórico de C/RBC
+
+Pré-registro para revisão independente. Não constitui aceite do treinamento nem autorização de execução.
+
+A5 (`9b6cb8a444b0908fc49b7783339f38485656c053`, run 52864240437) concluiu e verificou C-lean. C-audit concluiu o Worker, mas a verificação Python parou em `KeyError: 'R'`. O comparador histórico sempre calcula o termo C sobre o conjunto visitado, mas inclui os termos R/B no ramo C isolado; no combinado, a inclusão é omitida. A correção mínima é condicionar exclusivamente o `terms.update` já existente a `profile == "RBC"`, depois do ramo de conferência do Adam condicional de C. Não muda treinamento, consultas, valores, tolerâncias, oráculos nem as assertivas de gradiente, combinação e perdas.
+
+- Os cinco novos arquivos são os únicos candidatos a publicação. A fonte A4 e os 397 pins permanecem intactos; o patch é aplicado apenas em memória à função do comparador, com âncora e SHA256 exatos. O `gate.py` A5 conserva a remoção não recursiva do diretório vazio e a observação sanitizada.
+- A regressão offline executa o bloco literal de seleção/comparação antigo e corrigido usando a fixture histórica Q01, geometria e redes canônicas congeladas, os termos de produção e o oráculo independente (duas modalidades, seis minibatches por modalidade, reproduzindo o arredondamento FP32 dos parâmetros, ações e custos do gate). Verifica igualdade AST das assertivas, falhas históricas, sucesso da correção e recusas por adulteração dos gradientes individuais/combinado e perdas; confere que o store A5 captura o comparador corrigido. Não sintetiza recibos nativos.
+- O workflow manual valida os commits, trees e manifestos A4, diagnóstico V2, A5 e A6, roda os comandos históricos e smoke adicional e usa a orquestração original (8 perfis e 3 fault lanes, duas épocas, mesmos limites). O checker histórico de recibo é separado e intocado.
+- Artefatos sanitizados continuam limitados a status, receipt e observation JSON. O schema de observação A5 é reutilizado e a identidade do commit A6 é preservada. Nenhum dado privado ou raw spool publicado.
+- A execução requer autorização do coordenador. Mesmo um gate curto aprovado não qualifica R80 completo, desempenho físico, produto ou seleção Automático.

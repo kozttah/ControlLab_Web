@@ -58,7 +58,8 @@ def _network(desc):
 
 
 @pytest.mark.parametrize("plateau", [False, True])
-def test_product_session_structural_lifecycle(plateau):
+@pytest.mark.parametrize("resolved", [False, True])
+def test_product_session_structural_lifecycle(plateau, resolved):
     raw = problem(updates=2 if plateau else 1)
     token = begin_product_session("owner", raw, max_bytes=64 * 1024**2, device_limits=_limits())
     assert type(token) is str and len(token) == 48
@@ -122,6 +123,49 @@ def test_product_session_structural_lifecycle(plateau):
             initialVjp=count,
             finalVjp=count,
         )
+        if resolved:
+            # Structural witness only: one resolved row has a corrected
+            # activation mask. Native validation of that choice belongs to F7.
+            metadata[0, 0] = 3
+            metadata[0, 11] = 1
+            metadata[0, 69] = 1e-8
+            progress.update(resolved=1, unguarded=count - 1, disagreement=1)
+        for bad_disagreement in (1 - progress["disagreement"], -1, True, None):
+            with pytest.raises(ValidationError, match="divergências resolvidas"):
+                product_finalize_critic(
+                    "owner",
+                    token,
+                    rows.tobytes(),
+                    telemetry.tobytes(),
+                    metadata.tobytes(),
+                    witness.tobytes(),
+                    {**progress, "disagreement": bad_disagreement},
+                    network,
+                )
+        with pytest.raises(ValidationError, match="progresso final incompatível"):
+            product_finalize_critic(
+                "owner",
+                token,
+                rows.tobytes(),
+                telemetry.tobytes(),
+                metadata.tobytes(),
+                witness.tobytes(),
+                {**progress, "unresolved": 1},
+                network,
+            )
+        invalid_metadata = metadata.copy()
+        invalid_metadata[0, 0] = 4
+        with pytest.raises(ValidationError, match="metadados finais incompatíveis"):
+            product_finalize_critic(
+                "owner",
+                token,
+                rows.tobytes(),
+                telemetry.tobytes(),
+                invalid_metadata.tobytes(),
+                witness.tobytes(),
+                progress,
+                network,
+            )
         seal = product_finalize_critic(
             "owner",
             token,

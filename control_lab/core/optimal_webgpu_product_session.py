@@ -350,7 +350,6 @@ class _Session:
             batches=0,
             error=0,
             unresolved=0,
-            disagreement=0,
         )
         _require(
             all(type(progress.get(k)) is int and progress[k] == v for k, v in expected.items()),
@@ -387,6 +386,17 @@ class _Session:
                 for i, name in enumerate(("noProposal", "terminal", "unguarded", "resolved"))
             ),
             "metadados finais incompatíveis",
+        )
+        # A resolved mixed-precision sign correction may legitimately differ
+        # from the preliminary FP32 activation mask; it is not unresolved.
+        # Reconcile the reported count against the exact status/mask predicate
+        # used by the native selective trainer, not a fixture-specific zero.
+        disagreement = progress.get("disagreement")
+        mask_changed = (metadata[:, 9] != metadata[:, 11]) | (metadata[:, 10] != metadata[:, 12])
+        _require(
+            _integer(disagreement, 0, int(np.count_nonzero(status == 3)))
+            and disagreement == int(np.count_nonzero((status == 3) & mask_changed)),
+            "contagem de divergências resolvidas incompatível",
         )
         lane_scores = witness[:, :8].view(_F32)
         lane_bits = witness[:, 8]

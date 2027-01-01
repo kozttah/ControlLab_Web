@@ -243,3 +243,7 @@ A [trilha RVI00–06](FASE_13_WEBGPU_VI_RESIDENTE.md) separa a prova funcional i
 ### Trilha experimental aditiva — VI FP32 modular residente (26/12/2026)
 
 A [arquitetura RVS00](FASE_13_WEBGPU_VI_RESIDENTE_MODULAR.md) testa kernels separados residentes, conforme decisão do coordenador após o bloqueio RVI00. Novo gate funcional independente, quatro fixtures congeladas, testes de residência, ordem e ciclo de vida. Preservar MP18/RVI00 bloqueados e RVI01–06 pendentes; não promover o Automático nem publicar o motor.
+
+### Extensão aditiva — inspeção pós-síntese e WebGPU de produto (01/01/2027)
+
+[Trilha POST01–05 e PROD01–06](FASE_13_INSPECAO_WEBGPU_PRODUTO.md): simulação avulsa, seleção de eixos, seções/projeções em qualquer solução; generalização do motor WebGPU experimental a partir da trilha residente privada, respeitando a admissão pública. Os aceites e pendências históricos continuam intactos; não promover o Automático ou declarar cobertura geral nesta abertura.

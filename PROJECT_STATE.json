@@ -55,7 +55,8 @@
       "2026-12-26": 8,
       "2026-12-27": 29,
       "2026-12-28": 15,
-      "2026-12-29": 3
+      "2026-12-29": 3,
+      "2027-01-01": 5
     }
   },
   "audit_reference": {
@@ -9544,6 +9545,245 @@
       "handoff_ref": "docs/audits/handoffs/WP-P13-WG-RVC05A-F7-C-TANH-SATURATION.md",
       "assessed_commit": "00309d3668ff649e997965ecf8f3a50ef9c9bd71",
       "acceptance_scope": "private_c_only_tanh_f32_saturation_d2_single_guard_h_plus_1_software_no_rvc05_acceptance_training_hardware"
+    },
+    {
+      "wp_id": "WP-P13-POST-01-F6-VALUE",
+      "front": "f6-optimization-lmi",
+      "phase": "V2.0-Phase-13",
+      "title": "Seções e projeções da função valor, trajetória avulsa",
+      "allowed_paths": [
+        "control_lab/optimization/optimal_control/value_view.py",
+        "control_lab/optimization/optimal_control/meshless_gpi.py",
+        "tests/unit/f6/test_optimal_value_view.py",
+        "docs/audits/handoffs/WP-P13-POST-01-F6-VALUE.md"
+      ],
+      "dependencies": [
+        "WP-P13-COV-11-F6-SIM"
+      ],
+      "acceptance_cmd": "python -m pytest -q tests/unit/f6/test_optimal_value_view.py tests/unit/f6/test_meshless_gpi.py tests/unit/f6/test_terminal_lqr_meshless.py",
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/FASE_13_INSPECAO_WEBGPU_PRODUTO.md",
+      "acceptance_scope": "post_synthesis_inspection_local_cpython_contract_real_chromium_no_retraining_no_gpu_promotion",
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-POST-01-F6-VALUE.md",
+      "assessed_commit": "7893963d9fc6d89c563239d67a6a0bbbd2db0e7a"
+    },
+    {
+      "wp_id": "WP-P13-POST-02-F1-RPC",
+      "front": "f1-core-io",
+      "phase": "V2.0-Phase-13",
+      "title": "RPCs somente leitura e identidade pós-síntese",
+      "allowed_paths": [
+        "control_lab/core/rpc.py",
+        "control_lab/core/rpc_meshless.py",
+        "control_lab/core/rpc_optimal_control.py",
+        "tests/unit/f1/test_meshless_rpc.py",
+        "tests/unit/f1/test_optimal_control_rpc.py",
+        "docs/audits/handoffs/WP-P13-POST-02-F1-RPC.md"
+      ],
+      "dependencies": [
+        "WP-P13-POST-01-F6-VALUE"
+      ],
+      "acceptance_cmd": "python -m pytest -q tests/unit/f1/test_optimal_control_rpc.py tests/unit/f1/test_meshless_rpc.py",
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/FASE_13_INSPECAO_WEBGPU_PRODUTO.md",
+      "acceptance_scope": "post_synthesis_inspection_local_cpython_contract_real_chromium_no_retraining_no_gpu_promotion",
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-POST-02-F1-RPC.md",
+      "assessed_commit": "7893963d9fc6d89c563239d67a6a0bbbd2db0e7a"
+    },
+    {
+      "wp_id": "WP-P13-POST-03-F7-WORKER",
+      "front": "f7-worker-bridge",
+      "phase": "V2.0-Phase-13",
+      "title": "Bridge de inspeção e lease",
+      "allowed_paths": [
+        "web/bridge/protocol/optimal_control.ts",
+        "web/worker/pyodide_worker.ts",
+        "tests/unit/f7/optimal_control_worker.test.ts",
+        "docs/audits/handoffs/WP-P13-POST-03-F7-WORKER.md"
+      ],
+      "dependencies": [
+        "WP-P13-POST-02-F1-RPC"
+      ],
+      "acceptance_cmd": "node --test tests/unit/f7/optimal_control_worker.test.ts && npm --prefix web run typecheck",
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/FASE_13_INSPECAO_WEBGPU_PRODUTO.md",
+      "acceptance_scope": "post_synthesis_inspection_local_cpython_contract_real_chromium_no_retraining_no_gpu_promotion",
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-POST-03-F7-WORKER.md",
+      "assessed_commit": "7893963d9fc6d89c563239d67a6a0bbbd2db0e7a"
+    },
+    {
+      "wp_id": "WP-P13-POST-04-F8-UI",
+      "front": "f8-ui-charts",
+      "phase": "V2.0-Phase-13",
+      "title": "Exploração gráfica e condição inicial editável",
+      "allowed_paths": [
+        "web/features/optimal_control/view.ts",
+        "web/charts/optimal_control_charts.ts",
+        "tests/unit/f8/optimal_posttrain_view.test.ts",
+        "docs/audits/handoffs/WP-P13-POST-04-F8-UI.md"
+      ],
+      "dependencies": [
+        "WP-P13-POST-03-F7-WORKER"
+      ],
+      "acceptance_cmd": "node --test tests/unit/f8/optimal_posttrain_view.test.ts && npm --prefix web run typecheck",
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/FASE_13_INSPECAO_WEBGPU_PRODUTO.md",
+      "acceptance_scope": "post_synthesis_inspection_local_cpython_contract_real_chromium_no_retraining_no_gpu_promotion",
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-POST-04-F8-UI.md",
+      "assessed_commit": "7893963d9fc6d89c563239d67a6a0bbbd2db0e7a"
+    },
+    {
+      "wp_id": "WP-P13-POST-05-F9-GATE",
+      "front": "f9-integration-qa",
+      "phase": "V2.0-Phase-13",
+      "title": "Verificar contratos e jornada real",
+      "allowed_paths": [
+        "contracts/schemas/optimal_control_rpc.schema.json",
+        "contracts/schemas/meshless_rpc.schema.json",
+        "contracts/schemas/rpc_request.schema.json",
+        "tests/e2e/test_optimal_posttrain_smoke.py",
+        "docs/architecture/FASE_13_INSPECAO_WEBGPU_PRODUTO.md",
+        "docs/manual/Suplemento_Controle_Otimo_2.0.md",
+        "README.md",
+        "docs/audits/handoffs/WP-P13-POST-05-F9-GATE.md"
+      ],
+      "dependencies": [
+        "WP-P13-POST-04-F8-UI"
+      ],
+      "acceptance_cmd": "python -m pytest -q tests/e2e/test_optimal_posttrain_smoke.py",
+      "status": "ACCEPTED_BY_F9",
+      "origin_ref": "docs/architecture/FASE_13_INSPECAO_WEBGPU_PRODUTO.md",
+      "acceptance_scope": "post_synthesis_inspection_local_cpython_contract_real_chromium_no_retraining_no_gpu_promotion",
+      "f9_review": "accepted",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-POST-05-F9-GATE.md",
+      "assessed_commit": "7893963d9fc6d89c563239d67a6a0bbbd2db0e7a"
+    },
+    {
+      "wp_id": "WP-P13-WG-PROD-01-F7-PROBE",
+      "front": "f7-worker-bridge",
+      "phase": "V2.0-Phase-13",
+      "title": "Sonda física WebGPU compartilhada, sem mudar EPI",
+      "allowed_paths": [
+        "web/worker/optimal_webgpu_capability.ts",
+        "tests/unit/f7/webgpu_capability.test.ts",
+        "docs/audits/handoffs/WP-P13-WG-PROD-01-F7-PROBE.md"
+      ],
+      "dependencies": [
+        "WP-P13-POST-05-F9-GATE"
+      ],
+      "acceptance_cmd": "node --test tests/unit/f7/webgpu_capability.test.ts && npm --prefix web run typecheck",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_INSPECAO_WEBGPU_PRODUTO.md",
+      "acceptance_requirements": [
+        "Escopo inicial conforme adendo; F9 independente, testes funcionais focados, sem alterar EPI/stable, sem promoção Auto nem dados pessoais. Refinar comandos e arquivos concretos antes de executar cada WP."
+      ]
+    },
+    {
+      "wp_id": "WP-P13-WG-PROD-02-F1-ADMISSION",
+      "front": "f1-core-io",
+      "phase": "V2.0-Phase-13",
+      "title": "Admissão pública de perfil generalizável e recursos GPU",
+      "allowed_paths": [
+        "control_lab/core/",
+        "tests/unit/f1/",
+        "docs/audits/handoffs/WP-P13-WG-PROD-02-F1-ADMISSION.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-PROD-01-F7-PROBE"
+      ],
+      "acceptance_cmd": "python -m pytest -q tests/unit/f1/test_meshless_rpc.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_INSPECAO_WEBGPU_PRODUTO.md",
+      "acceptance_requirements": [
+        "Escopo inicial conforme adendo; F9 independente, testes funcionais focados, sem alterar EPI/stable, sem promoção Auto nem dados pessoais. Refinar comandos e arquivos concretos antes de executar cada WP."
+      ]
+    },
+    {
+      "wp_id": "WP-P13-WG-PROD-03-F6-NUMERICS",
+      "front": "f6-optimization-lmi",
+      "phase": "V2.0-Phase-13",
+      "title": "Perfil VI generalizável C/RBC e referência independente",
+      "allowed_paths": [
+        "control_lab/optimization/optimal_control/",
+        "tests/unit/f6/",
+        "docs/audits/handoffs/WP-P13-WG-PROD-03-F6-NUMERICS.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-PROD-02-F1-ADMISSION"
+      ],
+      "acceptance_cmd": "python -m pytest -q tests/unit/f6/test_meshless_gpi.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_INSPECAO_WEBGPU_PRODUTO.md",
+      "acceptance_requirements": [
+        "Escopo inicial conforme adendo; F9 independente, testes funcionais focados, sem alterar EPI/stable, sem promoção Auto nem dados pessoais. Refinar comandos e arquivos concretos antes de executar cada WP."
+      ]
+    },
+    {
+      "wp_id": "WP-P13-WG-PROD-04-F7-SESSION",
+      "front": "f7-worker-bridge",
+      "phase": "V2.0-Phase-13",
+      "title": "Kernels residentes genéricos e artefato da política",
+      "allowed_paths": [
+        "web/worker/",
+        "web/bridge/",
+        "tests/unit/f7/",
+        "docs/audits/handoffs/WP-P13-WG-PROD-04-F7-SESSION.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-PROD-03-F6-NUMERICS"
+      ],
+      "acceptance_cmd": "npm --prefix web run typecheck",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_INSPECAO_WEBGPU_PRODUTO.md",
+      "acceptance_requirements": [
+        "Escopo inicial conforme adendo; F9 independente, testes funcionais focados, sem alterar EPI/stable, sem promoção Auto nem dados pessoais. Refinar comandos e arquivos concretos antes de executar cada WP."
+      ]
+    },
+    {
+      "wp_id": "WP-P13-WG-PROD-05-F8-SELECT",
+      "front": "f8-ui-charts",
+      "phase": "V2.0-Phase-13",
+      "title": "Seleção experimental explícita e recusa verdadeira",
+      "allowed_paths": [
+        "web/features/optimal_control/",
+        "tests/unit/f8/",
+        "docs/audits/handoffs/WP-P13-WG-PROD-05-F8-SELECT.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-PROD-04-F7-SESSION"
+      ],
+      "acceptance_cmd": "npm --prefix web run typecheck",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_INSPECAO_WEBGPU_PRODUTO.md",
+      "acceptance_requirements": [
+        "Escopo inicial conforme adendo; F9 independente, testes funcionais focados, sem alterar EPI/stable, sem promoção Auto nem dados pessoais. Refinar comandos e arquivos concretos antes de executar cada WP."
+      ]
+    },
+    {
+      "wp_id": "WP-P13-WG-PROD-06-F9-FUNCTIONAL",
+      "front": "f9-integration-qa",
+      "phase": "V2.0-Phase-13",
+      "title": "Aceite funcional do treinamento até simulação",
+      "allowed_paths": [
+        "contracts/",
+        "tests/e2e/",
+        "tests/wasm/",
+        "docs/audits/",
+        "docs/audits/handoffs/WP-P13-WG-PROD-06-F9-FUNCTIONAL.md"
+      ],
+      "dependencies": [
+        "WP-P13-WG-PROD-05-F8-SELECT"
+      ],
+      "acceptance_cmd": "python scripts/project_governance.py",
+      "status": "PENDING",
+      "origin_ref": "docs/architecture/FASE_13_INSPECAO_WEBGPU_PRODUTO.md",
+      "acceptance_requirements": [
+        "Escopo inicial conforme adendo; F9 independente, testes funcionais focados, sem alterar EPI/stable, sem promoção Auto nem dados pessoais. Refinar comandos e arquivos concretos antes de executar cada WP."
+      ]
     }
   ],
   "audit_history": [
@@ -9965,7 +10205,18 @@
           "WP-P13-MAX-17A-F9-HYBRID-MATRIX",
           "WP-P13-MAX-18A-F1-HYBRID-AUTO",
           "WP-P13-MAX-19A-F8-HYBRID-UI",
-          "WP-P13-MAX-20A-F9-HYBRID-REPORT"
+          "WP-P13-MAX-20A-F9-HYBRID-REPORT",
+          "WP-P13-POST-01-F6-VALUE",
+          "WP-P13-POST-02-F1-RPC",
+          "WP-P13-POST-03-F7-WORKER",
+          "WP-P13-POST-04-F8-UI",
+          "WP-P13-POST-05-F9-GATE",
+          "WP-P13-WG-PROD-01-F7-PROBE",
+          "WP-P13-WG-PROD-02-F1-ADMISSION",
+          "WP-P13-WG-PROD-03-F6-NUMERICS",
+          "WP-P13-WG-PROD-04-F7-SESSION",
+          "WP-P13-WG-PROD-05-F8-SELECT",
+          "WP-P13-WG-PROD-06-F9-FUNCTIONAL"
         ],
         "exit_work_package": "WP-P13-MAX-20-F9-CLOSE"
       }

@@ -56,7 +56,7 @@
       "2026-12-27": 29,
       "2026-12-28": 15,
       "2026-12-29": 3,
-      "2027-01-01": 5
+      "2027-01-01": 10
     }
   },
   "audit_reference": {
@@ -9668,19 +9668,23 @@
       "phase": "V2.0-Phase-13",
       "title": "Sonda física WebGPU compartilhada, sem mudar EPI",
       "allowed_paths": [
-        "web/worker/optimal_webgpu_capability.ts",
-        "tests/unit/f7/webgpu_capability.test.ts",
+        "web/worker/optimal_webgpu_physical_capability.ts",
+        "tests/unit/f7/webgpu_physical_capability.test.ts",
         "docs/audits/handoffs/WP-P13-WG-PROD-01-F7-PROBE.md"
       ],
       "dependencies": [
         "WP-P13-POST-05-F9-GATE"
       ],
       "acceptance_cmd": "node --test tests/unit/f7/webgpu_capability.test.ts && npm --prefix web run typecheck",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/FASE_13_INSPECAO_WEBGPU_PRODUTO.md",
       "acceptance_requirements": [
         "Escopo inicial conforme adendo; F9 independente, testes funcionais focados, sem alterar EPI/stable, sem promoção Auto nem dados pessoais. Refinar comandos e arquivos concretos antes de executar cada WP."
-      ]
+      ],
+      "f9_review": "accepted",
+      "acceptance_scope": "structural_local_prevalidation_experimental_preview_only_no_gpu_functional_performance_auto",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-WG-PROD-01-F7-PROBE.md",
+      "assessed_commit": "54075e87c6a81b8ab5e0f0622db8dc37f66743ce"
     },
     {
       "wp_id": "WP-P13-WG-PROD-02-F1-ADMISSION",
@@ -9688,19 +9692,27 @@
       "phase": "V2.0-Phase-13",
       "title": "Admissão pública de perfil generalizável e recursos GPU",
       "allowed_paths": [
-        "control_lab/core/",
-        "tests/unit/f1/",
+        "control_lab/core/optimal_webgpu_product_admission.py",
+        "control_lab/core/optimal_webgpu_product_session.py",
+        "control_lab/core/rpc.py",
+        "control_lab/core/rpc_webgpu_product.py",
+        "tests/unit/f1/test_optimal_webgpu_product_admission.py",
+        "tests/unit/f1/test_optimal_webgpu_product_session.py",
         "docs/audits/handoffs/WP-P13-WG-PROD-02-F1-ADMISSION.md"
       ],
       "dependencies": [
         "WP-P13-WG-PROD-01-F7-PROBE"
       ],
       "acceptance_cmd": "python -m pytest -q tests/unit/f1/test_meshless_rpc.py",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/FASE_13_INSPECAO_WEBGPU_PRODUTO.md",
       "acceptance_requirements": [
         "Escopo inicial conforme adendo; F9 independente, testes funcionais focados, sem alterar EPI/stable, sem promoção Auto nem dados pessoais. Refinar comandos e arquivos concretos antes de executar cada WP."
-      ]
+      ],
+      "f9_review": "accepted",
+      "acceptance_scope": "structural_local_prevalidation_experimental_preview_only_no_gpu_functional_performance_auto",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-WG-PROD-02-F1-ADMISSION.md",
+      "assessed_commit": "54075e87c6a81b8ab5e0f0622db8dc37f66743ce"
     },
     {
       "wp_id": "WP-P13-WG-PROD-03-F6-NUMERICS",
@@ -9708,19 +9720,24 @@
       "phase": "V2.0-Phase-13",
       "title": "Perfil VI generalizável C/RBC e referência independente",
       "allowed_paths": [
-        "control_lab/optimization/optimal_control/",
-        "tests/unit/f6/",
+        "control_lab/optimization/optimal_control/webgpu_product_inputs.py",
+        "control_lab/optimization/optimal_control/webgpu_product_teacher.py",
+        "tests/unit/f6/test_webgpu_product_inputs.py",
         "docs/audits/handoffs/WP-P13-WG-PROD-03-F6-NUMERICS.md"
       ],
       "dependencies": [
         "WP-P13-WG-PROD-02-F1-ADMISSION"
       ],
       "acceptance_cmd": "python -m pytest -q tests/unit/f6/test_meshless_gpi.py",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/FASE_13_INSPECAO_WEBGPU_PRODUTO.md",
       "acceptance_requirements": [
         "Escopo inicial conforme adendo; F9 independente, testes funcionais focados, sem alterar EPI/stable, sem promoção Auto nem dados pessoais. Refinar comandos e arquivos concretos antes de executar cada WP."
-      ]
+      ],
+      "f9_review": "accepted",
+      "acceptance_scope": "structural_local_prevalidation_experimental_preview_only_no_gpu_functional_performance_auto",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-WG-PROD-03-F6-NUMERICS.md",
+      "assessed_commit": "54075e87c6a81b8ab5e0f0622db8dc37f66743ce"
     },
     {
       "wp_id": "WP-P13-WG-PROD-04-F7-SESSION",
@@ -9728,20 +9745,33 @@
       "phase": "V2.0-Phase-13",
       "title": "Kernels residentes genéricos e artefato da política",
       "allowed_paths": [
-        "web/worker/",
-        "web/bridge/",
-        "tests/unit/f7/",
+        "web/bridge/protocol/optimal_control.ts",
+        "web/worker/pyodide_worker.ts",
+        "web/worker/optimal_webgpu_product_actor_c.ts",
+        "web/worker/optimal_webgpu_product_device_guard.ts",
+        "web/worker/optimal_webgpu_product_train.ts",
+        "web/worker/optimal_webgpu_product_vi_critic.ts",
+        "web/worker/optimal_webgpu_product_vi_layout.ts",
+        "web/worker/optimal_webgpu_product_vi_source.ts",
+        "tests/unit/f7/webgpu_product_actor_c.test.ts",
+        "tests/unit/f7/webgpu_product_device_guard.test.ts",
+        "tests/unit/f7/webgpu_product_train.test.ts",
+        "tests/unit/f7/webgpu_product_vi_layout.test.ts",
         "docs/audits/handoffs/WP-P13-WG-PROD-04-F7-SESSION.md"
       ],
       "dependencies": [
         "WP-P13-WG-PROD-03-F6-NUMERICS"
       ],
       "acceptance_cmd": "npm --prefix web run typecheck",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/FASE_13_INSPECAO_WEBGPU_PRODUTO.md",
       "acceptance_requirements": [
         "Escopo inicial conforme adendo; F9 independente, testes funcionais focados, sem alterar EPI/stable, sem promoção Auto nem dados pessoais. Refinar comandos e arquivos concretos antes de executar cada WP."
-      ]
+      ],
+      "f9_review": "accepted",
+      "acceptance_scope": "structural_local_prevalidation_experimental_preview_only_no_gpu_functional_performance_auto",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-WG-PROD-04-F7-SESSION.md",
+      "assessed_commit": "54075e87c6a81b8ab5e0f0622db8dc37f66743ce"
     },
     {
       "wp_id": "WP-P13-WG-PROD-05-F8-SELECT",
@@ -9749,19 +9779,26 @@
       "phase": "V2.0-Phase-13",
       "title": "Seleção experimental explícita e recusa verdadeira",
       "allowed_paths": [
-        "web/features/optimal_control/",
-        "tests/unit/f8/",
+        "web/features/optimal_control/meshless.ts",
+        "web/features/optimal_control/timeout_policy.ts",
+        "web/features/optimal_control/view.ts",
+        "web/features/optimal_control/webgpu_product.ts",
+        "tests/unit/f8/optimal_webgpu_product_ui.test.ts",
         "docs/audits/handoffs/WP-P13-WG-PROD-05-F8-SELECT.md"
       ],
       "dependencies": [
         "WP-P13-WG-PROD-04-F7-SESSION"
       ],
       "acceptance_cmd": "npm --prefix web run typecheck",
-      "status": "PENDING",
+      "status": "ACCEPTED_BY_F9",
       "origin_ref": "docs/architecture/FASE_13_INSPECAO_WEBGPU_PRODUTO.md",
       "acceptance_requirements": [
         "Escopo inicial conforme adendo; F9 independente, testes funcionais focados, sem alterar EPI/stable, sem promoção Auto nem dados pessoais. Refinar comandos e arquivos concretos antes de executar cada WP."
-      ]
+      ],
+      "f9_review": "accepted",
+      "acceptance_scope": "structural_local_prevalidation_experimental_preview_only_no_gpu_functional_performance_auto",
+      "handoff_ref": "docs/audits/handoffs/WP-P13-WG-PROD-05-F8-SELECT.md",
+      "assessed_commit": "54075e87c6a81b8ab5e0f0622db8dc37f66743ce"
     },
     {
       "wp_id": "WP-P13-WG-PROD-06-F9-FUNCTIONAL",
@@ -9782,7 +9819,8 @@
       "status": "PENDING",
       "origin_ref": "docs/architecture/FASE_13_INSPECAO_WEBGPU_PRODUTO.md",
       "acceptance_requirements": [
-        "Escopo inicial conforme adendo; F9 independente, testes funcionais focados, sem alterar EPI/stable, sem promoção Auto nem dados pessoais. Refinar comandos e arquivos concretos antes de executar cada WP."
+        "Escopo inicial conforme adendo; F9 independente, testes funcionais focados, sem alterar EPI/stable, sem promoção Auto nem dados pessoais. Refinar comandos e arquivos concretos antes de executar cada WP.",
+        "Coordenador escolheu testar diretamente na prévia experimental em 01/01/2027; verificar execução efetiva de crítico e ator C, saída de política e diagnóstico admissível no hardware antes de aceite funcional. Preservar privacidade e não inferir desempenho/Auto por um único ensaio."
       ]
     }
   ],

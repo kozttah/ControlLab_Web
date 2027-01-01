@@ -65,7 +65,9 @@ def test_engine_selector_manifest_keyboard_and_mobile_viewport() -> None:
                 assert sel.input_value() == "auto"
 
                 options = sel.locator("option").evaluate_all("els => els.map(e => e.value)")
-                assert options == ["python", "rust_wasm", "auto"]
+                assert options == ["python", "rust_wasm", "auto", "webgpu_experimental"]
+                webgpu_option = sel.locator('option[value="webgpu_experimental"]')
+                assert webgpu_option.evaluate("option => option.hidden && option.disabled") is True
 
                 assert sel.get_attribute("aria-describedby") == "optimal-engine-diagnostic"
                 diagnostic = page.locator("#optimal-engine-diagnostic")

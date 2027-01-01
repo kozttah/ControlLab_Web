@@ -41,6 +41,18 @@ export function numberFrom(input: HTMLInputElement): number {
   return value;
 }
 
+/** A blank custom horizon preserves the saved diagnostic battery's timing. */
+export function readOptionalSimulationHorizon(input: HTMLInputElement): number | undefined {
+  if (!input.value.trim()) return undefined;
+  const value = numberFrom(input);
+  if (value <= 0) {
+    input.setAttribute("aria-invalid", "true");
+    input.focus();
+    throw new Error("Tempo de simulação: informe um valor positivo em segundos ou deixe em branco.");
+  }
+  return value;
+}
+
 export const numberText = decimalInputText;
 
 

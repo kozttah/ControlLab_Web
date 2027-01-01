@@ -288,7 +288,7 @@ def _post_training(
     from control_lab.optimization.optimal_control.terminal_meshless import resolve_meshless_terminal
 
     viewing = req["operation"] == VALUE_VIEW
-    extras = {"axes", "mode", "fixed_state"} if viewing else {"initial_state"}
+    extras = {"axes", "mode", "fixed_state"} if viewing else {"initial_state", "horizon"}
     payload = _object(req["payload"], "payload", {"problem", "weights"} | extras)
     problem = MeshlessProblem.from_dict(payload.get("problem"))
     if not _LOCK.acquire(blocking=False):
@@ -333,9 +333,22 @@ def _post_training(
             ):
                 raise _invalid("initial_state", "As referências devem coincidir com o equilíbrio.")
             spec = problem.test_battery
-            holds = math.ceil(spec.arrival_timeout / problem.dt) + math.ceil(
-                spec.post_contact_window / problem.dt
-            )
+            horizon = None
+            if "horizon" in payload:
+                horizon = _number(payload["horizon"], "horizon")
+                if horizon <= 0:
+                    raise _invalid("horizon", "Informe um tempo de simulação positivo.")
+                ratio = horizon / problem.dt
+                if not math.isfinite(ratio) or ratio > 4096:
+                    raise ResourceLimitError(
+                        "A simulação excede o orçamento. Reduza o tempo de simulação.",
+                        parameters={"max_steps_per_start": 4096},
+                    )
+                holds = max(1, math.ceil(ratio))
+            else:
+                holds = math.ceil(spec.arrival_timeout / problem.dt) + math.ceil(
+                    spec.post_contact_window / problem.dt
+                )
             candidates = (
                 spec.action_points ** len(problem.actions)
                 if spec.action_selection == "enumeration"
@@ -345,7 +358,7 @@ def _post_training(
             max_work = 4_000_000 if problem.profile == "mobile" else 32_000_000
             if holds > 4096 or work > max_work:
                 raise ResourceLimitError(
-                    "A simulação excede o orçamento. Reduza o horizonte da bateria.",
+                    "A simulação excede o orçamento. Reduza o tempo de simulação.",
                     parameters={"max_steps_per_start": 4096, "max_dynamics_evaluations": max_work},
                 )
             resolved = resolve_meshless_terminal(problem, cancelled=cancel_check)
@@ -355,7 +368,12 @@ def _post_training(
                 else None
             )
             run = rollout_meshless_policy(
-                resolved, actor, snapshot["critic"], initial, cancelled=cancel_check
+                resolved,
+                actor,
+                snapshot["critic"],
+                initial,
+                horizon=horizon,
+                cancelled=cancel_check,
             )
             result = {"trajectory": run, "weights_hash": snapshot["weights_hash"]}
         return _response(req, problem, result, ["meshless_approximation"])

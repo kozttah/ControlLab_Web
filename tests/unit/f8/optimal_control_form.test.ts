@@ -134,3 +134,11 @@ test("limite adaptativo vazio delega ao orçamento sem migrar arquivos antigos",
     assert.throws(()=>readAdaptiveRefinementLimit(get(value)), /inteiro não negativo/);
   }
 });
+
+import { readOptionalSimulationHorizon } from "../../../web/features/optimal_control/form.ts";
+test("tempo da simulação avulsa sem malha é opcional, positivo e aceita vírgula decimal",()=>{
+  const field=(value:string)=>({value,setAttribute(){},focus(){}}) as unknown as HTMLInputElement;
+  assert.equal(readOptionalSimulationHorizon(field(" ")),undefined);
+  assert.equal(readOptionalSimulationHorizon(field("2,5")),2.5);
+  for(const value of ["0","-1","NaN","Infinity"])assert.throws(()=>readOptionalSimulationHorizon(field(value)));
+});

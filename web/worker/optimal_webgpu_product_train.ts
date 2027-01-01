@@ -4,8 +4,38 @@ import { openPhysicalOptimalWebGpuDevice } from "./optimal_webgpu_physical_capab
 import { openProductViCriticSource } from "./optimal_webgpu_product_vi_source.ts";
 import { guardProductTrainingDevice } from "./optimal_webgpu_product_device_guard.ts";
 import { RVIError } from "./optimal_webgpu_rvi_kernel.ts";
+import { RVSPUncertain } from "./optimal_webgpu_rvi_selective.ts";
 import type { PyodideInterfaceLike } from "./pyodide_worker.ts";
 import type { PyProxyRegistry } from "./pyproxy_guard.ts";
+
+const phaseLabels={
+  admission:"admissão",device_probe:"verificação do dispositivo",source_open:"preparação da sessão",
+  critic_init:"inicialização do crítico",teacher:"avaliação do professor",regression:"regressão do crítico",
+  critic_commit:"registro da atualização do crítico",final_teacher:"professor final do crítico",
+  critic_finalize:"fechamento do crítico",actor_init:"inicialização do ator",actor_epoch:"treino do ator",
+  actor_finalize:"fechamento do ator",device_finalize:"verificação final do dispositivo",response:"montagem do resultado",
+} as const;
+type TrainingPhase=keyof typeof phaseLabels;
+type FailureOrigin="boundary"|"device_guard"|"kernel"|"numeric_guard"|"host";
+
+export function productTrainingFailure(reason:string,phase:TrainingPhase,criticUpdateObserved:number,
+  actorEpochsCompleted:number,origin:FailureOrigin="boundary"){
+  const numerical=reason==="invalid_readback"||reason==="numerically_uncertain";
+  const message=`Treinamento experimental WebGPU não concluído. Etapa registrada: ${phaseLabels[phase]}. Última atualização do crítico iniciada: ${criticUpdateObserved}; épocas do ator concluídas: ${actorEpochsCompleted}.`+
+    (reason==="numerically_uncertain"?" A precisão disponível não resolveu uma decisão numérica.":"")+
+    (origin==="device_guard"?" Erro detectado pelo dispositivo.":origin==="host"?" Falha na coordenação do treino.":"");
+  return new ControlLabBridgeError(reason==="cancelled"?"CANCELLED":reason==="resource_limit"?"RESOURCE_LIMIT":
+      reason==="unsupported_profile"?"UNSUPPORTED_MODEL":numerical?"NUMERICAL_INCONCLUSIVE":"SOLVER_UNAVAILABLE",message,{
+    parameters:{engine:"webgpu",reason,phase,critic_update_observed:criticUpdateObserved,actor_epochs_completed:actorEpochsCompleted,origin},
+    next_step:"Verifique a configuração/dispositivo ou selecione explicitamente Rust ou Python.",
+  });
+}
+
+export function productTrainingReason(error:unknown):{reason:string;origin:FailureOrigin}{
+  if(error instanceof RVSPUncertain)return {reason:error.reason,origin:"numeric_guard"};
+  if(error instanceof RVIError)return {reason:error.reason,origin:"kernel"};
+  return {reason:"compute_failed",origin:"host"};
+}
 
 export async function trainExplicitWebGpu(py:PyodideInterfaceLike,registry:PyProxyRegistry,request:RpcRequest,
   prepared:RpcResponse,signal:AbortSignal,maxMemoryBytes:number,interrupt?:Uint8Array,
@@ -14,12 +44,9 @@ export async function trainExplicitWebGpu(py:PyodideInterfaceLike,registry:PyPro
   // envelope has original request identity and is returned without GPU use.
   if(prepared.status!=="success")return prepared;
   const admission=prepared.result?.product_admission;
-  const fail=(reason:string)=>new ControlLabBridgeError(
-    reason==="cancelled"?"CANCELLED":reason==="resource_limit"?"RESOURCE_LIMIT":
-      reason==="unsupported_profile"?"UNSUPPORTED_MODEL":reason==="invalid_readback"?"NUMERICAL_INCONCLUSIVE":"SOLVER_UNAVAILABLE",
-    "Treinamento experimental WebGPU não concluído.",{
-      parameters:{engine:"webgpu",reason},next_step:"Verifique a configuração/dispositivo ou selecione explicitamente Rust ou Python.",
-    });
+  let phase:TrainingPhase="admission",criticUpdateObserved=0,actorEpochsCompleted=0;
+  const fail=(reason:string,origin:FailureOrigin="boundary")=>productTrainingFailure(
+    reason,phase,criticUpdateObserved,actorEpochsCompleted,origin);
   if(!isPlainObject(admission)||admission.mode!=="C"||!isPlainObject(admission.resource_plan)||
     !isPlainObject(request.payload.problem))throw fail("unsupported_profile");
   const cap=admission.resource_plan.requested_cap;
@@ -33,32 +60,41 @@ export async function trainExplicitWebGpu(py:PyodideInterfaceLike,registry:PyPro
   let lease:Awaited<ReturnType<typeof openPhysicalOptimalWebGpuDevice>>|undefined;
   let source:ReturnType<typeof openProductViCriticSource>|undefined;
   try{
-    check();lease=await openPhysicalOptimalWebGpuDevice({signal:controller.signal});check();
+    phase="device_probe";check();lease=await openPhysicalOptimalWebGpuDevice({signal:controller.signal});check();
     if(!lease.probe.available||!lease.device)throw fail(lease.probe.reason??"adapter_unavailable");
     guard=guardProductTrainingDevice(lease.device,controller.signal,()=>controller.abort());
-    source=openProductViCriticSource(py,registry,lease.device,request.payload.problem,Math.min(cap,maxMemoryBytes),
-      {signal:controller.signal,cancelled,onProgress:event=>{
+    phase="source_open";source=openProductViCriticSource(py,registry,lease.device,request.payload.problem,Math.min(cap,maxMemoryBytes),
+      {signal:controller.signal,cancelled,onStage:(stage,update)=>{
+        phase=stage;
+        if(Number.isSafeInteger(update)&&update>=0&&update<=40)criticUpdateObserved=Math.max(criticUpdateObserved,update);
+      },onProgress:event=>{
         check();
         if(event.stage==="regression")progress?.(Math.min(event.update,source!.schedule.updates),source!.schedule.updates+source!.schedule.epochs);
       }});
     const {updates,epochs}=source.schedule,total=updates+epochs;
     progress?.(0,total);
+    phase="critic_init";
     const critic=await source.run();check();progress?.(updates,total);
-    const actor=await source.runActorC({onEpoch:event=>{check();progress?.(updates+event.epoch+1,total);}});
+    phase="actor_init";
+    const actor=await source.runActorC({onStage:stage=>{phase=stage;},onEpoch:event=>{
+      check();
+      if(Number.isSafeInteger(event.epoch)&&event.epoch>=0&&event.epoch<80)actorEpochsCompleted=event.epoch+1;
+      progress?.(updates+event.epoch+1,total);
+    }});
     check();
-    await guard.finish();check();
-    const response=validateRpcResponse(source.response(request as unknown as Record<string,unknown>,{
+    phase="device_finalize";await guard.finish();check();
+    phase="response";const response=validateRpcResponse(source.response(request as unknown as Record<string,unknown>,{
       adapter:lease.probe.classification,kernel:critic.counters.kernel,critic:critic.counters.critic,actor:actor.counters,
     }));
     check();return response;
   }catch(error){
     if(cancelled())throw fail("cancelled");
-    if(guard?.reason)throw fail(guard.reason);
+    if(guard?.reason)throw fail(guard.reason,"device_guard");
     if(error instanceof ControlLabBridgeError)throw error;
-    if(error instanceof RVIError)throw fail(error.reason);
     // Pyodide exceptions are not a stable wire format. Never expose raw driver
     // identities or stack traces. Device-specific failures fail closed.
-    throw fail("compute_failed");
+    const {reason,origin}=productTrainingReason(error);
+    throw fail(reason,origin);
   }finally{
     clearInterval(poll);signal.removeEventListener("abort",abort);
     try{source?.close();}finally{try{guard?.close();}finally{lease?.close();}}

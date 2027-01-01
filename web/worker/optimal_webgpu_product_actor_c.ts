@@ -107,7 +107,7 @@ export function validateProductActorCPack(words:Uint32Array,rows:number,clock:nu
 
 export async function runProductActorC<R>(device:Device,inputs:ProductPhysicalInputs,schedule:ProductViSchedule,receipt:Obj,
   reservation:{total_bytes:number;requested_cap:number;profile_cap:number;actor_bytes:number;source_bytes:number;device_limits_checked:boolean;sequential_source_release_required:boolean},
-  coordinator:ProductActorCCoordinator<R>,options:{signal?:AbortSignal;initTimeoutMs?:number;runTimeoutMs?:number;onEpoch?:(r:Result)=>void}={}){
+  coordinator:ProductActorCCoordinator<R>,options:{signal?:AbortSignal;initTimeoutMs?:number;runTimeoutMs?:number;onStage?:(stage:"actor_epoch"|"actor_finalize")=>void;onEpoch?:(r:Result)=>void}={}){
   if(options.signal?.aborted)throw new RVIError("cancelled");
   const layout=prepareProductViLayout(inputs,schedule);
   ensure(schedule.mode==="C"); // RBC must validate its own normalized R/B views.
@@ -182,7 +182,7 @@ export async function runProductActorC<R>(device:Device,inputs:ProductPhysicalIn
       }
     });
     for(let epoch=0;epoch<schedule.epochs;epoch++){
-      check();const order=coordinator.order(epoch);
+      check();options.onStage?.("actor_epoch");const order=coordinator.order(epoch);
       ensure(order.epoch===epoch&&hash(order.digest)&&Array.isArray(order.indices)&&order.indices.length===rows&&
         order.indices.every(v=>Number.isSafeInteger(v)&&v>=0&&v<rows)&&new Set(order.indices).size===rows,"invalid_readback");
       const epochResult=await bounded(timeout,async(wait,verify)=>{
@@ -229,6 +229,7 @@ export async function runProductActorC<R>(device:Device,inputs:ProductPhysicalIn
   ensure(counters.buffersCreated===counters.buffersDestroyed,"closed");
   if(options.signal?.aborted)throw new RVIError("cancelled");
   if(lost)throw new RVIError("device_lost");
+  options.onStage?.("actor_finalize");
   const result=coordinator.finalize();
   return {result,counters,clock,handoff:"validated_host_readback" as const};
 }

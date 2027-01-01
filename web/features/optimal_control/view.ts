@@ -8,7 +8,7 @@ import { MESHLESS_BATTERY_ACTION_LIMITS, MESHLESS_TRAINING_LIMITS, OPTIMAL_CONTR
 import { historyChart, timeCharts, valueChart } from "../../charts/optimal_control_charts.ts";
 import { adaptiveStopNotice } from "./adaptive_status.ts";
 import { optimalTimeoutPolicy } from "./timeout_policy.ts";
-import { adaptiveRefinementText, readAdaptiveRefinementLimit, expressionToWire, numberFrom, numberText, samples } from "./form.ts";
+import { adaptiveRefinementText, readAdaptiveRefinementLimit, readOptionalSimulationHorizon, expressionToWire, numberFrom, numberText, samples } from "./form.ts";
 import { batteryDefaults,batteryLabels,diagnosticActionLabel,diagnosticActionSettings,maximumDiagnosticActions,directMeshlessTraining,meshlessExample,meshlessThermalExample,meshlessOps,meshlessTraining,readBatteryStates,type MeshlessProblem,type MeshlessRecord,type MeshlessResult,type MeshlessProductProvenance,type MeshlessRun as MeshlessResultRun } from "./meshless.ts";
 import { contactMetrics, terminalEvidence } from "./terminal_view.ts";
 import { ActorLossPanel } from "./actor_loss.ts";
@@ -80,7 +80,7 @@ const adaptiveResourceFields:Record<string,string>={
   max_bytes:"limite estimado de memória",
 };
 const budgetNames:Record<string,string>={estimated_bytes:"Ressalva: bytes estimados, não RAM medida",parameters:"Parâmetros",training_points:"Amostras de treino",validation_points:"Amostras de validação",diagnostic_steps:"Passos estimados da bateria"};
-const runReasons:Record<string,string>={observation_complete:"Janela concluída",arrival_timeout:"Prazo encerrado sem chegar",domain_exit:"Saída do domínio",invalid_action:"Comando inválido",no_admissible_action:"Nenhuma ação admissível no catálogo",numerical_failure:"Falha numérica",cancelled:"Cancelada",infrastructure_error:"Erro de infraestrutura"};
+const runReasons:Record<string,string>={simulation_horizon:"Tempo de simulação concluído",observation_complete:"Janela concluída",arrival_timeout:"Prazo encerrado sem chegar",domain_exit:"Saída do domínio",invalid_action:"Comando inválido",no_admissible_action:"Nenhuma ação admissível no catálogo",numerical_failure:"Falha numérica",cancelled:"Cancelada",infrastructure_error:"Erro de infraestrutura"};
 const runNames:Record<string,string>={reached:"Chegou",stayed:"Permanência ininterrupta",outside_time:"Tempo fora do alvo (s)",window_completed:"Janela concluída",final_in_target:"No alvo ao final",max_distance:"Máximo afastamento",first_contact:"Primeiro contato (s)",arrival_time:"Tempo de chegada (s)",cost_until_contact:"Custo até contato",arrival_cost:"Custo de chegada",uninterrupted:"Permanência ininterrupta",out_of_target_time:"Tempo fora do alvo (s)",time_outside:"Tempo fora do alvo (s)",exits:"Saídas",returns:"Retornos",in_target_at_end:"No alvo ao final",max_target_distance:"Máximo afastamento",arrived:"Chegou",observation_complete:"Janela concluída"};
 const describe = (value: string): string => Object.hasOwn(stops,value) ? stops[value] : value;
 const settings: { key: keyof Settings; label: string; initial: number; adaptiveOnly?: boolean }[] = [
@@ -133,12 +133,12 @@ export class OptimalControlView {
   private readonly exampleStatus: HTMLElement;
   private readonly dt: HTMLInputElement;
   private readonly horizon: HTMLInputElement;
+  private readonly meshlessHorizon: HTMLInputElement;
   private readonly step: HTMLInputElement;
   private readonly mode: HTMLSelectElement;
   private readonly meshFields: HTMLElement;
   private readonly approximation: HTMLElement;
   private readonly gridObservation: HTMLElement;
-  private readonly gridObservationOptions: HTMLElement;
   private readonly observationHelp: HTMLElement;
   private readonly valuePanel: HTMLElement;
   private readonly valueAxisX: HTMLSelectElement;
@@ -461,8 +461,9 @@ export class OptimalControlView {
     this.observationHelp=this.el("p");
     this.gridObservation.append(this.el("h4","Observar a política em malha fechada"),this.observationHelp);
     this.initialRows=this.el("div",undefined,"optimal-fields"); this.gridObservation.append(this.initialRows);
-    const obs=this.el("div",undefined,"optimal-fields"); this.gridObservationOptions=obs; this.gridObservation.append(obs);
+    const obs=this.el("div",undefined,"optimal-fields"); this.gridObservation.append(obs);
     this.horizon=this.field(obs,"horizon","Tempo máximo de observação (s)","1",true,32,"horizon");
+    this.meshlessHorizon=this.field(obs,"meshless-horizon","Tempo de simulação (s, opcional)","",true,32);
     this.step=this.field(obs,"step","Subpasso de integração (s, opcional)","",true,32,"step");
     const obsActions=this.el("div",undefined,"panel-actions"); this.gridObservation.append(obsActions);
     this.rollout=this.button(obsActions,"rollout","Simular em malha fechada",()=>void this.simulate(),true);
@@ -555,7 +556,7 @@ export class OptimalControlView {
         return;
       }
       if ((target instanceof this.doc.defaultView!.HTMLElement) &&
-          (this.initialRows.contains(target)||target===this.horizon||target===this.step||target===this.localEnabled)) {
+          (this.initialRows.contains(target)||target===this.horizon||target===this.meshlessHorizon||target===this.step||target===this.localEnabled)) {
         this.lastObservation=undefined; this.latestTrace=undefined; this.observationView.replaceChildren();this.valuePlot.replaceChildren();
         if (this.session) this.draw(this.session.result);
       } else {
@@ -675,6 +676,7 @@ export class OptimalControlView {
     this.gridType.value=problem.grid.kind??"uniform";
     this.profile.value=problem.grid.profile??((this.doc.defaultView?.innerWidth??900)<700?"mobile":"desktop");
     this.dt.value=numberText(problem.dt); this.horizon.value=numberText(observation?.horizon??2);
+    this.meshlessHorizon.value="";
     this.step.value=observation?.step==null?"":numberText(observation.step);
     this.revision=problem.model_revision??0;
     for(const item of settings) {
@@ -784,9 +786,12 @@ export class OptimalControlView {
     this.solve.disabled=this.busy; this.prepare.disabled=this.busy; this.cancel.disabled=!this.busy;
     this.rollout.disabled=this.busy||!(this.isMeshless()?this.meshlessResult?.weights:this.session?.token);
     this.gridObservation.hidden=epi&&this.isMeshless();
-    this.gridObservationOptions.hidden=this.isMeshless();
+    this.horizon.parentElement!.hidden=this.isMeshless();
+    this.step.parentElement!.hidden=this.isMeshless();
+    this.meshlessHorizon.parentElement!.hidden=!this.isMeshless();
+    this.diagnosticFields.set("horizon",this.isMeshless()?this.meshlessHorizon:this.horizon);
     this.observationHelp.textContent=this.isMeshless()
-      ?"Simulação avulsa com a política treinada, usando a regra, prazo de chegada, janela e subpassos do último ensaio. Não altera a bateria obrigatória nem retreina."
+      ?"Simulação avulsa com a política treinada. Informe o tempo total de simulação ou deixe em branco para usar o prazo de chegada e a janela do último ensaio. A retenção do comando e os subpassos são os do ensaio; não altera a bateria obrigatória nem retreina."
       :"A simulação escolhe a ação gulosa no catálogo a partir do valor calculado e mantém o comando até a próxima amostra. Não resolve a HJB de novo.";
     this.refreshValuePanel();
     this.recordButton.disabled=this.busy||!(epi?!!this.epiRecord:this.isMeshless()?this.meshlessPrepared:this.prepared);
@@ -1553,11 +1558,11 @@ export class OptimalControlView {
   private async simulateMeshless():Promise<void>{
     const result=this.meshlessResult,identity=this.meshlessIdentity;
     if(this.busy||!result?.weights||!result.problem||!identity||!this.current(identity))return;
-    const problem=result.problem;let initial_state:number[];
-    try{initial_state=this.states.map(row=>numberFrom(row.initial));}catch(error){this.failure(error);return;}
+    const problem=result.problem;let initial_state:number[],horizon:number|undefined;
+    try{initial_state=this.states.map(row=>numberFrom(row.initial));horizon=readOptionalSimulationHorizon(this.meshlessHorizon);}catch(error){this.failure(error);return;}
     this.probe=identity;this.busy=true;this.updateControls();this.say("Simulando política sem malha…");
     try{
-      const response=await this.execute("optimal_control.meshless_rollout",{problem,weights:result.weights,initial_state},identity);
+      const response=await this.execute("optimal_control.meshless_rollout",{problem,weights:result.weights,initial_state,...(horizon===undefined?{}:{horizon})},identity);
       if(!response||this.probe!==identity)return;
       const run=(response.result as {trajectory:MeshlessResultRun}).trajectory;
       this.observationView.replaceChildren(this.el("p",`Simulação avulsa: ${runReasons[run.reason]??run.reason}.`));

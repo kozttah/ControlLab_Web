@@ -201,9 +201,24 @@ def diagnose_meshless_policy(
 
 
 def rollout_meshless_policy(
-    problem, actor, critic_weights, initial_state, *, cancelled=None, sim_kernels=None
+    problem, actor, critic_weights, initial_state, *, horizon=None, cancelled=None, sim_kernels=None
 ):
-    """Inspect one arbitrary initial state without changing the diagnostic battery."""
+    """Inspect one arbitrary initial state without changing the diagnostic battery.
+
+    An explicit horizon is an absolute observation duration, not a new arrival
+    deadline or post-contact window. The diagnostic battery keeps its semantics.
+    """
+    if horizon is not None:
+        if (
+            isinstance(horizon, bool)
+            or not isinstance(horizon, (int, float))
+            or not np.isfinite(horizon)
+            or horizon <= 0
+        ):
+            raise ValidationError("Informe um tempo de simulação positivo e finito.")
+        ratio = horizon / problem.dt
+        if not np.isfinite(ratio) or ratio > 4096:
+            raise ResourceLimitError("A simulação excede 4096 intervalos de comando.")
     x = np.asarray(initial_state, dtype=float)
     if (
         x.shape != (len(problem.states),)
@@ -233,6 +248,7 @@ def rollout_meshless_policy(
         cancelled=cancelled,
         sim_kernels=sim_kernels,
         allow_initial_contact=True,
+        horizon=horizon,
     )
     if not result["rows"] or result["rows"][0]["stop_reason"] == "cancelled":
         raise CancelledError("Simulação avulsa cancelada.")
@@ -263,6 +279,7 @@ def _diagnose_meshless(
     cancelled=None,
     sim_kernels=None,
     allow_initial_contact=False,
+    horizon=None,
 ):
     cancel = cancelled or (lambda: False)
     problem = resolve_meshless_terminal(problem, cancelled=cancelled)
@@ -276,6 +293,7 @@ def _diagnose_meshless(
     partial = False
     decision_count = 0
     decision_seconds = 0.0
+    horizon_holds = max(1, ceil(horizon / problem.dt)) if horizon is not None else None
     for j, initial in enumerate(spec.initial_states):
         if cancel():
             partial = True
@@ -295,17 +313,28 @@ def _diagnose_meshless(
         phase_elapsed = 0.0
         post_steps = 0
         while True:
-            phase_limit = spec.arrival_timeout if first is None else spec.post_contact_window
-            remaining = phase_limit - phase_elapsed
-            if remaining <= 0.0:
-                if first is not None and post_steps:
-                    reason = "observation_complete"
-                elif first is not None:
-                    reason = "numerical_failure"
-                break
-            step = min(problem.dt, remaining)
-            next_t = t + step
-            next_elapsed = phase_limit if step == remaining else phase_elapsed + step
+            if horizon is not None:
+                if t >= horizon:
+                    reason = "simulation_horizon"
+                    break
+                # Schedule nominal holds from the origin; only the last hold
+                # is shortened, avoiding cumulative rounding or an extra hold.
+                hold_index = len(actions) + 1
+                next_t = horizon if hold_index == horizon_holds else hold_index * problem.dt
+                step = problem.dt if next_t < horizon else min(problem.dt, horizon - t)
+                next_elapsed = phase_elapsed + step
+            else:
+                phase_limit = spec.arrival_timeout if first is None else spec.post_contact_window
+                remaining = phase_limit - phase_elapsed
+                if remaining <= 0.0:
+                    if first is not None and post_steps:
+                        reason = "observation_complete"
+                    elif first is not None:
+                        reason = "numerical_failure"
+                    break
+                step = min(problem.dt, remaining)
+                next_t = t + step
+                next_elapsed = phase_limit if step == remaining else phase_elapsed + step
             if (
                 not np.isfinite(next_t)
                 or next_t <= t
@@ -322,13 +351,16 @@ def _diagnose_meshless(
                 local is not None and problem.terminal_lqr.use_local_lqr and _inside(problem, x)
             )
             if catalog and not local_active:
+                # The policy selects a command for its nominal hold. An
+                # observation ending mid-hold must not change that decision.
+                selection_step = problem.dt if horizon is not None else step
                 best = None
                 best_score = float("inf")
                 try:
                     batch = (
                         None
                         if sim is None
-                        else sim.meshless(model, x, catalog, step, spec.substeps, True)
+                        else sim.meshless(model, x, catalog, selection_step, spec.substeps, True)
                     )
                     for i, command in enumerate(catalog):
                         if cancel():
@@ -342,7 +374,7 @@ def _diagnose_meshless(
                                 command,
                                 substeps=spec.substeps,
                                 stop_at_target=False,
-                                duration=step,
+                                duration=selection_step,
                                 accumulate_cost=True,
                                 cancel_check=cancel,
                             )
@@ -372,6 +404,24 @@ def _diagnose_meshless(
                     reason = "no_admissible_action"
                     break
                 u, tr = best
+                if step != selection_step:
+                    try:
+                        tr = (
+                            sim.meshless(model, x, [u], step, spec.substeps, True)[0]
+                            if sim is not None
+                            else model.transition(
+                                x,
+                                u,
+                                substeps=spec.substeps,
+                                stop_at_target=False,
+                                duration=step,
+                                accumulate_cost=True,
+                                cancel_check=cancel,
+                            )
+                        )
+                    except CancelledError:
+                        partial, reason = True, "cancelled"
+                        break
             else:
                 try:
                     u = np.asarray(local.action(x) if local_active else actor(x), dtype=float)
@@ -428,7 +478,14 @@ def _diagnose_meshless(
                 returns += int(not was_inside and inside)
                 outside += step if not inside else 0.0
             was_inside = inside
-        complete = first is not None and reason == "observation_complete"
+        complete = first is not None and (
+            reason == "observation_complete"
+            or (
+                horizon is not None
+                and reason == "simulation_horizon"
+                and phase_elapsed >= spec.post_contact_window
+            )
+        )
         rows.append(
             dict(
                 initial_state=list(initial),

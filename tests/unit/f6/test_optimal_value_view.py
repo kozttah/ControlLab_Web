@@ -105,3 +105,38 @@ def test_single_rollout_enumeration_never_calls_actor():
     row = rollout_meshless_policy(p, actor, weights, [0.3] * 6)
     assert row["stop_reason"] == "arrival_timeout"
     assert row["actions"] == [[0.0]] * 4
+
+
+def test_explicit_single_rollout_horizon_preserves_battery_and_contact_metrics():
+    p = _case(6)
+    original = p.test_battery
+    # Constant zero dynamics with arbitrary initial state, including target.
+    row = rollout_meshless_policy(p, lambda x: np.array([0.0]), None, [0.3] * 6, horizon=1.3)
+    assert row["reason"] == "simulation_horizon"
+    assert row["times"] == [0.0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.3]
+    assert not row["reached"] and not row["stayed"]
+    short = rollout_meshless_policy(p, lambda x: np.array([0.0]), None, [0.0] * 6, horizon=0.3)
+    assert short["arrival_time"] == 0 and short["times"][-1] == 0.3
+    assert not short["window_completed"] and not short["stayed"]
+    long = rollout_meshless_policy(p, lambda x: np.array([0.0]), None, [0.0] * 6, horizon=0.8)
+    assert long["window_completed"] and long["stayed"] and long["times"][-1] == 0.8
+    assert p.test_battery == original
+
+
+def test_partial_observation_hold_preserves_nominal_enumeration_command():
+    p = _case(6)
+    p.test_battery = Battery(((-0.5,) * 6, (0.5,) * 6), 1.0, 0.5, 1, 10, "enumeration")
+    p.dynamics_at = lambda x, u: np.array([u[0], 0.0, 0.0, 0.0, 0.0, 0.0])
+    p.cost_at = lambda x, u: 1.0 + 10.0 * u[0] ** 2
+    weights = {
+        "weights": [[[0.0]] * 6, [[0.0]]],
+        "biases": [[0.0], [3.0]],
+    }
+    # Full hold reaches the target with u=-1, winning despite the higher
+    # effort cost. Scoring only a short interval would pick u=0.
+    initial = [0.3] + [0.0] * 5
+    full = rollout_meshless_policy(p, None, weights, initial, horizon=0.25)
+    short = rollout_meshless_policy(p, None, weights, initial, horizon=0.05)
+    assert full["actions"] == short["actions"] == [[-1.0]]
+    np.testing.assert_allclose(short["states"][-1], [0.25] + [0.0] * 5)
+    assert short["times"][-1] == 0.05 and short["reason"] == "simulation_horizon"

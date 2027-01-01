@@ -298,3 +298,39 @@ def test_post_training_view_and_rollout_use_snapshot_without_retraining():
         },
     )
     assert invalid["error"]["code"] == "VALIDATION_ERROR"
+
+
+def test_post_training_rollout_optional_absolute_horizon():
+    from control_lab.core.meshless import MeshlessProblem
+
+    p = problem()
+    p["dynamics"] = ["0"] * 6
+    parsed = MeshlessProblem.from_dict(p)
+
+    def network(hidden, outputs):
+        dims = list(itertools.pairwise((6, *hidden, outputs)))
+        return {
+            "weights": [[[0.0] * b for _ in range(a)] for a, b in dims],
+            "biases": [[0.0] * b for _, b in dims],
+        }
+
+    weights = {
+        "synthesis_hash": parsed.synthesis_hash,
+        "actor": network(parsed.actor_hidden_layers, 1),
+        "critic": network(parsed.critic_hidden_layers, 1),
+    }
+    body = {"problem": p, "weights": weights, "initial_state": [0.3] * 6}
+    baseline = request(PREFIX + "rollout", body)
+    assert baseline["status"] in ("success", "warning"), baseline
+    assert baseline["result"]["trajectory"]["reason"] == "arrival_timeout"
+    custom = request(PREFIX + "rollout", {**body, "horizon": 0.25})
+    assert custom["status"] in ("success", "warning"), custom
+    result = custom["result"]
+    assert result["weights_hash"] == baseline["result"]["weights_hash"]
+    assert result["trajectory"]["times"] == [0.0, 0.1, 0.2, 0.25]
+    assert result["trajectory"]["reason"] == "simulation_horizon"
+    for value in (0, -1, True, "1", None):
+        invalid = request(PREFIX + "rollout", {**body, "horizon": value})
+        assert invalid["error"]["code"] == "VALIDATION_ERROR", invalid
+    too_long = request(PREFIX + "rollout", {**body, "horizon": 410})
+    assert too_long["error"]["code"] == "RESOURCE_LIMIT", too_long

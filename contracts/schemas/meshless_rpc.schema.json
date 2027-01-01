@@ -68,7 +68,8 @@
         "problem": {"type": "object"},
         "weights": {"type": "object", "required": ["synthesis_hash", "actor", "critic"]},
         "initial_state": {"type": "array", "minItems": 6, "maxItems": 20,
-                          "items": {"type": "number"}}
+                          "items": {"type": "number"}},
+        "horizon": {"type": "number", "exclusiveMinimum": 0}
       }
     }
   }

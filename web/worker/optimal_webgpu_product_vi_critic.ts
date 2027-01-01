@@ -33,6 +33,7 @@ export interface ProductCriticOptions {
   signal?:AbortSignal;
   initTimeoutMs?:number;
   runTimeoutMs?:number;
+  onStage?:(stage:"teacher"|"regression"|"critic_commit"|"final_teacher"|"critic_finalize",update:number)=>void;
   onProgress?:(event:Readonly<{stage:"teacher"|"regression"|"final_teacher";update:number;progress:Progress}>)=>void;
 }
 const requireThat=(ok:unknown,reason:"unsupported_profile"|"resource_limit"|"invalid_readback"="unsupported_profile")=>{
@@ -100,7 +101,7 @@ export async function runProductViCritic<Receipt>(
     check();options.onProgress?.(Object.freeze({stage,update,progress:{...p}}));check();
   };
   const teach=async(full:boolean,ordinal:number)=>{
-    check();await trainer.beginTeacher();
+    check();options.onStage?.(full?"teacher":"final_teacher",ordinal);await trainer.beginTeacher();
     const n=SHAPE.train,s=n+SHAPE.validation,c=SHAPE.capacity;
     let progress:Progress|undefined,chunks=0;
     for(const [start,end] of full?[[0,n],[n,s]]:[[0,n]]){
@@ -134,13 +135,13 @@ export async function runProductViCritic<Receipt>(
         break;
       }
       requireThat(decision.status==="train"&&digest(decision.digest)&&Array.isArray(decision.indices)&&decision.indices.length===p.active,"invalid_readback");
-      trainer.setPermutation([...decision.indices]);
+      options.onStage?.("regression",ordinal);trainer.setPermutation([...decision.indices]);
       const batches=Math.ceil(p.active/SHAPE.batch);
       for(let j=0,b=0;j<p.active;j+=SHAPE.batch){
         check();await trainer.minibatch(j,Math.min(SHAPE.batch,p.active-j));b++;
         if(b%5===0||b===batches)notify("regression",ordinal,await trainer.progress(false));
       }
-      const pack=await trainer.checkpoint();check();
+      options.onStage?.("critic_commit",ordinal);const pack=await trainer.checkpoint();check();
       requireThat(pack.clock===checkpoint.clock+batches,"invalid_readback");
       checkpoint=readCheckpoint(coordinator.commit(ticket,pack.bytes.slice(),decision.digest),ordinal,pack.clock);
       network=new Float32Array(3*SHAPE.criticParams);
@@ -154,6 +155,7 @@ export async function runProductViCritic<Receipt>(
     // F1 validates actual progress against the original raw teacher. On
     // plateau it must retain S-row progress, rather than fabricating a scan.
     const boundary=copyTeacher(finalBoundary!,final.processed);
+    options.onStage?.("critic_finalize",checkpoint.update);
     const receipt=coordinator.finish(Object.freeze({...final}),boundary,network.slice());
     check();
     output={checkpoint,receipt,stopReason:stopped?"validation_target_tolerance":"updates"};

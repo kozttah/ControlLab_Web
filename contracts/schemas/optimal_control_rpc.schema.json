@@ -28,10 +28,25 @@
         "horizon": {"type": "number", "minimum": 0},
         "step": {"type": "number", "exclusiveMinimum": 0}
       }
+    },
+    "value_view": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["problem", "solution_token", "axes", "mode", "fixed_state"],
+      "properties": {
+        "problem": {"$ref": "optimal_control_record.schema.json#/$defs/problem"},
+        "solution_token": {"type": "string", "pattern": "^[0-9a-f]{48}$"},
+        "axes": {"type": "array", "minItems": 2, "maxItems": 2, "uniqueItems": true,
+                 "items": {"type": "integer", "minimum": 0, "maximum": 4}},
+        "mode": {"enum": ["section", "projection"]},
+        "fixed_state": {"type": "array", "minItems": 2, "maxItems": 5,
+                        "items": {"type": "number"}}
+      }
     }
   },
   "oneOf": [
     {"$ref": "#/$defs/problem_only"},
-    {"$ref": "#/$defs/rollout"}
+    {"$ref": "#/$defs/rollout"},
+    {"$ref": "#/$defs/value_view"}
   ]
 }

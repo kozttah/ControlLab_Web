@@ -45,6 +45,31 @@
         "profile": {"enum": ["mobile", "desktop"]},
         "weights": {"type": "object", "required": ["synthesis_hash", "actor", "critic"]}
       }
+    },
+    "value_view": {
+      "type": "object",
+      "required": ["problem", "weights", "axes", "mode", "fixed_state"],
+      "additionalProperties": false,
+      "properties": {
+        "problem": {"type": "object"},
+        "weights": {"type": "object", "required": ["synthesis_hash", "actor", "critic"]},
+        "axes": {"type": "array", "minItems": 2, "maxItems": 2, "uniqueItems": true,
+                 "items": {"type": "integer", "minimum": 0, "maximum": 19}},
+        "mode": {"enum": ["section", "projection"]},
+        "fixed_state": {"type": "array", "minItems": 6, "maxItems": 20,
+                        "items": {"type": "number"}}
+      }
+    },
+    "rollout": {
+      "type": "object",
+      "required": ["problem", "weights", "initial_state"],
+      "additionalProperties": false,
+      "properties": {
+        "problem": {"type": "object"},
+        "weights": {"type": "object", "required": ["synthesis_hash", "actor", "critic"]},
+        "initial_state": {"type": "array", "minItems": 6, "maxItems": 20,
+                          "items": {"type": "number"}}
+      }
     }
   }
 }

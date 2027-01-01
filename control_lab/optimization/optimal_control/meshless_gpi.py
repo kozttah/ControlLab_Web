@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from itertools import product
 from math import ceil
 from time import perf_counter, perf_counter_ns
@@ -199,6 +200,45 @@ def diagnose_meshless_policy(
     )
 
 
+def rollout_meshless_policy(
+    problem, actor, critic_weights, initial_state, *, cancelled=None, sim_kernels=None
+):
+    """Inspect one arbitrary initial state without changing the diagnostic battery."""
+    x = np.asarray(initial_state, dtype=float)
+    if (
+        x.shape != (len(problem.states),)
+        or not np.isfinite(x).all()
+        or np.any(x < np.array([s.lower for s in problem.states]))
+        or np.any(x > np.array([s.upper for s in problem.states]))
+    ):
+        raise ValidationError("Condição inicial da simulação fora do domínio.")
+    terminal = problem.terminal_lqr
+    if terminal is not None and any(x[i] != terminal.point[i] for i in terminal.constant_indices):
+        raise ValidationError("Use na partida as referências constantes da trimagem.")
+    if cancelled is not None and cancelled():
+        raise CancelledError("Simulação avulsa cancelada.")
+    problem = resolve_meshless_terminal(problem, cancelled=cancelled)
+    spec = replace(problem.test_battery, initial_states=(tuple(x),))
+    model = MeshlessModel.from_problem(problem)
+    critic = None
+    if spec.action_selection == "enumeration":
+        critic = _network_from_weights(problem, model, "critic", critic_weights)
+        actor = None
+    result = _diagnose_meshless(
+        problem,
+        actor,
+        spec,
+        critic=critic,
+        model=model,
+        cancelled=cancelled,
+        sim_kernels=sim_kernels,
+        allow_initial_contact=True,
+    )
+    if not result["rows"] or result["rows"][0]["stop_reason"] == "cancelled":
+        raise CancelledError("Simulação avulsa cancelada.")
+    return result["rows"][0]
+
+
 def _enumeration_catalog(problem, model, points):
     inputs = len(model.action_lower)
     if points not in (3, 5) or points**inputs > 81:
@@ -222,6 +262,7 @@ def _diagnose_meshless(
     progress=None,
     cancelled=None,
     sim_kernels=None,
+    allow_initial_contact=False,
 ):
     cancel = cancelled or (lambda: False)
     problem = resolve_meshless_terminal(problem, cancelled=cancelled)
@@ -242,7 +283,9 @@ def _diagnose_meshless(
         x = np.asarray(initial, dtype=float)
         t = cost = outside = 0.0
         max_distance = _dist(problem, x)
-        first = 0.0 if local is not None and _inside(problem, x) else None
+        first = (
+            0.0 if (local is not None or allow_initial_contact) and _inside(problem, x) else None
+        )
         actions, states, times = [], [x.tolist()], [0.0]
         exits = returns = 0
         was_inside = first is not None

@@ -6,12 +6,15 @@ export const OPTIMAL_CONTROL_OPERATIONS = {
   prepare: "optimal_control.prepare",
   solve: "optimal_control.solve",
   rollout: "optimal_control.rollout",
+  valueView: "optimal_control.value_view",
 } as const;
 
 export const MESHLESS_OPERATIONS = {
   prepare: "optimal_control.meshless_prepare",
   train: "optimal_control.meshless_train",
   diagnose: "optimal_control.meshless_diagnose",
+  valueView: "optimal_control.meshless_value_view",
+  rollout: "optimal_control.meshless_rollout",
 } as const;
 export const MESHLESS_TRAINING_LIMITS = {
   legacyMaxActions: 4,
@@ -123,7 +126,8 @@ export type MeshlessProgress = { kind: "meshless_train" | "meshless_diagnose"; c
 export interface MeshlessProgressEvent { request_id: string; progress: MeshlessProgress; }
 export function isMeshlessOperation(operation: string): operation is MeshlessOperation {
   return operation === MESHLESS_OPERATIONS.prepare || operation === MESHLESS_OPERATIONS.train ||
-    operation === MESHLESS_OPERATIONS.diagnose;
+    operation === MESHLESS_OPERATIONS.diagnose || operation === MESHLESS_OPERATIONS.valueView ||
+    operation === MESHLESS_OPERATIONS.rollout;
 }
 export function parseMeshlessProgress(value: unknown, operation: string): MeshlessProgress | undefined {
   if (!isPlainObject(value)) return undefined;
@@ -140,7 +144,8 @@ export type OptimalControlOperation = typeof OPTIMAL_CONTROL_OPERATIONS[keyof ty
 
 export function isOptimalControlOperation(operation: string): operation is OptimalControlOperation {
   return operation === OPTIMAL_CONTROL_OPERATIONS.prepare || operation === OPTIMAL_CONTROL_OPERATIONS.solve ||
-    operation === OPTIMAL_CONTROL_OPERATIONS.rollout || isMeshlessOperation(operation);
+    operation === OPTIMAL_CONTROL_OPERATIONS.rollout || operation === OPTIMAL_CONTROL_OPERATIONS.valueView ||
+    isMeshlessOperation(operation);
 }
 
 export interface OptimalControlVariableDto { name: string; lower: number; upper: number; unit?: string; }
@@ -220,6 +225,47 @@ export interface OptimalControlProblemPayload<Target extends OptimalControlTarge
 }
 export interface OptimalControlObservationDto { initial_state: number[]; horizon: number; step?: number; }
 export interface OptimalControlRolloutPayload<Target extends OptimalControlTargetDto = OptimalControlBoxTargetDto> extends OptimalControlProblemPayload<Target>, OptimalControlObservationDto { solution_token: string; }
+
+/** Observation RPCs consume the trained policy; they do not select a training engine. */
+export type OptimalValueViewModeDto = "section" | "projection";
+export interface OptimalValueViewSettingsDto {
+  axes: [number, number];
+  mode: OptimalValueViewModeDto;
+  fixed_state: number[];
+}
+export interface OptimalControlValueViewPayload<Target extends OptimalControlTargetDto = OptimalControlBoxTargetDto>
+  extends OptimalValueViewSettingsDto {
+  problem: OptimalControlProblemDto<Target>;
+  solution_token: string;
+}
+export interface MeshlessValueViewPayload<Problem = Record<string, unknown>, Weights = unknown>
+  extends OptimalValueViewSettingsDto {
+  problem: Problem;
+  weights: Weights;
+}
+export interface MeshlessRolloutPayload<Problem = Record<string, unknown>, Weights = unknown> {
+  problem: Problem;
+  weights: Weights;
+  initial_state: number[];
+}
+export interface OptimalValueViewResult extends Record<string, unknown> {
+  plot: NonNullable<OptimalControlSolveResult["plot"]>;
+  axes: [number, number];
+  mode: OptimalValueViewModeDto;
+  approximate: boolean;
+  hidden_samples: number;
+}
+export interface MeshlessRolloutResult extends Record<string, unknown> {
+  trajectory: Record<string, unknown> & { reason: string };
+  weights_hash: string;
+}
+export type OptimalValueViewResponse = TypedRpcResponse<OptimalValueViewResult>;
+export type MeshlessRolloutResponse = TypedRpcResponse<MeshlessRolloutResult>;
+
+export function isOptimalPostTrainingOperation(operation: string): boolean {
+  return operation === OPTIMAL_CONTROL_OPERATIONS.valueView || operation === MESHLESS_OPERATIONS.valueView ||
+    operation === MESHLESS_OPERATIONS.rollout;
+}
 
 export interface OptimalControlSnapshotResult {
   status: "converged" | "partial";

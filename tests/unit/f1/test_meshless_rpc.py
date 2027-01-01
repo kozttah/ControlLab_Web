@@ -236,3 +236,65 @@ def test_enum_diagnoses_frozen_critic_without_actor_then_reopens(stub_train):
     exported = request("io.export_ctrlab", {"project": {}, "meshless_control": snapshot})
     imported = request("io.import_ctrlab", {"bytes_base64": exported["result"]["bytes_base64"]})
     assert imported["result"]["meshless_control"] == snapshot
+
+
+def test_post_training_view_and_rollout_use_snapshot_without_retraining():
+    from copy import deepcopy
+
+    from control_lab.core.meshless import MeshlessProblem
+
+    p = problem()
+    p.update(actor_hidden_layers=[4], critic_hidden_layers=[4])
+    obj = MeshlessProblem.from_dict(p)
+
+    def network(hidden, outputs):
+        dims = list(itertools.pairwise((len(obj.states), *hidden, outputs)))
+        return {
+            "weights": [[[0] * b for _ in range(a)] for a, b in dims],
+            "biases": [[0] * b for _, b in dims],
+        }
+
+    weights = {
+        "synthesis_hash": obj.synthesis_hash,
+        "actor": network(obj.actor_hidden_layers, 1),
+        "critic": network(obj.critic_hidden_layers, 1),
+    }
+    before = deepcopy(weights)
+    payload = {
+        "problem": p,
+        "weights": weights,
+        "axes": [0, 2],
+        "mode": "section",
+        "fixed_state": [0.0] * 6,
+    }
+    view = request(PREFIX + "value_view", payload)
+    assert view["status"] == "warning", view
+    assert view["result"]["axes"] == [0, 2]
+    assert view["result"]["mode"] == "section"
+    invalid = request(PREFIX + "value_view", {**payload, "axes": [2, 2]})
+    assert invalid["error"]["code"] == "VALIDATION_ERROR"
+    stale = request(
+        PREFIX + "value_view", {**payload, "weights": {**weights, "synthesis_hash": "bad"}}
+    )
+    assert stale["error"]["code"] == "VALIDATION_ERROR"
+    rollout = request(
+        PREFIX + "rollout",
+        {
+            "problem": p,
+            "weights": weights,
+            "initial_state": [0.5] * 6,
+        },
+    )
+    assert rollout["status"] == "warning", rollout
+    assert rollout["result"]["trajectory"]["states"][0] == [0.5] * 6
+    assert rollout["result"]["weights_hash"]
+    assert weights == before
+    invalid = request(
+        PREFIX + "rollout",
+        {
+            "problem": p,
+            "weights": weights,
+            "initial_state": [2.0] * 6,
+        },
+    )
+    assert invalid["error"]["code"] == "VALIDATION_ERROR"

@@ -21,7 +21,8 @@ from .meshless import (
     harmonic_tape_bytes_per_row,
     parameter_count,
 )
-from .optimal_control import _invalid, _object
+from .optimal_control import _invalid, _list, _number, _object
+from .rpc_optimal_control import _value_view_args, _value_view_result
 from .optimal_kernel_dispatch import (
     KernelRoute,
     bind_conventional_gn_batches,
@@ -33,6 +34,8 @@ _LOCK = Lock()
 PREPARE = "optimal_control.meshless_prepare"
 TRAIN = "optimal_control.meshless_train"
 DIAGNOSE = "optimal_control.meshless_diagnose"
+VALUE_VIEW = "optimal_control.meshless_value_view"
+ROLLOUT = "optimal_control.meshless_rollout"
 
 
 def _batch_credit(rows: int, width: int) -> int:
@@ -276,6 +279,92 @@ def _prepare_terminal_evidence(
     }
 
 
+def _post_training(
+    req: dict[str, Any],
+    cancel_check: Callable[[], bool] | None,
+) -> dict[str, Any]:
+    """Inspect a trained snapshot without performing or budgeting another training."""
+    from control_lab.io.meshless import validate_meshless_record
+    from control_lab.optimization.optimal_control.terminal_meshless import resolve_meshless_terminal
+
+    viewing = req["operation"] == VALUE_VIEW
+    extras = {"axes", "mode", "fixed_state"} if viewing else {"initial_state"}
+    payload = _object(req["payload"], "payload", {"problem", "weights"} | extras)
+    problem = MeshlessProblem.from_dict(payload.get("problem"))
+    if not _LOCK.acquire(blocking=False):
+        raise ResourceLimitError("Já há um ensaio sem malha em execução neste motor.")
+    try:
+        if cancel_check is not None and cancel_check():
+            raise CancelledError("Inspeção sem malha cancelada.")
+        snapshot = validate_meshless_record(
+            {"problem": problem.to_dict(), "snapshot": payload.get("weights")}
+        )["snapshot"]
+        if snapshot is None:
+            raise _invalid("weights", "Recalcule os pesos para a configuração atual.")
+        if viewing:
+            from control_lab.optimization.optimal_control.value_view import meshless_value_view
+
+            axes, mode, fixed_state = _value_view_args(problem, payload)
+            resolved = resolve_meshless_terminal(problem, cancelled=cancel_check)
+            view = meshless_value_view(
+                resolved, snapshot["critic"], axes, mode, fixed_state, cancelled=cancel_check
+            )
+            result = _value_view_result(view)
+        else:
+            from control_lab.optimization.optimal_control.meshless_gpi import (
+                meshless_actor,
+                rollout_meshless_policy,
+            )
+
+            initial = [
+                _number(v, f"initial_state[{i}]")
+                for i, v in enumerate(
+                    _list(payload.get("initial_state"), "initial_state", len(problem.states))
+                )
+            ]
+            if any(
+                not var.lower <= v <= var.upper
+                for var, v in zip(problem.states, initial, strict=True)
+            ):
+                raise _invalid("initial_state", "A condição inicial deve pertencer ao domínio.")
+            point = problem.terminal_lqr
+            if point is not None and any(
+                initial[i] != point.point[i] for i in point.constant_indices
+            ):
+                raise _invalid("initial_state", "As referências devem coincidir com o equilíbrio.")
+            spec = problem.test_battery
+            holds = math.ceil(spec.arrival_timeout / problem.dt) + math.ceil(
+                spec.post_contact_window / problem.dt
+            )
+            candidates = (
+                spec.action_points ** len(problem.actions)
+                if spec.action_selection == "enumeration"
+                else 0
+            )
+            work = (holds * (1 + candidates) + 1) * spec.substeps * 4
+            max_work = 4_000_000 if problem.profile == "mobile" else 32_000_000
+            if holds > 4096 or work > max_work:
+                raise ResourceLimitError(
+                    "A simulação excede o orçamento. Reduza o horizonte da bateria.",
+                    parameters={"max_steps_per_start": 4096, "max_dynamics_evaluations": max_work},
+                )
+            resolved = resolve_meshless_terminal(problem, cancelled=cancel_check)
+            actor = (
+                meshless_actor(resolved, snapshot["actor"])
+                if spec.action_selection == "actor"
+                else None
+            )
+            run = rollout_meshless_policy(
+                resolved, actor, snapshot["critic"], initial, cancelled=cancel_check
+            )
+            result = {"trajectory": run, "weights_hash": snapshot["weights_hash"]}
+        return _response(req, problem, result, ["meshless_approximation"])
+    except KeyboardInterrupt as exc:
+        raise CancelledError("Inspeção sem malha interrompida.") from exc
+    finally:
+        _LOCK.release()
+
+
 def handle(
     req: dict[str, Any],
     *,
@@ -286,6 +375,8 @@ def handle(
     from .optimal_rust_contract import validate_engine_selection
 
     operation = req["operation"]
+    if operation in (VALUE_VIEW, ROLLOUT):
+        return _post_training(req, cancel_check)
     fields = {"problem", "profile", "engine"} | (
         {"weights"} if operation in (TRAIN, DIAGNOSE) else set()
     )

@@ -36,6 +36,7 @@ import {
   parseMeshlessProgress,
   type MeshlessProgressEvent,
   isOptimalControlOperation,
+  isOptimalPostTrainingOperation,
   optimalControlToken,
   parseOptimalControlProgress,
   type OptimalControlProgressEvent,
@@ -1107,7 +1108,8 @@ export class PyodideWorkerRuntime {
       }
       const optimalSolve = request.operation === OPTIMAL_CONTROL_OPERATIONS.solve;
       if (optimalSolve || request.operation === "io.import_ctrlab") this.optimalControlLease = null;
-      if (request.operation === OPTIMAL_CONTROL_OPERATIONS.rollout) {
+      if (request.operation === OPTIMAL_CONTROL_OPERATIONS.rollout ||
+          request.operation === OPTIMAL_CONTROL_OPERATIONS.valueView) {
         const lease = this.optimalControlLease;
         if (!lease || lease.token !== resolvedPayload.solution_token || lease.projectId !== request.project_id ||
           lease.revision !== request.project_revision) {
@@ -1115,6 +1117,11 @@ export class PyodideWorkerRuntime {
             parameters: { field: "solution_token", requires_recalculation: true },
           });
         }
+      }
+      if (isOptimalPostTrainingOperation(request.operation) && Object.hasOwn(resolvedPayload, "engine")) {
+        throw new ControlLabBridgeError("VALIDATION_ERROR", "A inspeção pós-treino não seleciona motor de síntese.", {
+          parameters: { field: "engine" },
+        });
       }
       if (isOptimalControlOperation(request.operation)) {
         const problem = resolvedPayload.problem;
@@ -1338,7 +1345,8 @@ export class PyodideWorkerRuntime {
             const problem = resolvedPayload.problem;
             // This raw check only avoids loading Wasm on known Python-only paths.
             // Python validates the problem and makes the final dispatch decision.
-            const explicitStages = resolvedPayload.engine === "rust_wasm" && isOptimalControlOperation(request.operation);
+            const explicitStages = resolvedPayload.engine === "rust_wasm" && isOptimalControlOperation(request.operation) &&
+              !isOptimalPostTrainingOperation(request.operation);
             const task = { taskId: request.request_id, signal: { get aborted() {
               return signal.aborted || (interrupt !== undefined && Atomics.load(interrupt, 1) !== 0);
             } } };

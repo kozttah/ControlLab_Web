@@ -137,6 +137,18 @@ export class OptimalControlView {
   private readonly meshFields: HTMLElement;
   private readonly approximation: HTMLElement;
   private readonly gridObservation: HTMLElement;
+  private readonly gridObservationOptions: HTMLElement;
+  private readonly observationHelp: HTMLElement;
+  private readonly valuePanel: HTMLElement;
+  private readonly valueAxisX: HTMLSelectElement;
+  private readonly valueAxisY: HTMLSelectElement;
+  private readonly valueMode: HTMLSelectElement;
+  private readonly valueFixed: HTMLElement;
+  private readonly valueUpdate: HTMLButtonElement;
+  private readonly valuePlot: HTMLElement;
+  private valueFields: HTMLInputElement[] = [];
+  private valueOwner: object | undefined;
+  private latestTrace: Pick<Rollout,"states"> | undefined;
   private readonly trainingMethod: HTMLSelectElement;
   private readonly traditionalMeshlessFields: HTMLElement;
   private readonly engineRow: HTMLElement;
@@ -427,15 +439,27 @@ export class OptimalControlView {
     this.criticView=this.el("div");this.criticView.id="optimal-critic-result";output.prepend(this.criticView);
     this.refitActor=this.button(output,"meshless-refit-actor","Treinar e refinar o ator",()=>void this.checkMeshless("train","actor"));
     this.rerun=this.button(output,"meshless-rerun","Repetir testes sem retreinar",()=>void this.checkMeshless("diagnose"));
-    this.gridObservation.append(this.el("h4","Observar a política em malha fechada"),
-      this.el("p","A simulação escolhe a ação gulosa no catálogo a partir do valor calculado e mantém o comando até a próxima amostra. Não resolve a HJB de novo."));
+    this.observationHelp=this.el("p");
+    this.gridObservation.append(this.el("h4","Observar a política em malha fechada"),this.observationHelp);
     this.initialRows=this.el("div",undefined,"optimal-fields"); this.gridObservation.append(this.initialRows);
-    const obs=this.el("div",undefined,"optimal-fields"); this.gridObservation.append(obs);
+    const obs=this.el("div",undefined,"optimal-fields"); this.gridObservationOptions=obs; this.gridObservation.append(obs);
     this.horizon=this.field(obs,"horizon","Tempo máximo de observação (s)","1",true,32,"horizon");
     this.step=this.field(obs,"step","Subpasso de integração (s, opcional)","",true,32,"step");
     const obsActions=this.el("div",undefined,"panel-actions"); this.gridObservation.append(obsActions);
     this.rollout=this.button(obsActions,"rollout","Simular em malha fechada",()=>void this.simulate(),true);
     this.observationView=this.el("div"); this.observationView.id="optimal-rollout-result"; output.append(this.observationView);
+    this.valuePanel=this.el("section");this.valuePanel.hidden=true;output.append(this.valuePanel);
+    this.valuePanel.append(this.el("h4","Visualizar conjuntos de nível"));
+    const valueOptions=this.el("div",undefined,"optimal-fields");this.valuePanel.append(valueOptions);
+    this.valueAxisX=this.select(valueOptions,"value-axis-x","Eixo horizontal",[]);
+    this.valueAxisY=this.select(valueOptions,"value-axis-y","Eixo vertical",[]);
+    this.valueMode=this.select(valueOptions,"value-mode","Visualização",[["section","Seção (fixar demais estados)"],["projection","Projeção dos conjuntos de nível (mínimo)"]]);
+    this.valueFixed=this.el("div",undefined,"optimal-fields");this.valuePanel.append(this.valueFixed);
+    this.valueUpdate=this.button(this.valuePanel,"value-update","Atualizar gráfico",()=>void this.updateValueView());
+    this.valuePlot=this.el("div");this.valuePanel.append(this.valuePlot);
+    const editView=()=>{this.refreshValueFields();this.valuePlot.replaceChildren();};
+    for(const control of [this.valueAxisX,this.valueAxisY,this.valueMode])control.addEventListener("change",editView);
+    this.valueFixed.addEventListener("input",()=>this.valuePlot.replaceChildren());
     const workspace=this.section("Registro no Workspace");
     workspace.append(this.el("p","Use Salvar .ctrlab no cabeçalho para gravar o ensaio. Em malha, a política precisa ser recalculada ao reabrir. Sem malha (incluindo EPI), o ensaio completo guarda os especialistas/pesos e permite simular novamente sem retreinar."));
     const label=this.el("label",undefined,"optimal-toggle");
@@ -486,7 +510,7 @@ export class OptimalControlView {
       if (event.type==="change" && !(target instanceof this.doc.defaultView!.HTMLSelectElement)) return;
       if (target instanceof this.doc.defaultView!.HTMLElement) target.removeAttribute("aria-invalid");
       if (target===example||target===this.configOnly||target===this.shapeStates||target===this.shapeActions||target===this.mode||target===this.engineSelect||
-          (target instanceof this.doc.defaultView!.Node && this.resultView.contains(target))) return;
+          (target instanceof this.doc.defaultView!.Node && (this.resultView.contains(target)||this.valuePanel.contains(target)))) return;
       if (this.isEpi() && target instanceof this.doc.defaultView!.Node && this.epiPanel.root.contains(target)) {
         // Alterações em seletor pós-treino ou entrada de partida extra não invalidam o controlador treinado.
         if (this.epiPanel.postTrainBar.contains(target)) return;
@@ -513,7 +537,7 @@ export class OptimalControlView {
       }
       if ((target instanceof this.doc.defaultView!.HTMLElement) &&
           (this.initialRows.contains(target)||target===this.horizon||target===this.step||target===this.localEnabled)) {
-        this.lastObservation=undefined; this.observationView.replaceChildren();
+        this.lastObservation=undefined; this.latestTrace=undefined; this.observationView.replaceChildren();this.valuePlot.replaceChildren();
         if (this.session) this.draw(this.session.result);
       } else {
         const actorOnly=this.isVi()&&target instanceof this.doc.defaultView!.HTMLElement&&
@@ -736,7 +760,13 @@ export class OptimalControlView {
     this.solve.textContent=this.isGridEpi()?"Treinar EPI em malha":epi?"Treinar EPI em WebGPU":vi?"Treinar crítico":this.isMeshless()?"Treinar e testar em malha fechada":"Calcular política";
     this.rerun.hidden=!this.isMeshless()||epi;this.rerun.disabled=this.busy||!this.meshlessResult?.weights;
     this.solve.disabled=this.busy; this.prepare.disabled=this.busy; this.cancel.disabled=!this.busy;
-    this.rollout.disabled=this.busy||!this.session?.token;
+    this.rollout.disabled=this.busy||!(this.isMeshless()?this.meshlessResult?.weights:this.session?.token);
+    this.gridObservation.hidden=epi&&this.isMeshless();
+    this.gridObservationOptions.hidden=this.isMeshless();
+    this.observationHelp.textContent=this.isMeshless()
+      ?"Simulação avulsa com a política treinada, usando a regra, prazo de chegada, janela e subpassos do último ensaio. Não altera a bateria obrigatória nem retreina."
+      :"A simulação escolhe a ação gulosa no catálogo a partir do valor calculado e mantém o comando até a próxima amostra. Não resolve a HJB de novo.";
+    this.refreshValuePanel();
     this.recordButton.disabled=this.busy||!(epi?!!this.epiRecord:this.isMeshless()?this.meshlessPrepared:this.prepared);
     this.panel.querySelectorAll<HTMLInputElement|HTMLSelectElement>("input, select, textarea, button[data-optimal-pending]").forEach(f=>{ f.disabled=this.busy; });
     this.gn.disabled=this.busy||this.isDirect();
@@ -1013,7 +1043,7 @@ export class OptimalControlView {
     this.shapeStates.replaceChildren(...Array.from({length:maxStates-minStates+1},(_,i)=>{
       const option=this.el("option",String(i+minStates));option.value=option.textContent!;return option;
     }));
-    this.meshFields.hidden=meshless;this.approximation.hidden=!meshless;this.gridObservation.hidden=meshless;
+    this.meshFields.hidden=meshless;this.approximation.hidden=!meshless;this.gridObservation.hidden=meshless&&this.isEpi();
     this.solve.textContent=this.isEpi()?"Treinar EPI em WebGPU":meshless?"Treinar e testar em malha fechada":"Calcular política";
     if(resize){this.trainingMethod.value=meshless?"harmonic_vi":"gpi";
       if(meshless)this.updates.value="160";
@@ -1369,7 +1399,86 @@ export class OptimalControlView {
     }
     this.resultView.replaceChildren(...nodes);
   }
+  private refreshValueFields():void {
+    const axes=[Number(this.valueAxisX.value),Number(this.valueAxisY.value)];
+    for(const [i,field] of this.valueFields.entries())field.parentElement!.hidden=this.valueMode.value==="projection"||axes.includes(i);
+  }
+  private refreshValuePanel():void {
+    const meshless=this.isMeshless();
+    const owner=meshless?this.meshlessResult?.weights:this.session?.token?this.session.result:undefined;
+    const problem=meshless?this.meshlessResult?.problem:this.session?.result.problem;
+    this.valuePanel.hidden=this.isEpi()||!owner||!problem||problem.states.length<2;
+    if(this.valuePanel.hidden){if(this.valueOwner){this.valueOwner=undefined;this.latestTrace=undefined;this.valuePlot.replaceChildren();}return;}
+    if(!problem)return;
+    if(owner!==this.valueOwner){
+      this.valueOwner=owner;this.latestTrace=undefined;this.valuePlot.replaceChildren();
+      if(meshless && this.meshlessResult?.problem){
+        const start=this.meshlessResult.problem.test_battery.initial_states[0];
+        if(start?.length===this.states.length)start.forEach((v,i)=>{this.states[i].initial.value=numberText(v);});
+      }
+      for(const [select,index] of [[this.valueAxisX,0],[this.valueAxisY,1]] as const){
+        select.replaceChildren(...problem.states.map((state,i)=>{const opt=this.el("option",state.name);opt.value=String(i);return opt;}));
+        select.value=String(index);
+      }
+      this.valueFixed.replaceChildren();
+      this.valueFields=problem.states.map((state,i)=>{
+        const center="point" in problem.target?problem.target.point[i]:(problem.target.lower[i]+problem.target.upper[i])/2;
+        return this.field(this.valueFixed,`value-fixed-${i}`,`Fixar ${state.name}`,numberText(center),true,32);
+      });
+    }
+    this.refreshValueFields();this.valueUpdate.disabled=this.busy;
+  }
+  private async updateValueView():Promise<void>{
+    if(this.busy||this.valuePanel.hidden)return;
+    const meshless=this.isMeshless(),problem=meshless?this.meshlessResult?.problem:this.session?.result.problem;
+    const identity=meshless?this.meshlessIdentity:this.session?.identity;
+    if(!problem||!identity||!this.current(identity))return;
+    const axes:[number,number]=[Number(this.valueAxisX.value),Number(this.valueAxisY.value)];
+    if(axes[0]===axes[1]){this.say("Escolha dois estados distintos.");return;}
+    try{
+      const mode=this.valueMode.value==="projection"?"projection":"section";
+      const fixed_state=this.valueFields.map((field,i)=>{
+        const state=problem.states[i];
+        const center="point" in problem.target?problem.target.point[i]:(problem.target.lower[i]+problem.target.upper[i])/2;
+        const v=mode==="projection"||axes.includes(i)?center:numberFrom(field);
+        if(!Number.isFinite(v)||v<state.lower||v>state.upper)throw new Error(`Coordenada fixa de ${state.name} fora do domínio.`);
+        return v;
+      });
+      const proof=identity;this.probe=proof;this.busy=true;this.updateControls();this.say("Calculando visualização sem retreinar…");
+      try{
+        const response=await this.execute(meshless?"optimal_control.meshless_value_view":"optimal_control.value_view",
+          {problem,axes,mode,fixed_state,...(meshless?{weights:this.meshlessResult!.weights}:{solution_token:this.session!.token})},identity);
+        if(response&&this.probe===proof){
+          const result=response.result as {plot:NonNullable<Result["plot"]>;axes:[number,number];mode:"section"|"projection";approximate:boolean;hidden_samples:number};
+          this.valuePlot.replaceChildren(valueChart(this.doc,problem,result.plot,this.latestTrace,false,{axes:result.axes,mode:result.mode,fixedState:fixed_state,approximate:result.approximate,hiddenSamples:result.hidden_samples}));
+          this.say("Visualização atualizada.");
+        }
+      }finally{if(this.probe===proof){this.probe=undefined;this.busy=false;this.updateControls();}}
+    }catch(error){this.failure(error);}
+  }
+  private async simulateMeshless():Promise<void>{
+    const result=this.meshlessResult,identity=this.meshlessIdentity;
+    if(this.busy||!result?.weights||!result.problem||!identity||!this.current(identity))return;
+    const problem=result.problem;let initial_state:number[];
+    try{initial_state=this.states.map(row=>numberFrom(row.initial));}catch(error){this.failure(error);return;}
+    this.probe=identity;this.busy=true;this.updateControls();this.say("Simulando política sem malha…");
+    try{
+      const response=await this.execute("optimal_control.meshless_rollout",{problem,weights:result.weights,initial_state},identity);
+      if(!response||this.probe!==identity)return;
+      const run=(response.result as {trajectory:MeshlessResultRun}).trajectory;
+      this.observationView.replaceChildren(this.el("p",`Simulação avulsa: ${runReasons[run.reason]??run.reason}.`));
+      if(Array.isArray(run.times)&&Array.isArray(run.states)&&Array.isArray(run.actions)){
+        const trace={times:run.times as number[],states:run.states as number[][],actions:run.actions as number[][]};
+        this.latestTrace=trace;this.valuePlot.replaceChildren();
+        this.observationView.append(timeCharts(this.doc,problem,trace,initial_state));
+      }
+      if(pointTarget(problem.target))this.observationView.append(contactMetrics(this.doc,run));
+      this.say("Simulação avulsa concluída.");
+    }catch(error){if(this.probe===identity)this.failure(error);}
+    finally{if(this.probe===identity){this.probe=undefined;this.busy=false;this.updateControls();}}
+  }
   private async simulate():Promise<void> {
+    if(this.isMeshless()){await this.simulateMeshless();return;}
     const session=this.session;
     if(this.busy||!session?.token||!this.current(session.identity))return;
     let observation:Observation;
@@ -1394,7 +1503,7 @@ export class OptimalControlView {
       if(result.detail)nodes.push(this.el("p",result.detail));
       if(result.warnings.includes("near_saturation")) nodes.push(this.el("p","Valor próximo da saturação. Valor finito não certifica chegada."));
       this.observationView.replaceChildren(...nodes,timeCharts(this.doc,session.result.problem,result,observation.initial_state));
-      this.draw(session.result,result); this.say(describe(result.stop_reason));
+      this.latestTrace=result;this.valuePlot.replaceChildren();this.draw(session.result,result); this.say(describe(result.stop_reason));
     }catch(error){
       if(this.probe===proof&&!this.disposed){
         const err=error as {code?:string;parameters?:{requires_recalculation?:boolean}};

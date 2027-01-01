@@ -286,3 +286,36 @@ def test_bounded_history_preserves_level_changes_and_terminal_iteration():
     assert short[0] == history[0] and short[-1] == history[-1]
     indices = {row["i"] for row in short}
     assert all(k - 1 in indices and k in indices for k in range(1000, 9000, 1000))
+
+
+def test_value_view_reuses_solution_and_rejects_invalid_scope():
+    data = solve(problem(two_d=True))["result"]
+    payload = {
+        "problem": data["problem"],
+        "solution_token": data["solution_token"],
+        "axes": [0, 1],
+        "mode": "section",
+        "fixed_state": [0.0, 0.0],
+    }
+    operation = "optimal_control.value_view"
+    reply = call(operation, payload)
+    assert reply["status"] == "success"
+    view = reply["result"]
+    assert view["axes"] == [0, 1]
+    assert view["mode"] == "section"
+    assert len(view["plot"]["values"]) == len(view["plot"]["y"])
+    assert call(operation, payload, project="other")["error"]["parameters"][
+        "requires_recalculation"
+    ]
+    for key, value in (
+        ("axes", [0, 0]),
+        ("axes", [False, 1]),
+        ("axes", [0, 2]),
+        ("mode", "unknown"),
+        ("fixed_state", [0.0]),
+        ("fixed_state", [0.0, 2.0]),
+    ):
+        result = call(operation, {**payload, key: value})
+        assert result["error"]["code"] == "VALIDATION_ERROR"
+    assert call(operation, {**payload, "mode": "projection"})["result"]["mode"] == "projection"
+    assert simulate(data, x=[0.5, 0.0])["status"] == "success"

@@ -44,6 +44,7 @@ from .optimal_control import (
     CONTRACT_VERSION,
     GRID_LIMITS,
     OptimalControlProblem,
+    _count,
     _invalid,
     _list,
     _number,
@@ -114,6 +115,60 @@ def _response(
         error=None,
         fallback_algorithm=req["operation"],
     )
+
+
+def _value_view_args(
+    problem: Any, payload: Mapping[str, Any]
+) -> tuple[tuple[int, int], str, list[float]]:
+    """Validate the axes and state vector before evaluating a stored solution."""
+    n = len(problem.states)
+    if n < 2:
+        raise _invalid("axes", "A visualização requer pelo menos dois estados.")
+    raw_axes = _list(payload.get("axes"), "axes", 2)
+    axes = (
+        _count(raw_axes[0], "axes[0]", 0, n - 1),
+        _count(raw_axes[1], "axes[1]", 0, n - 1),
+    )
+    if axes[0] == axes[1]:
+        raise _invalid("axes", "Escolha dois estados distintos.")
+    mode = payload.get("mode")
+    if mode not in ("section", "projection"):
+        raise _invalid("mode", "Escolha seção ou projeção.")
+    fixed = [
+        _number(v, f"fixed_state[{i}]")
+        for i, v in enumerate(_list(payload.get("fixed_state"), "fixed_state", n))
+    ]
+    if any(not var.lower <= v <= var.upper for var, v in zip(problem.states, fixed, strict=True)):
+        raise _invalid("fixed_state", "Os estados fixos devem pertencer ao domínio.")
+    return axes, str(mode), fixed
+
+
+def _value_view_result(view: dict[str, Any]) -> dict[str, Any]:
+    """Keep metadata separate from the existing plot DTO."""
+    return {
+        "plot": {k: view[k] for k in ("x", "y", "values", "mesh", "interpolation")},
+        **{k: view[k] for k in ("axes", "mode", "approximate", "hidden_samples")},
+    }
+
+
+def _checked_session(
+    req: Mapping[str, Any], payload: Mapping[str, Any], config_hash: str
+) -> _Session:
+    session, token = _SESSION, payload.get("solution_token")
+    if (
+        not isinstance(token, str)
+        or len(token) != 48
+        or session is None
+        or token != session.token
+        or session.project_id != req["project_id"]
+        or session.project_revision != req["project_revision"]
+        or session.config_hash != config_hash
+    ):
+        raise ValidationError(
+            "Resultado ausente, alterado ou não verificado para esta configuração. Recalcule.",
+            parameters={"field": "solution_token", "requires_recalculation": True},
+        )
+    return session
 
 
 def _plot(problem: OptimalControlProblem, tr: Transport, solution: PolicySolution) -> dict | None:
@@ -610,20 +665,7 @@ def _rollout(
     route: KernelRoute,
     explicit_engine: bool,
 ) -> dict[str, Any]:
-    session, token = _SESSION, payload.get("solution_token")
-    if (
-        not isinstance(token, str)
-        or len(token) != 48
-        or session is None
-        or token != session.token
-        or session.project_id != req["project_id"]
-        or session.project_revision != req["project_revision"]
-        or session.config_hash != config_hash
-    ):
-        raise ValidationError(
-            "Resultado ausente, alterado ou não verificado para esta configuração. Recalcule.",
-            parameters={"field": "solution_token", "requires_recalculation": True},
-        )
+    session = _checked_session(req, payload, config_hash)
     x0 = [
         _number(v, f"initial_state[{i}]")
         for i, v in enumerate(
@@ -861,16 +903,39 @@ def handle(
 
     operation = req["operation"]
     is_rollout = operation == "optimal_control.rollout"
+    is_value_view = operation == "optimal_control.value_view"
     fields = (
         {"problem", "solution_token", "initial_state", "horizon", "step", "engine"}
         if is_rollout
         else {"problem", "engine"}
     )
+    if is_value_view:
+        fields = {"problem", "solution_token", "axes", "mode", "fixed_state"}
     payload = _object(req["payload"], "payload", fields)
     explicit_engine = "engine" in payload and payload["engine"] is not None
     engine_requested = validate_engine_selection(payload.get("engine"), default="python")
     problem = OptimalControlProblem.from_dict(payload.get("problem"))
     normalized, config_hash = _identity(problem)
+    if is_value_view:
+        from control_lab.optimization.optimal_control.value_view import mesh_value_view
+
+        if not _LOCK.acquire(blocking=False):
+            raise ResourceLimitError("Já há um ensaio de controle ótimo neste motor.")
+        try:
+            session = _checked_session(req, payload, config_hash)
+            axes, mode, fixed_state = _value_view_args(problem, payload)
+            result = mesh_value_view(
+                problem,
+                session.transport,
+                session.solution,
+                axes,
+                mode,
+                fixed_state,
+                cancelled=cancel_check,
+            )
+            return _response(req, problem, _value_view_result(result))
+        finally:
+            _LOCK.release()
     route = resolve_kernel_route(
         operation,
         engine_requested,

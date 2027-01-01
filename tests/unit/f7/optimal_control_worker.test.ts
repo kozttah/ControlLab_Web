@@ -569,3 +569,35 @@ test("adaptive null refinement limit goes through Worker unchanged", async () =>
     f.client.dispose();
   }
 });
+
+test("post-training views preserve the active lease and meshless snapshots", async () => {
+  const f = fakeWorker();
+  const grid = {...problem, states: [...problem.states, {name:"y",lower:-1,upper:1}]};
+  const meshless = { states: Array.from({length:6}, (_, i) => ({name:`x${i}`})) };
+  const weights = {actor:[1,2],critic:[3,4],weights_hash:"a".repeat(64)};
+  const settings = {axes:[0,1], mode:"projection", fixed_state:[0,0]};
+  try {
+    const solved = await f.client.execute(request(OPS.solve,{problem:grid}),{commitOnSuccess:false});
+    const solution_token = solved.result!.solution_token;
+    for (let i=0;i<2;i++) {
+      const view = request(OPS.valueView,{problem:grid, solution_token, ...settings});
+      assert.equal((await f.client.execute(view,{commitOnSuccess:false})).status,"success");
+      assert.deepEqual(f.dispatched.find(row=>row.request_id===view.request_id)?.payload,view.payload);
+    }
+    const wrong = request(OPS.valueView,{problem:grid,solution_token:"b".repeat(48),...settings});
+    assert.equal((await f.client.execute(wrong,{commitOnSuccess:false})).error?.parameters?.requires_recalculation,true);
+    const engine = request(OPS.valueView,{problem:grid,solution_token,...settings,engine:"rust_wasm"});
+    assert.equal((await f.client.execute(engine,{commitOnSuccess:false})).error?.parameters?.field,"engine");
+    const calls = [
+      request(MESH.valueView,{problem:meshless,weights,...settings,fixed_state:Array(6).fill(0)}),
+      request(MESH.rollout,{problem:meshless,weights,initial_state:Array(6).fill(.5)}),
+    ];
+    for (const call of calls) {
+      assert.equal((await f.client.execute(call,{commitOnSuccess:false})).status,"success");
+      assert.deepEqual(f.dispatched.find(row=>row.request_id===call.request_id)?.payload,call.payload);
+    }
+    await f.client.execute(request("io.import_ctrlab",{bytes_base64:"test"}),{commitOnSuccess:false});
+    const stale = request(OPS.valueView,{problem:grid,solution_token,...settings});
+    assert.equal((await f.client.execute(stale,{commitOnSuccess:false})).error?.parameters?.requires_recalculation,true);
+  } finally { f.client.dispose(); }
+});

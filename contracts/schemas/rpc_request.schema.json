@@ -35,6 +35,18 @@
     {
       "if": {"properties": {"operation": {"const": "optimal_control.meshless_diagnose"}}},
       "then": {"properties": {"payload": {"$ref": "meshless_rpc.schema.json#/$defs/diagnose"}}}
+    },
+    {
+      "if": {"properties": {"operation": {"const": "optimal_control.value_view"}}},
+      "then": {"properties": {"payload": {"$ref": "optimal_control_rpc.schema.json#/$defs/value_view"}}}
+    },
+    {
+      "if": {"properties": {"operation": {"const": "optimal_control.meshless_value_view"}}},
+      "then": {"properties": {"payload": {"$ref": "meshless_rpc.schema.json#/$defs/value_view"}}}
+    },
+    {
+      "if": {"properties": {"operation": {"const": "optimal_control.meshless_rollout"}}},
+      "then": {"properties": {"payload": {"$ref": "meshless_rpc.schema.json#/$defs/rollout"}}}
     }
   ],
   "properties": {

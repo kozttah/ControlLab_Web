@@ -101,15 +101,32 @@ export function historyChart(doc: Document, history: History[]): HTMLElement {
   return box;
 }
 
-export function valueChart(doc: Document, problem: Problem, data: NonNullable<Result["plot"]>, rollout?: Rollout, showMesh = false): HTMLElement {
-  const [stateX,stateY] = problem.states;
-  const title = "Função valor harmônica em 2D";
+export type ValueChartView = { axes: readonly [number, number]; mode: "section" | "projection"; fixedState: readonly number[]; approximate: boolean; hiddenSamples: number };
+export function valueTargetIsVisible(problem: Pick<Problem,"states"|"target">, view?: ValueChartView): boolean {
+  if(!view || view.mode==="projection") return true;
+  const spec=problem.target;
+  const lo="point" in spec?spec.point:spec.lower;
+  const hi="point" in spec?spec.point:spec.upper;
+  return problem.states.every((_,i)=>view.axes.includes(i)||(view.fixedState[i]>=lo[i]&&view.fixedState[i]<=hi[i]));
+}
+export function valueChart(doc: Document, problem: Pick<Problem,"states"|"target">, data: NonNullable<Result["plot"]>, rollout?: Pick<Rollout,"states">, showMesh = false, view?: ValueChartView): HTMLElement {
+  const [ix,iy]=view?.axes??[0,1];
+  const stateX=problem.states[ix],stateY=problem.states[iy];
+  const title = view ? (view.mode==="section"?"Seção 2D da função valor harmônica":"Projeção 2D dos conjuntos de nível") : "Função valor harmônica em 2D";
   const box = element(doc,"section");
   const meshValues = data.mesh?.values;
   const exactMesh = data.mesh && meshValues?.length === data.mesh.nodes.length ? data.mesh : null;
   const sampled = data.interpolation === "sampled" || (data.mesh !== null && !exactMesh);
   box.append(element(doc,"h4",title),element(doc,"p",
     "Curvas de nível de V̄, em passos de 0,1. Caixa tracejada: alvo; ponto: condição inicial."));
+  if (view?.mode==="projection") box.append(element(doc,"p",view.approximate
+    ? `Projeção aproximada: mínimo amostrado sobre os demais estados (${view.hiddenSamples} amostras por ponto). Não certifica o conjunto projetado.`
+    : "Projeção sem estados ocultos."));
+  if (view?.mode==="section") {
+    const hidden = problem.states.flatMap((st,i)=>i===ix||i===iy?[]:[`${st.name} = ${show(view.fixedState[i])}`]);
+    if(hidden.length) box.append(element(doc,"p",`Estados fixos: ${hidden.join("; ")}.`));
+  }
+  if(view && rollout?.states.length && problem.states.length>2) box.append(element(doc,"p",view.mode==="section"?"Trajetória projetada nos eixos escolhidos; não necessariamente contida na seção.":"Trajetória projetada nos eixos escolhidos."));
   if (sampled) box.append(element(doc,"p",
     "Visualização amostrada para limitar o tamanho do gráfico. A malha usada no cálculo não foi alterada."));
   const attribute = (v: Problem["states"][number]) => v.unit ? `${v.name} (${v.unit})` : v.name;
@@ -158,16 +175,18 @@ export function valueChart(doc: Document, problem: Problem, data: NonNullable<Re
     label.append(check," Mostrar elementos da malha adaptativa"); box.append(label);
   }
   const spec=problem.target;
-  const [a,b] = "point" in spec?spec.point:spec.lower;
-  const [c,d] = "point" in spec?spec.point:spec.upper;
+  const lo="point" in spec?spec.point:spec.lower;
+  const hi="point" in spec?spec.point:spec.upper;
+  const [a,b]=[lo[ix],lo[iy]], [c,d]=[hi[ix],hi[iy]];
+  const targetVisible = valueTargetIsVisible(problem,view);
   const target = { x:x(a)-1, y:y(d)-1, width:Math.max(2,x(c)-x(a)+2), height:Math.max(2,y(b)-y(d)+2), fill:"none" };
-  if ("point" in spec) plot.append(svgNode(doc,"circle",{cx:x(a),cy:y(b),r:5,class:"optimal-target",fill:"none"}));
-  else plot.append(svgNode(doc, "rect", { ...target, stroke:"#fff", "stroke-width":4, opacity:0.85 }),
+  if (targetVisible && "point" in spec) plot.append(svgNode(doc,"circle",{cx:x(a),cy:y(b),r:5,class:"optimal-target",fill:"none"}));
+  else if(targetVisible) plot.append(svgNode(doc, "rect", { ...target, stroke:"#fff", "stroke-width":4, opacity:0.85 }),
     svgNode(doc, "rect", { ...target, class:"optimal-target" }));
   if (rollout?.states.length) {
-    const trace = rollout.states.map(state => [state[0], state[1]] as const);
+    const trace = rollout.states.map(state => [state[ix], state[iy]] as const);
     plot.append(poly(doc,trace,x,y,"optimal-trajectory-halo"), poly(doc,trace,x,y,"optimal-trajectory"));
-    plot.append(svgNode(doc,"circle",{cx:x(rollout.states[0][0]),cy:y(rollout.states[0][1]),r:5,class:"optimal-initial"}));
+    plot.append(svgNode(doc,"circle",{cx:x(rollout.states[0][ix]),cy:y(rollout.states[0][iy]),r:5,class:"optimal-initial"}));
   }
   box.append(svg,chartTable(doc,title,[attribute(stateX),attribute(stateY),"V̄"],rows));
   return box;

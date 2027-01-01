@@ -9,9 +9,10 @@ import { historyChart, timeCharts, valueChart } from "../../charts/optimal_contr
 import { adaptiveStopNotice } from "./adaptive_status.ts";
 import { optimalTimeoutPolicy } from "./timeout_policy.ts";
 import { adaptiveRefinementText, readAdaptiveRefinementLimit, expressionToWire, numberFrom, numberText, samples } from "./form.ts";
-import { batteryDefaults,batteryLabels,diagnosticActionLabel,diagnosticActionSettings,maximumDiagnosticActions,directMeshlessTraining,meshlessExample,meshlessThermalExample,meshlessOps,meshlessTraining,readBatteryStates,type MeshlessProblem,type MeshlessRecord,type MeshlessResult,type MeshlessRun as MeshlessResultRun } from "./meshless.ts";
+import { batteryDefaults,batteryLabels,diagnosticActionLabel,diagnosticActionSettings,maximumDiagnosticActions,directMeshlessTraining,meshlessExample,meshlessThermalExample,meshlessOps,meshlessTraining,readBatteryStates,type MeshlessProblem,type MeshlessRecord,type MeshlessResult,type MeshlessProductProvenance,type MeshlessRun as MeshlessResultRun } from "./meshless.ts";
 import { contactMetrics, terminalEvidence } from "./terminal_view.ts";
 import { ActorLossPanel } from "./actor_loss.ts";
+import { WEBGPU_EXPERIMENTAL, webgpuScope, webgpuOps, webgpuTrainingLayout, meshlessWebgpuThermalExample, webgpuDeterministicLoss, webgpuRefusalText } from "./webgpu_product.ts";
 import { NetworkArchitecture } from "./network_architecture.ts";
 import { meshlessVantExample, vantExampleDescription, vantExampleTitle } from "./vant_longitudinal.ts";
 import { element, show } from "../../app/optimal_control_ui_util.ts";
@@ -198,6 +199,8 @@ export class OptimalControlView {
   private readonly prepare: HTMLButtonElement;
   private readonly cancel: HTMLButtonElement;
   private readonly engineSelect: HTMLSelectElement;
+  private readonly webgpuOption: HTMLOptionElement;
+  private conventionalEngine:OptimalEngineChoice="auto";
   private readonly engineDiagnostic: HTMLElement;
   private lastProvenance: OptimalEngineProvenanceDto | undefined;
   private readonly rollout: HTMLButtonElement;
@@ -240,6 +243,10 @@ export class OptimalControlView {
         title: "Rede térmica não linear 6D · aproximação sem malha", create: meshlessThermalExample,
         description: "Seis zonas trocam calor de forma não linear. Só as zonas 1 e 4 têm atuação direta; as outras respondem pelo acoplamento. Seis partidas, GN desligado.",
       }],
+      ["meshless-webgpu-thermal", {
+        title:"WebGPU experimental · variante térmica acoplada 6D",create:meshlessWebgpuThermalExample,
+        description:"Variante compacta da rede térmica: seis zonas em anel com dissipação cúbica, apenas duas atuadas. Perfil inicial de treino conjunto por gradiente determinístico; verifique a admissão antes de treinar.",
+      }],
       ["meshless-vant", {
         title: vantExampleTitle, create: meshlessVantExample, description: vantExampleDescription,
       }],
@@ -269,6 +276,11 @@ export class OptimalControlView {
         const profile = (this.doc.defaultView?.innerWidth ?? 900) < 700 ? "mobile" : "desktop";
         this.setMeshlessRecord(meshless.create(profile),false);
         this.meshlessArchive = original;
+        if(example.value==="meshless-webgpu-thermal"){
+          this.conventionalEngine=this.selectedEngine();
+          this.engineSelect.value=WEBGPU_EXPERIMENTAL;
+          this.updateControls();this.refreshEngineNote();
+        }
         this.exampleStatus.textContent = meshless.description;
         this.say("Exemplo sem malha carregado. Verifique o orçamento ou treine e teste.");
         return;
@@ -408,6 +420,10 @@ export class OptimalControlView {
       optionEl.selected=opt.selected;
       this.engineSelect.append(optionEl);
     }
+    this.webgpuOption=this.el("option","WebGPU (experimental)");
+    this.webgpuOption.value=WEBGPU_EXPERIMENTAL;
+    this.webgpuOption.hidden=true;
+    this.engineSelect.append(this.webgpuOption);
     this.engineDiagnostic=this.el("div",undefined,"optimal-engine-diagnostic");
     this.engineDiagnostic.id="optimal-engine-diagnostic";
     this.engineDiagnostic.setAttribute("role","status");
@@ -415,11 +431,14 @@ export class OptimalControlView {
     this.engineSelect.setAttribute("aria-describedby",this.engineDiagnostic.id);
     engineRow.append(engineLabel,this.engineSelect,this.engineDiagnostic);
     this.engineSelect.addEventListener("change",()=>{
+      if(!this.webgpuSelected())this.conventionalEngine=this.selectedEngine();
+      this.updateControls();
+      if(this.webgpuSelected()){this.refreshEngineNote();return;}
       const observed=this.engineDiagnostic.querySelector(".optimal-engine-execution");
       if(!observed){this.refreshEngineNote();return;}
       this.engineDiagnostic.querySelector(".optimal-next-engine")?.remove();
       this.engineDiagnostic.prepend(this.el("small",
-        `Motor selecionado para a próxima operação: ${engineChoiceLabel(this.selectedEngine())}.`,
+        `Motor selecionado para a próxima operação: ${this.webgpuSelected()?"WebGPU (experimental)":engineChoiceLabel(this.selectedEngine())}.`,
         "optimal-next-engine"));
     });
     this.refreshEngineNote();
@@ -744,6 +763,9 @@ export class OptimalControlView {
   private updateControls(): void {
     const epi=this.isEpi();
     const vi=this.isVi(), criticReady=vi&&!!this.refitSource;
+    this.webgpuOption.hidden=!vi;this.webgpuOption.disabled=!vi;
+    if(!vi&&this.engineSelect.value===WEBGPU_EXPERIMENTAL){this.engineSelect.value=this.conventionalEngine;this.refreshEngineNote();}
+    const gpu=this.webgpuSelected();
     this.traditionalMeshlessFields.hidden=!this.isMeshless()||epi;
     this.epiPanel.root.hidden=!epi;
     this.engineRow.hidden=epi;
@@ -752,12 +774,12 @@ export class OptimalControlView {
       this.diagnosticLevels.parentElement!.hidden=true;
       this.diagnosticCatalog.hidden=true;
     }
-    this.refitActor.hidden=!criticReady;this.refitActor.disabled=this.busy;
-    this.prepare.textContent=this.isGridEpi()?"Verificar sistema e malha EPI":epi?"Verificar sistema e WebGPU":vi?(criticReady?"Verificar orçamento do ator":"Verificar orçamento do crítico"):"Verificar configuração";
-    this.actorLoss.panel.hidden=vi?!criticReady:true;
-    this.architecture.setActorVisible(!vi||criticReady);
+    this.refitActor.hidden=!criticReady||gpu;this.refitActor.disabled=this.busy;
+    this.prepare.textContent=gpu?"Verificar perfil WebGPU":this.isGridEpi()?"Verificar sistema e malha EPI":epi?"Verificar sistema e WebGPU":vi?(criticReady?"Verificar orçamento do ator":"Verificar orçamento do crítico"):"Verificar configuração";
+    this.actorLoss.panel.hidden=vi?!criticReady&&!gpu:true;
+    this.architecture.setActorVisible(!vi||criticReady||gpu);
     this.criticView.hidden=!vi;
-    this.solve.textContent=this.isGridEpi()?"Treinar EPI em malha":epi?"Treinar EPI em WebGPU":vi?"Treinar crítico":this.isMeshless()?"Treinar e testar em malha fechada":"Calcular política";
+    this.solve.textContent=gpu?"Treinar crítico e ator (WebGPU)":this.isGridEpi()?"Treinar EPI em malha":epi?"Treinar EPI em WebGPU":vi?"Treinar crítico":this.isMeshless()?"Treinar e testar em malha fechada":"Calcular política";
     this.rerun.hidden=!this.isMeshless()||epi;this.rerun.disabled=this.busy||!this.meshlessResult?.weights;
     this.solve.disabled=this.busy; this.prepare.disabled=this.busy; this.cancel.disabled=!this.busy;
     this.rollout.disabled=this.busy||!(this.isMeshless()?this.meshlessResult?.weights:this.session?.token);
@@ -795,13 +817,13 @@ export class OptimalControlView {
     if(this.busy) void this.stop();
     this.trainingMethod.value="gpi";
     if(!record){
-      this.engineSelect.value="auto";
+      this.engineSelect.value="auto";this.conventionalEngine="auto";
       this.lastProvenance=undefined;
       this.refreshEngineNote();
       this.load(samples[0].problem,samples[0].observation);
       return;
     }
-    this.engineSelect.value=restoreEngineSelection(record.engine_selection);
+    this.engineSelect.value=restoreEngineSelection(record.engine_selection);this.conventionalEngine=this.selectedEngine();
     this.lastProvenance=record.engine_provenance;
     this.load(record.problem,record.observation,true);
     if(record.engine_provenance) this.renderEngineProvenance(record.engine_provenance,"Síntese salva");
@@ -811,10 +833,21 @@ export class OptimalControlView {
     this.exampleStatus.textContent="";
     this.say(record.result ? `Ensaio reaberto: ${describe(record.result.stop_reason)}, resíduo ${show(record.result.residual)}. Recalcule para simular.`:"Configuração reaberta. Calcule a política antes de simular.");
   }
+  private webgpuSelected():boolean {return this.isVi()&&this.engineSelect.value===WEBGPU_EXPERIMENTAL;}
   private selectedEngine(): OptimalEngineChoice {
+    if(this.webgpuSelected())return this.conventionalEngine;
     return serializeEngineSelection(restoreEngineSelection(this.engineSelect.value));
   }
   private refreshEngineNote(capabilities?: unknown): void {
+    if(this.webgpuSelected()){
+      this.engineDiagnostic.replaceChildren(this.el("strong","WebGPU (experimental) · seleção explícita"),this.el("p",webgpuScope));
+      const lossPreset=this.button(this.engineDiagnostic,"gpu-loss-preset","Aplicar perda: somente gradiente determinístico",()=>{
+        this.actorLoss.restore(webgpuDeterministicLoss(),this.costMode.value==="quadratic");
+        this.invalidate();
+      });
+      lossPreset.dataset.optimalPending="";lossPreset.disabled=this.busy;
+      return;
+    }
     const label=engineChoiceLabel(this.selectedEngine());
     const report=this.selectedEngine()==="python"?undefined:describeEngineCapabilities(capabilities);
     const note=[describeEngineSelection(this.selectedEngine()),report??"O motor efetivo depende da operação e será informado após a execução."].join(" ");
@@ -847,9 +880,9 @@ export class OptimalControlView {
     this.lastProvenance=prov;
     this.engineDiagnostic.replaceChildren(this.engineExecutionView(prov,heading));
     // Selection is prospective; a saved result retains its original provenance.
-    if(this.selectedEngine()!==prov.engine_requested){
+    if(this.webgpuSelected()||this.selectedEngine()!==prov.engine_requested){
       this.engineDiagnostic.prepend(this.el("small",
-        `Motor selecionado para a próxima operação: ${engineChoiceLabel(this.selectedEngine())}.`,
+        `Motor selecionado para a próxima operação: ${this.webgpuSelected()?"WebGPU (experimental)":engineChoiceLabel(this.selectedEngine())}.`,
         "optimal-next-engine"));
     }
   }
@@ -933,6 +966,7 @@ export class OptimalControlView {
   private async check(calculate:boolean):Promise<void> {
     if(this.busy) return;
     if(this.isEpi()){await (calculate?this.trainEpi():this.prepareEpi());return;}
+    if(this.webgpuSelected()){await this.checkWebgpu(calculate);return;}
     if(this.isMeshless()){await this.checkMeshless(calculate?"train":"prepare",this.isVi()?(calculate||!this.refitSource?"critic":"actor"):undefined);return;}
     let problem:Problem;
     try{ problem=this.read(); }catch(error){ this.failure(error); return; }
@@ -1057,7 +1091,10 @@ export class OptimalControlView {
     this.meshlessArchive=record;
     if(!record)return;
     if(this.busy)void this.stop();
-    if(restoreEngine)this.engineSelect.value=restoreEngineSelection(record.engine_selection);
+    if(restoreEngine){
+      this.engineSelect.value=restoreEngineSelection(record.engine_selection);
+      this.conventionalEngine=this.selectedEngine();
+    }
     const p=record.problem; this.meshlessTemplate=p;
     this.trainingMethod.value=p.training_method??"gpi";
     this.directBlock.value=String(p.training.block_size===5?5:1);
@@ -1132,7 +1169,10 @@ export class OptimalControlView {
     if(!this.meshlessPrepared)return;
     const record=(!this.configOnly.checked&&this.meshlessRecord)||
       {version:"1.0",problem:this.meshlessPrepared,diagnostic:{status:"pending"}};
-    this.meshlessArchive={...record,engine_selection:this.selectedEngine()};
+    if(this.webgpuSelected()){
+      const {engine_selection: _legacy,...withoutSelection}=record;
+      this.meshlessArchive=withoutSelection;
+    }else this.meshlessArchive={...record,engine_selection:this.selectedEngine()};
     this.record=undefined;this.opts.onMeshlessRecordChange?.();
     this.say("Registro sem malha atualizado. Use Salvar .ctrlab no cabeçalho para gravar.");
   }
@@ -1156,6 +1196,44 @@ export class OptimalControlView {
       }
       const terminal=terminalEvidence(this.doc,evidence);
       if(terminal)this.preview.append(terminal);
+  }
+  private async checkWebgpu(calculate:boolean):Promise<void>{
+    if(this.busy||!this.webgpuSelected())return;
+    let problem:MeshlessProblem;
+    try{problem=webgpuTrainingLayout(this.readMeshless(false));}catch(error){this.failure(error);return;}
+    const identity=this.opts.context();this.probe=identity;this.busy=true;this.updateControls();
+    try{
+      this.say("Verificando a configuração WebGPU experimental…");
+      await this.opts.client.init();
+      if(this.probe!==identity||!this.current(identity)||this.disposed)return;
+      const pre=await this.execute(webgpuOps.prepare,{problem},identity);
+      if(!pre||this.probe!==identity)return;
+      const validated=pre.result as MeshlessResult;
+      problem=validated.problem??problem;this.meshlessPrepared=problem;
+      this.showMeshlessPreview(problem,validated.budget,validated.target_lqr);
+      this.preview.append(this.el("p","Perfil admitido para o treino experimental. Disponibilidade do dispositivo só é verificada ao iniciar o treino."));
+      if(!calculate){this.say("Admissão concluída. Nenhum treino executado.");return;}
+      this.say("Treinando crítico e ator em WebGPU experimental…");
+      const response=await this.execute(webgpuOps.train,{problem},identity);
+      if(!response||this.probe!==identity)return;
+      const result=response.result as MeshlessResult & {engine_effective?:string};
+      if(result.engine_effective!=="webgpu"||!result.weights||!result.workspace_snapshot||!result.product_provenance)
+        throw new Error("O treino WebGPU não retornou uma política e proveniência válidas.");
+      this.clearCritic();this.meshlessIdentity=identity;this.meshlessPrepared=result.problem??result.workspace_snapshot.problem;
+      this.meshlessRecord=result.workspace_snapshot;this.meshlessTemplate=this.meshlessPrepared;
+      this.meshlessResult={...result,problem:this.meshlessPrepared};
+      this.showMeshlessPreview(this.meshlessPrepared,result.budget,result.target_lqr);
+      this.drawMeshless(this.meshlessResult);
+      this.lastProvenance=undefined;
+      this.engineDiagnostic.replaceChildren(this.webgpuExecutionView(result.product_provenance));
+      this.say(`Treino WebGPU concluído. Diagnóstico: ${batteryLabels[result.diagnostic?.status??"pending"]}.`);
+    }catch(error){
+      if(this.probe===identity&&!this.disposed){
+        this.failure(error);
+        const reason=webgpuRefusalText(error);
+        this.status.append(this.doc.createTextNode(` ${reason?reason+" ":""}WebGPU não foi substituído por outro motor. Se necessário, selecione Python ou Rust/WASM explicitamente.`));
+      }
+    }finally{if(this.probe===identity){this.probe=undefined;this.busy=false;this.clearProgress();this.updateControls();}}
   }
   private async checkMeshless(kind:keyof typeof meshlessOps,phase?:"critic"|"actor"):Promise<void> {
     if(this.busy)return;
@@ -1191,7 +1269,7 @@ export class OptimalControlView {
         this.meshlessPrepared=problem;
         this.showMeshlessPreview(problem,validated.budget,validated.target_lqr);
       }
-      const engineChoice=this.selectedEngine();
+      const engineChoice=this.webgpuSelected()?"python":this.selectedEngine();
       const response=await this.execute(meshlessOps[kind],{problem,profile:problem.profile,...(phase?{phase}:{}),...(kind==="diagnose"||(refit&&kind==="train")?{weights}:{}),...(engineChoice!=="python"?{engine:engineChoice}:{})},identity);
       if(!response||this.probe!==identity)return;
       const result=response.result as MeshlessResult & { engine_provenance?: OptimalEngineProvenanceDto; engine_capabilities?:unknown };
@@ -1261,9 +1339,25 @@ export class OptimalControlView {
     }
     this.criticView.replaceChildren(...output);
   }
+  private webgpuExecutionView(provenance:MeshlessProductProvenance):HTMLElement {
+    const section=this.el("div",undefined,"optimal-engine-execution");
+    section.append(this.el("strong","Motor efetivo do treino: WebGPU experimental"),
+      this.el("p","Adaptador candidato a hardware, sem atestação física independente. Diagnóstico e simulações: Python de referência."));
+    const labels={critic:{dispatches:"Despachos WebGPU do crítico",minibatches:"Minilotes do crítico"},actor:{dispatches:"Despachos WebGPU do ator",epochs:"Épocas do ator",updates:"Atualizações do ator"}} as const;
+    const list=this.el("ul");
+    for(const stage of ["critic","actor"] as const){
+      for(const [key,label] of Object.entries(labels[stage])){
+        const value=provenance.native_counters?.[stage]?.[key];
+        if(typeof value==="number"&&Number.isFinite(value))list.append(this.el("li",`${label}: ${show(value)}`));
+      }
+    }
+    if(list.childNodes.length)section.append(list);
+    return section;
+  }
   private drawMeshless(result:MeshlessResult):void {
     const output:HTMLElement[]=[this.el("h4","Diagnóstico obrigatório em malha fechada"),
       this.el("p",`${batteryLabels[result.diagnostic?.status??"pending"]} · Aproximação experimental, sem certificado de estabilidade.`)];
+    if(result.product_provenance)output.unshift(this.webgpuExecutionView(result.product_provenance));
     const terminal=terminalEvidence(this.doc,result.target_lqr);
     if(terminal) output.push(terminal);
     if(result.diagnostic?.runs?.length){

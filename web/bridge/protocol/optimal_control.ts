@@ -16,6 +16,10 @@ export const MESHLESS_OPERATIONS = {
   valueView: "optimal_control.meshless_value_view",
   rollout: "optimal_control.meshless_rollout",
 } as const;
+export const MESHLESS_WEBGPU_OPERATIONS = {
+  prepare: "optimal_control.meshless_webgpu_prepare",
+  train: "optimal_control.meshless_webgpu_train",
+} as const;
 export const MESHLESS_TRAINING_LIMITS = {
   legacyMaxActions: 4,
   directMaxActions: 8,
@@ -121,18 +125,19 @@ export function isMeshlessHiddenLayers(value: unknown): value is number[] {
   }
   return true;
 }
-type MeshlessOperation = typeof MESHLESS_OPERATIONS[keyof typeof MESHLESS_OPERATIONS];
+type MeshlessOperation = typeof MESHLESS_OPERATIONS[keyof typeof MESHLESS_OPERATIONS] |
+  typeof MESHLESS_WEBGPU_OPERATIONS[keyof typeof MESHLESS_WEBGPU_OPERATIONS];
 export type MeshlessProgress = { kind: "meshless_train" | "meshless_diagnose"; completed: number; total: number };
 export interface MeshlessProgressEvent { request_id: string; progress: MeshlessProgress; }
 export function isMeshlessOperation(operation: string): operation is MeshlessOperation {
   return operation === MESHLESS_OPERATIONS.prepare || operation === MESHLESS_OPERATIONS.train ||
     operation === MESHLESS_OPERATIONS.diagnose || operation === MESHLESS_OPERATIONS.valueView ||
-    operation === MESHLESS_OPERATIONS.rollout;
+    operation === MESHLESS_OPERATIONS.rollout || operation === MESHLESS_WEBGPU_OPERATIONS.prepare || operation === MESHLESS_WEBGPU_OPERATIONS.train;
 }
 export function parseMeshlessProgress(value: unknown, operation: string): MeshlessProgress | undefined {
   if (!isPlainObject(value)) return undefined;
   const {kind, completed, total} = value;
-  if ((kind === "meshless_train" && operation === MESHLESS_OPERATIONS.train ||
+  if ((kind === "meshless_train" && (operation === MESHLESS_OPERATIONS.train || operation === MESHLESS_WEBGPU_OPERATIONS.train) ||
     kind === "meshless_diagnose" && (operation === MESHLESS_OPERATIONS.diagnose || operation === MESHLESS_OPERATIONS.train)) &&
     natural(completed) && natural(total) && total > 0 && completed <= total) {
     return {kind, completed, total};

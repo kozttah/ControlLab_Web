@@ -27,6 +27,7 @@ import {
   EXPERIMENT_OPERATIONS,
   OPTIMAL_CONTROL_OPERATIONS,
   MESHLESS_OPERATIONS,
+  MESHLESS_WEBGPU_OPERATIONS,
   isMeshlessOperation,
   isMeshlessHiddenLayers,
   MESHLESS_ARCHITECTURE_LIMITS,
@@ -449,7 +450,7 @@ export class PyodideWorkerRuntime {
       offline_ready: false,
       max_memory_bytes: this.modelStore.getStats().max_bytes,
       maturity: Object.fromEntries(this.pythonOperations.map((operation) => [
-        operation, "beta",
+        operation, operation===MESHLESS_WEBGPU_OPERATIONS.train||operation===MESHLESS_WEBGPU_OPERATIONS.prepare?"experimental":"beta",
       ])),
       lib_versions: { ...this.libVersions },
     };
@@ -1251,7 +1252,25 @@ export class PyodideWorkerRuntime {
           }
         }
       }
-      const result = await this.executePython(request, resolvedPayload, signal, packedBuffers, interrupt, gridDeadlineCheck);
+      let result:RpcResponse;
+      if(request.operation===MESHLESS_WEBGPU_OPERATIONS.prepare||request.operation===MESHLESS_WEBGPU_OPERATIONS.train){
+        if(Object.keys(resolvedPayload).length!==1||!isPlainObject(resolvedPayload.problem)||Object.keys(packedBuffers??{}).length!==0){
+          throw new ControlLabBridgeError("VALIDATION_ERROR","WebGPU experimental aceita somente o problema completo.");
+        }
+      }
+      if(request.operation===MESHLESS_WEBGPU_OPERATIONS.train){
+        if(this.pyodide===null)throw new ControlLabBridgeError("SOLVER_UNAVAILABLE","Runtime científico indisponível.");
+        const canonical={...request,payload:resolvedPayload};
+        const prepared=validateRpcResponse(await this.executePython({...canonical,operation:MESHLESS_WEBGPU_OPERATIONS.prepare},
+          resolvedPayload,signal,undefined,interrupt));
+        const {trainExplicitWebGpu}=await import("./optimal_webgpu_product_train.ts");
+        result=await trainExplicitWebGpu(this.pyodide,this.pyproxyRegistry,canonical,prepared,signal,
+          this.modelStore.getStats().max_bytes,interrupt,(completed,total)=>{
+            if(!signal.aborted&&(!interrupt||Atomics.load(interrupt,1)===0)){
+              this.emit({type:"meshless_progress",request_id:request.request_id,progress:{kind:"meshless_train",completed,total}});
+            }
+          });
+      } else result = await this.executePython(request, resolvedPayload, signal, packedBuffers, interrupt, gridDeadlineCheck);
       if (optimalSolve && !signal.aborted && (!interrupt || Atomics.load(interrupt, 1) === 0)) {
         const validated = validateRpcResponse(result);
         const token = optimalControlToken(validated);

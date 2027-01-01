@@ -18,7 +18,8 @@ export type MeshlessDiagnostic={status:"pending"|"incomplete"|"completed_with_is
 export type MeshlessSnapshot={synthesis_hash:string;weights_hash:string;critic_config_hash?:string;critic_weights_hash?:string;actor:unknown;critic:unknown;history:unknown[]};
 export type MeshlessRecord={version:"1.0";problem:MeshlessProblem;snapshot?:MeshlessSnapshot|null;diagnostic?:MeshlessDiagnostic;target_lqr?:Readonly<Record<string,unknown>>;
   engine_selection?:OptimalEngineSelectionDto;engine_provenance?:OptimalEngineProvenanceDto};
-export type MeshlessResult={critic_snapshot?:MeshlessCriticRefitDto;vi_history?:Record<string,unknown>[];problem?:MeshlessProblem;config_hash?:string;budget?:Record<string,unknown>;target_lqr?:Readonly<Record<string,unknown>>;weights?:MeshlessSnapshot;weights_hash?:string;
+export type MeshlessProductProvenance={adapter?:string;native_counters?:Record<string,Record<string,number>>};
+export type MeshlessResult={product_provenance?:MeshlessProductProvenance;critic_snapshot?:MeshlessCriticRefitDto;vi_history?:Record<string,unknown>[];problem?:MeshlessProblem;config_hash?:string;budget?:Record<string,unknown>;target_lqr?:Readonly<Record<string,unknown>>;weights?:MeshlessSnapshot;weights_hash?:string;
   diagnostic?:MeshlessDiagnostic;workspace_snapshot?:MeshlessRecord;history?:Record<string,unknown>[]};
 export const batteryLabels:Record<MeshlessDiagnostic["status"],string>={
   pending:"Pendente",incomplete:"Incompleto",completed_with_issues:"Concluído com ocorrências",completed_without_issues:"Concluído sem ocorrências",

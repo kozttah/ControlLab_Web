@@ -358,8 +358,16 @@ def _handle_meshless(
     )
 
 
+def _handle_webgpu_product(req: dict[str, Any], store: Any) -> dict[str, Any]:
+    from .rpc_webgpu_product import handle
+
+    return handle(req, store)
+
+
 _DISPATCH_TABLE: dict[str, Callable[[dict[str, Any], Any], dict[str, Any]]] = {
     "optimal_control.meshless_prepare": _handle_meshless,
+    "optimal_control.meshless_webgpu_prepare": _handle_webgpu_product,
+    "optimal_control.meshless_webgpu_train": _handle_webgpu_product,
     "optimal_control.meshless_train": _handle_meshless,
     "optimal_control.meshless_diagnose": _handle_meshless,
     "optimal_control.meshless_value_view": _handle_meshless,

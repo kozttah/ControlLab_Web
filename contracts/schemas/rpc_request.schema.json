@@ -37,6 +37,10 @@
       "then": {"properties": {"payload": {"$ref": "meshless_rpc.schema.json#/$defs/diagnose"}}}
     },
     {
+      "if": {"properties": {"operation": {"enum": ["optimal_control.meshless_webgpu_prepare", "optimal_control.meshless_webgpu_train"]}}},
+      "then": {"properties": {"payload": {"type": "object", "required": ["problem"], "additionalProperties": false, "properties": {"problem": {"type": "object"}}}}}
+    },
+    {
       "if": {"properties": {"operation": {"const": "optimal_control.value_view"}}},
       "then": {"properties": {"payload": {"$ref": "optimal_control_rpc.schema.json#/$defs/value_view"}}}
     },
